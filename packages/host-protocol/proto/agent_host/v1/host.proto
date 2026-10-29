@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package agent_host.v1;
+
+service HostControl {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+  rpc CreateSession(CreateSessionRequest) returns (Session);
+  rpc GetSession(GetSessionRequest) returns (Session);
+  rpc GrantCapability(GrantCapabilityRequest) returns (CapabilityGrant);
+  rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
+  rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
+  rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+  string host_version = 2;
+  uint32 protocol_version = 3;
+}
+
+message HandshakeRequest {
+  uint32 protocol_version = 1;
+  string client_name = 2;
+  string client_version = 3;
+  string principal = 4;
+}
+
+message HandshakeResponse {
+  uint32 protocol_version = 1;
+  string host_version = 2;
+  string server_principal = 3;
+  repeated string capabilities = 4;
+}
+
+message CreateSessionRequest {
+  string project_root = 1;
+  string title = 2;
+}
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message Session {
+  string id = 1;
+  string project_root = 2;
+  string title = 3;
+  string status = 4;
+  int64 created_at_ms = 5;
+  int64 updated_at_ms = 6;
+}
+
+message GrantCapabilityRequest {
+  string session_id = 1;
+  string project_root = 2;
+  string capability = 3;
+  string capability_class = 4;
+}
+
+message CapabilityGrant {
+  string id = 1;
+  string session_id = 2;
+  string project_root = 3;
+  string capability = 4;
+  string capability_class = 5;
+  bool revoked = 6;
+  int64 created_at_ms = 7;
+}
+
+message ExecuteToolRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string task_id = 3;
+  string tool_call_id = 4;
+  string tool_name = 5;
+  string args_json = 6;
+  string idempotency_key = 7;
+}
+
+message ToolContent {
+  string kind = 1;
+  string text = 2;
+  string json = 3;
+}
+
+message ToolResult {
+  string status = 1;
+  repeated ToolContent content = 2;
+  bool truncated = 3;
+  int64 event_revision = 4;
+  string result_hash = 5;
+}
+
+message GetSnapshotRequest {
+  string session_id = 1;
+  int64 last_seen_revision = 2;
+}
+
+message Snapshot {
+  string session_id = 1;
+  int64 event_revision = 2;
+  Session session = 3;
+  repeated HostEvent events = 4;
+  bool requires_full_refresh = 5;
+}
+
+message SubscribeEventsRequest {
+  string session_id = 1;
+  int64 after_revision = 2;
+}
+
+message HostEvent {
+  string event_id = 1;
+  int64 revision = 2;
+  string type = 3;
+  string session_id = 4;
+  string payload_json = 5;
+  bool terminal = 6;
+}

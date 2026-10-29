@@ -36,6 +36,8 @@
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
+    "@grpc/grpc-js": "^1.14.0",
+    "@grpc/proto-loader": "^0.8.0",
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-mcp": "1.4.0",
     "@pi-desktop/agent-host": "workspace:*",
@@ -120,6 +122,10 @@
       "pt_BR"
     ],
     "extraResources": [
+      {
+        "from": "../../packages/host-protocol/proto",
+        "to": "host-protocol"
+      },
       {
         "from": "build/icon.png",
         "to": "tray-icon.png"

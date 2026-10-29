@@ -27,6 +27,37 @@
 
 ## 1. Goals
 
+### E2E-PYTHON-HOST-permissioned-read-recovery
+
+- **Entry:** `pnpm test:e2e:python-host` and
+  `pnpm test:e2e:python-host-electron` after `uv sync --locked --project
+  apps/python-host --group dev` and workspace dependency builds.
+- **Preconditions:** Isolated request worktree, macOS/Linux Unix sockets,
+  existing Python/Node/Electron toolchains, no real provider or user profile.
+- **Steps:** Bootstrap a Python Host with a private token; reject unauthenticated
+  commands and another Principal. Create a Session, deny Read before a grant,
+  reject a different project scope and symlink escape, grant `workspace.read`,
+  Read, retry concurrently and reject an idempotency conflict. Receive/cancel
+  event streams, stop/restart Host, reject its old token, and recover the
+  Session, original result, Snapshot and events.
+- **Expected:** One committed result/event for duplicate reads; project and
+  Session boundaries remain enforced; reconnect neither loses nor duplicates
+  persisted events. Normal desktop Host selection is unchanged.
+- **Coverage:** Shared real process scenario
+  `scripts/e2e/python-host-scenario.mts`; `apps/python-host/tests/` adds
+  transaction rollback, forced symlink replacement, bounded I/O, all-RPC
+  authentication, incompatible database preservation, private state directories,
+  socket lifecycle and event replay beyond a single page.
+  `scripts/e2e/python-host-electron-runner.test.mjs` covers forced timeout with a
+  real authenticated Python child, repeated interruptions with a TERM-resistant
+  descendant, process-group termination and profile cleanup.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
+- **Acceptance:** Isolated cross-language capability path. **Milestone:**
+  Python migration slice 1. Normal desktop integration, installer distribution
+  and Windows transport remain outside this gate.
+- **Status:** Automated Node and Electron Main process scenarios; candidate
+  results recorded in the slice plan after validation.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;
@@ -10704,6 +10735,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 | Acceptance | Scenarios |
 |---|---|
+| Python migration / Security / Recovery — Isolated permissioned Read | E2E-PYTHON-HOST-permissioned-read-recovery |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |

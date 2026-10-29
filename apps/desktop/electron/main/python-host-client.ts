@@ -1,0 +1,226 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as grpc from "@grpc/grpc-js";
+import * as protoLoader from "@grpc/proto-loader";
+
+const PROTOCOL_VERSION = 1;
+const PROTO_RELATIVE_PATH = "agent_host/v1/host.proto";
+
+export type PythonHostClientOptions = {
+  socketPath: string;
+  authToken: string;
+  protoPath?: string;
+  connectTimeoutMs?: number;
+};
+
+export type HostHealth = {
+  status: string;
+  hostVersion: string;
+  protocolVersion: number;
+};
+
+export type HostHandshake = {
+  protocolVersion: number;
+  hostVersion: string;
+  serverPrincipal: string;
+  capabilities: string[];
+};
+
+export type HostSession = {
+  id: string;
+  projectRoot: string;
+  title: string;
+  status: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+export type HostCapabilityGrant = {
+  id: string;
+  sessionId: string;
+  projectRoot: string;
+  capability: string;
+  capabilityClass: string;
+  revoked: boolean;
+  createdAtMs: number;
+};
+
+export type HostToolResult = {
+  status: string;
+  content: Array<{ kind: string; text: string; json?: string }>;
+  truncated: boolean;
+  eventRevision: number;
+  resultHash: string;
+};
+
+export type HostSnapshot = {
+  sessionId: string;
+  eventRevision: number;
+  session: HostSession;
+  events: HostEvent[];
+  requiresFullRefresh: boolean;
+};
+
+export type HostEvent = {
+  eventId: string;
+  revision: number;
+  type: string;
+  sessionId: string;
+  payloadJson: string;
+  terminal: boolean;
+};
+
+type Request = Record<string, unknown>;
+type UnaryCallback<T> = (error: grpc.ServiceError | null, response: T) => void;
+type UnaryMethod = (
+  request: Request,
+  metadata: grpc.Metadata,
+  options: grpc.CallOptions,
+  callback: UnaryCallback<unknown>,
+) => grpc.ClientUnaryCall;
+
+type HostStub = grpc.Client & {
+  health: UnaryMethod;
+  handshake: UnaryMethod;
+  createSession: UnaryMethod;
+  getSession: UnaryMethod;
+  grantCapability: UnaryMethod;
+  executeTool: UnaryMethod;
+  getSnapshot: UnaryMethod;
+  subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
+};
+
+function resolveProtoPath(explicit?: string): string {
+  const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    explicit,
+    process.env.PI_DESKTOP_HOST_PROTO,
+    process.resourcesPath ? join(process.resourcesPath, "host-protocol", PROTO_RELATIVE_PATH) : undefined,
+    join(moduleDirectory, "../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
+  ];
+  const path = candidates.find(
+    (candidate): candidate is string => typeof candidate === "string" && existsSync(candidate),
+  );
+  if (!path) throw new Error(`Python Host protocol file not found: ${PROTO_RELATIVE_PATH}`);
+  return path;
+}
+
+function targetFor(socketPath: string): string {
+  if (process.platform === "win32") throw new Error("Python Host Named Pipe transport is not implemented");
+  return `unix://${socketPath}`;
+}
+
+function deadline(timeoutMs: number): Date {
+  return new Date(Date.now() + timeoutMs);
+}
+
+export class PythonHostClient {
+  private readonly client: HostStub;
+  private readonly connectTimeoutMs: number;
+  private readonly metadata = new grpc.Metadata();
+  private readonly streams = new Set<grpc.ClientReadableStream<HostEvent>>();
+
+  constructor(options: PythonHostClientOptions) {
+    if (!/^[0-9a-f]{64}$/.test(options.authToken)) {
+      throw new Error("Python Host requires a per-process bootstrap token");
+    }
+    this.metadata.set("x-pi-host-token", options.authToken);
+    const packageDefinition = protoLoader.loadSync(resolveProtoPath(options.protoPath), {
+      keepCase: false,
+      longs: Number,
+      enums: String,
+      defaults: true,
+      oneofs: true,
+    });
+    const loaded = grpc.loadPackageDefinition(packageDefinition) as unknown as {
+      agent_host: { v1: { HostControl: grpc.ServiceClientConstructor } };
+    };
+    this.client = new loaded.agent_host.v1.HostControl(
+      targetFor(options.socketPath),
+      grpc.credentials.createInsecure(),
+    ) as unknown as HostStub;
+    this.connectTimeoutMs = options.connectTimeoutMs ?? 5_000;
+  }
+
+  async connect(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.client.waitForReady(deadline(this.connectTimeoutMs), (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  health(): Promise<HostHealth> {
+    return this.call<HostHealth>("health", {});
+  }
+
+  handshake(principal: string, clientName = "pi-desktop", clientVersion = "0.21.0"): Promise<HostHandshake> {
+    return this.call("handshake", {
+      protocolVersion: PROTOCOL_VERSION,
+      principal,
+      clientName,
+      clientVersion,
+    });
+  }
+
+  createSession(projectRoot: string, title: string): Promise<HostSession> {
+    return this.call("createSession", { projectRoot, title });
+  }
+
+  getSession(sessionId: string): Promise<HostSession> {
+    return this.call("getSession", { sessionId });
+  }
+
+  grantCapability(sessionId: string, projectRoot: string): Promise<HostCapabilityGrant> {
+    return this.call("grantCapability", {
+      sessionId,
+      projectRoot,
+      capability: "read",
+      capabilityClass: "workspace.read",
+    });
+  }
+
+  executeRead(
+    sessionId: string,
+    toolCallId: string,
+    path: string,
+    idempotencyKey: string,
+  ): Promise<HostToolResult> {
+    return this.call("executeTool", {
+      sessionId,
+      toolCallId,
+      toolName: "Read",
+      argsJson: JSON.stringify({ path }),
+      idempotencyKey,
+    });
+  }
+
+  getSnapshot(sessionId: string, lastSeenRevision = 0): Promise<HostSnapshot> {
+    return this.call("getSnapshot", { sessionId, lastSeenRevision });
+  }
+
+  subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
+    const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
+    this.streams.add(stream);
+    stream.once("close", () => this.streams.delete(stream));
+    stream.once("error", () => this.streams.delete(stream));
+    return stream;
+  }
+
+  close(): void {
+    for (const stream of this.streams) stream.cancel();
+    this.streams.clear();
+    this.client.close();
+  }
+
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "executeTool" | "getSnapshot">, request: Request): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
+        if (error) reject(error);
+        else resolve(response as T);
+      });
+    });
+  }
+}

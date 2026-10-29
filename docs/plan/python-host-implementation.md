@@ -1,0 +1,112 @@
+# Python Host Implementation Record
+
+Date: 2026-10-29
+Status: Implementation in progress; test seams confirmed on 2026-10-29.
+
+## Scope and sources
+
+Implement the complete [migration spec](python-host-agent-foundation-spec.md)
+using the 38-ticket [dependency graph](python-host-tickets-draft/README.md).
+The user's invocation of `implement-spec` requests implementation of this
+scope. Keep the normal Rust-backed startup until each platform's explicit
+cutover gates pass.
+
+The user confirmed all four proposed test seams on 2026-10-29. Working spec
+and 38 individual tickets are published to the configured local tracker at
+`.scratch/python-host-agent-foundation/`, preserving ticket numbers and direct
+dependencies. The draft documents remain historical planning sources.
+
+## Integration state
+
+- Worktree: `/Users/gml/code/Loom-python-host-vslice`.
+- Integration branch: `codex/python-host-integration`.
+- Imported baseline: `319b140310580cbd0d7f6e8594f3dad240801867`.
+- Existing migration slice, specifications, and agent-skill configuration
+  remain uncommitted. No ticket implementer may rely on these changes until
+  they are included in a reproducible shared integration baseline.
+- No Git remote is configured. Remote-main freshness, PR integration, and
+  remote delivery cannot be claimed. Local integration must stay separate
+  from the unborn primary `main` checkout.
+
+## Confirmed test seams
+
+1. **Trusted control and recovery:** production Electron Main client ->
+   real gRPC -> Python Host -> isolated database and workspace. Extend the
+   existing shared process scenario; its Node entry is diagnostic reuse.
+   Catches authentication, permission scope, retry conflict, atomic result/
+   event persistence, restart, and stream recovery. Does not establish
+   rendered UI behavior or installer compatibility.
+2. **Agent execution:** extend that scenario through the real Node Runtime
+   and Pi integration, with a deterministic Provider fixture only at the
+   external model boundary. Catches Turn/Task ownership, lease fencing,
+   tool routing, cancellation, terminal commits, usage, and context recovery.
+   Does not establish live Provider compatibility or rendered interaction.
+3. **Controlled boundary regressions:** existing public Host service/store
+   interfaces and real temporary files/processes, with controlled fault/time
+   injection. Catches transaction rollback, revocation races, path replacement,
+   bounds, stale generations, and process cleanup. Does not replace the
+   cross-process or user-path gates.
+4. **Desktop and platform acceptance:** existing Renderer -> Preload -> Main
+   paths in isolated profiles, followed by clean packaged startup on each
+   claimed operating system and architecture. Catches visible permission/
+   transcript workflows, reload, installed resource discovery, and native
+   lifecycle behavior. Acceptance on one platform does not establish another;
+   fixture Providers do not establish paid-service behavior.
+
+Use one failing test followed by its minimal implementation at a confirmed
+seam. Mock only actual external boundaries. Retain test failures and passing
+commands as ticket evidence. Do not use a live user profile, credentials,
+paid APIs, or `verify:ui:*`.
+
+## Dispatch and integration
+
+The initial graph frontier is 01, 02, 03, and 32. A graph-ready ticket still
+requires its environment and shared baseline.
+
+- 01: retry-safe Session creation and Read grant.
+- 02: revocation and redacted audit.
+- 03: bounded event subscription and recovery.
+- 32: real Windows Named Pipe feasibility and authenticated control.
+
+Give each implementer a dedicated branch/worktree from the shared integration
+tip, the spec/ticket pointers, the confirmed seams, and its ownership scope.
+The first three tickets touch shared protocol, store, and service modules:
+isolate their worktrees and serialize integration with conflict review.
+Refresh each worker against the current integration tip before accepting it.
+Use a merger worker for reviewed integration; keep local `main` untouched.
+
+Recompute the ready frontier after each accepted ticket. Resolve a ticket
+only when its acceptance criteria and actual verification evidence are
+recorded under `## Comments`. Triage readiness alone does not close work.
+
+After the full graph is accepted, use `code-review` against the fixed
+integration baseline, fix confirmed findings, and rerun affected gates.
+Clean up only this implementation's merged worker worktrees, preserving any
+unmerged or unaccepted work and its evidence.
+
+## Known environment gates
+
+The current host reports Darwin. Real Windows transport/file/package acceptance
+and clean Linux package acceptance are not established by this environment.
+Ticket 32 and downstream Windows work cannot be closed through simulation.
+These gaps do not block independent Unix implementation, but they block their
+platform cutovers and final Rust retirement.
+
+## Preparation validation
+
+On 2026-10-29, in the worktree above:
+
+- Existing `apps/python-host/.venv/bin/python -m pytest -q`, run from
+  `apps/python-host/`: 27 passed in 5.00 seconds.
+- `pnpm check:agent-policy`: passed.
+- `git diff --check`: passed.
+- All 38 ticket IDs, topological dependency edges, initial frontier, and
+  this record's Markdown links: checked.
+
+These tests ran against the uncommitted existing slice on the imported
+baseline, not a committed integration candidate. The existing process
+scenarios, desktop typecheck/build, generated-contract check, and platform
+acceptance were not rerun during preparation.
+
+Test seams are confirmed. No new ticket completion, full baseline acceptance,
+or cross-platform acceptance is claimed by the preparation evidence.

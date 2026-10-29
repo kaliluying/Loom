@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+
+class HostStore:
+    """Owns the first-slice durable state and its event revision."""
+
+    def __init__(self, db_path: Path) -> None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(db_path, check_same_thread=False)
+        self._connection.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        version = self._connection.execute("PRAGMA user_version").fetchone()[0]
+        tables = {
+            row[0] for row in self._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        if version not in (0, 1) or tables - {
+            "sessions", "capability_grants", "events", "idempotency"
+        }:
+            self._connection.close()
+            raise ValueError("database is not a supported Python Host schema")
+        self._connection.executescript(
+            """
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS capability_grants (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id),
+                project_root TEXT NOT NULL,
+                capability TEXT NOT NULL,
+                capability_class TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                created_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS events (
+                revision INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
+                type TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                terminal INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS idempotency (
+                session_id TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                request_hash TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                PRIMARY KEY (session_id, idempotency_key)
+            );
+            PRAGMA user_version = 1;
+            """
+        )
+        self._connection.commit()
+
+    @staticmethod
+    def _now_ms() -> int:
+        import time
+
+        return int(time.time() * 1000)
+
+    @staticmethod
+    def _id(prefix: str) -> str:
+        return f"{prefix}_{uuid.uuid4().hex}"
+
+    @staticmethod
+    def canonical_project_root(raw: str) -> Path:
+        if not raw or "\x00" in raw:
+            raise ValueError("project_root must be a non-empty path")
+        root = Path(raw).expanduser().resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("project_root must be a directory")
+        return root
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def create_session(self, project_root: str, title: str) -> sqlite3.Row:
+        if len(title) > 256:
+            raise ValueError("session title must not exceed 256 characters")
+        root = self.canonical_project_root(project_root)
+        now = self._now_ms()
+        session_id = self._id("sess")
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                (session_id, str(root), title or "Untitled session", "active", now, now),
+            )
+            self._append_event(
+                "session.created",
+                session_id,
+                {"projectRoot": str(root), "title": title or "Untitled session"},
+            )
+            return self.get_session(session_id)
+
+    def get_session(self, session_id: str) -> sqlite3.Row:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("session not found")
+        return row
+
+    def grant_capability(
+        self, session_id: str, project_root: str, capability: str, capability_class: str
+    ) -> sqlite3.Row:
+        session = self.get_session(session_id)
+        root = self.canonical_project_root(project_root)
+        if str(root) != session["project_root"]:
+            raise PermissionError("capability grant project does not match session")
+        if capability != "read" or capability_class != "workspace.read":
+            raise PermissionError("only workspace.read is available in the first slice")
+        now = self._now_ms()
+        grant_id = self._id("grant")
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT INTO capability_grants(id, session_id, project_root, capability, capability_class, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                (grant_id, session_id, str(root), capability, capability_class, now),
+            )
+            self._append_event(
+                "capability.granted",
+                session_id,
+                {"capability": capability, "capabilityClass": capability_class},
+            )
+            return self._connection.execute(
+                "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
+            ).fetchone()
+
+    def has_capability(self, session_id: str, capability: str, capability_class: str) -> bool:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = ? AND capability_class = ? AND revoked = 0 LIMIT 1",
+                (session_id, capability, capability_class),
+            ).fetchone()
+        return row is not None
+
+    def execute_read(
+        self,
+        session_id: str,
+        tool_call_id: str,
+        args: dict[str, Any],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        if not idempotency_key or len(idempotency_key) > 256:
+            raise ValueError("idempotency_key must contain 1 to 256 characters")
+        if not tool_call_id or len(tool_call_id) > 256:
+            raise ValueError("tool_call_id must contain 1 to 256 characters")
+        request_hash = hashlib.sha256(
+            json.dumps(
+                {"tool": "Read", "toolCallId": tool_call_id, "args": args},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+        # Serialize the check, side effect, and result insert so one key cannot
+        # execute twice when duplicate requests arrive concurrently.
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._connection.execute(
+                "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
+                (session_id, idempotency_key),
+            ).fetchone()
+            if previous is not None:
+                if previous["request_hash"] != request_hash:
+                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                return json.loads(previous["result_json"])
+            if not self.has_capability(session_id, "read", "workspace.read"):
+                raise PermissionError("workspace.read capability is not granted")
+            raw_path = args.get("path")
+            if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
+                raise ValueError("Read path must be a non-empty string")
+            root = Path(session["project_root"])
+            candidate = (root / raw_path).resolve(strict=True)
+            if candidate != root and root not in candidate.parents:
+                raise PermissionError("Read path escapes the session project")
+            max_bytes = args.get("maxBytes", 1_048_576)
+            if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 1_048_576:
+                raise ValueError("maxBytes must be between 1 and 1048576")
+            data = self._read_file(candidate, max_bytes)
+            truncated = len(data) > max_bytes
+            data = data[:max_bytes]
+            result = {
+                "status": "succeeded",
+                "content": [{"kind": "text", "text": data.decode("utf-8", errors="replace")}],
+                "truncated": truncated,
+                "toolCallId": tool_call_id,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+            revision = self._append_event(
+                "tool.succeeded",
+                session_id,
+                {"toolCallId": tool_call_id, "toolName": "Read", "size": len(data)},
+            )
+            result["eventRevision"] = revision
+            self._connection.execute(
+                "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                (session_id, idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+            )
+            return result
+
+    @staticmethod
+    def _read_file(candidate: Path, max_bytes: int) -> bytes:
+        # Anchor every directory by descriptor; resolve() alone has a symlink race.
+        directory = os.open(candidate.anchor, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in candidate.parts[1:-1]:
+                next_directory = os.open(
+                    part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory
+                )
+                os.close(directory)
+                directory = next_directory
+            fd = os.open(
+                candidate.name,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=directory,
+            )
+            with os.fdopen(fd, "rb") as file:
+                if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                    raise ValueError("Read path must be a regular file")
+                return file.read(max_bytes + 1)
+        finally:
+            os.close(directory)
+
+    def snapshot(self, session_id: str, last_seen_revision: int) -> dict[str, Any]:
+        with self._lock:
+            session = self.get_session(session_id)
+            current = self._current_revision()
+            if not 0 <= last_seen_revision <= current:
+                raise ValueError("event revision is outside the available history")
+            rows = self._connection.execute(
+                "SELECT * FROM events WHERE session_id = ? AND revision > ? ORDER BY revision ASC LIMIT 257",
+                (session_id, last_seen_revision),
+            ).fetchall()
+            if len(rows) > 256:
+                raise OverflowError("snapshot exceeds the first-slice limit of 256 events")
+        return {
+            "session": session,
+            "event_revision": current,
+            "events": rows,
+            "requires_full_refresh": False,
+        }
+
+    def events_after(self, session_id: str, after_revision: int) -> list[sqlite3.Row]:
+        with self._lock:
+            self.get_session(session_id)
+            if not 0 <= after_revision <= self._current_revision():
+                raise ValueError("event revision is outside the available history")
+            return self._connection.execute(
+                "SELECT * FROM events WHERE session_id = ? AND revision > ? ORDER BY revision ASC LIMIT 128",
+                (session_id, after_revision),
+            ).fetchall()
+
+    def _current_revision(self) -> int:
+        row = self._connection.execute("SELECT COALESCE(MAX(revision), 0) AS value FROM events").fetchone()
+        return int(row["value"])
+
+    def _append_event(self, event_type: str, session_id: str, payload: dict[str, Any]) -> int:
+        cursor = self._connection.execute(
+            "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
+            (self._id("evt"), event_type, session_id, json.dumps(payload, sort_keys=True), event_type.endswith("succeeded")),
+        )
+        return int(cursor.lastrowid)

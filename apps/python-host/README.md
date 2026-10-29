@@ -1,0 +1,51 @@
+# Python Host
+
+This package is the first Python Host vertical slice. It owns its SQLite
+database and exposes the local Protobuf/gRPC control plane over a Unix domain
+socket on macOS/Linux. The existing Rust Host remains the default desktop Host
+until later migration slices replace one capability group at a time.
+
+## Development
+
+From the repository root:
+
+```sh
+uv sync --locked --project apps/python-host --group dev
+uv run --locked --directory apps/python-host pytest -q
+pnpm test:e2e:python-host
+pnpm test:e2e:python-host-electron
+```
+
+The generated modules under `agent_host/v1/` are produced from the shared proto
+source by `scripts/generate_proto.py` and are checked in so a runtime does not
+need `protoc`.
+
+Python 3.10+ is required. The runtime dependencies match the checked-in
+generator's minimum versions; `uv.lock` and the generated modules are source
+artifacts. Regenerate from the package directory:
+
+```sh
+uv run --locked python scripts/generate_proto.py
+```
+
+The launcher starts `.venv/bin/python -m pi_host.server --socket <absolute-path>
+--db <separate-database>` and writes a fresh 64-character hex token followed by
+a newline to the child's private stdin pipe. Every RPC requires that token in
+`x-pi-host-token` metadata. It is never passed in argv, an environment variable,
+or a file. The launcher binds it exclusively to the trusted `electron-main`
+Principal; the handshake rejects other Principal declarations.
+
+The Unix socket is mode `0600`. Both its runtime directory and the database's
+parent directory must be owner-only; public directories are rejected before
+SQLite is opened. Socket and database locks prevent a second Host from replacing
+a live endpoint or owning the same database. SIGTERM/SIGINT and cancellation stop
+the server, close SQLite, remove the owned socket, and release locks. Lock files
+remain for safe reuse. The Electron test runner owns its process group and
+temporary profile, terminates child Hosts on timeout/interruption, and waits for
+termination before completing cleanup.
+
+This is an isolated development entry, not the normal desktop startup or an
+OS sandbox against arbitrary same-user native code. Named Pipe transport,
+untrusted extension identities, grant revocation, idempotent Session/grant
+creation, and full product migration remain future slices. See the
+[slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).

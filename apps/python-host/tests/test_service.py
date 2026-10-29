@@ -1,0 +1,187 @@
+import asyncio
+import os
+import socket as socket_module
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import grpc
+import pytest
+
+from agent_host.v1 import host_pb2 as pb
+from agent_host.v1 import host_pb2_grpc
+from pi_host.server import serve
+from pi_host.store import HostStore
+
+TOKEN = "1" * 64
+AUTH = (("x-pi-host-token", TOKEN),)
+
+
+@asynccontextmanager
+async def running_host(root):
+    socket = str(root / "host.sock")
+    task = asyncio.create_task(serve(socket, str(root / "host.sqlite"), TOKEN))
+    channel = grpc.aio.insecure_channel(f"unix://{socket}")
+    try:
+        await asyncio.wait_for(channel.channel_ready(), 3)
+        yield host_pb2_grpc.HostControlStub(channel)
+    finally:
+        await channel.close()
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+def test_all_rpcs_require_the_bootstrap_token():
+    async def run(root):
+        async with running_host(root) as client:
+            calls = [
+                (client.Health, pb.HealthRequest()),
+                (client.Handshake, pb.HandshakeRequest(principal="electron-main", protocol_version=1)),
+                (client.CreateSession, pb.CreateSessionRequest(project_root=str(root))),
+                (client.GetSession, pb.GetSessionRequest()),
+                (client.GrantCapability, pb.GrantCapabilityRequest()),
+                (client.ExecuteTool, pb.ExecuteToolRequest(tool_name="Read", args_json="{}")),
+                (client.GetSnapshot, pb.GetSnapshotRequest()),
+            ]
+            for method, request in calls:
+                for metadata in [(), (("x-pi-host-token", "wrong"),), AUTH + AUTH]:
+                    with pytest.raises(grpc.aio.AioRpcError) as failure:
+                        await method(request, metadata=metadata, timeout=1)
+                    assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
+                    assert TOKEN not in failure.value.details()
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.SubscribeEvents(pb.SubscribeEventsRequest(), timeout=1).read()
+            assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.Handshake(
+                    pb.HandshakeRequest(principal="electron-main", protocol_version=2),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_socket_ownership_collision_and_cleanup():
+    async def run(root):
+        socket = root / "host.sock"
+        async with running_host(root) as client:
+            assert socket.stat().st_mode & 0o777 == 0o600
+            with pytest.raises(BlockingIOError):
+                await serve(str(socket), str(root / "other.sqlite"), TOKEN)
+            with pytest.raises(BlockingIOError):
+                await serve(str(root / "other.sock"), str(root / "host.sqlite"), TOKEN)
+            response = await client.Health(pb.HealthRequest(), metadata=AUTH, timeout=1)
+            assert response.status == "SERVING"
+            assert not (root / "other.sqlite").exists()
+        assert not socket.exists()
+        async with running_host(root) as client:
+            assert (await client.Health(pb.HealthRequest(), metadata=AUTH)).status == "SERVING"
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_stale_socket_can_be_reclaimed():
+    async def run(root):
+        with socket_module.socket(socket_module.AF_UNIX, socket_module.SOCK_STREAM) as stale:
+            stale.bind(str(root / "host.sock"))
+        async with running_host(root) as client:
+            assert (await client.Health(pb.HealthRequest(), metadata=AUTH)).status == "SERVING"
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+@pytest.mark.parametrize("kind", ["file", "symlink", "public_directory"])
+def test_startup_preserves_existing_files_and_rejects_public_directory(kind):
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        root = Path(folder)
+        socket = root / "host.sock"
+        original = root / "original"
+        original.write_text("keep")
+        if kind == "file":
+            socket.write_text("keep")
+        elif kind == "symlink":
+            socket.symlink_to(original)
+        else:
+            os.chmod(root, 0o755)
+        with pytest.raises((RuntimeError, PermissionError)):
+            asyncio.run(serve(str(socket), str(root / "host.sqlite"), TOKEN))
+        assert original.read_text() == "keep"
+        if kind == "file":
+            assert socket.read_text() == "keep"
+        elif kind == "symlink":
+            assert socket.is_symlink()
+        assert not (root / "host.sqlite").exists()
+
+
+def test_incompatible_database_is_preserved(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "existing.sqlite"
+    with sqlite3.connect(db) as connection:
+        connection.execute("CREATE TABLE unrelated (value TEXT)")
+        connection.execute("INSERT INTO unrelated VALUES ('keep')")
+        connection.execute("PRAGMA user_version = 42")
+    with pytest.raises(ValueError, match="supported Python Host schema"):
+        HostStore(db)
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 42
+        assert connection.execute("SELECT value FROM unrelated").fetchone()[0] == "keep"
+
+
+def test_startup_rejects_public_database_directory():
+    async def run(root):
+        runtime = root / "runtime"
+        runtime.mkdir(mode=0o700)
+        shared = root / "shared"
+        shared.mkdir(mode=0o755)
+        shared.chmod(0o755)
+        with pytest.raises(PermissionError, match="owner-only"):
+            await asyncio.wait_for(
+                serve(str(runtime / "host.sock"), str(shared / "host.sqlite"), TOKEN), 1
+            )
+        assert not (shared / "host.sqlite").exists()
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_snapshot_and_stream_recovery_are_bounded():
+    async def run(root):
+        store = HostStore(root / "host.sqlite")
+        session = store.create_session(str(root), "events")
+        for _ in range(257):
+            store.grant_capability(session["id"], str(root), "read", "workspace.read")
+        store.close()
+        async with running_host(root) as client:
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.GetSnapshot(
+                    pb.GetSnapshotRequest(session_id=session["id"]), metadata=AUTH
+                )
+            assert failure.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+            stream = client.SubscribeEvents(
+                pb.SubscribeEventsRequest(session_id=session["id"]), metadata=AUTH, timeout=2
+            )
+            revisions = [(await stream.read()).revision for _ in range(258)]
+            assert revisions == list(range(1, 259))
+            stream.cancel()
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session["id"], last_seen_revision=256),
+                metadata=AUTH,
+            )
+            assert [event.revision for event in snapshot.events] == [257, 258]
+            assert snapshot.event_revision == 258
+            assert not snapshot.requires_full_refresh
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.GetSnapshot(
+                    pb.GetSnapshotRequest(session_id=session["id"], last_seen_revision=-1),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))

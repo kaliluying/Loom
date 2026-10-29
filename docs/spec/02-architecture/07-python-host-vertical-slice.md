@@ -1,0 +1,119 @@
+# Python Host development slice
+
+- Status: Isolated development implementation
+- Date: 2026-10-29
+- Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
+  through [0344](../../adr/0344-capability-principal-and-audit-boundaries.md)
+- Contract: `packages/host-protocol/proto/agent_host/v1/host.proto`
+
+## Ownership and compatibility
+
+The normal desktop still starts the Rust Host and Node Agent Runtime.
+The isolated Python Host entry owns a separate SQLite database (schema version
+1). It must never open or migrate the shipped Rust database. Unknown schema
+versions and databases with unrelated tables are rejected before schema writes.
+No renderer entry, default runtime selection, or existing IPC contract changes.
+
+Electron Main is the sole direct production client in the target architecture.
+The development Node runner uses the same client and scenario for diagnostics;
+it is not an additional privileged product entry. The Python runtime and
+generated Protobuf modules require Python 3.10+, grpcio 1.81.1+, and Protobuf
+6.33.5+. `uv.lock` fixes runtime resolution and grpcio-tools 1.81.1 fixes code
+generation.
+
+## Local trust and lifecycle
+
+The launcher generates a fresh 256-bit random token for each Host process,
+passes it once through private stdin, and retains it only in the trusted
+client's memory. All unary and streaming RPCs authenticate `x-pi-host-token`
+metadata. Missing, incorrect or duplicate credentials return `UNAUTHENTICATED`.
+Handshake requires protocol version 1 and Principal `electron-main`.
+Extensions must not receive this bootstrap credential. Handshake itself
+neither grants a Capability nor serves as caller authentication.
+
+Unix sockets on macOS/Linux require an absolute path and are set to mode `0600`.
+Both the socket directory and database parent must belong to the current user
+and deny group/other access; new directories use `0700`, and public existing
+directories are rejected before opening SQLite. This also protects SQLite
+journals and cached file contents. Nonblocking advisory locks protect both
+the endpoint and database; live sockets, symlinks and non-socket files are never
+replaced. Refused stale sockets can be reclaimed. Shutdown stops gRPC, closes
+SQLite, removes only the owned socket, and releases locks even if server stop
+is cancelled. Clients bound unary waits and explicitly own/cancel streams.
+The Electron development runner owns an isolated process group, escalates
+timeout/interruption from SIGTERM to SIGKILL, waits for the group to terminate,
+and removes its temporary profile and fixture state.
+
+This boundary does not sandbox arbitrary native code running as the same OS
+user. Windows Named Pipe transport is a target decision and is explicitly
+unsupported in this implementation.
+
+## Session and Read
+
+The Host creates and retrieves durable Sessions. Project roots must resolve to
+existing directories; the stored root is canonical. Titles have a 256-character
+limit. A Session-scoped `read` / `workspace.read` grant must match that root and
+does not authorize another Session.
+
+`ExecuteTool` accepts only `Read`; nonempty Turn/Task identities are rejected
+until their ownership model is implemented. Read requires a ToolCall ID,
+idempotency key and file path. IDs and keys contain 1 to 256 characters.
+`maxBytes` is an integer (not boolean) from 1 to 1,048,576, default 1,048,576.
+The Host reads at most `maxBytes + 1`, returns truncated UTF-8 text with
+replacement decoding and SHA-256 of the returned bytes, and never opens
+special files as ordinary text.
+
+Canonical containment checks reject traversal and out-of-project symlinks.
+Opening each canonical component relative to an anchored directory descriptor
+with `O_NOFOLLOW` also rejects directory or file symlinks swapped in after
+validation.
+
+Read idempotency is scoped by Session and includes ToolCall identity, tool and
+arguments. The same request returns the committed original result, including
+after restart or fixture changes; a conflicting request returns
+`ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. A serialized SQLite transaction
+commits the result and success event together. This version does not promise
+idempotent Session or grant creation, revoke grants, or execute mutating tools.
+
+## Event recovery and bounds
+
+Events have stable IDs and global monotonic revisions; Session-filtered streams
+may therefore contain gaps. Snapshot atomically returns the Session, current
+revision and that Session's events after the caller's revision. Negative or
+future revisions return `INVALID_ARGUMENT`. The first-slice history is retained,
+so `requires_full_refresh` stays false. Snapshot is limited to 256 events;
+larger catch-up requests return `RESOURCE_EXHAUSTED` rather than silently
+skipping events. Subscription fetches pages of at most 128 and can replay
+larger histories before switching to live polling.
+
+This is not yet a full state projection or a retained-history compaction
+protocol. Full recovery, bounded subscriber admission, Artifacts, permission
+revocation, Turn/Task leases and structured security audit decisions must be
+completed before replacing the existing Host.
+
+## Acceptance
+
+Run from the request worktree using the provisioned dependencies:
+
+```sh
+uv run --locked --directory apps/python-host pytest -q
+pnpm --filter @pi-desktop/desktop typecheck
+pnpm test:e2e:python-host
+pnpm test:e2e:python-host-electron
+```
+
+Both process scenarios create a fixture project, deny an ungranted Read,
+grant scope, Read, retry concurrently, reject conflict, receive and cancel
+events, restart the Host, reject the previous token, and recover persistent
+state and event delivery. Python boundary tests also force a symlink swap,
+inject an SQLite failure, preserve incompatible databases, and exercise
+socket collision, stale socket reclamation and cancelled shutdown.
+The Node command also runs a timeout regression with a real authenticated
+Python Host and a parent that ignores SIGTERM; both the child process and the
+temporary profile must be gone when the runner returns.
+An early-exiting parent with a TERM-resistant descendant also exercises repeated
+interruptions during cleanup; handlers remain installed through group termination
+and profile removal.
+
+These checks prove the isolated capability path. They do not prove normal
+desktop startup, renderer integration, installer packaging or Windows support.

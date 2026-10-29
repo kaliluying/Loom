@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import secrets
+import signal
+import stat
+import sys
+from pathlib import Path
+from typing import AsyncIterator
+
+import grpc
+
+from agent_host.v1 import host_pb2, host_pb2_grpc
+from .store import HostStore
+
+PROTOCOL_VERSION = 1
+HOST_VERSION = "python-host-vslice-0.1"
+
+
+def _session_message(row):
+    return host_pb2.Session(
+        id=row["id"],
+        project_root=row["project_root"],
+        title=row["title"],
+        status=row["status"],
+        created_at_ms=row["created_at_ms"],
+        updated_at_ms=row["updated_at_ms"],
+    )
+
+
+def _event_message(row):
+    return host_pb2.HostEvent(
+        event_id=row["event_id"],
+        revision=row["revision"],
+        type=row["type"],
+        session_id=row["session_id"],
+        payload_json=row["payload_json"],
+        terminal=bool(row["terminal"]),
+    )
+
+
+def _private_directory(path: Path) -> None:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        raise PermissionError("Python Host requires owner-only state directories")
+
+
+class HostControlServicer(host_pb2_grpc.HostControlServicer):
+    def __init__(self, store: HostStore, auth_token: str) -> None:
+        if len(auth_token) != 64 or any(char not in "0123456789abcdef" for char in auth_token):
+            raise ValueError("Host bootstrap requires a 256-bit token")
+        self._store = store
+        self._auth_token = auth_token
+
+    async def _authorize(self, context) -> None:
+        tokens = [
+            value for key, value in context.invocation_metadata() if key == "x-pi-host-token"
+        ]
+        if len(tokens) != 1 or not secrets.compare_digest(tokens[0], self._auth_token):
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED, "trusted Host client required")
+
+    async def Health(self, request, context):
+        await self._authorize(context)
+        return host_pb2.HealthResponse(
+            status="SERVING", host_version=HOST_VERSION, protocol_version=PROTOCOL_VERSION
+        )
+
+    async def Handshake(self, request, context):
+        await self._authorize(context)
+        if request.protocol_version != PROTOCOL_VERSION:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "unsupported protocol version")
+        if request.principal != "electron-main":
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "unsupported client principal")
+        return host_pb2.HandshakeResponse(
+            protocol_version=PROTOCOL_VERSION,
+            host_version=HOST_VERSION,
+            server_principal="python-host",
+            capabilities=["sessions", "workspace.read", "events.snapshot", "events.subscribe"],
+        )
+
+    async def CreateSession(self, request, context):
+        await self._authorize(context)
+        try:
+            return _session_message(self._store.create_session(request.project_root, request.title))
+        except (ValueError, OSError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid project directory")
+
+    async def GetSession(self, request, context):
+        await self._authorize(context)
+        try:
+            return _session_message(self._store.get_session(request.session_id))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def GrantCapability(self, request, context):
+        await self._authorize(context)
+        try:
+            row = self._store.grant_capability(
+                request.session_id,
+                request.project_root,
+                request.capability,
+                request.capability_class,
+            )
+            return host_pb2.CapabilityGrant(
+                id=row["id"],
+                session_id=row["session_id"],
+                project_root=row["project_root"],
+                capability=row["capability"],
+                capability_class=row["capability_class"],
+                revoked=bool(row["revoked"]),
+                created_at_ms=row["created_at_ms"],
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except (ValueError, OSError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid capability scope")
+
+    async def ExecuteTool(self, request, context):
+        await self._authorize(context)
+        if request.tool_name != "Read":
+            await context.abort(grpc.StatusCode.UNIMPLEMENTED, "only Read is available in the first slice")
+        if request.turn_id or request.task_id:
+            await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Turn and Task ownership is not implemented")
+        try:
+            args = json.loads(request.args_json)
+            if not isinstance(args, dict):
+                raise ValueError("tool arguments must be a JSON object")
+            result = self._store.execute_read(
+                request.session_id,
+                request.tool_call_id,
+                args,
+                request.idempotency_key,
+            )
+            return host_pb2.ToolResult(
+                status=result["status"],
+                content=[host_pb2.ToolContent(kind=item["kind"], text=item["text"]) for item in result["content"]],
+                truncated=result["truncated"],
+                event_revision=result.get("eventRevision", 0),
+                result_hash=result["sha256"],
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+                return
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except FileNotFoundError:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Read file not found")
+        except OSError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Read path cannot be opened safely")
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def GetSnapshot(self, request, context):
+        await self._authorize(context)
+        try:
+            snapshot = self._store.snapshot(request.session_id, request.last_seen_revision)
+            return host_pb2.Snapshot(
+                session=_session_message(snapshot["session"]),
+                session_id=request.session_id,
+                event_revision=snapshot["event_revision"],
+                events=[_event_message(row) for row in snapshot["events"]],
+                requires_full_refresh=snapshot["requires_full_refresh"],
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OverflowError as error:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+
+    async def SubscribeEvents(self, request, context) -> AsyncIterator[host_pb2.HostEvent]:
+        await self._authorize(context)
+        try:
+            rows = self._store.events_after(request.session_id, request.after_revision)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        revision = request.after_revision
+        while not context.done():
+            for row in rows:
+                revision = row["revision"]
+                yield _event_message(row)
+            await asyncio.sleep(0.05)
+            rows = self._store.events_after(request.session_id, revision)
+
+
+async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
+    if os.name == "nt":
+        raise RuntimeError("Named Pipe transport is not implemented in the Python Host yet")
+    import fcntl
+
+    socket = Path(socket_path)
+    if not socket.is_absolute():
+        raise ValueError("Host socket path must be absolute")
+    _private_directory(socket.parent)
+    lock_fd = os.open(f"{socket}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    db_lock_fd = None
+    store = None
+    server = None
+    socket_identity = None
+    loop = asyncio.get_running_loop()
+    handlers = []
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        database = Path(db_path).resolve()
+        _private_directory(database.parent)
+        db_lock_fd = os.open(f"{database}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        fcntl.flock(db_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if socket.is_symlink() or (
+            socket.exists() and not stat.S_ISSOCK(socket.lstat().st_mode)
+        ):
+            raise RuntimeError("refusing to replace a non-socket path")
+        if socket.exists():
+            import socket as socket_module
+
+            with socket_module.socket(socket_module.AF_UNIX, socket_module.SOCK_STREAM) as probe:
+                probe.settimeout(0.5)
+                try:
+                    probe.connect(str(socket))
+                except ConnectionRefusedError:
+                    socket.unlink()
+                else:
+                    raise RuntimeError("Python Host is already running at the socket")
+        store = HostStore(database)
+        server = grpc.aio.server(options=[("grpc.max_receive_message_length", 1_048_576)])
+        host_pb2_grpc.add_HostControlServicer_to_server(
+            HostControlServicer(store, auth_token), server
+        )
+        server.add_insecure_port(f"unix://{socket}")
+        await server.start()
+        socket_identity = socket.stat().st_ino
+        os.chmod(socket, 0o600)
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, lambda: asyncio.create_task(server.stop(1)))
+            handlers.append(sig)
+        await server.wait_for_termination()
+    finally:
+        for sig in handlers:
+            loop.remove_signal_handler(sig)
+        try:
+            if server is not None:
+                await server.stop(0)
+        finally:
+            try:
+                if store is not None:
+                    store.close()
+                if socket_identity is not None and socket.exists() and socket.stat().st_ino == socket_identity:
+                    socket.unlink()
+            finally:
+                if db_lock_fd is not None:
+                    os.close(db_lock_fd)
+                os.close(lock_fd)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--socket", required=True)
+    parser.add_argument("--db", required=True)
+    args = parser.parse_args()
+    # The launcher supplies this per-process secret on a private pipe, never argv.
+    auth_token = sys.stdin.readline(130).strip()
+    asyncio.run(serve(args.socket, args.db, auth_token))
+
+
+if __name__ == "__main__":
+    main()

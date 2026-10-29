@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, watch } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { runElectronHostE2E } from "../e2e-python-host-electron.mjs";
+
+test("a runner timeout terminates its real Python Host and removes its profile", {
+  skip: process.platform === "win32",
+  timeout: 20_000,
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), "ph-runner-"));
+  const pidFile = join(root, "pid.json");
+  const fixture = join(root, "parent.mjs");
+  let pid;
+  try {
+    await writeFile(fixture, `
+      import { spawn } from "node:child_process";
+      import { writeFile } from "node:fs/promises";
+      import { join } from "node:path";
+      import { PythonHostClient } from ${JSON.stringify(pathToFileURL(resolve("apps/desktop/electron/main/python-host-client.ts")).href)};
+      const profile = process.env.PI_PYTHON_HOST_TEST_PROFILE;
+      const child = spawn(${JSON.stringify(resolve("apps/python-host/.venv/bin/python"))},
+        ["-m", "pi_host.server", "--socket", join(profile, "host.sock"),
+          "--db", join(profile, "host.sqlite")],
+        { cwd: ${JSON.stringify(resolve("apps/python-host"))}, stdio: ["pipe", "ignore", "ignore"] });
+      child.stdin.end("1".repeat(64) + "\\n");
+      process.on("SIGTERM", () => {});
+      const client = new PythonHostClient({
+        socketPath: join(profile, "host.sock"), authToken: "1".repeat(64),
+        protoPath: ${JSON.stringify(resolve("packages/host-protocol/proto/agent_host/v1/host.proto"))},
+      });
+      await client.connect();
+      if ((await client.health()).status !== "SERVING") throw new Error("Host is not ready");
+      client.close();
+      await writeFile(process.argv[2], JSON.stringify({ pid: child.pid, profile }));
+      setInterval(() => {}, 1000);
+    `);
+    await assert.rejects(
+      runElectronHostE2E(process.execPath, ["--experimental-strip-types", fixture, pidFile], 5_000),
+      /SIGKILL|timed out/,
+    );
+    const metadata = JSON.parse(await readFile(pidFile, "utf8"));
+    pid = metadata.pid;
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.equal(existsSync(metadata.profile), false);
+  } finally {
+    if (pid) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("repeated interruptions during cleanup still reap a TERM-resistant descendant", {
+  skip: process.platform === "win32",
+  timeout: 20_000,
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), "ph-interrupt-"));
+  const marker = join(root, "signals");
+  const pidFile = join(root, "pid.json");
+  const fixture = join(root, "parent.mjs");
+  const pythonCode = `
+import signal
+from pathlib import Path
+def on_term(*_):
+    with Path(${JSON.stringify(marker)}).open("a") as output:
+        output.write("T")
+signal.signal(signal.SIGTERM, on_term)
+print("ready", flush=True)
+while True:
+    signal.pause()
+`;
+  await writeFile(fixture, `
+    import { spawn } from "node:child_process";
+    import { writeFile } from "node:fs/promises";
+    const child = spawn(${JSON.stringify(resolve("apps/python-host/.venv/bin/python"))},
+      ["-c", ${JSON.stringify(pythonCode)}], { stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.once("data", async () => {
+      await writeFile(process.argv[2], JSON.stringify({
+        pid: child.pid, profile: process.env.PI_PYTHON_HOST_TEST_PROFILE,
+      }));
+      process.exit(0);
+    });
+  `);
+  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { runElectronHostE2E } from ${JSON.stringify(new URL("../e2e-python-host-electron.mjs", import.meta.url).href)};
+    process.exitCode = await runElectronHostE2E(${JSON.stringify(process.execPath)},
+      [${JSON.stringify(fixture)}, ${JSON.stringify(pidFile)}]);
+  `], { stdio: "ignore" });
+  const closed = new Promise((done, reject) => {
+    wrapper.once("error", reject);
+    wrapper.once("close", (code, signal) => done({ code, signal }));
+  });
+  async function waitForSignals(count) {
+    let watcher;
+    let timeout;
+    try {
+      await new Promise((done, reject) => {
+        const check = () => {
+          if (existsSync(marker) && readFileSync(marker, "utf8").length >= count) done();
+        };
+        watcher = watch(root, check);
+        watcher.on("error", reject);
+        timeout = setTimeout(() => reject(new Error("descendant did not receive forwarded signals")), 3_000);
+        check();
+      });
+    } finally {
+      watcher?.close();
+      clearTimeout(timeout);
+    }
+  }
+  try {
+    await waitForSignals(1);
+    wrapper.kill("SIGINT");
+    await waitForSignals(2);
+    wrapper.kill("SIGINT");
+    await waitForSignals(3);
+    assert.deepEqual(await closed, { code: 0, signal: null });
+    const metadata = JSON.parse(await readFile(pidFile, "utf8"));
+    assert.throws(() => process.kill(metadata.pid, 0), { code: "ESRCH" });
+    assert.equal(existsSync(metadata.profile), false);
+  } finally {
+    if (wrapper.exitCode === null && wrapper.signalCode === null) wrapper.kill("SIGKILL");
+    await closed;
+    if (existsSync(pidFile)) {
+      const { pid, profile } = JSON.parse(await readFile(pidFile, "utf8"));
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+      await rm(profile, { recursive: true, force: true });
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -47,6 +47,9 @@ docs/image/pi_logo.webp
 coverage/
 .cache/
 .turbo/
+**/__pycache__/
+apps/python-host/.venv/
+apps/python-host/.pytest_cache/
 
 # Local runtime data
 .pi-desktop/

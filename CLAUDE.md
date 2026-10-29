@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-09-26.1
+Policy-Sync: 2026-10-29.1
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -338,3 +338,19 @@ Security reports are private via `SECURITY.md` — never open a public issue for
 | Cross-cutting protocol types | `packages/shared/` |
 
 When unsure which layer owns a concern, follow the frozen process model and existing domain modules — do not invent a new boundary without an ADR.
+
+## Agent skills
+
+### Issue tracker
+
+Before reading or publishing issues and specs, use the local Markdown
+tracker defined in `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Before assigning triage state, read `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Before domain analysis, read the single-context conventions in
+`docs/agents/domain.md`.

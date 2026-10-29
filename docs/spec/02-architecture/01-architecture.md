@@ -2,6 +2,10 @@
 
 ## 1. Overview
 
+The following diagram describes normal desktop startup. An isolated
+[Python Host development slice](07-python-host-vertical-slice.md) validates
+the accepted migration target without replacing this production path.
+
 PI-Desktop uses a layered desktop architecture:
 
 ```text

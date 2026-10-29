@@ -16,15 +16,15 @@ The rules below govern every change to the PI-Desktop codebase and documentation
 
 - Every code, config, or UX change that alters observable behavior must update the relevant `docs/spec/` document before or alongside the change.
 - Architectural boundary changes (process model, IPC contract, storage ownership, security boundary) also require an ADR — see `docs/adr/README.md`.
-- Pure refactor that preserves behavior and API contracts does not require spec updates, but must still be committed (R2).
+- Pure refactor that preserves behavior and API contracts does not require spec updates.
 
-### R2 — Commit-per-change
+### R2 — Commit on request
 
-> **Every completed logical change must be git committed.**
+> **Commit only when the user asks, as required by `AGENTS.md` section 17.**
 
-- No large uncommitted piles of work. Each logical unit of work — a feature, a fix, a spec update, a chore — gets its own commit.
-- Uncommitted work at session end is a violation of this rule.
-- If a change is incomplete, either commit it as a draft with a `WIP:` prefix or roll it back.
+- Keep each logical change coherent and reviewable. Report uncommitted work and
+  validation honestly; do not discard or auto-commit it to satisfy workflow.
+- A commit request does not authorize push, publication, PR creation or merge.
 
 ### R3 — E2E coverage doc
 
