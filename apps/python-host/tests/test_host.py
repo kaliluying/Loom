@@ -1,9 +1,197 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
 from pi_host.store import HostStore
+
+
+def test_create_session_retry_recovers_normalized_result_across_restart(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    db = tmp_path / "host.sqlite"
+    store = HostStore(db)
+    try:
+        first = dict(store.create_session(str(root), "", idempotency_key="create-1"))
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            retries = list(executor.map(
+                lambda _: dict(store.create_session(
+                    str(alias), "Untitled session", idempotency_key="create-1"
+                )),
+                range(4),
+            ))
+        assert retries == [first] * 4
+        assert [event["type"] for event in store.events_after(first["id"], 0)] == [
+            "session.created"
+        ]
+    finally:
+        store.close()
+
+    restarted = HostStore(db)
+    try:
+        assert dict(restarted.create_session(
+            str(root), "", idempotency_key="create-1"
+        )) == first
+        assert dict(restarted.get_session(first["id"])) == first
+    finally:
+        restarted.close()
+
+
+def test_grant_retry_recovers_one_approval_across_restart(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    db = tmp_path / "host.sqlite"
+    store = HostStore(db)
+    try:
+        session = store.create_session(str(root), "approval")
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            results = list(executor.map(
+                lambda _: dict(store.grant_capability(
+                    session["id"], str(alias), "read", "workspace.read",
+                    idempotency_key="approval-1",
+                )),
+                range(4),
+            ))
+        assert results == [results[0]] * 4
+        assert store.has_capability(session["id"], "read", "workspace.read")
+        before = store.snapshot(session["id"], 0)
+        assert [event["type"] for event in before["events"]] == [
+            "session.created", "capability.granted"
+        ]
+    finally:
+        store.close()
+
+    restarted = HostStore(db)
+    try:
+        assert dict(restarted.grant_capability(
+            session["id"], str(root), "read", "workspace.read",
+            idempotency_key="approval-1",
+        )) == results[0]
+        assert restarted.snapshot(session["id"], 0)["event_revision"] == before["event_revision"]
+    finally:
+        restarted.close()
+
+
+@pytest.mark.parametrize("changed", ["session", "missing-session", "project", "capability", "class", "operation"])
+def test_grant_key_rejects_changed_command_identity(tmp_path: Path, changed: str) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    store = HostStore(tmp_path / "host.sqlite")
+    try:
+        session = store.create_session(str(project), "first")
+        other = store.create_session(str(project), "other")
+        store.grant_capability(
+            session["id"], str(project), "read", "workspace.read", "grant"
+        )
+        before = store.snapshot(session["id"], 0)["event_revision"]
+        with pytest.raises(RuntimeError, match="IDEMPOTENCY_CONFLICT"):
+            if changed == "operation":
+                store.create_session(str(project), "first", "grant")
+            else:
+                store.grant_capability(
+                    other["id"] if changed == "session" else
+                    "sess_missing" if changed == "missing-session" else session["id"],
+                    str(tmp_path if changed == "project" else project),
+                    "write" if changed == "capability" else "read",
+                    "workspace.write" if changed == "class" else "workspace.read",
+                    "grant",
+                )
+        assert store.snapshot(session["id"], 0)["event_revision"] == before
+        assert not store.has_capability(other["id"], "read", "workspace.read")
+    finally:
+        store.close()
+
+
+def test_simultaneous_command_admission_serializes_across_connections(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    stores = [HostStore(tmp_path / "host.sqlite") for _ in range(4)]
+    barrier = Barrier(4)
+    try:
+        def create(store):
+            barrier.wait(timeout=3)
+            return dict(store.create_session(str(project), "first", "create"))
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            sessions = list(executor.map(create, stores))
+        assert sessions == [sessions[0]] * 4
+
+        def grant(store):
+            barrier.wait(timeout=3)
+            return dict(store.grant_capability(
+                sessions[0]["id"], str(project), "read", "workspace.read", "grant"
+            ))
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            grants = list(executor.map(grant, stores))
+        assert grants == [grants[0]] * 4
+        assert [event["type"] for event in stores[0].events_after(sessions[0]["id"], 0)] == [
+            "session.created", "capability.granted"
+        ]
+    finally:
+        for store in stores:
+            store.close()
+
+
+def test_concurrent_conflicting_commands_commit_only_one_result(tmp_path: Path) -> None:
+    store = HostStore(tmp_path / "host.sqlite")
+    barrier = Barrier(2)
+    try:
+        def create(title):
+            barrier.wait(timeout=3)
+            return dict(store.create_session(str(tmp_path), title, "one-key"))
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(create, title) for title in ["first", "second"]]
+        results = [future.result() for future in futures if future.exception() is None]
+        failures = [future.exception() for future in futures if future.exception() is not None]
+        assert len(results) == len(failures) == 1
+        assert isinstance(failures[0], RuntimeError)
+        assert str(failures[0]) == "IDEMPOTENCY_CONFLICT"
+        winner = results[0]
+        assert dict(store.create_session(str(tmp_path), winner["title"], "one-key")) == winner
+        assert [event["type"] for event in store.events_after(winner["id"], 0)] == [
+            "session.created"
+        ]
+    finally:
+        store.close()
+
+
+def test_optional_command_keys_preserve_legacy_creation_and_bound_supplied_keys(tmp_path: Path) -> None:
+    store = HostStore(tmp_path / "host.sqlite")
+    try:
+        first = store.create_session(str(tmp_path), "legacy")
+        second = store.create_session(str(tmp_path), "legacy", "")
+        assert first["id"] != second["id"]
+        grants = [
+            store.grant_capability(first["id"], str(tmp_path), "read", "workspace.read"),
+            store.grant_capability(first["id"], str(tmp_path), "read", "workspace.read", ""),
+        ]
+        assert grants[0]["id"] != grants[1]["id"]
+        for request in [
+            lambda key: store.create_session(str(tmp_path), "bounded", key),
+            lambda key: store.grant_capability(
+                second["id"], str(tmp_path), "read", "workspace.read", key
+            ),
+        ]:
+            with pytest.raises(ValueError, match="idempotency_key"):
+                request("x" * 257)
+        session = store.create_session(str(tmp_path), "bounded", "x" * 256)
+        assert dict(store.create_session(str(tmp_path), "bounded", "x" * 256)) == dict(session)
+        grant = store.grant_capability(
+            second["id"], str(tmp_path), "read", "workspace.read", "y" * 256
+        )
+        assert dict(store.grant_capability(
+            second["id"], str(tmp_path), "read", "workspace.read", "y" * 256
+        )) == dict(grant)
+        assert not store.has_capability(session["id"], "read", "workspace.read")
+    finally:
+        store.close()
 
 
 def test_read_requires_session_grant_and_retries_idempotently(tmp_path: Path) -> None:

@@ -103,10 +103,28 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
       unauthorized.close();
     }
     await assert.rejects(client.createSession(join(root, "missing"), "invalid"), hasCode(3));
-    const session = await client.createSession(project, "vertical slice");
+    await symlink(project, join(root, "project-alias"));
+    // Discard the response as if transport delivery was lost after commit.
+    await client.createSession(project, "vertical slice", "create-session").then(() => undefined);
+    const sessions = await Promise.all(Array.from({ length: 4 }, () =>
+      client.createSession(join(root, "project-alias"), "vertical slice", "create-session"),
+    ));
+    const session = sessions[0];
+    assert.ok(sessions.every((retry) => JSON.stringify(retry) === JSON.stringify(session)));
+    await assert.rejects(client.createSession(project, "different", "create-session"), hasCode(6));
+    await assert.rejects(client.createSession(root, "vertical slice", "create-session"), hasCode(6));
     await assert.rejects(client.executeRead(session.id, "denied", "README.md", "denied"), hasCode(7));
     await assert.rejects(client.grantCapability(session.id, root), hasCode(7));
-    await client.grantCapability(session.id, project);
+    await client.grantCapability(session.id, project, "grant-read").then(() => undefined);
+    const grants = await Promise.all(Array.from({ length: 4 }, () =>
+      client.grantCapability(session.id, join(root, "project-alias"), "grant-read"),
+    ));
+    const grant = grants[0];
+    assert.ok(grants.every((retry) => JSON.stringify(retry) === JSON.stringify(grant)));
+    await assert.rejects(client.grantCapability(session.id, project, "create-session"), hasCode(6));
+    const other = await client.createSession(project, "legacy caller");
+    await assert.rejects(client.grantCapability(other.id, project, "grant-read"), hasCode(6));
+    await assert.rejects(client.executeRead(other.id, "unapproved", "README.md", "unapproved"), hasCode(7));
     await assert.rejects(client.executeRead(session.id, "escape", "outside-link", "escape"), hasCode(7));
     const first = await client.executeRead(session.id, "call-1", "README.md", "idem-1");
     const retries = await Promise.all(
@@ -137,6 +155,8 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
       staleClient.close();
     }
     assert.equal((await host.client.getSession(session.id)).title, session.title);
+    assert.deepEqual(await host.client.createSession(project, "vertical slice", "create-session"), session);
+    assert.deepEqual(await host.client.grantCapability(session.id, project, "grant-read"), grant);
     assert.deepEqual(await host.client.executeRead(session.id, "call-1", "README.md", "idem-1"), first);
     const recovered = await host.client.getSnapshot(session.id, snapshot.eventRevision);
     assert.equal(recovered.events.length, 1);

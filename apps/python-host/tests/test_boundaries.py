@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sqlite3
+import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -98,6 +99,59 @@ def test_result_and_event_roll_back_together(workspace, tmp_path):
         store.execute_read(session_id, "call", {"path": "readme"}, "key")
     assert store.snapshot(session_id, 0)["event_revision"] == before
     assert not any(row["type"] == "tool.succeeded" for row in store.events_after(session_id, 0))
+
+
+@pytest.mark.parametrize("command", ["session", "grant"])
+@pytest.mark.parametrize("failed_table", ["events", "idempotency"])
+def test_command_state_event_and_retry_record_roll_back_together(
+    tmp_path, monkeypatch, command, failed_table
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    db = tmp_path / "host.sqlite"
+    store = HostStore(db)
+    session = store.create_session(str(project), "baseline")
+    before = store.snapshot(session["id"], 0)["event_revision"]
+    fixed_id = uuid.UUID(int=1)
+    monkeypatch.setattr(uuid, "uuid4", lambda: fixed_id)
+
+    def request(host):
+        if command == "session":
+            return host.create_session(str(project), "new", "retry")
+        return host.grant_capability(
+            session["id"], str(project), "read", "workspace.read", "retry"
+        )
+
+    try:
+        with sqlite3.connect(db) as connection:
+            connection.execute(
+                f"""CREATE TRIGGER reject_commit BEFORE INSERT ON {failed_table}
+                    BEGIN SELECT RAISE(ABORT, 'injected failure'); END"""
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="injected failure"):
+            request(store)
+        assert store.snapshot(session["id"], 0)["event_revision"] == before
+        if command == "session":
+            with pytest.raises(KeyError):
+                store.get_session(f"sess_{fixed_id.hex}")
+        else:
+            assert not store.has_capability(session["id"], "read", "workspace.read")
+        with sqlite3.connect(db) as connection:
+            connection.execute("DROP TRIGGER reject_commit")
+    finally:
+        store.close()
+
+    restarted = HostStore(db)
+    try:
+        result = dict(request(restarted))
+        assert dict(request(restarted)) == result
+        owner = result["id"] if command == "session" else session["id"]
+        events = restarted.events_after(owner, before)
+        assert [event["type"] for event in events] == [
+            "session.created" if command == "session" else "capability.granted"
+        ]
+    finally:
+        restarted.close()
 
 
 @pytest.mark.parametrize("max_bytes", [True, 0, -1, 1_048_577, "5"])

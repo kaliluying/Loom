@@ -35,17 +35,24 @@
 - **Preconditions:** Isolated request worktree, macOS/Linux Unix sockets,
   existing Python/Node/Electron toolchains, no real provider or user profile.
 - **Steps:** Bootstrap a Python Host with a private token; reject unauthenticated
-  commands and another Principal. Create a Session, deny Read before a grant,
-  reject a different project scope and symlink escape, grant `workspace.read`,
-  Read, retry concurrently and reject an idempotency conflict. Receive/cancel
+  commands and another Principal. Discard first Session/grant responses to model
+  response loss and recover original identities with concurrent retries through
+  canonical project aliases. Reject command key reuse with a changed operation,
+  title, project, or Session. Deny Read before a grant, reject a different project
+  scope and symlink escape, grant `workspace.read`, Read, retry concurrently and
+  reject an idempotency conflict. Receive/cancel
   event streams, stop/restart Host, reject its old token, and recover the
-  Session, original result, Snapshot and events.
-- **Expected:** One committed result/event for duplicate reads; project and
+  Session, original grant and Read results, Snapshot and events.
+- **Expected:** One committed identity/event for duplicate Session/grant
+  commands, including after restart; one result/event for duplicate reads; project and
   Session boundaries remain enforced; reconnect neither loses nor duplicates
   persisted events. Normal desktop Host selection is unchanged.
 - **Coverage:** Shared real process scenario
   `scripts/e2e/python-host-scenario.mts`; `apps/python-host/tests/` adds
-  transaction rollback, forced symlink replacement, bounded I/O, all-RPC
+  command state/event/cache rollback under injected persistence failure,
+  simultaneous command admission over separate SQLite connections,
+  optional-key compatibility and key bounds, transaction rollback,
+  forced symlink replacement, bounded I/O, all-RPC
   authentication, incompatible database preservation, private state directories,
   socket lifecycle and event replay beyond a single page.
   `scripts/e2e/python-host-electron-runner.test.mjs` covers forced timeout with a

@@ -38,6 +38,8 @@ message HandshakeResponse {
 message CreateSessionRequest {
   string project_root = 1;
   string title = 2;
+  // Empty retains legacy non-idempotent creation.
+  string idempotency_key = 3;
 }
 
 message GetSessionRequest {
@@ -58,6 +60,8 @@ message GrantCapabilityRequest {
   string project_root = 2;
   string capability = 3;
   string capability_class = 4;
+  // Shares the Host-wide command key namespace with CreateSession.
+  string idempotency_key = 5;
 }
 
 message CapabilityGrant {
