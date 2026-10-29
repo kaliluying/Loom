@@ -69,6 +69,16 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.BeginTurnRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
                 _registered_method=True)
+        self.RenewTurnLease = channel.unary_unary(
+                '/agent_host.v1.HostControl/RenewTurnLease',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RenewTurnLeaseRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
+                _registered_method=True)
+        self.ReconnectTurn = channel.unary_unary(
+                '/agent_host.v1.HostControl/ReconnectTurn',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ReconnectTurnRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
+                _registered_method=True)
         self.CommitTurnResult = channel.unary_unary(
                 '/agent_host.v1.HostControl/CommitTurnResult',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.CommitTurnResultRequest.SerializeToString,
@@ -181,6 +191,18 @@ class HostControlServicer:
         raise NotImplementedError('Method not implemented!')
 
     def BeginTurn(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RenewTurnLease(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReconnectTurn(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -306,6 +328,16 @@ def add_HostControlServicer_to_server(servicer, server):
             'BeginTurn': grpc.unary_unary_rpc_method_handler(
                     servicer.BeginTurn,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.BeginTurnRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.SerializeToString,
+            ),
+            'RenewTurnLease': grpc.unary_unary_rpc_method_handler(
+                    servicer.RenewTurnLease,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RenewTurnLeaseRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.SerializeToString,
+            ),
+            'ReconnectTurn': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReconnectTurn,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ReconnectTurnRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.SerializeToString,
             ),
             'CommitTurnResult': grpc.unary_unary_rpc_method_handler(
@@ -567,6 +599,60 @@ class HostControl:
             target,
             '/agent_host.v1.HostControl/BeginTurn',
             agent__host_dot_v1_dot_host__pb2.BeginTurnRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RenewTurnLease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RenewTurnLease',
+            agent__host_dot_v1_dot_host__pb2.RenewTurnLeaseRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReconnectTurn(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ReconnectTurn',
+            agent__host_dot_v1_dot_host__pb2.ReconnectTurnRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
             options,
             channel_credentials,

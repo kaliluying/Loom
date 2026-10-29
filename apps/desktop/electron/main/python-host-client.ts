@@ -40,6 +40,7 @@ export type HostSession = {
 export type HostTurnAdmission = {
   turnId: string;
   sessionId: string;
+  taskId: string;
   runtimeGeneration: number;
   owner: string;
   leaseToken: string;
@@ -49,6 +50,7 @@ export type HostTurnAdmission = {
 export type HostTurnResult = {
   turnId: string;
   sessionId: string;
+  taskId: string;
   status: string;
   runtimeGeneration: number;
   messagesJson: string[];
@@ -85,6 +87,19 @@ export type HostSnapshot = {
   requiresFullRefresh: boolean;
   hasMore: boolean;
   nextRevision: number;
+  turns: HostTurnState[];
+};
+
+export type HostTurnState = {
+  turnId: string;
+  sessionId: string;
+  taskId: string;
+  status: string;
+  runtimeGeneration: number;
+  owner: string;
+  leaseExpiresAtMs: number;
+  errorCode: string;
+  resultHash: string;
 };
 
 export type HostEvent = {
@@ -145,6 +160,8 @@ type HostStub = grpc.Client & {
   grantCapability: UnaryMethod;
   revokeCapability: UnaryMethod;
   beginTurn: UnaryMethod;
+  renewTurnLease: UnaryMethod;
+  reconnectTurn: UnaryMethod;
   commitTurnResult: UnaryMethod;
   getTurn: UnaryMethod;
   executeTool: UnaryMethod;
@@ -257,13 +274,47 @@ export class PythonHostClient {
     return this.call("revokeCapability", { sessionId, projectRoot, grantId });
   }
 
-  beginTurn(sessionId: string, runtimeGeneration: number, owner = "electron-main"): Promise<HostTurnAdmission> {
-    return this.call("beginTurn", { sessionId, runtimeGeneration, owner });
+  beginTurn(
+    sessionId: string,
+    runtimeGeneration: number,
+    owner = "electron-main",
+    taskId = "",
+  ): Promise<HostTurnAdmission> {
+    return this.call("beginTurn", { sessionId, runtimeGeneration, owner, taskId });
+  }
+
+  renewTurnLease(input: {
+    turnId: string;
+    sessionId: string;
+    taskId?: string;
+    runtimeGeneration: number;
+    owner: string;
+    leaseToken: string;
+  }): Promise<HostTurnAdmission> {
+    return this.call("renewTurnLease", {
+      ...input,
+      taskId: input.taskId ?? "",
+    });
+  }
+
+  reconnectTurn(input: {
+    turnId: string;
+    sessionId: string;
+    taskId?: string;
+    runtimeGeneration: number;
+    owner: string;
+    leaseToken: string;
+  }): Promise<HostTurnAdmission> {
+    return this.call("reconnectTurn", {
+      ...input,
+      taskId: input.taskId ?? "",
+    });
   }
 
   commitTurnResult(input: {
     turnId: string;
     sessionId: string;
+    taskId?: string;
     runtimeGeneration: number;
     owner: string;
     leaseToken: string;
@@ -276,6 +327,7 @@ export class PythonHostClient {
     return this.call("commitTurnResult", {
       turnId: input.turnId,
       sessionId: input.sessionId,
+      taskId: input.taskId ?? "",
       runtimeGeneration: input.runtimeGeneration,
       owner: input.owner,
       leaseToken: input.leaseToken,
@@ -296,6 +348,7 @@ export class PythonHostClient {
     toolCallId: string,
     path: string,
     idempotencyKey: string,
+    lease?: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
   ): Promise<HostToolResult> {
     return this.call("executeTool", {
       sessionId,
@@ -303,6 +356,13 @@ export class PythonHostClient {
       toolName: "Read",
       argsJson: JSON.stringify({ path }),
       idempotencyKey,
+      ...(lease ? {
+        turnId: lease.turnId,
+        taskId: lease.taskId,
+        runtimeGeneration: lease.runtimeGeneration,
+        owner: lease.owner,
+        leaseToken: lease.leaseToken,
+      } : {}),
     });
   }
 
@@ -396,7 +456,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         if (error) reject(error);

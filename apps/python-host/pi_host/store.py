@@ -16,7 +16,7 @@ MAX_EVENT_PAYLOAD_BYTES = 4_096
 MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 TURN_LEASE_DURATION_MS = 30_000
 
 
@@ -48,10 +48,10 @@ class HostStore:
         project_tables = {"project_groups", "project_group_roots", "project_group_settings"}
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
         allowed_tables = base_tables | project_tables | turn_tables
-        if version not in (0, 1, 2, SCHEMA_VERSION) or tables - allowed_tables:
+        if version not in (0, 1, 2, 3, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version == SCHEMA_VERSION and (project_tables | turn_tables) - tables:
+        if version in (3, SCHEMA_VERSION) and (project_tables | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -118,6 +118,7 @@ class HostStore:
             CREATE TABLE IF NOT EXISTS turns (
                 id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL REFERENCES sessions(id),
+                task_id TEXT,
                 runtime_generation INTEGER NOT NULL,
                 owner TEXT NOT NULL,
                 lease_token TEXT NOT NULL UNIQUE,
@@ -145,9 +146,14 @@ class HostStore:
                 turn_id TEXT PRIMARY KEY REFERENCES turns(id),
                 notification_json TEXT NOT NULL
             );
-            PRAGMA user_version = 3;
             """
         )
+        if version == 3:
+            columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(turns)")
+            }
+            if "task_id" not in columns:
+                self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
         # A root belongs to at most one Python project group, including when
         # two Main callers race to create groups in the same database.
         self._connection.execute(
@@ -156,9 +162,10 @@ class HostStore:
         )
         if version in (1, 2):
             self._migrate_v1_project_groups()
-        if version in (0, 1, 2):
+        if version in (0, 1, 2, 3):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
+        self._recover_running_turns()
 
     @staticmethod
     def _now_ms() -> int:
@@ -568,8 +575,131 @@ class HostStore:
             "messages": [json.loads(row["message_json"]) for row in self.transcript(session_id)],
         }
 
+    def _recover_running_turns(self) -> None:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            rows = self._connection.execute(
+                "SELECT * FROM turns WHERE status = 'running' ORDER BY created_at_ms"
+            ).fetchall()
+            for row in rows:
+                self._interrupt_turn(row, "host_restart")
+
+    def _interrupt_turn(self, row: sqlite3.Row, reason: str) -> None:
+        if row["status"] != "running":
+            return
+        now = self._clock()
+        self._connection.execute(
+            "UPDATE turns SET status = 'interrupted', error_code = ?, updated_at_ms = ? WHERE id = ?",
+            (reason, now, row["id"]),
+        )
+        payload = {
+            "turnId": row["id"],
+            "status": "interrupted",
+            "reason": reason,
+            "runtimeGeneration": row["runtime_generation"],
+        }
+        if row["task_id"]:
+            payload["taskId"] = row["task_id"]
+        self._append_event("turn.interrupted", row["session_id"], payload)
+
+    def _turn_for_lease(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+    ) -> sqlite3.Row:
+        row = self._connection.execute(
+            "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+            (turn_id, session_id),
+        ).fetchone()
+        if row is None:
+            raise KeyError("turn not found")
+        if row["task_id"] or task_id:
+            if row["task_id"] != task_id:
+                raise PermissionError("TURN_TASK")
+        if row["status"] == "interrupted":
+            raise PermissionError("TURN_INTERRUPTED")
+        if row["status"] != "running":
+            raise PermissionError("TURN_TERMINAL")
+        if row["runtime_generation"] != runtime_generation:
+            raise PermissionError("RUNTIME_GENERATION")
+        if row["owner"] != owner:
+            raise PermissionError("TURN_OWNER")
+        if row["lease_token"] != lease_token:
+            raise PermissionError("TURN_LEASE")
+        if self._clock() >= row["lease_expires_at_ms"]:
+            self._interrupt_turn(row, "lease_expired")
+            # Preserve the terminal fence even though the caller receives an RPC error.
+            self._connection.commit()
+            raise PermissionError("LEASE_EXPIRED")
+        return row
+
+    def _renew_turn_lease(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+        event_type: str,
+    ) -> dict[str, Any]:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self._turn_for_lease(
+                turn_id, session_id, task_id, runtime_generation, owner, lease_token
+            )
+            next_token = secrets.token_hex(32)
+            now = self._clock()
+            expires = now + self._lease_duration_ms
+            self._connection.execute(
+                "UPDATE turns SET lease_token = ?, lease_expires_at_ms = ?, updated_at_ms = ? WHERE id = ?",
+                (next_token, expires, now, turn_id),
+            )
+            self._append_event(
+                event_type,
+                session_id,
+                {
+                    "turnId": turn_id,
+                    "runtimeGeneration": runtime_generation,
+                    **({"taskId": task_id} if task_id else {}),
+                },
+            )
+            return dict(self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone())
+
+    def renew_turn_lease(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+    ) -> dict[str, Any]:
+        return self._renew_turn_lease(
+            turn_id, session_id, task_id, runtime_generation, owner, lease_token,
+            "turn.lease_renewed",
+        )
+
+    def reconnect_turn(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+    ) -> dict[str, Any]:
+        return self._renew_turn_lease(
+            turn_id, session_id, task_id, runtime_generation, owner, lease_token,
+            "turn.reconnected",
+        )
+
     def begin_turn(
-        self, session_id: str, *, runtime_generation: int, owner: str
+        self, session_id: str, *, runtime_generation: int, owner: str, task_id: str = ""
     ) -> dict[str, Any]:
         if not session_id or len(session_id) > 256:
             raise ValueError("session_id must contain 1 to 256 characters")
@@ -577,34 +707,45 @@ class HostStore:
             raise ValueError("runtime_generation must be a positive integer")
         if not owner or len(owner) > 256:
             raise ValueError("owner must contain 1 to 256 characters")
+        if len(task_id) > 256:
+            raise ValueError("task_id must not exceed 256 characters")
         now = self._clock()
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             self.get_session(session_id)
             running = self._connection.execute(
-                "SELECT id FROM turns WHERE session_id = ? AND status = 'running' LIMIT 1",
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'running' LIMIT 1",
                 (session_id,),
             ).fetchone()
             if running is not None:
-                raise RuntimeError("TURN_BUSY")
+                if self._clock() >= running["lease_expires_at_ms"]:
+                    self._interrupt_turn(running, "lease_expired")
+                elif running["runtime_generation"] != runtime_generation:
+                    self._interrupt_turn(running, "runtime_replaced")
+                else:
+                    raise RuntimeError("TURN_BUSY")
             turn_id = self._id("turn")
             lease_token = secrets.token_hex(32)
             self._connection.execute(
                 """
                 INSERT INTO turns(
-                    id, session_id, runtime_generation, owner, lease_token,
+                    id, session_id, task_id, runtime_generation, owner, lease_token,
                     lease_expires_at_ms, status, created_at_ms, updated_at_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)
                 """,
                 (
-                    turn_id, session_id, runtime_generation, owner, lease_token,
+                    turn_id, session_id, task_id or None, runtime_generation, owner, lease_token,
                     now + self._lease_duration_ms, now, now,
                 ),
             )
             self._append_event(
                 "turn.started",
                 session_id,
-                {"turnId": turn_id, "runtimeGeneration": runtime_generation},
+                {
+                    "turnId": turn_id,
+                    "runtimeGeneration": runtime_generation,
+                    **({"taskId": task_id} if task_id else {}),
+                },
             )
             return dict(self._connection.execute(
                 "SELECT * FROM turns WHERE id = ?", (turn_id,)
@@ -645,15 +786,17 @@ class HostStore:
             if row["status"] != "running":
                 if row["proposal_hash"] == proposal_hash and row["result_json"]:
                     return json.loads(row["result_json"])
+                if row["status"] == "interrupted":
+                    raise PermissionError("TURN_INTERRUPTED")
                 raise RuntimeError("IDEMPOTENCY_CONFLICT")
-            if row["runtime_generation"] != proposal["runtimeGeneration"]:
-                raise PermissionError("RUNTIME_GENERATION")
-            if row["owner"] != proposal["owner"]:
-                raise PermissionError("TURN_OWNER")
-            if row["lease_token"] != proposal["leaseToken"]:
-                raise PermissionError("TURN_LEASE")
-            if self._clock() >= row["lease_expires_at_ms"]:
-                raise PermissionError("LEASE_EXPIRED")
+            self._turn_for_lease(
+                turn_id,
+                session_id,
+                str(proposal.get("taskId") or ""),
+                proposal["runtimeGeneration"],
+                proposal["owner"],
+                proposal["leaseToken"],
+            )
             usage = proposal.get("usage")
             notification = proposal.get("notification")
             usage_json = self._json(usage) if usage is not None else None
@@ -677,6 +820,7 @@ class HostStore:
             result = {
                 "turnId": turn_id,
                 "sessionId": session_id,
+                "taskId": row["task_id"] or "",
                 "status": proposal["status"],
                 "runtimeGeneration": row["runtime_generation"],
                 "messages": messages,
@@ -827,6 +971,12 @@ class HostStore:
         tool_call_id: str,
         args: dict[str, Any],
         idempotency_key: str,
+        *,
+        turn_id: str = "",
+        task_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
     ) -> dict[str, Any]:
         session = self.get_session(session_id)
         if not idempotency_key or len(idempotency_key) > 256:
@@ -855,6 +1005,17 @@ class HostStore:
             try:
                 if previous is not None:
                     raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                if turn_id:
+                    if not task_id and runtime_generation <= 0:
+                        raise ValueError("Turn tool calls require lease ownership")
+                    self._turn_for_lease(
+                        turn_id,
+                        session_id,
+                        task_id,
+                        runtime_generation,
+                        owner,
+                        lease_token,
+                    )
                 if not self.has_capability(session_id, "read", "workspace.read"):
                     raise PermissionError("workspace.read capability is not granted")
                 admitted = True
@@ -968,6 +1129,14 @@ class HostStore:
                 "SELECT * FROM events WHERE session_id = ? AND revision > ? AND revision <= ? ORDER BY revision ASC LIMIT 257",
                 (session_id, last_seen_revision, target),
             ).fetchall()
+            turns = self._connection.execute(
+                """
+                SELECT id, session_id, task_id, status, runtime_generation, owner,
+                       lease_expires_at_ms, error_code, result_json
+                FROM turns WHERE session_id = ? ORDER BY created_at_ms ASC
+                """,
+                (session_id,),
+            ).fetchall()
         has_more = len(rows) > 256
         rows = rows[:256]
         return {
@@ -977,6 +1146,7 @@ class HostStore:
             "requires_full_refresh": False,
             "has_more": has_more,
             "next_revision": rows[-1]["revision"] if has_more else target,
+            "turns": turns,
         }
 
     def events_after(self, session_id: str, after_revision: int) -> list[sqlite3.Row]:
@@ -1010,7 +1180,8 @@ class HostStore:
                 event_type,
                 session_id,
                 payload_json,
-                event_type in {"turn.completed", "turn.failed"} or event_type.endswith("succeeded"),
+            event_type in {"turn.completed", "turn.failed", "turn.interrupted"}
+            or event_type.endswith("succeeded"),
             ),
         )
         return int(cursor.lastrowid)

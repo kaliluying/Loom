@@ -75,7 +75,11 @@ def test_expired_lease_cannot_commit(tmp_path: Path) -> None:
         clock[0] = 1_011
         with pytest.raises(PermissionError, match="LEASE_EXPIRED"):
             store.commit_turn_result(proposal(turn))
-        assert store.get_turn(turn["id"])["status"] == "running"
+        assert store.get_turn(turn["id"])["status"] == "interrupted"
+        assert store.get_turn(turn["id"])["error_code"] == "lease_expired"
+        assert [event["type"] for event in store.events_after(session["id"], 0)] == [
+            "session.created", "turn.started", "turn.interrupted"
+        ]
     finally:
         store.close()
 

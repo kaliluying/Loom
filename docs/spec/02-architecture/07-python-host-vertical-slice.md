@@ -10,7 +10,7 @@
 
 The normal desktop still starts the Rust Host and Node Agent Runtime.
 The isolated Python Host entry owns a separate SQLite database (schema version
-2). It must never open or migrate the shipped Rust database. Unknown schema
+4). It must never open or migrate the shipped Rust database. Unknown schema
 versions and databases with unrelated tables are rejected before schema writes.
 No renderer entry, default runtime selection, or existing IPC contract changes.
 
@@ -105,14 +105,15 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The schema version 2 `idempotency`
+there is no successful partial command. The schema version 4 `idempotency`
 table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.
 
-`ExecuteTool` accepts only `Read`; nonempty Turn/Task identities are rejected
-until their ownership model is implemented. Read requires a ToolCall ID,
-idempotency key and file path. IDs and keys contain 1 to 256 characters.
+`ExecuteTool` accepts only `Read`; a Turn-bound call must also present the
+Session, optional Task, Runtime Generation, owner, and current lease token.
+Read requires a ToolCall ID, idempotency key and file path. IDs and keys
+contain 1 to 256 characters.
 `maxBytes` is an integer (not boolean) from 1 to 1,048,576, default 1,048,576.
 The Host reads at most `maxBytes + 1`, returns truncated UTF-8 text with
 replacement decoding and SHA-256 of the returned bytes, and never opens
@@ -151,9 +152,9 @@ hide them or block unrelated Sessions; transient progress may be dropped by
 later slices without changing this recovery contract.
 
 This is not yet a full state projection or a retained-history compaction
-protocol. Bounded subscriber admission, Artifacts, full lease renewal and
-restart fencing, and full structured security audit coverage must be completed
-before replacing the existing Host. The first Read capability now supports authenticated,
+protocol. Bounded subscriber admission, Artifacts, and full structured security
+audit coverage must be completed before replacing the existing Host. The first
+Read capability now supports authenticated,
 Session/project-scoped revocation. Revocation is idempotent, survives restart,
 and is serialized with Read admission and result commit: an admitted Read
 finishes before a concurrent revoke, while later admissions are denied.
@@ -183,6 +184,25 @@ without a model-controlled fault trigger or a real Provider call.
 Lease renewal, Runtime generation restart fencing and reconnect adoption remain
 Ticket 05 scope. The Rust Host default startup path remains unchanged.
 
+## Ticket 05: lease renewal and restart fencing
+
+Each running Turn has a generation-bound, time-bounded lease scoped to its
+Session, optional Task, Runtime Generation, owner, and opaque lease token.
+Renewal and explicit reconnect are authenticated Host RPCs relayed by Electron
+Main; the Runtime never connects to the Host directly. Both operations require
+the current durable owner and rotate the lease token, so an old token cannot
+renew, reconnect, execute a ToolCall, or commit a result. Reconnect is not an
+adoption mechanism: it cannot revive an interrupted Turn after Host restart.
+
+When a lease expires, the Host records `interrupted` with `lease_expired`.
+When the Host opens an existing database, every still-running Turn is durably
+fenced as `interrupted` with `host_restart` and a terminal `turn.interrupted`
+event. Starting a Turn with a different Runtime Generation fences the previous
+running Turn as `interrupted` with `runtime_replaced`; it does not transfer
+ownership. Snapshot includes the durable Turn projection so Main can
+distinguish running, interrupted, and completed work, while GetTurn and event
+replay expose the same terminal state after recovery.
+
 ## Acceptance
 
 Run from the request worktree using the provisioned dependencies:
@@ -209,6 +229,11 @@ The same process scenarios also run a no-tool root Turn through Main and the
 existing Runtime against a local SSE fixture, assert Runtime model deltas,
 inject one Host commit failure and retry the exact proposal, and verify a
 provider failure produces a durable failed Turn without granting Read or Shell.
+The Ticket 05 lease scenario renews a controlled Turn, verifies token rotation,
+rejects late ToolCalls and result proposals, explicitly reconnects through Main,
+restarts the real Host against the same SQLite database, verifies interrupted
+Snapshot/GetTurn/event state, and starts a replacement-generation Turn without
+adopting the old one.
 The Node command also runs a timeout regression with a real authenticated
 Python Host and a parent that ignores SIGTERM; both the child process and the
 temporary profile must be gone when the runner returns.

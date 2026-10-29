@@ -38,6 +38,7 @@ def _turn_result_message(result):
     return host_pb2.TurnResult(
         turn_id=result["turnId"],
         session_id=result["sessionId"],
+        task_id=result.get("taskId", ""),
         status=result["status"],
         runtime_generation=result["runtimeGeneration"],
         messages_json=[json.dumps(message, sort_keys=True, separators=(",", ":")) for message in result.get("messages", [])],
@@ -46,6 +47,33 @@ def _turn_result_message(result):
         error_code=result.get("errorCode") or "",
         result_hash=result.get("resultHash") or "",
         event_revision=result.get("eventRevision", 0),
+    )
+
+
+def _turn_admission_message(turn):
+    return host_pb2.TurnAdmission(
+        turn_id=turn["id"],
+        session_id=turn["session_id"],
+        task_id=turn.get("task_id") or "",
+        runtime_generation=turn["runtime_generation"],
+        owner=turn["owner"],
+        lease_token=turn["lease_token"],
+        lease_expires_at_ms=turn["lease_expires_at_ms"],
+    )
+
+
+def _turn_state_message(turn):
+    result = json.loads(turn["result_json"]) if turn["result_json"] else {}
+    return host_pb2.TurnState(
+        turn_id=turn["id"],
+        session_id=turn["session_id"],
+        task_id=turn["task_id"] or "",
+        status=turn["status"],
+        runtime_generation=turn["runtime_generation"],
+        owner=turn["owner"],
+        lease_expires_at_ms=turn["lease_expires_at_ms"],
+        error_code=turn["error_code"] or "",
+        result_hash=result.get("resultHash", ""),
     )
 
 
@@ -124,7 +152,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             server_principal="python-host",
             capabilities=[
                 "sessions", "workspace.read", "capabilities.revoke", "events.snapshot",
-                "events.subscribe", "project.groups",
+                "events.subscribe", "project.groups", "turn.lease",
             ],
         )
 
@@ -260,15 +288,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 request.session_id,
                 runtime_generation=request.runtime_generation,
                 owner=request.owner,
+                task_id=request.task_id,
             )
-            return host_pb2.TurnAdmission(
-                turn_id=turn["id"],
-                session_id=turn["session_id"],
-                runtime_generation=turn["runtime_generation"],
-                owner=turn["owner"],
-                lease_token=turn["lease_token"],
-                lease_expires_at_ms=turn["lease_expires_at_ms"],
-            )
+            return _turn_admission_message(turn)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except RuntimeError as error:
@@ -276,6 +298,44 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 await context.abort(grpc.StatusCode.ABORTED, str(error))
                 return
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def RenewTurnLease(self, request, context):
+        await self._authorize(context)
+        try:
+            turn = self._store.renew_turn_lease(
+                request.turn_id,
+                request.session_id,
+                request.task_id,
+                request.runtime_generation,
+                request.owner,
+                request.lease_token,
+            )
+            return _turn_admission_message(turn)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def ReconnectTurn(self, request, context):
+        await self._authorize(context)
+        try:
+            turn = self._store.reconnect_turn(
+                request.turn_id,
+                request.session_id,
+                request.task_id,
+                request.runtime_generation,
+                request.owner,
+                request.lease_token,
+            )
+            return _turn_admission_message(turn)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
@@ -292,6 +352,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "runtimeGeneration": request.runtime_generation,
                 "owner": request.owner,
                 "leaseToken": request.lease_token,
+                "taskId": request.task_id,
                 "status": request.status,
                 "messages": messages,
             }
@@ -323,7 +384,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             if not row["result_json"]:
                 return host_pb2.TurnResult(
                     turn_id=row["id"], session_id=row["session_id"],
+                    task_id=row["task_id"] or "",
                     status=row["status"], runtime_generation=row["runtime_generation"],
+                    error_code=row["error_code"] or "",
                 )
             return _turn_result_message(json.loads(row["result_json"]))
         except KeyError as error:
@@ -388,8 +451,6 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         if request.tool_name != "Read":
             await context.abort(grpc.StatusCode.UNIMPLEMENTED, "only Read is available in the first slice")
-        if request.turn_id or request.task_id:
-            await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Turn and Task ownership is not implemented")
         try:
             args = json.loads(request.args_json)
             if not isinstance(args, dict):
@@ -399,6 +460,11 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 request.tool_call_id,
                 args,
                 request.idempotency_key,
+                turn_id=request.turn_id,
+                task_id=request.task_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
             )
             return host_pb2.ToolResult(
                 status=result["status"],
@@ -410,6 +476,11 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except PermissionError as error:
+            if str(error) in {
+                "TURN_TASK", "TURN_INTERRUPTED", "TURN_TERMINAL", "RUNTIME_GENERATION",
+                "TURN_OWNER", "TURN_LEASE", "LEASE_EXPIRED",
+            }:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
         except RuntimeError as error:
             if str(error) == "IDEMPOTENCY_CONFLICT":
@@ -437,6 +508,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 requires_full_refresh=snapshot["requires_full_refresh"],
                 has_more=snapshot["has_more"],
                 next_revision=snapshot["next_revision"],
+                turns=[_turn_state_message(turn) for turn in snapshot["turns"]],
             )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))

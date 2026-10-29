@@ -170,6 +170,32 @@
   controlled commit-failure retry pass in both the Node and Electron Main
   entries. `verify:ui:*` is not part of this ticket.
 
+### E2E-PYTHON-HOST-lease-restart-fencing
+
+- **Entry:** `uv run --locked --directory apps/python-host pytest -q` for
+  controlled-clock SQLite and gRPC coverage, plus
+  `node --experimental-strip-types scripts/e2e-python-host-scenario.mts` for
+  the real Host process boundary.
+- **Preconditions:** An isolated temporary project, authenticated Unix-socket
+  Host, real SQLite database, and no Provider, credential, user Profile, or
+  `verify:ui:*` process.
+- **Steps:** Admit a Turn with Session, optional Task, owner, and Runtime
+  Generation scope. Renew it with a controlled clock and verify token
+  rotation. Reject the old token, wrong Task, wrong owner/generation, late
+  ToolCall, and late result. Explicitly reconnect with the current durable
+  owner, stop and restart the Host against the same database, then inspect
+  GetTurn, Snapshot, and event replay. Start a replacement-generation Turn
+  and verify the interrupted Turn is not adopted.
+- **Expected:** Renewal extends only the admitted Turn lease; every renewal
+  or reconnect rotates the token. Expiry, Host restart, and Runtime replacement
+  produce durable `interrupted` state and terminal events. Stale Runtime
+  requests fail before filesystem or transcript mutation, while the new
+  Runtime can start an independent Turn. Normal Rust Host startup is unchanged.
+- **Coverage:** `apps/python-host/tests/test_lease_fencing.py`, the lease and
+  restart gRPC test in `apps/python-host/tests/test_service.py`, and the shared
+  real-process scenario. This is the Ticket 05 candidate gate; Ticket 06
+  queue/cancel behavior is not included.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;

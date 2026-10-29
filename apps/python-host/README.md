@@ -82,3 +82,11 @@ cannot widen an existing grant or move an active operation. The isolated
 Electron harness exercises the real ProjectsPage through preload and Main,
 with temporary roots, Host restart, and Main/Host connection markers; normal
 desktop startup continues to select Rust.
+
+Running Turns use a Session/optional Task/Runtime Generation/owner scoped
+lease. Electron Main is the only relay for renewal and explicit reconnect;
+the Runtime has no Host connection. Renewal and reconnect rotate the opaque
+lease token. Expiry, Host restart, and Runtime replacement fence the old Turn
+as `interrupted` and emit a terminal `turn.interrupted` event. Snapshot and
+GetTurn expose the durable state for recovery, but a new Runtime cannot adopt
+an interrupted Turn automatically.

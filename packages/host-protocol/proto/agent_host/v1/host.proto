@@ -10,6 +10,8 @@ service HostControl {
   rpc GrantCapability(GrantCapabilityRequest) returns (CapabilityGrant);
   rpc RevokeCapability(RevokeCapabilityRequest) returns (CapabilityGrant);
   rpc BeginTurn(BeginTurnRequest) returns (TurnAdmission);
+  rpc RenewTurnLease(RenewTurnLeaseRequest) returns (TurnAdmission);
+  rpc ReconnectTurn(ReconnectTurnRequest) returns (TurnAdmission);
   rpc CommitTurnResult(CommitTurnResultRequest) returns (TurnResult);
   rpc GetTurn(GetTurnRequest) returns (TurnResult);
   rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
@@ -73,6 +75,7 @@ message BeginTurnRequest {
   string session_id = 1;
   int64 runtime_generation = 2;
   string owner = 3;
+  string task_id = 4;
 }
 
 message TurnAdmission {
@@ -82,6 +85,25 @@ message TurnAdmission {
   string owner = 4;
   string lease_token = 5;
   int64 lease_expires_at_ms = 6;
+  string task_id = 7;
+}
+
+message RenewTurnLeaseRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  int64 runtime_generation = 4;
+  string owner = 5;
+  string lease_token = 6;
+}
+
+message ReconnectTurnRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  int64 runtime_generation = 4;
+  string owner = 5;
+  string lease_token = 6;
 }
 
 message CommitTurnResultRequest {
@@ -95,6 +117,7 @@ message CommitTurnResultRequest {
   string usage_json = 8;
   string notification_json = 9;
   string error_code = 10;
+  string task_id = 11;
 }
 
 message GetTurnRequest {
@@ -112,6 +135,7 @@ message TurnResult {
   string error_code = 8;
   string result_hash = 9;
   int64 event_revision = 10;
+  string task_id = 11;
 }
 
 message GrantCapabilityRequest {
@@ -147,6 +171,9 @@ message ExecuteToolRequest {
   string tool_name = 5;
   string args_json = 6;
   string idempotency_key = 7;
+  int64 runtime_generation = 8;
+  string owner = 9;
+  string lease_token = 10;
 }
 
 message ToolContent {
@@ -179,6 +206,19 @@ message Snapshot {
   bool has_more = 6;
   // Resume pagination here, or subscribe here when has_more is false.
   int64 next_revision = 7;
+  repeated TurnState turns = 8;
+}
+
+message TurnState {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  string status = 4;
+  int64 runtime_generation = 5;
+  string owner = 6;
+  int64 lease_expires_at_ms = 7;
+  string error_code = 8;
+  string result_hash = 9;
 }
 
 message SubscribeEventsRequest {

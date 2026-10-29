@@ -223,6 +223,128 @@ def test_turn_result_is_admitted_and_committed_idempotently_over_grpc():
         asyncio.run(run(Path(folder)))
 
 
+def test_turn_lease_renewal_reconnect_and_restart_fencing_over_grpc():
+    async def run(root):
+        (root / "read.txt").write_text("lease", encoding="utf-8")
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            await client.GrantCapability(
+                pb.GrantCapabilityRequest(
+                    session_id=session.id,
+                    project_root=str(root),
+                    capability="read",
+                    capability_class="workspace.read",
+                ),
+                metadata=AUTH,
+            )
+            admission = await client.BeginTurn(
+                pb.BeginTurnRequest(
+                    session_id=session.id,
+                    task_id="task-1",
+                    runtime_generation=4,
+                    owner="electron-main",
+                ),
+                metadata=AUTH,
+            )
+            renewed = await client.RenewTurnLease(
+                pb.RenewTurnLeaseRequest(
+                    turn_id=admission.turn_id,
+                    session_id=session.id,
+                    task_id="task-1",
+                    runtime_generation=4,
+                    owner="electron-main",
+                    lease_token=admission.lease_token,
+                ),
+                metadata=AUTH,
+            )
+            assert renewed.lease_token != admission.lease_token
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.RenewTurnLease(
+                    pb.RenewTurnLeaseRequest(
+                        turn_id=admission.turn_id,
+                        session_id=session.id,
+                        task_id="task-1",
+                        runtime_generation=4,
+                        owner="electron-main",
+                        lease_token=admission.lease_token,
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            assert failure.value.details() == "TURN_LEASE"
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.ExecuteTool(
+                    pb.ExecuteToolRequest(
+                        session_id=session.id,
+                        turn_id=admission.turn_id,
+                        task_id="task-1",
+                        tool_call_id="late-tool",
+                        tool_name="Read",
+                        args_json='{"path":"read.txt"}',
+                        idempotency_key="late-tool",
+                        runtime_generation=4,
+                        owner="electron-main",
+                        lease_token=admission.lease_token,
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            reconnected = await client.ReconnectTurn(
+                pb.ReconnectTurnRequest(
+                    turn_id=admission.turn_id,
+                    session_id=session.id,
+                    task_id="task-1",
+                    runtime_generation=4,
+                    owner="electron-main",
+                    lease_token=renewed.lease_token,
+                ),
+                metadata=AUTH,
+            )
+            assert reconnected.lease_token not in {admission.lease_token, renewed.lease_token}
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            assert [(turn.turn_id, turn.task_id, turn.status) for turn in snapshot.turns] == [
+                (admission.turn_id, "task-1", "running")
+            ]
+
+        async with running_host(root) as client:
+            recovered = await client.GetTurn(
+                pb.GetTurnRequest(turn_id=admission.turn_id), metadata=AUTH
+            )
+            assert recovered.status == "interrupted"
+            assert recovered.task_id == "task-1"
+            assert recovered.error_code == "host_restart"
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            assert snapshot.turns[0].status == "interrupted"
+            assert any(event.type == "turn.interrupted" and event.terminal for event in snapshot.events)
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.CommitTurnResult(
+                    pb.CommitTurnResultRequest(
+                        turn_id=admission.turn_id,
+                        session_id=session.id,
+                        task_id="task-1",
+                        runtime_generation=4,
+                        owner="electron-main",
+                        lease_token=reconnected.lease_token,
+                        status="completed",
+                        messages_json=[
+                            '{"id":"u1","role":"user","content":"late","status":"complete"}',
+                            '{"id":"a1","role":"assistant","content":"late","status":"complete"}',
+                        ],
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+
+    with TemporaryDirectory(prefix="ph-lease-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_all_rpcs_require_the_bootstrap_token():
     async def run(root):
         async with running_host(root) as client:
@@ -234,6 +356,8 @@ def test_all_rpcs_require_the_bootstrap_token():
                 (client.GrantCapability, pb.GrantCapabilityRequest()),
                 (client.RevokeCapability, pb.RevokeCapabilityRequest()),
                 (client.BeginTurn, pb.BeginTurnRequest()),
+                (client.RenewTurnLease, pb.RenewTurnLeaseRequest()),
+                (client.ReconnectTurn, pb.ReconnectTurnRequest()),
                 (client.CommitTurnResult, pb.CommitTurnResultRequest()),
                 (client.GetTurn, pb.GetTurnRequest()),
                 (client.ExecuteTool, pb.ExecuteToolRequest(tool_name="Read", args_json="{}")),
