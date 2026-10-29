@@ -345,6 +345,163 @@ def test_turn_lease_renewal_reconnect_and_restart_fencing_over_grpc():
         asyncio.run(run(Path(folder)))
 
 
+def test_queue_dispatch_and_cancellation_are_explicit_and_idempotent_over_grpc():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            first = await client.EnqueueTurn(
+                pb.EnqueueTurnRequest(
+                    session_id=session.id,
+                    runtime_generation=9,
+                    owner="electron-main",
+                    task_id="first",
+                    idempotency_key="enqueue-first",
+                ),
+                metadata=AUTH,
+            )
+            second = await client.EnqueueTurn(
+                pb.EnqueueTurnRequest(
+                    session_id=session.id,
+                    runtime_generation=9,
+                    owner="electron-main",
+                    task_id="second",
+                    idempotency_key="enqueue-second",
+                ),
+                metadata=AUTH,
+            )
+            assert (first.status, first.queue_position) == ("queued", 1)
+            assert (second.status, second.queue_position) == ("queued", 2)
+            canceled = await client.CancelTurn(
+                pb.CancelTurnRequest(
+                    turn_id=second.turn_id,
+                    session_id=session.id,
+                    runtime_generation=9,
+                    owner="electron-main",
+                    idempotency_key="cancel-second",
+                ),
+                metadata=AUTH,
+            )
+            assert (canceled.status, canceled.cancellation_requested) == ("cancelled", False)
+            assert await client.CancelTurn(
+                pb.CancelTurnRequest(
+                    turn_id=second.turn_id,
+                    session_id=session.id,
+                    runtime_generation=9,
+                    owner="electron-main",
+                    idempotency_key="cancel-second",
+                ),
+                metadata=AUTH,
+            ) == canceled
+
+            active = await client.StartNextTurn(
+                pb.StartNextTurnRequest(
+                    session_id=session.id, runtime_generation=9, owner="electron-main",
+                    idempotency_key="start-first",
+                ),
+                metadata=AUTH,
+            )
+            assert (active.turn_id, active.status) == (first.turn_id, "running")
+            assert await client.StartNextTurn(
+                pb.StartNextTurnRequest(
+                    session_id=session.id, runtime_generation=9, owner="electron-main",
+                    idempotency_key="start-first",
+                ),
+                metadata=AUTH,
+            ) == active
+            done = await client.CommitTurnResult(
+                pb.CommitTurnResultRequest(
+                    turn_id=active.turn_id,
+                    session_id=session.id,
+                    task_id=active.task_id,
+                    runtime_generation=9,
+                    owner="electron-main",
+                    lease_token=active.lease_token,
+                    status="completed",
+                    messages_json=[
+                        '{"id":"u1","role":"user","content":"one"}',
+                        '{"id":"a1","role":"assistant","content":"done"}',
+                    ],
+                ),
+                metadata=AUTH,
+            )
+            assert done.status == "completed"
+
+            third = await client.EnqueueTurn(
+                pb.EnqueueTurnRequest(
+                    session_id=session.id, runtime_generation=9, owner="electron-main",
+                    task_id="third",
+                ),
+                metadata=AUTH,
+            )
+            running = await client.StartNextTurn(
+                pb.StartNextTurnRequest(
+                    session_id=session.id, runtime_generation=9, owner="electron-main",
+                    turn_id=third.turn_id,
+                ),
+                metadata=AUTH,
+            )
+            requested = await client.CancelTurn(
+                pb.CancelTurnRequest(
+                    turn_id=running.turn_id, session_id=session.id,
+                    runtime_generation=9, owner="electron-main",
+                    lease_token=running.lease_token, idempotency_key="cancel-third",
+                ),
+                metadata=AUTH,
+            )
+            assert (requested.status, requested.cancellation_requested) == (
+                "cancellation_requested", True
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.CommitTurnResult(
+                    pb.CommitTurnResultRequest(
+                        turn_id=running.turn_id, session_id=session.id,
+                        task_id=running.task_id, runtime_generation=9,
+                        owner="electron-main", lease_token=running.lease_token,
+                        status="completed",
+                        messages_json=[
+                            '{"id":"u2","role":"user","content":"late"}',
+                            '{"id":"a2","role":"assistant","content":"late"}',
+                        ],
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            assert failure.value.details() == "TURN_CANCELLED"
+            canceled_result = await client.CommitTurnResult(
+                pb.CommitTurnResultRequest(
+                    turn_id=running.turn_id, session_id=session.id,
+                    task_id=running.task_id, runtime_generation=9,
+                    owner="electron-main", lease_token=running.lease_token,
+                    status="cancelled",
+                    messages_json=[
+                        '{"id":"u2","role":"user","content":"stop"}',
+                        '{"id":"a2","role":"assistant","content":"stopped"}',
+                    ],
+                    error_code="USER_CANCELLED",
+                ),
+                metadata=AUTH,
+            )
+            assert canceled_result.status == "cancelled"
+
+        async with running_host(root) as client:
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            assert {turn.turn_id: turn.status for turn in snapshot.turns} == {
+                second.turn_id: "cancelled",
+                first.turn_id: "completed",
+                third.turn_id: "cancelled",
+            }
+            assert [event.type for event in snapshot.events][-3:] == [
+                "turn.started", "turn.cancel_requested", "turn.cancelled"
+            ]
+
+    with TemporaryDirectory(prefix="ph-queue-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_all_rpcs_require_the_bootstrap_token():
     async def run(root):
         async with running_host(root) as client:
@@ -358,6 +515,9 @@ def test_all_rpcs_require_the_bootstrap_token():
                 (client.BeginTurn, pb.BeginTurnRequest()),
                 (client.RenewTurnLease, pb.RenewTurnLeaseRequest()),
                 (client.ReconnectTurn, pb.ReconnectTurnRequest()),
+                (client.EnqueueTurn, pb.EnqueueTurnRequest()),
+                (client.StartNextTurn, pb.StartNextTurnRequest()),
+                (client.CancelTurn, pb.CancelTurnRequest()),
                 (client.CommitTurnResult, pb.CommitTurnResultRequest()),
                 (client.GetTurn, pb.GetTurnRequest()),
                 (client.ExecuteTool, pb.ExecuteToolRequest(tool_name="Read", args_json="{}")),

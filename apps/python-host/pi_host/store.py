@@ -18,6 +18,8 @@ MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 SCHEMA_VERSION = 4
 TURN_LEASE_DURATION_MS = 30_000
+MAX_QUEUED_TURNS_PER_SESSION = 8
+ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
 
 
 class HostStore:
@@ -181,6 +183,14 @@ class HostStore:
     def _id(prefix: str) -> str:
         return f"{prefix}_{uuid.uuid4().hex}"
 
+    def _next_turn_created_at(self, session_id: str) -> int:
+        now = self._clock()
+        latest = self._connection.execute(
+            "SELECT MAX(created_at_ms) FROM turns WHERE session_id = ?", (session_id,)
+        ).fetchone()[0]
+        # Keep FIFO deterministic when a controlled clock or system clock repeats.
+        return max(now, (latest or 0) + 1)
+
     @staticmethod
     def canonical_project_root(raw: str) -> Path:
         if not raw or "\x00" in raw:
@@ -289,6 +299,297 @@ class HostStore:
                 self._connection.execute(
                     "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
                     (idempotency_key, request_hash, json.dumps(dict(result), sort_keys=True)),
+                )
+            return result
+
+    def enqueue_turn(
+        self,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        task_id: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not session_id or len(session_id) > 256:
+            raise ValueError("session_id must contain 1 to 256 characters")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        if len(task_id) > 256:
+            raise ValueError("task_id must not exceed 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "EnqueueTurn",
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "taskId": task_id,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            queued = self._connection.execute(
+                "SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'queued'",
+                (session_id,),
+            ).fetchone()[0]
+            if queued >= MAX_QUEUED_TURNS_PER_SESSION:
+                raise RuntimeError("TURN_QUEUE_FULL")
+            now = self._next_turn_created_at(session_id)
+            turn_id = self._id("turn")
+            self._connection.execute(
+                "INSERT INTO turns(id, session_id, task_id, runtime_generation, owner, "
+                "lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?, 0, 'queued', ?, ?)",
+                (
+                    turn_id,
+                    session_id,
+                    task_id or None,
+                    runtime_generation,
+                    owner,
+                    secrets.token_hex(32),
+                    now,
+                    now,
+                ),
+            )
+            self._append_event(
+                "turn.queued",
+                session_id,
+                {
+                    "turnId": turn_id,
+                    "runtimeGeneration": runtime_generation,
+                    **({"taskId": task_id} if task_id else {}),
+                },
+            )
+            result = self._turn_admission(self._connection.execute(
+                "SELECT * FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone())
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def start_next_turn(
+        self,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        turn_id: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not session_id or len(session_id) > 256:
+            raise ValueError("session_id must contain 1 to 256 characters")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        if len(turn_id) > 256:
+            raise ValueError("turn_id must not exceed 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "StartNextTurn",
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "turnId": turn_id,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            active = self._connection.execute(
+                "SELECT * FROM turns WHERE session_id = ? AND status IN "
+                "('running', 'cancellation_requested') LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if active is not None:
+                if self._clock() >= active["lease_expires_at_ms"]:
+                    self._interrupt_turn(active, "lease_expired")
+                else:
+                    raise RuntimeError("TURN_BUSY")
+            if turn_id:
+                row = self._connection.execute(
+                    "SELECT * FROM turns WHERE id = ? AND session_id = ? AND status = 'queued'",
+                    (turn_id, session_id),
+                ).fetchone()
+                if row is None:
+                    existing = self._connection.execute(
+                        "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+                        (turn_id, session_id),
+                    ).fetchone()
+                    if existing is None:
+                        raise KeyError("turn not found")
+                    raise RuntimeError("TURN_NOT_QUEUED")
+            else:
+                row = self._connection.execute(
+                    "SELECT * FROM turns WHERE session_id = ? AND status = 'queued' "
+                    "ORDER BY created_at_ms ASC, id ASC LIMIT 1",
+                    (session_id,),
+                ).fetchone()
+            if row is None:
+                result = self._empty_admission()
+            else:
+                if row["runtime_generation"] != runtime_generation:
+                    raise PermissionError("RUNTIME_GENERATION")
+                if row["owner"] != owner:
+                    raise PermissionError("TURN_OWNER")
+                now = self._clock()
+                next_token = secrets.token_hex(32)
+                self._connection.execute(
+                    "UPDATE turns SET status = 'running', lease_token = ?, "
+                    "lease_expires_at_ms = ?, updated_at_ms = ? WHERE id = ?",
+                    (next_token, now + self._lease_duration_ms, now, row["id"]),
+                )
+                started = self._connection.execute(
+                    "SELECT * FROM turns WHERE id = ?", (row["id"],)
+                ).fetchone()
+                self._append_event(
+                    "turn.started",
+                    session_id,
+                    {
+                        "turnId": row["id"],
+                        "runtimeGeneration": runtime_generation,
+                        "queued": True,
+                        **({"taskId": row["task_id"]} if row["task_id"] else {}),
+                    },
+                )
+                result = self._turn_admission(started)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def _turn_cancellation(self, row: sqlite3.Row, *, requested: bool) -> dict[str, Any]:
+        result = json.loads(row["result_json"]) if row["result_json"] else {}
+        return {
+            "turnId": row["id"],
+            "sessionId": row["session_id"],
+            "taskId": row["task_id"] or "",
+            "status": row["status"],
+            "cancellationRequested": requested,
+            "runtimeGeneration": row["runtime_generation"],
+            "eventRevision": self._current_revision(),
+            "resultHash": result.get("resultHash", ""),
+        }
+
+    def cancel_turn(
+        self,
+        turn_id: str,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not turn_id or len(turn_id) > 256 or not session_id or len(session_id) > 256:
+            raise ValueError("turn identity is invalid")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "CancelTurn",
+                "turnId": turn_id,
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "leaseToken": lease_token,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+                (turn_id, session_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError("turn not found")
+            if row["runtime_generation"] != runtime_generation:
+                raise PermissionError("RUNTIME_GENERATION")
+            if row["owner"] != owner:
+                raise PermissionError("TURN_OWNER")
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            if row["status"] == "queued":
+                now = self._clock()
+                self._connection.execute(
+                    "UPDATE turns SET status = 'cancelled', error_code = ?, updated_at_ms = ? WHERE id = ?",
+                    ("user_cancelled", now, turn_id),
+                )
+                self._append_event(
+                    "turn.cancelled",
+                    session_id,
+                    {
+                        "turnId": turn_id,
+                        "status": "cancelled",
+                        "reason": "user_cancelled",
+                        **({"taskId": row["task_id"]} if row["task_id"] else {}),
+                    },
+                )
+                cancelled = self._connection.execute(
+                    "SELECT * FROM turns WHERE id = ?", (turn_id,)
+                ).fetchone()
+                result = self._turn_cancellation(cancelled, requested=False)
+            elif row["status"] == "running":
+                if row["lease_token"] != lease_token:
+                    raise PermissionError("TURN_LEASE")
+                if self._clock() >= row["lease_expires_at_ms"]:
+                    self._interrupt_turn(row, "lease_expired")
+                    result = self._turn_cancellation(
+                        self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone(),
+                        requested=False,
+                    )
+                else:
+                    now = self._clock()
+                    self._connection.execute(
+                        "UPDATE turns SET status = 'cancellation_requested', updated_at_ms = ? WHERE id = ?",
+                        (now, turn_id),
+                    )
+                    self._append_event(
+                        "turn.cancel_requested",
+                        session_id,
+                        {
+                            "turnId": turn_id,
+                            "status": "cancellation_requested",
+                            **({"taskId": row["task_id"]} if row["task_id"] else {}),
+                        },
+                    )
+                    requested_row = self._connection.execute(
+                        "SELECT * FROM turns WHERE id = ?", (turn_id,)
+                    ).fetchone()
+                    result = self._turn_cancellation(requested_row, requested=True)
+            elif row["status"] == "cancellation_requested":
+                if row["lease_token"] != lease_token:
+                    raise PermissionError("TURN_LEASE")
+                result = self._turn_cancellation(row, requested=True)
+            else:
+                result = self._turn_cancellation(row, requested=False)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
                 )
             return result
 
@@ -579,13 +880,14 @@ class HostStore:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             rows = self._connection.execute(
-                "SELECT * FROM turns WHERE status = 'running' ORDER BY created_at_ms"
+                "SELECT * FROM turns WHERE status IN ('running', 'cancellation_requested') "
+                "ORDER BY created_at_ms"
             ).fetchall()
             for row in rows:
                 self._interrupt_turn(row, "host_restart")
 
     def _interrupt_turn(self, row: sqlite3.Row, reason: str) -> None:
-        if row["status"] != "running":
+        if row["status"] not in ACTIVE_TURN_STATUSES:
             return
         now = self._clock()
         self._connection.execute(
@@ -602,6 +904,42 @@ class HostStore:
             payload["taskId"] = row["task_id"]
         self._append_event("turn.interrupted", row["session_id"], payload)
 
+    def _turn_admission(self, row: sqlite3.Row, *, found: bool = True) -> dict[str, Any]:
+        queue_position = 0
+        if row["status"] == "queued":
+            queue_position = int(self._connection.execute(
+                "SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'queued' "
+                "AND (created_at_ms < ? OR (created_at_ms = ? AND id <= ?))",
+                (row["session_id"], row["created_at_ms"], row["created_at_ms"], row["id"]),
+            ).fetchone()[0])
+        return {
+            "found": found,
+            "id": row["id"],
+            "session_id": row["session_id"],
+            "task_id": row["task_id"] or "",
+            "runtime_generation": row["runtime_generation"],
+            "owner": row["owner"],
+            "lease_token": row["lease_token"] if row["status"] == "running" else "",
+            "lease_expires_at_ms": row["lease_expires_at_ms"] if row["status"] == "running" else 0,
+            "status": row["status"],
+            "queue_position": queue_position,
+        }
+
+    @staticmethod
+    def _empty_admission() -> dict[str, Any]:
+        return {
+            "found": False,
+            "id": "",
+            "session_id": "",
+            "task_id": "",
+            "runtime_generation": 0,
+            "owner": "",
+            "lease_token": "",
+            "lease_expires_at_ms": 0,
+            "status": "idle",
+            "queue_position": 0,
+        }
+
     def _turn_for_lease(
         self,
         turn_id: str,
@@ -610,6 +948,8 @@ class HostStore:
         runtime_generation: int,
         owner: str,
         lease_token: str,
+        *,
+        allow_cancellation: bool = False,
     ) -> sqlite3.Row:
         row = self._connection.execute(
             "SELECT * FROM turns WHERE id = ? AND session_id = ?",
@@ -622,7 +962,9 @@ class HostStore:
                 raise PermissionError("TURN_TASK")
         if row["status"] == "interrupted":
             raise PermissionError("TURN_INTERRUPTED")
-        if row["status"] != "running":
+        if row["status"] == "cancellation_requested" and not allow_cancellation:
+            raise PermissionError("TURN_CANCELLED")
+        if row["status"] not in {"running", "cancellation_requested"}:
             raise PermissionError("TURN_TERMINAL")
         if row["runtime_generation"] != runtime_generation:
             raise PermissionError("RUNTIME_GENERATION")
@@ -630,7 +972,7 @@ class HostStore:
             raise PermissionError("TURN_OWNER")
         if row["lease_token"] != lease_token:
             raise PermissionError("TURN_LEASE")
-        if self._clock() >= row["lease_expires_at_ms"]:
+        if self._clock() >= row["lease_expires_at_ms"] and not allow_cancellation:
             self._interrupt_turn(row, "lease_expired")
             # Preserve the terminal fence even though the caller receives an RPC error.
             self._connection.commit()
@@ -699,7 +1041,13 @@ class HostStore:
         )
 
     def begin_turn(
-        self, session_id: str, *, runtime_generation: int, owner: str, task_id: str = ""
+        self,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        task_id: str = "",
+        idempotency_key: str = "",
     ) -> dict[str, Any]:
         if not session_id or len(session_id) > 256:
             raise ValueError("session_id must contain 1 to 256 characters")
@@ -709,12 +1057,24 @@ class HostStore:
             raise ValueError("owner must contain 1 to 256 characters")
         if len(task_id) > 256:
             raise ValueError("task_id must not exceed 256 characters")
-        now = self._clock()
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "BeginTurn",
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "taskId": task_id,
+            },
+        )
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
             running = self._connection.execute(
-                "SELECT * FROM turns WHERE session_id = ? AND status = 'running' LIMIT 1",
+                "SELECT * FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested') LIMIT 1",
                 (session_id,),
             ).fetchone()
             if running is not None:
@@ -724,6 +1084,13 @@ class HostStore:
                     self._interrupt_turn(running, "runtime_replaced")
                 else:
                     raise RuntimeError("TURN_BUSY")
+            queued = self._connection.execute(
+                "SELECT 1 FROM turns WHERE session_id = ? AND status = 'queued' LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if queued is not None:
+                raise RuntimeError("TURN_QUEUE_PENDING")
+            now = self._next_turn_created_at(session_id)
             turn_id = self._id("turn")
             lease_token = secrets.token_hex(32)
             self._connection.execute(
@@ -747,9 +1114,16 @@ class HostStore:
                     **({"taskId": task_id} if task_id else {}),
                 },
             )
-            return dict(self._connection.execute(
+            result = self._turn_admission(self._connection.execute(
                 "SELECT * FROM turns WHERE id = ?", (turn_id,)
             ).fetchone())
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
 
     @staticmethod
     def _validate_turn_message(message: object) -> dict[str, Any]:
@@ -768,8 +1142,8 @@ class HostStore:
         required = ("turnId", "sessionId", "runtimeGeneration", "owner", "leaseToken", "status", "messages")
         if any(key not in proposal for key in required):
             raise ValueError("turn result proposal is incomplete")
-        if proposal["status"] not in {"completed", "error"}:
-            raise ValueError("turn result status must be completed or error")
+        if proposal["status"] not in {"completed", "error", "cancelled"}:
+            raise ValueError("turn result status must be completed, error, or cancelled")
         if not isinstance(proposal["messages"], list) or not proposal["messages"]:
             raise ValueError("turn result must contain messages")
         messages = [self._validate_turn_message(message) for message in proposal["messages"]]
@@ -783,11 +1157,15 @@ class HostStore:
             ).fetchone()
             if row is None:
                 raise KeyError("turn not found")
-            if row["status"] != "running":
+            if row["status"] not in {"running", "cancellation_requested"}:
                 if row["proposal_hash"] == proposal_hash and row["result_json"]:
                     return json.loads(row["result_json"])
+                if row["status"] == "cancellation_requested":
+                    raise PermissionError("TURN_CANCELLED")
                 if row["status"] == "interrupted":
                     raise PermissionError("TURN_INTERRUPTED")
+                if row["status"] == "cancelled":
+                    raise PermissionError("TURN_CANCELLED")
                 raise RuntimeError("IDEMPOTENCY_CONFLICT")
             self._turn_for_lease(
                 turn_id,
@@ -796,7 +1174,16 @@ class HostStore:
                 proposal["runtimeGeneration"],
                 proposal["owner"],
                 proposal["leaseToken"],
+                # A cancelled result is valid only after Host has durably
+                # recorded cancellation_requested. Never let it bypass an
+                # expired lease on a still-running turn.
+                allow_cancellation=(
+                    row["status"] == "cancellation_requested"
+                    and proposal["status"] == "cancelled"
+                ),
             )
+            if row["status"] == "cancellation_requested" and proposal["status"] != "cancelled":
+                raise PermissionError("TURN_CANCELLED")
             usage = proposal.get("usage")
             notification = proposal.get("notification")
             usage_json = self._json(usage) if usage is not None else None
@@ -841,7 +1228,11 @@ class HostStore:
                 ),
             )
             self._append_event(
-                "turn.completed" if proposal["status"] == "completed" else "turn.failed",
+                {
+                    "completed": "turn.completed",
+                    "error": "turn.failed",
+                    "cancelled": "turn.cancelled",
+                }[proposal["status"]],
                 session_id,
                 {
                     "turnId": turn_id,
@@ -1132,7 +1523,14 @@ class HostStore:
             turns = self._connection.execute(
                 """
                 SELECT id, session_id, task_id, status, runtime_generation, owner,
-                       lease_expires_at_ms, error_code, result_json
+                       lease_expires_at_ms, error_code, result_json,
+                       CASE WHEN status = 'queued' THEN (
+                           SELECT COUNT(*) FROM turns queued
+                           WHERE queued.session_id = turns.session_id
+                             AND queued.status = 'queued'
+                             AND (queued.created_at_ms < turns.created_at_ms
+                               OR (queued.created_at_ms = turns.created_at_ms AND queued.id <= turns.id))
+                       ) ELSE 0 END AS queue_position
                 FROM turns WHERE session_id = ? ORDER BY created_at_ms ASC
                 """,
                 (session_id,),
@@ -1180,7 +1578,7 @@ class HostStore:
                 event_type,
                 session_id,
                 payload_json,
-            event_type in {"turn.completed", "turn.failed", "turn.interrupted"}
+            event_type in {"turn.completed", "turn.failed", "turn.interrupted", "turn.cancelled"}
             or event_type.endswith("succeeded"),
             ),
         )

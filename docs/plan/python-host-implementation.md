@@ -1,7 +1,7 @@
 # Python Host Implementation Record
 
 Date: 2026-10-29
-Status: Implementation in progress; test seams confirmed on 2026-10-29.
+Status: Implementation in progress; Ticket 06 candidate resolved on 2026-10-29.
 
 ## Scope and sources
 
@@ -110,6 +110,32 @@ acceptance were not rerun during preparation.
 
 Test seams are confirmed. No new ticket completion, full baseline acceptance,
 or cross-platform acceptance is claimed by the preparation evidence.
+
+## Ticket 06 candidate
+
+Ticket 06 adds the bounded per-Session root queue and explicit cancellation
+state machine without introducing a background worker or automatic replay. The
+Python Host owns durable admission and fencing; Electron Main/Runtime remains
+responsible for stopping active model work and submitting the final cancelled
+proposal.
+
+Implemented in the dedicated worktree `/Users/gml/code/Loom-python-host-ticket06`:
+
+- Additive `EnqueueTurn`, `StartNextTurn`, and `CancelTurn` RPCs, plus queue
+  position, cancellation, and idempotency fields.
+- FIFO queue admission capped at eight queued Turns per Session, explicit
+  dispatch, queued cancellation, active cancellation fencing, and restart
+  behavior that keeps queued work dormant.
+- Store, gRPC service, shared TypeScript client, and real Node/Electron process
+  scenario coverage for queue order, retry identity, cancellation-versus-result
+  races, and explicit post-restart dispatch.
+
+Candidate validation completed in this worktree. The full Python Host suite
+passed 82 tests; the shared Node and Electron scenarios passed; Host Runtime
+build, Desktop build, Desktop typecheck, Node syntax, and diff checks passed.
+The combined E2E command initially hit an existing cleanup assertion; the
+isolated cleanup runner passed 2/2 on rerun. This remains a task candidate, not
+an integrated or pushed change.
 
 ## Shared baseline verification and dispatch
 

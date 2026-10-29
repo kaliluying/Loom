@@ -52,13 +52,29 @@ def _turn_result_message(result):
 
 def _turn_admission_message(turn):
     return host_pb2.TurnAdmission(
-        turn_id=turn["id"],
-        session_id=turn["session_id"],
+        found=turn.get("found", True),
+        turn_id=turn.get("id", ""),
+        session_id=turn.get("session_id", ""),
         task_id=turn.get("task_id") or "",
-        runtime_generation=turn["runtime_generation"],
-        owner=turn["owner"],
-        lease_token=turn["lease_token"],
-        lease_expires_at_ms=turn["lease_expires_at_ms"],
+        runtime_generation=turn.get("runtime_generation", 0),
+        owner=turn.get("owner", ""),
+        lease_token=turn.get("lease_token", ""),
+        lease_expires_at_ms=turn.get("lease_expires_at_ms", 0),
+        status=turn.get("status", ""),
+        queue_position=turn.get("queue_position", 0),
+    )
+
+
+def _turn_cancellation_message(result):
+    return host_pb2.TurnCancellation(
+        turn_id=result["turnId"],
+        session_id=result["sessionId"],
+        task_id=result.get("taskId", ""),
+        status=result["status"],
+        cancellation_requested=result["cancellationRequested"],
+        runtime_generation=result["runtimeGeneration"],
+        event_revision=result.get("eventRevision", 0),
+        result_hash=result.get("resultHash", ""),
     )
 
 
@@ -74,6 +90,7 @@ def _turn_state_message(turn):
         lease_expires_at_ms=turn["lease_expires_at_ms"],
         error_code=turn["error_code"] or "",
         result_hash=result.get("resultHash", ""),
+        queue_position=turn["queue_position"],
     )
 
 
@@ -152,7 +169,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             server_principal="python-host",
             capabilities=[
                 "sessions", "workspace.read", "capabilities.revoke", "events.snapshot",
-                "events.subscribe", "project.groups", "turn.lease",
+                "events.subscribe", "project.groups", "turn.lease", "turn.queue", "turn.cancel",
             ],
         )
 
@@ -289,15 +306,88 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 runtime_generation=request.runtime_generation,
                 owner=request.owner,
                 task_id=request.task_id,
+                idempotency_key=request.idempotency_key,
             )
             return _turn_admission_message(turn)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except RuntimeError as error:
-            if str(error) == "TURN_BUSY":
+            if str(error) in {"TURN_BUSY", "TURN_QUEUE_PENDING"}:
                 await context.abort(grpc.StatusCode.ABORTED, str(error))
                 return
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def EnqueueTurn(self, request, context):
+        await self._authorize(context)
+        try:
+            turn = self._store.enqueue_turn(
+                request.session_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                task_id=request.task_id,
+                idempotency_key=request.idempotency_key,
+            )
+            return _turn_admission_message(turn)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            elif str(error) == "TURN_QUEUE_FULL":
+                await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+            else:
+                await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def StartNextTurn(self, request, context):
+        await self._authorize(context)
+        try:
+            turn = self._store.start_next_turn(
+                request.session_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                turn_id=request.turn_id,
+                idempotency_key=request.idempotency_key,
+            )
+            return _turn_admission_message(turn)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            elif str(error) in {"TURN_BUSY", "TURN_NOT_QUEUED"}:
+                await context.abort(grpc.StatusCode.ABORTED, str(error))
+            else:
+                await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def CancelTurn(self, request, context):
+        await self._authorize(context)
+        try:
+            result = self._store.cancel_turn(
+                request.turn_id,
+                request.session_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                idempotency_key=request.idempotency_key,
+            )
+            return _turn_cancellation_message(result)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
@@ -478,7 +568,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except PermissionError as error:
             if str(error) in {
                 "TURN_TASK", "TURN_INTERRUPTED", "TURN_TERMINAL", "RUNTIME_GENERATION",
-                "TURN_OWNER", "TURN_LEASE", "LEASE_EXPIRED",
+                "TURN_OWNER", "TURN_LEASE", "TURN_CANCELLED", "LEASE_EXPIRED",
             }:
                 await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))

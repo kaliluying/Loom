@@ -91,6 +91,14 @@ function nextEvent(client: PythonHostClient, sessionId: string, afterRevision: n
   });
 }
 
+async function waitFor(condition: () => boolean, message: string): Promise<void> {
+  const deadline = Date.now() + 3_000;
+  while (!condition()) {
+    if (Date.now() >= deadline) throw new Error(message);
+    await new Promise<void>((resolveWait) => setTimeout(resolveWait, 10));
+  }
+}
+
 async function startProviderFixture() {
   const requests: Array<Record<string, unknown>> = [];
   const server = createServer(async (request, response) => {
@@ -263,8 +271,164 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     assert.ok(failedSnapshot.events.some((event) => event.type === "turn.failed" && event.terminal));
     const finalSession = await turnAgent.getSession(turnSession.id);
     assert.ok((finalSession.messages ?? []).some((message) => JSON.stringify(message).includes("provider failure")));
+
+    const cancelledSession = await client.createSession(project, "runtime cancellation");
+    const cancelledRun = turnAgent.runTurn({
+      sessionId: cancelledSession.id,
+      content: "cancel this deterministic turn",
+      provider: provider.provider,
+      projectPath: project,
+    });
+    await waitFor(
+      () => Boolean(turnAgent.activeTurn(cancelledSession.id)),
+      "Python Host Agent did not expose the active turn",
+    );
+    const cancellationAdmission = turnAgent.activeTurn(cancelledSession.id);
+    assert.ok(cancellationAdmission);
+    await waitFor(
+      () => provider?.requests.some((request) =>
+        String((request.messages as Array<{ content?: unknown }> | undefined)?.at(-1)?.content ?? "")
+          .includes("cancel this deterministic turn"),
+      ) ?? false,
+      "provider fixture did not receive the cancellable turn",
+    );
+    const runtimeCancellation = await turnAgent.cancelTurn({
+      turnId: cancellationAdmission.turnId,
+      sessionId: cancelledSession.id,
+      leaseToken: cancellationAdmission.leaseToken,
+      idempotencyKey: "runtime-cancel",
+    });
+    assert.equal(runtimeCancellation.status, "cancellation_requested");
+    const cancelledResult = await cancelledRun;
+    assert.equal(cancelledResult.result.status, "cancelled");
+    assert.equal((await client.getTurn(cancellationAdmission.turnId)).status, "cancelled");
+
     await provider.close();
     provider = undefined;
+
+    const queueSession = await client.createSession(project, "queue cancellation");
+    const active = await client.beginTurn(queueSession.id, 12, "electron-main", "first", "begin-first");
+    const queued = await client.enqueueTurn(
+      queueSession.id, 12, "electron-main", "second", "enqueue-second",
+    );
+    const nextQueued = await client.enqueueTurn(
+      queueSession.id, 12, "electron-main", "third", "enqueue-third",
+    );
+    assert.equal(active.status, "running");
+    assert.equal(queued.status, "queued");
+    assert.equal(queued.queuePosition, 1);
+    assert.equal(nextQueued.queuePosition, 2);
+
+    const queuedCancellation = await client.cancelTurn({
+      turnId: queued.turnId,
+      sessionId: queueSession.id,
+      runtimeGeneration: 12,
+      owner: "electron-main",
+      idempotencyKey: "cancel-second",
+    });
+    assert.equal(queuedCancellation.status, "cancelled");
+    assert.equal(queuedCancellation.cancellationRequested, false);
+    assert.deepEqual(
+      await client.cancelTurn({
+        turnId: queued.turnId,
+        sessionId: queueSession.id,
+        runtimeGeneration: 12,
+        owner: "electron-main",
+        idempotencyKey: "cancel-second",
+      }),
+      queuedCancellation,
+    );
+
+    const activeCancellation = await client.cancelTurn({
+      turnId: active.turnId,
+      sessionId: queueSession.id,
+      runtimeGeneration: 12,
+      owner: "electron-main",
+      leaseToken: active.leaseToken,
+      idempotencyKey: "cancel-first",
+    });
+    assert.equal(activeCancellation.status, "cancellation_requested");
+    assert.equal(activeCancellation.cancellationRequested, true);
+    await client.commitTurnResult({
+      turnId: active.turnId,
+      sessionId: queueSession.id,
+      taskId: active.taskId,
+      runtimeGeneration: 12,
+      owner: "electron-main",
+      leaseToken: active.leaseToken,
+      status: "cancelled",
+      messages: [
+        { id: "queue-user-1", role: "user", content: "stop first", status: "complete" },
+        { id: "queue-assistant-1", role: "assistant", content: "stopped", status: "error" },
+      ],
+      errorCode: "USER_CANCELLED",
+    });
+
+    const startedNext = await client.startNextTurn({
+      sessionId: queueSession.id,
+      runtimeGeneration: 12,
+      owner: "electron-main",
+      idempotencyKey: "start-third",
+    });
+    assert.equal(startedNext.turnId, nextQueued.turnId);
+    assert.equal(startedNext.status, "running");
+    assert.deepEqual(
+      await client.startNextTurn({
+        sessionId: queueSession.id,
+        runtimeGeneration: 12,
+        owner: "electron-main",
+        idempotencyKey: "start-third",
+      }),
+      startedNext,
+    );
+    await client.cancelTurn({
+      turnId: startedNext.turnId,
+      sessionId: queueSession.id,
+      runtimeGeneration: 12,
+      owner: "electron-main",
+      leaseToken: startedNext.leaseToken,
+      idempotencyKey: "cancel-third",
+    });
+    await assert.rejects(
+      client.commitTurnResult({
+        turnId: startedNext.turnId,
+        sessionId: queueSession.id,
+        taskId: startedNext.taskId,
+        runtimeGeneration: 12,
+        owner: "electron-main",
+        leaseToken: startedNext.leaseToken,
+        status: "completed",
+        messages: [
+          { id: "late-user", role: "user", content: "late", status: "complete" },
+          { id: "late-assistant", role: "assistant", content: "late", status: "complete" },
+        ],
+      }),
+      hasCode(9),
+    );
+    const canceledNext = await client.commitTurnResult({
+      turnId: startedNext.turnId,
+      sessionId: queueSession.id,
+      taskId: startedNext.taskId,
+      runtimeGeneration: 12,
+      owner: "electron-main",
+      leaseToken: startedNext.leaseToken,
+      status: "cancelled",
+      messages: [
+        { id: "queue-user-3", role: "user", content: "stop third", status: "complete" },
+        { id: "queue-assistant-3", role: "assistant", content: "stopped", status: "error" },
+      ],
+      errorCode: "USER_CANCELLED",
+    });
+    assert.equal(canceledNext.status, "cancelled");
+    const queueSnapshot = await client.getSnapshot(queueSession.id);
+    assert.deepEqual(
+      Object.fromEntries(queueSnapshot.turns.map((turn) => [turn.turnId, turn.status])),
+      {
+        [active.turnId]: "cancelled",
+        [queued.turnId]: "cancelled",
+        [nextQueued.turnId]: "cancelled",
+      },
+    );
 
     // Discard the response as if transport delivery was lost after commit.
     await client.createSession(project, "vertical slice", "create-session").then(() => undefined);
@@ -395,6 +559,42 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     await host.client.grantCapability(session.id, project);
     const liveResult = await host.client.executeRead(session.id, "reconnected", "README.md", "reconnected");
     assert.equal((await live).revision, liveResult.eventRevision);
+
+    const restartQueueSession = await host.client.createSession(project, "queue restart");
+    const restartActive = await host.client.beginTurn(restartQueueSession.id, 13);
+    const restartQueued = await host.client.enqueueTurn(
+      restartQueueSession.id, 13, "electron-main", "queued",
+    );
+    assert.equal((await host.stop()).code, 0);
+    host = undefined;
+    host = await startHost(root);
+    assert.equal((await host.client.getTurn(restartActive.turnId)).status, "interrupted");
+    assert.equal((await host.client.getTurn(restartQueued.turnId)).status, "queued");
+    const explicitlyStarted = await host.client.startNextTurn({
+      sessionId: restartQueueSession.id,
+      runtimeGeneration: 13,
+    });
+    assert.equal(explicitlyStarted.turnId, restartQueued.turnId);
+    await host.client.cancelTurn({
+      turnId: explicitlyStarted.turnId,
+      sessionId: restartQueueSession.id,
+      runtimeGeneration: 13,
+      leaseToken: explicitlyStarted.leaseToken,
+    });
+    await host.client.commitTurnResult({
+      turnId: explicitlyStarted.turnId,
+      sessionId: restartQueueSession.id,
+      taskId: explicitlyStarted.taskId,
+      runtimeGeneration: 13,
+      owner: "electron-main",
+      leaseToken: explicitlyStarted.leaseToken,
+      status: "cancelled",
+      messages: [
+        { id: "restart-user", role: "user", content: "stop", status: "complete" },
+        { id: "restart-assistant", role: "assistant", content: "stopped", status: "error" },
+      ],
+      errorCode: "USER_CANCELLED",
+    });
     assert.equal((await host.stop()).code, 0);
     host = undefined;
   } finally {

@@ -38,6 +38,7 @@ export type HostSession = {
 };
 
 export type HostTurnAdmission = {
+  found: boolean;
   turnId: string;
   sessionId: string;
   taskId: string;
@@ -45,6 +46,19 @@ export type HostTurnAdmission = {
   owner: string;
   leaseToken: string;
   leaseExpiresAtMs: number;
+  status: string;
+  queuePosition: number;
+};
+
+export type HostTurnCancellation = {
+  turnId: string;
+  sessionId: string;
+  taskId: string;
+  status: string;
+  cancellationRequested: boolean;
+  runtimeGeneration: number;
+  eventRevision: number;
+  resultHash: string;
 };
 
 export type HostTurnResult = {
@@ -100,6 +114,7 @@ export type HostTurnState = {
   leaseExpiresAtMs: number;
   errorCode: string;
   resultHash: string;
+  queuePosition: number;
 };
 
 export type HostEvent = {
@@ -162,6 +177,9 @@ type HostStub = grpc.Client & {
   beginTurn: UnaryMethod;
   renewTurnLease: UnaryMethod;
   reconnectTurn: UnaryMethod;
+  enqueueTurn: UnaryMethod;
+  startNextTurn: UnaryMethod;
+  cancelTurn: UnaryMethod;
   commitTurnResult: UnaryMethod;
   getTurn: UnaryMethod;
   executeTool: UnaryMethod;
@@ -279,8 +297,53 @@ export class PythonHostClient {
     runtimeGeneration: number,
     owner = "electron-main",
     taskId = "",
+    idempotencyKey?: string,
   ): Promise<HostTurnAdmission> {
-    return this.call("beginTurn", { sessionId, runtimeGeneration, owner, taskId });
+    return this.call("beginTurn", { sessionId, runtimeGeneration, owner, taskId, idempotencyKey });
+  }
+
+  enqueueTurn(
+    sessionId: string,
+    runtimeGeneration: number,
+    owner = "electron-main",
+    taskId = "",
+    idempotencyKey?: string,
+  ): Promise<HostTurnAdmission> {
+    return this.call("enqueueTurn", { sessionId, runtimeGeneration, owner, taskId, idempotencyKey });
+  }
+
+  startNextTurn(input: {
+    sessionId: string;
+    runtimeGeneration: number;
+    owner?: string;
+    turnId?: string;
+    idempotencyKey?: string;
+  }): Promise<HostTurnAdmission> {
+    return this.call("startNextTurn", {
+      sessionId: input.sessionId,
+      runtimeGeneration: input.runtimeGeneration,
+      owner: input.owner ?? "electron-main",
+      turnId: input.turnId ?? "",
+      idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  cancelTurn(input: {
+    turnId: string;
+    sessionId: string;
+    runtimeGeneration: number;
+    owner?: string;
+    leaseToken?: string;
+    idempotencyKey?: string;
+  }): Promise<HostTurnCancellation> {
+    return this.call("cancelTurn", {
+      turnId: input.turnId,
+      sessionId: input.sessionId,
+      runtimeGeneration: input.runtimeGeneration,
+      owner: input.owner ?? "electron-main",
+      leaseToken: input.leaseToken ?? "",
+      idempotencyKey: input.idempotencyKey,
+    });
   }
 
   renewTurnLease(input: {
@@ -456,7 +519,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         if (error) reject(error);

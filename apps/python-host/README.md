@@ -90,3 +90,13 @@ lease token. Expiry, Host restart, and Runtime replacement fence the old Turn
 as `interrupted` and emit a terminal `turn.interrupted` event. Snapshot and
 GetTurn expose the durable state for recovery, but a new Runtime cannot adopt
 an interrupted Turn automatically.
+
+The Turn control plane also supports bounded root queues through `EnqueueTurn`,
+`StartNextTurn`, and `CancelTurn`. Each Session has one active root Turn and up
+to eight queued Turns. Queue admission is FIFO and explicit dispatch is
+required; `BeginTurn` does not bypass pending queued work. Queued cancellation
+is terminal and never dispatches. Active cancellation enters
+`cancellation_requested`, fences ordinary completion, and requires the Runtime
+to commit a `cancelled` result. Queue and cancellation commands are
+idempotent, and Host restart leaves queued Turns dormant while fencing active
+Turns as `interrupted`.

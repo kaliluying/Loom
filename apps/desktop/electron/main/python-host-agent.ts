@@ -4,6 +4,7 @@ import type { SidecarHostLink } from "@pi-desktop/host-runtime";
 import {
   PythonHostClient,
   type HostSession,
+  type HostTurnCancellation,
   type HostTurnAdmission,
   type HostTurnResult,
 } from "./python-host-client.ts";
@@ -21,7 +22,7 @@ export type PythonHostTurnProposal = {
   runtimeGeneration: number;
   owner: string;
   leaseToken: string;
-  status: "completed" | "error";
+  status: "completed" | "error" | "cancelled";
   messages: unknown[];
   usage?: unknown;
   notification?: unknown;
@@ -37,6 +38,13 @@ type PythonHostAgentOptions = {
 };
 
 type RuntimeSession = HostSession & { messages?: unknown[] };
+
+type ActivePythonHostTurn = {
+  admission: HostTurnAdmission;
+  sidecar: AgentSidecar;
+  markTerminal: () => void;
+  cancellationRequested: boolean;
+};
 
 function parseMessages(session: HostSession): unknown[] {
   return (session.messagesJson ?? []).flatMap((encoded) => {
@@ -80,6 +88,7 @@ export class PythonHostAgent {
   private readonly runtimeGeneration: number;
   private readonly owner: string;
   private readonly options: PythonHostAgentOptions;
+  private readonly activeTurns = new Map<string, ActivePythonHostTurn>();
 
   constructor(options: PythonHostAgentOptions) {
     this.options = options;
@@ -93,6 +102,37 @@ export class PythonHostAgent {
 
   async commitProposal(proposal: PythonHostTurnProposal): Promise<HostTurnResult> {
     return this.options.client.commitTurnResult(proposal);
+  }
+
+  activeTurn(sessionId: string): HostTurnAdmission | undefined {
+    return this.activeTurns.get(sessionId)?.admission;
+  }
+
+  async cancelTurn(input: {
+    turnId: string;
+    sessionId: string;
+    leaseToken?: string;
+    idempotencyKey?: string;
+  }): Promise<HostTurnCancellation> {
+    const active = this.activeTurns.get(input.sessionId);
+    const cancellation = await this.options.client.cancelTurn({
+      turnId: input.turnId,
+      sessionId: input.sessionId,
+      runtimeGeneration: active?.admission.runtimeGeneration ?? this.runtimeGeneration,
+      owner: active?.admission.owner ?? this.owner,
+      leaseToken: input.leaseToken ?? active?.admission.leaseToken,
+      idempotencyKey: input.idempotencyKey,
+    });
+    if (active?.admission.turnId !== input.turnId || cancellation.status !== "cancellation_requested") {
+      return cancellation;
+    }
+    active.cancellationRequested = true;
+    await active.sidecar.call("agent.abort", {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+    });
+    active.markTerminal();
+    return cancellation;
   }
 
   async runTurn(input: {
@@ -177,6 +217,13 @@ export class PythonHostAgent {
       }
     });
     sidecar.setHost(hostLink);
+    const activeTurn: ActivePythonHostTurn = {
+      admission,
+      sidecar,
+      markTerminal: () => terminalResolve?.(),
+      cancellationRequested: false,
+    };
+    this.activeTurns.set(input.sessionId, activeTurn);
     try {
       await sidecar.call("agent.prompt", {
         sessionId: input.sessionId,
@@ -203,13 +250,23 @@ export class PythonHostAgent {
         appendUnique(messages, {
           id: `assistant-${admission.turnId}`,
           role: "assistant",
-          content: failureCode ? "The provider failed before producing a response." : "",
-          status: failureCode ? "error" : "complete",
+          content: activeTurn.cancellationRequested
+            ? "The turn was cancelled."
+            : failureCode
+              ? "The provider failed before producing a response."
+              : "",
+          status: activeTurn.cancellationRequested || failureCode ? "error" : "complete",
           createdAt: new Date().toISOString(),
-          ...(failureCode ? { error: failureCode } : {}),
+          ...((activeTurn.cancellationRequested || failureCode)
+            ? { error: activeTurn.cancellationRequested ? "USER_CANCELLED" : failureCode }
+            : {}),
         });
       }
-      const status = failureCode ? "error" : "completed";
+      const status = activeTurn.cancellationRequested
+        ? "cancelled"
+        : failureCode
+          ? "error"
+          : "completed";
       const proposal: PythonHostTurnProposal = {
         turnId: admission.turnId,
         sessionId: input.sessionId,
@@ -239,6 +296,9 @@ export class PythonHostAgent {
       throw error;
     } finally {
       unsubscribe();
+      if (this.activeTurns.get(input.sessionId) === activeTurn) {
+        this.activeTurns.delete(input.sessionId);
+      }
       await sidecar.dispose();
     }
   }
