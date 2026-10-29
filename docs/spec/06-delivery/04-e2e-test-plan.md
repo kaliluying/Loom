@@ -196,6 +196,40 @@
   real-process scenario. This is the Ticket 05 candidate gate; Ticket 06
   queue/cancel behavior is not included.
 
+### E2E-PYTHON-HOST-queued-turn-cancellation
+
+- **Entry:** The shared `scripts/e2e/python-host-scenario.mts` runs from both
+  `pnpm test:e2e:python-host` and `pnpm test:e2e:python-host-electron`.
+- **Preconditions:** An isolated authenticated Python Host process, temporary
+  SQLite database, real Node/Electron Host client, and no Provider, credential,
+  user profile, or `verify:ui:*` process.
+- **Steps:** Admit one active Turn and two FIFO queued Turns. Retry queue
+  admission and queued cancellation, cancel the second request, explicitly
+  cancel and commit the first, and dispatch the next request. Separately run a
+  real Main-to-sidecar Turn, request active cancellation through the
+  `PythonHostAgent`, and verify the Runtime abort produces the required
+  cancelled result. Submit a late successful result for the Host-only race and
+  verify fencing. Restart the Host with one active and one queued Turn and
+  verify only the active Turn is interrupted; dispatch the queued Turn
+  explicitly after recovery.
+- **Expected:** Queue positions and FIFO order are durable; queue and
+  cancellation retries are idempotent; a cancelled queued Turn is never
+  dispatched; an active cancellation wins over a late success; only a
+  `cancelled` terminal proposal completes the cancellation; restart does not
+  replay queued work or adopt interrupted work. Session, generation, owner and
+  lease fencing remain enforced.
+- **Coverage:** `apps/python-host/tests/test_queue_cancellation.py`, the
+  queue/cancellation gRPC tests in `apps/python-host/tests/test_service.py`,
+  `apps/desktop/electron/main/python-host-client.ts`, and the shared real
+  process scenario.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 06](../../../.scratch/python-host-agent-foundation/issues/06-queued-turn-cancellation.md).
+- **Acceptance:** Controlled Store/gRPC checks plus the real Node and Electron
+  process boundary. No live model or automatic replay is part of this ticket.
+- **Milestone:** Python migration queue and cancellation slice.
+- **Status:** Implemented candidate; Node and Electron process-boundary checks
+  pass on the task candidate.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;
@@ -10874,6 +10908,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | Acceptance | Scenarios |
 |---|---|
 | Python migration / Security / Recovery — Isolated permissioned Read | E2E-PYTHON-HOST-permissioned-read-recovery |
+| Python migration / Reliability / Recovery — Durable queue and cancellation fencing | E2E-PYTHON-HOST-queued-turn-cancellation |
 | C / F / Security / Quality — Python project-group persistence and workspace scope | E2E-PYTHON-HOST-project-group-scope |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |

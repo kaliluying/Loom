@@ -3,7 +3,7 @@
 - Status: Isolated development implementation
 - Date: 2026-10-29
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
-  through [0344](../../adr/0344-capability-principal-and-audit-boundaries.md)
+  through [0345](../../adr/0345-python-host-durable-turn-queue-and-cancellation.md)
 - Contract: `packages/host-protocol/proto/agent_host/v1/host.proto`
 
 ## Ownership and compatibility
@@ -202,6 +202,37 @@ running Turn as `interrupted` with `runtime_replaced`; it does not transfer
 ownership. Snapshot includes the durable Turn projection so Main can
 distinguish running, interrupted, and completed work, while GetTurn and event
 replay expose the same terminal state after recovery.
+
+## Ticket 06: queued Turns and cancellation
+
+Each Session has at most one active root Turn and at most eight additional
+queued root Turns. `BeginTurn` preserves the direct-start path but refuses to
+bypass an existing queue. `EnqueueTurn` durably admits a `queued` Turn without
+an active lease; queued Turns are ordered by creation time and id, expose a
+one-based queue position, and do not start until an explicit `StartNextTurn`
+request. A pinned `turn_id` lets a caller avoid dispatching a different queued
+request after stale state or a reconnect. Admission, dispatch, and cancellation
+commands use the existing durable idempotency namespace, so response loss and
+retries return the original result or reject a changed request identity.
+
+Cancelling a queued Turn commits it directly as `cancelled` and it is never
+dispatched. Cancelling a running Turn first commits `cancellation_requested`
+and returns the current lease to the Runtime path. Electron Main then asks the
+owning sidecar Runtime to abort the matching turn. While cancellation is
+requested, a normal `completed` or `error` proposal is fenced with
+`TURN_CANCELLED`; the owning Runtime must submit a `cancelled` proposal to
+record the terminal transcript and `turn.cancelled` event. A cancellation
+proposal is admissible after the lease deadline only when the durable row is
+already `cancellation_requested`, so an unrequested expired Runtime cannot
+bypass lease fencing. Session, Runtime Generation, owner, and lease checks
+still apply, and a stale Runtime cannot redirect the request or commit a
+successful result.
+
+Host restart fences `running` and `cancellation_requested` Turns as
+`interrupted`, while `queued` Turns remain dormant. The Host never replays a
+queued or interrupted Turn automatically; Main must explicitly dispatch the
+next queued request after recovery. Queue, cancellation, terminal result, and
+restart transitions are covered by durable events and Snapshot/GetTurn state.
 
 ## Acceptance
 

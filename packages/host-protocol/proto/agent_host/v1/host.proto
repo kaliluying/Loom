@@ -12,6 +12,9 @@ service HostControl {
   rpc BeginTurn(BeginTurnRequest) returns (TurnAdmission);
   rpc RenewTurnLease(RenewTurnLeaseRequest) returns (TurnAdmission);
   rpc ReconnectTurn(ReconnectTurnRequest) returns (TurnAdmission);
+  rpc EnqueueTurn(EnqueueTurnRequest) returns (TurnAdmission);
+  rpc StartNextTurn(StartNextTurnRequest) returns (TurnAdmission);
+  rpc CancelTurn(CancelTurnRequest) returns (TurnCancellation);
   rpc CommitTurnResult(CommitTurnResultRequest) returns (TurnResult);
   rpc GetTurn(GetTurnRequest) returns (TurnResult);
   rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
@@ -76,6 +79,25 @@ message BeginTurnRequest {
   int64 runtime_generation = 2;
   string owner = 3;
   string task_id = 4;
+  string idempotency_key = 5;
+}
+
+message EnqueueTurnRequest {
+  string session_id = 1;
+  int64 runtime_generation = 2;
+  string owner = 3;
+  string task_id = 4;
+  string idempotency_key = 5;
+}
+
+message StartNextTurnRequest {
+  string session_id = 1;
+  int64 runtime_generation = 2;
+  string owner = 3;
+  // Empty selects the oldest queued root Turn. A value pins the request to a
+  // specific queued Turn so a stale caller cannot redirect another request.
+  string turn_id = 4;
+  string idempotency_key = 5;
 }
 
 message TurnAdmission {
@@ -86,6 +108,29 @@ message TurnAdmission {
   string lease_token = 5;
   int64 lease_expires_at_ms = 6;
   string task_id = 7;
+  bool found = 8;
+  string status = 9;
+  int64 queue_position = 10;
+}
+
+message CancelTurnRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  string idempotency_key = 6;
+}
+
+message TurnCancellation {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  string status = 4;
+  bool cancellation_requested = 5;
+  int64 runtime_generation = 6;
+  int64 event_revision = 7;
+  string result_hash = 8;
 }
 
 message RenewTurnLeaseRequest {
@@ -219,6 +264,7 @@ message TurnState {
   int64 lease_expires_at_ms = 7;
   string error_code = 8;
   string result_hash = 9;
+  int64 queue_position = 10;
 }
 
 message SubscribeEventsRequest {
