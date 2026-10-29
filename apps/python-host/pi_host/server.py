@@ -44,6 +44,27 @@ def _event_message(row):
     )
 
 
+def _project_group_message(group):
+    message = host_pb2.ProjectGroup(
+        id=group["id"],
+        name=group["name"],
+        primary_path=group["primaryPath"],
+        created_at_ms=group["createdAt"],
+        updated_at_ms=group["updatedAt"],
+        pinned=group["pinned"],
+        last_opened_at_ms=group["lastOpenedAt"],
+        legacy=group.get("legacy", False),
+        detached_paths=group.get("detachedPaths", []),
+    )
+    message.roots.extend(
+        host_pb2.ProjectGroupRoot(
+            path=root["path"], name=root["name"], position=root["position"]
+        )
+        for root in group["roots"]
+    )
+    return message
+
+
 def _private_directory(path: Path) -> None:
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.stat()
@@ -82,8 +103,114 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             protocol_version=PROTOCOL_VERSION,
             host_version=HOST_VERSION,
             server_principal="python-host",
-            capabilities=["sessions", "workspace.read", "capabilities.revoke", "events.snapshot", "events.subscribe"],
+            capabilities=[
+                "sessions", "workspace.read", "capabilities.revoke", "events.snapshot",
+                "events.subscribe", "project.groups",
+            ],
         )
+
+    async def ListProjectGroups(self, request, context):
+        await self._authorize(context)
+        return host_pb2.ProjectGroups(
+            groups=[_project_group_message(group) for group in self._store.list_project_groups()]
+        )
+
+    async def CreateProjectGroup(self, request, context):
+        await self._authorize(context)
+        try:
+            group = self._store.create_project_group(request.name, list(request.folders))
+            return host_pb2.ProjectGroupResponse(group=_project_group_message(group))
+        except (ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def UpdateProjectGroup(self, request, context):
+        await self._authorize(context)
+        try:
+            group = self._store.update_project_group(
+                request.group_id,
+                request.name,
+                list(request.folders),
+                request.primary or None,
+            )
+            return host_pb2.ProjectGroupResponse(group=_project_group_message(group))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except (ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def RenameProjectGroup(self, request, context):
+        await self._authorize(context)
+        try:
+            group = self._store.rename_project_group(request.group_id, request.name)
+            return host_pb2.ProjectGroupResponse(group=_project_group_message(group))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def GetProjectGroupMemory(self, request, context):
+        await self._authorize(context)
+        try:
+            memory = self._store.get_project_group_memory(request.group_id)
+            return host_pb2.ProjectMemoryResponse(memory_json=json.dumps(memory, sort_keys=True))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def SetProjectGroupMemory(self, request, context):
+        await self._authorize(context)
+        try:
+            entries = json.loads(request.entries_json)
+            memory = self._store.set_project_group_memory(request.group_id, entries)
+            return host_pb2.ProjectMemoryResponse(memory_json=json.dumps(memory, sort_keys=True))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def GetProjectGroupInstructions(self, request, context):
+        await self._authorize(context)
+        try:
+            return host_pb2.ProjectInstructionsResponse(
+                content=self._store.get_project_group_instructions(request.group_id)
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def SetProjectGroupInstructions(self, request, context):
+        await self._authorize(context)
+        try:
+            return host_pb2.ProjectInstructionsResponse(
+                content=self._store.set_project_group_instructions(
+                    request.group_id, request.content
+                )
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def GetProjectGroupContext(self, request, context):
+        await self._authorize(context)
+        try:
+            value = self._store.project_group_context(request.path)
+            if value is None:
+                return host_pb2.ProjectGroupContextResponse(found=False)
+            context_message = host_pb2.ProjectGroupContext(
+                group_id=value["groupId"],
+                instructions=value["instructions"],
+                memory_json=json.dumps(value["memory"], sort_keys=True),
+            )
+            context_message.roots.extend(
+                host_pb2.ProjectGroupRoot(
+                    path=root["path"], name=root["name"], position=root["position"]
+                )
+                for root in value["roots"]
+            )
+            return host_pb2.ProjectGroupContextResponse(found=True, context=context_message)
+        except (ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
     async def CreateSession(self, request, context):
         await self._authorize(context)

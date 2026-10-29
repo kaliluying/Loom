@@ -14,6 +14,7 @@ uv sync --locked --project apps/python-host --group dev
 uv run --locked --directory apps/python-host pytest -q
 pnpm test:e2e:python-host
 pnpm test:e2e:python-host-electron
+node scripts/e2e-python-host-project.mjs
 ```
 
 The generated modules under `agent_host/v1/` are produced from the shared proto
@@ -65,5 +66,19 @@ original result. These commands share a Host-wide key namespace: changing the
 operation, intended Session, canonical project, effective title, or capability
 returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
 legacy creation behavior. Command state, lifecycle event, and retry result
-commit together in the existing schema version 1 database. See the
+commit together in the schema version 2 database, which migrates existing
+version 1 databases without assuming an empty store. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
+
+Project groups are Python Host-owned records with a stable id, display name,
+ordered roots, a primary root kept first, renderer-compatible timestamps and
+group settings for instructions and memory. Version 1 Session roots migrate to
+stable single-root groups. New roots must be existing directories; roots
+already owned by a group may remain missing so an unmounted project can be
+healed. A root used by a Session cannot be detached, and detached unused roots
+remain suppressed in the group's history. Session `project_root` and Read
+authorization stay unchanged when a group is edited, so changing group roots
+cannot widen an existing grant or move an active operation. The isolated
+Electron harness exercises the real ProjectsPage through preload and Main,
+with temporary roots, Host restart, and Main/Host connection markers; normal
+desktop startup continues to select Rust.

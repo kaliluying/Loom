@@ -103,6 +103,43 @@
 - **Status:** Implemented locally; candidate commands and tested base are
   recorded in `/tmp/loom-python-host-ticket03-evidence.md`.
 
+### E2E-PYTHON-HOST-project-group-scope
+
+- **Entry:** `PI_PYTHON_HOST_PYTHON=<provisioned-python> node
+  scripts/e2e-python-host-project.mjs` from the request worktree. This is an
+  isolated candidate check and must not use `verify:ui:*`, a user profile, a
+  Provider, or credentials.
+- **Preconditions:** A provisioned Electron binary, the checked-in Python Host
+  environment, and no conflicting Host socket or database. The harness creates
+  all project roots and files under one fresh temporary directory.
+- **Steps:** 1) Start the Python Host from Electron Main and create a named
+  three-root project group. 2) Through the real ProjectsPage and preload/Main
+  IPC, edit its name, promote the member root, and remove an unused root. 3)
+  Attempt a missing-root create, an absolute Read into another root of the
+  same group, and a Read into a second project while the Session is granted
+  only its original root. 4) Attempt to detach a root owned by another
+  Session. 5) Stop and restart the Python Host, list the group again, and
+  compare its identity and ordered roots.
+- **Expected:** Main logs an authenticated Python Host connection and project
+  RPC markers. Invalid roots are rejected; an existing Read grant does not
+  widen when group roots change; cross-project Read and active-Session root
+  detach are rejected; the UI edit preserves primary-first ordering; unused
+  removed roots remain in `detachedPaths`; restart restores the same group id,
+  name, settings, and roots. Renderer archive/restore remains local and no
+  Host archive behavior is introduced.
+- **Coverage:** `scripts/e2e-python-host-project.mjs` owns temporary directory
+  and Electron/Main lifecycle; `scripts/e2e/python-host-project.tsx` drives the
+  real `ProjectsPage`; `apps/python-host/tests/test_project_groups.py` covers
+  migration, ordered roots, missing-root healing, detached-root history,
+  active Session protection, settings, restart, and Session-scoped Read.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [Host RPC project-group contract](../03-runtime/06-host-rpc-protocol.md),
+  [UI project organization](../04-ux/08-component-spec.md).
+- **Acceptance:** C / F / Security / Quality (project identity, persistence,
+  and scope isolation). **Milestone:** Python migration slice 2.
+- **Status:** Candidate harness added; result is recorded with the commit that
+  runs it.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;
@@ -10781,6 +10818,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | Acceptance | Scenarios |
 |---|---|
 | Python migration / Security / Recovery — Isolated permissioned Read | E2E-PYTHON-HOST-permissioned-read-recovery |
+| C / F / Security / Quality — Python project-group persistence and workspace scope | E2E-PYTHON-HOST-project-group-scope |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |

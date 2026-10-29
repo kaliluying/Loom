@@ -79,6 +79,51 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.SubscribeEventsRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.HostEvent.FromString,
                 _registered_method=True)
+        self.ListProjectGroups = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListProjectGroups',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListProjectGroupsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroups.FromString,
+                _registered_method=True)
+        self.CreateProjectGroup = channel.unary_unary(
+                '/agent_host.v1.HostControl/CreateProjectGroup',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.CreateProjectGroupRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.FromString,
+                _registered_method=True)
+        self.UpdateProjectGroup = channel.unary_unary(
+                '/agent_host.v1.HostControl/UpdateProjectGroup',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.UpdateProjectGroupRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.FromString,
+                _registered_method=True)
+        self.RenameProjectGroup = channel.unary_unary(
+                '/agent_host.v1.HostControl/RenameProjectGroup',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RenameProjectGroupRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.FromString,
+                _registered_method=True)
+        self.GetProjectGroupMemory = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetProjectGroupMemory',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectMemoryResponse.FromString,
+                _registered_method=True)
+        self.SetProjectGroupMemory = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetProjectGroupMemory',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetProjectGroupMemoryRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectMemoryResponse.FromString,
+                _registered_method=True)
+        self.GetProjectGroupInstructions = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetProjectGroupInstructions',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectInstructionsResponse.FromString,
+                _registered_method=True)
+        self.SetProjectGroupInstructions = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetProjectGroupInstructions',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetProjectGroupInstructionsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectInstructionsResponse.FromString,
+                _registered_method=True)
+        self.GetProjectGroupContext = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetProjectGroupContext',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -138,6 +183,60 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListProjectGroups(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CreateProjectGroup(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpdateProjectGroup(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RenameProjectGroup(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetProjectGroupMemory(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetProjectGroupMemory(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetProjectGroupInstructions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetProjectGroupInstructions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetProjectGroupContext(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -185,6 +284,51 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.SubscribeEvents,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.SubscribeEventsRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.HostEvent.SerializeToString,
+            ),
+            'ListProjectGroups': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListProjectGroups,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListProjectGroupsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroups.SerializeToString,
+            ),
+            'CreateProjectGroup': grpc.unary_unary_rpc_method_handler(
+                    servicer.CreateProjectGroup,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.CreateProjectGroupRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.SerializeToString,
+            ),
+            'UpdateProjectGroup': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateProjectGroup,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.UpdateProjectGroupRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.SerializeToString,
+            ),
+            'RenameProjectGroup': grpc.unary_unary_rpc_method_handler(
+                    servicer.RenameProjectGroup,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RenameProjectGroupRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.SerializeToString,
+            ),
+            'GetProjectGroupMemory': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetProjectGroupMemory,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectMemoryResponse.SerializeToString,
+            ),
+            'SetProjectGroupMemory': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetProjectGroupMemory,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetProjectGroupMemoryRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectMemoryResponse.SerializeToString,
+            ),
+            'GetProjectGroupInstructions': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetProjectGroupInstructions,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectInstructionsResponse.SerializeToString,
+            ),
+            'SetProjectGroupInstructions': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetProjectGroupInstructions,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetProjectGroupInstructionsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectInstructionsResponse.SerializeToString,
+            ),
+            'GetProjectGroupContext': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetProjectGroupContext,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -430,6 +574,249 @@ class HostControl:
             '/agent_host.v1.HostControl/SubscribeEvents',
             agent__host_dot_v1_dot_host__pb2.SubscribeEventsRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.HostEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListProjectGroups(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListProjectGroups',
+            agent__host_dot_v1_dot_host__pb2.ListProjectGroupsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectGroups.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CreateProjectGroup(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/CreateProjectGroup',
+            agent__host_dot_v1_dot_host__pb2.CreateProjectGroupRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpdateProjectGroup(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/UpdateProjectGroup',
+            agent__host_dot_v1_dot_host__pb2.UpdateProjectGroupRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RenameProjectGroup(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RenameProjectGroup',
+            agent__host_dot_v1_dot_host__pb2.RenameProjectGroupRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetProjectGroupMemory(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetProjectGroupMemory',
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectMemoryResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetProjectGroupMemory(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetProjectGroupMemory',
+            agent__host_dot_v1_dot_host__pb2.SetProjectGroupMemoryRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectMemoryResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetProjectGroupInstructions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetProjectGroupInstructions',
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectInstructionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetProjectGroupInstructions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetProjectGroupInstructions',
+            agent__host_dot_v1_dot_host__pb2.SetProjectGroupInstructionsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectInstructionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetProjectGroupContext(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetProjectGroupContext',
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.FromString,
             options,
             channel_credentials,
             insecure,

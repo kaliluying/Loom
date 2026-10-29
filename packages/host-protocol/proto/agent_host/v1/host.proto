@@ -12,6 +12,15 @@ service HostControl {
   rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
   rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
+  rpc ListProjectGroups(ListProjectGroupsRequest) returns (ProjectGroups);
+  rpc CreateProjectGroup(CreateProjectGroupRequest) returns (ProjectGroupResponse);
+  rpc UpdateProjectGroup(UpdateProjectGroupRequest) returns (ProjectGroupResponse);
+  rpc RenameProjectGroup(RenameProjectGroupRequest) returns (ProjectGroupResponse);
+  rpc GetProjectGroupMemory(ProjectGroupRequest) returns (ProjectMemoryResponse);
+  rpc SetProjectGroupMemory(SetProjectGroupMemoryRequest) returns (ProjectMemoryResponse);
+  rpc GetProjectGroupInstructions(ProjectGroupRequest) returns (ProjectInstructionsResponse);
+  rpc SetProjectGroupInstructions(SetProjectGroupInstructionsRequest) returns (ProjectInstructionsResponse);
+  rpc GetProjectGroupContext(ProjectGroupContextRequest) returns (ProjectGroupContextResponse);
 }
 
 message HealthRequest {}
@@ -135,4 +144,88 @@ message HostEvent {
   string session_id = 4;
   string payload_json = 5;
   bool terminal = 6;
+}
+
+message ListProjectGroupsRequest {}
+
+message ProjectGroupRoot {
+  string path = 1;
+  string name = 2;
+  int32 position = 3;
+}
+
+message ProjectGroup {
+  string id = 1;
+  string name = 2;
+  string primary_path = 3;
+  repeated ProjectGroupRoot roots = 4;
+  int64 created_at_ms = 5;
+  int64 updated_at_ms = 6;
+  bool pinned = 7;
+  int64 last_opened_at_ms = 8;
+  bool legacy = 9;
+  repeated string detached_paths = 10;
+}
+
+message ProjectGroups {
+  repeated ProjectGroup groups = 1;
+}
+
+message CreateProjectGroupRequest {
+  string name = 1;
+  repeated string folders = 2;
+}
+
+message UpdateProjectGroupRequest {
+  string group_id = 1;
+  string name = 2;
+  repeated string folders = 3;
+  string primary = 4;
+}
+
+message RenameProjectGroupRequest {
+  string group_id = 1;
+  string name = 2;
+}
+
+message ProjectGroupResponse {
+  ProjectGroup group = 1;
+}
+
+message ProjectGroupRequest {
+  string group_id = 1;
+}
+
+message ProjectMemoryResponse {
+  string memory_json = 1;
+}
+
+message SetProjectGroupMemoryRequest {
+  string group_id = 1;
+  string entries_json = 2;
+}
+
+message ProjectInstructionsResponse {
+  string content = 1;
+}
+
+message SetProjectGroupInstructionsRequest {
+  string group_id = 1;
+  string content = 2;
+}
+
+message ProjectGroupContextRequest {
+  string path = 1;
+}
+
+message ProjectGroupContext {
+  string group_id = 1;
+  repeated ProjectGroupRoot roots = 2;
+  string instructions = 3;
+  string memory_json = 4;
+}
+
+message ProjectGroupContextResponse {
+  ProjectGroupContext context = 1;
+  bool found = 2;
 }

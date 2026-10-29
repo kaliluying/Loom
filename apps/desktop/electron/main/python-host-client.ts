@@ -73,6 +73,38 @@ export type HostEvent = {
   terminal: boolean;
 };
 
+export type HostProjectGroupRoot = {
+  path: string;
+  name: string;
+  position: number;
+};
+
+export type HostProjectGroup = {
+  id: string;
+  name: string;
+  primaryPath: string;
+  roots: HostProjectGroupRoot[];
+  createdAt: number;
+  updatedAt: number;
+  pinned: boolean;
+  lastOpenedAt: number;
+  legacy: boolean;
+  detachedPaths: string[];
+};
+
+export type HostProjectMemory = {
+  content: string;
+  entries: Array<{ id: string; title: string; content: string }>;
+  updatedAt: number;
+};
+
+export type HostProjectGroupContext = {
+  groupId: string;
+  roots: HostProjectGroupRoot[];
+  instructions: string;
+  memory: HostProjectMemory;
+};
+
 type Request = Record<string, unknown>;
 type UnaryCallback<T> = (error: grpc.ServiceError | null, response: T) => void;
 type UnaryMethod = (
@@ -91,6 +123,15 @@ type HostStub = grpc.Client & {
   revokeCapability: UnaryMethod;
   executeTool: UnaryMethod;
   getSnapshot: UnaryMethod;
+  listProjectGroups: UnaryMethod;
+  createProjectGroup: UnaryMethod;
+  updateProjectGroup: UnaryMethod;
+  renameProjectGroup: UnaryMethod;
+  getProjectGroupMemory: UnaryMethod;
+  setProjectGroupMemory: UnaryMethod;
+  getProjectGroupInstructions: UnaryMethod;
+  setProjectGroupInstructions: UnaryMethod;
+  getProjectGroupContext: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -209,6 +250,78 @@ export class PythonHostClient {
     return this.call("getSnapshot", { sessionId, lastSeenRevision, snapshotRevision });
   }
 
+  listProjectGroups(): Promise<{ groups: HostProjectGroup[] }> {
+    return this.call("listProjectGroups", {});
+  }
+
+  createProjectGroup(name: string, folders: string[]): Promise<{ group: HostProjectGroup }> {
+    return this.call("createProjectGroup", { name, folders });
+  }
+
+  updateProjectGroup(
+    groupId: string,
+    name: string,
+    folders: string[],
+    primary?: string,
+  ): Promise<{ group: HostProjectGroup }> {
+    return this.call("updateProjectGroup", {
+      groupId,
+      name,
+      folders,
+      ...(primary ? { primary } : {}),
+    });
+  }
+
+  renameProjectGroup(groupId: string, name: string): Promise<{ group: HostProjectGroup }> {
+    return this.call("renameProjectGroup", { groupId, name });
+  }
+
+  async getProjectGroupMemory(groupId: string): Promise<{ memory: HostProjectMemory }> {
+    const response = await this.call<{ memoryJson: string }>("getProjectGroupMemory", { groupId });
+    return { memory: JSON.parse(response.memoryJson) as HostProjectMemory };
+  }
+
+  async setProjectGroupMemory(
+    groupId: string,
+    entries: HostProjectMemory["entries"],
+  ): Promise<{ memory: HostProjectMemory }> {
+    const response = await this.call<{ memoryJson: string }>("setProjectGroupMemory", {
+      groupId,
+      entriesJson: JSON.stringify(entries),
+    });
+    return { memory: JSON.parse(response.memoryJson) as HostProjectMemory };
+  }
+
+  getProjectGroupInstructions(groupId: string): Promise<{ content: string }> {
+    return this.call("getProjectGroupInstructions", { groupId });
+  }
+
+  setProjectGroupInstructions(groupId: string, content: string): Promise<{ content: string }> {
+    return this.call("setProjectGroupInstructions", { groupId, content });
+  }
+
+  async getProjectGroupContext(path: string): Promise<{ context: HostProjectGroupContext | null }> {
+    const response = await this.call<{
+      found: boolean;
+      context?: {
+        groupId: string;
+        roots: HostProjectGroupRoot[];
+        instructions: string;
+        memoryJson: string;
+      };
+    }>("getProjectGroupContext", { path });
+    return {
+      context: response.found && response.context
+        ? {
+            groupId: response.context.groupId,
+            roots: response.context.roots,
+            instructions: response.context.instructions,
+            memory: JSON.parse(response.context.memoryJson) as HostProjectMemory,
+          }
+        : null,
+    };
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -223,7 +336,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "executeTool" | "getSnapshot">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         if (error) reject(error);

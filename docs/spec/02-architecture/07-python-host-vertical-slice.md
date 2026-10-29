@@ -10,7 +10,7 @@
 
 The normal desktop still starts the Rust Host and Node Agent Runtime.
 The isolated Python Host entry owns a separate SQLite database (schema version
-1). It must never open or migrate the shipped Rust database. Unknown schema
+2). It must never open or migrate the shipped Rust database. Unknown schema
 versions and databases with unrelated tables are rejected before schema writes.
 No renderer entry, default runtime selection, or existing IPC contract changes.
 
@@ -20,6 +20,37 @@ it is not an additional privileged product entry. The Python runtime and
 generated Protobuf modules require Python 3.10+, grpcio 1.81.1+, and Protobuf
 6.33.5+. `uv.lock` fixes runtime resolution and grpcio-tools 1.81.1 fixes code
 generation.
+
+## Project groups and workspace scope
+
+Schema version 2 adds `project_groups`, `project_group_roots`, and
+`project_group_settings` to the Python database. Opening an existing version 1
+database creates one stable single-root group per distinct Session
+`project_root`, preserving the canonical path and Session rows; the migration
+does not touch the Rust database or require an empty store. Group ids remain
+stable across Host restart. Root rows are ordered, position zero is always the
+primary root, and settings preserve the supported shared instructions and
+structured memory contract.
+
+The Python control plane exposes the corresponding `ListProjectGroups`,
+`CreateProjectGroup`, `UpdateProjectGroup`, `RenameProjectGroup`, memory,
+instructions, and context RPCs. The trusted Electron Main client maps these
+messages to the existing project-group shape. Creation accepts only existing
+directories. Updating may retain an already-owned missing root so an unmounted
+project can be repaired, but a new root must exist and a root cannot belong to
+another group. Removing the primary requires an explicit retained primary;
+removing a root still referenced by any Session is rejected. Unused removed
+roots remain in `detachedPaths` as suppressed history and disappear from that
+list if re-added.
+
+Project-group edits do not rewrite Session `project_root` or its Capability
+Grants. Read authorization continues to compare the authenticated Session's
+canonical root, so adding a group root cannot silently widen an old grant or
+move an active operation to another project. Host archive/restore is not
+introduced: the existing renderer-local archive/restore presentation remains
+unchanged. The regular desktop still starts Rust; Python ownership is exercised
+only by the isolated Electron integration harness until the explicit Host
+upgrade ticket changes selection.
 
 ## Local trust and lifecycle
 
@@ -74,8 +105,8 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The existing schema version 1
-`idempotency` table stores command results under the empty `session_id` scope
+there is no successful partial command. The schema version 2 `idempotency`
+table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.
 
@@ -140,6 +171,7 @@ uv run --locked --directory apps/python-host pytest -q
 pnpm --filter @pi-desktop/desktop typecheck
 pnpm test:e2e:python-host
 pnpm test:e2e:python-host-electron
+PI_PYTHON_HOST_PYTHON=/path/to/provisioned/python node scripts/e2e-python-host-project.mjs
 ```
 
 Both process scenarios create a fixture project, discard the first Session
@@ -159,5 +191,9 @@ An early-exiting parent with a TERM-resistant descendant also exercises repeated
 interruptions during cleanup; handlers remain installed through group termination
 and profile removal.
 
-These checks prove the isolated capability path. They do not prove normal
-desktop startup, renderer integration, installer packaging or Windows support.
+The permission/recovery checks prove the isolated capability path. The project
+group command additionally runs the real ProjectsPage through a temporary
+Electron BrowserWindow, preload, Main adapter, and Python Host, and verifies
+create/edit/reopen, invalid roots, root scope rejection, and Host restart.
+These checks do not prove normal Python startup selection, the full production
+session runtime, installer packaging, or Windows support.

@@ -103,6 +103,65 @@ def test_command_retries_recover_session_and_read_approval_over_grpc():
         asyncio.run(run(Path(folder)))
 
 
+def test_project_group_rpc_roundtrip_and_context_survives_host_restart():
+    async def run(root):
+        primary = root / "primary"
+        member = root / "member"
+        primary.mkdir()
+        member.mkdir()
+        async with running_host(root) as client:
+            created = await client.CreateProjectGroup(
+                pb.CreateProjectGroupRequest(
+                    name="Python project", folders=[str(primary), str(member)]
+                ),
+                metadata=AUTH,
+            )
+            group_id = created.group.id
+            assert [root.path for root in created.group.roots] == [str(primary.resolve()), str(member.resolve())]
+            updated = await client.UpdateProjectGroup(
+                pb.UpdateProjectGroupRequest(
+                    group_id=group_id,
+                    name="Python project edited",
+                    folders=[str(primary), str(member)],
+                    primary=str(member),
+                ),
+                metadata=AUTH,
+            )
+            assert updated.group.id == group_id
+            assert updated.group.primary_path == str(member.resolve())
+            memory = await client.SetProjectGroupMemory(
+                pb.SetProjectGroupMemoryRequest(
+                    group_id=group_id,
+                    entries_json='[{"id":"one","title":"One","content":"Keep"}]',
+                ),
+                metadata=AUTH,
+            )
+            assert '"id": "one"' in memory.memory_json
+            await client.SetProjectGroupInstructions(
+                pb.SetProjectGroupInstructionsRequest(
+                    group_id=group_id, content="Use both roots"
+                ),
+                metadata=AUTH,
+            )
+            context = await client.GetProjectGroupContext(
+                pb.ProjectGroupContextRequest(path=str(primary)), metadata=AUTH
+            )
+            assert context.found
+            assert context.context.group_id == group_id
+            listed = await client.ListProjectGroups(pb.ListProjectGroupsRequest(), metadata=AUTH)
+            assert listed.groups[0].id == group_id
+
+        async with running_host(root) as client:
+            listed = await client.ListProjectGroups(pb.ListProjectGroupsRequest(), metadata=AUTH)
+            assert listed.groups[0].id == group_id
+            assert await client.GetProjectGroupInstructions(
+                pb.ProjectGroupRequest(group_id=group_id), metadata=AUTH
+            ) == pb.ProjectInstructionsResponse(content="Use both roots")
+
+    with TemporaryDirectory(prefix="ph-project-groups-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_all_rpcs_require_the_bootstrap_token():
     async def run(root):
         async with running_host(root) as client:
@@ -115,6 +174,15 @@ def test_all_rpcs_require_the_bootstrap_token():
                 (client.RevokeCapability, pb.RevokeCapabilityRequest()),
                 (client.ExecuteTool, pb.ExecuteToolRequest(tool_name="Read", args_json="{}")),
                 (client.GetSnapshot, pb.GetSnapshotRequest()),
+                (client.ListProjectGroups, pb.ListProjectGroupsRequest()),
+                (client.CreateProjectGroup, pb.CreateProjectGroupRequest()),
+                (client.UpdateProjectGroup, pb.UpdateProjectGroupRequest()),
+                (client.RenameProjectGroup, pb.RenameProjectGroupRequest()),
+                (client.GetProjectGroupMemory, pb.ProjectGroupRequest()),
+                (client.SetProjectGroupMemory, pb.SetProjectGroupMemoryRequest()),
+                (client.GetProjectGroupInstructions, pb.ProjectGroupRequest()),
+                (client.SetProjectGroupInstructions, pb.SetProjectGroupInstructionsRequest()),
+                (client.GetProjectGroupContext, pb.ProjectGroupContextRequest()),
             ]
             for method, request in calls:
                 for metadata in [(), (("x-pi-host-token", "wrong"),), AUTH + AUTH]:
