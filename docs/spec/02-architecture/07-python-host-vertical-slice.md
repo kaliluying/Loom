@@ -78,13 +78,22 @@ idempotent Session or grant creation, revoke grants, or execute mutating tools.
 ## Event recovery and bounds
 
 Events have stable IDs and global monotonic revisions; Session-filtered streams
-may therefore contain gaps. Snapshot atomically returns the Session, current
-revision and that Session's events after the caller's revision. Negative or
-future revisions return `INVALID_ARGUMENT`. The first-slice history is retained,
-so `requires_full_refresh` stays false. Snapshot is limited to 256 events;
-larger catch-up requests return `RESOURCE_EXHAUSTED` rather than silently
-skipping events. Subscription fetches pages of at most 128 and can replay
-larger histories before switching to live polling.
+may therefore contain gaps. Snapshot atomically returns the Session, a pinned
+`event_revision`, and that Session's events after the caller's revision. Pages
+contain at most 256 events. `has_more` and `next_revision` continue a catch-up
+page, while an optional `snapshot_revision` pins every subsequent page to the
+same committed watermark. Negative, future, or moving-watermark revisions
+return `INVALID_ARGUMENT`; committed events are never silently skipped.
+
+Subscriptions are admitted within a Host-wide limit of 16 and a per-Session
+limit of 4. Each poll returns at most 128 events, and a client may have at most
+512 unconsumed Session events before the stream terminates with
+`RESOURCE_EXHAUSTED` and directs the client to paginated Snapshot recovery.
+Each event payload is limited to 4 KiB and each write has a one-second bound.
+Cancellation releases the admission slot. Permission and terminal events are
+durable in the retained event table, so a slow or disconnected client cannot
+hide them or block unrelated Sessions; transient progress may be dropped by
+later slices without changing this recovery contract.
 
 This is not yet a full state projection or a retained-history compaction
 protocol. Full recovery, bounded subscriber admission, Artifacts, permission

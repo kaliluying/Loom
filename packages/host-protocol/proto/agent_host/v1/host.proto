@@ -97,6 +97,8 @@ message ToolResult {
 message GetSnapshotRequest {
   string session_id = 1;
   int64 last_seen_revision = 2;
+  // Zero captures the current revision; subsequent pages pin this upper bound.
+  int64 snapshot_revision = 3;
 }
 
 message Snapshot {
@@ -105,6 +107,9 @@ message Snapshot {
   Session session = 3;
   repeated HostEvent events = 4;
   bool requires_full_refresh = 5;
+  bool has_more = 6;
+  // Resume pagination here, or subscribe here when has_more is false.
+  int64 next_revision = 7;
 }
 
 message SubscribeEventsRequest {

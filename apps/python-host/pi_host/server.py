@@ -9,7 +9,6 @@ import signal
 import stat
 import sys
 from pathlib import Path
-from typing import AsyncIterator
 
 import grpc
 
@@ -18,6 +17,9 @@ from .store import HostStore
 
 PROTOCOL_VERSION = 1
 HOST_VERSION = "python-host-vslice-0.1"
+MAX_SUBSCRIPTIONS = 16
+MAX_SESSION_SUBSCRIPTIONS = 4
+EVENT_WRITE_TIMEOUT_SECONDS = 1
 
 
 def _session_message(row):
@@ -55,6 +57,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             raise ValueError("Host bootstrap requires a 256-bit token")
         self._store = store
         self._auth_token = auth_token
+        self._subscriptions: dict[str, int] = {}
 
     async def _authorize(self, context) -> None:
         tokens = [
@@ -163,13 +166,17 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def GetSnapshot(self, request, context):
         await self._authorize(context)
         try:
-            snapshot = self._store.snapshot(request.session_id, request.last_seen_revision)
+            snapshot = self._store.snapshot(
+                request.session_id, request.last_seen_revision, request.snapshot_revision
+            )
             return host_pb2.Snapshot(
                 session=_session_message(snapshot["session"]),
                 session_id=request.session_id,
                 event_revision=snapshot["event_revision"],
                 events=[_event_message(row) for row in snapshot["events"]],
                 requires_full_refresh=snapshot["requires_full_refresh"],
+                has_more=snapshot["has_more"],
+                next_revision=snapshot["next_revision"],
             )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
@@ -178,7 +185,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except OverflowError as error:
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
 
-    async def SubscribeEvents(self, request, context) -> AsyncIterator[host_pb2.HostEvent]:
+    async def SubscribeEvents(self, request, context) -> None:
         await self._authorize(context)
         try:
             rows = self._store.events_after(request.session_id, request.after_revision)
@@ -186,13 +193,38 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OverflowError as error:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+        if (
+            sum(self._subscriptions.values()) >= MAX_SUBSCRIPTIONS
+            or self._subscriptions.get(request.session_id, 0) >= MAX_SESSION_SUBSCRIPTIONS
+        ):
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "subscription admission limit")
+        self._subscriptions[request.session_id] = self._subscriptions.get(request.session_id, 0) + 1
         revision = request.after_revision
-        while not context.done():
-            for row in rows:
-                revision = row["revision"]
-                yield _event_message(row)
-            await asyncio.sleep(0.05)
-            rows = self._store.events_after(request.session_id, revision)
+        try:
+            await context.send_initial_metadata((("subscription-admitted", "1"),))
+            while not context.done():
+                for row in rows:
+                    await asyncio.wait_for(
+                        context.write(_event_message(row)), EVENT_WRITE_TIMEOUT_SECONDS
+                    )
+                    revision = row["revision"]
+                await asyncio.sleep(0.05)
+                rows = self._store.events_after(request.session_id, revision)
+        except OverflowError as error:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+        except asyncio.TimeoutError:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                "subscription write timed out; recover with GetSnapshot pagination",
+            )
+        finally:
+            remaining = self._subscriptions[request.session_id] - 1
+            if remaining:
+                self._subscriptions[request.session_id] = remaining
+            else:
+                del self._subscriptions[request.session_id]
 
 
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:

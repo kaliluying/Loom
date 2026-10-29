@@ -58,6 +58,38 @@
 - **Status:** Automated Node and Electron Main process scenarios; candidate
   results recorded in the slice plan after validation.
 
+### E2E-PYTHON-HOST-bounded-event-recovery
+
+- **Entry:** `node --experimental-strip-types
+  scripts/e2e-python-host-scenario.mts` (or the existing
+  `pnpm test:e2e:python-host` command when the workspace dependency links are
+  valid).
+- **Preconditions:** Isolated temporary Host, project, SQLite database and
+  authenticated gRPC client; no user profile, Provider or real service.
+- **Steps:** Create interleaved Session events, cancel and reconnect real gRPC
+  subscriptions, admit up to the Host and per-Session limits, exceed the
+  retained subscriber cursor, and generate more than 256 and more than 512
+  committed events. Restart the Host, request Snapshot pages with a fixed
+  revision watermark, and continue a subscription from the final cursor.
+  Separately hold a gRPC transport consumer without reading so the bounded
+  write timeout terminates it, then verify another Session remains responsive.
+- **Expected:** Snapshot pages are at most 256 events and recover the complete
+  committed Session history without duplicate event IDs or loss of permission
+  and terminal decisions. Filtered global revision gaps are accepted. Stream
+  cancellation releases capacity; admission and slow-client termination are
+  bounded and recover through Snapshot pagination. Transport write-stall
+  evidence is reported separately from normal gRPC cancellation and admission.
+- **Coverage:** `apps/python-host/tests/test_recovery.py` covers store paging,
+  real gRPC admission/cancellation, restart recovery, overflow, payload bounds,
+  and a non-reading transport. `scripts/e2e/python-host-scenario.mts` covers
+  the shared Node client and Host process across reconnect and restart.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 03](../../../.scratch/python-host-agent-foundation/issues/03-bounded-recovery.md).
+- **Acceptance:** Task-candidate recovery gate for ticket 03. **Milestone:**
+  Python migration recovery slice.
+- **Status:** Implemented locally; candidate commands and tested base are
+  recorded in `/tmp/loom-python-host-ticket03-evidence.md`.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;

@@ -10,6 +10,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+MAX_PENDING_EVENTS = 512
+MAX_EVENT_PAYLOAD_BYTES = 4_096
+
 
 class HostStore:
     """Owns the first-slice durable state and its event revision."""
@@ -243,23 +246,29 @@ class HostStore:
         finally:
             os.close(directory)
 
-    def snapshot(self, session_id: str, last_seen_revision: int) -> dict[str, Any]:
-        with self._lock:
+    def snapshot(
+        self, session_id: str, last_seen_revision: int, snapshot_revision: int = 0
+    ) -> dict[str, Any]:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN")
             session = self.get_session(session_id)
             current = self._current_revision()
-            if not 0 <= last_seen_revision <= current:
+            target = snapshot_revision or current
+            if not 0 <= last_seen_revision <= target <= current:
                 raise ValueError("event revision is outside the available history")
             rows = self._connection.execute(
-                "SELECT * FROM events WHERE session_id = ? AND revision > ? ORDER BY revision ASC LIMIT 257",
-                (session_id, last_seen_revision),
+                "SELECT * FROM events WHERE session_id = ? AND revision > ? AND revision <= ? ORDER BY revision ASC LIMIT 257",
+                (session_id, last_seen_revision, target),
             ).fetchall()
-            if len(rows) > 256:
-                raise OverflowError("snapshot exceeds the first-slice limit of 256 events")
+        has_more = len(rows) > 256
+        rows = rows[:256]
         return {
             "session": session,
-            "event_revision": current,
+            "event_revision": target,
             "events": rows,
             "requires_full_refresh": False,
+            "has_more": has_more,
+            "next_revision": rows[-1]["revision"] if has_more else target,
         }
 
     def events_after(self, session_id: str, after_revision: int) -> list[sqlite3.Row]:
@@ -267,6 +276,12 @@ class HostStore:
             self.get_session(session_id)
             if not 0 <= after_revision <= self._current_revision():
                 raise ValueError("event revision is outside the available history")
+            pending = self._connection.execute(
+                "SELECT revision FROM events WHERE session_id = ? AND revision > ? ORDER BY revision LIMIT 1 OFFSET ?",
+                (session_id, after_revision, MAX_PENDING_EVENTS),
+            ).fetchone()
+            if pending is not None:
+                raise OverflowError("subscription fell behind; recover with GetSnapshot pagination")
             return self._connection.execute(
                 "SELECT * FROM events WHERE session_id = ? AND revision > ? ORDER BY revision ASC LIMIT 128",
                 (session_id, after_revision),
@@ -277,8 +292,11 @@ class HostStore:
         return int(row["value"])
 
     def _append_event(self, event_type: str, session_id: str, payload: dict[str, Any]) -> int:
+        payload_json = json.dumps(payload, sort_keys=True)
+        if len(payload_json.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
+            raise ValueError("event payload exceeds 4096 bytes")
         cursor = self._connection.execute(
             "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
-            (self._id("evt"), event_type, session_id, json.dumps(payload, sort_keys=True), event_type.endswith("succeeded")),
+            (self._id("evt"), event_type, session_id, payload_json, event_type.endswith("succeeded")),
         )
         return int(cursor.lastrowid)

@@ -60,6 +60,8 @@ export type HostSnapshot = {
   session: HostSession;
   events: HostEvent[];
   requiresFullRefresh: boolean;
+  hasMore: boolean;
+  nextRevision: number;
 };
 
 export type HostEvent = {
@@ -197,8 +199,8 @@ export class PythonHostClient {
     });
   }
 
-  getSnapshot(sessionId: string, lastSeenRevision = 0): Promise<HostSnapshot> {
-    return this.call("getSnapshot", { sessionId, lastSeenRevision });
+  getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {
+    return this.call("getSnapshot", { sessionId, lastSeenRevision, snapshotRevision });
   }
 
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
