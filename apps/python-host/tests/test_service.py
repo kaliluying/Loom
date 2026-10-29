@@ -268,11 +268,23 @@ def test_snapshot_and_stream_recovery_are_bounded():
             store.grant_capability(session["id"], str(root), "read", "workspace.read")
         store.close()
         async with running_host(root) as client:
-            with pytest.raises(grpc.aio.AioRpcError) as failure:
-                await client.GetSnapshot(
-                    pb.GetSnapshotRequest(session_id=session["id"]), metadata=AUTH
-                )
-            assert failure.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+            first = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session["id"]), metadata=AUTH
+            )
+            assert first.has_more
+            assert first.next_revision == 256
+            assert first.event_revision == 258
+            second = await client.GetSnapshot(
+                pb.GetSnapshotRequest(
+                    session_id=session["id"],
+                    last_seen_revision=first.next_revision,
+                    snapshot_revision=first.event_revision,
+                ),
+                metadata=AUTH,
+            )
+            assert not second.has_more
+            assert second.next_revision == 258
+            assert [event.revision for event in second.events] == [257, 258]
             stream = client.SubscribeEvents(
                 pb.SubscribeEventsRequest(session_id=session["id"]), metadata=AUTH, timeout=2
             )
@@ -292,6 +304,16 @@ def test_snapshot_and_stream_recovery_are_bounded():
                     metadata=AUTH,
                 )
             assert failure.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+            for cursor, target in [(0, -1), (259, 258), (0, 259)]:
+                with pytest.raises(grpc.aio.AioRpcError) as failure:
+                    await client.GetSnapshot(
+                        pb.GetSnapshotRequest(
+                            session_id=session["id"], last_seen_revision=cursor,
+                            snapshot_revision=target,
+                        ),
+                        metadata=AUTH,
+                    )
+                assert failure.value.code() == grpc.StatusCode.INVALID_ARGUMENT
 
     with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))

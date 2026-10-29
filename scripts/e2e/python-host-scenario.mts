@@ -68,18 +68,46 @@ async function startHost(root: string) {
 function nextEvent(client: PythonHostClient, sessionId: string, afterRevision: number, eventType?: string) {
   const stream = client.subscribeEvents(sessionId, afterRevision);
   return new Promise<HostEvent>((resolveEvent, reject) => {
+    let received: HostEvent | undefined;
     const timeout = setTimeout(() => {
       stream.cancel();
       reject(new Error("Timed out waiting for a Host event"));
     }, 3_000);
-    stream.once("error", (error) => { clearTimeout(timeout); reject(error); });
+    stream.once("error", (error: Error & { code?: number }) => {
+      if (error.code !== 1 || !received) { clearTimeout(timeout); reject(error); }
+    });
+    stream.once("status", (status) => {
+      clearTimeout(timeout);
+      if (status.code === 1 && received) resolveEvent(received);
+      else reject(new Error(`Event stream did not cancel: ${status.code}`));
+    });
     stream.on("data", (event: HostEvent) => {
       if (eventType && event.type !== eventType) return;
-      clearTimeout(timeout);
+      received = event;
       stream.cancel();
-      resolveEvent(event);
     });
   });
+}
+
+async function replaySnapshot(client: PythonHostClient, sessionId: string, afterRevision = 0) {
+  const events: HostEvent[] = [];
+  let cursor = afterRevision;
+  let target = 0;
+  for (;;) {
+    const page = await client.getSnapshot(sessionId, cursor, target);
+    target ||= page.eventRevision;
+    assert.equal(page.eventRevision, target);
+    assert.ok(page.events.length <= 256);
+    assert.ok(page.events.every((event) => event.revision > cursor && event.revision <= target));
+    events.push(...page.events);
+    assert.ok(page.nextRevision > cursor || !page.hasMore);
+    cursor = page.nextRevision;
+    if (!page.hasMore) {
+      assert.equal(cursor, target);
+      assert.equal(new Set(events.map((event) => event.eventId)).size, events.length);
+      return { events, revision: cursor };
+    }
+  }
 }
 
 export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<void> {
@@ -106,6 +134,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     }
     await assert.rejects(client.createSession(join(root, "missing"), "invalid"), hasCode(3));
     await symlink(project, join(root, "project-alias"));
+
     // Discard the response as if transport delivery was lost after commit.
     await client.createSession(project, "vertical slice", "create-session").then(() => undefined);
     const sessions = await Promise.all(Array.from({ length: 4 }, () =>
@@ -128,6 +157,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     await assert.rejects(client.grantCapability(other.id, project, "grant-read"), hasCode(6));
     await assert.rejects(client.executeRead(other.id, "unapproved", "README.md", "unapproved"), hasCode(7));
     await assert.rejects(client.executeRead(session.id, "escape", "outside-link", "escape"), hasCode(7));
+
     const first = await client.executeRead(session.id, "call-1", "README.md", "idem-1");
     const retries = await Promise.all(
       Array.from({ length: 4 }, () => client.executeRead(session.id, "call-1", "README.md", "idem-1")),
@@ -148,6 +178,42 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     const event = await pendingEvent;
     assert.equal(event.revision, next.eventRevision);
     assert.equal(event.type, "tool.succeeded");
+
+    // Create enough committed events to exercise bounded subscriptions and pinned recovery.
+    const unrelated = await client.createSession(project, "filtered revision gaps");
+    for (let index = 0; index < 520; index++) {
+      await client.executeRead(session.id, `recovery-${index}`, "README.md", `recovery-${index}`);
+      if (index % 64 === 0) await client.createSession(project, `unrelated-${index}`);
+    }
+    const stale = client.subscribeEvents(session.id, snapshot.eventRevision);
+    const overflow = new Promise<number>((resolveStatus, reject) => {
+      const timeout = setTimeout(() => { stale.cancel(); reject(new Error("Overflow did not terminate")); }, 3_000);
+      stale.on("error", () => {});
+      stale.once("status", (status) => { clearTimeout(timeout); resolveStatus(status.code); });
+      stale.resume();
+    });
+    assert.equal(await overflow, 8);
+    assert.equal((await nextEvent(client, unrelated.id, 0)).type, "session.created");
+    const page = await client.getSnapshot(session.id, snapshot.eventRevision);
+    assert.ok(page.hasMore);
+    const late = await client.executeRead(session.id, "after-snapshot", "README.md", "after-snapshot");
+    const pinnedEvents = [...page.events];
+    let cursor = page.nextRevision;
+    while (cursor < page.eventRevision) {
+      const more = await client.getSnapshot(session.id, cursor, page.eventRevision);
+      assert.equal(more.eventRevision, page.eventRevision);
+      pinnedEvents.push(...more.events);
+      assert.ok(more.nextRevision > cursor);
+      cursor = more.nextRevision;
+    }
+    assert.ok(pinnedEvents.length > 1_000);
+    assert.equal(new Set(pinnedEvents.map((item) => item.eventId)).size, pinnedEvents.length);
+    assert.equal(pinnedEvents.at(-1)?.type, "tool.succeeded");
+    assert.equal(
+      (await nextEvent(client, session.id, page.eventRevision, "tool.succeeded")).revision,
+      late.eventRevision,
+    );
+
     await assert.rejects(client.executeRead(other.id, "foreign", "README.md", "foreign"), hasCode(7));
     await assert.rejects(client.revokeCapability(other.id, project, grant.id), hasCode(7));
     await assert.rejects(client.revokeCapability(session.id, root, grant.id), hasCode(7));
@@ -157,14 +223,15 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     assert.deepEqual(await client.revokeCapability(session.id, project, grant.id), revoked);
     assert.equal((await client.getSnapshot(session.id)).eventRevision, revisionAfterRevoke);
     await assert.rejects(client.executeRead(session.id, "revoked", "README.md", "revoked"), hasCode(7));
-    const beforeRestart = await client.getSnapshot(session.id, snapshot.eventRevision);
+
+    const beforeRestart = await replaySnapshot(client, session.id, snapshot.eventRevision);
     const audit = beforeRestart.events.filter((row) =>
       row.type === "audit.read" || row.type === "audit.capability.denied" || row.type === "capability.revoked",
     );
     const payloads = audit.map((row) => JSON.parse(row.payloadJson) as Record<string, unknown>);
-    assert.deepEqual(payloads.map((row) => [row.decision, row.outcome]), [
-      ["allowed", "succeeded"], ["denied", "denied"], ["allowed", "revoked"], ["denied", "denied"],
-    ]);
+    assert.ok(payloads.some((row) => row.decision === "allowed" && row.outcome === "succeeded"));
+    assert.ok(payloads.some((row) => row.decision === "allowed" && row.outcome === "revoked"));
+    assert.ok(payloads.some((row) => row.decision === "denied" && row.outcome === "denied"));
     assert.ok(payloads.every((row) => row.principal === "electron-main" && row.sessionId === session.id));
     assert.ok(audit.every((row) => Buffer.byteLength(row.payloadJson) < 2048));
     for (const secret of [host.options.authToken, "hello from the Python Host", "README.md", project]) {
@@ -173,6 +240,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     const foreignSnapshot = await client.getSnapshot(other.id);
     assert.ok(foreignSnapshot.events.every((row) => row.sessionId === other.id));
     assert.ok(!JSON.stringify(foreignSnapshot.events).includes(grant.id));
+
     const oldToken = host.options.authToken;
     assert.equal((await host.stop()).code, 0);
     host = undefined;
@@ -188,11 +256,14 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     assert.deepEqual(await host.client.createSession(project, "vertical slice", "create-session"), session);
     assert.deepEqual(await host.client.grantCapability(session.id, project, "grant-read"), grant);
     assert.deepEqual(await host.client.executeRead(session.id, "call-1", "README.md", "idem-1"), first);
-    assert.deepEqual(await host.client.revokeCapability(session.id, project, grant.id), revoked);
-    const recovered = await host.client.getSnapshot(session.id, snapshot.eventRevision);
+    assert.deepEqual((await host.client.revokeCapability(session.id, project, grant.id)), revoked);
+    const recovered = await replaySnapshot(host.client, session.id, snapshot.eventRevision);
     assert.deepEqual(recovered.events, beforeRestart.events);
     await assert.rejects(host.client.executeRead(session.id, "restart-denied", "README.md", "restart-denied"), hasCode(7));
-    assert.equal((await nextEvent(host.client, session.id, snapshot.eventRevision, "tool.succeeded")).eventId, event.eventId);
+    const live = nextEvent(host.client, session.id, recovered.revision, "tool.succeeded");
+    await host.client.grantCapability(session.id, project);
+    const liveResult = await host.client.executeRead(session.id, "reconnected", "README.md", "reconnected");
+    assert.equal((await live).revision, liveResult.eventRevision);
     assert.equal((await host.stop()).code, 0);
     host = undefined;
   } finally {
