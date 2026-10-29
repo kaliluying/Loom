@@ -86,6 +86,7 @@ type HostStub = grpc.Client & {
   createSession: UnaryMethod;
   getSession: UnaryMethod;
   grantCapability: UnaryMethod;
+  revokeCapability: UnaryMethod;
   executeTool: UnaryMethod;
   getSnapshot: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
@@ -183,6 +184,10 @@ export class PythonHostClient {
     });
   }
 
+  revokeCapability(sessionId: string, projectRoot: string, grantId: string): Promise<HostCapabilityGrant> {
+    return this.call("revokeCapability", { sessionId, projectRoot, grantId });
+  }
+
   executeRead(
     sessionId: string,
     toolCallId: string,
@@ -216,7 +221,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "executeTool" | "getSnapshot">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "executeTool" | "getSnapshot">, request: Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         if (error) reject(error);

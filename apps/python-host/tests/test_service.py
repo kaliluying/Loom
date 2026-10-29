@@ -112,6 +112,7 @@ def test_all_rpcs_require_the_bootstrap_token():
                 (client.CreateSession, pb.CreateSessionRequest(project_root=str(root))),
                 (client.GetSession, pb.GetSessionRequest()),
                 (client.GrantCapability, pb.GrantCapabilityRequest()),
+                (client.RevokeCapability, pb.RevokeCapabilityRequest()),
                 (client.ExecuteTool, pb.ExecuteToolRequest(tool_name="Read", args_json="{}")),
                 (client.GetSnapshot, pb.GetSnapshotRequest()),
             ]
@@ -130,6 +131,44 @@ def test_all_rpcs_require_the_bootstrap_token():
                     metadata=AUTH,
                 )
             assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_revoke_is_authenticated_scoped_and_idempotent():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            other = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            grant = await client.GrantCapability(
+                pb.GrantCapabilityRequest(
+                    session_id=session.id, project_root=str(root),
+                    capability="read", capability_class="workspace.read",
+                ), metadata=AUTH,
+            )
+            for session_id, project_root, grant_id in [
+                (other.id, str(root), grant.id),
+                (session.id, str(root.parent), grant.id),
+                (session.id, str(root), "unknown"),
+            ]:
+                with pytest.raises(grpc.aio.AioRpcError) as failure:
+                    await client.RevokeCapability(
+                        pb.RevokeCapabilityRequest(
+                            session_id=session_id, project_root=project_root, grant_id=grant_id,
+                        ), metadata=AUTH,
+                    )
+                assert failure.value.code() == grpc.StatusCode.PERMISSION_DENIED
+            request = pb.RevokeCapabilityRequest(
+                session_id=session.id, project_root=str(root), grant_id=grant.id,
+            )
+            revoked = await client.RevokeCapability(request, metadata=AUTH)
+            assert revoked.revoked
+            assert await client.RevokeCapability(request, metadata=AUTH) == revoked
 
     with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))

@@ -8,6 +8,7 @@ service HostControl {
   rpc CreateSession(CreateSessionRequest) returns (Session);
   rpc GetSession(GetSessionRequest) returns (Session);
   rpc GrantCapability(GrantCapabilityRequest) returns (CapabilityGrant);
+  rpc RevokeCapability(RevokeCapabilityRequest) returns (CapabilityGrant);
   rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
   rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
@@ -62,6 +63,12 @@ message GrantCapabilityRequest {
   string capability_class = 4;
   // Shares the Host-wide command key namespace with CreateSession.
   string idempotency_key = 5;
+}
+
+message RevokeCapabilityRequest {
+  string session_id = 1;
+  string project_root = 2;
+  string grant_id = 3;
 }
 
 message CapabilityGrant {

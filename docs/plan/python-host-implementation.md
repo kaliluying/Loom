@@ -64,7 +64,7 @@ The initial graph frontier is 01, 02, 03, and 32. A graph-ready ticket still
 requires its environment and shared baseline.
 
 - 01: retry-safe Session creation and Read grant.
-- 02: revocation and redacted audit.
+- 02: authenticated Session/project-scoped revocation and redacted audit.
 - 03: bounded event subscription and recovery.
 - 32: real Windows Named Pipe feasibility and authenticated control.
 

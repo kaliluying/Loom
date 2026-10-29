@@ -79,7 +79,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             protocol_version=PROTOCOL_VERSION,
             host_version=HOST_VERSION,
             server_principal="python-host",
-            capabilities=["sessions", "workspace.read", "events.snapshot", "events.subscribe"],
+            capabilities=["sessions", "workspace.read", "capabilities.revoke", "events.snapshot", "events.subscribe"],
         )
 
     async def CreateSession(self, request, context):
@@ -131,6 +131,28 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
                 return
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except (ValueError, OSError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid capability scope")
+
+    async def RevokeCapability(self, request, context):
+        await self._authorize(context)
+        try:
+            row = self._store.revoke_capability(
+                request.session_id, request.project_root, request.grant_id,
+            )
+            return host_pb2.CapabilityGrant(
+                id=row["id"],
+                session_id=row["session_id"],
+                project_root=row["project_root"],
+                capability=row["capability"],
+                capability_class=row["capability_class"],
+                revoked=bool(row["revoked"]),
+                created_at_ms=row["created_at_ms"],
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
         except (ValueError, OSError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid capability scope")
 

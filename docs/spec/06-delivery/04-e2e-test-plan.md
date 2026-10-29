@@ -40,13 +40,19 @@
   canonical project aliases. Reject command key reuse with a changed operation,
   title, project, or Session. Deny Read before a grant, reject a different project
   scope and symlink escape, grant `workspace.read`, Read, retry concurrently and
-  reject an idempotency conflict. Receive/cancel
-  event streams, stop/restart Host, reject its old token, and recover the
-  Session, original grant and Read results, Snapshot and events.
+  reject an idempotency conflict. Revoke the grant, repeat the revoke, deny a
+  later Read, and reject revoke attempts from another Session or project.
+  Receive/cancel event streams, stop/restart Host, reject its old token, and
+  recover the Session, original grant and Read results, revoked grant, redacted
+  audit events, Snapshot and event stream.
 - **Expected:** One committed identity/event for duplicate Session/grant
-  commands, including after restart; one result/event for duplicate reads; project and
-  Session boundaries remain enforced; reconnect neither loses nor duplicates
-  persisted events. Normal desktop Host selection is unchanged.
+  commands, including after restart; one result/event for duplicate reads;
+  revocation is authenticated, idempotent and prevents later admission; a Read
+  admitted before a controlled concurrent revoke completes before revocation
+  commits; project and Session boundaries remain enforced; audit payloads
+  contain no raw contents, paths, credentials, full arguments or error text;
+  reconnect neither loses nor duplicates persisted events. Normal desktop Host
+  selection is unchanged.
 - **Coverage:** Shared real process scenario
   `scripts/e2e/python-host-scenario.mts`; `apps/python-host/tests/` adds
   command state/event/cache rollback under injected persistence failure,
