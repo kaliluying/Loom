@@ -165,20 +165,21 @@ export class PythonHostClient {
     });
   }
 
-  createSession(projectRoot: string, title: string): Promise<HostSession> {
-    return this.call("createSession", { projectRoot, title });
+  createSession(projectRoot: string, title: string, idempotencyKey?: string): Promise<HostSession> {
+    return this.call("createSession", { projectRoot, title, idempotencyKey });
   }
 
   getSession(sessionId: string): Promise<HostSession> {
     return this.call("getSession", { sessionId });
   }
 
-  grantCapability(sessionId: string, projectRoot: string): Promise<HostCapabilityGrant> {
+  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string): Promise<HostCapabilityGrant> {
     return this.call("grantCapability", {
       sessionId,
       projectRoot,
       capability: "read",
       capabilityClass: "workspace.read",
+      idempotencyKey,
     });
   }
 

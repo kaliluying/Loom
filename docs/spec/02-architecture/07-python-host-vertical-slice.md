@@ -55,6 +55,30 @@ existing directories; the stored root is canonical. Titles have a 256-character
 limit. A Session-scoped `read` / `workspace.read` grant must match that root and
 does not authorize another Session.
 
+`CreateSession` and `GrantCapability` accept an additive `idempotency_key`.
+Omitted or empty keys preserve legacy behavior (each accepted request creates
+a new identity). Nonempty keys contain at most 256 characters and remain opaque;
+whitespace is not stripped. Retrying a committed command returns its original
+identity, fields, and timestamps, including concurrent retries and retries after
+Host restart. Retrying grant issuance does not issue a new approval or change
+the current permission state.
+
+Creation commands share a Host-wide key namespace, separate from the existing
+Session-scoped Read keys. Request identity includes the operation and canonical
+project root, plus the effective title (`""` becomes `Untitled session`) for
+Session creation, or the intended Session, capability, and capability class for
+grant issuance. Canonical aliases of a project are equivalent; title whitespace
+and capability names retain their exact meaning. Reusing a command key for a
+different operation, project, Session, or payload returns
+`ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Invalid requests do not reserve keys.
+
+An immediate SQLite transaction serializes command admission, state creation,
+lifecycle event, and cached result. Persistence failure rolls them all back;
+there is no successful partial command. The existing schema version 1
+`idempotency` table stores command results under the empty `session_id` scope
+(generated Session IDs are nonempty); no migration or second cache is needed.
+Authentication still precedes every retry lookup.
+
 `ExecuteTool` accepts only `Read`; nonempty Turn/Task identities are rejected
 until their ownership model is implemented. Read requires a ToolCall ID,
 idempotency key and file path. IDs and keys contain 1 to 256 characters.
@@ -73,7 +97,7 @@ arguments. The same request returns the committed original result, including
 after restart or fixture changes; a conflicting request returns
 `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. A serialized SQLite transaction
 commits the result and success event together. This version does not promise
-idempotent Session or grant creation, revoke grants, or execute mutating tools.
+grant revocation or execution of mutating tools.
 
 ## Event recovery and bounds
 
@@ -102,11 +126,15 @@ pnpm test:e2e:python-host
 pnpm test:e2e:python-host-electron
 ```
 
-Both process scenarios create a fixture project, deny an ungranted Read,
-grant scope, Read, retry concurrently, reject conflict, receive and cancel
+Both process scenarios create a fixture project, discard the first Session
+and grant responses to model response loss, recover their original identities
+through concurrent retries, and reject changed command identities. They deny
+an ungranted Read, grant scope, Read, retry concurrently, reject conflict, receive and cancel
 events, restart the Host, reject the previous token, and recover persistent
-state and event delivery. Python boundary tests also force a symlink swap,
-inject an SQLite failure, preserve incompatible databases, and exercise
+state (including command results) and event delivery. Python boundary tests also
+force a symlink swap, inject SQLite event/cache failures to prove command
+rollback, verify simultaneous admission over separate SQLite connections,
+preserve incompatible databases, and exercise
 socket collision, stale socket reclamation and cancelled shutdown.
 The Node command also runs a timeout regression with a real authenticated
 Python Host and a parent that ignores SIGTERM; both the child process and the

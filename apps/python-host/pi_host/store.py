@@ -94,23 +94,61 @@ class HostStore:
         with self._lock:
             self._connection.close()
 
-    def create_session(self, project_root: str, title: str) -> sqlite3.Row:
+    def _command_request_hash(self, idempotency_key: str, request: dict[str, Any]) -> str:
+        if len(idempotency_key) > 256:
+            raise ValueError("idempotency_key must not exceed 256 characters")
+        return hashlib.sha256(
+            json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    def _command_result(self, idempotency_key: str, request_hash: str) -> dict[str, Any] | None:
+        if not idempotency_key:
+            return None
+        # Empty Session scope reserves a Host-wide namespace for creation commands.
+        previous = self._connection.execute(
+            "SELECT request_hash, result_json FROM idempotency WHERE session_id = '' AND idempotency_key = ?",
+            (idempotency_key,),
+        ).fetchone()
+        if previous is None:
+            return None
+        if previous["request_hash"] != request_hash:
+            raise RuntimeError("IDEMPOTENCY_CONFLICT")
+        return json.loads(previous["result_json"])
+
+    def create_session(
+        self, project_root: str, title: str, idempotency_key: str = ""
+    ) -> sqlite3.Row | dict[str, Any]:
         if len(title) > 256:
             raise ValueError("session title must not exceed 256 characters")
         root = self.canonical_project_root(project_root)
-        now = self._now_ms()
-        session_id = self._id("sess")
+        title = title or "Untitled session"
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "CreateSession", "projectRoot": str(root), "title": title},
+        )
         with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            now = self._now_ms()
+            session_id = self._id("sess")
             self._connection.execute(
                 "INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
-                (session_id, str(root), title or "Untitled session", "active", now, now),
+                (session_id, str(root), title, "active", now, now),
             )
             self._append_event(
                 "session.created",
                 session_id,
-                {"projectRoot": str(root), "title": title or "Untitled session"},
+                {"projectRoot": str(root), "title": title},
             )
-            return self.get_session(session_id)
+            result = self.get_session(session_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, json.dumps(dict(result), sort_keys=True)),
+                )
+            return result
 
     def get_session(self, session_id: str) -> sqlite3.Row:
         with self._lock:
@@ -122,17 +160,30 @@ class HostStore:
         return row
 
     def grant_capability(
-        self, session_id: str, project_root: str, capability: str, capability_class: str
-    ) -> sqlite3.Row:
-        session = self.get_session(session_id)
+        self, session_id: str, project_root: str, capability: str, capability_class: str,
+        idempotency_key: str = "",
+    ) -> sqlite3.Row | dict[str, Any]:
         root = self.canonical_project_root(project_root)
-        if str(root) != session["project_root"]:
-            raise PermissionError("capability grant project does not match session")
-        if capability != "read" or capability_class != "workspace.read":
-            raise PermissionError("only workspace.read is available in the first slice")
-        now = self._now_ms()
-        grant_id = self._id("grant")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "GrantCapability", "sessionId": session_id,
+                "projectRoot": str(root), "capability": capability,
+                "capabilityClass": capability_class,
+            },
+        )
         with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            session = self.get_session(session_id)
+            if str(root) != session["project_root"]:
+                raise PermissionError("capability grant project does not match session")
+            if capability != "read" or capability_class != "workspace.read":
+                raise PermissionError("only workspace.read is available in the first slice")
+            now = self._now_ms()
+            grant_id = self._id("grant")
             self._connection.execute(
                 "INSERT INTO capability_grants(id, session_id, project_root, capability, capability_class, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
                 (grant_id, session_id, str(root), capability, capability_class, now),
@@ -142,9 +193,15 @@ class HostStore:
                 session_id,
                 {"capability": capability, "capabilityClass": capability_class},
             )
-            return self._connection.execute(
+            result = self._connection.execute(
                 "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
             ).fetchone()
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, json.dumps(dict(result), sort_keys=True)),
+                )
+            return result
 
     def has_capability(self, session_id: str, capability: str, capability_class: str) -> bool:
         with self._lock:

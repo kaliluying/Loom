@@ -85,9 +85,16 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def CreateSession(self, request, context):
         await self._authorize(context)
         try:
-            return _session_message(self._store.create_session(request.project_root, request.title))
+            return _session_message(self._store.create_session(
+                request.project_root, request.title, request.idempotency_key
+            ))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+                return
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except (ValueError, OSError):
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid project directory")
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid session request")
 
     async def GetSession(self, request, context):
         await self._authorize(context)
@@ -104,6 +111,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 request.project_root,
                 request.capability,
                 request.capability_class,
+                request.idempotency_key,
             )
             return host_pb2.CapabilityGrant(
                 id=row["id"],
@@ -118,6 +126,11 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except PermissionError as error:
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+                return
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except (ValueError, OSError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid capability scope")
 

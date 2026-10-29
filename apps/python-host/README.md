@@ -46,6 +46,14 @@ termination before completing cleanup.
 
 This is an isolated development entry, not the normal desktop startup or an
 OS sandbox against arbitrary same-user native code. Named Pipe transport,
-untrusted extension identities, grant revocation, idempotent Session/grant
-creation, and full product migration remain future slices. See the
+untrusted extension identities, grant revocation, and full product migration
+remain future slices.
+
+Session creation and Read grants accept optional idempotency keys (up to 256
+characters). Retain the key across response loss or Host restart to recover the
+original result. These commands share a Host-wide key namespace: changing the
+operation, intended Session, canonical project, effective title, or capability
+returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
+legacy creation behavior. Command state, lifecycle event, and retry result
+commit together in the existing schema version 1 database. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).

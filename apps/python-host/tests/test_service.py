@@ -32,6 +32,77 @@ async def running_host(root):
             await task
 
 
+def test_command_retries_recover_session_and_read_approval_over_grpc():
+    async def run(root):
+        alias = root / "alias"
+        alias.symlink_to(root, target_is_directory=True)
+        create = pb.CreateSessionRequest(
+            project_root=str(root), idempotency_key="create", title=""
+        )
+        async with running_host(root) as client:
+            session = await client.CreateSession(create, metadata=AUTH)
+            retries = await asyncio.gather(*[
+                client.CreateSession(pb.CreateSessionRequest(
+                    project_root=str(alias), title="Untitled session", idempotency_key="create"
+                ), metadata=AUTH) for _ in range(4)
+            ])
+            assert retries == [session] * 4
+            grant_request = pb.GrantCapabilityRequest(
+                session_id=session.id, project_root=str(root),
+                capability="read", capability_class="workspace.read", idempotency_key="grant",
+            )
+            grants = await asyncio.gather(*[
+                client.GrantCapability(grant_request, metadata=AUTH) for _ in range(4)
+            ])
+            assert grants == [grants[0]] * 4
+            for method, request in [
+                (client.CreateSession, pb.CreateSessionRequest(
+                    project_root=str(root), title="different", idempotency_key="create"
+                )),
+                (client.GrantCapability, pb.GrantCapabilityRequest(
+                    session_id=session.id, project_root=str(root),
+                    capability="read", capability_class="workspace.read", idempotency_key="create"
+                )),
+            ]:
+                with pytest.raises(grpc.aio.AioRpcError) as failure:
+                    await method(request, metadata=AUTH)
+                assert failure.value.code() == grpc.StatusCode.ALREADY_EXISTS
+                assert failure.value.details() == "IDEMPOTENCY_CONFLICT"
+            for method, request in [
+                (client.CreateSession, pb.CreateSessionRequest(
+                    project_root=str(root), title="x" * 257, idempotency_key="invalid"
+                )),
+                (client.CreateSession, pb.CreateSessionRequest(
+                    project_root=str(root), idempotency_key="x" * 257
+                )),
+                (client.GrantCapability, pb.GrantCapabilityRequest(
+                    session_id=session.id, project_root=str(root), capability="read",
+                    capability_class="workspace.read", idempotency_key="x" * 257,
+                )),
+            ]:
+                with pytest.raises(grpc.aio.AioRpcError) as failure:
+                    await method(request, metadata=AUTH)
+                assert failure.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.CreateSession(create)
+            assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            assert [event.type for event in snapshot.events] == [
+                "session.created", "capability.granted"
+            ]
+        async with running_host(root) as client:
+            assert await client.CreateSession(create, metadata=AUTH) == session
+            assert await client.GrantCapability(grant_request, metadata=AUTH) == grants[0]
+            assert await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            ) == snapshot
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_all_rpcs_require_the_bootstrap_token():
     async def run(root):
         async with running_host(root) as client:
