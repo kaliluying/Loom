@@ -134,3 +134,34 @@ ingestion and legacy bootstrap patterns. Batch partial-success semantics were
 rejected in favor of existing SQLite request-hash transactions. Legacy bootstrap
 is deferred to upgrade tickets 26-28 after the actual mapping is established.
 These decisions are recorded in local CodeVault usage; no framework was added.
+
+## Accepted recovery slice
+
+Integration candidate: `0f545c3c357e7a9b5a6d5253035a7ed752303d1b` on
+`codex/python-host-integration`. Tickets 01, 02, and 03 are resolved in the
+local tracker. The candidate includes the final assertion repair for the
+additional read audit events and was verified with the existing macOS Node,
+pnpm, Python, and Electron environment.
+
+- `apps/python-host/.venv/bin/python -m pytest -q` from `apps/python-host/`:
+  58 passed.
+- `pnpm test:e2e:python-host`: passed the real-process Read/retry, revoke,
+  audit, recovery, restart, overflow, and cleanup scenarios.
+- `pnpm test:e2e:python-host-electron`: passed the isolated Electron Main ->
+  Python Host boundary scenario.
+- Desktop TypeScript typecheck, Node syntax checks, and Electron build passed;
+  the build retained the existing large-chunk warning.
+
+This evidence covers the trusted Host/recovery slice only. It does not prove
+the full Renderer user path, packaged startup, live Provider compatibility,
+Windows transport, or Python Host default cutover.
+
+## Next dispatch
+
+Ticket 04 (no-tool Turn through the real Node Agent Runtime) was dispatched
+to `/Users/gml/code/Loom-python-host-ticket04` from this integration tip. Its
+work must preserve the normal Rust startup path and use only a local
+deterministic Provider fixture. Ticket 21 has a prepared worktree at
+`/Users/gml/code/Loom-python-host-ticket21`; implementation remains pending
+agent capacity and must be integrated only after the current branch is
+refreshed with the accepted recovery slice.
