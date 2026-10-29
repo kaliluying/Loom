@@ -87,9 +87,16 @@ skipping events. Subscription fetches pages of at most 128 and can replay
 larger histories before switching to live polling.
 
 This is not yet a full state projection or a retained-history compaction
-protocol. Full recovery, bounded subscriber admission, Artifacts, permission
-revocation, Turn/Task leases and structured security audit decisions must be
-completed before replacing the existing Host.
+protocol. Bounded subscriber admission, Artifacts, Turn/Task leases and full
+structured security audit coverage must be completed before replacing the
+existing Host. The first Read capability now supports authenticated,
+Session/project-scoped revocation. Revocation is idempotent, survives restart,
+and is serialized with Read admission and result commit: an admitted Read
+finishes before a concurrent revoke, while later admissions are denied.
+Identical committed retries remain readable from the idempotency record after
+revocation. Grant, revoke, and Read decisions are durable bounded events with
+Principal, scope, capability, decision, safe argument hashes, and outcome;
+raw contents, paths, credentials, full arguments, and error text are excluded.
 
 ## Acceptance
 

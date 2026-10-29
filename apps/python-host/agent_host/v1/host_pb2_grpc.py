@@ -59,6 +59,11 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.GrantCapabilityRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.CapabilityGrant.FromString,
                 _registered_method=True)
+        self.RevokeCapability = channel.unary_unary(
+                '/agent_host.v1.HostControl/RevokeCapability',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RevokeCapabilityRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.CapabilityGrant.FromString,
+                _registered_method=True)
         self.ExecuteTool = channel.unary_unary(
                 '/agent_host.v1.HostControl/ExecuteTool',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ExecuteToolRequest.SerializeToString,
@@ -109,6 +114,12 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RevokeCapability(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ExecuteTool(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -153,6 +164,11 @@ def add_HostControlServicer_to_server(servicer, server):
             'GrantCapability': grpc.unary_unary_rpc_method_handler(
                     servicer.GrantCapability,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.GrantCapabilityRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.CapabilityGrant.SerializeToString,
+            ),
+            'RevokeCapability': grpc.unary_unary_rpc_method_handler(
+                    servicer.RevokeCapability,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RevokeCapabilityRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.CapabilityGrant.SerializeToString,
             ),
             'ExecuteTool': grpc.unary_unary_rpc_method_handler(
@@ -305,6 +321,33 @@ class HostControl:
             target,
             '/agent_host.v1.HostControl/GrantCapability',
             agent__host_dot_v1_dot_host__pb2.GrantCapabilityRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.CapabilityGrant.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RevokeCapability(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RevokeCapability',
+            agent__host_dot_v1_dot_host__pb2.RevokeCapabilityRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.CapabilityGrant.FromString,
             options,
             channel_credentials,

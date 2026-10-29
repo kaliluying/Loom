@@ -125,26 +125,74 @@ class HostStore:
         self, session_id: str, project_root: str, capability: str, capability_class: str
     ) -> sqlite3.Row:
         session = self.get_session(session_id)
-        root = self.canonical_project_root(project_root)
-        if str(root) != session["project_root"]:
-            raise PermissionError("capability grant project does not match session")
-        if capability != "read" or capability_class != "workspace.read":
-            raise PermissionError("only workspace.read is available in the first slice")
-        now = self._now_ms()
-        grant_id = self._id("grant")
+        failure = None
         with self._lock, self._connection:
-            self._connection.execute(
-                "INSERT INTO capability_grants(id, session_id, project_root, capability, capability_class, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
-                (grant_id, session_id, str(root), capability, capability_class, now),
-            )
-            self._append_event(
-                "capability.granted",
-                session_id,
-                {"capability": capability, "capabilityClass": capability_class},
-            )
-            return self._connection.execute(
-                "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
-            ).fetchone()
+            try:
+                root = self.canonical_project_root(project_root)
+                if str(root) != session["project_root"]:
+                    raise PermissionError("capability grant project does not match session")
+                if capability != "read" or capability_class != "workspace.read":
+                    raise PermissionError("only workspace.read is available in the first slice")
+            except (PermissionError, ValueError, OSError) as error:
+                failure = error
+                self._append_event(
+                    "audit.capability.denied", session_id,
+                    self._audit_payload(session, "denied", "denied") | {"operation": "grant", "reason": "invalid_scope"},
+                )
+            else:
+                now = self._now_ms()
+                grant_id = self._id("grant")
+                self._connection.execute(
+                    "INSERT INTO capability_grants(id, session_id, project_root, capability, capability_class, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                    (grant_id, session_id, str(root), capability, capability_class, now),
+                )
+                self._append_event(
+                    "capability.granted", session_id,
+                    self._audit_payload(session, "allowed", "granted") | {"grantId": grant_id},
+                )
+                return self._connection.execute(
+                    "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
+                ).fetchone()
+        raise failure
+
+    def revoke_capability(
+        self, session_id: str, project_root: str, grant_id: str
+    ) -> sqlite3.Row:
+        failure = None
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            session = self.get_session(session_id)
+            try:
+                root = self.canonical_project_root(project_root)
+                if str(root) != session["project_root"]:
+                    raise PermissionError("capability revocation project does not match session")
+                if not grant_id or len(grant_id) > 256:
+                    raise ValueError("grant_id must contain 1 to 256 characters")
+                row = self._connection.execute(
+                    "SELECT * FROM capability_grants WHERE id = ? AND session_id = ? AND project_root = ?",
+                    (grant_id, session_id, str(root)),
+                ).fetchone()
+                if row is None:
+                    raise PermissionError("capability grant does not match session scope")
+            except (PermissionError, ValueError, OSError) as error:
+                failure = error
+                self._append_event(
+                    "audit.capability.denied", session_id,
+                    self._audit_payload(session, "denied", "denied") | {"operation": "revoke", "reason": "invalid_scope"},
+                )
+            else:
+                if not row["revoked"]:
+                    self._connection.execute(
+                        "UPDATE capability_grants SET revoked = 1 WHERE id = ?", (grant_id,)
+                    )
+                    self._append_event(
+                        "capability.revoked", session_id,
+                        self._audit_payload(session, "allowed", "revoked") | {"grantId": grant_id},
+                    )
+                return self._connection.execute(
+                    "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
+                ).fetchone()
+        raise failure
 
     def has_capability(self, session_id: str, capability: str, capability_class: str) -> bool:
         with self._lock:
@@ -181,44 +229,88 @@ class HostStore:
                 "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
                 (session_id, idempotency_key),
             ).fetchone()
-            if previous is not None:
-                if previous["request_hash"] != request_hash:
-                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
+            if previous is not None and previous["request_hash"] == request_hash:
                 return json.loads(previous["result_json"])
-            if not self.has_capability(session_id, "read", "workspace.read"):
-                raise PermissionError("workspace.read capability is not granted")
-            raw_path = args.get("path")
-            if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
-                raise ValueError("Read path must be a non-empty string")
-            root = Path(session["project_root"])
-            candidate = (root / raw_path).resolve(strict=True)
-            if candidate != root and root not in candidate.parents:
-                raise PermissionError("Read path escapes the session project")
-            max_bytes = args.get("maxBytes", 1_048_576)
-            if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 1_048_576:
-                raise ValueError("maxBytes must be between 1 and 1048576")
-            data = self._read_file(candidate, max_bytes)
-            truncated = len(data) > max_bytes
-            data = data[:max_bytes]
-            result = {
-                "status": "succeeded",
-                "content": [{"kind": "text", "text": data.decode("utf-8", errors="replace")}],
-                "truncated": truncated,
-                "toolCallId": tool_call_id,
-                "sha256": hashlib.sha256(data).hexdigest(),
-                "size": len(data),
-            }
-            revision = self._append_event(
-                "tool.succeeded",
-                session_id,
-                {"toolCallId": tool_call_id, "toolName": "Read", "size": len(data)},
-            )
-            result["eventRevision"] = revision
-            self._connection.execute(
-                "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
-                (session_id, idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
-            )
-            return result
+            admitted = False
+            failure = None
+            try:
+                if previous is not None:
+                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                if not self.has_capability(session_id, "read", "workspace.read"):
+                    raise PermissionError("workspace.read capability is not granted")
+                admitted = True
+                raw_path = args.get("path")
+                if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
+                    raise ValueError("Read path must be a non-empty string")
+                root = Path(session["project_root"])
+                candidate = (root / raw_path).resolve(strict=True)
+                if candidate != root and root not in candidate.parents:
+                    raise PermissionError("Read path escapes the session project")
+                max_bytes = args.get("maxBytes", 1_048_576)
+                if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 1_048_576:
+                    raise ValueError("maxBytes must be between 1 and 1048576")
+                data = self._read_file(candidate, max_bytes)
+                truncated = len(data) > max_bytes
+                data = data[:max_bytes]
+                result = {
+                    "status": "succeeded",
+                    "content": [{"kind": "text", "text": data.decode("utf-8", errors="replace")}],
+                    "truncated": truncated,
+                    "toolCallId": tool_call_id,
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                }
+            except (PermissionError, ValueError, OSError, RuntimeError) as error:
+                failure = error
+                result = None
+            denied = not admitted or isinstance(failure, (PermissionError, ValueError, RuntimeError))
+            audit = self._audit_payload(
+                session, "denied" if denied else "allowed",
+                "succeeded" if failure is None else ("denied" if denied else "failed"),
+            ) | {"toolCallId": tool_call_id, "requestHash": request_hash}
+            summary = {}
+            if isinstance(args.get("path"), str):
+                summary["pathHash"] = hashlib.sha256(args["path"].encode(errors="surrogatepass")).hexdigest()
+            limit = args.get("maxBytes", 1_048_576)
+            if type(limit) is int and 0 < limit <= 1_048_576:
+                summary["maxBytes"] = limit
+            audit["argumentSummary"] = summary
+            if failure is not None:
+                audit["reason"] = (
+                    "permission_denied" if isinstance(failure, PermissionError) else
+                    "invalid_argument" if isinstance(failure, ValueError) else
+                    "idempotency_conflict" if isinstance(failure, RuntimeError) else
+                    "not_found" if isinstance(failure, FileNotFoundError) else "unsafe_path_or_io"
+                )
+            else:
+                audit.update({"size": result["size"], "sha256": result["sha256"]})
+            self._append_event("audit.read", session_id, audit)
+            if failure is None:
+                revision = self._append_event(
+                    "tool.succeeded",
+                    session_id,
+                    {"toolCallId": tool_call_id, "toolName": "Read", "size": result["size"]},
+                )
+                result["eventRevision"] = revision
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+                )
+                return result
+        # Denials are durable even though the caller receives an RPC error.
+        raise failure
+
+    @staticmethod
+    def _audit_payload(session: sqlite3.Row, decision: str, outcome: str) -> dict[str, Any]:
+        return {
+            "principal": "electron-main",
+            "sessionId": session["id"],
+            "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
+            "capability": "read",
+            "capabilityClass": "workspace.read",
+            "decision": decision,
+            "outcome": outcome,
+        }
 
     @staticmethod
     def _read_file(candidate: Path, max_bytes: int) -> bytes:

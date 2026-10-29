@@ -44,8 +44,18 @@ remain for safe reuse. The Electron test runner owns its process group and
 temporary profile, terminates child Hosts on timeout/interruption, and waits for
 termination before completing cleanup.
 
+Read grants can be revoked by their authenticated owning Session and canonical
+project root. Revocation is idempotent and durable. The store serializes grant
+admission, bounded file I/O, result commit, audit commit, and revocation: an
+already admitted Read finishes before a concurrent revoke commits, while later
+admissions are denied. Identical committed Read retries still return their
+cached result after revocation and restart. Security decisions are retained as
+bounded redacted events containing the authenticated Principal, scoped Session,
+capability, decision, safe argument hashes, and outcome; file contents, raw
+paths, credentials, full arguments, and error text are not retained.
+
 This is an isolated development entry, not the normal desktop startup or an
 OS sandbox against arbitrary same-user native code. Named Pipe transport,
-untrusted extension identities, grant revocation, idempotent Session/grant
-creation, and full product migration remain future slices. See the
+untrusted extension identities, idempotent Session/grant creation, and full
+product migration remain future slices. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
