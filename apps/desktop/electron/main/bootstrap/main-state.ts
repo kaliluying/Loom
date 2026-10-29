@@ -20,6 +20,8 @@ import type { PlanRuntimeState } from "../runtime/plans";
 import type { StartupState } from "./startup";
 import type { ShutdownState } from "./shutdown";
 import type { HostProcess } from "../host-process";
+import type { PythonHostProcess } from "../python-host-process";
+import type { ProjectGroupHost } from "../project-group-host";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { McpControlController, McpControlServer } from "../mcp-control";
@@ -66,6 +68,8 @@ export class MainProcessState {
   setWorkPanelChatWidthForWindow: ((width: number) => number) | null = null;
 
   host: HostProcess | null = null;
+  pythonHost: PythonHostProcess | null = null;
+  projectGroupHost: ProjectGroupHost | null = null;
   sidecar: AgentSidecar | null = null;
   mcpControl: McpControlServer | null = null;
   agentHostBridge: AgentHostBridge | null = null;
@@ -281,6 +285,12 @@ export class MainProcessState {
       },
       set host(value) {
         self.host = value;
+      },
+      get projectGroupHost() {
+        return self.projectGroupHost;
+      },
+      set projectGroupHost(value) {
+        self.projectGroupHost = value;
       },
       get sidecar() {
         return self.sidecar;

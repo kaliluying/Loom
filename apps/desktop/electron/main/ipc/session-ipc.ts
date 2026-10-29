@@ -28,6 +28,7 @@ import type { PluginRuntime } from "../plugin-runtime";
 import { readSessionCollaboration } from "../services/session-collaboration";
 import { localNativeProjectPaths, searchSessionsAcrossSources } from "../services/session-search";
 import type { IpcRegistrar } from "./types";
+import type { PythonReadTurn } from "../python-read-turn";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts.js";
 
 type RuntimeSession = {
@@ -88,6 +89,7 @@ function modelConfigSelectionKey(value: unknown): string | null {
 
 export type SessionIpcDependencies = {
   registrar: IpcRegistrar;
+  pythonReadTurn?: PythonReadTurn;
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
   dataDir: string;
@@ -109,6 +111,7 @@ export type SessionIpcDependencies = {
 
 export function registerSessionIpc({
   registrar,
+  pythonReadTurn,
   getHost,
   getSidecar,
   dataDir,
@@ -208,6 +211,7 @@ export function registerSessionIpc({
     return host.call("todos.get", { sessionId: input.sessionId });
   });
   handle(IPC.invoke.sessionList, async () => {
+    if (pythonReadTurn) return pythonReadTurn.listSessions();
     if (!host) throw new Error("host unavailable");
     const [projectPaths, result, { providers, defaults }] = await Promise.all([
       localNativeProjectPaths(host),
@@ -233,6 +237,7 @@ export function registerSessionIpc({
     };
   });
   handle(IPC.invoke.sessionCreate, async (input = {}) => {
+    if (pythonReadTurn) return pythonReadTurn.createSession(input);
     if (!host) throw new Error("host unavailable");
     const capabilityPromise = sessionCapabilityContext();
     const res = await host.call<{ session?: (RuntimeSession & { id?: string }) | null }>(
@@ -330,10 +335,11 @@ export function registerSessionIpc({
             contentLimit?: number;
           },
     ) => {
-      if (!host) throw new Error("host unavailable");
       const request = typeof input === "string" ? { id: input } : input ?? {};
       const id = String(request.id ?? "").trim();
       if (!id) throw new Error("session id required");
+      if (pythonReadTurn) return pythonReadTurn.getSession(id);
+      if (!host) throw new Error("host unavailable");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
         return sidecar.call("native.session.get", { id, ...request });

@@ -9,6 +9,8 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { createRemoteWorkspaceToolRelay, type RemoteWorkspaceToolRequest } from "../remote/remote-workspace-tools";
+import type { PythonHostProcess } from "../python-host-process";
+import { initializeProjectGroups } from "../project-group-host";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -44,6 +46,7 @@ export type HostRuntimeDependencies = {
   superviseRestart: (kind: "host" | "sidecar") => Promise<void>;
   isQuitting: () => boolean;
   ensureSystemProxyRelay: () => Promise<string>;
+  pythonHost: PythonHostProcess;
 };
 
 export function createHostRuntime({
@@ -70,6 +73,7 @@ export function createHostRuntime({
   superviseRestart,
   isQuitting,
   ensureSystemProxyRelay,
+  pythonHost,
 }: HostRuntimeDependencies): {
   wireHost: (host: HostProcess) => void;
   startHost: () => Promise<void>;
@@ -393,6 +397,25 @@ export function createHostRuntime({
   runtimeState.host = h;
   try {
     await h.handshake();
+    try {
+      const migration = await initializeProjectGroups(dataDir, h, pythonHost, runtimeState);
+      logger.app("runtime", "info", "project groups migrated to Python Host", {
+        data: migration,
+      });
+    } catch (error) {
+      // Preserve an established Python route across Rust restarts: unavailable
+      // migrated data must not become a stale Rust compatibility read.
+      logger.app("runtime", "error", runtimeState.projectGroupHost
+        ? "Python project group migration unavailable; migrated route remains closed"
+        : "Python project group migration unavailable; keeping Rust path", {
+        data: String(error),
+      });
+      await pythonHost.dispose().catch((disposeError: unknown) => {
+        logger.app("runtime", "warn", "failed to stop unavailable Python Host", {
+          data: String(disposeError),
+        });
+      });
+    }
     await h.call("network.configureSystemProxyRelay", {
       url: systemProxyRelayUrl,
     });

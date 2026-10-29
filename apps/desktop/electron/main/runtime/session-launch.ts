@@ -470,7 +470,9 @@ export function createSessionLaunchRuntime({
     let projectMemory: string | undefined;
     if (projectPath) {
       try {
-        const result = await runtimeState.host!.call<{
+        const projectGroupHost = runtimeState.projectGroupHost ?? runtimeState.host;
+        if (!projectGroupHost) throw new Error("project group host unavailable");
+        const result = await projectGroupHost.call<{
           context?: {
             roots?: Array<{ path?: string }>;
             instructions?: string;
@@ -510,7 +512,8 @@ export function createSessionLaunchRuntime({
           const content = legacy.memory?.content?.trim();
           if (content) projectMemory = content;
         }
-      } catch {
+      } catch (error) {
+        if (runtimeState.projectGroupHost) throw error;
         // Project context is best effort; it must never prevent a session launch.
         try {
           const legacy = await runtimeState.host!.call<{

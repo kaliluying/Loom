@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { addUsage, applyMessageUpdate, usageForEvent, type AgentEventEnvelope, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
 import { AgentSidecar } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@pi-desktop/host-runtime";
 import {
@@ -35,6 +36,13 @@ type PythonHostAgentOptions = {
   owner?: string;
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
+  beforeRead?: (input: {
+    sessionId: string;
+    turnId: string;
+    toolCallId: string;
+    args: Record<string, unknown>;
+    signal: AbortSignal;
+  }) => Promise<(() => Promise<void>) | undefined>;
 };
 
 type RuntimeSession = HostSession & { messages?: unknown[] };
@@ -42,8 +50,11 @@ type RuntimeSession = HostSession & { messages?: unknown[] };
 type ActivePythonHostTurn = {
   admission: HostTurnAdmission;
   sidecar: AgentSidecar;
-  markTerminal: () => void;
+  waitForTerminal: () => Promise<void>;
+  fail: (error: Error) => void;
   cancellationRequested: boolean;
+  abort: AbortController;
+  withLease: <T>(operation: () => Promise<T>) => Promise<T>;
 };
 
 function parseMessages(session: HostSession): unknown[] {
@@ -69,7 +80,11 @@ function messageId(message: unknown): string | undefined {
 
 function appendUnique(target: unknown[], message: unknown): void {
   const id = messageId(message);
-  if (id && target.some((item) => messageId(item) === id)) return;
+  const index = id ? target.findIndex((item) => messageId(item) === id) : -1;
+  if (index >= 0) {
+    target[index] = message;
+    return;
+  }
   target.push(message);
 }
 
@@ -81,6 +96,30 @@ function errorCode(error: unknown): string | undefined {
     : typeof candidate.code === "string"
       ? candidate.code
       : undefined;
+}
+
+function grpcToolError(error: unknown): { errorCode: string; content: string } {
+  if (!error || typeof error !== "object") {
+    return { errorCode: "TOOL_FAILED", content: "Read failed" };
+  }
+  const value = error as { code?: unknown; details?: unknown };
+  const details = typeof value.details === "string" ? value.details : "";
+  const code = value.code === 7 ? "PERMISSION_DENIED"
+    : value.code === 9 && details === "TURN_CANCELLED" ? "TOOL_TURN_CANCELLED"
+      : value.code === 9 && details === "LEASE_EXPIRED" ? "TOOL_LEASE_EXPIRED"
+        : value.code === 9 && details === "TURN_INTERRUPTED" ? "TOOL_TURN_INTERRUPTED"
+          : value.code === 9 && details === "TURN_LEASE" ? "TOOL_LEASE_INVALID"
+            : value.code === 9 && details === "RUNTIME_GENERATION" ? "TOOL_RUNTIME_REPLACED"
+              : value.code === 9 && details === "TURN_OWNER" ? "TOOL_TURN_OWNER_INVALID"
+                : value.code === 9 ? "TOOL_TURN_INVALID"
+                  : value.code === 6 ? "TOOL_IDEMPOTENCY_CONFLICT"
+                    : value.code === 5 ? "TOOL_NOT_FOUND"
+                      : value.code === 3 ? "INVALID_ARGUMENT"
+                        : "TOOL_FAILED";
+  return {
+    errorCode: code,
+    content: details || "Read failed",
+  };
 }
 
 /** Main-owned bridge for the isolated Python Host turn proof. */
@@ -108,6 +147,14 @@ export class PythonHostAgent {
     return this.activeTurns.get(sessionId)?.admission;
   }
 
+  async dispose(): Promise<void> {
+    await Promise.all([...this.activeTurns.values()].map(async (active) => {
+      active.abort.abort();
+      active.fail(new Error("Python Host agent disposed"));
+      await active.sidecar.dispose();
+    }));
+  }
+
   async cancelTurn(input: {
     turnId: string;
     sessionId: string;
@@ -115,7 +162,7 @@ export class PythonHostAgent {
     idempotencyKey?: string;
   }): Promise<HostTurnCancellation> {
     const active = this.activeTurns.get(input.sessionId);
-    const cancellation = await this.options.client.cancelTurn({
+    const cancel = () => this.options.client.cancelTurn({
       turnId: input.turnId,
       sessionId: input.sessionId,
       runtimeGeneration: active?.admission.runtimeGeneration ?? this.runtimeGeneration,
@@ -123,15 +170,17 @@ export class PythonHostAgent {
       leaseToken: input.leaseToken ?? active?.admission.leaseToken,
       idempotencyKey: input.idempotencyKey,
     });
+    const cancellation = active ? await active.withLease(cancel) : await cancel();
     if (active?.admission.turnId !== input.turnId || cancellation.status !== "cancellation_requested") {
       return cancellation;
     }
     active.cancellationRequested = true;
+    active.abort.abort();
     await active.sidecar.call("agent.abort", {
       sessionId: input.sessionId,
       turnId: input.turnId,
     });
-    active.markTerminal();
+    await active.waitForTerminal();
     return cancellation;
   }
 
@@ -141,13 +190,14 @@ export class PythonHostAgent {
     provider: Record<string, unknown>;
     projectPath: string;
     userMessageId?: string;
+    onAccepted?: (admission: HostTurnAdmission) => void;
   }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
+    await this.getSession(input.sessionId);
     const admission = await this.options.client.beginTurn(
       input.sessionId,
       this.runtimeGeneration,
       this.owner,
     );
-    await this.getSession(input.sessionId);
     const userMessage = {
       id: input.userMessageId ?? randomUUID(),
       role: "user",
@@ -156,15 +206,17 @@ export class PythonHostAgent {
       createdAt: new Date().toISOString(),
     };
     const staged: unknown[] = [];
-    const terminalEvents: PythonHostTurnEvent[] = [];
-    let usage: unknown;
+    let usage: MessageUsage | undefined;
     let failureCode: string | undefined;
+    const toolCalls = new Map<string, { name: string; args: unknown; startedAt: number }>();
     let terminalResolve: (() => void) | undefined;
     let terminalReject: ((error: Error) => void) | undefined;
     const terminal = new Promise<void>((resolve, reject) => {
       terminalResolve = resolve;
       terminalReject = reject;
     });
+    // Startup or transport failure may precede the await below.
+    void terminal.catch(() => undefined);
     const sidecar = new AgentSidecar(this.options.onStderr);
     const hostLink: SidecarHostLink = {
       call: async <T>(method: string, params: unknown = {}): Promise<T> => {
@@ -180,11 +232,90 @@ export class PythonHostAgent {
           return { ok: true } as T;
         }
         if (method === "tools.execute") {
-          throw Object.assign(new Error("tools are unavailable in a no-tool turn"), {
-            errorCode: "TOOL_NOT_ALLOWED",
-          });
+          const toolName = String(inputParams.toolName ?? "");
+          const turnId = String(inputParams.turnId ?? "");
+          const toolCallId = String(inputParams.toolCallId ?? "");
+          const active = this.activeTurns.get(input.sessionId);
+          if (toolName !== "Read") {
+            return {
+              ok: false,
+              denied: true,
+              isError: true,
+              errorCode: "TOOL_NOT_ALLOWED",
+              content: `Tool ${toolName || "(unknown)"} is unavailable in this Python Host slice.`,
+            } as T;
+          }
+          if (!active || active.admission.turnId !== turnId || !toolCallId) {
+            return {
+              ok: false,
+              denied: true,
+              isError: true,
+              errorCode: "TOOL_TURN_INVALID",
+              content: "Read was requested outside the admitted Runtime turn.",
+            } as T;
+          }
+          const args = inputParams.args;
+          if (!args || typeof args !== "object" || Array.isArray(args)) {
+            return {
+              ok: false,
+              denied: true,
+              isError: true,
+              errorCode: "INVALID_ARGUMENT",
+              content: "Read arguments must be an object.",
+            } as T;
+          }
+          const path = (args as { path?: unknown }).path;
+          const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
+          if (typeof path !== "string" || !path.trim() || (maxBytes !== undefined && typeof maxBytes !== "number")) {
+            return {
+              ok: false,
+              denied: true,
+              isError: true,
+              errorCode: "INVALID_ARGUMENT",
+              content: "Read requires a non-empty path and an optional integer maxBytes.",
+            } as T;
+          }
+          let release: (() => Promise<void>) | undefined;
+          try {
+            release = await this.options.beforeRead?.({
+              sessionId: input.sessionId,
+              turnId,
+              toolCallId,
+              args: args as Record<string, unknown>,
+              signal: active.abort.signal,
+            });
+            if (active.abort.signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+            const result = await active.withLease(() => this.options.client.executeRead(
+              input.sessionId,
+              toolCallId,
+              path,
+              toolCallId,
+              active.admission,
+              maxBytes,
+            ));
+            return {
+              ok: true,
+              content: result.content.map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text })),
+              details: { truncated: result.truncated, sha256: result.resultHash },
+            } as T;
+          } catch (error) {
+            const failure = grpcToolError(error);
+            const denied = failure.errorCode === "PERMISSION_DENIED";
+            return {
+              ok: false, denied, isError: true, errorCode: failure.errorCode,
+              // Runtime preserves structured content in the tool result details.
+              content: {
+                content: [{ type: "text", text: failure.content }],
+                errorCode: failure.errorCode, denied,
+              },
+            } as T;
+          } finally {
+            await release?.();
+          }
         }
-        if (method === "tools.list") return { tools: [] } as T;
+        if (method === "tools.list") {
+          return { tools: [{ name: "Read", description: "Read a bounded text file in the session workspace." }] } as T;
+        }
         if (method === "app.health") return { ok: true } as T;
         throw Object.assign(new Error(`Python Host bridge does not expose ${method}`), {
           errorCode: "HOST_METHOD_NOT_ALLOWED",
@@ -199,33 +330,99 @@ export class PythonHostAgent {
       const event = params as PythonHostTurnEvent;
       if (event.sessionId !== input.sessionId || event.turnId !== admission.turnId) return;
       events.push(event);
-      this.options.onEvent?.(event);
+      // Renderer completion is published by the IPC adapter after Host commit.
+      if (event.event?.type !== "agent_end") this.options.onEvent?.(event);
       if (!event.event || typeof event.event !== "object") return;
       const type = event.event.type;
-      if (type === "usage") usage = event.event.usage;
+      usage = addUsage(usage, usageForEvent(event as AgentEventEnvelope));
+      const messageEvent = event.event as AgentEventEnvelope["event"];
+      if (messageEvent.type === "message_start" || messageEvent.type === "message_end") {
+        appendUnique(staged, messageEvent.message);
+      } else if (messageEvent.type === "message_update") {
+        const previous = staged.find((message) => messageId(message) === messageEvent.message.id) as UiMessage | undefined;
+        appendUnique(staged, applyMessageUpdate(previous, messageEvent));
+      }
+      if (type === "tool_start") {
+        const toolCallId = typeof event.event.toolCallId === "string" ? event.event.toolCallId : "";
+        if (toolCallId) {
+          toolCalls.set(toolCallId, {
+            name: typeof event.event.toolName === "string" ? event.event.toolName : "Read",
+            args: event.event.args,
+            startedAt: event.ts,
+          });
+        }
+      }
+      if (type === "tool_end") {
+        const toolCallId = typeof event.event.toolCallId === "string" ? event.event.toolCallId : "";
+        const started = toolCalls.get(toolCallId);
+        if (toolCallId && started) {
+          const result = event.event.result;
+          const denied = (result as { details?: { denied?: boolean } } | undefined)?.details?.denied === true;
+          appendUnique(staged, {
+            id: toolCallId,
+            role: "tool",
+            content: typeof result === "string" ? result : JSON.stringify(result),
+            createdAt: new Date(started.startedAt).toISOString(),
+            toolCallId,
+            toolName: started.name,
+            toolArgs: started.args,
+            toolStatus: denied ? "denied" : event.event.isError ? "error" : "success",
+            toolResult: result,
+            isError: event.event.isError === true,
+            status: "complete",
+            toolCompletedAt: new Date(event.ts).toISOString(),
+            toolDurationMs: Math.max(0, event.ts - started.startedAt),
+          });
+          toolCalls.delete(toolCallId);
+        }
+      }
       if (type === "error") {
         const error = event.event.error;
         failureCode = errorCode(error) ?? "PROVIDER_ERROR";
       }
-      if (type === "message_end") {
-        const message = event.event.message;
-        if (message && typeof message === "object") appendUnique(staged, message);
-      }
       if (type === "agent_end") {
-        terminalEvents.push(event);
         terminalResolve?.();
       }
     });
     sidecar.setHost(hostLink);
+    let leaseOperation: Promise<unknown> = Promise.resolve();
     const activeTurn: ActivePythonHostTurn = {
       admission,
       sidecar,
-      markTerminal: () => terminalResolve?.(),
+      waitForTerminal: () => terminal,
+      fail: (error) => terminalReject?.(error),
       cancellationRequested: false,
+      abort: new AbortController(),
+      withLease: <T>(operation: () => Promise<T>): Promise<T> => {
+        const next = leaseOperation.then(operation);
+        leaseOperation = next.catch(() => undefined);
+        return next;
+      },
     };
     this.activeTurns.set(input.sessionId, activeTurn);
+    const unsubscribeExit = sidecar.onExit(() => {
+      terminalReject?.(new Error("Python Host agent runtime disconnected"));
+      activeTurn.abort.abort();
+    });
+    let renewal: ReturnType<typeof setTimeout> | undefined;
+    let renewing = true;
+    const scheduleRenewal = () => {
+      if (!renewing) return;
+      renewal = setTimeout(() => {
+        void activeTurn.withLease(async () => {
+          const renewed = await this.options.client.renewTurnLease(admission);
+          Object.assign(admission, renewed);
+        }).then(scheduleRenewal, (error: unknown) => {
+          terminalReject?.(error instanceof Error ? error : new Error(String(error)));
+          activeTurn.abort.abort();
+        });
+      }, Math.max(1, Math.floor((admission.leaseExpiresAtMs - Date.now()) / 2)));
+    };
+    scheduleRenewal();
     try {
-      await sidecar.call("agent.prompt", {
+      input.onAccepted?.(admission);
+      try {
+        await sidecar.call("agent.prompt", {
         sessionId: input.sessionId,
         turnId: admission.turnId,
         userMessageId: userMessage.id,
@@ -241,26 +438,49 @@ export class PythonHostAgent {
           isDefault: true,
         },
         projectPath: input.projectPath,
-      });
-      await terminal;
+        });
+        await terminal;
+      } catch {
+        // Runtime transport failure is a durable failed Turn when Host is alive.
+        failureCode = "RUNTIME_DISCONNECTED";
+        activeTurn.abort.abort();
+      }
+      renewing = false;
+      clearTimeout(renewal);
+      await leaseOperation;
       const messages: unknown[] = [];
       appendUnique(messages, userMessage);
-      for (const message of staged) appendUnique(messages, message);
-      if (!messages.some((message) => (message as { role?: unknown })?.role === "assistant")) {
+      const terminalErrorCode = activeTurn.cancellationRequested ? "USER_CANCELLED" : failureCode;
+      for (const message of staged) {
+        const partial = message as UiMessage;
+        appendUnique(messages, partial.status === "streaming"
+          ? { ...partial, status: "error", error: {
+            code: terminalErrorCode ?? "INCOMPLETE_RESPONSE",
+            message: terminalErrorCode ?? "INCOMPLETE_RESPONSE",
+          } }
+          : message);
+      }
+      if (!messages.some((message) => {
+        const assistant = message as UiMessage;
+        return assistant.role === "assistant" &&
+          (assistant.content?.trim() || assistant.thinking?.trim() || assistant.hostedSearch || assistant.error);
+      })) {
         appendUnique(messages, {
           id: `assistant-${admission.turnId}`,
           role: "assistant",
-          content: activeTurn.cancellationRequested
-            ? "The turn was cancelled."
-            : failureCode
-              ? "The provider failed before producing a response."
-              : "",
+          content: "",
           status: activeTurn.cancellationRequested || failureCode ? "error" : "complete",
           createdAt: new Date().toISOString(),
-          ...((activeTurn.cancellationRequested || failureCode)
-            ? { error: activeTurn.cancellationRequested ? "USER_CANCELLED" : failureCode }
+          ...(terminalErrorCode
+            ? { error: { code: terminalErrorCode, message: terminalErrorCode } }
             : {}),
         });
+      }
+      // Keep request usage intact for context occupancy and throughput. The
+      // terminal row also carries the complete ledger for transcript recovery.
+      const lastAssistant = messages.findLastIndex((message) => (message as UiMessage).role === "assistant");
+      if (usage && lastAssistant >= 0) {
+        messages[lastAssistant] = { ...(messages[lastAssistant] as UiMessage), turnUsage: usage };
       }
       const status = activeTurn.cancellationRequested
         ? "cancelled"
@@ -285,16 +505,19 @@ export class PythonHostAgent {
         ...(failureCode ? { errorCode: failureCode } : {}),
       };
       try {
-        const result = await this.commitProposal(proposal);
+        const result = await activeTurn.withLease(() => this.commitProposal(proposal));
         return { admission, result, events };
       } catch (error) {
-        Object.assign(error instanceof Error ? error : new Error(String(error)), { proposal });
-        throw error;
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { proposal });
       }
     } catch (error) {
       terminalReject?.(error instanceof Error ? error : new Error(String(error)));
       throw error;
     } finally {
+      renewing = false;
+      clearTimeout(renewal);
+      activeTurn.abort.abort();
+      unsubscribeExit();
       unsubscribe();
       if (this.activeTurns.get(input.sessionId) === activeTurn) {
         this.activeTurns.delete(input.sessionId);

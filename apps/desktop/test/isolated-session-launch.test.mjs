@@ -79,8 +79,9 @@ test("an isolated session launches in its worktree with its project's configurat
         throw new Error("Unexpected fixture Host method: " + method);
       },
     };
+    const runtimeState = { host, sidecar: { setVendorAuthBindings() {} }, agentHostBridge: null };
     const launchRuntime = createSessionLaunchRuntime({
-      runtimeState: { host, sidecar: { setVendorAuthBindings() {} }, agentHostBridge: null },
+      runtimeState,
       logger: { app() {} },
       userMcp: { setRecords() {}, async toolsForProject() { return []; } },
       plugins: { getTools: () => [], getSkills: () => [], listLoaded: () => [], getAgentExtensions: () => [] },
@@ -122,6 +123,14 @@ test("an isolated session launches in its worktree with its project's configurat
     const ordinaryText = text(ordinary.sidecarParams.projectInstructions);
     assert.match(ordinaryText, /MAIN CHECKOUT RULES/);
     assert.match(ordinaryText, /Additional root/);
+
+    const previousContextReads = groupContextPaths.length;
+    runtimeState.projectGroupHost = {
+      async call() { throw new Error("Python Host disconnected"); },
+    };
+    await assert.rejects(launch({}), /Python Host disconnected/);
+    assert.equal(groupContextPaths.length, previousContextReads);
+    runtimeState.projectGroupHost = null;
 
     locationAvailable = false;
     await assert.rejects(

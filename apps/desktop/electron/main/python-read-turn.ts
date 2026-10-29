@@ -1,0 +1,264 @@
+import { randomUUID } from "node:crypto";
+import { applyMessageUpdate } from "@pi-desktop/shared";
+import type {
+  AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
+  SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
+} from "@pi-desktop/shared";
+import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent";
+import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client";
+
+function sessionSummary(session: HostSession): SessionSummary {
+  return {
+    id: session.id, title: session.title, projectPath: session.projectRoot,
+    createdAt: new Date(session.createdAtMs).toISOString(),
+    updatedAt: new Date(session.updatedAtMs).toISOString(),
+    mode: "agent", thinkingLevel: "off", permissionMode: "ask",
+    messageCount: session.messageCount,
+  };
+}
+
+type PendingRead = {
+  request: ToolPermissionRequest;
+  turnId: string;
+  settle: (decision: string) => void;
+};
+
+/** Isolated development route; normal desktop registration does not enable it. */
+export class PythonReadTurn {
+  private readonly agent: PythonHostAgent;
+  private readonly pending = new Map<string, PendingRead>();
+  private readonly running = new Map<string, Promise<unknown>>();
+  private readonly admissions = new Map<string, Promise<unknown>>();
+  private readonly sessionGrants = new Set<string>();
+  private readonly messages = new Map<string, Map<string, UiMessage>>();
+  private disposed = false;
+
+  constructor(private readonly options: {
+    client: PythonHostClient;
+    provider: Record<string, unknown>;
+    emit: (event: AgentEventEnvelope) => void;
+    onStderr?: (text: string) => void;
+  }) {
+    this.agent = new PythonHostAgent({
+      client: options.client,
+      onStderr: options.onStderr,
+      onEvent: (event) => this.onEvent(event),
+      beforeRead: (input) => this.confirmRead(input),
+    });
+  }
+
+  private onEvent(envelope: PythonHostTurnEvent): void {
+    const event = envelope as AgentEventEnvelope;
+    if (event.event.type === "message_start" || event.event.type === "message_end") {
+      this.messages.get(event.sessionId)?.set(event.event.message.id, event.event.message);
+    }
+    if (event.event.type === "message_update") {
+      const messages = this.messages.get(event.sessionId);
+      messages?.set(event.event.message.id, applyMessageUpdate(messages.get(event.event.message.id), event.event));
+    }
+    this.options.emit(event);
+  }
+
+  async createSession(input: { projectPath?: string; title?: string }): Promise<{ session: SessionDetail }> {
+    if (typeof input.projectPath !== "string" || !input.projectPath.trim()) throw new Error("Project path required");
+    const session = await this.options.client.createSession(input.projectPath, input.title ?? "Read Turn");
+    return this.getSession(session.id);
+  }
+
+  async listSessions(): Promise<{ sessions: SessionSummary[] }> {
+    const { sessions } = await this.options.client.listSessions();
+    return { sessions: sessions.map(sessionSummary) };
+  }
+
+  private async snapshot(sessionId: string): Promise<HostSnapshot> {
+    const snapshot = await this.options.client.getSnapshot(sessionId);
+    const activeIds = new Set(snapshot.turns
+      .filter((turn) => turn.status === "running")
+      .map((turn) => turn.turnId));
+    for (const pending of this.pending.values()) {
+      if (pending.request.sessionId === sessionId && !activeIds.has(pending.turnId)) {
+        pending.settle("deny");
+        this.pending.delete(pending.request.requestId);
+      }
+    }
+    return snapshot;
+  }
+
+  async getSession(sessionId: string): Promise<{ session: SessionDetail; snapshot: HostSnapshot }> {
+    const snapshot = await this.snapshot(sessionId);
+    const session = snapshot.session;
+    const messages = (session.messagesJson ?? []).map((json) => JSON.parse(json) as UiMessage);
+    const active = snapshot.turns.some((turn) =>
+      turn.status === "running" || turn.status === "cancellation_requested");
+    if (active) {
+      for (const message of this.messages.get(sessionId)?.values() ?? []) {
+        if (!messages.some((item) => item.id === message.id)) messages.push(message);
+      }
+    }
+    // Snapshot never exposes the Runtime's lease or the gRPC authentication.
+    return {
+      session: {
+        ...sessionSummary(session),
+        messages, messageCount: messages.length,
+      },
+      snapshot,
+    };
+  }
+
+  async status(sessionId: string): Promise<AgentStatus> {
+    const snapshot = await this.snapshot(sessionId);
+    const turn = snapshot.turns.find((item) =>
+      item.status === "running" || item.status === "cancellation_requested");
+    return {
+      sessionId, isRunning: Boolean(turn),
+      ...(turn ? { currentTurnId: turn.turnId } : {}),
+      pendingToolConfirmations: [...this.pending.values()]
+        .filter((item) => item.request.sessionId === sessionId).length,
+    };
+  }
+
+  async prompt(request: AgentPromptRequest): Promise<{ accepted: boolean; turnId: string }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    if (!request?.sessionId || typeof request.content !== "string" || !request.content.trim() ||
+        request.attachments?.length || request.sessionMessageId || request.truncateFromMessageId ||
+        request.truncateBefore !== undefined || request.voiceOrigin) {
+      throw new Error("Python Read Turn requires a text prompt without transcript replacement");
+    }
+    if (this.running.has(request.sessionId)) throw new Error("Session already has an active turn");
+    // Reserve the Session before asynchronous admission so two IPC calls cannot
+    // clear each other's live transcript or pending approvals.
+    let accepted!: (value: { accepted: boolean; turnId: string }) => void;
+    let rejected!: (error: unknown) => void;
+    const acceptance = new Promise<{ accepted: boolean; turnId: string }>((resolve, reject) => {
+      accepted = resolve;
+      rejected = reject;
+    });
+    const work = (async () => {
+      const session = await this.options.client.getSession(request.sessionId);
+      this.messages.set(request.sessionId, new Map());
+      const user: UiMessage = {
+        id: request.messageId ?? randomUUID(), role: "user", content: request.content,
+        createdAt: new Date().toISOString(), status: "complete",
+      };
+      this.messages.get(request.sessionId)!.set(user.id, user);
+      const turn = await this.agent.runTurn({
+        sessionId: request.sessionId, content: request.content,
+        projectPath: session.projectRoot, provider: this.options.provider,
+        userMessageId: user.id,
+        onAccepted: (admission) => {
+          this.options.emit({
+            sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
+            event: { type: "message_end", message: user },
+          });
+          accepted({ accepted: true, turnId: admission.turnId });
+        },
+      });
+      for (const encoded of turn.result.messagesJson) {
+        this.options.emit({
+          sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
+          event: { type: "message_end", message: JSON.parse(encoded) as UiMessage },
+        });
+      }
+      this.options.emit({
+        sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
+        event: { type: "agent_end", messageIds: turn.result.messagesJson.map((json) => (JSON.parse(json) as UiMessage).id) },
+      });
+    })();
+    this.running.set(request.sessionId, work);
+    this.admissions.set(request.sessionId, acceptance);
+    void work.catch((error: unknown) => {
+      rejected(error);
+      this.options.emit({
+        sessionId: request.sessionId, ts: Date.now(),
+        event: { type: "error", error: { code: "PYTHON_HOST_TURN_FAILED", message: "Python Host turn failed", retriable: true } },
+      });
+    }).finally(() => {
+      this.running.delete(request.sessionId);
+      this.admissions.delete(request.sessionId);
+      this.messages.delete(request.sessionId);
+    });
+    return acceptance;
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    await Promise.allSettled([...this.admissions.values()]);
+    await this.agent.dispose();
+    await Promise.allSettled([...this.running.values()]);
+    this.pending.clear();
+    this.sessionGrants.clear();
+  }
+
+  async abort(input: { sessionId: string; turnId?: string }): Promise<{ ok: boolean; aborted: boolean }> {
+    await this.admissions.get(input.sessionId);
+    const active = this.agent.activeTurn(input.sessionId);
+    if (!active || (input.turnId && active.turnId !== input.turnId)) return { ok: false, aborted: false };
+    await this.agent.cancelTurn({ sessionId: input.sessionId, turnId: active.turnId });
+    await this.running.get(input.sessionId);
+    return { ok: true, aborted: true };
+  }
+
+  async pendingInteractive(sessionId: string): Promise<PendingInteractiveRequests> {
+    await this.snapshot(sessionId);
+    return {
+      asks: [],
+      permissions: [...this.pending.values()]
+        .filter((item) => item.request.sessionId === sessionId)
+        .map((item) => item.request),
+    };
+  }
+
+  async resolvePermission(input: { requestId: string; decision: string }): Promise<{ ok: boolean }> {
+    if (!["allow-once", "allow-session", "deny"].includes(input.decision)) throw new Error("Invalid permission decision");
+    const pending = this.pending.get(input.requestId);
+    if (!pending) throw new Error("Permission request is no longer pending");
+    await this.snapshot(pending.request.sessionId);
+    if (this.pending.get(input.requestId) !== pending) throw new Error("Permission request is no longer pending");
+    this.pending.delete(input.requestId);
+    pending.settle(input.decision);
+    return { ok: true };
+  }
+
+  private async confirmRead(input: {
+    sessionId: string; turnId: string; toolCallId: string;
+    args: Record<string, unknown>; signal: AbortSignal;
+  }): Promise<(() => Promise<void>) | undefined> {
+    if (this.sessionGrants.has(input.sessionId)) return undefined;
+    const request: ToolPermissionRequest = {
+      requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
+      toolName: "Read", argsPreview: input.args, risk: "low", reason: "",
+    };
+    const decision = await new Promise<string>((resolve) => {
+      const abort = () => {
+        this.pending.delete(request.requestId);
+        resolve("deny");
+      };
+      if (input.signal.aborted) return abort();
+      input.signal.addEventListener("abort", abort, { once: true });
+      this.pending.set(request.requestId, {
+        request, turnId: input.turnId,
+        settle: (value) => {
+          input.signal.removeEventListener("abort", abort);
+          resolve(value);
+        },
+      });
+      this.options.emit({
+        sessionId: input.sessionId, turnId: input.turnId, ts: Date.now(),
+        event: { type: "tool_permission_request", request },
+      });
+    });
+    if (decision === "deny" || input.signal.aborted) {
+      throw Object.assign(new Error("Read permission denied"), { code: 7, details: "Read permission denied" });
+    }
+    const session = await this.options.client.getSession(input.sessionId);
+    const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId);
+    if (input.signal.aborted) {
+      await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
+      throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+    }
+    if (decision === "allow-session") this.sessionGrants.add(input.sessionId);
+    return decision === "allow-once" ? async () => {
+      await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
+    } : undefined;
+  }
+}

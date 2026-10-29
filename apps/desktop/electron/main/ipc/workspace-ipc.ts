@@ -51,6 +51,7 @@ import {
 import { BROWSER_PLUGIN_ID, type BrowserHost } from "../browser-host";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
+import type { ProjectGroupHost } from "../project-group-host";
 import type { Logger } from "../logger";
 import type { ClipboardHistory } from "../clipboard-history";
 import { getModuleDirectory } from "../module-path";
@@ -82,6 +83,7 @@ export type WorkspaceIpcDependencies = {
   registrar: IpcRegistrar;
   getMainWindow: () => Electron.BrowserWindow | null;
   getHost: () => HostProcess | null;
+  getProjectGroupHost: () => ProjectGroupHost | null;
   getSidecar: () => AgentSidecar | null;
   dataDir: string;
   isDevelopmentBuild: boolean;
@@ -99,6 +101,7 @@ export function registerWorkspaceIpc({
   registrar,
   getMainWindow,
   getHost,
+  getProjectGroupHost,
   getSidecar,
   dataDir,
   isDevelopmentBuild,
@@ -132,6 +135,17 @@ export function registerWorkspaceIpc({
   const assertMainWindowSender = registrar.assertMainWindowSender;
   let composerPickerActive = false;
   let projectPickerActive = false;
+  const requireProjectGroupHost = (): ProjectGroupHost => {
+    const groupHost = getProjectGroupHost();
+    if (groupHost) {
+      if (!groupHost.isAvailable()) throw new Error("project group host unavailable");
+      return groupHost;
+    }
+    if (!host || !host.isAvailable()) throw new Error("host unavailable");
+    // Python owns local groups only after a successful migration. Until then,
+    // keep the existing Rust path usable rather than breaking project IPC.
+    return host as unknown as ProjectGroupHost;
+  };
 
   // Native composer dialogs are process-wide; reject duplicate requests while
   // one is open instead of queueing another dialog behind it.
@@ -237,7 +251,7 @@ export function registerWorkspaceIpc({
     if (!boot) throw new Error("remote hosts unavailable");
     const directory = await boot.browseProjects(hostKey, path);
     const created = await host.call("project.group.createRemote", { name, remote: { hostKey, path: directory.path } });
-    void refreshProjectGroups(host);
+    void refreshProjectGroups(getProjectGroupHost() ?? host);
     return created;
   });
   handle(IPC.invoke.projectList, async () => {
@@ -245,8 +259,8 @@ export function registerWorkspaceIpc({
     return host.call("projects.list");
   });
   handle(IPC.invoke.projectGroupList, async () => {
-    if (!host) throw new Error("host unavailable");
-    const result = (await host.call("project.groups.list")) as {
+    const groupHost = requireProjectGroupHost();
+    const result = (await groupHost.call("project.groups.list")) as {
       groups?: ProjectGroupRecord[];
     };
     // Main answers the plugin-facing workspace payload from this snapshot, so
@@ -280,11 +294,11 @@ export function registerWorkspaceIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      const created = await host.call("project.group.create", {
+      const created = await requireProjectGroupHost().call("project.group.create", {
         name,
         folders: safeFolders,
       });
-      void refreshProjectGroups(host);
+      void refreshProjectGroups(getProjectGroupHost() ?? host);
       return created;
     },
   );
@@ -309,13 +323,13 @@ export function registerWorkspaceIpc({
         });
       }
       if (folders.every((path) => path.startsWith("remote-project:"))) {
-        const result = await host.call("project.group.update", {
+        const result = await requireProjectGroupHost().call("project.group.update", {
           groupId,
           name,
           folders,
           ...(primary ? { primary } : {}),
         });
-        void refreshProjectGroups(host);
+        void refreshProjectGroups(getProjectGroupHost() ?? host);
         return result;
       }
       const safeFolders = [
@@ -337,13 +351,13 @@ export function registerWorkspaceIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      const updated = await host.call("project.group.update", {
+      const updated = await requireProjectGroupHost().call("project.group.update", {
         groupId,
         name,
         folders: safeFolders,
         ...(safePrimary ? { primary: safePrimary } : {}),
       });
-      void refreshProjectGroups(host);
+      void refreshProjectGroups(getProjectGroupHost() ?? host);
       return updated;
     },
   );
@@ -358,26 +372,26 @@ export function registerWorkspaceIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      const renamed = await host.call("project.group.rename", { groupId, name });
-      void refreshProjectGroups(host);
+      const renamed = await requireProjectGroupHost().call("project.group.rename", { groupId, name });
+      void refreshProjectGroups(getProjectGroupHost() ?? host);
       return renamed;
     },
   );
   handle(IPC.invoke.projectGroupMemoryGet, async (input: { groupId?: unknown } = {}) => {
-    if (!host) throw new Error("host unavailable");
+    const groupHost = requireProjectGroupHost();
     const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
     if (!groupId) throw new Error("project group id required");
-    return host.call("project.group.memory.get", { groupId });
+    return groupHost.call("project.group.memory.get", { groupId });
   });
   handle(
     IPC.invoke.projectGroupMemorySave,
     async (input: { groupId?: unknown; entries?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      const groupHost = requireProjectGroupHost();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       if (!groupId || !Array.isArray(input.entries)) {
         throw new Error("project group id and entries required");
       }
-      return host.call("project.group.memory.set", {
+      return groupHost.call("project.group.memory.set", {
         groupId,
         entries: input.entries,
       });
@@ -386,20 +400,20 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupInstructionsGet,
     async (input: { groupId?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      const groupHost = requireProjectGroupHost();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       if (!groupId) throw new Error("project group id required");
-      return host.call("project.group.instructions.get", { groupId });
+      return groupHost.call("project.group.instructions.get", { groupId });
     },
   );
   handle(
     IPC.invoke.projectGroupInstructionsSave,
     async (input: { groupId?: unknown; content?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
+      const groupHost = requireProjectGroupHost();
       const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
       const content = typeof input.content === "string" ? input.content : "";
       if (!groupId) throw new Error("project group id required");
-      return host.call("project.group.instructions.set", { groupId, content });
+      return groupHost.call("project.group.instructions.set", { groupId, content });
     },
   );
   handle(IPC.invoke.projectOpenFolder, async (path: string) => {
@@ -546,7 +560,7 @@ export function registerWorkspaceIpc({
     async (input: { projectPath?: unknown } = {}) => {
       const projectPath = await managedProjectPath(input.projectPath);
       if (!host) throw new Error("host unavailable");
-      return host.call("project.memory.get", { path: projectPath });
+      return requireProjectGroupHost().call("project.memory.get", { path: projectPath });
     },
   );
 
@@ -560,13 +574,13 @@ export function registerWorkspaceIpc({
       const projectPath = await managedProjectPath(input.projectPath);
       if (!host) throw new Error("host unavailable");
       if (Array.isArray(input.entries)) {
-        return host.call("project.memory.set", {
+        return requireProjectGroupHost().call("project.memory.set", {
           path: projectPath,
           entries: input.entries,
         });
       }
       const content = typeof input.content === "string" ? input.content : "";
-      return host.call("project.memory.set", { path: projectPath, content });
+      return requireProjectGroupHost().call("project.memory.set", { path: projectPath, content });
     },
   );
 

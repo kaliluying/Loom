@@ -13,9 +13,11 @@ import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
+import type { PythonReadTurn } from "../python-read-turn";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
+  pythonReadTurn?: PythonReadTurn;
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
@@ -79,6 +81,7 @@ function parseVoiceOrigin(value: unknown): VoiceOrigin | undefined {
 /** Register prompt, agent lifecycle, queue, approval and plan channels. */
 export function registerAgentIpc({
   registrar,
+  pythonReadTurn,
   getHost,
   getSidecar,
   getAgentHostBridge,
@@ -185,6 +188,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
+    if (pythonReadTurn) return pythonReadTurn.prompt(req);
     if (!sidecar) throw new Error("sidecar unavailable");
     const voiceOrigin = parseVoiceOrigin(req.voiceOrigin);
     if (req.sessionId.startsWith("native-pi:")) {
@@ -642,6 +646,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentAbort, async (req: { sessionId: string; turnId?: string }) => {
+    if (pythonReadTurn) return pythonReadTurn.abort(req);
     if (!sidecar) throw new Error("sidecar unavailable");
     // Prompt admission holds this same session operation until the sidecar has
     // accepted the turn. Waiting here closes the startup window where the
@@ -723,6 +728,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentGetStatus, async (sessionId: string) => {
+    if (pythonReadTurn) return pythonReadTurn.status(sessionId);
     if (!sidecar) throw new Error("sidecar unavailable");
     return sidecar.call("agent.getStatus", { sessionId });
   });
@@ -765,6 +771,7 @@ export function registerAgentIpc({
     requestId: string;
     decision: string;
   }) => {
+    if (pythonReadTurn) return pythonReadTurn.resolvePermission(resolution);
     if (!host) throw new Error("host unavailable");
     logger.app("permission", "info", "permission resolved", {
       data: { requestId: resolution.requestId, decision: resolution.decision },
@@ -813,6 +820,7 @@ export function registerAgentIpc({
     if (!sessionId) {
       throw Object.assign(new Error("sessionId required"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
+    if (pythonReadTurn) return pythonReadTurn.pendingInteractive(sessionId);
     const empty: PendingInteractiveRequests = { asks: [], permissions: [] };
     if (sessionId.startsWith("native-pi:")) return empty;
     const bridge = getAgentHostBridge();

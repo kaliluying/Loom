@@ -1,4 +1,4 @@
-import type { MessageUsage, UiMessage } from "@pi-desktop/shared";
+import { addUsage, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
 import type { AssistantActivityItem, AssistantTurnEntry, AssistantTurnPart } from "./assistant-turns";
 
 const contentFacts = new WeakMap<UiMessage, { trimmedContent: string; hasContent: boolean }>();
@@ -72,7 +72,7 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       result.actionMessage = message;
       result.hasContent = true;
     }
-    if (message.modelId || message.usage || message.responseDurationMs || message.responseOutputTokens) {
+    if (message.modelId || message.usage || message.turnUsage || message.responseDurationMs || message.responseOutputTokens) {
       result.metaMessage = message;
     }
     result.hasError ||= Boolean(message.error);
@@ -89,14 +89,8 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       typeof message.responseOutputTokens === "number" && message.responseOutputTokens > 0;
     if (message.usage) {
       result.latestUsageMessage = message;
-      const usage = result.usage ??= { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
-      usage.inputTokens += message.usage.inputTokens ?? 0;
-      usage.outputTokens += message.usage.outputTokens ?? 0;
-      usage.totalTokens += message.usage.totalTokens ?? 0;
-      for (const key of ["cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const) {
-        if (message.usage[key] !== undefined) usage[key] = (usage[key] ?? 0) + (message.usage[key] ?? 0);
-      }
     }
+    result.usage = addUsage(result.usage, message.turnUsage ?? message.usage);
   }
   summaries.set(entry.parts, result);
   return result;

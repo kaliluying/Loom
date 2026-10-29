@@ -170,6 +170,28 @@
   controlled commit-failure retry pass in both the Node and Electron Main
   entries. `verify:ui:*` is not part of this ticket.
 
+### E2E-PYTHON-HOST-runtime-read-toolcall
+
+- **Entry:** The same shared scenario runs through the Node and Electron Main
+  entries using `pnpm test:e2e:python-host` and
+  `pnpm test:e2e:python-host-electron`.
+- **Preconditions:** An authenticated Python Host, an isolated project, the
+  real Node Agent Runtime sidecar, and a deterministic loopback SSE fixture.
+  No live Provider, credential, or direct Runtime-to-Host connection is used.
+- **Steps:** Request Read before a Session grant, grant `workspace.read`,
+  request Read again, revoke the grant, and submit a stale-owner ToolCall.
+- **Expected:** Main supplies the admitted lease and fixed `agent-runtime`
+  Principal; denied and successful ToolCalls complete through the normal
+  Runtime result path, audit events preserve that Principal, revocation blocks
+  later admission, and stale owner cannot execute. The final Turns remain
+  durable and terminal.
+- **Coverage:** `PythonHostAgent`, `PythonHostClient`, the ExecuteTool gRPC
+  handler/store, and the deterministic provider fixture.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 07](../../../.scratch/python-host-agent-foundation/issues/07-runtime-read-toolcall.md).
+- **Acceptance:** Denial, grant, successful read, revocation, stale-owner
+  rejection, audit attribution, and terminal completion pass in both entries.
+
 ### E2E-PYTHON-HOST-lease-restart-fencing
 
 - **Entry:** `uv run --locked --directory apps/python-host pytest -q` for
@@ -19448,3 +19470,27 @@ their separate platform acceptance.
   event/result agreement, batch rejection and delegate restoration.
 - **Status**: Automated offline; native UI clicking and live providers are
   outside this fixture's coverage.
+
+#### E2E-PYTHON-HOST-renderer-read-turn
+
+- **Setup:** `node scripts/e2e-python-read-turn.mjs`; real Electron with a
+  temporary profile/project, production sandboxed Preload, Session/Agent IPC,
+  transcript and permission components, real Node Runtime and Python Host.
+  Only the Provider is a loopback SSE fixture, with no real credentials.
+- **Steps:** Start a Session, send Read, reload during approval, deny; start
+  another Session, approve once, view the tool result and reload. Cancel a
+  pending approval and a streaming reply. Approve a missing-file Read and
+  trigger fixture Provider failure after a Read.
+  Approve for the chat, revoke in Host, and request Read again. Dispose Runtime
+  during streaming. Disconnect and restart Host during approval, then reload.
+- **Expected:** Running/denied/completed/cancelled/failed are visible. Durable
+  tool identity/arguments/result/error and aggregate request usage survive reload.
+  An approved missing-file Read remains a failure rather than a denial.
+  Usage before cancellation or later Provider failure remains committed. Cancellation
+  waits for Runtime completion before Host commit and UI completion. Revocation
+  cannot silently regrant. Disconnect fails closed; restart Snapshot marks the
+  active Turn interrupted, restores committed transcript and rejects stale
+  approvals. Renderer has no Node, direct gRPC, or SQLite access.
+- **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-08/`.
+- **Scope:** Isolated text-only Read entry; normal installed startup, real
+  Providers, paid APIs, full desktop shell and Windows are not covered.

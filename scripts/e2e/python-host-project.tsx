@@ -7,9 +7,12 @@ import { ProjectsPage } from "../../apps/desktop/src/pages/ProjectsPage";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 
 type ProjectConfig = {
+  groupId: string;
   primaryPath: string;
   memberPath: string;
   removablePath: string;
+  createdPath: string;
+  missingPath: string;
 };
 
 declare global {
@@ -75,8 +78,13 @@ function inputName(value: string) {
 }
 
 async function openEditor() {
-  const row = document.getElementById(`projects-row-${encodeURIComponent(config.primaryPath)}`);
-  (await until(() => row?.querySelector<HTMLButtonElement>(".projects-row") ?? null, "project row")).click();
+  const rowButton = await until(
+    () => document
+      .getElementById(`projects-row-${encodeURIComponent(config.primaryPath)}`)
+      ?.querySelector<HTMLButtonElement>(".projects-row") ?? null,
+    "project row",
+  );
+  rowButton.click();
   await click("Open actions for Python project");
   (await until(() => document.querySelector<HTMLButtonElement>('[data-action="edit-project"]'), "edit action")).click();
   await until(() => {
@@ -86,6 +94,17 @@ async function openEditor() {
 }
 
 globalThis.projectEditProbe = async () => {
+  const created = await api.createProjectGroup("Created through Main", [config.createdPath]);
+  let invalidRootRejected = false;
+  try {
+    await api.createProjectGroup("Invalid through Main", [config.missingPath]);
+  } catch {
+    invalidRootRejected = true;
+  }
+  const [memory, instructions] = await Promise.all([
+    api.getProjectGroupMemory(config.groupId),
+    api.getProjectGroupInstructions(config.groupId),
+  ]);
   await openEditor();
   inputName("Python project edited");
   await click(`Set as Primary folder: ${config.memberPath.split(/[\\/]/).at(-1)}`);
@@ -116,5 +135,16 @@ globalThis.projectEditProbe = async () => {
     savedGroup?.roots.length === 2 &&
     savedGroup?.roots[0]?.path === config.memberPath &&
     savedGroup?.roots[1]?.path === config.primaryPath;
-  return { ok: saved && promoted && preserved, saved, promoted, preserved, groupId: savedGroup?.id };
+  const importedSettings = memory.memory.content === "Imported project memory" &&
+    instructions.content === "Imported project instructions";
+  return {
+    ok: saved && promoted && preserved && Boolean(created.group.id) && importedSettings && invalidRootRejected,
+    saved,
+    promoted,
+    preserved,
+    createdGroupId: created.group.id,
+    importedSettings,
+    invalidRootRejected,
+    groupId: savedGroup?.id,
+  };
 };

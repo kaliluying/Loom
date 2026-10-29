@@ -31,6 +31,7 @@ def _session_message(row, messages=()):
         created_at_ms=row["created_at_ms"],
         updated_at_ms=row["updated_at_ms"],
         messages_json=[json.dumps(message, sort_keys=True, separators=(",", ":")) for message in messages],
+        message_count=row["message_count"] if "message_count" in row.keys() else len(messages),
     )
 
 
@@ -169,7 +170,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             server_principal="python-host",
             capabilities=[
                 "sessions", "workspace.read", "capabilities.revoke", "events.snapshot",
-                "events.subscribe", "project.groups", "turn.lease", "turn.queue", "turn.cancel",
+                "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel",
             ],
         )
 
@@ -276,6 +277,41 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except (ValueError, OSError) as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
+    async def ImportProjectGroups(self, request, context):
+        await self._authorize(context)
+        try:
+            groups = []
+            for entry in request.groups:
+                if not entry.HasField("group"):
+                    raise ValueError("project group import is missing a group")
+                group = entry.group
+                groups.append({
+                    "id": group.id,
+                    "name": group.name,
+                    "primaryPath": group.primary_path,
+                    "roots": [
+                        {"path": root.path, "name": root.name, "position": root.position}
+                        for root in group.roots
+                    ],
+                    "createdAt": group.created_at_ms,
+                    "updatedAt": group.updated_at_ms,
+                    "pinned": group.pinned,
+                    "lastOpenedAt": group.last_opened_at_ms,
+                    "legacy": group.legacy,
+                    "detachedPaths": list(group.detached_paths),
+                    "memory": json.loads(entry.memory_json) if entry.memory_json else {},
+                    "instructions": entry.instructions,
+                })
+            result = self._store.import_project_groups(
+                request.migration_id, groups, list(request.session_roots)
+            )
+            return host_pb2.ImportProjectGroupsResponse(
+                imported=result["imported"],
+                already_complete=result["alreadyComplete"],
+            )
+        except (TypeError, json.JSONDecodeError, ValueError, OSError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
     async def CreateSession(self, request, context):
         await self._authorize(context)
         try:
@@ -297,6 +333,12 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             return _session_message(detail, detail["messages"])
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def ListSessions(self, request, context):
+        await self._authorize(context)
+        return host_pb2.Sessions(
+            sessions=[_session_message(row) for row in self._store.list_sessions()]
+        )
 
     async def BeginTurn(self, request, context):
         await self._authorize(context)
@@ -541,6 +583,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         if request.tool_name != "Read":
             await context.abort(grpc.StatusCode.UNIMPLEMENTED, "only Read is available in the first slice")
+        expected_principal = "agent-runtime" if request.turn_id else "electron-main"
+        if request.principal not in ("", expected_principal):
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")
         try:
             args = json.loads(request.args_json)
             if not isinstance(args, dict):
@@ -555,6 +600,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 runtime_generation=request.runtime_generation,
                 owner=request.owner,
                 lease_token=request.lease_token,
+                principal=expected_principal,
             )
             return host_pb2.ToolResult(
                 status=result["status"],
@@ -591,7 +637,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 request.session_id, request.last_seen_revision, request.snapshot_revision
             )
             return host_pb2.Snapshot(
-                session=_session_message(snapshot["session"]),
+                session=_session_message(snapshot["session"], snapshot["messages"]),
                 session_id=request.session_id,
                 event_revision=snapshot["event_revision"],
                 events=[_event_message(row) for row in snapshot["events"]],
@@ -687,7 +733,9 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
                 else:
                     raise RuntimeError("Python Host is already running at the socket")
         store = HostStore(database)
-        server = grpc.aio.server(options=[("grpc.max_receive_message_length", 1_048_576)])
+        # Group migration is bounded by the Store, but must be large enough to
+        # carry a realistic multi-project snapshot before that validation runs.
+        server = grpc.aio.server(options=[("grpc.max_receive_message_length", 16 * 1024 * 1024)])
         host_pb2_grpc.add_HostControlServicer_to_server(
             HostControlServicer(
                 store,

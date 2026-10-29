@@ -29,6 +29,7 @@ import { AgentExtensionBridge } from "./agent-extensions";
 import {
   knownProjectGroups,
   pluginWorkspaceInfo,
+  rememberProjectGroups,
   refreshProjectGroups,
 } from "./workspace-roots";
 import { PersistenceOutbox } from "./persistence-outbox";
@@ -84,6 +85,7 @@ import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
 import { stripWinLongPrefix } from "./path-utils";
+import { PythonHostProcess } from "./python-host-process";
 
 // Native resize streams can pause briefly while the pointer crosses a display
 // scale boundary. Keep recovery out of that gesture and only run it after the
@@ -201,6 +203,24 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
+const pythonHostProcess = new PythonHostProcess({
+  dataDir,
+  onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+  onExit: (code, signal) => {
+    const hadProjectGroups = knownProjectGroups() !== null;
+    rememberProjectGroups(null);
+    logger.app("runtime", "error", "Python Host exited unexpectedly", {
+      data: { exitCode: code, signal },
+    });
+    if (hadProjectGroups) {
+      const workspace = pluginWorkspaceInfo(currentWorkspacePath());
+      broadcastPluginPanelEvent("workspace:changed", workspace);
+      plugins.broadcastEvent("workspace:changed", [workspace]);
+      sendToRenderer(IPC.event.pluginChanged, { reason: "pythonHostExit" });
+    }
+  },
+});
+mainState.pythonHost = pythonHostProcess;
 installMainProcessErrorHandlers({
   emit: (record) => {
     logger.app("runtime", "error", record.message, {
@@ -458,7 +478,7 @@ function setCurrentWorkspacePath(path: string | null): void {
   // was already open sees them without waiting for the next switch; every later
   // switch finds the snapshot warm and broadcasts exactly once (ADR 0263).
   if (knownProjectGroups() === null) {
-    void refreshProjectGroups(mainState.host).then((changed) => {
+    void refreshProjectGroups(runtimeState.projectGroupHost ?? mainState.host).then((changed) => {
       if (!changed) return;
       const enriched = pluginWorkspaceInfo(currentWorkspacePath());
       broadcastPluginPanelEvent("workspace:changed", enriched);
@@ -813,6 +833,7 @@ const { startHost } = createHostRuntime({
   superviseRestart,
   isQuitting: () => mainState.quitting,
   ensureSystemProxyRelay,
+  pythonHost: pythonHostProcess,
 });
 
 runtimeLifecycle = createRuntimeLifecycle({
@@ -886,6 +907,7 @@ function registerIpc() {
     ipcMain,
     getMainWindow,
     getHost,
+    getProjectGroupHost: () => mainState.runtimeState.projectGroupHost ?? null,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getBackendRouter: () => startupState.backendRouter,
@@ -1079,6 +1101,7 @@ registerShutdownHandlers({
   hasSingleInstanceLock,
   state: shutdownState,
   getHost,
+  getPythonHost: () => mainState.pythonHost,
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,

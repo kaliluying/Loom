@@ -16,7 +16,8 @@ MAX_EVENT_PAYLOAD_BYTES = 4_096
 MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
-SCHEMA_VERSION = 4
+MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
+SCHEMA_VERSION = 5
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -47,13 +48,19 @@ class HostStore:
             )
         }
         base_tables = {"sessions", "capability_grants", "events", "idempotency"}
-        project_tables = {"project_groups", "project_group_roots", "project_group_settings"}
+        project_tables = {
+            "project_groups",
+            "project_group_roots",
+            "project_group_settings",
+            "project_group_session_roots",
+            "host_migrations",
+        }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
         allowed_tables = base_tables | project_tables | turn_tables
-        if version not in (0, 1, 2, 3, SCHEMA_VERSION) or tables - allowed_tables:
+        if version not in (0, 1, 2, 3, 4, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, SCHEMA_VERSION) and (project_tables | turn_tables) - tables:
+        if version in (3, 4, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -117,6 +124,13 @@ class HostStore:
                 instructions TEXT NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS project_group_session_roots (
+                path TEXT PRIMARY KEY
+            );
+            CREATE TABLE IF NOT EXISTS host_migrations (
+                migration_id TEXT PRIMARY KEY,
+                completed_at_ms INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS turns (
                 id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL REFERENCES sessions(id),
@@ -164,7 +178,7 @@ class HostStore:
         )
         if version in (1, 2):
             self._migrate_v1_project_groups()
-        if version in (0, 1, 2, 3):
+        if version in (0, 1, 2, 3, 4):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -241,6 +255,157 @@ class HostStore:
                 (group_id, path, self._project_display_name(path)),
             )
             self._ensure_project_group_settings(group_id)
+
+    def import_project_groups(
+        self,
+        migration_id: str,
+        groups: list[dict[str, Any]],
+        session_roots: list[str],
+    ) -> dict[str, Any]:
+        """Import the legacy Host snapshot once without replacing Python state."""
+        if not migration_id or len(migration_id) > 128:
+            raise ValueError("migration_id is invalid")
+        if not isinstance(groups, list) or not isinstance(session_roots, list):
+            raise ValueError("project group import payload is invalid")
+        normalized_session_roots = {
+            str(self._stored_project_path(path)) for path in session_roots
+        }
+        normalized_groups: list[dict[str, Any]] = []
+        seen_roots: set[str] = set()
+        for group in groups:
+            if not isinstance(group, dict):
+                raise ValueError("project group import entry is invalid")
+            group_id = str(group.get("id", "")).strip()
+            name = str(group.get("name", "")).strip()
+            roots = group.get("roots")
+            if not group_id or len(group_id) > 256 or not name:
+                raise ValueError("project group import identity is invalid")
+            if not isinstance(roots, list) or not roots:
+                raise ValueError("project group import requires roots")
+            normalized_roots: list[dict[str, Any]] = []
+            for position, root in enumerate(roots):
+                if not isinstance(root, dict):
+                    raise ValueError("project group import root is invalid")
+                path = str(self._stored_project_path(str(root.get("path", ""))))
+                if path in seen_roots:
+                    raise ValueError(f"duplicate project group root: {path}")
+                seen_roots.add(path)
+                normalized_roots.append({
+                    "path": path,
+                    "name": str(root.get("name") or self._project_display_name(path)),
+                    "position": position,
+                })
+            primary = str(self._stored_project_path(str(group.get("primaryPath", ""))))
+            if normalized_roots[0]["path"] != primary:
+                raise ValueError("project group primary root must be first")
+            detached = group.get("detachedPaths", [])
+            if not isinstance(detached, list) or not all(isinstance(path, str) for path in detached):
+                raise ValueError("project group detached roots are invalid")
+            memory = group.get("memory", self._memory_default())
+            instructions = group.get("instructions", "")
+            if not isinstance(memory, dict) or not isinstance(instructions, str):
+                raise ValueError("project group settings are invalid")
+            memory_json = self._json(memory)
+            if len(memory_json.encode()) > MAX_PROJECT_MEMORY_BYTES * 4:
+                raise ValueError("project memory import is too large")
+            if len(instructions.encode()) > MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES:
+                raise ValueError("project instructions import is too large")
+            normalized_groups.append({
+                "id": group_id,
+                "name": name,
+                "primaryPath": primary,
+                "roots": normalized_roots,
+                "createdAt": int(group.get("createdAt", 0)),
+                "updatedAt": int(group.get("updatedAt", 0)),
+                "pinned": bool(group.get("pinned", False)),
+                "lastOpenedAt": int(group.get("lastOpenedAt", 0)),
+                "legacy": bool(group.get("legacy", False)),
+                "detachedPaths": [str(self._stored_project_path(path)) for path in detached],
+                "memory": memory,
+                "instructions": instructions,
+                "memoryJson": memory_json,
+            })
+        import_size = len(self._json({
+            "groups": normalized_groups,
+            "sessionRoots": sorted(normalized_session_roots),
+        }).encode())
+        if import_size > MAX_PROJECT_GROUP_IMPORT_BYTES:
+            raise ValueError(f"project group import exceeds {MAX_PROJECT_GROUP_IMPORT_BYTES} bytes")
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            completed = self._connection.execute(
+                "SELECT 1 FROM host_migrations WHERE migration_id = ?", (migration_id,)
+            ).fetchone()
+            if completed is not None:
+                self._replace_project_group_session_roots(normalized_session_roots)
+                return {"imported": 0, "alreadyComplete": True}
+            imported = 0
+            for group in normalized_groups:
+                existing = self._connection.execute(
+                    "SELECT 1 FROM project_groups WHERE id = ?", (group["id"],)
+                ).fetchone()
+                if existing is not None:
+                    settings = self._connection.execute(
+                        "SELECT memory_json, instructions FROM project_group_settings WHERE group_id = ?",
+                        (group["id"],),
+                    ).fetchone()
+                    existing_value = self._group_record(group["id"])
+                    existing_value["memory"] = json.loads(settings["memory_json"]) if settings else self._memory_default()
+                    existing_value["instructions"] = settings["instructions"] if settings else ""
+                    incoming_value = {
+                        key: group[key]
+                        for key in (
+                            "id", "name", "primaryPath", "roots", "createdAt", "updatedAt",
+                            "pinned", "lastOpenedAt", "legacy", "detachedPaths", "memory", "instructions",
+                        )
+                    }
+                    if existing_value != incoming_value:
+                        raise ValueError(f"project group import conflicts with existing id: {group['id']}")
+                    continue
+                if existing is None:
+                    for root in group["roots"]:
+                        owner = self._connection.execute(
+                            "SELECT group_id FROM project_group_roots WHERE path = ?",
+                            (root["path"],),
+                        ).fetchone()
+                        if owner is not None and owner["group_id"] != group["id"]:
+                            raise ValueError(f"folder already belongs to a project group: {root['path']}")
+                    self._connection.execute(
+                        "INSERT INTO project_groups "
+                        "(id, name, primary_path, created_at_ms, updated_at_ms, pinned, "
+                        "last_opened_at_ms, detached_paths_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            group["id"], group["name"], group["primaryPath"],
+                            group["createdAt"], group["updatedAt"], int(group["pinned"]),
+                            group["lastOpenedAt"], self._json(group["detachedPaths"]),
+                        ),
+                    )
+                    self._connection.executemany(
+                        "INSERT INTO project_group_roots(group_id, path, name, position) VALUES (?, ?, ?, ?)",
+                        [
+                            (group["id"], root["path"], root["name"], root["position"])
+                            for root in group["roots"]
+                        ],
+                    )
+                    self._connection.execute(
+                        "INSERT INTO project_group_settings(group_id, memory_json, instructions, updated_at_ms) "
+                        "VALUES (?, ?, ?, ?)",
+                        (group["id"], group["memoryJson"], group["instructions"], group["updatedAt"]),
+                    )
+                    imported += 1
+            self._replace_project_group_session_roots(normalized_session_roots)
+            self._connection.execute(
+                "INSERT INTO host_migrations(migration_id, completed_at_ms) VALUES (?, ?)",
+                (migration_id, self._now_ms()),
+            )
+            return {"imported": imported, "alreadyComplete": False}
+
+    def _replace_project_group_session_roots(self, paths: set[str]) -> None:
+        self._connection.execute("DELETE FROM project_group_session_roots")
+        self._connection.executemany(
+            "INSERT INTO project_group_session_roots(path) VALUES (?)",
+            [(path,) for path in sorted(paths)],
+        )
 
     def close(self) -> None:
         with self._lock:
@@ -745,7 +910,10 @@ class HostStore:
             if removed:
                 placeholders = ",".join("?" for _ in removed)
                 used = self._connection.execute(
-                    f"SELECT 1 FROM sessions WHERE project_root IN ({placeholders}) LIMIT 1",
+                    f"SELECT 1 FROM ("
+                    f"SELECT project_root AS path FROM sessions "
+                    f"UNION SELECT path FROM project_group_session_roots"
+                    f") WHERE path IN ({placeholders}) LIMIT 1",
                     tuple(removed),
                 ).fetchone()
                 if used is not None:
@@ -791,7 +959,7 @@ class HostStore:
             return self._group_record(group_id)
 
     def get_project_group_memory(self, group_id: str) -> dict[str, Any]:
-        with self._lock:
+        with self._lock, self._connection:
             self._group_row(group_id)
             self._ensure_project_group_settings(group_id)
             row = self._connection.execute(
@@ -825,7 +993,7 @@ class HostStore:
         return value
 
     def get_project_group_instructions(self, group_id: str) -> str:
-        with self._lock:
+        with self._lock, self._connection:
             self._group_row(group_id)
             self._ensure_project_group_settings(group_id)
             row = self._connection.execute(
@@ -856,6 +1024,15 @@ class HostStore:
             "memory": self.get_project_group_memory(group["id"]),
         }
 
+    def list_sessions(self) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._connection.execute(
+                """SELECT sessions.*, (
+                    SELECT COUNT(*) FROM turn_messages JOIN turns ON turns.id = turn_messages.turn_id
+                    WHERE turns.session_id = sessions.id
+                ) AS message_count FROM sessions ORDER BY sessions.created_at_ms, sessions.rowid"""
+            ).fetchall()
+
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
             self.get_session(session_id)
@@ -864,7 +1041,7 @@ class HostStore:
                 SELECT turn_messages.* FROM turn_messages
                 JOIN turns ON turns.id = turn_messages.turn_id
                 WHERE turns.session_id = ?
-                ORDER BY turn_messages.turn_id, turn_messages.sequence
+                ORDER BY turns.created_at_ms, turns.rowid, turn_messages.sequence
                 """,
                 (session_id,),
             ).fetchall()
@@ -1130,12 +1307,17 @@ class HostStore:
         if not isinstance(message, dict):
             raise ValueError("turn messages must be JSON objects")
         role = message.get("role")
-        if role not in {"user", "assistant", "system"}:
-            raise ValueError("no-tool turns may not persist tool messages")
+        if role not in {"user", "assistant", "system", "tool"}:
+            raise ValueError("turn messages have an unsupported role")
         if not isinstance(message.get("id"), str) or not message["id"]:
             raise ValueError("turn messages require an id")
-        if "toolCallId" in message or "toolName" in message or "tool_calls" in message:
-            raise ValueError("no-tool turns may not persist tool calls")
+        if role == "tool":
+            if not isinstance(message.get("toolCallId"), str) or not message["toolCallId"]:
+                raise ValueError("tool messages require a toolCallId")
+            if not isinstance(message.get("toolName"), str) or not message["toolName"]:
+                raise ValueError("tool messages require a toolName")
+        elif "toolCallId" in message or "toolName" in message or "tool_calls" in message:
+            raise ValueError("tool call fields require a tool message")
         return message
 
     def commit_turn_result(self, proposal: dict[str, Any]) -> dict[str, Any]:
@@ -1368,6 +1550,7 @@ class HostStore:
         runtime_generation: int = 0,
         owner: str = "",
         lease_token: str = "",
+        principal: str = "electron-main",
     ) -> dict[str, Any]:
         session = self.get_session(session_id)
         if not idempotency_key or len(idempotency_key) > 256:
@@ -1436,8 +1619,10 @@ class HostStore:
                 result = None
             denied = not admitted or isinstance(failure, (PermissionError, ValueError, RuntimeError))
             audit = self._audit_payload(
-                session, "denied" if denied else "allowed",
+                session,
+                "denied" if denied else "allowed",
                 "succeeded" if failure is None else ("denied" if denied else "failed"),
+                principal=principal,
             ) | {"toolCallId": tool_call_id, "requestHash": request_hash}
             summary = {}
             if isinstance(args.get("path"), str):
@@ -1472,9 +1657,11 @@ class HostStore:
         raise failure
 
     @staticmethod
-    def _audit_payload(session: sqlite3.Row, decision: str, outcome: str) -> dict[str, Any]:
+    def _audit_payload(
+        session: sqlite3.Row, decision: str, outcome: str, *, principal: str = "electron-main"
+    ) -> dict[str, Any]:
         return {
-            "principal": "electron-main",
+            "principal": principal,
             "sessionId": session["id"],
             "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
             "capability": "read",
@@ -1512,6 +1699,7 @@ class HostStore:
         with self._lock, self._connection:
             self._connection.execute("BEGIN")
             session = self.get_session(session_id)
+            messages = [json.loads(row["message_json"]) for row in self.transcript(session_id)]
             current = self._current_revision()
             target = snapshot_revision or current
             if not 0 <= last_seen_revision <= target <= current:
@@ -1539,6 +1727,7 @@ class HostStore:
         rows = rows[:256]
         return {
             "session": session,
+            "messages": messages,
             "event_revision": target,
             "events": rows,
             "requires_full_refresh": False,

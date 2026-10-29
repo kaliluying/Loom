@@ -7,7 +7,7 @@ import type {
 /**
  * The project-group roots behind the one visible workspace (ADR 0249, ADR 0263).
  *
- * host-core owns the group records. Main keeps a snapshot of them so both the
+ * The active Project Group Host owns the group records. Main keeps a snapshot of them so both the
  * synchronous `workspace:changed` broadcast and `pi.workspace.get` can answer
  * without awaiting the host on a path that must stay synchronous — the workspace
  * cache already has that shape, and this is the same idea one level up.
@@ -96,7 +96,11 @@ export type GroupHost = {
 export async function refreshProjectGroups(
   host: GroupHost | null,
 ): Promise<boolean> {
-  if (!host || !host.isAvailable()) return false;
+  if (!host || !host.isAvailable()) {
+    const changed = groups !== null;
+    rememberProjectGroups(null);
+    return changed;
+  }
   let next: ProjectGroupRecord[] | null = null;
   try {
     const result = (await host.call("project.groups.list", undefined, 5_000)) as {

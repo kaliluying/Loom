@@ -15,7 +15,7 @@ function hasCode(code: number): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
-async function startHost(root: string, extraEnv: Record<string, string> = {}) {
+export async function startHost(root: string, extraEnv: Record<string, string> = {}) {
   const authToken = randomBytes(32).toString("hex");
   const child = spawn(
     resolve("apps/python-host/.venv/bin/python"),
@@ -99,18 +99,20 @@ async function waitFor(condition: () => boolean, message: string): Promise<void>
   }
 }
 
-async function startProviderFixture() {
+export async function startProviderFixture() {
   const requests: Array<Record<string, unknown>> = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body) as {
-      messages?: Array<{ content?: unknown }>;
+      messages?: Array<{ content?: unknown; role?: unknown }>;
       model?: unknown;
     };
     requests.push(payload as Record<string, unknown>);
-    const prompt = String(payload.messages?.at(-1)?.content ?? "");
-    if (prompt.includes("provider failure")) {
+    const lastUser = payload.messages?.findLastIndex((message) => message.role === "user") ?? -1;
+    const prompt = String(payload.messages?.[lastUser]?.content ?? "");
+    const hasToolResult = payload.messages?.slice(lastUser + 1).some((message) => message.role === "tool") ?? false;
+    if (prompt.includes("provider failure") && (!prompt.includes("read through Python Host") || hasToolResult)) {
       response.writeHead(400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "deterministic fixture failure" } }));
       return;
@@ -130,9 +132,36 @@ async function startProviderFixture() {
     const writeChunk = (chunk: Record<string, unknown>) => {
       response.write(`data: ${JSON.stringify({ ...base, ...chunk })}\n\n`);
     };
+    if (prompt.includes("read through Python Host") && !hasToolResult) {
+      writeChunk({
+        choices: [{
+          index: 0,
+          delta: {
+            ...(prompt.includes("narrated") ? { content: "Reading the fixture file." } : {}),
+            tool_calls: [{
+              index: 0,
+              id: `read-${base.id}`,
+              type: "function",
+              function: { name: "Read", arguments: JSON.stringify({ path: prompt.includes("missing file") ? "missing.txt" : "README.md" }) },
+            }],
+          },
+          finish_reason: null,
+        }],
+      });
+      writeChunk({
+        choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+        usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 },
+      });
+      response.end("data: [DONE]\n\n");
+      return;
+    }
     writeChunk({
       choices: [{ index: 0, delta: { role: "assistant", content: "fixture " }, finish_reason: null }],
     });
+    if (prompt.includes("cancel after partial")) {
+      // The Stop action closes this stream; no timing guess decides the race.
+      return;
+    }
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 120));
     writeChunk({
       choices: [{ index: 0, delta: { content: "response" }, finish_reason: null }],
@@ -257,6 +286,41 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     const turnSnapshot = await client.getSnapshot(turnSession.id);
     assert.ok(turnSnapshot.events.some((event) => event.type === "turn.completed" && event.terminal));
     assert.ok(provider.requests.length >= 1);
+
+    const readSession = await client.createSession(project, "runtime read turn");
+    const deniedRead = await turnAgent.runTurn({
+      sessionId: readSession.id,
+      content: "read through Python Host",
+      provider: provider.provider,
+      projectPath: project,
+    });
+    assert.equal(deniedRead.result.status, "completed");
+    assert.ok(deniedRead.events.some((event) => event.event.type === "tool_end" && event.event.isError === true));
+    const readGrant = await client.grantCapability(readSession.id, project, "runtime-read");
+    const grantedRead = await turnAgent.runTurn({
+      sessionId: readSession.id,
+      content: "read through Python Host",
+      provider: provider.provider,
+      projectPath: project,
+    });
+    assert.equal(grantedRead.result.status, "completed");
+    assert.ok(grantedRead.events.some((event) => event.event.type === "tool_end" && event.event.isError !== true));
+    const readSnapshot = await client.getSnapshot(readSession.id);
+    const readAudit = readSnapshot.events
+      .filter((event) => event.type === "audit.read")
+      .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
+    assert.ok(readAudit.some((event) => event.principal === "agent-runtime" && event.decision === "denied"));
+    assert.ok(readAudit.some((event) => event.principal === "agent-runtime" && event.outcome === "succeeded"));
+    const revokedRead = await client.revokeCapability(readSession.id, project, readGrant.id);
+    assert.equal(revokedRead.revoked, true);
+    const staleAdmission = await client.beginTurn(readSession.id, 44, "electron-main", "stale-read");
+    await assert.rejects(
+      client.executeRead(readSession.id, "stale-read-call", "README.md", "stale-read-call", {
+        ...staleAdmission,
+        owner: "stale-runtime",
+      }),
+      hasCode(9),
+    );
 
     const failedTurn = await turnAgent.runTurn({
       sessionId: turnSession.id,

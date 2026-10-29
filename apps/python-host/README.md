@@ -3,7 +3,8 @@
 This package is the first Python Host vertical slice. It owns its SQLite
 database and exposes the local Protobuf/gRPC control plane over a Unix domain
 socket on macOS/Linux. The existing Rust Host remains the default desktop Host
-until later migration slices replace one capability group at a time.
+for capabilities that have not migrated; Electron Main routes Project Groups
+to Python after startup import, while remote project groups remain Rust-owned.
 
 ## Development
 
@@ -15,6 +16,7 @@ uv run --locked --directory apps/python-host pytest -q
 pnpm test:e2e:python-host
 pnpm test:e2e:python-host-electron
 node scripts/e2e-python-host-project.mjs
+node scripts/e2e-python-read-turn.mjs
 ```
 
 The generated modules under `agent_host/v1/` are produced from the shared proto
@@ -55,10 +57,10 @@ bounded redacted events containing the authenticated Principal, scoped Session,
 capability, decision, safe argument hashes, and outcome; file contents, raw
 paths, credentials, full arguments, and error text are not retained.
 
-This is an isolated development entry, not the normal desktop startup or an
-OS sandbox against arbitrary same-user native code. Named Pipe transport,
-untrusted extension identities, grant revocation, and full product migration
-remain future slices.
+This is an incremental development entry, not an OS sandbox against arbitrary
+same-user native code. Named Pipe transport, untrusted extension identities,
+and full product migration remain future slices. Packaged builds still need a
+supported Python runtime before enabling this capability outside development.
 
 Session creation and Read grants accept optional idempotency keys (up to 256
 characters). Retain the key across response loss or Host restart to recover the
@@ -66,7 +68,7 @@ original result. These commands share a Host-wide key namespace: changing the
 operation, intended Session, canonical project, effective title, or capability
 returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
 legacy creation behavior. Command state, lifecycle event, and retry result
-commit together in the schema version 2 database, which migrates existing
+commit together in the current schema version 5 database, which migrates existing
 version 1 databases without assuming an empty store. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
 
@@ -80,8 +82,15 @@ remain suppressed in the group's history. Session `project_root` and Read
 authorization stay unchanged when a group is edited, so changing group roots
 cannot widen an existing grant or move an active operation. The isolated
 Electron harness exercises the real ProjectsPage through preload and Main,
-with temporary roots, Host restart, and Main/Host connection markers; normal
-desktop startup continues to select Rust.
+with temporary roots, Host restart, and Main/Host connection markers.
+Non-legacy local project groups in the normal development desktop use the same
+Python route after migration; legacy local groups and remote groups continue to
+use Rust for compatibility. Main refreshes the Python Session-root snapshot
+before each local group-root update, and migration payloads are bounded to 8 MiB.
+Main persists ownership intent before import; this marker or a preexisting
+Python database prevents stale Rust fallback across a cold Main restart.
+Desktop timestamps are converted explicitly to and from protobuf millisecond
+fields for import and all project-group responses.
 
 Running Turns use a Session/optional Task/Runtime Generation/owner scoped
 lease. Electron Main is the only relay for renewal and explicit reconnect;
@@ -100,3 +109,31 @@ is terminal and never dispatches. Active cancellation enters
 to commit a `cancelled` result. Queue and cancellation commands are
 idempotent, and Host restart leaves queued Turns dormant while fencing active
 Turns as `interrupted`.
+
+Ticket 08 adds an isolated Read Turn desktop window. It bundles the production
+Preload, registers the existing Session and Agent IPC handlers in Main, and
+uses the production transcript, permission card, i18n, and event store.
+`PythonReadTurn` is an explicitly injected Main service; installed startup does
+not enable it. Session create/list/get, prompt, abort, status, permission
+resolution and pending-interactive recovery use Python gRPC through Main.
+The Provider is a deterministic loopback SSE fixture with no real credentials.
+The temporary profile and project are removed by the process-group runner.
+
+Snapshot includes committed transcript and Turn state atomically. Renderer
+reload rehydrates committed messages from Python plus the current Main-owned
+live tail and pending approvals. Runtime completion becomes a renderer
+`agent_end` only after the final transcript, usage and terminal state commit.
+Cancellation waits for Runtime `agent_end`; Runtime transport failure commits
+a failed result when the Host remains available. Host restart fences active
+Turns as interrupted. Main recreation discards pending prompts rather than
+reusing stale approvals; committed history remains in Python. Main is the only
+gRPC client and the renderer has neither Node access nor network permission.
+Usage aggregates distinct physical provider requests without double counting
+replayed operation identities, including work before cancellation/failure.
+Permission denials and ordinary Read errors retain distinct durable results.
+
+For an AI simulated/manual walkthrough, set `PI_PYTHON_READ_TURN_MANUAL=1` on
+the Read Turn command. The isolated window stays open until closed, bounded by
+a five-minute cleanup timeout. This harness covers text-only root Turns and
+Read; it does not enable production providers, attachments, transcript rewrites,
+queue dispatch, installer packaging, or the full desktop application.

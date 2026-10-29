@@ -124,3 +124,67 @@ def test_commit_failure_rolls_back_all_result_rows_and_can_retry(tmp_path: Path,
         assert store.commit_turn_result(proposal(turn))["status"] == "completed"
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("is_error", [False, True])
+def test_tool_transcript_survives_commit_retry_snapshot_and_restart(tmp_path: Path, is_error: bool) -> None:
+    store, session = make_store(tmp_path)
+    tool = {
+        "id": "tool-1", "role": "tool", "toolCallId": "call-1", "toolName": "Read",
+        "toolArgs": {"path": "README.md", "maxBytes": 16},
+        "toolResult": {"content": "denied" if is_error else "hello", "truncated": False},
+        "isError": is_error, "toolStatus": "error" if is_error else "success",
+        "content": "denied" if is_error else "hello", "status": "complete",
+    }
+    turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+    result_proposal = proposal(turn)
+    result_proposal["messages"].insert(1, tool)
+    result = store.commit_turn_result(result_proposal)
+    assert store.commit_turn_result(result_proposal) == result
+    assert result["messages"][1] == tool
+    store.close()
+    reopened = HostStore(tmp_path / "host.sqlite")
+    try:
+        messages = [json.loads(row["message_json"]) for row in reopened.transcript(session["id"])]
+        assert messages[1] == tool
+        assert reopened.snapshot(session["id"], 0)["messages"] == messages
+        assert json.loads(reopened.get_turn(turn["id"])["result_json"])["messages"][1] == tool
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize("field", ["toolCallId", "toolName"])
+def test_tool_transcript_requires_identity_and_rolls_back(tmp_path: Path, field: str) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        result = proposal(turn)
+        tool = {"id": "tool-1", "role": "tool", "toolCallId": "call-1", "toolName": "Read"}
+        del tool[field]
+        result["messages"].insert(1, tool)
+        with pytest.raises(ValueError, match=field):
+            store.commit_turn_result(result)
+        assert store.transcript(session["id"]) == []
+        assert store.get_turn(turn["id"])["status"] == "running"
+    finally:
+        store.close()
+
+
+def test_transcript_and_snapshot_keep_turn_creation_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store, session = make_store(tmp_path, now_ms=lambda: 1000)
+    original_id = store._id
+    turn_ids = iter(["turn_z", "turn_a"])
+    monkeypatch.setattr(store, "_id", lambda prefix: next(turn_ids) if prefix == "turn" else original_id(prefix))
+    expected = []
+    try:
+        for index in range(2):
+            turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+            result = proposal(turn)
+            for message in result["messages"]:
+                message["id"] += f"-{index}"
+            expected.extend(result["messages"])
+            store.commit_turn_result(result)
+        assert [json.loads(row["message_json"]) for row in store.transcript(session["id"])] == expected
+        assert store.snapshot(session["id"], 0)["messages"] == expected
+    finally:
+        store.close()

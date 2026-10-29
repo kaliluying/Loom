@@ -161,3 +161,102 @@ def test_project_group_retains_detached_root_history_and_clears_it_when_readded(
         assert restored["detachedPaths"] == []
     finally:
         store.close()
+
+
+def test_import_project_groups_is_idempotent_and_protects_rust_session_roots(tmp_path: Path) -> None:
+    primary = tmp_path / "primary"
+    member = tmp_path / "member"
+    primary.mkdir()
+    member.mkdir()
+    store = HostStore(tmp_path / "host.sqlite")
+    payload = {
+        "id": "group_stable",
+        "name": "Imported",
+        "primaryPath": str(primary),
+        "roots": [
+            {"path": str(primary), "name": "primary", "position": 0},
+            {"path": str(member), "name": "member", "position": 1},
+        ],
+        "createdAt": 10,
+        "updatedAt": 20,
+        "pinned": True,
+        "lastOpenedAt": 20,
+        "detachedPaths": [],
+        "memory": {"content": "Remember", "entries": [], "updatedAt": 20},
+        "instructions": "Use both roots.",
+    }
+    try:
+        first = store.import_project_groups("rust-project-groups-v1", [payload], [str(member)])
+        assert first == {"imported": 1, "alreadyComplete": False}
+        assert store.list_project_groups()[0]["id"] == "group_stable"
+        assert store.get_project_group_instructions("group_stable") == "Use both roots."
+        with pytest.raises(PermissionError, match="still used"):
+            store.update_project_group("group_stable", "Imported", [str(primary)])
+        assert store.import_project_groups("rust-project-groups-v1", [], []) == {
+            "imported": 0,
+            "alreadyComplete": True,
+        }
+    finally:
+        store.close()
+
+
+def test_import_project_groups_rejects_conflicting_existing_id(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    store = HostStore(tmp_path / "host.sqlite")
+    try:
+        existing = store.create_project_group("Existing", [str(root)])
+        conflicting = {
+            "id": existing["id"],
+            "name": "Imported",
+            "primaryPath": str(root),
+            "roots": [{"path": str(root), "name": "root", "position": 0}],
+            "createdAt": existing["createdAt"],
+            "updatedAt": existing["updatedAt"],
+            "pinned": False,
+            "lastOpenedAt": existing["lastOpenedAt"],
+            "detachedPaths": [],
+            "memory": {"content": "", "entries": [], "updatedAt": 0},
+            "instructions": "",
+        }
+        with pytest.raises(ValueError, match="conflicts with existing id"):
+            store.import_project_groups("rust-project-groups-v1", [conflicting], [])
+    finally:
+        store.close()
+
+
+def test_completed_import_replaces_session_root_snapshot(tmp_path: Path) -> None:
+    primary = tmp_path / "primary"
+    member = tmp_path / "member"
+    primary.mkdir()
+    member.mkdir()
+    store = HostStore(tmp_path / "host.sqlite")
+    payload = {
+        "id": "group_stable",
+        "name": "Imported",
+        "primaryPath": str(primary),
+        "roots": [
+            {"path": str(primary), "name": "primary", "position": 0},
+            {"path": str(member), "name": "member", "position": 1},
+        ],
+        "createdAt": 10,
+        "updatedAt": 20,
+        "pinned": False,
+        "lastOpenedAt": 20,
+        "detachedPaths": [],
+        "memory": {"content": "", "entries": [], "updatedAt": 0},
+        "instructions": "",
+    }
+    try:
+        store.import_project_groups("rust-project-groups-v1", [payload], [str(member)])
+        with pytest.raises(PermissionError, match="still used"):
+            store.update_project_group("group_stable", "Imported", [str(primary)])
+        assert store.import_project_groups("rust-project-groups-v1", [], []) == {
+            "imported": 0,
+            "alreadyComplete": True,
+        }
+        assert store.update_project_group("group_stable", "Imported", [str(primary)])["detachedPaths"] == [
+            str(member.resolve())
+        ]
+    finally:
+        store.close()

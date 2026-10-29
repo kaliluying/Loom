@@ -54,6 +54,11 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.GetSessionRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.Session.FromString,
                 _registered_method=True)
+        self.ListSessions = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListSessions',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Sessions.FromString,
+                _registered_method=True)
         self.GrantCapability = channel.unary_unary(
                 '/agent_host.v1.HostControl/GrantCapability',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.GrantCapabilityRequest.SerializeToString,
@@ -164,6 +169,11 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.FromString,
                 _registered_method=True)
+        self.ImportProjectGroups = channel.unary_unary(
+                '/agent_host.v1.HostControl/ImportProjectGroups',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -188,6 +198,12 @@ class HostControlServicer:
         raise NotImplementedError('Method not implemented!')
 
     def GetSession(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListSessions(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -325,6 +341,12 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ImportProjectGroups(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -347,6 +369,11 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.GetSession,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.GetSessionRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.Session.SerializeToString,
+            ),
+            'ListSessions': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListSessions,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Sessions.SerializeToString,
             ),
             'GrantCapability': grpc.unary_unary_rpc_method_handler(
                     servicer.GrantCapability,
@@ -458,6 +485,11 @@ def add_HostControlServicer_to_server(servicer, server):
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.SerializeToString,
             ),
+            'ImportProjectGroups': grpc.unary_unary_rpc_method_handler(
+                    servicer.ImportProjectGroups,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'agent_host.v1.HostControl', rpc_method_handlers)
@@ -567,6 +599,33 @@ class HostControl:
             '/agent_host.v1.HostControl/GetSession',
             agent__host_dot_v1_dot_host__pb2.GetSessionRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.Session.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListSessions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListSessions',
+            agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Sessions.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1161,6 +1220,33 @@ class HostControl:
             '/agent_host.v1.HostControl/GetProjectGroupContext',
             agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ImportProjectGroups(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ImportProjectGroups',
+            agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.FromString,
             options,
             channel_credentials,
             insecure,

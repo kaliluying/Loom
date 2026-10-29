@@ -1,16 +1,16 @@
-# Python Host development slice
+# Python Host capability migration slice
 
-- Status: Isolated development implementation
+- Status: Project Groups migrated in development; remaining capabilities are incremental
 - Date: 2026-10-29
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
-  through [0345](../../adr/0345-python-host-durable-turn-queue-and-cancellation.md)
+  through [0346](../../adr/0346-python-project-group-capability-migration.md)
 - Contract: `packages/host-protocol/proto/agent_host/v1/host.proto`
 
 ## Ownership and compatibility
 
-The normal desktop still starts the Rust Host and Node Agent Runtime.
-The isolated Python Host entry owns a separate SQLite database (schema version
-4). It must never open or migrate the shipped Rust database. Unknown schema
+The normal desktop still starts the Rust Host and Node Agent Runtime for
+capabilities that have not migrated. The Python Host entry owns a separate
+SQLite database (schema version 5). It must never open or migrate the shipped Rust database. Unknown schema
 versions and databases with unrelated tables are rejected before schema writes.
 No renderer entry, default runtime selection, or existing IPC contract changes.
 
@@ -48,9 +48,30 @@ Grants. Read authorization continues to compare the authenticated Session's
 canonical root, so adding a group root cannot silently widen an old grant or
 move an active operation to another project. Host archive/restore is not
 introduced: the existing renderer-local archive/restore presentation remains
-unchanged. The regular desktop still starts Rust; Python ownership is exercised
-only by the isolated Electron integration harness until the explicit Host
-upgrade ticket changes selection.
+unchanged. Electron Main now routes non-legacy local project-group CRUD,
+memory, instructions, and context through the Python Host after an idempotent
+startup import. Remote and legacy local project groups remain Rust-owned and
+are merged into the Main-facing list. Main persists ownership intent at
+`python-host/project-groups-owner-v1` before importing. The marker, or an
+existing `python-host/host.sqlite` from a pre-marker development build, prevents
+Rust fallback even if a cold Main restart cannot start Python or import groups.
+Only a profile with neither ownership evidence can use the Rust compatibility
+path after Python startup failure. Once ownership intent exists, the
+project-group capability is unavailable on Python failure and
+the workspace snapshot is cleared until the Host lifecycle recovers it. The
+Python runtime is still a development migration entry and is not yet a
+complete packaged-runtime contract.
+
+The gRPC boundary explicitly maps desktop `createdAt`, `updatedAt` and
+`lastOpenedAt` milliseconds to protobuf `createdAtMs`, `updatedAtMs` and
+`lastOpenedAtMs`. List/create/update/rename responses map them back before
+reaching the existing desktop IPC contract.
+
+The Python project-group Session-root marker is a replaceable snapshot. Main
+refreshes it from Rust before each local group-root update, so Sessions created,
+moved, or deleted after startup cannot bypass or permanently block detach
+protection. Import payloads are bounded to 8 MiB and the gRPC receive limit is
+larger than that bound to allow the Store to reject oversized snapshots.
 
 ## Local trust and lifecycle
 
@@ -105,7 +126,7 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The schema version 4 `idempotency`
+there is no successful partial command. The schema version 5 `idempotency`
 table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.
@@ -162,6 +183,71 @@ Identical committed retries remain readable from the idempotency record after
 revocation. Grant, revoke, and Read decisions are durable bounded events with
 Principal, scope, capability, decision, safe argument hashes, and outcome;
 raw contents, paths, credentials, full arguments, and error text are excluded.
+
+## Ticket 08: renderer Read Turn
+
+An isolated desktop entry injects `PythonReadTurn` into the production Session
+and Agent IPC registrars. The production sandboxed Preload, event channel
+`IPC.event.agentMessage`, event store, transcript, permission card and i18n are
+reused. Renderer communicates only through its existing IPC API. Normal
+installed startup does not construct this service.
+
+The supported path is project-bound Session create/list/get, a text-only root
+prompt, Runtime-requested Read, explicit deny/allow-once/allow-session, abort,
+status and pending-interactive recovery. Additive `ListSessions` returns
+metadata and durable message counts without fetching transcripts. Attachments,
+transcript replacement, regeneration and voice input are rejected at this entry.
+Queue dispatch and other tools remain outside this slice.
+
+Python Snapshot atomically includes committed transcript, Turn states and the
+pinned event watermark. Messages are ordered by Turn creation and per-Turn
+sequence, never by random Turn ID. Main overlays the active in-memory tail for
+renderer reload and validates pending approvals against the Snapshot's running
+Turn. Renderer permission state cannot issue a grant by itself. Read still
+passes the Python capability, scope, lease and cancellation gates. A revoked
+session grant is not silently recreated by Main.
+
+Main waits for Runtime `agent_end` after cancellation, preserving final
+assistant/tool messages and usage, before committing the cancelled result.
+Physical request usage is aggregated with the existing operation-identity
+ledger, so tool-selection and follow-up requests are counted once each,
+including usage recorded before cancellation or a later Provider failure.
+The terminal assistant's additive `turnUsage` field carries that ledger through
+Snapshot transcript recovery. Per-request `usage` remains unchanged for context
+occupancy and throughput; transcript summaries union operation identities rather
+than adding an earlier visible request to its aggregate again. Legacy transcripts
+without `turnUsage` retain their per-message usage behavior.
+Lease operations are serialized because renew/reconnect rotate the token.
+Lease renewal is scheduled from the actual expiry deadline; no fixed sleep
+decides completion. Main publishes renderer completion only after Python
+commits the final result. Runtime transport failure produces a durable failed
+Turn while Python remains reachable. When Python is disconnected, IPC fails
+closed; a restarted Host fences the unfinished Turn as interrupted. Main
+recreation discards transient approvals and cannot adopt an interrupted Turn.
+Committed history is recovered from Python; uncommitted stream deltas are not
+promised across a Main or Host process restart.
+
+The isolated window maps an explicit permission denial to denied, an ordinary
+tool error (such as an approved missing-file Read) to failed, and Host `error`
+to failed. Error codes and denial flags survive in durable tool result details.
+It also presents running,
+cancelled, completed and interrupted states. These are projections of Host
+state and tool results, not additional persisted Turn states.
+
+Validation uses `node scripts/e2e-python-read-turn.mjs` with real Electron,
+Preload, Main IPC, Node Agent Runtime and Python gRPC/SQLite. Only the Provider
+is a loopback SSE fixture. The scenario covers pending-permission reload,
+denial, approved Read and durable tool fields/aggregate usage, approved missing-file
+failure, cancellation while waiting
+and streaming, provider failure, grant revocation, Runtime disposal, Host
+disconnect/restart, and stale approval rejection. This does not validate real
+providers, the full product shell, packaged startup, or Windows transport.
+
+Design lookup: the local Durable Agent Run Projection pattern informed the
+terminal-authority and stable identity checks. This slice keeps the existing
+Python SQLite Snapshot as its sole durable projection; it adds no second
+journal or projection framework. Evidence is the chronology/Snapshot tests
+and the reload/restart Electron scenarios.
 
 ## Ticket 04: no-tool root Turn
 
@@ -234,6 +320,24 @@ queued or interrupted Turn automatically; Main must explicitly dispatch the
 next queued request after recovery. Queue, cancellation, terminal result, and
 restart transitions are covered by durable events and Snapshot/GetTurn state.
 
+## Ticket 07: Runtime Read ToolCall
+
+The Python Host turn bridge exposes only the bounded `Read` tool. A Runtime
+ToolCall must match the Main-owned admitted Session and Turn; Main supplies the
+admission's lease fields and the fixed logical Principal `agent-runtime` to the
+Host. Runtime-provided Session, owner, lease, or Principal values never grant
+authority. Non-turn compatibility reads remain Main-owned and use
+`electron-main` for audit attribution.
+
+The Host records the logical Principal in the bounded Read audit payload and
+keeps Read idempotency scoped by Session and ToolCall. Permission denial,
+revocation, stale ownership, invalid paths, and lease failures are returned as
+Runtime-consumable tool errors without opening a second filesystem path in
+Electron Main or the Runtime. Approved reads return bounded text, truncation,
+and the content digest. The deterministic SSE fixture covers denied Read,
+grant, successful Read, revocation, stale-owner rejection, and terminal Turn
+completion. Rust Host startup and the normal desktop default remain unchanged.
+
 ## Acceptance
 
 Run from the request worktree using the provisioned dependencies:
@@ -260,6 +364,9 @@ The same process scenarios also run a no-tool root Turn through Main and the
 existing Runtime against a local SSE fixture, assert Runtime model deltas,
 inject one Host commit failure and retry the exact proposal, and verify a
 provider failure produces a durable failed Turn without granting Read or Shell.
+They then drive a real Runtime Read ToolCall through Main and Python gRPC,
+assert the fixed `agent-runtime` audit Principal, deny before grant, succeed
+after grant, revoke the grant, and reject a stale owner.
 The Ticket 05 lease scenario renews a controlled Turn, verifies token rotation,
 rejects late ToolCalls and result proposals, explicitly reconnects through Main,
 restarts the real Host against the same SQLite database, verifies interrupted

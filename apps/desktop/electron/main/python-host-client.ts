@@ -35,6 +35,7 @@ export type HostSession = {
   createdAtMs: number;
   updatedAtMs: number;
   messagesJson?: string[];
+  messageCount: number;
 };
 
 export type HostTurnAdmission = {
@@ -137,10 +138,10 @@ export type HostProjectGroup = {
   name: string;
   primaryPath: string;
   roots: HostProjectGroupRoot[];
-  createdAt: number;
-  updatedAt: number;
+  createdAtMs: number;
+  updatedAtMs: number;
   pinned: boolean;
-  lastOpenedAt: number;
+  lastOpenedAtMs: number;
   legacy: boolean;
   detachedPaths: string[];
 };
@@ -172,6 +173,7 @@ type HostStub = grpc.Client & {
   handshake: UnaryMethod;
   createSession: UnaryMethod;
   getSession: UnaryMethod;
+  listSessions: UnaryMethod;
   grantCapability: UnaryMethod;
   revokeCapability: UnaryMethod;
   beginTurn: UnaryMethod;
@@ -193,11 +195,14 @@ type HostStub = grpc.Client & {
   getProjectGroupInstructions: UnaryMethod;
   setProjectGroupInstructions: UnaryMethod;
   getProjectGroupContext: UnaryMethod;
+  importProjectGroups: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
 function resolveProtoPath(explicit?: string): string {
-  const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+  const moduleDirectory = typeof import.meta.url === "string"
+    ? dirname(fileURLToPath(import.meta.url))
+    : "";
   const candidates = [
     explicit,
     process.env.PI_DESKTOP_HOST_PROTO,
@@ -225,6 +230,7 @@ export class PythonHostClient {
   private readonly connectTimeoutMs: number;
   private readonly metadata = new grpc.Metadata();
   private readonly streams = new Set<grpc.ClientReadableStream<HostEvent>>();
+  private connected = false;
 
   constructor(options: PythonHostClientOptions) {
     if (!/^[0-9a-f]{64}$/.test(options.authToken)) {
@@ -255,6 +261,11 @@ export class PythonHostClient {
         else resolve();
       });
     });
+    this.connected = true;
+  }
+
+  isAvailable(): boolean {
+    return this.connected;
   }
 
   health(): Promise<HostHealth> {
@@ -276,6 +287,10 @@ export class PythonHostClient {
 
   getSession(sessionId: string): Promise<HostSession> {
     return this.call("getSession", { sessionId });
+  }
+
+  listSessions(): Promise<{ sessions: HostSession[] }> {
+    return this.call("listSessions", {});
   }
 
   grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string): Promise<HostCapabilityGrant> {
@@ -412,12 +427,13 @@ export class PythonHostClient {
     path: string,
     idempotencyKey: string,
     lease?: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+    maxBytes?: number,
   ): Promise<HostToolResult> {
     return this.call("executeTool", {
       sessionId,
       toolCallId,
       toolName: "Read",
-      argsJson: JSON.stringify({ path }),
+      argsJson: JSON.stringify({ path, ...(maxBytes === undefined ? {} : { maxBytes }) }),
       idempotencyKey,
       ...(lease ? {
         turnId: lease.turnId,
@@ -425,6 +441,7 @@ export class PythonHostClient {
         runtimeGeneration: lease.runtimeGeneration,
         owner: lease.owner,
         leaseToken: lease.leaseToken,
+        principal: "agent-runtime",
       } : {}),
     });
   }
@@ -505,6 +522,54 @@ export class PythonHostClient {
     };
   }
 
+  importProjectGroups(input: {
+    migrationId: string;
+    groups: Array<{
+      id: string;
+      name: string;
+      primaryPath: string;
+      roots: HostProjectGroupRoot[];
+      createdAt: number;
+      updatedAt: number;
+      pinned: boolean;
+      lastOpenedAt: number;
+      legacy?: boolean;
+      detachedPaths?: string[];
+      memory: HostProjectMemory;
+      instructions: string;
+    }>;
+    sessionRoots: string[];
+  }): Promise<{ imported: number; alreadyComplete: boolean }> {
+    return this.call("importProjectGroups", {
+      migrationId: input.migrationId,
+      groups: input.groups.map((group) => ({
+        group: {
+          id: group.id,
+          name: group.name,
+          primaryPath: group.primaryPath,
+          roots: group.roots,
+          createdAtMs: group.createdAt,
+          updatedAtMs: group.updatedAt,
+          pinned: group.pinned,
+          lastOpenedAtMs: group.lastOpenedAt,
+          legacy: group.legacy ?? false,
+          detachedPaths: group.detachedPaths ?? [],
+        },
+        memoryJson: JSON.stringify(group.memory),
+        instructions: group.instructions,
+      })),
+      sessionRoots: input.sessionRoots,
+    });
+  }
+
+  async syncProjectGroupSessionRoots(sessionRoots: string[]): Promise<void> {
+    await this.importProjectGroups({
+      migrationId: "rust-project-groups-v1",
+      groups: [],
+      sessionRoots,
+    });
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -514,12 +579,13 @@ export class PythonHostClient {
   }
 
   close(): void {
+    this.connected = false;
     for (const stream of this.streams) stream.cancel();
     this.streams.clear();
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups">, request: Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         if (error) reject(error);

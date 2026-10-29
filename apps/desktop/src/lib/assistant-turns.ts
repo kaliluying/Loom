@@ -574,9 +574,10 @@ export function assistantTurnContent(entry: AssistantTurnEntry): string {
 export function assistantTurnUsage(
   entry: AssistantTurnEntry,
 ): MessageUsage | undefined {
-  const usages = assistantTurnMessages(entry).flatMap((message) =>
-    message.usage ? [message.usage] : [],
-  );
+  const usages = assistantTurnMessages(entry).flatMap((message) => {
+    const usage = message.turnUsage ?? message.usage;
+    return usage ? [usage] : [];
+  });
   if (usages.length === 0) return undefined;
 
   return usages.reduce<MessageUsage | undefined>((total, usage) => addUsage(total, usage), undefined);

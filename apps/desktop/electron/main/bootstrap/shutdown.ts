@@ -3,6 +3,7 @@ import type { CloseBehavior } from "@pi-desktop/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { BrowserHost } from "../browser-host";
 import type { HostProcess } from "../host-process";
+import type { PythonHostProcess } from "../python-host-process";
 import type { InflightCheckpointer } from "@pi-desktop/host-runtime";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -34,6 +35,7 @@ export type ShutdownDependencies = {
   hasSingleInstanceLock: boolean;
   state: ShutdownState;
   getHost: () => HostProcess | null;
+  getPythonHost: () => PythonHostProcess | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
   activeTurns: Map<string, string>;
@@ -61,6 +63,7 @@ export function registerShutdownHandlers({
   hasSingleInstanceLock,
   state,
   getHost,
+  getPythonHost,
   getSidecar,
   getMcpControl,
   activeTurns,
@@ -208,6 +211,7 @@ export function registerShutdownHandlers({
       }
       await persistenceOutbox.flush(getHost);
       const hostShutdown = getHost()?.dispose();
+      const pythonHostShutdown = getPythonHost()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
       updater.dispose();
       // Plugin hosts are stopped as a shutdown, not left for the process teardown
@@ -225,6 +229,7 @@ export function registerShutdownHandlers({
       } catch (error) {
         logger.app("lifecycle", "warn", "host shutdown failed", { data: String(error) });
       }
+      await pythonHostShutdown;
       await Promise.allSettled([
         pluginShutdown,
         sidecarShutdown,

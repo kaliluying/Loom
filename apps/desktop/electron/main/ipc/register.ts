@@ -48,6 +48,7 @@ export type RegisterIpcDependencies = {
   ipcMain: IpcMain;
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
+  getProjectGroupHost: () => import("../project-group-host").ProjectGroupHost | null;
   traySessions: ReturnType<typeof createTraySessions>;
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
@@ -99,6 +100,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     ipcMain,
     getMainWindow,
     getHost,
+    getProjectGroupHost,
     getSidecar,
     getAgentHostBridge,
     getBackendRouter,
@@ -383,6 +385,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getMainWindow,
     getHost,
+    getProjectGroupHost,
     getSidecar,
     dataDir,
     isDevelopmentBuild,

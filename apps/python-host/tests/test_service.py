@@ -42,6 +42,10 @@ def test_command_retries_recover_session_and_read_approval_over_grpc():
         )
         async with running_host(root) as client:
             session = await client.CreateSession(create, metadata=AUTH)
+            assert list((await client.ListSessions(pb.ListSessionsRequest(), metadata=AUTH)).sessions) == [session]
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.ListSessions(pb.ListSessionsRequest())
+            assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
             retries = await asyncio.gather(*[
                 client.CreateSession(pb.CreateSessionRequest(
                     project_root=str(alias), title="Untitled session", idempotency_key="create"
@@ -94,6 +98,7 @@ def test_command_retries_recover_session_and_read_approval_over_grpc():
                 "session.created", "capability.granted"
             ]
         async with running_host(root) as client:
+            assert list((await client.ListSessions(pb.ListSessionsRequest(), metadata=AUTH)).sessions) == [session]
             assert await client.CreateSession(create, metadata=AUTH) == session
             assert await client.GrantCapability(grant_request, metadata=AUTH) == grants[0]
             assert await client.GetSnapshot(
@@ -163,6 +168,56 @@ def test_project_group_rpc_roundtrip_and_context_survives_host_restart():
         asyncio.run(run(Path(folder)))
 
 
+def test_project_group_import_rpc_preserves_identity_and_is_idempotent():
+    async def run(root):
+        primary = root / "primary"
+        member = root / "member"
+        primary.mkdir()
+        member.mkdir()
+        async with running_host(root) as client:
+            request = pb.ImportProjectGroupsRequest(
+                migration_id="rust-project-groups-v1",
+                groups=[pb.ProjectGroupImport(
+                    group=pb.ProjectGroup(
+                        id="group_stable",
+                        name="Imported",
+                        primary_path=str(primary),
+                        roots=[
+                            pb.ProjectGroupRoot(path=str(primary), name="primary", position=0),
+                            pb.ProjectGroupRoot(path=str(member), name="member", position=1),
+                        ],
+                        created_at_ms=10,
+                        updated_at_ms=20,
+                    ),
+                    memory_json='{"content":"Remember","entries":[],"updatedAt":20}',
+                    instructions="Use both roots.",
+                )],
+                session_roots=[str(member)],
+            )
+            imported = await client.ImportProjectGroups(request, metadata=AUTH)
+            assert imported.imported == 1
+            assert not imported.already_complete
+            listed = await client.ListProjectGroups(pb.ListProjectGroupsRequest(), metadata=AUTH)
+            assert listed.groups[0].id == "group_stable"
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.UpdateProjectGroup(
+                    pb.UpdateProjectGroupRequest(
+                        group_id="group_stable", name="Imported", folders=[str(primary)]
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            repeated = await client.ImportProjectGroups(
+                pb.ImportProjectGroupsRequest(migration_id="rust-project-groups-v1"),
+                metadata=AUTH,
+            )
+            assert repeated.imported == 0
+            assert repeated.already_complete
+
+    with TemporaryDirectory(prefix="ph-project-group-import-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_turn_result_is_admitted_and_committed_idempotently_over_grpc():
     async def run(root):
         async with running_host(root) as client:
@@ -199,6 +254,13 @@ def test_turn_result_is_admitted_and_committed_idempotently_over_grpc():
                 pb.GetSessionRequest(session_id=session.id), metadata=AUTH
             )
             assert [json.loads(item)["id"] for item in session_after.messages_json] == ["u1", "a1"]
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            assert snapshot.session.messages_json == session_after.messages_json
+            listed = await client.ListSessions(pb.ListSessionsRequest(), metadata=AUTH)
+            assert listed.sessions[0].message_count == 2
+            assert not listed.sessions[0].messages_json
             with pytest.raises(grpc.aio.AioRpcError) as failure:
                 await client.CommitTurnResult(
                     pb.CommitTurnResultRequest(
@@ -220,6 +282,73 @@ def test_turn_result_is_admitted_and_committed_idempotently_over_grpc():
             assert failure.value.code() == grpc.StatusCode.ALREADY_EXISTS
 
     with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_runtime_tool_principal_is_bound_to_the_admitted_turn():
+    async def run(root):
+        (root / "readme").write_text("hello", encoding="utf-8")
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            await client.GrantCapability(
+                pb.GrantCapabilityRequest(
+                    session_id=session.id,
+                    project_root=str(root),
+                    capability="read",
+                    capability_class="workspace.read",
+                ),
+                metadata=AUTH,
+            )
+            admission = await client.BeginTurn(
+                pb.BeginTurnRequest(
+                    session_id=session.id, runtime_generation=1, owner="electron-main"
+                ),
+                metadata=AUTH,
+            )
+            request = pb.ExecuteToolRequest(
+                session_id=session.id,
+                turn_id=admission.turn_id,
+                tool_call_id="runtime-read",
+                tool_name="Read",
+                args_json='{"path":"readme"}',
+                idempotency_key="runtime-read",
+                runtime_generation=admission.runtime_generation,
+                owner=admission.owner,
+                lease_token=admission.lease_token,
+                principal="electron-main",
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.ExecuteTool(request, metadata=AUTH)
+            assert failure.value.code() == grpc.StatusCode.PERMISSION_DENIED
+            result = await client.ExecuteTool(
+                pb.ExecuteToolRequest(
+                    session_id=request.session_id,
+                    turn_id=request.turn_id,
+                    tool_call_id=request.tool_call_id,
+                    tool_name=request.tool_name,
+                    args_json=request.args_json,
+                    idempotency_key=request.idempotency_key,
+                    runtime_generation=request.runtime_generation,
+                    owner=request.owner,
+                    lease_token=request.lease_token,
+                    principal="agent-runtime",
+                ),
+                metadata=AUTH,
+            )
+            assert result.content[0].text == "hello"
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            audit = [
+                json.loads(event.payload_json)
+                for event in snapshot.events
+                if event.type == "audit.read"
+            ]
+            assert audit[-1]["principal"] == "agent-runtime"
+
+    with TemporaryDirectory(prefix="ph-runtime-principal-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))
 
 

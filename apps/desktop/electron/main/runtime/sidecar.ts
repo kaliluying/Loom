@@ -383,14 +383,15 @@ export function createSidecarRuntime({
     // record. The sidecar can provide a target path, never an arbitrary root.
     const instructions = projectPath?.startsWith("remote-project:")
       ? await loadInstructionChain(undefined) : await loadInstructionChain(projectPath, path);
-    if (!projectPath || !runtimeState.host) return instructions;
+    const projectGroupHost = runtimeState.projectGroupHost ?? runtimeState.host;
+    if (!projectPath || !projectGroupHost) return instructions;
     // An isolated session registers its worktree as the root (ADR 0329); the
     // group context stays keyed by the session's project, and the group's
     // other roots are not advertised inside the worktree.
     const project = sessionProjects.get(sessionId) ?? projectPath;
     const isolated = project !== projectPath;
     try {
-      const result = await runtimeState.host.call<{
+      const result = await projectGroupHost.call<{
         context?: {
           roots?: Array<{ path?: string }>;
           instructions?: string;
@@ -417,7 +418,8 @@ export function createSidecarRuntime({
             : []),
         ],
       };
-    } catch {
+    } catch (error) {
+      if (runtimeState.projectGroupHost) throw error;
       return instructions;
     }
   });

@@ -117,6 +117,8 @@ export type UiMessage = {
   providerId?: string;
   /** Token usage for the assistant turn, when the provider reported it. */
   usage?: MessageUsage;
+  /** Full-turn operation ledger on the terminal assistant; usage stays per request. */
+  turnUsage?: MessageUsage;
   /** Elapsed assistant response duration used to calculate output throughput. */
   responseDurationMs?: number;
   /** Client-observed wait from issuing the model request to its first response event. */
