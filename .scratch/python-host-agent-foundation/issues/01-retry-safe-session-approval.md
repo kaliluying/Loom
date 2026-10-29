@@ -5,7 +5,7 @@
 Blocked by: none
 
 Status: ready-for-agent
-Execution: pending
+Execution: active
 Resolution: unresolved
 
 - [ ] Identical concurrent retries and retries after Host restart return the original Session or Capability Grant.
@@ -16,3 +16,5 @@ Resolution: unresolved
 ## Comments
 
 - 2026-10-29: Published after implementation request and test-seam confirmation.
+
+- 2026-10-29: Dispatched from shared baseline `9421cc1ac881c62b0b99297bb92008e41201bbb1` to dedicated branch/worktree `codex/python-host-ticket01`. Acceptance is pending implementation, integration, and review.

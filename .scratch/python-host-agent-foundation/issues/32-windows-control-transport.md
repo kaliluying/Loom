@@ -5,7 +5,7 @@
 Blocked by: none
 
 Status: ready-for-agent
-Execution: pending
+Execution: blocked
 Resolution: unresolved
 
 - [ ] Verify support in the actual selected client/server bindings before committing to an implementation; protocol simulation is insufficient.
@@ -17,3 +17,5 @@ Resolution: unresolved
 ## Comments
 
 - 2026-10-29: Published after implementation request and test-seam confirmation.
+
+- 2026-10-29: Environment blocked: no real Windows Named Pipe host is available; Unix and simulated tests cannot satisfy platform acceptance.
