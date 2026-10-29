@@ -27,19 +27,27 @@ def test_snapshot_pages_pin_revision_and_keep_filtered_decisions(tmp_path):
         assert first["next_revision"] == first["events"][-1]["revision"]
         watermark = first["event_revision"]
         late = store.execute_read(session["id"], "late", {"path": "read.txt"}, "late")
-        second = store.snapshot(session["id"], first["next_revision"], watermark)
-        assert not second["has_more"]
-        assert second["event_revision"] == watermark
-        assert second["next_revision"] == watermark
-        events = first["events"] + second["events"]
-        assert len(events) == 262
-        assert len({event["event_id"] for event in events}) == 262
+        pages = [first]
+        cursor = first["next_revision"]
+        while cursor < watermark:
+            page = store.snapshot(session["id"], cursor, watermark)
+            pages.append(page)
+            cursor = page["next_revision"]
+        assert not pages[-1]["has_more"]
+        assert pages[-1]["event_revision"] == watermark
+        assert pages[-1]["next_revision"] == watermark
+        events = [event for page in pages for event in page["events"]]
+        assert len(events) == 522
+        assert len({event["event_id"] for event in events}) == 522
         assert events[1]["type"] == "capability.granted"
         assert events[-1]["type"] == "tool.succeeded"
         assert events[-1]["revision"] < watermark
-        assert [event["revision"] for event in store.events_after(session["id"], watermark)] == [
-            late["eventRevision"]
+        late_events = store.events_after(session["id"], watermark)
+        assert [event["revision"] for event in late_events] == [
+            late["eventRevision"] - 1,
+            late["eventRevision"],
         ]
+        assert late_events[-1]["type"] == "tool.succeeded"
     finally:
         store.close()
 
@@ -130,8 +138,8 @@ def test_overflow_recovers_grants_and_terminal_events_after_restart():
                     events.extend(page.events)
                     if not page.has_more:
                         break
-                assert len(events) == 513
-                assert len({event.event_id for event in events}) == 513
+                assert len(events) == 514
+                assert len({event.event_id for event in events}) == 514
                 assert sum(event.type == "capability.granted" for event in events) == 512
                 assert events[-1].terminal
                 assert events[-1].revision == result["eventRevision"]

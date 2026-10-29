@@ -166,7 +166,6 @@ class HostStore:
         self, session_id: str, project_root: str, capability: str, capability_class: str,
         idempotency_key: str = "",
     ) -> sqlite3.Row | dict[str, Any]:
-        session = self.get_session(session_id)
         root = self.canonical_project_root(project_root)
         request_hash = self._command_request_hash(
             idempotency_key,
@@ -183,6 +182,7 @@ class HostStore:
             if previous is not None:
                 return previous
             try:
+                session = self.get_session(session_id)
                 if str(root) != session["project_root"]:
                     raise PermissionError("capability grant project does not match session")
                 if capability != "read" or capability_class != "workspace.read":
