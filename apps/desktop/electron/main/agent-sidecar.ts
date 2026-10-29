@@ -4,8 +4,8 @@ import {
   AgentSidecar as RuntimeAgentSidecar,
   type StderrHandler,
 } from "@pi-desktop/host-runtime";
-import { redactValue } from "./logger";
-import { getModuleDirectory } from "./module-path";
+import { redactValue } from "./logger.ts";
+import { getModuleDirectory } from "./module-path.ts";
 
 export type {
   LocalToolHandler,

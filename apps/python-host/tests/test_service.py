@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import socket as socket_module
 from contextlib import asynccontextmanager, suppress
@@ -162,6 +163,66 @@ def test_project_group_rpc_roundtrip_and_context_survives_host_restart():
         asyncio.run(run(Path(folder)))
 
 
+def test_turn_result_is_admitted_and_committed_idempotently_over_grpc():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            admission = await client.BeginTurn(
+                pb.BeginTurnRequest(
+                    session_id=session.id, runtime_generation=3, owner="electron-main"
+                ),
+                metadata=AUTH,
+            )
+            request = pb.CommitTurnResultRequest(
+                turn_id=admission.turn_id,
+                session_id=session.id,
+                runtime_generation=3,
+                owner="electron-main",
+                lease_token=admission.lease_token,
+                status="completed",
+                messages_json=[
+                    '{"id":"u1","role":"user","content":"hi","status":"complete"}',
+                    '{"id":"a1","role":"assistant","content":"hello","status":"complete"}',
+                ],
+                usage_json='{"totalTokens":2}',
+                notification_json='{"unread":true}',
+            )
+            first = await client.CommitTurnResult(request, metadata=AUTH)
+            assert first.status == "completed"
+            assert await client.CommitTurnResult(request, metadata=AUTH) == first
+            assert await client.GetTurn(
+                pb.GetTurnRequest(turn_id=admission.turn_id), metadata=AUTH
+            ) == first
+            session_after = await client.GetSession(
+                pb.GetSessionRequest(session_id=session.id), metadata=AUTH
+            )
+            assert [json.loads(item)["id"] for item in session_after.messages_json] == ["u1", "a1"]
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.CommitTurnResult(
+                    pb.CommitTurnResultRequest(
+                        turn_id=admission.turn_id,
+                        session_id=session.id,
+                        runtime_generation=3,
+                        owner="electron-main",
+                        lease_token=admission.lease_token,
+                        status="completed",
+                        messages_json=[
+                            request.messages_json[0],
+                            '{"id":"a2","role":"assistant","content":"changed"}',
+                        ],
+                        usage_json=request.usage_json,
+                        notification_json=request.notification_json,
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.ALREADY_EXISTS
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_all_rpcs_require_the_bootstrap_token():
     async def run(root):
         async with running_host(root) as client:
@@ -172,6 +233,9 @@ def test_all_rpcs_require_the_bootstrap_token():
                 (client.GetSession, pb.GetSessionRequest()),
                 (client.GrantCapability, pb.GrantCapabilityRequest()),
                 (client.RevokeCapability, pb.RevokeCapabilityRequest()),
+                (client.BeginTurn, pb.BeginTurnRequest()),
+                (client.CommitTurnResult, pb.CommitTurnResultRequest()),
+                (client.GetTurn, pb.GetTurnRequest()),
                 (client.ExecuteTool, pb.ExecuteToolRequest(tool_name="Read", args_json="{}")),
                 (client.GetSnapshot, pb.GetSnapshotRequest()),
                 (client.ListProjectGroups, pb.ListProjectGroupsRequest()),

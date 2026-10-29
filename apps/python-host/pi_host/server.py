@@ -22,7 +22,7 @@ MAX_SESSION_SUBSCRIPTIONS = 4
 EVENT_WRITE_TIMEOUT_SECONDS = 1
 
 
-def _session_message(row):
+def _session_message(row, messages=()):
     return host_pb2.Session(
         id=row["id"],
         project_root=row["project_root"],
@@ -30,6 +30,22 @@ def _session_message(row):
         status=row["status"],
         created_at_ms=row["created_at_ms"],
         updated_at_ms=row["updated_at_ms"],
+        messages_json=[json.dumps(message, sort_keys=True, separators=(",", ":")) for message in messages],
+    )
+
+
+def _turn_result_message(result):
+    return host_pb2.TurnResult(
+        turn_id=result["turnId"],
+        session_id=result["sessionId"],
+        status=result["status"],
+        runtime_generation=result["runtimeGeneration"],
+        messages_json=[json.dumps(message, sort_keys=True, separators=(",", ":")) for message in result.get("messages", [])],
+        usage_json=json.dumps(result["usage"], sort_keys=True, separators=(",", ":")) if result.get("usage") is not None else "",
+        notification_json=json.dumps(result["notification"], sort_keys=True, separators=(",", ":")) if result.get("notification") is not None else "",
+        error_code=result.get("errorCode") or "",
+        result_hash=result.get("resultHash") or "",
+        event_revision=result.get("eventRevision", 0),
     )
 
 
@@ -73,11 +89,14 @@ def _private_directory(path: Path) -> None:
 
 
 class HostControlServicer(host_pb2_grpc.HostControlServicer):
-    def __init__(self, store: HostStore, auth_token: str) -> None:
+    def __init__(self, store: HostStore, auth_token: str, *, fail_commit_once: bool = False) -> None:
         if len(auth_token) != 64 or any(char not in "0123456789abcdef" for char in auth_token):
             raise ValueError("Host bootstrap requires a 256-bit token")
         self._store = store
         self._auth_token = auth_token
+        # Test launchers may inject one internal SQLite commit failure. There
+        # is deliberately no RPC or model-controlled trigger for this seam.
+        self._fail_commit_once = fail_commit_once
         self._subscriptions: dict[str, int] = {}
 
     async def _authorize(self, context) -> None:
@@ -229,9 +248,88 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def GetSession(self, request, context):
         await self._authorize(context)
         try:
-            return _session_message(self._store.get_session(request.session_id))
+            detail = self._store.get_session_detail(request.session_id)
+            return _session_message(detail, detail["messages"])
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def BeginTurn(self, request, context):
+        await self._authorize(context)
+        try:
+            turn = self._store.begin_turn(
+                request.session_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+            )
+            return host_pb2.TurnAdmission(
+                turn_id=turn["id"],
+                session_id=turn["session_id"],
+                runtime_generation=turn["runtime_generation"],
+                owner=turn["owner"],
+                lease_token=turn["lease_token"],
+                lease_expires_at_ms=turn["lease_expires_at_ms"],
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except RuntimeError as error:
+            if str(error) == "TURN_BUSY":
+                await context.abort(grpc.StatusCode.ABORTED, str(error))
+                return
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def CommitTurnResult(self, request, context):
+        await self._authorize(context)
+        try:
+            if self._fail_commit_once:
+                self._fail_commit_once = False
+                raise OSError("injected turn commit failure")
+            messages = [json.loads(item) for item in request.messages_json]
+            proposal = {
+                "turnId": request.turn_id,
+                "sessionId": request.session_id,
+                "runtimeGeneration": request.runtime_generation,
+                "owner": request.owner,
+                "leaseToken": request.lease_token,
+                "status": request.status,
+                "messages": messages,
+            }
+            if request.usage_json:
+                proposal["usage"] = json.loads(request.usage_json)
+            if request.notification_json:
+                proposal["notification"] = json.loads(request.notification_json)
+            if request.error_code:
+                proposal["errorCode"] = request.error_code
+            return _turn_result_message(self._store.commit_turn_result(proposal))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+                return
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except (TypeError, json.JSONDecodeError, ValueError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OSError as error:
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def GetTurn(self, request, context):
+        await self._authorize(context)
+        try:
+            row = self._store.get_turn(request.turn_id)
+            if not row["result_json"]:
+                return host_pb2.TurnResult(
+                    turn_id=row["id"], session_id=row["session_id"],
+                    status=row["status"], runtime_generation=row["runtime_generation"],
+                )
+            return _turn_result_message(json.loads(row["result_json"]))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (TypeError, json.JSONDecodeError) as error:
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
 
     async def GrantCapability(self, request, context):
         await self._authorize(context)
@@ -429,7 +527,12 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
         store = HostStore(database)
         server = grpc.aio.server(options=[("grpc.max_receive_message_length", 1_048_576)])
         host_pb2_grpc.add_HostControlServicer_to_server(
-            HostControlServicer(store, auth_token), server
+            HostControlServicer(
+                store,
+                auth_token,
+                fail_commit_once=os.environ.get("PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE") == "1",
+            ),
+            server,
         )
         server.add_insecure_port(f"unix://{socket}")
         await server.start()

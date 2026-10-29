@@ -151,9 +151,9 @@ hide them or block unrelated Sessions; transient progress may be dropped by
 later slices without changing this recovery contract.
 
 This is not yet a full state projection or a retained-history compaction
-protocol. Bounded subscriber admission, Artifacts, Turn/Task leases and full
-structured security audit coverage must be completed before replacing the
-existing Host. The first Read capability now supports authenticated,
+protocol. Bounded subscriber admission, Artifacts, full lease renewal and
+restart fencing, and full structured security audit coverage must be completed
+before replacing the existing Host. The first Read capability now supports authenticated,
 Session/project-scoped revocation. Revocation is idempotent, survives restart,
 and is serialized with Read admission and result commit: an admitted Read
 finishes before a concurrent revoke, while later admissions are denied.
@@ -161,6 +161,27 @@ Identical committed retries remain readable from the idempotency record after
 revocation. Grant, revoke, and Read decisions are durable bounded events with
 Principal, scope, capability, decision, safe argument hashes, and outcome;
 raw contents, paths, credentials, full arguments, and error text are excluded.
+
+## Ticket 04: no-tool root Turn
+
+Electron Main may now use the existing `AgentSidecar` and Node Agent Runtime
+with the Python Host client as its only direct Host connection. A root Turn is
+admitted with a Session, Runtime Generation, owner and bounded lease. Main
+stages Runtime transcript callbacks in memory while model deltas continue over
+the Runtime-to-desktop event path; the Runtime never opens gRPC or SQLite.
+
+For this ticket, the sidecar bridge exposes no system tools: `tools.execute`
+fails closed and no Read or Shell permission is granted. At terminal state,
+Main submits one Turn Result Proposal. The Python Host validates the lease and
+ownership, then atomically commits the transcript, usage, notification and
+terminal Turn event. An identical retry returns the original result; a changed
+proposal is rejected. The local OpenAI-compatible SSE fixture covers a normal
+no-tool response and a deterministic provider failure. A separate environment
+flag injects one Host commit failure so the exact proposal can be retried
+without a model-controlled fault trigger or a real Provider call.
+
+Lease renewal, Runtime generation restart fencing and reconnect adoption remain
+Ticket 05 scope. The Rust Host default startup path remains unchanged.
 
 ## Acceptance
 
@@ -184,6 +205,10 @@ force a symlink swap, inject SQLite event/cache failures to prove command
 rollback, verify simultaneous admission over separate SQLite connections,
 preserve incompatible databases, and exercise
 socket collision, stale socket reclamation and cancelled shutdown.
+The same process scenarios also run a no-tool root Turn through Main and the
+existing Runtime against a local SSE fixture, assert Runtime model deltas,
+inject one Host commit failure and retry the exact proposal, and verify a
+provider failure produces a durable failed Turn without granting Read or Shell.
 The Node command also runs a timeout regression with a real authenticated
 Python Host and a parent that ignores SIGTERM; both the child process and the
 temporary profile must be gone when the runner returns.

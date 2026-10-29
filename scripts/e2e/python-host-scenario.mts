@@ -4,16 +4,18 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createServer } from "node:http";
 import {
   PythonHostClient,
   type HostEvent,
 } from "../../apps/desktop/electron/main/python-host-client.ts";
+import { PythonHostAgent } from "../../apps/desktop/electron/main/python-host-agent.ts";
 
 function hasCode(code: number): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
-async function startHost(root: string) {
+async function startHost(root: string, extraEnv: Record<string, string> = {}) {
   const authToken = randomBytes(32).toString("hex");
   const child = spawn(
     resolve("apps/python-host/.venv/bin/python"),
@@ -21,7 +23,7 @@ async function startHost(root: string) {
     {
       cwd: resolve("apps/python-host"),
       stdio: ["pipe", "ignore", "pipe"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8" },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", ...extraEnv },
     },
   );
   let stderr = "";
@@ -89,6 +91,79 @@ function nextEvent(client: PythonHostClient, sessionId: string, afterRevision: n
   });
 }
 
+async function startProviderFixture() {
+  const requests: Array<Record<string, unknown>> = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const payload = JSON.parse(body) as {
+      messages?: Array<{ content?: unknown }>;
+      model?: unknown;
+    };
+    requests.push(payload as Record<string, unknown>);
+    const prompt = String(payload.messages?.at(-1)?.content ?? "");
+    if (prompt.includes("provider failure")) {
+      response.writeHead(400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "deterministic fixture failure" } }));
+      return;
+    }
+
+    const base = {
+      id: randomBytes(8).toString("hex"),
+      object: "chat.completion.chunk",
+      created: 1,
+      model: String(payload.model ?? "fixture"),
+    };
+    response.writeHead(200, {
+      "cache-control": "no-cache",
+      "content-type": "text/event-stream",
+      connection: "keep-alive",
+    });
+    const writeChunk = (chunk: Record<string, unknown>) => {
+      response.write(`data: ${JSON.stringify({ ...base, ...chunk })}\n\n`);
+    };
+    writeChunk({
+      choices: [{ index: 0, delta: { role: "assistant", content: "fixture " }, finish_reason: null }],
+    });
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 120));
+    writeChunk({
+      choices: [{ index: 0, delta: { content: "response" }, finish_reason: null }],
+    });
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 120));
+    writeChunk({
+      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+    });
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>((resolveListen, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolveListen());
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Provider fixture did not bind");
+  return {
+    provider: {
+      id: "fixture",
+      name: "Fixture",
+      modelId: "fixture",
+      baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      apiKey: "",
+      authKind: "none",
+      apiStyle: "openai-chat",
+      supportsReasoning: false,
+      supportedThinkingLevels: ["off"],
+    },
+    requests,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolveClose, reject) => {
+        server.close((error) => error ? reject(error) : resolveClose());
+      });
+    },
+  };
+}
+
 async function replaySnapshot(client: PythonHostClient, sessionId: string, afterRevision = 0) {
   const events: HostEvent[] = [];
   let cursor = afterRevision;
@@ -114,13 +189,14 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
   if (process.platform === "win32") throw new Error("Python Host E2E currently requires Unix sockets");
   const root = await mkdtemp(join(scratchParent, "ph-"));
   let host: Awaited<ReturnType<typeof startHost>> | undefined;
+  let provider: Awaited<ReturnType<typeof startProviderFixture>> | undefined;
   try {
     const project = join(root, "project");
     await mkdir(project);
     await writeFile(join(project, "README.md"), "hello from the Python Host\n", "utf8");
     await writeFile(join(root, "private.txt"), "must remain outside the project", "utf8");
     await symlink(join(root, "private.txt"), join(project, "outside-link"));
-    host = await startHost(root);
+    host = await startHost(root, { PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE: "1" });
     const { client } = host;
     assert.equal((await client.health()).status, "SERVING");
     assert.equal((await client.handshake("electron-main")).serverPrincipal, "python-host");
@@ -134,6 +210,61 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     }
     await assert.rejects(client.createSession(join(root, "missing"), "invalid"), hasCode(3));
     await symlink(project, join(root, "project-alias"));
+
+    provider = await startProviderFixture();
+    const turnSession = await client.createSession(project, "no-tool root turn");
+    const runtimeEvents: Array<{ turnId?: string; event: Record<string, unknown> }> = [];
+    const turnAgent = new PythonHostAgent({
+      client,
+      onEvent: (event) => runtimeEvents.push(event),
+    });
+    let commitFailure: unknown;
+    try {
+      await turnAgent.runTurn({
+        sessionId: turnSession.id,
+        content: "complete the deterministic no-tool turn",
+        provider: provider.provider,
+        projectPath: project,
+      });
+    } catch (error) {
+      commitFailure = error;
+    }
+    assert.ok(commitFailure && typeof commitFailure === "object" && "proposal" in commitFailure);
+    assert.equal((commitFailure as { code?: number }).code, 13);
+    const proposal = (commitFailure as { proposal: Parameters<typeof turnAgent.commitProposal>[0] }).proposal;
+    const retried = await turnAgent.commitProposal(proposal);
+    assert.equal(retried.status, "completed");
+    assert.ok(retried.usageJson?.includes("totalTokens"));
+    assert.ok(retried.notificationJson?.includes(proposal.turnId));
+    const committedTurn = await client.getTurn(proposal.turnId);
+    assert.equal(committedTurn.resultHash, retried.resultHash);
+    assert.ok(runtimeEvents.some((event) =>
+      event.turnId === proposal.turnId && event.event.type === "message_update" &&
+      String(event.event.deltaText ?? "").includes("response"),
+    ));
+    const successSession = await turnAgent.getSession(turnSession.id);
+    const successMessages = (successSession.messages ?? []) as Array<Record<string, unknown>>;
+    assert.ok(successMessages.some((message) => message.role === "user"));
+    assert.ok(successMessages.some((message) => message.role === "assistant" && message.content === "fixture response"));
+    const turnSnapshot = await client.getSnapshot(turnSession.id);
+    assert.ok(turnSnapshot.events.some((event) => event.type === "turn.completed" && event.terminal));
+    assert.ok(provider.requests.length >= 1);
+
+    const failedTurn = await turnAgent.runTurn({
+      sessionId: turnSession.id,
+      content: "provider failure",
+      provider: provider.provider,
+      projectPath: project,
+    });
+    assert.equal(failedTurn.result.status, "error");
+    assert.ok(failedTurn.result.errorCode);
+    assert.ok(failedTurn.events.some((event) => event.event.type === "error"));
+    const failedSnapshot = await client.getSnapshot(turnSession.id, turnSnapshot.eventRevision);
+    assert.ok(failedSnapshot.events.some((event) => event.type === "turn.failed" && event.terminal));
+    const finalSession = await turnAgent.getSession(turnSession.id);
+    assert.ok((finalSession.messages ?? []).some((message) => JSON.stringify(message).includes("provider failure")));
+    await provider.close();
+    provider = undefined;
 
     // Discard the response as if transport delivery was lost after commit.
     await client.createSession(project, "vertical slice", "create-session").then(() => undefined);
@@ -267,6 +398,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     assert.equal((await host.stop()).code, 0);
     host = undefined;
   } finally {
+    if (provider) await provider.close();
     if (host) await host.stop();
     await rm(root, { recursive: true, force: true });
   }

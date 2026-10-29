@@ -9,6 +9,9 @@ service HostControl {
   rpc GetSession(GetSessionRequest) returns (Session);
   rpc GrantCapability(GrantCapabilityRequest) returns (CapabilityGrant);
   rpc RevokeCapability(RevokeCapabilityRequest) returns (CapabilityGrant);
+  rpc BeginTurn(BeginTurnRequest) returns (TurnAdmission);
+  rpc CommitTurnResult(CommitTurnResultRequest) returns (TurnResult);
+  rpc GetTurn(GetTurnRequest) returns (TurnResult);
   rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
   rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
@@ -63,6 +66,52 @@ message Session {
   string status = 4;
   int64 created_at_ms = 5;
   int64 updated_at_ms = 6;
+  repeated string messages_json = 7;
+}
+
+message BeginTurnRequest {
+  string session_id = 1;
+  int64 runtime_generation = 2;
+  string owner = 3;
+}
+
+message TurnAdmission {
+  string turn_id = 1;
+  string session_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  int64 lease_expires_at_ms = 6;
+}
+
+message CommitTurnResultRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  string status = 6;
+  repeated string messages_json = 7;
+  string usage_json = 8;
+  string notification_json = 9;
+  string error_code = 10;
+}
+
+message GetTurnRequest {
+  string turn_id = 1;
+}
+
+message TurnResult {
+  string turn_id = 1;
+  string session_id = 2;
+  string status = 3;
+  int64 runtime_generation = 4;
+  repeated string messages_json = 5;
+  string usage_json = 6;
+  string notification_json = 7;
+  string error_code = 8;
+  string result_hash = 9;
+  int64 event_revision = 10;
 }
 
 message GrantCapabilityRequest {
