@@ -34,6 +34,29 @@ export type HostSession = {
   status: string;
   createdAtMs: number;
   updatedAtMs: number;
+  messagesJson?: string[];
+};
+
+export type HostTurnAdmission = {
+  turnId: string;
+  sessionId: string;
+  runtimeGeneration: number;
+  owner: string;
+  leaseToken: string;
+  leaseExpiresAtMs: number;
+};
+
+export type HostTurnResult = {
+  turnId: string;
+  sessionId: string;
+  status: string;
+  runtimeGeneration: number;
+  messagesJson: string[];
+  usageJson?: string;
+  notificationJson?: string;
+  errorCode?: string;
+  resultHash: string;
+  eventRevision: number;
 };
 
 export type HostCapabilityGrant = {
@@ -89,6 +112,9 @@ type HostStub = grpc.Client & {
   getSession: UnaryMethod;
   grantCapability: UnaryMethod;
   revokeCapability: UnaryMethod;
+  beginTurn: UnaryMethod;
+  commitTurnResult: UnaryMethod;
+  getTurn: UnaryMethod;
   executeTool: UnaryMethod;
   getSnapshot: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
@@ -190,6 +216,40 @@ export class PythonHostClient {
     return this.call("revokeCapability", { sessionId, projectRoot, grantId });
   }
 
+  beginTurn(sessionId: string, runtimeGeneration: number, owner = "electron-main"): Promise<HostTurnAdmission> {
+    return this.call("beginTurn", { sessionId, runtimeGeneration, owner });
+  }
+
+  commitTurnResult(input: {
+    turnId: string;
+    sessionId: string;
+    runtimeGeneration: number;
+    owner: string;
+    leaseToken: string;
+    status: string;
+    messages: unknown[];
+    usage?: unknown;
+    notification?: unknown;
+    errorCode?: string;
+  }): Promise<HostTurnResult> {
+    return this.call("commitTurnResult", {
+      turnId: input.turnId,
+      sessionId: input.sessionId,
+      runtimeGeneration: input.runtimeGeneration,
+      owner: input.owner,
+      leaseToken: input.leaseToken,
+      status: input.status,
+      messagesJson: input.messages.map((message) => JSON.stringify(message)),
+      usageJson: input.usage === undefined ? undefined : JSON.stringify(input.usage),
+      notificationJson: input.notification === undefined ? undefined : JSON.stringify(input.notification),
+      errorCode: input.errorCode,
+    });
+  }
+
+  getTurn(turnId: string): Promise<HostTurnResult> {
+    return this.call("getTurn", { turnId });
+  }
+
   executeRead(
     sessionId: string,
     toolCallId: string,
@@ -223,7 +283,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "executeTool" | "getSnapshot">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot">, request: Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         if (error) reject(error);

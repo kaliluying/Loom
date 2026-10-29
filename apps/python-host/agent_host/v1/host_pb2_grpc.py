@@ -64,6 +64,21 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.RevokeCapabilityRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.CapabilityGrant.FromString,
                 _registered_method=True)
+        self.BeginTurn = channel.unary_unary(
+                '/agent_host.v1.HostControl/BeginTurn',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.BeginTurnRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
+                _registered_method=True)
+        self.CommitTurnResult = channel.unary_unary(
+                '/agent_host.v1.HostControl/CommitTurnResult',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.CommitTurnResultRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnResult.FromString,
+                _registered_method=True)
+        self.GetTurn = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetTurn',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetTurnRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnResult.FromString,
+                _registered_method=True)
         self.ExecuteTool = channel.unary_unary(
                 '/agent_host.v1.HostControl/ExecuteTool',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ExecuteToolRequest.SerializeToString,
@@ -120,6 +135,24 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def BeginTurn(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CommitTurnResult(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetTurn(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ExecuteTool(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -170,6 +203,21 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.RevokeCapability,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.RevokeCapabilityRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.CapabilityGrant.SerializeToString,
+            ),
+            'BeginTurn': grpc.unary_unary_rpc_method_handler(
+                    servicer.BeginTurn,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.BeginTurnRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.TurnAdmission.SerializeToString,
+            ),
+            'CommitTurnResult': grpc.unary_unary_rpc_method_handler(
+                    servicer.CommitTurnResult,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.CommitTurnResultRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.TurnResult.SerializeToString,
+            ),
+            'GetTurn': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetTurn,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetTurnRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.TurnResult.SerializeToString,
             ),
             'ExecuteTool': grpc.unary_unary_rpc_method_handler(
                     servicer.ExecuteTool,
@@ -349,6 +397,87 @@ class HostControl:
             '/agent_host.v1.HostControl/RevokeCapability',
             agent__host_dot_v1_dot_host__pb2.RevokeCapabilityRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.CapabilityGrant.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def BeginTurn(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/BeginTurn',
+            agent__host_dot_v1_dot_host__pb2.BeginTurnRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.TurnAdmission.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CommitTurnResult(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/CommitTurnResult',
+            agent__host_dot_v1_dot_host__pb2.CommitTurnResultRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.TurnResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetTurn(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetTurn',
+            agent__host_dot_v1_dot_host__pb2.GetTurnRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.TurnResult.FromString,
             options,
             channel_credentials,
             insecure,

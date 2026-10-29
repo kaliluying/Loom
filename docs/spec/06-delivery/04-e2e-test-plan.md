@@ -103,6 +103,36 @@
 - **Status:** Implemented locally; candidate commands and tested base are
   recorded in `/tmp/loom-python-host-ticket03-evidence.md`.
 
+### E2E-PYTHON-HOST-no-tool-root-turn
+
+- **Entry:** The shared `scripts/e2e/python-host-scenario.mts` runs from both
+  `pnpm test:e2e:python-host` and `pnpm test:e2e:python-host-electron`.
+- **Preconditions:** A real isolated Python Host process, a real Node Agent
+  Runtime launched by the reusable Main `AgentSidecar`, and a loopback
+  deterministic OpenAI-compatible SSE fixture. No credentials, live Provider,
+  paid API, Read grant or Shell permission are available.
+- **Steps:** Admit a root Turn through Main, stream an assistant response,
+  retain model deltas in the Runtime-to-desktop callback, and submit one
+  proposal. Inject one Host commit failure, retry the exact proposal, and
+  verify transcript, usage, notification and terminal event state are present
+  exactly once. Then return a deterministic provider failure and verify the
+  Runtime error and durable failed Turn.
+- **Expected:** Main is the only Host client and the Runtime only uses the
+  existing reverse Host bridge. `tools.execute` fails closed. A committed
+  proposal is idempotent, a changed proposal is rejected, and a failed commit
+  leaves no partial transcript or terminal state. Provider failure is durable
+  without invoking a real service. Runtime generation, owner and lease remain
+  Host-validated; renewal and restart fencing are Ticket 05 scope.
+- **Coverage:** `apps/desktop/electron/main/python-host-agent.ts`, the real
+  `packages/host-runtime` / `packages/agent-runtime` sidecar chain,
+  `apps/python-host/tests/test_turns.py`, `apps/python-host/tests/test_service.py`,
+  and the shared Node/Electron process scenario.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 04](../../../.scratch/python-host-agent-foundation/issues/04-complete-root-turn.md).
+- **Acceptance:** Successful no-tool completion, provider failure, and
+  controlled commit-failure retry pass in both the Node and Electron Main
+  entries. `verify:ui:*` is not part of this ticket.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;
