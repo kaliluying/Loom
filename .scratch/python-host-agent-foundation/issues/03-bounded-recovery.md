@@ -5,7 +5,7 @@
 Blocked by: none
 
 Status: ready-for-agent
-Execution: pending
+Execution: active
 Resolution: unresolved
 
 - [ ] Demonstrate catch-up larger than the current Snapshot page limit using a defined full-refresh or paginated recovery contract.
@@ -17,3 +17,5 @@ Resolution: unresolved
 ## Comments
 
 - 2026-10-29: Published after implementation request and test-seam confirmation.
+
+- 2026-10-29: Dispatched from shared baseline `9421cc1ac881c62b0b99297bb92008e41201bbb1` to dedicated branch/worktree `codex/python-host-ticket03`. Acceptance is pending implementation, integration, and review.

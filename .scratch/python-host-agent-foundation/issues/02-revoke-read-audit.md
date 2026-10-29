@@ -5,7 +5,7 @@
 Blocked by: none
 
 Status: ready-for-agent
-Execution: pending
+Execution: active
 Resolution: unresolved
 
 - [ ] Grant, deny, and revoke are authenticated operations with Session/project isolation and idempotent revoke semantics.
@@ -17,3 +17,5 @@ Resolution: unresolved
 ## Comments
 
 - 2026-10-29: Published after implementation request and test-seam confirmation.
+
+- 2026-10-29: Dispatched from shared baseline `9421cc1ac881c62b0b99297bb92008e41201bbb1` to dedicated branch/worktree `codex/python-host-ticket02`. Acceptance is pending implementation, integration, and review.

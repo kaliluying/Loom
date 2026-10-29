@@ -5,8 +5,8 @@ Status: Implementation in progress; test seams confirmed on 2026-10-29.
 
 ## Scope and sources
 
-Implement the complete [migration spec](python-host-agent-foundation-spec.md)
-using the 38-ticket [dependency graph](python-host-tickets-draft/README.md).
+Implement the complete [migration spec](../../.scratch/python-host-agent-foundation/spec.md)
+using the 38-ticket [dependency graph](../../.scratch/python-host-agent-foundation/README.md).
 The user's invocation of `implement-spec` requests implementation of this
 scope. Keep the normal Rust-backed startup until each platform's explicit
 cutover gates pass.
@@ -21,9 +21,9 @@ dependencies. The draft documents remain historical planning sources.
 - Worktree: `/Users/gml/code/Loom-python-host-vslice`.
 - Integration branch: `codex/python-host-integration`.
 - Imported baseline: `319b140310580cbd0d7f6e8594f3dad240801867`.
-- Existing migration slice, specifications, and agent-skill configuration
-  remain uncommitted. No ticket implementer may rely on these changes until
-  they are included in a reproducible shared integration baseline.
+- Shared migration baseline: `9421cc1ac881c62b0b99297bb92008e41201bbb1`.
+  Includes the existing migration slice, specifications, local tracker, and
+  approved agent-skill configuration. Workers start from this reproducible tip.
 - No Git remote is configured. Remote-main freshness, PR integration, and
   remote delivery cannot be claimed. Local integration must stay separate
   from the unborn primary `main` checkout.
@@ -110,3 +110,27 @@ acceptance were not rerun during preparation.
 
 Test seams are confirmed. No new ticket completion, full baseline acceptance,
 or cross-platform acceptance is claimed by the preparation evidence.
+
+## Shared baseline verification and dispatch
+
+Candidate: `9421cc1ac881c62b0b99297bb92008e41201bbb1`.
+Base: `319b140310580cbd0d7f6e8594f3dad240801867` (local imported baseline).
+Environment: existing macOS Node/pnpm, Python virtual environment, and Electron;
+no dependency installation, real Provider, or user profile.
+
+- `pnpm test:e2e:python-host`: passed shared real-Host Read/restart scenario
+  and both process-cleanup regressions.
+- `pnpm test:e2e:python-host-electron`: passed production Main client to real
+  Python Host in isolated Electron after the desktop build. Build reports
+  existing large-chunk warnings; this is not packaged/UI acceptance.
+- `pnpm check:agent-policy`: passed.
+- Explicit staged-file whitespace and sensitive-artifact scans: passed before
+  the shared baseline commit.
+- Tickets 01, 02, and 03: active in separate dedicated worktrees.
+- Ticket 32: blocked on a real Windows environment; independent work continues.
+
+CodeVault query `88f221095fa7498b88da091055b0f68c` evaluated idempotent batch
+ingestion and legacy bootstrap patterns. Batch partial-success semantics were
+rejected in favor of existing SQLite request-hash transactions. Legacy bootstrap
+is deferred to upgrade tickets 26-28 after the actual mapping is established.
+These decisions are recorded in local CodeVault usage; no framework was added.
