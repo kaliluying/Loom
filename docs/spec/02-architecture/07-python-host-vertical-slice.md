@@ -1,0 +1,280 @@
+# Python Host development slice
+
+- Status: Isolated development implementation
+- Date: 2026-10-29
+- Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
+  through [0345](../../adr/0345-python-host-durable-turn-queue-and-cancellation.md)
+- Contract: `packages/host-protocol/proto/agent_host/v1/host.proto`
+
+## Ownership and compatibility
+
+The normal desktop still starts the Rust Host and Node Agent Runtime.
+The isolated Python Host entry owns a separate SQLite database (schema version
+4). It must never open or migrate the shipped Rust database. Unknown schema
+versions and databases with unrelated tables are rejected before schema writes.
+No renderer entry, default runtime selection, or existing IPC contract changes.
+
+Electron Main is the sole direct production client in the target architecture.
+The development Node runner uses the same client and scenario for diagnostics;
+it is not an additional privileged product entry. The Python runtime and
+generated Protobuf modules require Python 3.10+, grpcio 1.81.1+, and Protobuf
+6.33.5+. `uv.lock` fixes runtime resolution and grpcio-tools 1.81.1 fixes code
+generation.
+
+## Project groups and workspace scope
+
+Schema version 2 adds `project_groups`, `project_group_roots`, and
+`project_group_settings` to the Python database. Opening an existing version 1
+database creates one stable single-root group per distinct Session
+`project_root`, preserving the canonical path and Session rows; the migration
+does not touch the Rust database or require an empty store. Group ids remain
+stable across Host restart. Root rows are ordered, position zero is always the
+primary root, and settings preserve the supported shared instructions and
+structured memory contract.
+
+The Python control plane exposes the corresponding `ListProjectGroups`,
+`CreateProjectGroup`, `UpdateProjectGroup`, `RenameProjectGroup`, memory,
+instructions, and context RPCs. The trusted Electron Main client maps these
+messages to the existing project-group shape. Creation accepts only existing
+directories. Updating may retain an already-owned missing root so an unmounted
+project can be repaired, but a new root must exist and a root cannot belong to
+another group. Removing the primary requires an explicit retained primary;
+removing a root still referenced by any Session is rejected. Unused removed
+roots remain in `detachedPaths` as suppressed history and disappear from that
+list if re-added.
+
+Project-group edits do not rewrite Session `project_root` or its Capability
+Grants. Read authorization continues to compare the authenticated Session's
+canonical root, so adding a group root cannot silently widen an old grant or
+move an active operation to another project. Host archive/restore is not
+introduced: the existing renderer-local archive/restore presentation remains
+unchanged. The regular desktop still starts Rust; Python ownership is exercised
+only by the isolated Electron integration harness until the explicit Host
+upgrade ticket changes selection.
+
+## Local trust and lifecycle
+
+The launcher generates a fresh 256-bit random token for each Host process,
+passes it once through private stdin, and retains it only in the trusted
+client's memory. All unary and streaming RPCs authenticate `x-pi-host-token`
+metadata. Missing, incorrect or duplicate credentials return `UNAUTHENTICATED`.
+Handshake requires protocol version 1 and Principal `electron-main`.
+Extensions must not receive this bootstrap credential. Handshake itself
+neither grants a Capability nor serves as caller authentication.
+
+Unix sockets on macOS/Linux require an absolute path and are set to mode `0600`.
+Both the socket directory and database parent must belong to the current user
+and deny group/other access; new directories use `0700`, and public existing
+directories are rejected before opening SQLite. This also protects SQLite
+journals and cached file contents. Nonblocking advisory locks protect both
+the endpoint and database; live sockets, symlinks and non-socket files are never
+replaced. Refused stale sockets can be reclaimed. Shutdown stops gRPC, closes
+SQLite, removes only the owned socket, and releases locks even if server stop
+is cancelled. Clients bound unary waits and explicitly own/cancel streams.
+The Electron development runner owns an isolated process group, escalates
+timeout/interruption from SIGTERM to SIGKILL, waits for the group to terminate,
+and removes its temporary profile and fixture state.
+
+This boundary does not sandbox arbitrary native code running as the same OS
+user. Windows Named Pipe transport is a target decision and is explicitly
+unsupported in this implementation.
+
+## Session and Read
+
+The Host creates and retrieves durable Sessions. Project roots must resolve to
+existing directories; the stored root is canonical. Titles have a 256-character
+limit. A Session-scoped `read` / `workspace.read` grant must match that root and
+does not authorize another Session.
+
+`CreateSession` and `GrantCapability` accept an additive `idempotency_key`.
+Omitted or empty keys preserve legacy behavior (each accepted request creates
+a new identity). Nonempty keys contain at most 256 characters and remain opaque;
+whitespace is not stripped. Retrying a committed command returns its original
+identity, fields, and timestamps, including concurrent retries and retries after
+Host restart. Retrying grant issuance does not issue a new approval or change
+the current permission state.
+
+Creation commands share a Host-wide key namespace, separate from the existing
+Session-scoped Read keys. Request identity includes the operation and canonical
+project root, plus the effective title (`""` becomes `Untitled session`) for
+Session creation, or the intended Session, capability, and capability class for
+grant issuance. Canonical aliases of a project are equivalent; title whitespace
+and capability names retain their exact meaning. Reusing a command key for a
+different operation, project, Session, or payload returns
+`ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Invalid requests do not reserve keys.
+
+An immediate SQLite transaction serializes command admission, state creation,
+lifecycle event, and cached result. Persistence failure rolls them all back;
+there is no successful partial command. The schema version 4 `idempotency`
+table stores command results under the empty `session_id` scope
+(generated Session IDs are nonempty); no migration or second cache is needed.
+Authentication still precedes every retry lookup.
+
+`ExecuteTool` accepts only `Read`; a Turn-bound call must also present the
+Session, optional Task, Runtime Generation, owner, and current lease token.
+Read requires a ToolCall ID, idempotency key and file path. IDs and keys
+contain 1 to 256 characters.
+`maxBytes` is an integer (not boolean) from 1 to 1,048,576, default 1,048,576.
+The Host reads at most `maxBytes + 1`, returns truncated UTF-8 text with
+replacement decoding and SHA-256 of the returned bytes, and never opens
+special files as ordinary text.
+
+Canonical containment checks reject traversal and out-of-project symlinks.
+Opening each canonical component relative to an anchored directory descriptor
+with `O_NOFOLLOW` also rejects directory or file symlinks swapped in after
+validation.
+
+Read idempotency is scoped by Session and includes ToolCall identity, tool and
+arguments. The same request returns the committed original result, including
+after restart or fixture changes; a conflicting request returns
+`ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. A serialized SQLite transaction
+commits the result and success event together. This version does not promise
+grant revocation or execution of mutating tools.
+
+## Event recovery and bounds
+
+Events have stable IDs and global monotonic revisions; Session-filtered streams
+may therefore contain gaps. Snapshot atomically returns the Session, a pinned
+`event_revision`, and that Session's events after the caller's revision. Pages
+contain at most 256 events. `has_more` and `next_revision` continue a catch-up
+page, while an optional `snapshot_revision` pins every subsequent page to the
+same committed watermark. Negative, future, or moving-watermark revisions
+return `INVALID_ARGUMENT`; committed events are never silently skipped.
+
+Subscriptions are admitted within a Host-wide limit of 16 and a per-Session
+limit of 4. Each poll returns at most 128 events, and a client may have at most
+512 unconsumed Session events before the stream terminates with
+`RESOURCE_EXHAUSTED` and directs the client to paginated Snapshot recovery.
+Each event payload is limited to 4 KiB and each write has a one-second bound.
+Cancellation releases the admission slot. Permission and terminal events are
+durable in the retained event table, so a slow or disconnected client cannot
+hide them or block unrelated Sessions; transient progress may be dropped by
+later slices without changing this recovery contract.
+
+This is not yet a full state projection or a retained-history compaction
+protocol. Bounded subscriber admission, Artifacts, and full structured security
+audit coverage must be completed before replacing the existing Host. The first
+Read capability now supports authenticated,
+Session/project-scoped revocation. Revocation is idempotent, survives restart,
+and is serialized with Read admission and result commit: an admitted Read
+finishes before a concurrent revoke, while later admissions are denied.
+Identical committed retries remain readable from the idempotency record after
+revocation. Grant, revoke, and Read decisions are durable bounded events with
+Principal, scope, capability, decision, safe argument hashes, and outcome;
+raw contents, paths, credentials, full arguments, and error text are excluded.
+
+## Ticket 04: no-tool root Turn
+
+Electron Main may now use the existing `AgentSidecar` and Node Agent Runtime
+with the Python Host client as its only direct Host connection. A root Turn is
+admitted with a Session, Runtime Generation, owner and bounded lease. Main
+stages Runtime transcript callbacks in memory while model deltas continue over
+the Runtime-to-desktop event path; the Runtime never opens gRPC or SQLite.
+
+For this ticket, the sidecar bridge exposes no system tools: `tools.execute`
+fails closed and no Read or Shell permission is granted. At terminal state,
+Main submits one Turn Result Proposal. The Python Host validates the lease and
+ownership, then atomically commits the transcript, usage, notification and
+terminal Turn event. An identical retry returns the original result; a changed
+proposal is rejected. The local OpenAI-compatible SSE fixture covers a normal
+no-tool response and a deterministic provider failure. A separate environment
+flag injects one Host commit failure so the exact proposal can be retried
+without a model-controlled fault trigger or a real Provider call.
+
+Lease renewal, Runtime generation restart fencing and reconnect adoption remain
+Ticket 05 scope. The Rust Host default startup path remains unchanged.
+
+## Ticket 05: lease renewal and restart fencing
+
+Each running Turn has a generation-bound, time-bounded lease scoped to its
+Session, optional Task, Runtime Generation, owner, and opaque lease token.
+Renewal and explicit reconnect are authenticated Host RPCs relayed by Electron
+Main; the Runtime never connects to the Host directly. Both operations require
+the current durable owner and rotate the lease token, so an old token cannot
+renew, reconnect, execute a ToolCall, or commit a result. Reconnect is not an
+adoption mechanism: it cannot revive an interrupted Turn after Host restart.
+
+When a lease expires, the Host records `interrupted` with `lease_expired`.
+When the Host opens an existing database, every still-running Turn is durably
+fenced as `interrupted` with `host_restart` and a terminal `turn.interrupted`
+event. Starting a Turn with a different Runtime Generation fences the previous
+running Turn as `interrupted` with `runtime_replaced`; it does not transfer
+ownership. Snapshot includes the durable Turn projection so Main can
+distinguish running, interrupted, and completed work, while GetTurn and event
+replay expose the same terminal state after recovery.
+
+## Ticket 06: queued Turns and cancellation
+
+Each Session has at most one active root Turn and at most eight additional
+queued root Turns. `BeginTurn` preserves the direct-start path but refuses to
+bypass an existing queue. `EnqueueTurn` durably admits a `queued` Turn without
+an active lease; queued Turns are ordered by creation time and id, expose a
+one-based queue position, and do not start until an explicit `StartNextTurn`
+request. A pinned `turn_id` lets a caller avoid dispatching a different queued
+request after stale state or a reconnect. Admission, dispatch, and cancellation
+commands use the existing durable idempotency namespace, so response loss and
+retries return the original result or reject a changed request identity.
+
+Cancelling a queued Turn commits it directly as `cancelled` and it is never
+dispatched. Cancelling a running Turn first commits `cancellation_requested`
+and returns the current lease to the Runtime path. Electron Main then asks the
+owning sidecar Runtime to abort the matching turn. While cancellation is
+requested, a normal `completed` or `error` proposal is fenced with
+`TURN_CANCELLED`; the owning Runtime must submit a `cancelled` proposal to
+record the terminal transcript and `turn.cancelled` event. A cancellation
+proposal is admissible after the lease deadline only when the durable row is
+already `cancellation_requested`, so an unrequested expired Runtime cannot
+bypass lease fencing. Session, Runtime Generation, owner, and lease checks
+still apply, and a stale Runtime cannot redirect the request or commit a
+successful result.
+
+Host restart fences `running` and `cancellation_requested` Turns as
+`interrupted`, while `queued` Turns remain dormant. The Host never replays a
+queued or interrupted Turn automatically; Main must explicitly dispatch the
+next queued request after recovery. Queue, cancellation, terminal result, and
+restart transitions are covered by durable events and Snapshot/GetTurn state.
+
+## Acceptance
+
+Run from the request worktree using the provisioned dependencies:
+
+```sh
+uv run --locked --directory apps/python-host pytest -q
+pnpm --filter @pi-desktop/desktop typecheck
+pnpm test:e2e:python-host
+pnpm test:e2e:python-host-electron
+PI_PYTHON_HOST_PYTHON=/path/to/provisioned/python node scripts/e2e-python-host-project.mjs
+```
+
+Both process scenarios create a fixture project, discard the first Session
+and grant responses to model response loss, recover their original identities
+through concurrent retries, and reject changed command identities. They deny
+an ungranted Read, grant scope, Read, retry concurrently, reject conflict, receive and cancel
+events, restart the Host, reject the previous token, and recover persistent
+state (including command results) and event delivery. Python boundary tests also
+force a symlink swap, inject SQLite event/cache failures to prove command
+rollback, verify simultaneous admission over separate SQLite connections,
+preserve incompatible databases, and exercise
+socket collision, stale socket reclamation and cancelled shutdown.
+The same process scenarios also run a no-tool root Turn through Main and the
+existing Runtime against a local SSE fixture, assert Runtime model deltas,
+inject one Host commit failure and retry the exact proposal, and verify a
+provider failure produces a durable failed Turn without granting Read or Shell.
+The Ticket 05 lease scenario renews a controlled Turn, verifies token rotation,
+rejects late ToolCalls and result proposals, explicitly reconnects through Main,
+restarts the real Host against the same SQLite database, verifies interrupted
+Snapshot/GetTurn/event state, and starts a replacement-generation Turn without
+adopting the old one.
+The Node command also runs a timeout regression with a real authenticated
+Python Host and a parent that ignores SIGTERM; both the child process and the
+temporary profile must be gone when the runner returns.
+An early-exiting parent with a TERM-resistant descendant also exercises repeated
+interruptions during cleanup; handlers remain installed through group termination
+and profile removal.
+
+The permission/recovery checks prove the isolated capability path. The project
+group command additionally runs the real ProjectsPage through a temporary
+Electron BrowserWindow, preload, Main adapter, and Python Host, and verifies
+create/edit/reopen, invalid roots, root scope rejection, and Host restart.
+These checks do not prove normal Python startup selection, the full production
+session runtime, installer packaging, or Windows support.

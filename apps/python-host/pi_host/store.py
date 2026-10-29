@@ -1,0 +1,1585 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import stat
+import threading
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+MAX_PENDING_EVENTS = 512
+MAX_EVENT_PAYLOAD_BYTES = 4_096
+MAX_PROJECT_GROUP_NAME_CHARS = 80
+MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
+MAX_PROJECT_MEMORY_BYTES = 32 * 1024
+SCHEMA_VERSION = 4
+TURN_LEASE_DURATION_MS = 30_000
+MAX_QUEUED_TURNS_PER_SESSION = 8
+ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
+
+
+class HostStore:
+    """Owns the first-slice durable state and its event revision."""
+
+    def __init__(
+        self,
+        db_path: Path,
+        *,
+        now_ms: Callable[[], int] | None = None,
+        lease_duration_ms: int = TURN_LEASE_DURATION_MS,
+    ) -> None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(db_path, check_same_thread=False)
+        self._connection.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        self._clock = now_ms or self._now_ms
+        if lease_duration_ms <= 0:
+            raise ValueError("lease_duration_ms must be positive")
+        self._lease_duration_ms = lease_duration_ms
+        version = self._connection.execute("PRAGMA user_version").fetchone()[0]
+        tables = {
+            row[0] for row in self._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        base_tables = {"sessions", "capability_grants", "events", "idempotency"}
+        project_tables = {"project_groups", "project_group_roots", "project_group_settings"}
+        turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
+        allowed_tables = base_tables | project_tables | turn_tables
+        if version not in (0, 1, 2, 3, SCHEMA_VERSION) or tables - allowed_tables:
+            self._connection.close()
+            raise ValueError("database is not a supported Python Host schema")
+        if version in (3, SCHEMA_VERSION) and (project_tables | turn_tables) - tables:
+            self._connection.close()
+            raise ValueError("database is not a supported Python Host schema")
+        self._connection.executescript(
+            """
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS capability_grants (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id),
+                project_root TEXT NOT NULL,
+                capability TEXT NOT NULL,
+                capability_class TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                created_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS events (
+                revision INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
+                type TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                terminal INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS idempotency (
+                session_id TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                request_hash TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                PRIMARY KEY (session_id, idempotency_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS project_groups (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                primary_path TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                last_opened_at_ms INTEGER NOT NULL,
+                detached_paths_json TEXT NOT NULL DEFAULT '[]'
+            );
+            CREATE TABLE IF NOT EXISTS project_group_roots (
+                group_id TEXT NOT NULL REFERENCES project_groups(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                name TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                PRIMARY KEY (group_id, path),
+                UNIQUE (group_id, position)
+            );
+            CREATE TABLE IF NOT EXISTS project_group_settings (
+                group_id TEXT PRIMARY KEY REFERENCES project_groups(id) ON DELETE CASCADE,
+                memory_json TEXT NOT NULL,
+                instructions TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS turns (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id),
+                task_id TEXT,
+                runtime_generation INTEGER NOT NULL,
+                owner TEXT NOT NULL,
+                lease_token TEXT NOT NULL UNIQUE,
+                lease_expires_at_ms INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                proposal_hash TEXT,
+                result_json TEXT,
+                usage_json TEXT,
+                notification_json TEXT,
+                error_code TEXT,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS turn_messages (
+                turn_id TEXT NOT NULL REFERENCES turns(id),
+                sequence INTEGER NOT NULL,
+                message_json TEXT NOT NULL,
+                PRIMARY KEY (turn_id, sequence)
+            );
+            CREATE TABLE IF NOT EXISTS turn_usage (
+                turn_id TEXT PRIMARY KEY REFERENCES turns(id),
+                usage_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS turn_notifications (
+                turn_id TEXT PRIMARY KEY REFERENCES turns(id),
+                notification_json TEXT NOT NULL
+            );
+            """
+        )
+        if version == 3:
+            columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(turns)")
+            }
+            if "task_id" not in columns:
+                self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
+        # A root belongs to at most one Python project group, including when
+        # two Main callers race to create groups in the same database.
+        self._connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS project_group_roots_path_unique "
+            "ON project_group_roots(path)"
+        )
+        if version in (1, 2):
+            self._migrate_v1_project_groups()
+        if version in (0, 1, 2, 3):
+            self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self._connection.commit()
+        self._recover_running_turns()
+
+    @staticmethod
+    def _now_ms() -> int:
+        import time
+
+        return int(time.time() * 1000)
+
+    @staticmethod
+    def _json(value: object) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+    @staticmethod
+    def _id(prefix: str) -> str:
+        return f"{prefix}_{uuid.uuid4().hex}"
+
+    def _next_turn_created_at(self, session_id: str) -> int:
+        now = self._clock()
+        latest = self._connection.execute(
+            "SELECT MAX(created_at_ms) FROM turns WHERE session_id = ?", (session_id,)
+        ).fetchone()[0]
+        # Keep FIFO deterministic when a controlled clock or system clock repeats.
+        return max(now, (latest or 0) + 1)
+
+    @staticmethod
+    def canonical_project_root(raw: str) -> Path:
+        if not raw or "\x00" in raw:
+            raise ValueError("project_root must be a non-empty path")
+        root = Path(raw).expanduser().resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("project_root must be a directory")
+        return root
+
+    @staticmethod
+    def _stored_project_path(raw: str) -> Path:
+        if not raw or "\x00" in raw:
+            raise ValueError("project group root must be a non-empty path")
+        return Path(raw).expanduser().resolve(strict=False)
+
+    @staticmethod
+    def _project_display_name(path: str) -> str:
+        return Path(path).name or path
+
+    @staticmethod
+    def _memory_default() -> dict[str, Any]:
+        return {"content": "", "entries": [], "updatedAt": 0}
+
+    def _migrate_v1_project_groups(self) -> None:
+        rows = self._connection.execute(
+            "SELECT project_root, MIN(created_at_ms) AS created_at, "
+            "MAX(updated_at_ms) AS updated_at FROM sessions GROUP BY project_root"
+        ).fetchall()
+        for row in rows:
+            path = str(self._stored_project_path(row["project_root"]))
+            group_id = "group_" + hashlib.sha256(path.encode()).hexdigest()[:32]
+            self._connection.execute(
+                "INSERT OR IGNORE INTO project_groups "
+                "(id, name, primary_path, created_at_ms, updated_at_ms, last_opened_at_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    group_id,
+                    self._project_display_name(path),
+                    path,
+                    row["created_at"],
+                    row["updated_at"],
+                    row["updated_at"],
+                ),
+            )
+            self._connection.execute(
+                "INSERT OR IGNORE INTO project_group_roots(group_id, path, name, position) "
+                "VALUES (?, ?, ?, 0)",
+                (group_id, path, self._project_display_name(path)),
+            )
+            self._ensure_project_group_settings(group_id)
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def _command_request_hash(self, idempotency_key: str, request: dict[str, Any]) -> str:
+        if len(idempotency_key) > 256:
+            raise ValueError("idempotency_key must not exceed 256 characters")
+        return hashlib.sha256(
+            json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    def _command_result(self, idempotency_key: str, request_hash: str) -> dict[str, Any] | None:
+        if not idempotency_key:
+            return None
+        # Empty Session scope reserves a Host-wide namespace for creation commands.
+        previous = self._connection.execute(
+            "SELECT request_hash, result_json FROM idempotency WHERE session_id = '' AND idempotency_key = ?",
+            (idempotency_key,),
+        ).fetchone()
+        if previous is None:
+            return None
+        if previous["request_hash"] != request_hash:
+            raise RuntimeError("IDEMPOTENCY_CONFLICT")
+        return json.loads(previous["result_json"])
+
+    def create_session(
+        self, project_root: str, title: str, idempotency_key: str = ""
+    ) -> sqlite3.Row | dict[str, Any]:
+        if len(title) > 256:
+            raise ValueError("session title must not exceed 256 characters")
+        root = self.canonical_project_root(project_root)
+        title = title or "Untitled session"
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "CreateSession", "projectRoot": str(root), "title": title},
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            now = self._now_ms()
+            session_id = self._id("sess")
+            self._connection.execute(
+                "INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                (session_id, str(root), title, "active", now, now),
+            )
+            self._append_event(
+                "session.created",
+                session_id,
+                {"projectRoot": str(root), "title": title},
+            )
+            result = self.get_session(session_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, json.dumps(dict(result), sort_keys=True)),
+                )
+            return result
+
+    def enqueue_turn(
+        self,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        task_id: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not session_id or len(session_id) > 256:
+            raise ValueError("session_id must contain 1 to 256 characters")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        if len(task_id) > 256:
+            raise ValueError("task_id must not exceed 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "EnqueueTurn",
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "taskId": task_id,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            queued = self._connection.execute(
+                "SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'queued'",
+                (session_id,),
+            ).fetchone()[0]
+            if queued >= MAX_QUEUED_TURNS_PER_SESSION:
+                raise RuntimeError("TURN_QUEUE_FULL")
+            now = self._next_turn_created_at(session_id)
+            turn_id = self._id("turn")
+            self._connection.execute(
+                "INSERT INTO turns(id, session_id, task_id, runtime_generation, owner, "
+                "lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?, 0, 'queued', ?, ?)",
+                (
+                    turn_id,
+                    session_id,
+                    task_id or None,
+                    runtime_generation,
+                    owner,
+                    secrets.token_hex(32),
+                    now,
+                    now,
+                ),
+            )
+            self._append_event(
+                "turn.queued",
+                session_id,
+                {
+                    "turnId": turn_id,
+                    "runtimeGeneration": runtime_generation,
+                    **({"taskId": task_id} if task_id else {}),
+                },
+            )
+            result = self._turn_admission(self._connection.execute(
+                "SELECT * FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone())
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def start_next_turn(
+        self,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        turn_id: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not session_id or len(session_id) > 256:
+            raise ValueError("session_id must contain 1 to 256 characters")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        if len(turn_id) > 256:
+            raise ValueError("turn_id must not exceed 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "StartNextTurn",
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "turnId": turn_id,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            active = self._connection.execute(
+                "SELECT * FROM turns WHERE session_id = ? AND status IN "
+                "('running', 'cancellation_requested') LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if active is not None:
+                if self._clock() >= active["lease_expires_at_ms"]:
+                    self._interrupt_turn(active, "lease_expired")
+                else:
+                    raise RuntimeError("TURN_BUSY")
+            if turn_id:
+                row = self._connection.execute(
+                    "SELECT * FROM turns WHERE id = ? AND session_id = ? AND status = 'queued'",
+                    (turn_id, session_id),
+                ).fetchone()
+                if row is None:
+                    existing = self._connection.execute(
+                        "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+                        (turn_id, session_id),
+                    ).fetchone()
+                    if existing is None:
+                        raise KeyError("turn not found")
+                    raise RuntimeError("TURN_NOT_QUEUED")
+            else:
+                row = self._connection.execute(
+                    "SELECT * FROM turns WHERE session_id = ? AND status = 'queued' "
+                    "ORDER BY created_at_ms ASC, id ASC LIMIT 1",
+                    (session_id,),
+                ).fetchone()
+            if row is None:
+                result = self._empty_admission()
+            else:
+                if row["runtime_generation"] != runtime_generation:
+                    raise PermissionError("RUNTIME_GENERATION")
+                if row["owner"] != owner:
+                    raise PermissionError("TURN_OWNER")
+                now = self._clock()
+                next_token = secrets.token_hex(32)
+                self._connection.execute(
+                    "UPDATE turns SET status = 'running', lease_token = ?, "
+                    "lease_expires_at_ms = ?, updated_at_ms = ? WHERE id = ?",
+                    (next_token, now + self._lease_duration_ms, now, row["id"]),
+                )
+                started = self._connection.execute(
+                    "SELECT * FROM turns WHERE id = ?", (row["id"],)
+                ).fetchone()
+                self._append_event(
+                    "turn.started",
+                    session_id,
+                    {
+                        "turnId": row["id"],
+                        "runtimeGeneration": runtime_generation,
+                        "queued": True,
+                        **({"taskId": row["task_id"]} if row["task_id"] else {}),
+                    },
+                )
+                result = self._turn_admission(started)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def _turn_cancellation(self, row: sqlite3.Row, *, requested: bool) -> dict[str, Any]:
+        result = json.loads(row["result_json"]) if row["result_json"] else {}
+        return {
+            "turnId": row["id"],
+            "sessionId": row["session_id"],
+            "taskId": row["task_id"] or "",
+            "status": row["status"],
+            "cancellationRequested": requested,
+            "runtimeGeneration": row["runtime_generation"],
+            "eventRevision": self._current_revision(),
+            "resultHash": result.get("resultHash", ""),
+        }
+
+    def cancel_turn(
+        self,
+        turn_id: str,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not turn_id or len(turn_id) > 256 or not session_id or len(session_id) > 256:
+            raise ValueError("turn identity is invalid")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "CancelTurn",
+                "turnId": turn_id,
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "leaseToken": lease_token,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+                (turn_id, session_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError("turn not found")
+            if row["runtime_generation"] != runtime_generation:
+                raise PermissionError("RUNTIME_GENERATION")
+            if row["owner"] != owner:
+                raise PermissionError("TURN_OWNER")
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            if row["status"] == "queued":
+                now = self._clock()
+                self._connection.execute(
+                    "UPDATE turns SET status = 'cancelled', error_code = ?, updated_at_ms = ? WHERE id = ?",
+                    ("user_cancelled", now, turn_id),
+                )
+                self._append_event(
+                    "turn.cancelled",
+                    session_id,
+                    {
+                        "turnId": turn_id,
+                        "status": "cancelled",
+                        "reason": "user_cancelled",
+                        **({"taskId": row["task_id"]} if row["task_id"] else {}),
+                    },
+                )
+                cancelled = self._connection.execute(
+                    "SELECT * FROM turns WHERE id = ?", (turn_id,)
+                ).fetchone()
+                result = self._turn_cancellation(cancelled, requested=False)
+            elif row["status"] == "running":
+                if row["lease_token"] != lease_token:
+                    raise PermissionError("TURN_LEASE")
+                if self._clock() >= row["lease_expires_at_ms"]:
+                    self._interrupt_turn(row, "lease_expired")
+                    result = self._turn_cancellation(
+                        self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone(),
+                        requested=False,
+                    )
+                else:
+                    now = self._clock()
+                    self._connection.execute(
+                        "UPDATE turns SET status = 'cancellation_requested', updated_at_ms = ? WHERE id = ?",
+                        (now, turn_id),
+                    )
+                    self._append_event(
+                        "turn.cancel_requested",
+                        session_id,
+                        {
+                            "turnId": turn_id,
+                            "status": "cancellation_requested",
+                            **({"taskId": row["task_id"]} if row["task_id"] else {}),
+                        },
+                    )
+                    requested_row = self._connection.execute(
+                        "SELECT * FROM turns WHERE id = ?", (turn_id,)
+                    ).fetchone()
+                    result = self._turn_cancellation(requested_row, requested=True)
+            elif row["status"] == "cancellation_requested":
+                if row["lease_token"] != lease_token:
+                    raise PermissionError("TURN_LEASE")
+                result = self._turn_cancellation(row, requested=True)
+            else:
+                result = self._turn_cancellation(row, requested=False)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def get_session(self, session_id: str) -> sqlite3.Row:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("session not found")
+        return row
+
+    def _ensure_project_group_settings(self, group_id: str) -> None:
+        self._connection.execute(
+            "INSERT OR IGNORE INTO project_group_settings "
+            "(group_id, memory_json, instructions, updated_at_ms) VALUES (?, ?, '', 0)",
+            (group_id, json.dumps(self._memory_default(), sort_keys=True)),
+        )
+
+    def _group_row(self, group_id: str) -> sqlite3.Row:
+        row = self._connection.execute(
+            "SELECT * FROM project_groups WHERE id = ?", (group_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError("project group not found")
+        return row
+
+    def _group_record(self, group_id: str) -> dict[str, Any]:
+        group = self._group_row(group_id)
+        roots = self._connection.execute(
+            "SELECT path, name, position FROM project_group_roots "
+            "WHERE group_id = ? ORDER BY position ASC",
+            (group_id,),
+        ).fetchall()
+        if not roots or roots[0]["path"] != group["primary_path"]:
+            raise ValueError("project group primary root must be first")
+        detached_paths = json.loads(group["detached_paths_json"])
+        if not isinstance(detached_paths, list) or not all(
+            isinstance(path, str) for path in detached_paths
+        ):
+            raise ValueError("project group detached roots are invalid")
+        return {
+            "id": group["id"],
+            "name": group["name"],
+            "primaryPath": group["primary_path"],
+            "roots": [dict(root) for root in roots],
+            "createdAt": group["created_at_ms"],
+            "updatedAt": group["updated_at_ms"],
+            "pinned": bool(group["pinned"]),
+            "lastOpenedAt": group["last_opened_at_ms"],
+            "legacy": False,
+            "detachedPaths": detached_paths,
+        }
+
+    def list_project_groups(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT id FROM project_groups ORDER BY pinned DESC, "
+                "last_opened_at_ms DESC, lower(name) ASC"
+            ).fetchall()
+            return [self._group_record(row["id"]) for row in rows]
+
+    def project_group_for_path(self, path: str) -> dict[str, Any] | None:
+        canonical = str(self._stored_project_path(path))
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT group_id FROM project_group_roots WHERE path = ?", (canonical,)
+            ).fetchone()
+            return self._group_record(row["group_id"]) if row else None
+
+    def create_project_group(
+        self, name: str, paths: list[str]
+    ) -> dict[str, Any]:
+        name = name.strip()
+        if not name or len(name) > MAX_PROJECT_GROUP_NAME_CHARS:
+            raise ValueError("project group name is invalid")
+        selected: list[str] = []
+        for raw in paths:
+            path = self._stored_project_path(raw)
+            if not path.is_dir():
+                raise ValueError(f"project group root is not a directory: {path}")
+            value = str(path)
+            if value in selected:
+                continue
+            selected.append(value)
+        if not selected:
+            raise ValueError("project group requires at least one folder")
+        now = self._now_ms()
+        group_id = self._id("group")
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            for path in selected:
+                owner = self._connection.execute(
+                    "SELECT group_id FROM project_group_roots WHERE path = ?", (path,)
+                ).fetchone()
+                if owner is not None:
+                    raise ValueError(f"folder already belongs to a project group: {path}")
+            self._connection.execute(
+                "INSERT INTO project_groups "
+                "(id, name, primary_path, created_at_ms, updated_at_ms, last_opened_at_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (group_id, name, selected[0], now, now, now),
+            )
+            self._connection.executemany(
+                "INSERT INTO project_group_roots(group_id, path, name, position) VALUES (?, ?, ?, ?)",
+                [
+                    (group_id, path, self._project_display_name(path), position)
+                    for position, path in enumerate(selected)
+                ],
+            )
+            self._ensure_project_group_settings(group_id)
+            return self._group_record(group_id)
+
+    def update_project_group(
+        self,
+        group_id: str,
+        name: str,
+        paths: list[str],
+        primary: str | None = None,
+    ) -> dict[str, Any]:
+        name = name.strip()
+        if not name or len(name) > MAX_PROJECT_GROUP_NAME_CHARS:
+            raise ValueError("project group name is invalid")
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            current = self._group_row(group_id.strip())
+            current_roots = {
+                row["path"] for row in self._connection.execute(
+                    "SELECT path FROM project_group_roots WHERE group_id = ?", (group_id,)
+                )
+            }
+            selected: list[str] = []
+            for raw in paths:
+                value = str(self._stored_project_path(raw))
+                if value in selected:
+                    continue
+                if value not in current_roots and not Path(value).is_dir():
+                    raise ValueError(f"project group root is not a directory: {value}")
+                owner = self._connection.execute(
+                    "SELECT group_id FROM project_group_roots WHERE path = ?", (value,)
+                ).fetchone()
+                if owner is not None and owner["group_id"] != group_id:
+                    raise ValueError(f"folder already belongs to a project group: {value}")
+                selected.append(value)
+            if not selected:
+                raise ValueError("project group requires at least one folder")
+            requested_primary = (
+                str(self._stored_project_path(primary)) if primary else current["primary_path"]
+            )
+            if requested_primary not in selected:
+                raise ValueError("the primary folder must be one of the group folders")
+            removed = current_roots.difference(selected)
+            if removed:
+                placeholders = ",".join("?" for _ in removed)
+                used = self._connection.execute(
+                    f"SELECT 1 FROM sessions WHERE project_root IN ({placeholders}) LIMIT 1",
+                    tuple(removed),
+                ).fetchone()
+                if used is not None:
+                    raise PermissionError("cannot detach a root still used by a Session")
+            ordered = [requested_primary] + [path for path in selected if path != requested_primary]
+            detached_paths = json.loads(current["detached_paths_json"])
+            if not isinstance(detached_paths, list) or not all(
+                isinstance(path, str) for path in detached_paths
+            ):
+                raise ValueError("project group detached roots are invalid")
+            for path in sorted(removed):
+                if path not in detached_paths:
+                    detached_paths.append(path)
+            detached_paths = [path for path in detached_paths if path not in ordered]
+            now = self._now_ms()
+            self._connection.execute(
+                "UPDATE project_groups SET name = ?, primary_path = ?, updated_at_ms = ?, "
+                "detached_paths_json = ? WHERE id = ?",
+                (name, ordered[0], now, json.dumps(detached_paths), group_id),
+            )
+            self._connection.execute(
+                "DELETE FROM project_group_roots WHERE group_id = ?", (group_id,)
+            )
+            self._connection.executemany(
+                "INSERT INTO project_group_roots(group_id, path, name, position) VALUES (?, ?, ?, ?)",
+                [
+                    (group_id, path, self._project_display_name(path), position)
+                    for position, path in enumerate(ordered)
+                ],
+            )
+            return self._group_record(group_id)
+
+    def rename_project_group(self, group_id: str, name: str) -> dict[str, Any]:
+        name = name.strip()
+        if not name or len(name) > MAX_PROJECT_GROUP_NAME_CHARS:
+            raise ValueError("project group name is invalid")
+        with self._lock, self._connection:
+            self._group_row(group_id.strip())
+            self._connection.execute(
+                "UPDATE project_groups SET name = ?, updated_at_ms = ? WHERE id = ?",
+                (name, self._now_ms(), group_id),
+            )
+            return self._group_record(group_id)
+
+    def get_project_group_memory(self, group_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._group_row(group_id)
+            self._ensure_project_group_settings(group_id)
+            row = self._connection.execute(
+                "SELECT memory_json FROM project_group_settings WHERE group_id = ?", (group_id,)
+            ).fetchone()
+            return json.loads(row["memory_json"])
+
+    def set_project_group_memory(
+        self, group_id: str, entries: Any
+    ) -> dict[str, Any]:
+        if not isinstance(entries, list):
+            raise ValueError("project memory entries must be an array")
+        normalized = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not all(
+                isinstance(entry.get(key), str) for key in ("id", "title", "content")
+            ):
+                raise ValueError("project memory entries are invalid")
+            normalized.append({key: entry[key] for key in ("id", "title", "content")})
+        content = "\n\n".join(f"## {entry['title']}\n\n{entry['content']}" for entry in normalized)
+        if len(content.encode()) > MAX_PROJECT_MEMORY_BYTES:
+            raise ValueError(f"project memory exceeds {MAX_PROJECT_MEMORY_BYTES} bytes")
+        value = {"content": content, "entries": normalized, "updatedAt": self._now_ms()}
+        with self._lock, self._connection:
+            self._group_row(group_id)
+            self._ensure_project_group_settings(group_id)
+            self._connection.execute(
+                "UPDATE project_group_settings SET memory_json = ?, updated_at_ms = ? WHERE group_id = ?",
+                (json.dumps(value, sort_keys=True), value["updatedAt"], group_id),
+            )
+        return value
+
+    def get_project_group_instructions(self, group_id: str) -> str:
+        with self._lock:
+            self._group_row(group_id)
+            self._ensure_project_group_settings(group_id)
+            row = self._connection.execute(
+                "SELECT instructions FROM project_group_settings WHERE group_id = ?", (group_id,)
+            ).fetchone()
+            return str(row["instructions"])
+
+    def set_project_group_instructions(self, group_id: str, content: str) -> str:
+        if not isinstance(content, str) or len(content.encode()) > MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES:
+            raise ValueError(f"project instructions exceed {MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES} bytes")
+        with self._lock, self._connection:
+            self._group_row(group_id)
+            self._ensure_project_group_settings(group_id)
+            self._connection.execute(
+                "UPDATE project_group_settings SET instructions = ?, updated_at_ms = ? WHERE group_id = ?",
+                (content, self._now_ms(), group_id),
+            )
+        return content
+
+    def project_group_context(self, path: str) -> dict[str, Any] | None:
+        group = self.project_group_for_path(path)
+        if group is None:
+            return None
+        return {
+            "groupId": group["id"],
+            "roots": group["roots"],
+            "instructions": self.get_project_group_instructions(group["id"]),
+            "memory": self.get_project_group_memory(group["id"]),
+        }
+
+    def transcript(self, session_id: str) -> list[sqlite3.Row]:
+        with self._lock:
+            self.get_session(session_id)
+            return self._connection.execute(
+                """
+                SELECT turn_messages.* FROM turn_messages
+                JOIN turns ON turns.id = turn_messages.turn_id
+                WHERE turns.session_id = ?
+                ORDER BY turn_messages.turn_id, turn_messages.sequence
+                """,
+                (session_id,),
+            ).fetchall()
+
+    def get_session_detail(self, session_id: str) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        return {
+            **dict(session),
+            "messages": [json.loads(row["message_json"]) for row in self.transcript(session_id)],
+        }
+
+    def _recover_running_turns(self) -> None:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            rows = self._connection.execute(
+                "SELECT * FROM turns WHERE status IN ('running', 'cancellation_requested') "
+                "ORDER BY created_at_ms"
+            ).fetchall()
+            for row in rows:
+                self._interrupt_turn(row, "host_restart")
+
+    def _interrupt_turn(self, row: sqlite3.Row, reason: str) -> None:
+        if row["status"] not in ACTIVE_TURN_STATUSES:
+            return
+        now = self._clock()
+        self._connection.execute(
+            "UPDATE turns SET status = 'interrupted', error_code = ?, updated_at_ms = ? WHERE id = ?",
+            (reason, now, row["id"]),
+        )
+        payload = {
+            "turnId": row["id"],
+            "status": "interrupted",
+            "reason": reason,
+            "runtimeGeneration": row["runtime_generation"],
+        }
+        if row["task_id"]:
+            payload["taskId"] = row["task_id"]
+        self._append_event("turn.interrupted", row["session_id"], payload)
+
+    def _turn_admission(self, row: sqlite3.Row, *, found: bool = True) -> dict[str, Any]:
+        queue_position = 0
+        if row["status"] == "queued":
+            queue_position = int(self._connection.execute(
+                "SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'queued' "
+                "AND (created_at_ms < ? OR (created_at_ms = ? AND id <= ?))",
+                (row["session_id"], row["created_at_ms"], row["created_at_ms"], row["id"]),
+            ).fetchone()[0])
+        return {
+            "found": found,
+            "id": row["id"],
+            "session_id": row["session_id"],
+            "task_id": row["task_id"] or "",
+            "runtime_generation": row["runtime_generation"],
+            "owner": row["owner"],
+            "lease_token": row["lease_token"] if row["status"] == "running" else "",
+            "lease_expires_at_ms": row["lease_expires_at_ms"] if row["status"] == "running" else 0,
+            "status": row["status"],
+            "queue_position": queue_position,
+        }
+
+    @staticmethod
+    def _empty_admission() -> dict[str, Any]:
+        return {
+            "found": False,
+            "id": "",
+            "session_id": "",
+            "task_id": "",
+            "runtime_generation": 0,
+            "owner": "",
+            "lease_token": "",
+            "lease_expires_at_ms": 0,
+            "status": "idle",
+            "queue_position": 0,
+        }
+
+    def _turn_for_lease(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+        *,
+        allow_cancellation: bool = False,
+    ) -> sqlite3.Row:
+        row = self._connection.execute(
+            "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+            (turn_id, session_id),
+        ).fetchone()
+        if row is None:
+            raise KeyError("turn not found")
+        if row["task_id"] or task_id:
+            if row["task_id"] != task_id:
+                raise PermissionError("TURN_TASK")
+        if row["status"] == "interrupted":
+            raise PermissionError("TURN_INTERRUPTED")
+        if row["status"] == "cancellation_requested" and not allow_cancellation:
+            raise PermissionError("TURN_CANCELLED")
+        if row["status"] not in {"running", "cancellation_requested"}:
+            raise PermissionError("TURN_TERMINAL")
+        if row["runtime_generation"] != runtime_generation:
+            raise PermissionError("RUNTIME_GENERATION")
+        if row["owner"] != owner:
+            raise PermissionError("TURN_OWNER")
+        if row["lease_token"] != lease_token:
+            raise PermissionError("TURN_LEASE")
+        if self._clock() >= row["lease_expires_at_ms"] and not allow_cancellation:
+            self._interrupt_turn(row, "lease_expired")
+            # Preserve the terminal fence even though the caller receives an RPC error.
+            self._connection.commit()
+            raise PermissionError("LEASE_EXPIRED")
+        return row
+
+    def _renew_turn_lease(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+        event_type: str,
+    ) -> dict[str, Any]:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self._turn_for_lease(
+                turn_id, session_id, task_id, runtime_generation, owner, lease_token
+            )
+            next_token = secrets.token_hex(32)
+            now = self._clock()
+            expires = now + self._lease_duration_ms
+            self._connection.execute(
+                "UPDATE turns SET lease_token = ?, lease_expires_at_ms = ?, updated_at_ms = ? WHERE id = ?",
+                (next_token, expires, now, turn_id),
+            )
+            self._append_event(
+                event_type,
+                session_id,
+                {
+                    "turnId": turn_id,
+                    "runtimeGeneration": runtime_generation,
+                    **({"taskId": task_id} if task_id else {}),
+                },
+            )
+            return dict(self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone())
+
+    def renew_turn_lease(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+    ) -> dict[str, Any]:
+        return self._renew_turn_lease(
+            turn_id, session_id, task_id, runtime_generation, owner, lease_token,
+            "turn.lease_renewed",
+        )
+
+    def reconnect_turn(
+        self,
+        turn_id: str,
+        session_id: str,
+        task_id: str,
+        runtime_generation: int,
+        owner: str,
+        lease_token: str,
+    ) -> dict[str, Any]:
+        return self._renew_turn_lease(
+            turn_id, session_id, task_id, runtime_generation, owner, lease_token,
+            "turn.reconnected",
+        )
+
+    def begin_turn(
+        self,
+        session_id: str,
+        *,
+        runtime_generation: int,
+        owner: str,
+        task_id: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        if not session_id or len(session_id) > 256:
+            raise ValueError("session_id must contain 1 to 256 characters")
+        if type(runtime_generation) is not int or runtime_generation <= 0:
+            raise ValueError("runtime_generation must be a positive integer")
+        if not owner or len(owner) > 256:
+            raise ValueError("owner must contain 1 to 256 characters")
+        if len(task_id) > 256:
+            raise ValueError("task_id must not exceed 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "BeginTurn",
+                "sessionId": session_id,
+                "runtimeGeneration": runtime_generation,
+                "owner": owner,
+                "taskId": task_id,
+            },
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            running = self._connection.execute(
+                "SELECT * FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested') LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if running is not None:
+                if self._clock() >= running["lease_expires_at_ms"]:
+                    self._interrupt_turn(running, "lease_expired")
+                elif running["runtime_generation"] != runtime_generation:
+                    self._interrupt_turn(running, "runtime_replaced")
+                else:
+                    raise RuntimeError("TURN_BUSY")
+            queued = self._connection.execute(
+                "SELECT 1 FROM turns WHERE session_id = ? AND status = 'queued' LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if queued is not None:
+                raise RuntimeError("TURN_QUEUE_PENDING")
+            now = self._next_turn_created_at(session_id)
+            turn_id = self._id("turn")
+            lease_token = secrets.token_hex(32)
+            self._connection.execute(
+                """
+                INSERT INTO turns(
+                    id, session_id, task_id, runtime_generation, owner, lease_token,
+                    lease_expires_at_ms, status, created_at_ms, updated_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)
+                """,
+                (
+                    turn_id, session_id, task_id or None, runtime_generation, owner, lease_token,
+                    now + self._lease_duration_ms, now, now,
+                ),
+            )
+            self._append_event(
+                "turn.started",
+                session_id,
+                {
+                    "turnId": turn_id,
+                    "runtimeGeneration": runtime_generation,
+                    **({"taskId": task_id} if task_id else {}),
+                },
+            )
+            result = self._turn_admission(self._connection.execute(
+                "SELECT * FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone())
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES ('', ?, ?, ?)",
+                    (idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    @staticmethod
+    def _validate_turn_message(message: object) -> dict[str, Any]:
+        if not isinstance(message, dict):
+            raise ValueError("turn messages must be JSON objects")
+        role = message.get("role")
+        if role not in {"user", "assistant", "system"}:
+            raise ValueError("no-tool turns may not persist tool messages")
+        if not isinstance(message.get("id"), str) or not message["id"]:
+            raise ValueError("turn messages require an id")
+        if "toolCallId" in message or "toolName" in message or "tool_calls" in message:
+            raise ValueError("no-tool turns may not persist tool calls")
+        return message
+
+    def commit_turn_result(self, proposal: dict[str, Any]) -> dict[str, Any]:
+        required = ("turnId", "sessionId", "runtimeGeneration", "owner", "leaseToken", "status", "messages")
+        if any(key not in proposal for key in required):
+            raise ValueError("turn result proposal is incomplete")
+        if proposal["status"] not in {"completed", "error", "cancelled"}:
+            raise ValueError("turn result status must be completed, error, or cancelled")
+        if not isinstance(proposal["messages"], list) or not proposal["messages"]:
+            raise ValueError("turn result must contain messages")
+        messages = [self._validate_turn_message(message) for message in proposal["messages"]]
+        proposal_hash = hashlib.sha256(self._json(proposal).encode("utf-8")).hexdigest()
+        turn_id = str(proposal["turnId"])
+        session_id = str(proposal["sessionId"])
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE id = ? AND session_id = ?", (turn_id, session_id)
+            ).fetchone()
+            if row is None:
+                raise KeyError("turn not found")
+            if row["status"] not in {"running", "cancellation_requested"}:
+                if row["proposal_hash"] == proposal_hash and row["result_json"]:
+                    return json.loads(row["result_json"])
+                if row["status"] == "cancellation_requested":
+                    raise PermissionError("TURN_CANCELLED")
+                if row["status"] == "interrupted":
+                    raise PermissionError("TURN_INTERRUPTED")
+                if row["status"] == "cancelled":
+                    raise PermissionError("TURN_CANCELLED")
+                raise RuntimeError("IDEMPOTENCY_CONFLICT")
+            self._turn_for_lease(
+                turn_id,
+                session_id,
+                str(proposal.get("taskId") or ""),
+                proposal["runtimeGeneration"],
+                proposal["owner"],
+                proposal["leaseToken"],
+                # A cancelled result is valid only after Host has durably
+                # recorded cancellation_requested. Never let it bypass an
+                # expired lease on a still-running turn.
+                allow_cancellation=(
+                    row["status"] == "cancellation_requested"
+                    and proposal["status"] == "cancelled"
+                ),
+            )
+            if row["status"] == "cancellation_requested" and proposal["status"] != "cancelled":
+                raise PermissionError("TURN_CANCELLED")
+            usage = proposal.get("usage")
+            notification = proposal.get("notification")
+            usage_json = self._json(usage) if usage is not None else None
+            notification_json = self._json(notification) if notification is not None else None
+            now = self._clock()
+            for sequence, message in enumerate(messages):
+                self._connection.execute(
+                    "INSERT INTO turn_messages(turn_id, sequence, message_json) VALUES (?, ?, ?)",
+                    (turn_id, sequence, self._json(message)),
+                )
+            if usage_json is not None:
+                self._connection.execute(
+                    "INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)", (turn_id, usage_json)
+                )
+            if notification_json is not None:
+                self._connection.execute(
+                    "INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)",
+                    (turn_id, notification_json),
+                )
+            error_code = proposal.get("errorCode")
+            result = {
+                "turnId": turn_id,
+                "sessionId": session_id,
+                "taskId": row["task_id"] or "",
+                "status": proposal["status"],
+                "runtimeGeneration": row["runtime_generation"],
+                "messages": messages,
+                "usage": usage,
+                "notification": notification,
+                "errorCode": error_code,
+                "resultHash": proposal_hash,
+            }
+            self._connection.execute(
+                """
+                UPDATE turns SET status = ?, proposal_hash = ?, result_json = ?,
+                    usage_json = ?, notification_json = ?, error_code = ?, updated_at_ms = ?
+                WHERE id = ?
+                """,
+                (
+                    proposal["status"], proposal_hash, self._json(result), usage_json,
+                    notification_json, error_code, now, turn_id,
+                ),
+            )
+            self._append_event(
+                {
+                    "completed": "turn.completed",
+                    "error": "turn.failed",
+                    "cancelled": "turn.cancelled",
+                }[proposal["status"]],
+                session_id,
+                {
+                    "turnId": turn_id,
+                    "status": proposal["status"],
+                    **({"errorCode": error_code} if isinstance(error_code, str) else {}),
+                },
+            )
+            event_revision = self._current_revision()
+            result["eventRevision"] = event_revision
+            self._connection.execute(
+                "UPDATE turns SET result_json = ? WHERE id = ?",
+                (self._json(result), turn_id),
+            )
+            return result
+
+    def get_turn(self, turn_id: str) -> sqlite3.Row:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("turn not found")
+        return row
+    def grant_capability(
+        self, session_id: str, project_root: str, capability: str, capability_class: str,
+        idempotency_key: str = "",
+    ) -> sqlite3.Row | dict[str, Any]:
+        root = self.canonical_project_root(project_root)
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {
+                "operation": "GrantCapability", "sessionId": session_id,
+                "projectRoot": str(root), "capability": capability,
+                "capabilityClass": capability_class,
+            },
+        )
+        failure = None
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash)
+            if previous is not None:
+                return previous
+            try:
+                session = self.get_session(session_id)
+                if str(root) != session["project_root"]:
+                    raise PermissionError("capability grant project does not match session")
+                if capability != "read" or capability_class != "workspace.read":
+                    raise PermissionError("only workspace.read is available in the first slice")
+            except (PermissionError, ValueError, OSError) as error:
+                failure = error
+                self._append_event(
+                    "audit.capability.denied", session_id,
+                    self._audit_payload(session, "denied", "denied") | {"operation": "grant", "reason": "invalid_scope"},
+                )
+            else:
+                now = self._now_ms()
+                grant_id = self._id("grant")
+                self._connection.execute(
+                    "INSERT INTO capability_grants(id, session_id, project_root, capability, capability_class, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                    (grant_id, session_id, str(root), capability, capability_class, now),
+                )
+                self._append_event(
+                    "capability.granted", session_id,
+                    self._audit_payload(session, "allowed", "granted") | {"grantId": grant_id},
+                )
+                result = self._connection.execute(
+                    "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
+                ).fetchone()
+                if idempotency_key:
+                    self._connection.execute(
+                        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                        (idempotency_key, request_hash, json.dumps(dict(result), sort_keys=True)),
+                    )
+                return result
+        raise failure
+
+    def revoke_capability(
+        self, session_id: str, project_root: str, grant_id: str
+    ) -> sqlite3.Row:
+        failure = None
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            session = self.get_session(session_id)
+            try:
+                root = self.canonical_project_root(project_root)
+                if str(root) != session["project_root"]:
+                    raise PermissionError("capability revocation project does not match session")
+                if not grant_id or len(grant_id) > 256:
+                    raise ValueError("grant_id must contain 1 to 256 characters")
+                row = self._connection.execute(
+                    "SELECT * FROM capability_grants WHERE id = ? AND session_id = ? AND project_root = ?",
+                    (grant_id, session_id, str(root)),
+                ).fetchone()
+                if row is None:
+                    raise PermissionError("capability grant does not match session scope")
+            except (PermissionError, ValueError, OSError) as error:
+                failure = error
+                self._append_event(
+                    "audit.capability.denied", session_id,
+                    self._audit_payload(session, "denied", "denied") | {"operation": "revoke", "reason": "invalid_scope"},
+                )
+            else:
+                if not row["revoked"]:
+                    self._connection.execute(
+                        "UPDATE capability_grants SET revoked = 1 WHERE id = ?", (grant_id,)
+                    )
+                    self._append_event(
+                        "capability.revoked", session_id,
+                        self._audit_payload(session, "allowed", "revoked") | {"grantId": grant_id},
+                    )
+                return self._connection.execute(
+                    "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
+                ).fetchone()
+        raise failure
+
+    def has_capability(self, session_id: str, capability: str, capability_class: str) -> bool:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = ? AND capability_class = ? AND revoked = 0 LIMIT 1",
+                (session_id, capability, capability_class),
+            ).fetchone()
+        return row is not None
+
+    def execute_read(
+        self,
+        session_id: str,
+        tool_call_id: str,
+        args: dict[str, Any],
+        idempotency_key: str,
+        *,
+        turn_id: str = "",
+        task_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+    ) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        if not idempotency_key or len(idempotency_key) > 256:
+            raise ValueError("idempotency_key must contain 1 to 256 characters")
+        if not tool_call_id or len(tool_call_id) > 256:
+            raise ValueError("tool_call_id must contain 1 to 256 characters")
+        request_hash = hashlib.sha256(
+            json.dumps(
+                {"tool": "Read", "toolCallId": tool_call_id, "args": args},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+        # Serialize the check, side effect, and result insert so one key cannot
+        # execute twice when duplicate requests arrive concurrently.
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._connection.execute(
+                "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
+                (session_id, idempotency_key),
+            ).fetchone()
+            if previous is not None and previous["request_hash"] == request_hash:
+                return json.loads(previous["result_json"])
+            admitted = False
+            failure = None
+            try:
+                if previous is not None:
+                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                if turn_id:
+                    if not task_id and runtime_generation <= 0:
+                        raise ValueError("Turn tool calls require lease ownership")
+                    self._turn_for_lease(
+                        turn_id,
+                        session_id,
+                        task_id,
+                        runtime_generation,
+                        owner,
+                        lease_token,
+                    )
+                if not self.has_capability(session_id, "read", "workspace.read"):
+                    raise PermissionError("workspace.read capability is not granted")
+                admitted = True
+                raw_path = args.get("path")
+                if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
+                    raise ValueError("Read path must be a non-empty string")
+                root = Path(session["project_root"])
+                candidate = (root / raw_path).resolve(strict=True)
+                if candidate != root and root not in candidate.parents:
+                    raise PermissionError("Read path escapes the session project")
+                max_bytes = args.get("maxBytes", 1_048_576)
+                if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 1_048_576:
+                    raise ValueError("maxBytes must be between 1 and 1048576")
+                data = self._read_file(candidate, max_bytes)
+                truncated = len(data) > max_bytes
+                data = data[:max_bytes]
+                result = {
+                    "status": "succeeded",
+                    "content": [{"kind": "text", "text": data.decode("utf-8", errors="replace")}],
+                    "truncated": truncated,
+                    "toolCallId": tool_call_id,
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                }
+            except (PermissionError, ValueError, OSError, RuntimeError) as error:
+                failure = error
+                result = None
+            denied = not admitted or isinstance(failure, (PermissionError, ValueError, RuntimeError))
+            audit = self._audit_payload(
+                session, "denied" if denied else "allowed",
+                "succeeded" if failure is None else ("denied" if denied else "failed"),
+            ) | {"toolCallId": tool_call_id, "requestHash": request_hash}
+            summary = {}
+            if isinstance(args.get("path"), str):
+                summary["pathHash"] = hashlib.sha256(args["path"].encode(errors="surrogatepass")).hexdigest()
+            limit = args.get("maxBytes", 1_048_576)
+            if type(limit) is int and 0 < limit <= 1_048_576:
+                summary["maxBytes"] = limit
+            audit["argumentSummary"] = summary
+            if failure is not None:
+                audit["reason"] = (
+                    "permission_denied" if isinstance(failure, PermissionError) else
+                    "invalid_argument" if isinstance(failure, ValueError) else
+                    "idempotency_conflict" if isinstance(failure, RuntimeError) else
+                    "not_found" if isinstance(failure, FileNotFoundError) else "unsafe_path_or_io"
+                )
+            else:
+                audit.update({"size": result["size"], "sha256": result["sha256"]})
+            self._append_event("audit.read", session_id, audit)
+            if failure is None:
+                revision = self._append_event(
+                    "tool.succeeded",
+                    session_id,
+                    {"toolCallId": tool_call_id, "toolName": "Read", "size": result["size"]},
+                )
+                result["eventRevision"] = revision
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+                )
+                return result
+        # Denials are durable even though the caller receives an RPC error.
+        raise failure
+
+    @staticmethod
+    def _audit_payload(session: sqlite3.Row, decision: str, outcome: str) -> dict[str, Any]:
+        return {
+            "principal": "electron-main",
+            "sessionId": session["id"],
+            "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
+            "capability": "read",
+            "capabilityClass": "workspace.read",
+            "decision": decision,
+            "outcome": outcome,
+        }
+
+    @staticmethod
+    def _read_file(candidate: Path, max_bytes: int) -> bytes:
+        # Anchor every directory by descriptor; resolve() alone has a symlink race.
+        directory = os.open(candidate.anchor, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in candidate.parts[1:-1]:
+                next_directory = os.open(
+                    part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory
+                )
+                os.close(directory)
+                directory = next_directory
+            fd = os.open(
+                candidate.name,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=directory,
+            )
+            with os.fdopen(fd, "rb") as file:
+                if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                    raise ValueError("Read path must be a regular file")
+                return file.read(max_bytes + 1)
+        finally:
+            os.close(directory)
+
+    def snapshot(
+        self, session_id: str, last_seen_revision: int, snapshot_revision: int = 0
+    ) -> dict[str, Any]:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN")
+            session = self.get_session(session_id)
+            current = self._current_revision()
+            target = snapshot_revision or current
+            if not 0 <= last_seen_revision <= target <= current:
+                raise ValueError("event revision is outside the available history")
+            rows = self._connection.execute(
+                "SELECT * FROM events WHERE session_id = ? AND revision > ? AND revision <= ? ORDER BY revision ASC LIMIT 257",
+                (session_id, last_seen_revision, target),
+            ).fetchall()
+            turns = self._connection.execute(
+                """
+                SELECT id, session_id, task_id, status, runtime_generation, owner,
+                       lease_expires_at_ms, error_code, result_json,
+                       CASE WHEN status = 'queued' THEN (
+                           SELECT COUNT(*) FROM turns queued
+                           WHERE queued.session_id = turns.session_id
+                             AND queued.status = 'queued'
+                             AND (queued.created_at_ms < turns.created_at_ms
+                               OR (queued.created_at_ms = turns.created_at_ms AND queued.id <= turns.id))
+                       ) ELSE 0 END AS queue_position
+                FROM turns WHERE session_id = ? ORDER BY created_at_ms ASC
+                """,
+                (session_id,),
+            ).fetchall()
+        has_more = len(rows) > 256
+        rows = rows[:256]
+        return {
+            "session": session,
+            "event_revision": target,
+            "events": rows,
+            "requires_full_refresh": False,
+            "has_more": has_more,
+            "next_revision": rows[-1]["revision"] if has_more else target,
+            "turns": turns,
+        }
+
+    def events_after(self, session_id: str, after_revision: int) -> list[sqlite3.Row]:
+        with self._lock:
+            self.get_session(session_id)
+            if not 0 <= after_revision <= self._current_revision():
+                raise ValueError("event revision is outside the available history")
+            pending = self._connection.execute(
+                "SELECT revision FROM events WHERE session_id = ? AND revision > ? ORDER BY revision LIMIT 1 OFFSET ?",
+                (session_id, after_revision, MAX_PENDING_EVENTS),
+            ).fetchone()
+            if pending is not None:
+                raise OverflowError("subscription fell behind; recover with GetSnapshot pagination")
+            return self._connection.execute(
+                "SELECT * FROM events WHERE session_id = ? AND revision > ? ORDER BY revision ASC LIMIT 128",
+                (session_id, after_revision),
+            ).fetchall()
+
+    def _current_revision(self) -> int:
+        row = self._connection.execute("SELECT COALESCE(MAX(revision), 0) AS value FROM events").fetchone()
+        return int(row["value"])
+
+    def _append_event(self, event_type: str, session_id: str, payload: dict[str, Any]) -> int:
+        payload_json = json.dumps(payload, sort_keys=True)
+        if len(payload_json.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
+            raise ValueError("event payload exceeds 4096 bytes")
+        cursor = self._connection.execute(
+            "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
+            (
+                self._id("evt"),
+                event_type,
+                session_id,
+                payload_json,
+            event_type in {"turn.completed", "turn.failed", "turn.interrupted", "turn.cancelled"}
+            or event_type.endswith("succeeded"),
+            ),
+        )
+        return int(cursor.lastrowid)

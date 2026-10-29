@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-09-26.1
+Policy-Sync: 2026-10-29.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -969,3 +969,19 @@ not actually executed.
   otherwise the critical constraints get diluted.
 * Every change here bumps `Policy-Sync` in both this file and
   `CLAUDE.md`, and passes `pnpm check:agent-policy`.
+
+## Agent skills
+
+### Issue tracker
+
+Before reading or publishing issues and specs, use the local Markdown
+tracker defined in `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Before assigning triage state, read `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Before domain analysis, read the single-context conventions in
+`docs/agents/domain.md`.

@@ -1,0 +1,7 @@
+{
+  "name": "@pi-desktop/host-protocol",
+  "version": "0.21.0",
+  "private": true,
+  "description": "Cross-language Protobuf contracts for the local Python Host",
+  "files": ["proto"]
+}

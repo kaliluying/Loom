@@ -27,6 +27,209 @@
 
 ## 1. Goals
 
+### E2E-PYTHON-HOST-permissioned-read-recovery
+
+- **Entry:** `pnpm test:e2e:python-host` and
+  `pnpm test:e2e:python-host-electron` after `uv sync --locked --project
+  apps/python-host --group dev` and workspace dependency builds.
+- **Preconditions:** Isolated request worktree, macOS/Linux Unix sockets,
+  existing Python/Node/Electron toolchains, no real provider or user profile.
+- **Steps:** Bootstrap a Python Host with a private token; reject unauthenticated
+  commands and another Principal. Discard first Session/grant responses to model
+  response loss and recover original identities with concurrent retries through
+  canonical project aliases. Reject command key reuse with a changed operation,
+  title, project, or Session. Deny Read before a grant, reject a different project
+  scope and symlink escape, grant `workspace.read`, Read, retry concurrently and
+  reject an idempotency conflict. Revoke the grant, repeat the revoke, deny a
+  later Read, and reject revoke attempts from another Session or project.
+  Receive/cancel event streams, stop/restart Host, reject its old token, and
+  recover the Session, original grant and Read results, revoked grant, redacted
+  audit events, Snapshot and event stream.
+- **Expected:** One committed identity/event for duplicate Session/grant
+  commands, including after restart; one result/event for duplicate reads;
+  revocation is authenticated, idempotent and prevents later admission; a Read
+  admitted before a controlled concurrent revoke completes before revocation
+  commits; project and Session boundaries remain enforced; audit payloads
+  contain no raw contents, paths, credentials, full arguments or error text;
+  reconnect neither loses nor duplicates persisted events. Normal desktop Host
+  selection is unchanged.
+- **Coverage:** Shared real process scenario
+  `scripts/e2e/python-host-scenario.mts`; `apps/python-host/tests/` adds
+  command state/event/cache rollback under injected persistence failure,
+  simultaneous command admission over separate SQLite connections,
+  optional-key compatibility and key bounds, transaction rollback,
+  forced symlink replacement, bounded I/O, all-RPC
+  authentication, incompatible database preservation, private state directories,
+  socket lifecycle and event replay beyond a single page.
+  `scripts/e2e/python-host-electron-runner.test.mjs` covers forced timeout with a
+  real authenticated Python child, repeated interruptions with a TERM-resistant
+  descendant, process-group termination and profile cleanup.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
+- **Acceptance:** Isolated cross-language capability path. **Milestone:**
+  Python migration slice 1. Normal desktop integration, installer distribution
+  and Windows transport remain outside this gate.
+- **Status:** Automated Node and Electron Main process scenarios; candidate
+  results recorded in the slice plan after validation.
+
+### E2E-PYTHON-HOST-bounded-event-recovery
+
+- **Entry:** `node --experimental-strip-types
+  scripts/e2e-python-host-scenario.mts` (or the existing
+  `pnpm test:e2e:python-host` command when the workspace dependency links are
+  valid).
+- **Preconditions:** Isolated temporary Host, project, SQLite database and
+  authenticated gRPC client; no user profile, Provider or real service.
+- **Steps:** Create interleaved Session events, cancel and reconnect real gRPC
+  subscriptions, admit up to the Host and per-Session limits, exceed the
+  retained subscriber cursor, and generate more than 256 and more than 512
+  committed events. Restart the Host, request Snapshot pages with a fixed
+  revision watermark, and continue a subscription from the final cursor.
+  Separately hold a gRPC transport consumer without reading so the bounded
+  write timeout terminates it, then verify another Session remains responsive.
+- **Expected:** Snapshot pages are at most 256 events and recover the complete
+  committed Session history without duplicate event IDs or loss of permission
+  and terminal decisions. Filtered global revision gaps are accepted. Stream
+  cancellation releases capacity; admission and slow-client termination are
+  bounded and recover through Snapshot pagination. Transport write-stall
+  evidence is reported separately from normal gRPC cancellation and admission.
+- **Coverage:** `apps/python-host/tests/test_recovery.py` covers store paging,
+  real gRPC admission/cancellation, restart recovery, overflow, payload bounds,
+  and a non-reading transport. `scripts/e2e/python-host-scenario.mts` covers
+  the shared Node client and Host process across reconnect and restart.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 03](../../../.scratch/python-host-agent-foundation/issues/03-bounded-recovery.md).
+- **Acceptance:** Task-candidate recovery gate for ticket 03. **Milestone:**
+  Python migration recovery slice.
+- **Status:** Implemented locally; candidate commands and tested base are
+  recorded in `/tmp/loom-python-host-ticket03-evidence.md`.
+
+### E2E-PYTHON-HOST-project-group-scope
+
+- **Entry:** `PI_PYTHON_HOST_PYTHON=<provisioned-python> node
+  scripts/e2e-python-host-project.mjs` from the request worktree. This is an
+  isolated candidate check and must not use `verify:ui:*`, a user profile, a
+  Provider, or credentials.
+- **Preconditions:** A provisioned Electron binary, the checked-in Python Host
+  environment, and no conflicting Host socket or database. The harness creates
+  all project roots and files under one fresh temporary directory.
+- **Steps:** 1) Start the Python Host from Electron Main and create a named
+  three-root project group. 2) Through the real ProjectsPage and preload/Main
+  IPC, edit its name, promote the member root, and remove an unused root. 3)
+  Attempt a missing-root create, an absolute Read into another root of the
+  same group, and a Read into a second project while the Session is granted
+  only its original root. 4) Attempt to detach a root owned by another
+  Session. 5) Stop and restart the Python Host, list the group again, and
+  compare its identity and ordered roots.
+- **Expected:** Main logs an authenticated Python Host connection and project
+  RPC markers. Invalid roots are rejected; an existing Read grant does not
+  widen when group roots change; cross-project Read and active-Session root
+  detach are rejected; the UI edit preserves primary-first ordering; unused
+  removed roots remain in `detachedPaths`; restart restores the same group id,
+  name, settings, and roots. Renderer archive/restore remains local and no
+  Host archive behavior is introduced.
+- **Coverage:** `scripts/e2e-python-host-project.mjs` owns temporary directory
+  and Electron/Main lifecycle; `scripts/e2e/python-host-project.tsx` drives the
+  real `ProjectsPage`; `apps/python-host/tests/test_project_groups.py` covers
+  migration, ordered roots, missing-root healing, detached-root history,
+  active Session protection, settings, restart, and Session-scoped Read.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [Host RPC project-group contract](../03-runtime/06-host-rpc-protocol.md),
+  [UI project organization](../04-ux/08-component-spec.md).
+- **Acceptance:** C / F / Security / Quality (project identity, persistence,
+  and scope isolation). **Milestone:** Python migration slice 2.
+- **Status:** Candidate harness added; result is recorded with the commit that
+  runs it.
+
+### E2E-PYTHON-HOST-no-tool-root-turn
+
+- **Entry:** The shared `scripts/e2e/python-host-scenario.mts` runs from both
+  `pnpm test:e2e:python-host` and `pnpm test:e2e:python-host-electron`.
+- **Preconditions:** A real isolated Python Host process, a real Node Agent
+  Runtime launched by the reusable Main `AgentSidecar`, and a loopback
+  deterministic OpenAI-compatible SSE fixture. No credentials, live Provider,
+  paid API, Read grant or Shell permission are available.
+- **Steps:** Admit a root Turn through Main, stream an assistant response,
+  retain model deltas in the Runtime-to-desktop callback, and submit one
+  proposal. Inject one Host commit failure, retry the exact proposal, and
+  verify transcript, usage, notification and terminal event state are present
+  exactly once. Then return a deterministic provider failure and verify the
+  Runtime error and durable failed Turn.
+- **Expected:** Main is the only Host client and the Runtime only uses the
+  existing reverse Host bridge. `tools.execute` fails closed. A committed
+  proposal is idempotent, a changed proposal is rejected, and a failed commit
+  leaves no partial transcript or terminal state. Provider failure is durable
+  without invoking a real service. Runtime generation, owner and lease remain
+  Host-validated; renewal and restart fencing are Ticket 05 scope.
+- **Coverage:** `apps/desktop/electron/main/python-host-agent.ts`, the real
+  `packages/host-runtime` / `packages/agent-runtime` sidecar chain,
+  `apps/python-host/tests/test_turns.py`, `apps/python-host/tests/test_service.py`,
+  and the shared Node/Electron process scenario.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 04](../../../.scratch/python-host-agent-foundation/issues/04-complete-root-turn.md).
+- **Acceptance:** Successful no-tool completion, provider failure, and
+  controlled commit-failure retry pass in both the Node and Electron Main
+  entries. `verify:ui:*` is not part of this ticket.
+
+### E2E-PYTHON-HOST-lease-restart-fencing
+
+- **Entry:** `uv run --locked --directory apps/python-host pytest -q` for
+  controlled-clock SQLite and gRPC coverage, plus
+  `node --experimental-strip-types scripts/e2e-python-host-scenario.mts` for
+  the real Host process boundary.
+- **Preconditions:** An isolated temporary project, authenticated Unix-socket
+  Host, real SQLite database, and no Provider, credential, user Profile, or
+  `verify:ui:*` process.
+- **Steps:** Admit a Turn with Session, optional Task, owner, and Runtime
+  Generation scope. Renew it with a controlled clock and verify token
+  rotation. Reject the old token, wrong Task, wrong owner/generation, late
+  ToolCall, and late result. Explicitly reconnect with the current durable
+  owner, stop and restart the Host against the same database, then inspect
+  GetTurn, Snapshot, and event replay. Start a replacement-generation Turn
+  and verify the interrupted Turn is not adopted.
+- **Expected:** Renewal extends only the admitted Turn lease; every renewal
+  or reconnect rotates the token. Expiry, Host restart, and Runtime replacement
+  produce durable `interrupted` state and terminal events. Stale Runtime
+  requests fail before filesystem or transcript mutation, while the new
+  Runtime can start an independent Turn. Normal Rust Host startup is unchanged.
+- **Coverage:** `apps/python-host/tests/test_lease_fencing.py`, the lease and
+  restart gRPC test in `apps/python-host/tests/test_service.py`, and the shared
+  real-process scenario. This is the Ticket 05 candidate gate; Ticket 06
+  queue/cancel behavior is not included.
+
+### E2E-PYTHON-HOST-queued-turn-cancellation
+
+- **Entry:** The shared `scripts/e2e/python-host-scenario.mts` runs from both
+  `pnpm test:e2e:python-host` and `pnpm test:e2e:python-host-electron`.
+- **Preconditions:** An isolated authenticated Python Host process, temporary
+  SQLite database, real Node/Electron Host client, and no Provider, credential,
+  user profile, or `verify:ui:*` process.
+- **Steps:** Admit one active Turn and two FIFO queued Turns. Retry queue
+  admission and queued cancellation, cancel the second request, explicitly
+  cancel and commit the first, and dispatch the next request. Separately run a
+  real Main-to-sidecar Turn, request active cancellation through the
+  `PythonHostAgent`, and verify the Runtime abort produces the required
+  cancelled result. Submit a late successful result for the Host-only race and
+  verify fencing. Restart the Host with one active and one queued Turn and
+  verify only the active Turn is interrupted; dispatch the queued Turn
+  explicitly after recovery.
+- **Expected:** Queue positions and FIFO order are durable; queue and
+  cancellation retries are idempotent; a cancelled queued Turn is never
+  dispatched; an active cancellation wins over a late success; only a
+  `cancelled` terminal proposal completes the cancellation; restart does not
+  replay queued work or adopt interrupted work. Session, generation, owner and
+  lease fencing remain enforced.
+- **Coverage:** `apps/python-host/tests/test_queue_cancellation.py`, the
+  queue/cancellation gRPC tests in `apps/python-host/tests/test_service.py`,
+  `apps/desktop/electron/main/python-host-client.ts`, and the shared real
+  process scenario.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 06](../../../.scratch/python-host-agent-foundation/issues/06-queued-turn-cancellation.md).
+- **Acceptance:** Controlled Store/gRPC checks plus the real Node and Electron
+  process boundary. No live model or automatic replay is part of this ticket.
+- **Milestone:** Python migration queue and cancellation slice.
+- **Status:** Implemented candidate; Node and Electron process-boundary checks
+  pass on the task candidate.
+
 ### E2E-TRANSCRIPT-scroll-interruption
 
 - **Preconditions:** Real Chromium with the production transcript scroll hook;
@@ -10704,6 +10907,9 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 | Acceptance | Scenarios |
 |---|---|
+| Python migration / Security / Recovery — Isolated permissioned Read | E2E-PYTHON-HOST-permissioned-read-recovery |
+| Python migration / Reliability / Recovery — Durable queue and cancellation fencing | E2E-PYTHON-HOST-queued-turn-cancellation |
+| C / F / Security / Quality — Python project-group persistence and workspace scope | E2E-PYTHON-HOST-project-group-scope |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |

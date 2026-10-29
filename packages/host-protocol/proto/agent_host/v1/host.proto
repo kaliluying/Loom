@@ -1,0 +1,366 @@
+syntax = "proto3";
+
+package agent_host.v1;
+
+service HostControl {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+  rpc CreateSession(CreateSessionRequest) returns (Session);
+  rpc GetSession(GetSessionRequest) returns (Session);
+  rpc GrantCapability(GrantCapabilityRequest) returns (CapabilityGrant);
+  rpc RevokeCapability(RevokeCapabilityRequest) returns (CapabilityGrant);
+  rpc BeginTurn(BeginTurnRequest) returns (TurnAdmission);
+  rpc RenewTurnLease(RenewTurnLeaseRequest) returns (TurnAdmission);
+  rpc ReconnectTurn(ReconnectTurnRequest) returns (TurnAdmission);
+  rpc EnqueueTurn(EnqueueTurnRequest) returns (TurnAdmission);
+  rpc StartNextTurn(StartNextTurnRequest) returns (TurnAdmission);
+  rpc CancelTurn(CancelTurnRequest) returns (TurnCancellation);
+  rpc CommitTurnResult(CommitTurnResultRequest) returns (TurnResult);
+  rpc GetTurn(GetTurnRequest) returns (TurnResult);
+  rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
+  rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
+  rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
+  rpc ListProjectGroups(ListProjectGroupsRequest) returns (ProjectGroups);
+  rpc CreateProjectGroup(CreateProjectGroupRequest) returns (ProjectGroupResponse);
+  rpc UpdateProjectGroup(UpdateProjectGroupRequest) returns (ProjectGroupResponse);
+  rpc RenameProjectGroup(RenameProjectGroupRequest) returns (ProjectGroupResponse);
+  rpc GetProjectGroupMemory(ProjectGroupRequest) returns (ProjectMemoryResponse);
+  rpc SetProjectGroupMemory(SetProjectGroupMemoryRequest) returns (ProjectMemoryResponse);
+  rpc GetProjectGroupInstructions(ProjectGroupRequest) returns (ProjectInstructionsResponse);
+  rpc SetProjectGroupInstructions(SetProjectGroupInstructionsRequest) returns (ProjectInstructionsResponse);
+  rpc GetProjectGroupContext(ProjectGroupContextRequest) returns (ProjectGroupContextResponse);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+  string host_version = 2;
+  uint32 protocol_version = 3;
+}
+
+message HandshakeRequest {
+  uint32 protocol_version = 1;
+  string client_name = 2;
+  string client_version = 3;
+  string principal = 4;
+}
+
+message HandshakeResponse {
+  uint32 protocol_version = 1;
+  string host_version = 2;
+  string server_principal = 3;
+  repeated string capabilities = 4;
+}
+
+message CreateSessionRequest {
+  string project_root = 1;
+  string title = 2;
+  // Empty retains legacy non-idempotent creation.
+  string idempotency_key = 3;
+}
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message Session {
+  string id = 1;
+  string project_root = 2;
+  string title = 3;
+  string status = 4;
+  int64 created_at_ms = 5;
+  int64 updated_at_ms = 6;
+  repeated string messages_json = 7;
+}
+
+message BeginTurnRequest {
+  string session_id = 1;
+  int64 runtime_generation = 2;
+  string owner = 3;
+  string task_id = 4;
+  string idempotency_key = 5;
+}
+
+message EnqueueTurnRequest {
+  string session_id = 1;
+  int64 runtime_generation = 2;
+  string owner = 3;
+  string task_id = 4;
+  string idempotency_key = 5;
+}
+
+message StartNextTurnRequest {
+  string session_id = 1;
+  int64 runtime_generation = 2;
+  string owner = 3;
+  // Empty selects the oldest queued root Turn. A value pins the request to a
+  // specific queued Turn so a stale caller cannot redirect another request.
+  string turn_id = 4;
+  string idempotency_key = 5;
+}
+
+message TurnAdmission {
+  string turn_id = 1;
+  string session_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  int64 lease_expires_at_ms = 6;
+  string task_id = 7;
+  bool found = 8;
+  string status = 9;
+  int64 queue_position = 10;
+}
+
+message CancelTurnRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  string idempotency_key = 6;
+}
+
+message TurnCancellation {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  string status = 4;
+  bool cancellation_requested = 5;
+  int64 runtime_generation = 6;
+  int64 event_revision = 7;
+  string result_hash = 8;
+}
+
+message RenewTurnLeaseRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  int64 runtime_generation = 4;
+  string owner = 5;
+  string lease_token = 6;
+}
+
+message ReconnectTurnRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  int64 runtime_generation = 4;
+  string owner = 5;
+  string lease_token = 6;
+}
+
+message CommitTurnResultRequest {
+  string turn_id = 1;
+  string session_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  string status = 6;
+  repeated string messages_json = 7;
+  string usage_json = 8;
+  string notification_json = 9;
+  string error_code = 10;
+  string task_id = 11;
+}
+
+message GetTurnRequest {
+  string turn_id = 1;
+}
+
+message TurnResult {
+  string turn_id = 1;
+  string session_id = 2;
+  string status = 3;
+  int64 runtime_generation = 4;
+  repeated string messages_json = 5;
+  string usage_json = 6;
+  string notification_json = 7;
+  string error_code = 8;
+  string result_hash = 9;
+  int64 event_revision = 10;
+  string task_id = 11;
+}
+
+message GrantCapabilityRequest {
+  string session_id = 1;
+  string project_root = 2;
+  string capability = 3;
+  string capability_class = 4;
+  // Shares the Host-wide command key namespace with CreateSession.
+  string idempotency_key = 5;
+}
+
+message RevokeCapabilityRequest {
+  string session_id = 1;
+  string project_root = 2;
+  string grant_id = 3;
+}
+
+message CapabilityGrant {
+  string id = 1;
+  string session_id = 2;
+  string project_root = 3;
+  string capability = 4;
+  string capability_class = 5;
+  bool revoked = 6;
+  int64 created_at_ms = 7;
+}
+
+message ExecuteToolRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string task_id = 3;
+  string tool_call_id = 4;
+  string tool_name = 5;
+  string args_json = 6;
+  string idempotency_key = 7;
+  int64 runtime_generation = 8;
+  string owner = 9;
+  string lease_token = 10;
+}
+
+message ToolContent {
+  string kind = 1;
+  string text = 2;
+  string json = 3;
+}
+
+message ToolResult {
+  string status = 1;
+  repeated ToolContent content = 2;
+  bool truncated = 3;
+  int64 event_revision = 4;
+  string result_hash = 5;
+}
+
+message GetSnapshotRequest {
+  string session_id = 1;
+  int64 last_seen_revision = 2;
+  // Zero captures the current revision; subsequent pages pin this upper bound.
+  int64 snapshot_revision = 3;
+}
+
+message Snapshot {
+  string session_id = 1;
+  int64 event_revision = 2;
+  Session session = 3;
+  repeated HostEvent events = 4;
+  bool requires_full_refresh = 5;
+  bool has_more = 6;
+  // Resume pagination here, or subscribe here when has_more is false.
+  int64 next_revision = 7;
+  repeated TurnState turns = 8;
+}
+
+message TurnState {
+  string turn_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+  string status = 4;
+  int64 runtime_generation = 5;
+  string owner = 6;
+  int64 lease_expires_at_ms = 7;
+  string error_code = 8;
+  string result_hash = 9;
+  int64 queue_position = 10;
+}
+
+message SubscribeEventsRequest {
+  string session_id = 1;
+  int64 after_revision = 2;
+}
+
+message HostEvent {
+  string event_id = 1;
+  int64 revision = 2;
+  string type = 3;
+  string session_id = 4;
+  string payload_json = 5;
+  bool terminal = 6;
+}
+
+message ListProjectGroupsRequest {}
+
+message ProjectGroupRoot {
+  string path = 1;
+  string name = 2;
+  int32 position = 3;
+}
+
+message ProjectGroup {
+  string id = 1;
+  string name = 2;
+  string primary_path = 3;
+  repeated ProjectGroupRoot roots = 4;
+  int64 created_at_ms = 5;
+  int64 updated_at_ms = 6;
+  bool pinned = 7;
+  int64 last_opened_at_ms = 8;
+  bool legacy = 9;
+  repeated string detached_paths = 10;
+}
+
+message ProjectGroups {
+  repeated ProjectGroup groups = 1;
+}
+
+message CreateProjectGroupRequest {
+  string name = 1;
+  repeated string folders = 2;
+}
+
+message UpdateProjectGroupRequest {
+  string group_id = 1;
+  string name = 2;
+  repeated string folders = 3;
+  string primary = 4;
+}
+
+message RenameProjectGroupRequest {
+  string group_id = 1;
+  string name = 2;
+}
+
+message ProjectGroupResponse {
+  ProjectGroup group = 1;
+}
+
+message ProjectGroupRequest {
+  string group_id = 1;
+}
+
+message ProjectMemoryResponse {
+  string memory_json = 1;
+}
+
+message SetProjectGroupMemoryRequest {
+  string group_id = 1;
+  string entries_json = 2;
+}
+
+message ProjectInstructionsResponse {
+  string content = 1;
+}
+
+message SetProjectGroupInstructionsRequest {
+  string group_id = 1;
+  string content = 2;
+}
+
+message ProjectGroupContextRequest {
+  string path = 1;
+}
+
+message ProjectGroupContext {
+  string group_id = 1;
+  repeated ProjectGroupRoot roots = 2;
+  string instructions = 3;
+  string memory_json = 4;
+}
+
+message ProjectGroupContextResponse {
+  ProjectGroupContext context = 1;
+  bool found = 2;
+}

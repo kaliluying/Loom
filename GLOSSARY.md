@@ -67,6 +67,18 @@ _Avoid_: Turn, Host loop
 A Host-controlled action or resource that can be requested by an Agent Runtime, plugin, or MCP integration.
 _Avoid_: Tool name, permission flag
 
+**Capability Class**:
+A policy grouping that gives related Capability requests a shared authorization boundary, such as `workspace.read`.
+_Avoid_: Global permission, tool category
+
+**Principal**:
+The authenticated identity of a Host caller or extension, such as Electron Main, Agent Runtime, a built-in module, a plugin, or an MCP Server.
+_Avoid_: Session ID, process name
+
+**Audit Event**:
+A structured record of a security-sensitive decision or side effect that is safe to retain without copying secrets or unbounded sensitive payloads.
+_Avoid_: Debug log, transcript entry
+
 **Third-Party Plugin**:
 A plugin or MCP integration whose code is not part of the trusted desktop or Host release and therefore runs behind an explicit process and permission boundary.
 _Avoid_: Built-in module, extension code

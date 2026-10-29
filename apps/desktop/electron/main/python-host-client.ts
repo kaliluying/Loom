@@ -1,0 +1,530 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as grpc from "@grpc/grpc-js";
+import * as protoLoader from "@grpc/proto-loader";
+
+const PROTOCOL_VERSION = 1;
+const PROTO_RELATIVE_PATH = "agent_host/v1/host.proto";
+
+export type PythonHostClientOptions = {
+  socketPath: string;
+  authToken: string;
+  protoPath?: string;
+  connectTimeoutMs?: number;
+};
+
+export type HostHealth = {
+  status: string;
+  hostVersion: string;
+  protocolVersion: number;
+};
+
+export type HostHandshake = {
+  protocolVersion: number;
+  hostVersion: string;
+  serverPrincipal: string;
+  capabilities: string[];
+};
+
+export type HostSession = {
+  id: string;
+  projectRoot: string;
+  title: string;
+  status: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  messagesJson?: string[];
+};
+
+export type HostTurnAdmission = {
+  found: boolean;
+  turnId: string;
+  sessionId: string;
+  taskId: string;
+  runtimeGeneration: number;
+  owner: string;
+  leaseToken: string;
+  leaseExpiresAtMs: number;
+  status: string;
+  queuePosition: number;
+};
+
+export type HostTurnCancellation = {
+  turnId: string;
+  sessionId: string;
+  taskId: string;
+  status: string;
+  cancellationRequested: boolean;
+  runtimeGeneration: number;
+  eventRevision: number;
+  resultHash: string;
+};
+
+export type HostTurnResult = {
+  turnId: string;
+  sessionId: string;
+  taskId: string;
+  status: string;
+  runtimeGeneration: number;
+  messagesJson: string[];
+  usageJson?: string;
+  notificationJson?: string;
+  errorCode?: string;
+  resultHash: string;
+  eventRevision: number;
+};
+
+export type HostCapabilityGrant = {
+  id: string;
+  sessionId: string;
+  projectRoot: string;
+  capability: string;
+  capabilityClass: string;
+  revoked: boolean;
+  createdAtMs: number;
+};
+
+export type HostToolResult = {
+  status: string;
+  content: Array<{ kind: string; text: string; json?: string }>;
+  truncated: boolean;
+  eventRevision: number;
+  resultHash: string;
+};
+
+export type HostSnapshot = {
+  sessionId: string;
+  eventRevision: number;
+  session: HostSession;
+  events: HostEvent[];
+  requiresFullRefresh: boolean;
+  hasMore: boolean;
+  nextRevision: number;
+  turns: HostTurnState[];
+};
+
+export type HostTurnState = {
+  turnId: string;
+  sessionId: string;
+  taskId: string;
+  status: string;
+  runtimeGeneration: number;
+  owner: string;
+  leaseExpiresAtMs: number;
+  errorCode: string;
+  resultHash: string;
+  queuePosition: number;
+};
+
+export type HostEvent = {
+  eventId: string;
+  revision: number;
+  type: string;
+  sessionId: string;
+  payloadJson: string;
+  terminal: boolean;
+};
+
+export type HostProjectGroupRoot = {
+  path: string;
+  name: string;
+  position: number;
+};
+
+export type HostProjectGroup = {
+  id: string;
+  name: string;
+  primaryPath: string;
+  roots: HostProjectGroupRoot[];
+  createdAt: number;
+  updatedAt: number;
+  pinned: boolean;
+  lastOpenedAt: number;
+  legacy: boolean;
+  detachedPaths: string[];
+};
+
+export type HostProjectMemory = {
+  content: string;
+  entries: Array<{ id: string; title: string; content: string }>;
+  updatedAt: number;
+};
+
+export type HostProjectGroupContext = {
+  groupId: string;
+  roots: HostProjectGroupRoot[];
+  instructions: string;
+  memory: HostProjectMemory;
+};
+
+type Request = Record<string, unknown>;
+type UnaryCallback<T> = (error: grpc.ServiceError | null, response: T) => void;
+type UnaryMethod = (
+  request: Request,
+  metadata: grpc.Metadata,
+  options: grpc.CallOptions,
+  callback: UnaryCallback<unknown>,
+) => grpc.ClientUnaryCall;
+
+type HostStub = grpc.Client & {
+  health: UnaryMethod;
+  handshake: UnaryMethod;
+  createSession: UnaryMethod;
+  getSession: UnaryMethod;
+  grantCapability: UnaryMethod;
+  revokeCapability: UnaryMethod;
+  beginTurn: UnaryMethod;
+  renewTurnLease: UnaryMethod;
+  reconnectTurn: UnaryMethod;
+  enqueueTurn: UnaryMethod;
+  startNextTurn: UnaryMethod;
+  cancelTurn: UnaryMethod;
+  commitTurnResult: UnaryMethod;
+  getTurn: UnaryMethod;
+  executeTool: UnaryMethod;
+  getSnapshot: UnaryMethod;
+  listProjectGroups: UnaryMethod;
+  createProjectGroup: UnaryMethod;
+  updateProjectGroup: UnaryMethod;
+  renameProjectGroup: UnaryMethod;
+  getProjectGroupMemory: UnaryMethod;
+  setProjectGroupMemory: UnaryMethod;
+  getProjectGroupInstructions: UnaryMethod;
+  setProjectGroupInstructions: UnaryMethod;
+  getProjectGroupContext: UnaryMethod;
+  subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
+};
+
+function resolveProtoPath(explicit?: string): string {
+  const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    explicit,
+    process.env.PI_DESKTOP_HOST_PROTO,
+    process.resourcesPath ? join(process.resourcesPath, "host-protocol", PROTO_RELATIVE_PATH) : undefined,
+    join(moduleDirectory, "../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
+  ];
+  const path = candidates.find(
+    (candidate): candidate is string => typeof candidate === "string" && existsSync(candidate),
+  );
+  if (!path) throw new Error(`Python Host protocol file not found: ${PROTO_RELATIVE_PATH}`);
+  return path;
+}
+
+function targetFor(socketPath: string): string {
+  if (process.platform === "win32") throw new Error("Python Host Named Pipe transport is not implemented");
+  return `unix://${socketPath}`;
+}
+
+function deadline(timeoutMs: number): Date {
+  return new Date(Date.now() + timeoutMs);
+}
+
+export class PythonHostClient {
+  private readonly client: HostStub;
+  private readonly connectTimeoutMs: number;
+  private readonly metadata = new grpc.Metadata();
+  private readonly streams = new Set<grpc.ClientReadableStream<HostEvent>>();
+
+  constructor(options: PythonHostClientOptions) {
+    if (!/^[0-9a-f]{64}$/.test(options.authToken)) {
+      throw new Error("Python Host requires a per-process bootstrap token");
+    }
+    this.metadata.set("x-pi-host-token", options.authToken);
+    const packageDefinition = protoLoader.loadSync(resolveProtoPath(options.protoPath), {
+      keepCase: false,
+      longs: Number,
+      enums: String,
+      defaults: true,
+      oneofs: true,
+    });
+    const loaded = grpc.loadPackageDefinition(packageDefinition) as unknown as {
+      agent_host: { v1: { HostControl: grpc.ServiceClientConstructor } };
+    };
+    this.client = new loaded.agent_host.v1.HostControl(
+      targetFor(options.socketPath),
+      grpc.credentials.createInsecure(),
+    ) as unknown as HostStub;
+    this.connectTimeoutMs = options.connectTimeoutMs ?? 5_000;
+  }
+
+  async connect(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.client.waitForReady(deadline(this.connectTimeoutMs), (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  health(): Promise<HostHealth> {
+    return this.call<HostHealth>("health", {});
+  }
+
+  handshake(principal: string, clientName = "pi-desktop", clientVersion = "0.21.0"): Promise<HostHandshake> {
+    return this.call("handshake", {
+      protocolVersion: PROTOCOL_VERSION,
+      principal,
+      clientName,
+      clientVersion,
+    });
+  }
+
+  createSession(projectRoot: string, title: string, idempotencyKey?: string): Promise<HostSession> {
+    return this.call("createSession", { projectRoot, title, idempotencyKey });
+  }
+
+  getSession(sessionId: string): Promise<HostSession> {
+    return this.call("getSession", { sessionId });
+  }
+
+  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string): Promise<HostCapabilityGrant> {
+    return this.call("grantCapability", {
+      sessionId,
+      projectRoot,
+      capability: "read",
+      capabilityClass: "workspace.read",
+      idempotencyKey,
+    });
+  }
+
+  revokeCapability(sessionId: string, projectRoot: string, grantId: string): Promise<HostCapabilityGrant> {
+    return this.call("revokeCapability", { sessionId, projectRoot, grantId });
+  }
+
+  beginTurn(
+    sessionId: string,
+    runtimeGeneration: number,
+    owner = "electron-main",
+    taskId = "",
+    idempotencyKey?: string,
+  ): Promise<HostTurnAdmission> {
+    return this.call("beginTurn", { sessionId, runtimeGeneration, owner, taskId, idempotencyKey });
+  }
+
+  enqueueTurn(
+    sessionId: string,
+    runtimeGeneration: number,
+    owner = "electron-main",
+    taskId = "",
+    idempotencyKey?: string,
+  ): Promise<HostTurnAdmission> {
+    return this.call("enqueueTurn", { sessionId, runtimeGeneration, owner, taskId, idempotencyKey });
+  }
+
+  startNextTurn(input: {
+    sessionId: string;
+    runtimeGeneration: number;
+    owner?: string;
+    turnId?: string;
+    idempotencyKey?: string;
+  }): Promise<HostTurnAdmission> {
+    return this.call("startNextTurn", {
+      sessionId: input.sessionId,
+      runtimeGeneration: input.runtimeGeneration,
+      owner: input.owner ?? "electron-main",
+      turnId: input.turnId ?? "",
+      idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  cancelTurn(input: {
+    turnId: string;
+    sessionId: string;
+    runtimeGeneration: number;
+    owner?: string;
+    leaseToken?: string;
+    idempotencyKey?: string;
+  }): Promise<HostTurnCancellation> {
+    return this.call("cancelTurn", {
+      turnId: input.turnId,
+      sessionId: input.sessionId,
+      runtimeGeneration: input.runtimeGeneration,
+      owner: input.owner ?? "electron-main",
+      leaseToken: input.leaseToken ?? "",
+      idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  renewTurnLease(input: {
+    turnId: string;
+    sessionId: string;
+    taskId?: string;
+    runtimeGeneration: number;
+    owner: string;
+    leaseToken: string;
+  }): Promise<HostTurnAdmission> {
+    return this.call("renewTurnLease", {
+      ...input,
+      taskId: input.taskId ?? "",
+    });
+  }
+
+  reconnectTurn(input: {
+    turnId: string;
+    sessionId: string;
+    taskId?: string;
+    runtimeGeneration: number;
+    owner: string;
+    leaseToken: string;
+  }): Promise<HostTurnAdmission> {
+    return this.call("reconnectTurn", {
+      ...input,
+      taskId: input.taskId ?? "",
+    });
+  }
+
+  commitTurnResult(input: {
+    turnId: string;
+    sessionId: string;
+    taskId?: string;
+    runtimeGeneration: number;
+    owner: string;
+    leaseToken: string;
+    status: string;
+    messages: unknown[];
+    usage?: unknown;
+    notification?: unknown;
+    errorCode?: string;
+  }): Promise<HostTurnResult> {
+    return this.call("commitTurnResult", {
+      turnId: input.turnId,
+      sessionId: input.sessionId,
+      taskId: input.taskId ?? "",
+      runtimeGeneration: input.runtimeGeneration,
+      owner: input.owner,
+      leaseToken: input.leaseToken,
+      status: input.status,
+      messagesJson: input.messages.map((message) => JSON.stringify(message)),
+      usageJson: input.usage === undefined ? undefined : JSON.stringify(input.usage),
+      notificationJson: input.notification === undefined ? undefined : JSON.stringify(input.notification),
+      errorCode: input.errorCode,
+    });
+  }
+
+  getTurn(turnId: string): Promise<HostTurnResult> {
+    return this.call("getTurn", { turnId });
+  }
+
+  executeRead(
+    sessionId: string,
+    toolCallId: string,
+    path: string,
+    idempotencyKey: string,
+    lease?: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+  ): Promise<HostToolResult> {
+    return this.call("executeTool", {
+      sessionId,
+      toolCallId,
+      toolName: "Read",
+      argsJson: JSON.stringify({ path }),
+      idempotencyKey,
+      ...(lease ? {
+        turnId: lease.turnId,
+        taskId: lease.taskId,
+        runtimeGeneration: lease.runtimeGeneration,
+        owner: lease.owner,
+        leaseToken: lease.leaseToken,
+      } : {}),
+    });
+  }
+
+  getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {
+    return this.call("getSnapshot", { sessionId, lastSeenRevision, snapshotRevision });
+  }
+
+  listProjectGroups(): Promise<{ groups: HostProjectGroup[] }> {
+    return this.call("listProjectGroups", {});
+  }
+
+  createProjectGroup(name: string, folders: string[]): Promise<{ group: HostProjectGroup }> {
+    return this.call("createProjectGroup", { name, folders });
+  }
+
+  updateProjectGroup(
+    groupId: string,
+    name: string,
+    folders: string[],
+    primary?: string,
+  ): Promise<{ group: HostProjectGroup }> {
+    return this.call("updateProjectGroup", {
+      groupId,
+      name,
+      folders,
+      ...(primary ? { primary } : {}),
+    });
+  }
+
+  renameProjectGroup(groupId: string, name: string): Promise<{ group: HostProjectGroup }> {
+    return this.call("renameProjectGroup", { groupId, name });
+  }
+
+  async getProjectGroupMemory(groupId: string): Promise<{ memory: HostProjectMemory }> {
+    const response = await this.call<{ memoryJson: string }>("getProjectGroupMemory", { groupId });
+    return { memory: JSON.parse(response.memoryJson) as HostProjectMemory };
+  }
+
+  async setProjectGroupMemory(
+    groupId: string,
+    entries: HostProjectMemory["entries"],
+  ): Promise<{ memory: HostProjectMemory }> {
+    const response = await this.call<{ memoryJson: string }>("setProjectGroupMemory", {
+      groupId,
+      entriesJson: JSON.stringify(entries),
+    });
+    return { memory: JSON.parse(response.memoryJson) as HostProjectMemory };
+  }
+
+  getProjectGroupInstructions(groupId: string): Promise<{ content: string }> {
+    return this.call("getProjectGroupInstructions", { groupId });
+  }
+
+  setProjectGroupInstructions(groupId: string, content: string): Promise<{ content: string }> {
+    return this.call("setProjectGroupInstructions", { groupId, content });
+  }
+
+  async getProjectGroupContext(path: string): Promise<{ context: HostProjectGroupContext | null }> {
+    const response = await this.call<{
+      found: boolean;
+      context?: {
+        groupId: string;
+        roots: HostProjectGroupRoot[];
+        instructions: string;
+        memoryJson: string;
+      };
+    }>("getProjectGroupContext", { path });
+    return {
+      context: response.found && response.context
+        ? {
+            groupId: response.context.groupId,
+            roots: response.context.roots,
+            instructions: response.context.instructions,
+            memory: JSON.parse(response.context.memoryJson) as HostProjectMemory,
+          }
+        : null,
+    };
+  }
+
+  subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
+    const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
+    this.streams.add(stream);
+    stream.once("close", () => this.streams.delete(stream));
+    stream.once("error", () => this.streams.delete(stream));
+    return stream;
+  }
+
+  close(): void {
+    for (const stream of this.streams) stream.cancel();
+    this.streams.clear();
+    this.client.close();
+  }
+
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext">, request: Request): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
+        if (error) reject(error);
+        else resolve(response as T);
+      });
+    });
+  }
+}
