@@ -640,6 +640,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         if request.tool_name not in {"Read", "Glob", "Grep", "Write", "Edit"}:
             await context.abort(grpc.StatusCode.UNIMPLEMENTED, "unsupported workspace tool")
+        if request.tool_name in {"Glob", "Grep"} and not request.turn_id:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "TURN_LEASE")
         expected_principal = "agent-runtime" if request.turn_id else "electron-main"
         if request.principal not in ("", expected_principal):
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")

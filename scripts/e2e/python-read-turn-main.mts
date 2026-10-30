@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { app, BrowserWindow, ipcMain } from "electron";
-import { mkdir, writeFile, readFile, access } from "node:fs/promises";
+import { mkdir, writeFile, readFile, access, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { IPC, ok, err } from "@pi-desktop/shared";
 import { PythonReadTurn } from "../../apps/desktop/electron/main/python-read-turn.ts";
@@ -88,6 +88,7 @@ void app.whenReady().then(async () => {
     await writeFile(join(project, "BINARY.bin"), Buffer.from([0, 255, 23, 0, 128]));
     await writeFile(join(project, "cancel-regex.txt"), `${"a".repeat(16_000)}!\n`);
     await writeFile(join(project, "fixture.py"), "Fixture marker searchable\n");
+    await writeFile(join(project, "large-search.txt"), "Fixture marker searchable with a bounded payload\n".repeat(3_000));
     await writeFile(join(project, "hidden.py"), "Fixture marker ignored by workspace rules\n");
     await writeFile(join(project, "gitignored.py"), "Fixture marker ignored by git rules\n");
     await writeFile(join(project, ".pi-desktopignore"), "hidden.py\n");
@@ -549,6 +550,8 @@ void app.whenReady().then(async () => {
     assert.equal(emptyGrep.toolResult.details.truncated, false);
 
     await writeFile(join(profile!, "outside.txt"), "outside fixture marker\n");
+    await writeFile(join(profile!, "outside-search.py"), "Fixture marker must stay outside\n");
+    await symlink(join(profile!, "outside-search.py"), join(project, "escape.py"));
     await send("grep scope escape search through Python Host");
     await until(`readTurnProbe().permissions.length===1`);
     await decision("Allow once");
@@ -559,6 +562,31 @@ void app.whenReady().then(async () => {
       .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
     assert.ok(scopeAudit.some((event) => event.toolName === "Grep" && event.decision === "denied"));
     assert.ok(!searchSnapshot.events.some((event) => event.payloadJson.includes("../outside.txt")));
+
+    await send("grep symlink escape search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`['denied','failed'].includes(document.querySelector('#outcome').textContent)`);
+    const symlinkTool = (await host.client.getSnapshot(searchSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.role === "tool");
+    assert.equal(symlinkTool.toolStatus, "denied");
+    assert.equal(await readFile(join(profile!, "outside-search.py"), "utf8"), "Fixture marker must stay outside\n");
+
+    await send("grep large results search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    const largeSearchTool = (await host.client.getSnapshot(searchSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.role === "tool");
+    const largeSearchDetails = largeSearchTool.toolResult.details as {
+      matches: Array<{ path: string; line: number; text: string }>;
+      count: number; truncated: boolean; notice: string;
+    };
+    assert.ok(largeSearchDetails.truncated);
+    assert.ok(largeSearchDetails.notice.length > 0);
+    assert.ok(largeSearchDetails.matches.length > 0);
+    assert.ok(Buffer.byteLength(JSON.stringify(largeSearchDetails)) < 128 * 1024);
+    results.push("Symlink escapes are denied and large Grep results retain truncation notice within the 128 KiB payload budget");
 
     const executeGrep = host.client.executeGrep.bind(host.client);
     let resolveGrepStarted: (() => void) | undefined;
@@ -580,8 +608,7 @@ void app.whenReady().then(async () => {
     const cancelledSearchAudit = cancelledSearch.events.filter((event) => event.type === "audit.read")
       .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
     assert.ok(cancelledSearchAudit.some((event) => event.toolName === "Grep" &&
-      ["cancelled", "search_timeout"].includes(String(event.reason)) &&
-      ["cancelled", "failed"].includes(String(event.outcome))));
+      event.reason === "cancelled" && event.outcome === "cancelled"));
     assert.equal(await js("typeof window.require"), "undefined");
     assert.equal(await js("typeof window.sqlite3"), "undefined");
     results.push("Grep rejects an escaped path without exposing it to audit; Renderer cancellation reaches Main/gRPC and leaves a bounded terminal Host audit");

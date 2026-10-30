@@ -1730,6 +1730,8 @@ class HostStore:
         session = self.get_session(session_id)
         if tool_name not in {"Glob", "Grep"}:
             raise ValueError("unsupported search tool")
+        if not turn_id:
+            raise PermissionError("TURN_LEASE")
         if not idempotency_key or len(idempotency_key) > 256 or not tool_call_id or len(tool_call_id) > 256:
             raise ValueError("tool call and idempotency keys must contain 1 to 256 characters")
         with self._lock, self._connection:
@@ -1743,18 +1745,12 @@ class HostStore:
                 "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
                 (session_id, idempotency_key),
             ).fetchone()
-            if previous is not None and previous["request_hash"] == request_hash and not delegated:
-                return json.loads(previous["result_json"])
             admitted = False
             failure: Exception | None = None
             result_fields: dict[str, Any] | None = None
             try:
                 if delegated:
                     self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
-                    if previous is not None and previous["request_hash"] == request_hash:
-                        return json.loads(previous["result_json"])
-                if previous is not None:
-                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
                 if turn_id:
                     if not task_id and runtime_generation <= 0:
                         raise ValueError("Turn tool calls require lease ownership")
@@ -1762,6 +1758,12 @@ class HostStore:
                         self._turn_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
                 if not self.has_capability(session_id, "read", "workspace.read"):
                     raise PermissionError("workspace.read capability is not granted")
+                if cancelled():
+                    raise InterruptedError("SEARCH_CANCELLED")
+                if previous is not None:
+                    if previous["request_hash"] != request_hash:
+                        raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                    return json.loads(previous["result_json"])
                 admitted = True
                 result_fields = search_workspace(
                     session["project_root"], tool_name, args, cancelled, self._protected_paths,

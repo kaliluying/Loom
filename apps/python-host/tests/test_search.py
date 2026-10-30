@@ -16,6 +16,7 @@ def setup_search(tmp_path):
     (project / ".env").write_text("secret")
     (project / ".env.example").write_text("documented config\n")
     (project / "credentials.json").write_text("credential")
+    (project / ".npmrc").write_text("//registry.example/:_authToken=secret\n")
     (project / "private.pem").write_text("private key")
     (project / "dist").mkdir()
     (project / "dist" / "ignored.py").write_text("Needle hidden\n")
@@ -151,6 +152,7 @@ def test_search_security_empty_modes_budget_and_cancel(tmp_path):
             {"pattern": "needle", "path": "escape-dir"},
             {"pattern": "needle", "path": ".env"},
             {"pattern": "needle", "path": "credentials.json"},
+            {"pattern": "needle", "path": ".npmrc"},
             {"pattern": "needle", "path": "private.pem"},
             {"pattern": "needle", "path": ".git/objects"},
         ):
@@ -185,16 +187,21 @@ def test_search_security_empty_modes_budget_and_cancel(tmp_path):
         store.close()
 
 
-def test_search_denial_audit_and_committed_retry_after_revoke(tmp_path):
+def test_search_retry_rechecks_grant_lease_and_cancellation(tmp_path):
     store, project, session, grant_id, scope = setup_search(tmp_path)
     try:
         completed = run_search(store, session, scope, key="committed")
         store.revoke_capability(session, str(project), grant_id)
-        assert run_search(store, session, scope, key="committed") == completed
+        with pytest.raises(PermissionError):
+            run_search(store, session, scope, key="committed")
         with pytest.raises(PermissionError):
             run_search(store, session, scope, key="revoked")
         with pytest.raises(PermissionError):
-            run_search(store, session, scope, key="stale", owner="wrong-owner")
+            run_search(store, session, scope, key="committed", owner="wrong-owner")
+        store.grant_capability(session, str(project), "read", "workspace.read")
+        with pytest.raises(InterruptedError):
+            run_search(store, session, scope, key="committed", cancelled=lambda: True)
+        assert run_search(store, session, scope, key="committed") == completed
         events = audit_events(store, session)
         assert any(event.get("reason") == "permission_denied" and event["decision"] == "denied" for event in events)
         assert all("wrong-owner" not in json.dumps(event) for event in events)
@@ -235,5 +242,17 @@ def test_search_cancellation_interrupts_an_active_regex_match(tmp_path, monkeypa
             run_search(store, session, scope, key="cancel-regex", cancelled=lambda: cancelled)
         assert any(event.get("reason") == "cancelled" and event["outcome"] == "cancelled"
                    for event in audit_events(store, session))
+    finally:
+        store.close()
+
+
+def test_oversized_ignore_file_is_bounded(tmp_path, monkeypatch):
+    store, project, session, _, scope = setup_search(tmp_path)
+    (project / "visible.py").write_text("Needle visible\n")
+    (project / ".pi-desktopignore").write_text("visible.py\n" + "#" * 64)
+    monkeypatch.setattr(workspace_search, "MAX_IGNORE_BYTES", 8)
+    try:
+        with pytest.raises(ValueError, match="ignore rules exceed"):
+            run_search(store, session, scope, "Glob", {"pattern": "*.py"}, "large-ignore")
     finally:
         store.close()

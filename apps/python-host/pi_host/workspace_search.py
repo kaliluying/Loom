@@ -17,7 +17,7 @@ DEFAULT_IGNORES = {
 }
 DEFAULT_IGNORE_FILES = {".DS_Store"}
 DEFAULT_IGNORE_SUFFIXES = (".log",)
-SENSITIVE_NAMES = {".env", "id_rsa", "id_ed25519", "credentials.json"}
+SENSITIVE_NAMES = {".env", ".npmrc", "id_rsa", "id_ed25519", "credentials.json"}
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template")
 SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
 BINARY_SUFFIXES = {
@@ -34,6 +34,7 @@ MAX_LINES = 4_000
 MAX_LINE_CHARS = 16_384
 MAX_SEARCH_SECONDS = 10
 MAX_REGEX_SECONDS = 0.25
+MAX_IGNORE_BYTES = 64 * 1024
 
 IgnoreRule = tuple[str, str, bool]
 
@@ -72,15 +73,26 @@ def _glob_matches(pattern: str, relative: str) -> bool:
     return _path_glob(normalized, relative) or _path_glob(normalized, relative.rsplit("/", 1)[-1])
 
 
-def _read_rules(path: Path, base: str) -> list[IgnoreRule]:
+def _read_rules(
+    path: Path, base: str, cancelled: Callable[[], bool] = lambda: False,
+    deadline: float | None = None,
+) -> list[IgnoreRule]:
     if path.is_symlink():
         return []
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        if path.stat().st_size > MAX_IGNORE_BYTES:
+            raise ValueError("ignore rules exceed the search limit")
+        with path.open("rb") as stream:
+            data = stream.read(MAX_IGNORE_BYTES + 1)
+        if len(data) > MAX_IGNORE_BYTES:
+            raise ValueError("ignore rules exceed the search limit")
+        lines = data.decode("utf-8").splitlines()
     except (OSError, UnicodeError):
         return []
     rules = []
     for line in lines:
+        if cancelled() or deadline is not None and time.monotonic() > deadline:
+            raise InterruptedError("SEARCH_CANCELLED") if cancelled() else TimeoutError("SEARCH_TIMEOUT")
         rule = line.strip()
         if not rule or rule.startswith("#"):
             continue
@@ -98,11 +110,11 @@ def _read_rules(path: Path, base: str) -> list[IgnoreRule]:
     return rules
 
 
-def _base_rules(root: Path) -> list[IgnoreRule]:
-    rules = _read_rules(root / ".pi-desktopignore", "")
+def _base_rules(root: Path, cancelled: Callable[[], bool], deadline: float) -> list[IgnoreRule]:
+    rules = _read_rules(root / ".pi-desktopignore", "", cancelled, deadline)
     data_dir = os.environ.get("PI_DESKTOP_DATA_DIR")
     global_ignore = Path(data_dir) / "ignore" if data_dir else Path.home() / ".pi-desktop" / "ignore"
-    return rules + _read_rules(global_ignore, "")
+    return rules + _read_rules(global_ignore, "", cancelled, deadline)
 
 
 def _matches_rule(relative: str, base: str, pattern: str, is_dir: bool) -> bool:
@@ -190,7 +202,7 @@ def _candidates(
     protected_paths: set[Path],
 ) -> tuple[list[tuple[float, Path]], bool]:
     limit = MAX_GLOB_CANDIDATES if tool == "Glob" else MAX_CANDIDATES
-    rules = [] if scoped else _base_rules(root)
+    rules = [] if scoped else _base_rules(root, cancelled, deadline)
     start_parts = start.relative_to(root).parts
     pending = [(start_parts, (), rules)]
     candidates: list[tuple[float, Path]] = []
@@ -204,7 +216,9 @@ def _candidates(
         root_parts, search_parts, inherited_rules = pending.pop()
         base = root.joinpath(*root_parts)
         relative_base = Path(*search_parts).as_posix() if search_parts else ""
-        active_rules = inherited_rules + _read_rules(base / ".gitignore", relative_base)
+        active_rules = inherited_rules + _read_rules(
+            base / ".gitignore", relative_base, cancelled, deadline,
+        )
         try:
             directory = _open_directory(root, root_parts)
         except OSError:

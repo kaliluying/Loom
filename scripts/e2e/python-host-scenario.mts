@@ -205,16 +205,20 @@ export async function startProviderFixture() {
     if ((prompt.includes("glob") || prompt.includes("grep")) && prompt.includes("search through Python Host") && !hasToolResult) {
       const isGlob = prompt.includes("glob");
       const escaping = prompt.includes("scope escape");
+      const symlinkEscape = prompt.includes("symlink escape");
+      const largeResults = prompt.includes("large results");
       const empty = prompt.includes("empty");
       const runningCancel = prompt.includes("running cancel");
       writeChunk({ choices: [{ index: 0, delta: { tool_calls: [{
         index: 0, id: `${isGlob ? "glob" : "grep"}-${base.id}`, type: "function",
         function: { name: isGlob ? "Glob" : "Grep", arguments: JSON.stringify(isGlob
           ? { pattern: empty ? "missing-*.py" : "*.py" }
-          : { pattern: runningCancel ? "^(a+)+$" : empty ? "missing marker" : "Fixture marker",
+          : { pattern: runningCancel ? "^(a+)+$" : largeResults ? "Fixture marker" : empty ? "missing marker" : "Fixture marker",
               caseInsensitive: true,
-              ...(!runningCancel ? { include: "*.py" } : {}),
+              ...(!runningCancel && !largeResults ? { include: "*.py" } : {}),
               ...(runningCancel ? { path: "cancel-regex.txt" } : {}),
+              ...(largeResults ? { path: "large-search.txt", headLimit: 4000 } : {}),
+              ...(symlinkEscape ? { path: "escape.py" } : {}),
               ...(escaping ? { path: "../outside.txt" } : {}) }) },
       }] }, finish_reason: null }] });
       writeChunk({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],

@@ -301,6 +301,13 @@ def test_runtime_tool_principal_is_bound_to_the_admitted_turn():
                 ),
                 metadata=AUTH,
             )
+            with pytest.raises(grpc.aio.AioRpcError) as missing_lease:
+                await client.ExecuteTool(pb.ExecuteToolRequest(
+                    session_id=session.id, tool_call_id="no-lease-search", tool_name="Glob",
+                    args_json='{"pattern":"**/*"}', idempotency_key="no-lease-search",
+                    principal="electron-main",
+                ), metadata=AUTH)
+            assert missing_lease.value.code() == grpc.StatusCode.FAILED_PRECONDITION
             admission = await client.BeginTurn(
                 pb.BeginTurnRequest(
                     session_id=session.id, runtime_generation=1, owner="electron-main"
