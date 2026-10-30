@@ -40,7 +40,8 @@ type PythonHostAgentOptions = {
   owner?: string;
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
-  beforeRead?: (input: {
+  beforeTool?: (input: {
+    toolName: "Read" | "Write";
     sessionId: string;
     turnId: string;
     toolCallId: string;
@@ -295,7 +296,7 @@ export class PythonHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          if (toolName !== "Read") {
+          if (toolName !== "Read" && toolName !== "Write") {
             return {
               ok: false,
               denied: true,
@@ -310,11 +311,15 @@ export class PythonHostAgent {
               denied: true,
               isError: true,
               errorCode: "TOOL_TURN_INVALID",
-              content: "Read was requested outside the admitted Runtime turn.",
+              content: `${toolName} was requested outside the admitted Runtime turn.`,
             } as T;
           }
           const taskId = inputParams.taskId;
           const task = typeof taskId === "string" ? active.tasks.get(taskId) : undefined;
+          if (toolName === "Write" && (taskId !== undefined || inputParams.mode !== "agent")) {
+            return { ok: false, denied: true, isError: true, errorCode: "TOOL_NOT_ALLOWED",
+              content: "Write requires an Agent root Turn." } as T;
+          }
           if (taskId !== undefined && (!task || task.status !== "running")) {
             return { ok: false, isError: true, errorCode: "TASK_LEASE_INVALID", content: "Task is not active" } as T;
           }
@@ -325,19 +330,21 @@ export class PythonHostAgent {
               denied: true,
               isError: true,
               errorCode: "INVALID_ARGUMENT",
-              content: "Read arguments must be an object.",
+              content: `${toolName} arguments must be an object.`,
             } as T;
           }
           const path = (args as { path?: unknown }).path;
           const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
+          const writeContent = (args as { content?: unknown }).content;
           if (typeof path !== "string" || !path.trim() ||
+              (toolName === "Write" && typeof writeContent !== "string") ||
               (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes)))) {
             return {
               ok: false,
               denied: true,
               isError: true,
               errorCode: "INVALID_ARGUMENT",
-              content: "Read requires a non-empty path and an optional integer maxBytes.",
+              content: `${toolName} requires a non-empty path and valid tool arguments.`,
             } as T;
           }
           const toolController = new AbortController();
@@ -346,7 +353,8 @@ export class PythonHostAgent {
           const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
           let release: (() => Promise<void>) | undefined;
           try {
-            release = await this.options.beforeRead?.({
+            release = await this.options.beforeTool?.({
+              toolName,
               sessionId: input.sessionId,
               turnId,
               toolCallId,
@@ -354,7 +362,10 @@ export class PythonHostAgent {
               signal,
             });
             if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-            const result = await active.withLease(() => this.options.client.executeRead(
+            const result = await active.withLease(() => toolName === "Write"
+              ? this.options.client.executeWrite(input.sessionId, toolCallId, path, writeContent as string,
+                toolCallId, active.admission)
+              : this.options.client.executeRead(
               input.sessionId,
               toolCallId,
               path,
@@ -364,6 +375,10 @@ export class PythonHostAgent {
               signal,
             ));
             let content = result.content.map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text }));
+            if (result.status !== "succeeded") {
+              return { ok: false, isError: true, errorCode: result.errorCode ?? "TOOL_FAILED",
+                content: { content, status: result.status, errorCode: result.errorCode } } as T;
+            }
             if (result.artifact) {
               const preview = await this.options.client.readArtifact({
                 sessionId: input.sessionId, artifactId: result.artifact.id, offset: 0,
@@ -383,7 +398,14 @@ export class PythonHostAgent {
               } : content,
             } as T;
           } catch (error) {
-            const failure = grpcToolError(error);
+            const grpcFailure = grpcToolError(error);
+            const transportUncertain = toolName === "Write" &&
+              error !== null && typeof error === "object" && "code" in error &&
+              [1, 2, 4, 13, 14].includes(Number(error.code));
+            const failure = transportUncertain ? {
+              errorCode: "TOOL_UNKNOWN_OUTCOME",
+              content: "Unknown Outcome: Write may have occurred. Do not replay this operation.",
+            } : grpcFailure;
             const denied = failure.errorCode === "PERMISSION_DENIED";
             return {
               ok: false, denied, isError: true, errorCode: failure.errorCode,
@@ -395,11 +417,19 @@ export class PythonHostAgent {
             } as T;
           } finally {
             active.toolAborts.delete(toolKey);
-            await release?.();
+            try {
+              await release?.();
+            } catch (error) {
+              if (toolName !== "Write") throw error;
+              this.options.onStderr?.("Python Host Write capability cleanup failed.\n");
+            }
           }
         }
         if (method === "tools.list") {
-          return { tools: [{ name: "Read", description: "Read a bounded text file in the session workspace." }] } as T;
+          return { tools: [
+            { name: "Read", description: "Read a bounded text file in the session workspace." },
+            { name: "Write", description: "Write one workspace file after explicit permission." },
+          ] } as T;
         }
         if (method === "app.health") return { ok: true } as T;
         throw Object.assign(new Error(`Python Host bridge does not expose ${method}`), {

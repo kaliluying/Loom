@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { app, BrowserWindow, ipcMain } from "electron";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile, access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { IPC, ok, err } from "@pi-desktop/shared";
 import { PythonReadTurn } from "../../apps/desktop/electron/main/python-read-turn.ts";
@@ -18,6 +18,7 @@ const evidenceRoot = resolve(process.env.PI_PYTHON_READ_TURN_EVIDENCE ??
 const evidence = join(evidenceRoot, "ticket-08");
 const artifactEvidence = join(evidenceRoot, "ticket-10");
 const taskEvidence = join(evidenceRoot, "ticket-09");
+const writeEvidence = join(evidenceRoot, "ticket-11");
 const largeFixture = "immutable Read fixture\n".repeat(10_000);
 let host: Awaited<ReturnType<typeof startHost>> | undefined;
 let provider: Awaited<ReturnType<typeof startProviderFixture>> | undefined;
@@ -79,6 +80,7 @@ void app.whenReady().then(async () => {
     await mkdir(evidence, { recursive: true });
     await mkdir(artifactEvidence, { recursive: true });
     await mkdir(taskEvidence, { recursive: true });
+    await mkdir(writeEvidence, { recursive: true });
     const project = join(profile!, "project");
     await mkdir(project);
     await writeFile(join(project, "README.md"), "Read Turn fixture file\n");
@@ -429,13 +431,61 @@ void app.whenReady().then(async () => {
     assert.equal(provider!.activeRequests(), 0, "TaskStop must leave no Provider stream open");
     results.push("TaskStop cancels a child awaiting Read permission; Host Task settles cancelled, permission clears, and no child Provider stream remains");
 
+    // A Read session approval must not suppress the distinct high-risk Write card.
+    await send("read through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow for this chat");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    await send("write through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    assert.equal(await js("readTurnProbe().permissions[0].toolName"), "Write");
+    assert.equal(await js("readTurnProbe().permissions[0].risk"), "high");
+    await reload();
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Deny");
+    await until(`document.querySelector('#outcome').textContent==='denied'`);
+    await assert.rejects(access(join(project, "WRITE.txt")));
+    const deniedWrite = (await host.client.getSnapshot(artifactSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.toolName === "Write");
+    assert.equal(deniedWrite.toolStatus, "denied");
+    await send("write through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    assert.equal(await readFile(join(project, "WRITE.txt"), "utf8"), "Python Host approved Write fixture\n");
+    const written = (await host.client.getSnapshot(artifactSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.toolName === "Write");
+    assert.equal(written.isError, false);
+    assert.equal(written.toolStatus, "success");
+    await expandTool(written.id);
+    await settleRendering();
+    await writeFile(join(writeEvidence, "completed-write.png"), (await window.webContents.capturePage()).toPNG());
+    await reload();
+    assert.ok((await js<Array<{ id: string }>>("readTurnProbe().messages")).some((message) => message.id === written.id));
+    await send("write through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await click("#stop");
+    await until(`document.querySelector('#outcome').textContent==='cancelled'`);
+    assert.equal(await readFile(join(project, "WRITE.txt"), "utf8"), "Python Host approved Write fixture\n");
+    await send("write through Python Host escape");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='denied'`);
+    await assert.rejects(access(join(profile!, "outside.txt")));
+    const rejectedWrite = (await host.client.getSnapshot(artifactSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.toolName === "Write");
+    assert.equal(rejectedWrite.isError, true);
+    assert.equal(rejectedWrite.toolStatus, "denied");
+    assert.equal(await readFile(join(project, "README.md"), "utf8"), "Read Turn fixture file\n");
+    results.push("Write requires a separate high-risk permission after session Read approval; deny/reload, allow-once durable result, pending cancellation and path escape preserve unrelated files");
+
     await adapter!.dispose();
     await host.stop();
     host = await startHost(profile!);
     await host.client.handshake("electron-main");
     registerAdapter();
     await reload();
-    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    await until(`document.querySelector('#outcome').textContent==='denied'`);
     const recoveredArtifact = await js<{ ok: boolean; data: { dataBase64: string } }>(
       `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(artifactSessionId)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:23})`);
     assert.equal(recoveredArtifact.ok, true);
@@ -449,6 +499,12 @@ void app.whenReady().then(async () => {
     await writeFile(join(taskEvidence, "electron-results.json"), JSON.stringify({
       status: "PASS", provider: "loopback SSE fixture", profile: "temporary",
       results: results.filter((result) => result.startsWith("Task")),
+    }, null, 2));
+    await writeFile(join(writeEvidence, "electron-results.json"), JSON.stringify({
+      status: "PASS", provider: "loopback SSE fixture", profile: "temporary",
+      results: results.filter((result) => result.startsWith("Write")),
+      hostRestartRecovery: (await host.client.getSnapshot(artifactSessionId)).session.messagesJson!
+        .map((json) => JSON.parse(json)).some((message) => message.id === written.id),
     }, null, 2));
     console.log("python-read-turn-electron: PASS " + JSON.stringify(results));
   } catch (error) {

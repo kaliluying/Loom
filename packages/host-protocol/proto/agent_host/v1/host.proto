@@ -249,6 +249,7 @@ message ToolResult {
   int64 event_revision = 4;
   string result_hash = 5;
   Artifact artifact = 6;
+  string error_code = 7;
 }
 
 message Artifact {

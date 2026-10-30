@@ -19570,3 +19570,30 @@ their separate platform acceptance.
   Read Turn Electron run. Active read/write cancellation passed through a
   synchronized real Host subprocess regression; focused independent review
   resolved both original findings with no remaining local acceptance blocker.
+
+### E2E-PYTHON-HOST-workspace-write
+
+- **Entry:** `uv run --locked --directory apps/python-host pytest -q` covers the
+  filesystem/store boundary; `node scripts/e2e-python-read-turn.mjs` covers the
+  production Renderer -> Preload -> Electron Main -> Python gRPC path.
+- **Preconditions:** A temporary authenticated Python Host, isolated project,
+  deterministic loopback SSE fixture, and no real Provider, credential, or
+  installed profile. The Write call is admitted only from the Agent root Turn.
+- **Steps:** Approve Read, request Write, verify a distinct high-risk permission
+  card, deny after reload, allow once and inspect the durable tool result. Stop
+  a pending Write, retry the same idempotency key, exercise traversal and
+  sensitive/Host-state paths, inject pre-mutation, post-mutation and commit
+  failures, revoke while a write is admitted, and restart the Host before
+  recovering the Snapshot.
+- **Expected:** Read approval does not authorize Write; delegated Tasks and
+  non-Agent modes are rejected. Atomic replacement protects unrelated files and
+  symlink, hardlink, FIFO, parent-swap and path-containment checks fail closed.
+  A committed retry never rewrites changed content. Response loss or uncertain
+  mutation yields `TOOL_UNKNOWN_OUTCOME` rather than an automatic replay.
+  Cancellation reports the mutation boundary, and reload/Host restart retain
+  the durable result through Snapshot. Renderer has no gRPC or SQLite access.
+- **Coverage:** `apps/python-host/tests/test_writes.py`,
+  `apps/python-host/tests/test_write_service.py`,
+  `apps/desktop/electron/main/python-host-agent.ts`, and the shared Electron
+  scenario. No live model or paid API is used.
+- **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-11/`.

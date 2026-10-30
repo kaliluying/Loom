@@ -186,7 +186,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             host_version=HOST_VERSION,
             server_principal="python-host",
             capabilities=[
-                "sessions", "workspace.read", "capabilities.revoke", "events.snapshot",
+                "sessions", "workspace.read", "workspace.write", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
             ],
         )
@@ -637,18 +637,19 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def ExecuteTool(self, request, context):
         await self._authorize(context)
-        if request.tool_name != "Read":
-            await context.abort(grpc.StatusCode.UNIMPLEMENTED, "only Read is available in the first slice")
+        if request.tool_name not in {"Read", "Write"}:
+            await context.abort(grpc.StatusCode.UNIMPLEMENTED, "unsupported workspace tool")
         expected_principal = "agent-runtime" if request.turn_id else "electron-main"
         if request.principal not in ("", expected_principal):
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")
         cancellation = threading.Event()
+        context.add_done_callback(lambda _: cancellation.set())
         try:
             args = json.loads(request.args_json)
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be a JSON object")
             result = await asyncio.to_thread(
-                self._store.execute_read,
+                self._store.execute_write if request.tool_name == "Write" else self._store.execute_read,
                 request.session_id,
                 request.tool_call_id,
                 args,
@@ -668,6 +669,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 event_revision=result.get("eventRevision", 0),
                 result_hash=result["sha256"],
                 artifact=_artifact_message(result["artifact"]) if "artifact" in result else None,
+                error_code=result.get("errorCode", ""),
             )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
@@ -684,7 +686,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 return
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except InterruptedError:
-            await context.abort(grpc.StatusCode.CANCELLED, "Artifact operation cancelled")
+            await context.abort(grpc.StatusCode.CANCELLED, "Workspace operation cancelled")
         except FileNotFoundError:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Read file not found")
         except OSError:
@@ -698,6 +700,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def ReadArtifact(self, request, context):
         await self._authorize(context)
         cancellation = threading.Event()
+        context.add_done_callback(lambda _: cancellation.set())
         try:
             result = await asyncio.to_thread(
                 self._store.read_artifact, request.session_id, request.artifact_id,
@@ -822,7 +825,7 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
                     socket.unlink()
                 else:
                     raise RuntimeError("Python Host is already running at the socket")
-        store = HostStore(database)
+        store = HostStore(database, protected_paths=(socket, Path(f"{socket}.lock")))
         # Group migration is bounded by the Store, but must be large enough to
         # carry a realistic multi-project snapshot before that validation runs.
         server = grpc.aio.server(options=[("grpc.max_receive_message_length", 16 * 1024 * 1024)])

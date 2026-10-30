@@ -43,7 +43,7 @@ export class PythonReadTurn {
       client: options.client,
       onStderr: options.onStderr,
       onEvent: (event) => this.onEvent(event),
-      beforeRead: (input) => this.confirmRead(input),
+      beforeTool: (input) => this.confirmTool(input),
     });
   }
 
@@ -234,14 +234,16 @@ export class PythonReadTurn {
     return { ok: true };
   }
 
-  private async confirmRead(input: {
+  private async confirmTool(input: {
+    toolName: "Read" | "Write";
     sessionId: string; turnId: string; toolCallId: string;
     args: Record<string, unknown>; signal: AbortSignal;
   }): Promise<(() => Promise<void>) | undefined> {
-    if (this.sessionGrants.has(input.sessionId)) return undefined;
+    const grantKey = `${input.sessionId}:${input.toolName}`;
+    if (this.sessionGrants.has(grantKey)) return undefined;
     const request: ToolPermissionRequest = {
       requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
-      toolName: "Read", argsPreview: input.args, risk: "low", reason: "",
+      toolName: input.toolName, argsPreview: input.args, risk: input.toolName === "Write" ? "high" : "low", reason: "",
     };
     const decision = await new Promise<string>((resolve) => {
       const abort = () => {
@@ -263,15 +265,16 @@ export class PythonReadTurn {
       });
     });
     if (decision === "deny" || input.signal.aborted) {
-      throw Object.assign(new Error("Read permission denied"), { code: 7, details: "Read permission denied" });
+      throw Object.assign(new Error(`${input.toolName} permission denied`), { code: 7, details: `${input.toolName} permission denied` });
     }
     const session = await this.options.client.getSession(input.sessionId);
-    const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId);
+    const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId,
+      input.toolName === "Write" ? "write" : "read");
     if (input.signal.aborted) {
       await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
       throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
     }
-    if (decision === "allow-session") this.sessionGrants.add(input.sessionId);
+    if (decision === "allow-session") this.sessionGrants.add(grantKey);
     return decision === "allow-once" ? async () => {
       await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
     } : undefined;

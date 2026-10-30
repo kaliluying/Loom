@@ -131,9 +131,10 @@ table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.
 
-`ExecuteTool` accepts only `Read`; a Turn-bound call must also present the
-Session, optional Task, Runtime Generation, owner, and current lease token.
-Read requires a ToolCall ID, idempotency key and file path. IDs and keys
+`ExecuteTool` accepts the bounded workspace tools in this slice: `Read` and
+the Agent-root-only `Write`. A Turn-bound call must also present the Session,
+optional Task, Runtime Generation, owner, and current lease token. Each tool
+requires a ToolCall ID, idempotency key and validated arguments. IDs and keys
 contain 1 to 256 characters.
 `maxBytes` is an integer (not boolean) from 1 to 1,048,576, default 1,048,576.
 The Host reads at most `maxBytes + 1` and retains SHA-256 of the returned
@@ -151,8 +152,21 @@ Read idempotency is scoped by Session and includes ToolCall identity, tool and
 arguments. The same request returns the committed original result, including
 after restart or fixture changes; a conflicting request returns
 `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. A serialized SQLite transaction
-commits the result and success event together. This version does not promise
-grant revocation or execution of mutating tools.
+commits the result and success event together. Read and Write capability
+revocation is serialized with admission; an already admitted operation may
+finish, while later admissions are denied.
+
+`Write` uses a distinct `workspace.write` grant and is only admitted for the
+root Agent Turn, never a delegated Task. Main asks for the existing permission
+card with high risk and remains the only gRPC client. Python commits a
+Session-scoped idempotency reservation and redacted audit record before the
+filesystem mutation. Atomic replacement revalidates anchored parent and
+target identities and rejects traversal, symlink/hardlink/special-file,
+`.git`, credential-like, and Host-state paths. A pre-mutation failure is
+reported as failed; a response-loss or post-mutation uncertainty is committed
+as `TOOL_UNKNOWN_OUTCOME` and is never blindly replayed. The durable result is
+recovered through Snapshot after reload or Host restart. Normal installed
+startup remains unchanged.
 
 ## Event recovery and bounds
 

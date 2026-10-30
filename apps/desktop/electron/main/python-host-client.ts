@@ -107,6 +107,7 @@ export type HostToolResult = {
   truncated: boolean;
   eventRevision: number;
   resultHash: string;
+  errorCode?: string;
   artifact?: ToolArtifactMetadata;
 };
 
@@ -315,12 +316,12 @@ export class PythonHostClient {
     return this.call("listSessions", {});
   }
 
-  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string): Promise<HostCapabilityGrant> {
+  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string, capability: "read" | "write" = "read"): Promise<HostCapabilityGrant> {
     return this.call("grantCapability", {
       sessionId,
       projectRoot,
-      capability: "read",
-      capabilityClass: "workspace.read",
+      capability,
+      capabilityClass: `workspace.${capability}`,
       idempotencyKey,
     });
   }
@@ -489,6 +490,17 @@ export class PythonHostClient {
     artifact: ToolArtifactMetadata; offset: number; data: Uint8Array; eof: boolean;
   }> {
     return this.call("readArtifact", input, signal);
+  }
+
+  executeWrite(
+    sessionId: string, toolCallId: string, path: string, content: string, idempotencyKey: string,
+    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+  ): Promise<HostToolResult> {
+    // Once dispatched, wait for the mutation outcome even if the Runtime stops.
+    return this.call("executeTool", {
+      sessionId, toolCallId, toolName: "Write", argsJson: JSON.stringify({ path, content }),
+      idempotencyKey, ...lease, principal: "agent-runtime",
+    });
   }
 
   getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {

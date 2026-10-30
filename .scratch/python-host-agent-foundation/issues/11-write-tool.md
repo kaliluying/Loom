@@ -4,9 +4,9 @@
 
 Blocked by: 08, 10
 
-Status: ready-for-agent
-Execution: pending
-Resolution: unresolved
+Status: resolved
+Execution: completed
+Resolution: implemented-and-verified
 
 - [ ] Require a distinct write capability, valid execution ownership, path containment, and policy checks; Read approval alone is insufficient.
 - [ ] Keep durable admission and idempotency records and use safe file replacement where applicable; an identical committed retry cannot write changed content again.
@@ -17,3 +17,10 @@ Resolution: unresolved
 ## Comments
 
 - 2026-10-29: Published after implementation request and test-seam confirmation.
+- 2026-10-30: Implemented the isolated Agent-root Write path through the
+  existing Renderer/Preload/Main IPC and Python gRPC boundary. Read and Write
+  use separate capabilities and permission cards. Durable reservation,
+  idempotent retries, atomic replacement, path/race policy, cancellation
+  boundaries, Unknown Outcome, revocation ordering, reload and Host restart
+  recovery are covered by the focused Python tests and the production Electron
+  Read Turn harness. See [acceptance](../evidence/ticket-11/acceptance.md).

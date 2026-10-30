@@ -172,7 +172,8 @@ export async function startProviderFixture() {
       response.end("data: [DONE]\n\n");
       return;
     }
-    if (prompt.includes("read through Python Host") && !hasToolResult) {
+    if ((prompt.includes("read through Python Host") || prompt.includes("write through Python Host")) && !hasToolResult) {
+      const isWrite = prompt.includes("write through Python Host");
       writeChunk({
         choices: [{
           index: 0,
@@ -180,9 +181,12 @@ export async function startProviderFixture() {
             ...(prompt.includes("narrated") ? { content: "Reading the fixture file." } : {}),
             tool_calls: [{
               index: 0,
-              id: `read-${base.id}`,
+              id: `${isWrite ? "write" : "read"}-${base.id}`,
               type: "function",
-              function: { name: "Read", arguments: JSON.stringify({
+              function: { name: isWrite ? "Write" : "Read", arguments: JSON.stringify(isWrite ? {
+                path: prompt.includes("escape") ? "../outside.txt" : "WRITE.txt",
+                content: "Python Host approved Write fixture\n",
+              } : {
                 path: prompt.includes("large") ? "LARGE.txt" : prompt.includes("binary") ? "BINARY.bin" : prompt.includes("missing file") ? "missing.txt" : "README.md",
                 ...(prompt.includes("bounded") ? { maxBytes: 70_000 } : {}),
               }) },

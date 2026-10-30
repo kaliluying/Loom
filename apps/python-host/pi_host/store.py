@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 from .artifacts import ArtifactStore, needs_artifact
+from .workspace_write import execute_write
 
 MAX_PENDING_EVENTS = 512
 MAX_EVENT_PAYLOAD_BYTES = 4_096
@@ -33,10 +34,16 @@ class HostStore:
         *,
         now_ms: Callable[[], int] | None = None,
         lease_duration_ms: int = TURN_LEASE_DURATION_MS,
+        protected_paths: tuple[Path, ...] = (),
     ) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(db_path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
+        database = db_path.resolve()
+        self._protected_paths = (
+            database, Path(f"{database}-wal"), Path(f"{database}-shm"), Path(f"{database}.lock"),
+            Path(f"{database}.artifacts"), database.parent / "artifacts", *protected_paths,
+        )
         self._lock = threading.RLock()
         self._clock = now_ms or self._now_ms
         if lease_duration_ms <= 0:
@@ -1616,13 +1623,15 @@ class HostStore:
                 session = self.get_session(session_id)
                 if str(root) != session["project_root"]:
                     raise PermissionError("capability grant project does not match session")
-                if capability != "read" or capability_class != "workspace.read":
-                    raise PermissionError("only workspace.read is available in the first slice")
+                if (capability, capability_class) not in {
+                    ("read", "workspace.read"), ("write", "workspace.write"),
+                }:
+                    raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
                 self._append_event(
                     "audit.capability.denied", session_id,
-                    self._audit_payload(session, "denied", "denied") | {"operation": "grant", "reason": "invalid_scope"},
+                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
                 )
             else:
                 now = self._now_ms()
@@ -1633,7 +1642,7 @@ class HostStore:
                 )
                 self._append_event(
                     "capability.granted", session_id,
-                    self._audit_payload(session, "allowed", "granted") | {"grantId": grant_id},
+                    self._audit_payload(session, "allowed", "granted", capability=capability) | {"grantId": grant_id},
                 )
                 result = self._connection.execute(
                     "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
@@ -1678,7 +1687,7 @@ class HostStore:
                     )
                     self._append_event(
                         "capability.revoked", session_id,
-                        self._audit_payload(session, "allowed", "revoked") | {"grantId": grant_id},
+                        self._audit_payload(session, "allowed", "revoked", capability=row["capability"]) | {"grantId": grant_id},
                     )
                 return self._connection.execute(
                     "SELECT * FROM capability_grants WHERE id = ?", (grant_id,)
@@ -1692,6 +1701,8 @@ class HostStore:
                 (session_id, capability, capability_class),
             ).fetchone()
         return row is not None
+
+    execute_write = execute_write
 
     def execute_read(
         self,
@@ -1835,14 +1846,15 @@ class HostStore:
 
     @staticmethod
     def _audit_payload(
-        session: sqlite3.Row, decision: str, outcome: str, *, principal: str = "electron-main"
+        session: sqlite3.Row, decision: str, outcome: str, *, principal: str = "electron-main",
+        capability: str = "read",
     ) -> dict[str, Any]:
         return {
             "principal": principal,
             "sessionId": session["id"],
             "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
-            "capability": "read",
-            "capabilityClass": "workspace.read",
+            "capability": capability,
+            "capabilityClass": f"workspace.{capability}",
             "decision": decision,
             "outcome": outcome,
         }
