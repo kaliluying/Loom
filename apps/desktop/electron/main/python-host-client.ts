@@ -316,7 +316,7 @@ export class PythonHostClient {
     return this.call("listSessions", {});
   }
 
-  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string, capability: "read" | "write" = "read"): Promise<HostCapabilityGrant> {
+  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string, capability: "read" | "write" | "edit" = "read"): Promise<HostCapabilityGrant> {
     return this.call("grantCapability", {
       sessionId,
       projectRoot,
@@ -499,6 +499,17 @@ export class PythonHostClient {
     // Once dispatched, wait for the mutation outcome even if the Runtime stops.
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Write", argsJson: JSON.stringify({ path, content }),
+      idempotencyKey, ...lease, principal: "agent-runtime",
+    });
+  }
+
+  executeEdit(
+    sessionId: string, toolCallId: string, args: { path: string; tag?: string; ops?: string; old_string?: string; new_string?: string },
+    idempotencyKey: string,
+    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+  ): Promise<HostToolResult> {
+    return this.call("executeTool", {
+      sessionId, toolCallId, toolName: "Edit", argsJson: JSON.stringify(args),
       idempotencyKey, ...lease, principal: "agent-runtime",
     });
   }

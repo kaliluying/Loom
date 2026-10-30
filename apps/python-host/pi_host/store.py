@@ -11,6 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 from .artifacts import ArtifactStore, needs_artifact
+from .workspace_edit import execute_edit
+from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_write import execute_write
 
 MAX_PENDING_EVENTS = 512
@@ -19,7 +21,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -44,6 +46,7 @@ class HostStore:
             database, Path(f"{database}-wal"), Path(f"{database}-shm"), Path(f"{database}.lock"),
             Path(f"{database}.artifacts"), database.parent / "artifacts", *protected_paths,
         )
+        self._edit_registers: dict[str, dict[str, list[str]]] = {}
         self._lock = threading.RLock()
         self._clock = now_ms or self._now_ms
         if lease_duration_ms <= 0:
@@ -64,11 +67,11 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts"}
-        if version not in (0, 1, 2, 3, 4, 5, 6, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -185,6 +188,16 @@ class HostStore:
                 turn_id TEXT PRIMARY KEY REFERENCES turns(id),
                 notification_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS workspace_snapshots (
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                tag TEXT NOT NULL,
+                content BLOB NOT NULL,
+                sha256 TEXT NOT NULL,
+                seen_lines_json TEXT,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY (session_id, path, tag)
+            );
             """
         )
         if version == 3:
@@ -206,7 +219,9 @@ class HostStore:
             self._connection,
             legacy_directory=db_path.parent / "artifacts",
         )
-        if version in (0, 1, 2, 3, 4, 5, 6):
+        if version == 8:
+            self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -1625,13 +1640,14 @@ class HostStore:
                     raise PermissionError("capability grant project does not match session")
                 if (capability, capability_class) not in {
                     ("read", "workspace.read"), ("write", "workspace.write"),
+                    ("edit", "workspace.edit"),
                 }:
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
                 self._append_event(
                     "audit.capability.denied", session_id,
-                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
+                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
                 )
             else:
                 now = self._now_ms()
@@ -1703,6 +1719,24 @@ class HostStore:
         return row is not None
 
     execute_write = execute_write
+    execute_edit = execute_edit
+
+    def record_workspace_snapshot(
+        self, session_id: str, path: str, tag: str, content: bytes, seen_lines: set[int] | None = None,
+    ) -> None:
+        if len(content) > 16 * 1024 * 1024:
+            return
+        self._connection.execute(
+            "INSERT OR REPLACE INTO workspace_snapshots(session_id, path, tag, content, sha256, seen_lines_json, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, path, tag, content, hashlib.sha256(content).hexdigest(),
+             json.dumps(sorted(seen_lines)) if seen_lines is not None else None, self._clock()),
+        )
+
+    def workspace_snapshot(self, session_id: str, path: str, tag: str) -> sqlite3.Row | None:
+        return self._connection.execute(
+            "SELECT * FROM workspace_snapshots WHERE session_id = ? AND path = ? AND tag = ?",
+            (session_id, path, tag.upper()),
+        ).fetchone()
 
     def execute_read(
         self,
@@ -1784,6 +1818,20 @@ class HostStore:
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "size": len(data),
                 }
+                if not truncated:
+                    try:
+                        tag = tag_of_bytes(data)
+                    except UnicodeDecodeError:
+                        # Binary Reads remain artifacts and are not editable text snapshots.
+                        pass
+                    else:
+                        result["tag"] = tag
+                        result["header"] = section_header(str(raw_path), tag)
+                        normalized, _, _, _ = normalize_text(data)
+                        self.record_workspace_snapshot(
+                            session_id, str(candidate), tag, data,
+                            set(range(1, len(split_lines(normalized)) + 1)),
+                        )
                 if needs_artifact(data):
                     result["artifact"] = self._artifacts.put(
                         session_id, tool_call_id, data, cancelled=cancelled,

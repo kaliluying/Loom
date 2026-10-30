@@ -15,6 +15,7 @@ import grpc
 
 from agent_host.v1 import host_pb2, host_pb2_grpc
 from .store import HostStore
+from .workspace_edit import EditError
 
 PROTOCOL_VERSION = 1
 HOST_VERSION = "python-host-vslice-0.1"
@@ -186,7 +187,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             host_version=HOST_VERSION,
             server_principal="python-host",
             capabilities=[
-                "sessions", "workspace.read", "workspace.write", "capabilities.revoke", "events.snapshot",
+                "sessions", "workspace.read", "workspace.write", "workspace.edit", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
             ],
         )
@@ -637,7 +638,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def ExecuteTool(self, request, context):
         await self._authorize(context)
-        if request.tool_name not in {"Read", "Write"}:
+        if request.tool_name not in {"Read", "Write", "Edit"}:
             await context.abort(grpc.StatusCode.UNIMPLEMENTED, "unsupported workspace tool")
         expected_principal = "agent-runtime" if request.turn_id else "electron-main"
         if request.principal not in ("", expected_principal):
@@ -649,7 +650,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be a JSON object")
             result = await asyncio.to_thread(
-                self._store.execute_write if request.tool_name == "Write" else self._store.execute_read,
+                self._store.execute_write if request.tool_name == "Write" else
+                self._store.execute_edit if request.tool_name == "Edit" else self._store.execute_read,
                 request.session_id,
                 request.tool_call_id,
                 args,
@@ -662,9 +664,13 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 principal=expected_principal,
                 cancelled=cancellation.is_set,
             )
+            content = [host_pb2.ToolContent(kind=item["kind"], text=item.get("text", ""), json=item.get("json", "")) for item in result["content"]]
+            metadata = {key: result[key] for key in ("tag", "header", "ops", "deleted", "path", "movedFrom") if key in result}
+            if metadata:
+                content.append(host_pb2.ToolContent(kind="json", json=json.dumps(metadata, sort_keys=True)))
             return host_pb2.ToolResult(
                 status=result["status"],
-                content=[host_pb2.ToolContent(kind=item["kind"], text=item["text"]) for item in result["content"]],
+                content=content,
                 truncated=result["truncated"],
                 event_revision=result.get("eventRevision", 0),
                 result_hash=result["sha256"],
@@ -687,10 +693,12 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except InterruptedError:
             await context.abort(grpc.StatusCode.CANCELLED, "Workspace operation cancelled")
+        except EditError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"{error.code}: {error}")
         except FileNotFoundError:
-            await context.abort(grpc.StatusCode.NOT_FOUND, "Read file not found")
+            await context.abort(grpc.StatusCode.NOT_FOUND, f"{request.tool_name} file not found")
         except OSError:
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Read path cannot be opened safely")
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"{request.tool_name} path cannot be opened safely")
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
         finally:

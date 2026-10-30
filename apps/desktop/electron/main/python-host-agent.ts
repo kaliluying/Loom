@@ -41,7 +41,7 @@ type PythonHostAgentOptions = {
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
   beforeTool?: (input: {
-    toolName: "Read" | "Write";
+    toolName: "Read" | "Write" | "Edit";
     sessionId: string;
     turnId: string;
     toolCallId: string;
@@ -112,7 +112,7 @@ function errorCode(error: unknown): string | undefined {
 
 function grpcToolError(error: unknown): { errorCode: string; content: string } {
   if (!error || typeof error !== "object") {
-    return { errorCode: "TOOL_FAILED", content: "Read failed" };
+    return { errorCode: "TOOL_FAILED", content: "Workspace tool failed" };
   }
   const value = error as { code?: unknown; details?: unknown };
   const details = typeof value.details === "string" ? value.details : "";
@@ -128,9 +128,10 @@ function grpcToolError(error: unknown): { errorCode: string; content: string } {
                     : value.code === 5 ? "TOOL_NOT_FOUND"
                       : value.code === 3 ? "INVALID_ARGUMENT"
                         : "TOOL_FAILED";
+  const prefixed = /^([A-Z][A-Z0-9_]+):\s*(.*)$/.exec(details);
   return {
-    errorCode: code,
-    content: details || "Read failed",
+    errorCode: prefixed?.[1] ?? code,
+    content: prefixed?.[2] || details || "Workspace tool failed",
   };
 }
 
@@ -296,7 +297,7 @@ export class PythonHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          if (toolName !== "Read" && toolName !== "Write") {
+          if (toolName !== "Read" && toolName !== "Write" && toolName !== "Edit") {
             return {
               ok: false,
               denied: true,
@@ -316,9 +317,9 @@ export class PythonHostAgent {
           }
           const taskId = inputParams.taskId;
           const task = typeof taskId === "string" ? active.tasks.get(taskId) : undefined;
-          if (toolName === "Write" && (taskId !== undefined || inputParams.mode !== "agent")) {
+          if ((toolName === "Write" || toolName === "Edit") && (taskId !== undefined || inputParams.mode !== "agent")) {
             return { ok: false, denied: true, isError: true, errorCode: "TOOL_NOT_ALLOWED",
-              content: "Write requires an Agent root Turn." } as T;
+              content: `${toolName} requires an Agent root Turn.` } as T;
           }
           if (taskId !== undefined && (!task || task.status !== "running")) {
             return { ok: false, isError: true, errorCode: "TASK_LEASE_INVALID", content: "Task is not active" } as T;
@@ -336,8 +337,18 @@ export class PythonHostAgent {
           const path = (args as { path?: unknown }).path;
           const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
           const writeContent = (args as { content?: unknown }).content;
+          const tag = (args as { tag?: unknown }).tag;
+          const ops = (args as { ops?: unknown }).ops;
+          const oldString = (args as { old_string?: unknown }).old_string;
+          const newString = (args as { new_string?: unknown }).new_string;
+          const hasHashlineArgs = tag !== undefined || ops !== undefined;
+          const hasLegacyArgs = oldString !== undefined || newString !== undefined;
+          const editArgsValid = toolName !== "Edit" ||
+            (hasHashlineArgs && !hasLegacyArgs && typeof tag === "string" && typeof ops === "string") ||
+            (!hasHashlineArgs && hasLegacyArgs && typeof oldString === "string" && typeof newString === "string");
           if (typeof path !== "string" || !path.trim() ||
               (toolName === "Write" && typeof writeContent !== "string") ||
+              !editArgsValid ||
               (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes)))) {
             return {
               ok: false,
@@ -365,7 +376,11 @@ export class PythonHostAgent {
             const result = await active.withLease(() => toolName === "Write"
               ? this.options.client.executeWrite(input.sessionId, toolCallId, path, writeContent as string,
                 toolCallId, active.admission)
-              : this.options.client.executeRead(
+              : toolName === "Edit"
+                ? this.options.client.executeEdit(input.sessionId, toolCallId, args as {
+                  path: string; tag?: string; ops?: string; old_string?: string; new_string?: string;
+                }, toolCallId, active.admission)
+                : this.options.client.executeRead(
               input.sessionId,
               toolCallId,
               path,
@@ -374,10 +389,16 @@ export class PythonHostAgent {
               maxBytes,
               signal,
             ));
-            let content = result.content.map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text }));
+            const metadata = result.content.find((item) => item.kind === "json" && item.json)?.json;
+            const details = metadata ? (() => {
+              try { return JSON.parse(metadata) as Record<string, unknown>; } catch { return {}; }
+            })() : {};
+            let content = result.content
+              .filter((item) => item.kind !== "json")
+              .map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text }));
             if (result.status !== "succeeded") {
               return { ok: false, isError: true, errorCode: result.errorCode ?? "TOOL_FAILED",
-                content: { content, status: result.status, errorCode: result.errorCode } } as T;
+                content: { content, status: result.status, errorCode: result.errorCode, ...details } } as T;
             }
             if (result.artifact) {
               const preview = await this.options.client.readArtifact({
@@ -394,17 +415,17 @@ export class PythonHostAgent {
               ok: true,
               content: result.artifact ? {
                 content, artifact: result.artifact,
-                truncated: result.truncated, sha256: result.resultHash,
-              } : content,
+                truncated: result.truncated, sha256: result.resultHash, ...details,
+              } : { content, ...details },
             } as T;
           } catch (error) {
             const grpcFailure = grpcToolError(error);
-            const transportUncertain = toolName === "Write" &&
+            const transportUncertain = (toolName === "Write" || toolName === "Edit") &&
               error !== null && typeof error === "object" && "code" in error &&
               [1, 2, 4, 13, 14].includes(Number(error.code));
             const failure = transportUncertain ? {
               errorCode: "TOOL_UNKNOWN_OUTCOME",
-              content: "Unknown Outcome: Write may have occurred. Do not replay this operation.",
+              content: `Unknown Outcome: ${toolName} may have occurred. Do not replay this operation.`,
             } : grpcFailure;
             const denied = failure.errorCode === "PERMISSION_DENIED";
             return {
@@ -420,8 +441,8 @@ export class PythonHostAgent {
             try {
               await release?.();
             } catch (error) {
-              if (toolName !== "Write") throw error;
-              this.options.onStderr?.("Python Host Write capability cleanup failed.\n");
+              if (toolName !== "Write" && toolName !== "Edit") throw error;
+              this.options.onStderr?.(`Python Host ${toolName} capability cleanup failed.\n`);
             }
           }
         }
@@ -429,6 +450,7 @@ export class PythonHostAgent {
           return { tools: [
             { name: "Read", description: "Read a bounded text file in the session workspace." },
             { name: "Write", description: "Write one workspace file after explicit permission." },
+            { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
           ] } as T;
         }
         if (method === "app.health") return { ok: true } as T;

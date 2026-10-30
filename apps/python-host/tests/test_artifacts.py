@@ -245,5 +245,5 @@ def test_version_five_database_preserves_transcript_and_gets_artifacts(tmp_path:
     assert [item["content"] for item in reopened.snapshot(session["id"], 0)["messages"]] == [
         "preserved prompt", "preserved answer",
     ]
-    assert reopened._connection.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert reopened._connection.execute("PRAGMA user_version").fetchone()[0] == 9
     reopened.close()

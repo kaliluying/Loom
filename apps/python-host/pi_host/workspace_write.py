@@ -9,6 +9,8 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
+from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
+
 if TYPE_CHECKING:
     from .store import HostStore
 
@@ -198,6 +200,8 @@ def execute_write(
             result = _result("succeeded", "", "Workspace file written.")
             result["sha256"] = hashlib.sha256(data).hexdigest()
             result["size"] = len(data)
+            result["tag"] = tag_of_bytes(data)
+            result["header"] = section_header(str(args["path"]), result["tag"])
         except UnknownWriteOutcome:
             result = unknown
         except InterruptedError:
@@ -207,6 +211,12 @@ def execute_write(
         try:
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
+                if result["status"] == "succeeded":
+                    text, _, _, _ = normalize_text(data)
+                    store.record_workspace_snapshot(
+                        session_id, str(path), result["tag"], data,
+                        set(range(1, len(split_lines(text)) + 1)),
+                    )
                 store._append_event("audit.write", session_id, audit | {"outcome": result["status"]})
                 result["eventRevision"] = store._append_event(
                     "tool.succeeded" if result["status"] == "succeeded" else "tool.failed",
