@@ -514,6 +514,28 @@ export class PythonHostClient {
     });
   }
 
+  executeGlob(
+    sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string,
+    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+    signal?: AbortSignal,
+  ): Promise<HostToolResult> {
+    return this.call("executeTool", {
+      sessionId, toolCallId, toolName: "Glob", argsJson: JSON.stringify(args),
+      idempotencyKey, ...lease, principal: "agent-runtime",
+    }, signal);
+  }
+
+  executeGrep(
+    sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string,
+    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+    signal?: AbortSignal,
+  ): Promise<HostToolResult> {
+    return this.call("executeTool", {
+      sessionId, toolCallId, toolName: "Grep", argsJson: JSON.stringify(args),
+      idempotencyKey, ...lease, principal: "agent-runtime",
+    }, signal);
+  }
+
   getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {
     return this.call("getSnapshot", { sessionId, lastSeenRevision, snapshotRevision });
   }

@@ -168,6 +168,26 @@ as `TOOL_UNKNOWN_OUTCOME` and is never blindly replayed. The durable result is
 recovered through Snapshot after reload or Host restart. Normal installed
 startup remains unchanged.
 
+### Ticket 13: Glob and Grep search
+
+`ExecuteTool` also accepts `Glob` and `Grep` through the existing
+`workspace.read` capability. Main remains the only gRPC client; Renderer reaches
+these tools through the existing Preload and Agent IPC path. Search requests carry
+the same Session, Runtime Principal, Turn/Task lease and runtime-generation
+checks as `Read`, and their committed results are recovered by idempotency key
+after response loss, reload, capability revocation or Host restart.
+
+Unscoped searches apply the shipped default ignores, `.pi-desktopignore`, the
+user global ignore file, the sensitive-file denylist, and newest-mtime ordering.
+An explicit in-workspace `path` is canonicalized and opts into ignored trees but
+never lifts the sensitive-file or symlink-escape checks. `Glob` returns files;
+`Grep` supports `content`, `filesWithMatches`, and `count` plus `include`,
+case-insensitive matching and bounded `headLimit`. Both tools enforce bounded
+candidate files, content bytes, lines, line length, result payload and runtime,
+report `truncated`/`notice`, skip binary files, and commit redacted audit events.
+Cancellation is propagated through Main and gRPC into the Host search loop;
+partial searches do not become successful idempotent results.
+
 ## Event recovery and bounds
 
 ### Immutable Read Artifacts

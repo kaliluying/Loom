@@ -338,6 +338,23 @@ def test_runtime_tool_principal_is_bound_to_the_admitted_turn():
                 metadata=AUTH,
             )
             assert result.content[0].text == "hello"
+            glob_result = await client.ExecuteTool(pb.ExecuteToolRequest(
+                session_id=session.id, turn_id=admission.turn_id, tool_call_id="runtime-glob",
+                tool_name="Glob", args_json='{"pattern":"read*"}', idempotency_key="runtime-glob",
+                runtime_generation=admission.runtime_generation, owner=admission.owner,
+                lease_token=admission.lease_token, principal="agent-runtime",
+            ), metadata=AUTH)
+            assert glob_result.content[0].json
+            assert json.loads(glob_result.content[0].json)["matches"] == ["readme"]
+            grep_result = await client.ExecuteTool(pb.ExecuteToolRequest(
+                session_id=session.id, turn_id=admission.turn_id, tool_call_id="runtime-grep",
+                tool_name="Grep", args_json='{"pattern":"ell"}', idempotency_key="runtime-grep",
+                runtime_generation=admission.runtime_generation, owner=admission.owner,
+                lease_token=admission.lease_token, principal="agent-runtime",
+            ), metadata=AUTH)
+            assert json.loads(grep_result.content[0].json)["matches"] == [
+                {"path": "readme", "line": 1, "text": "hello"}
+            ]
             snapshot = await client.GetSnapshot(
                 pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
             )

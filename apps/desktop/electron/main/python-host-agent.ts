@@ -41,7 +41,7 @@ type PythonHostAgentOptions = {
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
   beforeTool?: (input: {
-    toolName: "Read" | "Write" | "Edit";
+    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit";
     sessionId: string;
     turnId: string;
     toolCallId: string;
@@ -297,7 +297,7 @@ export class PythonHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          if (toolName !== "Read" && toolName !== "Write" && toolName !== "Edit") {
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit") {
             return {
               ok: false,
               denied: true,
@@ -335,6 +335,8 @@ export class PythonHostAgent {
             } as T;
           }
           const path = (args as { path?: unknown }).path;
+          const filePath = typeof path === "string" ? path : "";
+          const searchTool = toolName === "Glob" || toolName === "Grep";
           const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
           const writeContent = (args as { content?: unknown }).content;
           const tag = (args as { tag?: unknown }).tag;
@@ -346,7 +348,7 @@ export class PythonHostAgent {
           const editArgsValid = toolName !== "Edit" ||
             (hasHashlineArgs && !hasLegacyArgs && typeof tag === "string" && typeof ops === "string") ||
             (!hasHashlineArgs && hasLegacyArgs && typeof oldString === "string" && typeof newString === "string");
-          if (typeof path !== "string" || !path.trim() ||
+          if ((!searchTool && (typeof path !== "string" || !path.trim())) ||
               (toolName === "Write" && typeof writeContent !== "string") ||
               !editArgsValid ||
               (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes)))) {
@@ -373,8 +375,12 @@ export class PythonHostAgent {
               signal,
             });
             if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-            const result = await active.withLease(() => toolName === "Write"
-              ? this.options.client.executeWrite(input.sessionId, toolCallId, path, writeContent as string,
+            const result = await active.withLease(() => toolName === "Glob"
+              ? this.options.client.executeGlob(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
+              : toolName === "Grep"
+                ? this.options.client.executeGrep(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
+                : toolName === "Write"
+              ? this.options.client.executeWrite(input.sessionId, toolCallId, filePath, writeContent as string,
                 toolCallId, active.admission)
               : toolName === "Edit"
                 ? this.options.client.executeEdit(input.sessionId, toolCallId, args as {
@@ -383,7 +389,7 @@ export class PythonHostAgent {
                 : this.options.client.executeRead(
               input.sessionId,
               toolCallId,
-              path,
+              filePath,
               toolCallId,
               task ?? active.admission,
               maxBytes,
@@ -393,6 +399,8 @@ export class PythonHostAgent {
             const details = metadata ? (() => {
               try { return JSON.parse(metadata) as Record<string, unknown>; } catch { return {}; }
             })() : {};
+            details.truncated = result.truncated;
+            details.sha256 = result.resultHash;
             let content = result.content
               .filter((item) => item.kind !== "json")
               .map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text }));
@@ -449,6 +457,8 @@ export class PythonHostAgent {
         if (method === "tools.list") {
           return { tools: [
             { name: "Read", description: "Read a bounded text file in the session workspace." },
+            { name: "Glob", description: "Find workspace files using a bounded glob pattern." },
+            { name: "Grep", description: "Search workspace text using a bounded regular expression." },
             { name: "Write", description: "Write one workspace file after explicit permission." },
             { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
           ] } as T;
@@ -575,8 +585,8 @@ export class PythonHostAgent {
         thinkingLevel: "off",
         hostTaskLeases: true,
         subagents: [{
-          name: "reader", description: "Read one bounded file and report its content.",
-          tools: ["Read"], prompt: "Read the requested file and return a short report. Do not delegate.",
+          name: "reader", description: "Inspect workspace files and report relevant findings.",
+          tools: ["Read", "Glob", "Grep"], prompt: "Use Read, Glob, and Grep to inspect the requested workspace and return a short report. Do not delegate.",
           source: "builtin",
         }],
         commandShell: {

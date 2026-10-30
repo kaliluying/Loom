@@ -103,6 +103,35 @@
 - **Status:** Implemented locally; candidate commands and tested base are
   recorded in `/tmp/loom-python-host-ticket03-evidence.md`.
 
+### E2E-PYTHON-HOST-search-tools
+
+- **Entry:** `node scripts/e2e-python-read-turn.mjs` together with
+  `uv run --locked --directory apps/python-host pytest -q tests/test_search.py`.
+- **Preconditions:** Isolated temporary profile, project fixture, Python Host
+  Unix socket and loopback SSE Provider only; no real credentials, Provider or
+  production workspace.
+- **Steps:** Through the production Preload/Main IPC path, approve `Glob` and
+  `Grep` with the existing `workspace.read` permission; verify default,
+  `.pi-desktopignore` and `.gitignore` exclusions, case-insensitive content,
+  empty results, duplicate gRPC recovery, escaped-path denial, active regex
+  cancellation, Main recreation and Host restart Snapshot recovery. Unit
+  fixtures additionally cover global ignore, explicit ignored-tree scope,
+  sensitive files, symlink escape, binary skip, output modes, budgets, runtime
+  timeout, lease/principal/capability denial and redacted audit events.
+- **Expected:** Search is only reachable through Renderer -> Preload -> Main ->
+  Python gRPC; no Renderer Node/SQLite access exists. Search results are
+  newest-first and bounded with accurate `truncated`/`notice`; cancelled and
+  denied calls never commit successful idempotency results, while an identical
+  committed retry returns the original result after revocation or restart.
+- **Coverage:** `scripts/e2e/python-read-turn-main.mts`,
+  `apps/python-host/tests/test_search.py`, and the shared Host gRPC path in
+  `apps/python-host/tests/test_service.py`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [workspace ignore rules](../03-runtime/15-workspace-ignore-rules.md),
+  [tool result limits](../03-runtime/16-tool-result-limits.md).
+- **Acceptance:** Ticket 13 candidate path; packaged startup and real Provider
+  behavior remain outside this gate.
+
 ### E2E-PYTHON-HOST-project-group-scope
 
 - **Entry:** `PI_PYTHON_HOST_PYTHON=<provisioned-python> node

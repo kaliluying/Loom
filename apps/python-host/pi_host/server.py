@@ -187,7 +187,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             host_version=HOST_VERSION,
             server_principal="python-host",
             capabilities=[
-                "sessions", "workspace.read", "workspace.write", "workspace.edit", "capabilities.revoke", "events.snapshot",
+                "sessions", "workspace.read", "workspace.search", "workspace.write", "workspace.edit", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
             ],
         )
@@ -638,7 +638,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def ExecuteTool(self, request, context):
         await self._authorize(context)
-        if request.tool_name not in {"Read", "Write", "Edit"}:
+        if request.tool_name not in {"Read", "Glob", "Grep", "Write", "Edit"}:
             await context.abort(grpc.StatusCode.UNIMPLEMENTED, "unsupported workspace tool")
         expected_principal = "agent-runtime" if request.turn_id else "electron-main"
         if request.principal not in ("", expected_principal):
@@ -650,12 +650,12 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be a JSON object")
             result = await asyncio.to_thread(
+                self._store.execute_search if request.tool_name in {"Glob", "Grep"} else
                 self._store.execute_write if request.tool_name == "Write" else
                 self._store.execute_edit if request.tool_name == "Edit" else self._store.execute_read,
-                request.session_id,
-                request.tool_call_id,
-                args,
-                request.idempotency_key,
+                *( (request.session_id, request.tool_name, request.tool_call_id, args, request.idempotency_key)
+                   if request.tool_name in {"Glob", "Grep"} else
+                   (request.session_id, request.tool_call_id, args, request.idempotency_key) ),
                 turn_id=request.turn_id,
                 task_id=request.task_id,
                 runtime_generation=request.runtime_generation,
@@ -665,7 +665,10 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 cancelled=cancellation.is_set,
             )
             content = [host_pb2.ToolContent(kind=item["kind"], text=item.get("text", ""), json=item.get("json", "")) for item in result["content"]]
-            metadata = {key: result[key] for key in ("tag", "header", "ops", "deleted", "path", "movedFrom") if key in result}
+            metadata = {key: result[key] for key in (
+                "tag", "header", "ops", "deleted", "path", "movedFrom", "matches", "files", "counts",
+                "count", "truncated", "notice",
+            ) if key in result}
             if metadata:
                 content.append(host_pb2.ToolContent(kind="json", json=json.dumps(metadata, sort_keys=True)))
             return host_pb2.ToolResult(
@@ -693,6 +696,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except InterruptedError:
             await context.abort(grpc.StatusCode.CANCELLED, "Workspace operation cancelled")
+        except TimeoutError:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Workspace search exceeded its time budget")
         except EditError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"{error.code}: {error}")
         except FileNotFoundError:

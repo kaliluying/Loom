@@ -202,6 +202,26 @@ export async function startProviderFixture() {
       response.end("data: [DONE]\n\n");
       return;
     }
+    if ((prompt.includes("glob") || prompt.includes("grep")) && prompt.includes("search through Python Host") && !hasToolResult) {
+      const isGlob = prompt.includes("glob");
+      const escaping = prompt.includes("scope escape");
+      const empty = prompt.includes("empty");
+      const runningCancel = prompt.includes("running cancel");
+      writeChunk({ choices: [{ index: 0, delta: { tool_calls: [{
+        index: 0, id: `${isGlob ? "glob" : "grep"}-${base.id}`, type: "function",
+        function: { name: isGlob ? "Glob" : "Grep", arguments: JSON.stringify(isGlob
+          ? { pattern: empty ? "missing-*.py" : "*.py" }
+          : { pattern: runningCancel ? "^(a+)+$" : empty ? "missing marker" : "Fixture marker",
+              caseInsensitive: true,
+              ...(!runningCancel ? { include: "*.py" } : {}),
+              ...(runningCancel ? { path: "cancel-regex.txt" } : {}),
+              ...(escaping ? { path: "../outside.txt" } : {}) }) },
+      }] }, finish_reason: null }] });
+      writeChunk({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+        usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 } });
+      response.end("data: [DONE]\n\n");
+      return;
+    }
     writeChunk({
       choices: [{ index: 0, delta: { role: "assistant", content: "fixture " }, finish_reason: null }],
     });
@@ -282,6 +302,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     const project = join(root, "project");
     await mkdir(project);
     await writeFile(join(project, "README.md"), "hello from the Python Host\n", "utf8");
+    await writeFile(join(project, "fixture.py"), "fixture search result\n", "utf8");
     await writeFile(join(root, "private.txt"), "must remain outside the project", "utf8");
     await symlink(join(root, "private.txt"), join(project, "outside-link"));
     host = await startHost(root, { PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE: "1" });
@@ -362,6 +383,20 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
       .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
     assert.ok(readAudit.some((event) => event.principal === "agent-runtime" && event.decision === "denied"));
     assert.ok(readAudit.some((event) => event.principal === "agent-runtime" && event.outcome === "succeeded"));
+
+    const searchSession = await client.createSession(project, "runtime search tools");
+    await client.grantCapability(searchSession.id, project, "runtime-search");
+    for (const prompt of ["glob search through Python Host", "grep search through Python Host"]) {
+      const searched = await turnAgent.runTurn({ sessionId: searchSession.id, content: prompt,
+        provider: provider.provider, projectPath: project });
+      assert.equal(searched.result.status, "completed");
+      assert.ok(searched.events.some((event) => event.event.type === "tool_end" && event.event.isError !== true));
+    }
+    const searchSnapshot = await client.getSnapshot(searchSession.id);
+    const searchAudit = searchSnapshot.events.filter((event) => event.type === "audit.read")
+      .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
+    assert.ok(searchAudit.some((event) => event.toolName === "Glob" && event.outcome === "succeeded"));
+    assert.ok(searchAudit.some((event) => event.toolName === "Grep" && event.outcome === "succeeded"));
     const revokedRead = await client.revokeCapability(readSession.id, project, readGrant.id);
     assert.equal(revokedRead.revoked, true);
     const staleAdmission = await client.beginTurn(readSession.id, 44, "electron-main", "stale-read");

@@ -14,6 +14,7 @@ from .artifacts import ArtifactStore, needs_artifact
 from .workspace_edit import execute_edit
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_write import execute_write
+from .workspace_search import search as search_workspace
 
 MAX_PENDING_EVENTS = 512
 MAX_EVENT_PAYLOAD_BYTES = 4_096
@@ -1720,6 +1721,97 @@ class HostStore:
 
     execute_write = execute_write
     execute_edit = execute_edit
+
+    def execute_search(
+        self, session_id: str, tool_name: str, tool_call_id: str, args: dict[str, Any], idempotency_key: str,
+        *, turn_id: str = "", task_id: str = "", runtime_generation: int = 0, owner: str = "",
+        lease_token: str = "", principal: str = "electron-main", cancelled: Callable[[], bool] = lambda: False,
+    ) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        if tool_name not in {"Glob", "Grep"}:
+            raise ValueError("unsupported search tool")
+        if not idempotency_key or len(idempotency_key) > 256 or not tool_call_id or len(tool_call_id) > 256:
+            raise ValueError("tool call and idempotency keys must contain 1 to 256 characters")
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            delegated = bool(task_id and self._connection.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone())
+            request_hash = hashlib.sha256(self._json({
+                "tool": tool_name, "toolCallId": tool_call_id, "args": args,
+                **({"turnId": turn_id, "taskId": task_id} if delegated else {}),
+            }).encode()).hexdigest()
+            previous = self._connection.execute(
+                "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
+                (session_id, idempotency_key),
+            ).fetchone()
+            if previous is not None and previous["request_hash"] == request_hash and not delegated:
+                return json.loads(previous["result_json"])
+            admitted = False
+            failure: Exception | None = None
+            result_fields: dict[str, Any] | None = None
+            try:
+                if delegated:
+                    self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
+                    if previous is not None and previous["request_hash"] == request_hash:
+                        return json.loads(previous["result_json"])
+                if previous is not None:
+                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                if turn_id:
+                    if not task_id and runtime_generation <= 0:
+                        raise ValueError("Turn tool calls require lease ownership")
+                    if not delegated:
+                        self._turn_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
+                if not self.has_capability(session_id, "read", "workspace.read"):
+                    raise PermissionError("workspace.read capability is not granted")
+                admitted = True
+                result_fields = search_workspace(
+                    session["project_root"], tool_name, args, cancelled, self._protected_paths,
+                )
+                if cancelled():
+                    raise InterruptedError("SEARCH_CANCELLED")
+            except (InterruptedError, PermissionError, ValueError, OSError, RuntimeError) as error:
+                failure = error
+            denied = not admitted or isinstance(failure, (PermissionError, ValueError, RuntimeError))
+            outcome = (
+                "succeeded" if failure is None else
+                "cancelled" if isinstance(failure, InterruptedError) else
+                "denied" if denied else "failed"
+            )
+            audit = self._audit_payload(
+                session,
+                "denied" if denied else "allowed",
+                outcome,
+                principal=principal,
+            ) | {
+                "toolName": tool_name, "toolCallId": tool_call_id, "requestHash": request_hash,
+            }
+            if failure is not None:
+                audit["reason"] = (
+                    "permission_denied" if isinstance(failure, PermissionError) else
+                    "invalid_argument" if isinstance(failure, ValueError) else
+                    "idempotency_conflict" if isinstance(failure, RuntimeError) else
+                    "cancelled" if isinstance(failure, InterruptedError) else
+                    "search_timeout" if isinstance(failure, TimeoutError) else
+                    "not_found" if isinstance(failure, FileNotFoundError) else "search_failed"
+                )
+            if result_fields is not None and failure is None:
+                payload = {"status": "succeeded", "content": [], **result_fields}
+                encoded = self._json(payload).encode()
+                payload["sha256"] = hashlib.sha256(encoded).hexdigest()
+                audit.update({"resultHash": payload["sha256"], "count": payload.get("count", 0)})
+            self._append_event("audit.read", session_id, audit)
+            if failure is None and result_fields is not None:
+                revision = self._append_event("tool.succeeded", session_id, {
+                    "toolCallId": tool_call_id, "toolName": tool_name, "count": payload.get("count", 0),
+                })
+                payload["eventRevision"] = revision
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, self._json(payload)),
+                )
+                return payload
+        if failure is not None:
+            raise failure
+        raise RuntimeError("SEARCH_RESULT_MISSING")
 
     def record_workspace_snapshot(
         self, session_id: str, path: str, tag: str, content: bytes, seen_lines: set[int] | None = None,

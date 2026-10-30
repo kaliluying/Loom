@@ -86,6 +86,14 @@ void app.whenReady().then(async () => {
     await writeFile(join(project, "README.md"), "Read Turn fixture file\n");
     await writeFile(join(project, "LARGE.txt"), largeFixture);
     await writeFile(join(project, "BINARY.bin"), Buffer.from([0, 255, 23, 0, 128]));
+    await writeFile(join(project, "cancel-regex.txt"), `${"a".repeat(16_000)}!\n`);
+    await writeFile(join(project, "fixture.py"), "Fixture marker searchable\n");
+    await writeFile(join(project, "hidden.py"), "Fixture marker ignored by workspace rules\n");
+    await writeFile(join(project, "gitignored.py"), "Fixture marker ignored by git rules\n");
+    await writeFile(join(project, ".pi-desktopignore"), "hidden.py\n");
+    await writeFile(join(project, ".gitignore"), "gitignored.py\n");
+    await mkdir(join(project, "dist"));
+    await writeFile(join(project, "dist", "built.py"), "Fixture marker ignored by defaults\n");
     host = await startHost(profile!);
     await host.client.handshake("electron-main");
     provider = await startProviderFixture();
@@ -479,13 +487,118 @@ void app.whenReady().then(async () => {
     assert.equal(await readFile(join(project, "README.md"), "utf8"), "Read Turn fixture file\n");
     results.push("Write requires a separate high-risk permission after session Read approval; deny/reload, allow-once durable result, pending cancellation and path escape preserve unrelated files");
 
+    await click("#new-session");
+    await until(`readTurnProbe().id!==${JSON.stringify(artifactSessionId)}`);
+    const searchSessionId = await js<string>("readTurnProbe().id");
+    const executeGlob = host.client.executeGlob.bind(host.client);
+    let firstGlobResult: Awaited<ReturnType<typeof executeGlob>> | undefined;
+    let duplicateGlobResult: Awaited<ReturnType<typeof executeGlob>> | undefined;
+    host.client.executeGlob = async (...args) => {
+      const first = await executeGlob(...args);
+      firstGlobResult = first;
+      duplicateGlobResult = await executeGlob(...args);
+      return first;
+    };
+    await send("glob search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    assert.equal(await js("readTurnProbe().permissions[0].toolName"), "Glob");
+    assert.equal(await js("readTurnProbe().permissions[0].risk"), "low");
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    host.client.executeGlob = executeGlob;
+    assert.ok(firstGlobResult && duplicateGlobResult);
+    assert.equal(duplicateGlobResult.resultHash, firstGlobResult.resultHash);
+    assert.equal(duplicateGlobResult.eventRevision, firstGlobResult.eventRevision);
+    const globDetails = JSON.parse(firstGlobResult.content.find((item) => item.kind === "json")!.json!) as {
+      matches: string[]; count: number; truncated: boolean;
+    };
+    assert.deepEqual(globDetails.matches, ["fixture.py"]);
+    assert.equal(globDetails.count, 1);
+    assert.equal(globDetails.truncated, false);
+    const globTool = (await host.client.getSnapshot(searchSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.role === "tool");
+    assert.equal(globTool.toolName, "Glob");
+    assert.deepEqual(globTool.toolResult.details.matches, ["fixture.py"]);
+    assert.equal(globTool.toolResult.details.truncated, false);
+    results.push("Renderer Glob permission and durable result; .pi-desktopignore, .gitignore, and default exclusions; duplicate Main gRPC retry returns the committed result");
+
+    await send("grep search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    assert.equal(await js("readTurnProbe().permissions[0].toolName"), "Grep");
+    assert.equal(await js("readTurnProbe().permissions[0].risk"), "low");
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    const grepTool = (await host.client.getSnapshot(searchSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.role === "tool");
+    assert.equal(grepTool.toolName, "Grep");
+    assert.deepEqual(grepTool.toolResult.details.matches, [
+      { path: "fixture.py", line: 1, text: "Fixture marker searchable" },
+    ]);
+    assert.equal(grepTool.toolResult.details.files, 1);
+    assert.equal(grepTool.toolResult.details.truncated, false);
+    results.push("Renderer Grep permission, case-insensitive fixture match, and durable structured transcript");
+
+    await send("grep empty search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    const emptyGrep = (await host.client.getSnapshot(searchSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.role === "tool");
+    assert.deepEqual(emptyGrep.toolResult.details.matches, []);
+    assert.equal(emptyGrep.toolResult.details.count, 0);
+    assert.equal(emptyGrep.toolResult.details.truncated, false);
+
+    await writeFile(join(profile!, "outside.txt"), "outside fixture marker\n");
+    await send("grep scope escape search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`['denied','failed'].includes(document.querySelector('#outcome').textContent)`);
+    assert.equal(await readFile(join(profile!, "outside.txt"), "utf8"), "outside fixture marker\n");
+    const searchSnapshot = await host.client.getSnapshot(searchSessionId);
+    const scopeAudit = searchSnapshot.events.filter((event) => event.type === "audit.read")
+      .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
+    assert.ok(scopeAudit.some((event) => event.toolName === "Grep" && event.decision === "denied"));
+    assert.ok(!searchSnapshot.events.some((event) => event.payloadJson.includes("../outside.txt")));
+
+    const executeGrep = host.client.executeGrep.bind(host.client);
+    let resolveGrepStarted: (() => void) | undefined;
+    const grepStarted = new Promise<void>((resolveStarted) => { resolveGrepStarted = resolveStarted; });
+    host.client.executeGrep = (...args) => {
+      const call = executeGrep(...args);
+      resolveGrepStarted?.();
+      return call;
+    };
+    await send("grep running cancel search through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await grepStarted;
+    await click("#stop");
+    await until(`document.querySelector('#outcome').textContent==='cancelled'`);
+    host.client.executeGrep = executeGrep;
+    const cancelledSearch = await host.client.getSnapshot(searchSessionId);
+    assert.equal(cancelledSearch.turns.at(-1)?.status, "cancelled");
+    const cancelledSearchAudit = cancelledSearch.events.filter((event) => event.type === "audit.read")
+      .map((event) => JSON.parse(event.payloadJson) as Record<string, unknown>);
+    assert.ok(cancelledSearchAudit.some((event) => event.toolName === "Grep" &&
+      ["cancelled", "search_timeout"].includes(String(event.reason)) &&
+      ["cancelled", "failed"].includes(String(event.outcome))));
+    assert.equal(await js("typeof window.require"), "undefined");
+    assert.equal(await js("typeof window.sqlite3"), "undefined");
+    results.push("Grep rejects an escaped path without exposing it to audit; Renderer cancellation reaches Main/gRPC and leaves a bounded terminal Host audit");
+    await adapter!.dispose();
+    registerAdapter();
+    await reload();
+    await until(`document.querySelector('#outcome').textContent==='cancelled'`);
+    assert.equal((await host.client.getSnapshot(searchSessionId)).turns.at(-1)?.status, "cancelled");
+    results.push("Search Turn cancellation and committed transcript recover from Python Snapshot after Main recreation");
+
     await adapter!.dispose();
     await host.stop();
     host = await startHost(profile!);
     await host.client.handshake("electron-main");
     registerAdapter();
     await reload();
-    await until(`document.querySelector('#outcome').textContent==='denied'`);
+    await until(`document.querySelector('#outcome').textContent==='cancelled'`);
     const recoveredArtifact = await js<{ ok: boolean; data: { dataBase64: string } }>(
       `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(artifactSessionId)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:23})`);
     assert.equal(recoveredArtifact.ok, true);
