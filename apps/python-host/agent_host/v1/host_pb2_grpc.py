@@ -109,10 +109,35 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.GetTurnRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnResult.FromString,
                 _registered_method=True)
+        self.BeginTask = channel.unary_unary(
+                '/agent_host.v1.HostControl/BeginTask',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.BeginTaskRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+                _registered_method=True)
+        self.RenewTaskLease = channel.unary_unary(
+                '/agent_host.v1.HostControl/RenewTaskLease',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.TaskLeaseRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+                _registered_method=True)
+        self.CommitTaskResult = channel.unary_unary(
+                '/agent_host.v1.HostControl/CommitTaskResult',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.CommitTaskResultRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+                _registered_method=True)
+        self.GetTask = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetTask',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetTaskRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+                _registered_method=True)
         self.ExecuteTool = channel.unary_unary(
                 '/agent_host.v1.HostControl/ExecuteTool',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ExecuteToolRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ToolResult.FromString,
+                _registered_method=True)
+        self.ReadArtifact = channel.unary_unary(
+                '/agent_host.v1.HostControl/ReadArtifact',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ReadArtifactRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ArtifactChunk.FromString,
                 _registered_method=True)
         self.GetSnapshot = channel.unary_unary(
                 '/agent_host.v1.HostControl/GetSnapshot',
@@ -269,7 +294,37 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def BeginTask(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RenewTaskLease(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CommitTaskResult(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetTask(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ExecuteTool(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReadArtifact(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -425,10 +480,35 @@ def add_HostControlServicer_to_server(servicer, server):
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.GetTurnRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.TurnResult.SerializeToString,
             ),
+            'BeginTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.BeginTask,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.BeginTaskRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.SerializeToString,
+            ),
+            'RenewTaskLease': grpc.unary_unary_rpc_method_handler(
+                    servicer.RenewTaskLease,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.TaskLeaseRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.SerializeToString,
+            ),
+            'CommitTaskResult': grpc.unary_unary_rpc_method_handler(
+                    servicer.CommitTaskResult,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.CommitTaskResultRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.SerializeToString,
+            ),
+            'GetTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetTask,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetTaskRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ExecutionTask.SerializeToString,
+            ),
             'ExecuteTool': grpc.unary_unary_rpc_method_handler(
                     servicer.ExecuteTool,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ExecuteToolRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ToolResult.SerializeToString,
+            ),
+            'ReadArtifact': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReadArtifact,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ReadArtifactRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ArtifactChunk.SerializeToString,
             ),
             'GetSnapshot': grpc.unary_unary_rpc_method_handler(
                     servicer.GetSnapshot,
@@ -907,6 +987,114 @@ class HostControl:
             _registered_method=True)
 
     @staticmethod
+    def BeginTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/BeginTask',
+            agent__host_dot_v1_dot_host__pb2.BeginTaskRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RenewTaskLease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RenewTaskLease',
+            agent__host_dot_v1_dot_host__pb2.TaskLeaseRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CommitTaskResult(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/CommitTaskResult',
+            agent__host_dot_v1_dot_host__pb2.CommitTaskResultRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetTask',
+            agent__host_dot_v1_dot_host__pb2.GetTaskRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ExecutionTask.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def ExecuteTool(request,
             target,
             options=(),
@@ -923,6 +1111,33 @@ class HostControl:
             '/agent_host.v1.HostControl/ExecuteTool',
             agent__host_dot_v1_dot_host__pb2.ExecuteToolRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ToolResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReadArtifact(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ReadArtifact',
+            agent__host_dot_v1_dot_host__pb2.ReadArtifactRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ArtifactChunk.FromString,
             options,
             channel_credentials,
             insecure,

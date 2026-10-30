@@ -113,20 +113,26 @@
   environment, and no conflicting Host socket or database. The harness creates
   all project roots and files under one fresh temporary directory.
 - **Steps:** 1) Start the Python Host from Electron Main and create a named
-  three-root project group. 2) Through the real ProjectsPage and preload/Main
-  IPC, edit its name, promote the member root, and remove an unused root. 3)
+  three-root project group. 2) Through the real ProjectsPage, create dialog,
+  store and preload/Main IPC, create and activate a second group; edit the
+  original group's name, promote the member root, and remove an unused root. 3)
   Attempt a missing-root create, an absolute Read into another root of the
   same group, and a Read into a second project while the Session is granted
   only its original root. 4) Attempt to detach a root owned by another
-  Session. 5) Stop and restart the Python Host, list the group again, and
-  compare its identity and ordered roots.
+  Session. 5) Archive the edited project, reload the renderer and restore it,
+  checking persisted local preferences and the unchanged durable group.
+  6) Repeat both denied Reads after the edit and check the running Turn's
+  Session root is unchanged. 7) Update instructions and memory through Main,
+  restart the Python Host and compare identity, name, primary/ordered roots
+  and updated settings.
 - **Expected:** Main logs an authenticated Python Host connection and project
   RPC markers. Invalid roots are rejected; an existing Read grant does not
   widen when group roots change; cross-project Read and active-Session root
   detach are rejected; the UI edit preserves primary-first ordering; unused
   removed roots remain in `detachedPaths`; restart restores the same group id,
   name, settings, and roots. Renderer archive/restore remains local and no
-  Host archive behavior is introduced.
+  Host archive behavior is introduced. The native folder chooser is the only
+  replaced UI boundary for local creation; it returns a temporary directory.
 - **Coverage:** `scripts/e2e-python-host-project.mjs` owns temporary directory
   and Electron/Main lifecycle; `scripts/e2e/python-host-project.tsx` drives the
   real `ProjectsPage`; `apps/python-host/tests/test_project_groups.py` covers
@@ -137,8 +143,11 @@
   [UI project organization](../04-ux/08-component-spec.md).
 - **Acceptance:** C / F / Security / Quality (project identity, persistence,
   and scope isolation). **Milestone:** Python migration slice 2.
-- **Status:** Candidate harness added; result is recorded with the commit that
-  runs it.
+- **Status:** Passed locally on 2026-10-30 at worktree HEAD
+  `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
+  delta; see [Ticket 21 acceptance evidence](../../../.scratch/python-host-agent-foundation/evidence/ticket-21/acceptance.md).
+  No remote is configured in this checkout, so remote-main freshness and PR
+  integration are not claimed.
 
 ### E2E-PYTHON-HOST-no-tool-root-turn
 
@@ -251,6 +260,39 @@
 - **Milestone:** Python migration queue and cancellation slice.
 - **Status:** Implemented candidate; Node and Electron process-boundary checks
   pass on the task candidate.
+
+### E2E-PYTHON-HOST-delegated-task
+
+- **Entry:** `pnpm test:e2e:python-host` for the real Host/Runtime process
+  scenario and `node scripts/e2e-python-read-turn.mjs` for the production
+  Electron Renderer → Preload → Main → Python Host path.
+- **Preconditions:** Temporary Session/project/database and a deterministic
+  loopback Provider; no real Provider, credential, user profile, or recursive
+  delegation.
+- **Steps:** Delegate one Read Task and observe its parent/child projection and
+  transcript after reload. Exercise child Provider failure, admission-limit
+  refusal, parent Turn cancellation while child work is active, and Host restart
+  while a child lease is running. In Electron, also stop a child awaiting a Read
+  permission. Verify the child settles, stale leases cannot Read or commit, and
+  the fixture has no remaining child Provider stream.
+- **Expected:** Task state and results remain owned by the parent Turn and the
+  same Session; child scope cannot exceed its granted Read. Cancellation reaches
+  the owned execution, commits the appropriate terminal status and leaves no
+  orphan request. Restart fences Task lease/result; recursive Task execution is
+  not exposed.
+- **Coverage:** `scripts/e2e/python-host-scenario.mts`,
+  `scripts/e2e/python-read-turn-main.mts`, `apps/python-host/tests/test_tasks.py`,
+  and `packages/agent-runtime/src/runtime.test.ts`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
+  [ticket 09](../../../.scratch/python-host-agent-foundation/issues/09-delegated-task.md).
+- **Acceptance:** Host persistence and Runtime lifecycle checks plus the
+  production Electron Task/TaskStop path. No recursive delegation or live model
+  is part of this ticket.
+- **Status:** Passed locally on 2026-10-30 at worktree HEAD
+  `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
+  delta; see [Ticket 09 acceptance evidence](../../../.scratch/python-host-agent-foundation/evidence/ticket-09/acceptance.md).
+  Independent read-only review found no remaining Ticket 09 blocker.
+  Remote-main freshness and PR integration are not claimed.
 
 ### E2E-TRANSCRIPT-scroll-interruption
 
@@ -10932,6 +10974,9 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | Python migration / Security / Recovery — Isolated permissioned Read | E2E-PYTHON-HOST-permissioned-read-recovery |
 | Python migration / Reliability / Recovery — Durable queue and cancellation fencing | E2E-PYTHON-HOST-queued-turn-cancellation |
 | C / F / Security / Quality — Python project-group persistence and workspace scope | E2E-PYTHON-HOST-project-group-scope |
+| C / Security / Reliability — Python Host delegated Task ownership and cancellation | E2E-PYTHON-HOST-delegated-task |
+| C / Security / Quality — Python Host immutable Artifact retrieval | E2E-PYTHON-HOST-artifact-read |
+| C / Security / Recovery — Renderer Read Turn lifecycle and Snapshot recovery | E2E-PYTHON-HOST-renderer-read-turn |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |
@@ -19494,3 +19539,34 @@ their separate platform acceptance.
 - **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-08/`.
 - **Scope:** Isolated text-only Read entry; normal installed startup, real
   Providers, paid APIs, full desktop shell and Windows are not covered.
+
+### E2E-PYTHON-HOST-artifact-read
+
+- **Entry:** `pnpm test:e2e:python-host` runs the Host process scenario,
+  `node scripts/e2e-python-read-turn.mjs` exercises the production Electron
+  consumer, and `runArtifactScenario` is in
+  `scripts/e2e/python-artifact-scenario.mts`.
+- **Steps:** Request a large deterministic Read, approve through the production
+  permission card, expand its tool row and retrieve two bounded windows. Reload,
+  reject foreign-Session retrieval, restart Host and retrieve the original
+  identity again. The Node process scenario also retrieves binary bytes, rejects
+  a pre-aborted request and oversized ranges, and checks corrupt/missing snapshots.
+  `apps/python-host/tests/test_artifact_cancellation.py` starts a separate real
+  Host, waits for the first chunk of retrieval/creation, cancels its RPC, then
+  asserts the worker observes cancellation and exits. Retrieval preserves the
+  snapshot; creation leaves no partial output or committed result and permits
+  an identical-key retry.
+- **Expected:** The durable transcript retains bounded preview/metadata;
+  the tool consumer displays byte ranges and the next window. Source mutation
+  does not change committed bytes. Every range validates Session/Main scope
+  and snapshot integrity. Renderer accesses artifacts only through preload/Main.
+- **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-10/`.
+- **Scope:** Temporary profiles/projects and deterministic loopback Provider;
+  normal installed startup and real Providers remain outside this validation.
+- **Status:** Passed locally on 2026-10-30 at worktree HEAD
+  `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
+  delta; see [Ticket 10 acceptance evidence](../../../.scratch/python-host-agent-foundation/evidence/ticket-10/acceptance.md).
+  The earlier isolated Electron timeout is superseded by the later passing
+  Read Turn Electron run. Active read/write cancellation passed through a
+  synchronized real Host subprocess regression; focused independent review
+  resolved both original findings with no remaining local acceptance blocker.

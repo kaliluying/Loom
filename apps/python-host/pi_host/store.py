@@ -10,6 +10,7 @@ import threading
 import uuid
 from pathlib import Path
 from typing import Any, Callable
+from .artifacts import ArtifactStore, needs_artifact
 
 MAX_PENDING_EVENTS = 512
 MAX_EVENT_PAYLOAD_BYTES = 4_096
@@ -17,7 +18,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 7
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -56,11 +57,11 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables
-        if version not in (0, 1, 2, 3, 4, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -148,6 +149,21 @@ class HostStore:
                 created_at_ms INTEGER NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id),
+                turn_id TEXT NOT NULL REFERENCES turns(id),
+                parent_tool_call_id TEXT NOT NULL,
+                runtime_generation INTEGER NOT NULL,
+                owner TEXT NOT NULL,
+                lease_token TEXT NOT NULL UNIQUE,
+                lease_expires_at_ms INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                report TEXT NOT NULL DEFAULT '',
+                error_code TEXT NOT NULL DEFAULT '',
+                proposal_hash TEXT,
+                UNIQUE(turn_id, parent_tool_call_id)
+            );
             CREATE TABLE IF NOT EXISTS turn_messages (
                 turn_id TEXT NOT NULL REFERENCES turns(id),
                 sequence INTEGER NOT NULL,
@@ -178,7 +194,12 @@ class HostStore:
         )
         if version in (1, 2):
             self._migrate_v1_project_groups()
-        if version in (0, 1, 2, 3, 4):
+        self._artifacts = ArtifactStore(
+            db_path.parent / f"{db_path.name}.artifacts",
+            self._connection,
+            legacy_directory=db_path.parent / "artifacts",
+        )
+        if version in (0, 1, 2, 3, 4, 5, 6):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -740,6 +761,7 @@ class HostStore:
                             **({"taskId": row["task_id"]} if row["task_id"] else {}),
                         },
                     )
+                    self._fence_tasks(turn_id, "cancellation_requested", "PARENT_CANCELLED")
                     requested_row = self._connection.execute(
                         "SELECT * FROM turns WHERE id = ?", (turn_id,)
                     ).fetchone()
@@ -1053,6 +1075,133 @@ class HostStore:
             "messages": [json.loads(row["message_json"]) for row in self.transcript(session_id)],
         }
 
+    def _task_event(self, row, status: str) -> None:
+        self._append_event(
+            {"error": "task.failed"}.get(status, "task." + status), row["session_id"],
+            {"taskId": row["id"], "turnId": row["turn_id"],
+             "parentToolCallId": row["parent_tool_call_id"], "status": status,
+             "runtimeGeneration": row["runtime_generation"]},
+        )
+
+    def _fence_tasks(self, turn_id: str, status: str, reason: str) -> None:
+        rows = self._connection.execute(
+            "SELECT * FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
+            (turn_id,),
+        ).fetchall()
+        for row in rows:
+            self._connection.execute(
+                "UPDATE tasks SET status = ?, error_code = ? WHERE id = ?",
+                (status, reason, row["id"]),
+            )
+            self._task_event(row, status)
+
+    def begin_task(self, turn_id: str, session_id: str, task_id: str,
+                   parent_tool_call_id: str, runtime_generation: int,
+                   owner: str, lease_token: str) -> dict[str, Any]:
+        if not all(isinstance(value, str) and 0 < len(value) <= 256
+                   for value in (task_id, parent_tool_call_id)):
+            raise ValueError("Task identities must contain 1 to 256 characters")
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            parent = self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
+            self._turn_for_lease(turn_id, session_id, (parent["task_id"] or "") if parent else "",
+                                 runtime_generation, owner, lease_token)
+            previous = self._connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if previous:
+                if (previous["turn_id"], previous["session_id"], previous["parent_tool_call_id"]) != (
+                    turn_id, session_id, parent_tool_call_id
+                ):
+                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                return dict(previous)
+            if self._connection.execute(
+                "SELECT 1 FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
+                (turn_id,),
+            ).fetchone():
+                raise OverflowError("TASK_LIMIT")
+            if self._connection.execute(
+                "SELECT 1 FROM tasks WHERE turn_id = ? AND parent_tool_call_id = ?",
+                (turn_id, parent_tool_call_id),
+            ).fetchone():
+                raise RuntimeError("IDEMPOTENCY_CONFLICT")
+            self._connection.execute(
+                "INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, "
+                "owner, lease_token, lease_expires_at_ms, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+                (task_id, session_id, turn_id, parent_tool_call_id, runtime_generation,
+                 "task:" + task_id, secrets.token_hex(32), parent["lease_expires_at_ms"]),
+            )
+            row = self._connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            self._task_event(row, "started")
+            return dict(row)
+
+    def get_task(self, session_id: str, task_id: str) -> dict[str, Any]:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM tasks WHERE id = ? AND session_id = ?", (task_id, session_id)
+            ).fetchone()
+            if row is None:
+                raise KeyError("task not found")
+            return dict(row)
+
+    def _task_for_lease(self, turn_id: str, session_id: str, task_id: str,
+                        runtime_generation: int, owner: str, lease_token: str,
+                        *, cancelled: bool = False):
+        row = self.get_task(session_id, task_id)
+        if row["turn_id"] != turn_id:
+            raise PermissionError("TASK_TURN")
+        if row["runtime_generation"] != runtime_generation:
+            raise PermissionError("RUNTIME_GENERATION")
+        if row["owner"] != owner or row["lease_token"] != lease_token:
+            raise PermissionError("TASK_LEASE")
+        parent = self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
+        if row["status"] == "cancellation_requested" and parent["status"] == "cancellation_requested" and cancelled:
+            return row
+        if row["status"] != "running" or parent["status"] != "running":
+            raise PermissionError("TASK_" + row["status"].upper())
+        if self._clock() >= min(row["lease_expires_at_ms"], parent["lease_expires_at_ms"]):
+            self._fence_tasks(turn_id, "interrupted", "lease_expired")
+            self._connection.commit()
+            raise PermissionError("LEASE_EXPIRED")
+        return row
+
+    def renew_task_lease(self, turn_id: str, session_id: str, task_id: str,
+                         runtime_generation: int, owner: str, lease_token: str) -> dict[str, Any]:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
+            parent = self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
+            self._connection.execute(
+                "UPDATE tasks SET lease_token = ?, lease_expires_at_ms = ? WHERE id = ?",
+                (secrets.token_hex(32), min(self._clock() + self._lease_duration_ms,
+                                          parent["lease_expires_at_ms"]), task_id),
+            )
+            return self.get_task(session_id, task_id)
+
+    def commit_task_result(self, turn_id: str, session_id: str, task_id: str,
+                           runtime_generation: int, owner: str, lease_token: str,
+                           status: str, report: str, error_code: str = "") -> dict[str, Any]:
+        if status not in {"completed", "error", "cancelled"}:
+            raise ValueError("invalid Task terminal status")
+        if len(report) > 12000 or len(error_code) > 256:
+            raise ValueError("Task result exceeds its bound")
+        digest = hashlib.sha256(self._json([status, report, error_code]).encode()).hexdigest()
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self.get_task(session_id, task_id)
+            if (row["turn_id"], row["runtime_generation"], row["owner"], row["lease_token"]) != (
+                turn_id, runtime_generation, owner, lease_token
+            ):
+                raise PermissionError("TASK_LEASE")
+            if row["proposal_hash"] == digest:
+                return row
+            self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner,
+                                 lease_token, cancelled=status == "cancelled")
+            self._connection.execute(
+                "UPDATE tasks SET status = ?, report = ?, error_code = ?, proposal_hash = ? WHERE id = ?",
+                (status, report, error_code, digest, task_id),
+            )
+            self._task_event(row, status)
+            return self.get_task(session_id, task_id)
+
     def _recover_running_turns(self) -> None:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -1071,6 +1220,7 @@ class HostStore:
             "UPDATE turns SET status = 'interrupted', error_code = ?, updated_at_ms = ? WHERE id = ?",
             (reason, now, row["id"]),
         )
+        self._fence_tasks(row["id"], "interrupted", reason)
         payload = {
             "turnId": row["id"],
             "status": "interrupted",
@@ -1366,6 +1516,11 @@ class HostStore:
             )
             if row["status"] == "cancellation_requested" and proposal["status"] != "cancelled":
                 raise PermissionError("TURN_CANCELLED")
+            if self._connection.execute(
+                "SELECT 1 FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
+                (turn_id,),
+            ).fetchone():
+                raise PermissionError("TASKS_ACTIVE")
             usage = proposal.get("usage")
             notification = proposal.get("notification")
             usage_json = self._json(usage) if usage is not None else None
@@ -1551,45 +1706,45 @@ class HostStore:
         owner: str = "",
         lease_token: str = "",
         principal: str = "electron-main",
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> dict[str, Any]:
         session = self.get_session(session_id)
         if not idempotency_key or len(idempotency_key) > 256:
             raise ValueError("idempotency_key must contain 1 to 256 characters")
         if not tool_call_id or len(tool_call_id) > 256:
             raise ValueError("tool_call_id must contain 1 to 256 characters")
-        request_hash = hashlib.sha256(
-            json.dumps(
-                {"tool": "Read", "toolCallId": tool_call_id, "args": args},
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
         # Serialize the check, side effect, and result insert so one key cannot
         # execute twice when duplicate requests arrive concurrently.
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
+            delegated = bool(task_id and self._connection.execute(
+                "SELECT 1 FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone())
+            request_hash = hashlib.sha256(json.dumps(
+                {"tool": "Read", "toolCallId": tool_call_id, "args": args,
+                 **({"turnId": turn_id, "taskId": task_id} if delegated else {})},
+                sort_keys=True, separators=(",", ":"),
+            ).encode()).hexdigest()
             previous = self._connection.execute(
                 "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
                 (session_id, idempotency_key),
             ).fetchone()
-            if previous is not None and previous["request_hash"] == request_hash:
+            if previous is not None and previous["request_hash"] == request_hash and not delegated:
                 return json.loads(previous["result_json"])
             admitted = False
             failure = None
             try:
+                if delegated:
+                    self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
+                    if previous is not None and previous["request_hash"] == request_hash:
+                        return json.loads(previous["result_json"])
                 if previous is not None:
                     raise RuntimeError("IDEMPOTENCY_CONFLICT")
                 if turn_id:
                     if not task_id and runtime_generation <= 0:
                         raise ValueError("Turn tool calls require lease ownership")
-                    self._turn_for_lease(
-                        turn_id,
-                        session_id,
-                        task_id,
-                        runtime_generation,
-                        owner,
-                        lease_token,
-                    )
+                    if not delegated:
+                        self._turn_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
                 if not self.has_capability(session_id, "read", "workspace.read"):
                     raise PermissionError("workspace.read capability is not granted")
                 admitted = True
@@ -1603,7 +1758,11 @@ class HostStore:
                 max_bytes = args.get("maxBytes", 1_048_576)
                 if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 1_048_576:
                     raise ValueError("maxBytes must be between 1 and 1048576")
+                if cancelled():
+                    raise InterruptedError("READ_CANCELLED")
                 data = self._read_file(candidate, max_bytes)
+                if cancelled():
+                    raise InterruptedError("READ_CANCELLED")
                 truncated = len(data) > max_bytes
                 data = data[:max_bytes]
                 result = {
@@ -1614,6 +1773,13 @@ class HostStore:
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "size": len(data),
                 }
+                if needs_artifact(data):
+                    result["artifact"] = self._artifacts.put(
+                        session_id, tool_call_id, data, cancelled=cancelled,
+                    )
+                    result["content"] = [{"kind": "text", "text": "Read output is stored as an immutable Artifact."}]
+            except InterruptedError:
+                raise
             except (PermissionError, ValueError, OSError, RuntimeError) as error:
                 failure = error
                 result = None
@@ -1655,6 +1821,17 @@ class HostStore:
                 return result
         # Denials are durable even though the caller receives an RPC error.
         raise failure
+
+    def read_artifact(
+        self, session_id: str, artifact_id: str, offset: int, length: int,
+        *, principal: str = "electron-main",
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> dict:
+        with self._lock:
+            self.get_session(session_id)
+            return self._artifacts.read(
+                session_id, artifact_id, offset, length, principal=principal, cancelled=cancelled,
+            )
 
     @staticmethod
     def _audit_payload(
@@ -1723,6 +1900,9 @@ class HostStore:
                 """,
                 (session_id,),
             ).fetchall()
+            tasks = [dict(row) for row in self._connection.execute(
+                "SELECT * FROM tasks WHERE session_id = ? ORDER BY rowid", (session_id,)
+            )]
         has_more = len(rows) > 256
         rows = rows[:256]
         return {
@@ -1734,6 +1914,7 @@ class HostStore:
             "has_more": has_more,
             "next_revision": rows[-1]["revision"] if has_more else target,
             "turns": turns,
+            "tasks": tasks,
         }
 
     def events_after(self, session_id: str, after_revision: int) -> list[sqlite3.Row]:
@@ -1767,8 +1948,9 @@ class HostStore:
                 event_type,
                 session_id,
                 payload_json,
-            event_type in {"turn.completed", "turn.failed", "turn.interrupted", "turn.cancelled"}
-            or event_type.endswith("succeeded"),
+                event_type in {"turn.completed", "turn.failed", "turn.interrupted", "turn.cancelled"}
+                or event_type in {"task.completed", "task.failed", "task.cancelled", "task.interrupted"}
+                or event_type.endswith("succeeded"),
             ),
         )
         return int(cursor.lastrowid)

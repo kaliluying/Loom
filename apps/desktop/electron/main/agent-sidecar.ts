@@ -58,8 +58,9 @@ function fallbackStderrLogger(text: string): void {
  * the sidecar bundle this build ships.
  */
 export class AgentSidecar extends RuntimeAgentSidecar {
-  constructor(onStderr?: StderrHandler) {
+  constructor(onStderr?: StderrHandler, options?: { hostTaskLeases?: boolean }) {
     super({
+      hostTaskLeases: options?.hostTaskLeases,
       launch: {
         command: process.execPath,
         // Keep the OS trust store available to the sidecar. On macOS the

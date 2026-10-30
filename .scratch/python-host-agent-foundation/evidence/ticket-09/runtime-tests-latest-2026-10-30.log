@@ -1,0 +1,17 @@
+$ vitest run
+
+ RUN  v4.1.11 /Users/gml/.codex/worktrees/python-project-groups/Loom/packages/agent-runtime
+
+[agent-runtime] provider transport rebuilt after a unknown failure (session=fixture-session route=direct)
+[agent-runtime] provider transport rebuild skipped within throttling for a unknown failure (session=fixture-session route=direct)
+[agent-runtime] provider transport rebuild skipped within throttling for a unknown failure (session=fixture-session route=direct)
+[agent-runtime] provider transport rebuilt after a unknown failure (session=fixture-session route=direct)
+[agent-runtime] provider transport rebuild skipped within throttling for a unknown failure (session=fixture-session route=direct)
+[agent-runtime] provider transport rebuilt after a reset failure (session=session-1 route=direct)
+[agent-runtime] delegation settlement side effect failed (session=session-1 delegation=e8113b93-d500-4369-8e07-9e2a3ec422ed)
+
+ Test Files  113 passed (113)
+      Tests  1565 passed (1565)
+   Start at  03:06:44
+   Duration  6.20s (transform 5.58s, setup 0ms, import 28.20s, tests 17.39s, environment 5ms)
+

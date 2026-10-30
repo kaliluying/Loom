@@ -1,0 +1,21 @@
+{
+  "results": [
+    "denied Read; running Snapshot and pending permission restored after reload",
+    "single-request usage remains 6 tokens before and after reload",
+    "approved Read through production IPC; durable tool fields and reload transcript",
+    "visible tool-selection response and aggregate ledger display 15 tokens without duplication",
+    "approved missing-file Read remains a tool failure after reload, not a denial",
+    "cancel pending Read; await agent_end and durable cancelled commit; stale approval rejected",
+    "cancel streaming Runtime; final partial assistant retained",
+    "fixture provider failure and failed Snapshot recovery",
+    "session approval cannot bypass Host revocation or silently regrant",
+    "Runtime disposal commits a failed Turn and preserves staged transcript",
+    "Host disconnect fails closed; restart Snapshot fences interrupted Turn, restores durable history and rejects stale approval",
+    "Artifact Read through production IPC and tool consumer; bounded chunk paging, durable identity after reload, foreign Session denied",
+    "Task delegates a real child Read through permission IPC; completed projection and child ownership survive reload without another Session",
+    "TaskStop cancels a child awaiting Read permission; Host Task settles cancelled, permission clears, and no child Provider stream remains"
+  ],
+  "profile": "temporary",
+  "provider": "loopback SSE fixture",
+  "status": "PASS"
+}

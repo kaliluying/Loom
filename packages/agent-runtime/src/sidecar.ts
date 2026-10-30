@@ -123,6 +123,7 @@ type RuntimeParams = {
   trustedExtensions?: TrustedExtensionSpec[];
   /** Delegates this session may spawn through `Task` (ADR 0062). */
   subagents?: SubagentDefinition[];
+  hostTaskLeases?: boolean;
   /** Provider bindings for pinned models, keyed by `subagentModelKey`. */
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Opted-in override keys, separate from definition-only pinned bindings. */
@@ -241,6 +242,7 @@ async function runtimeFor(
     pluginSkills,
     trustedExtensions,
     subagents,
+    hostTaskLeases: params.hostTaskLeases === true,
     subagentProviders,
     subagentModelKeys,
     jevApiKey: params.jevApiKey,
@@ -319,6 +321,7 @@ async function runtimeFor(
     pluginSkills,
     trustedExtensions,
     subagents,
+    hostTaskLeases: params.hostTaskLeases === true,
     subagentProviders,
     subagentModelKeys,
     projectPath: params.projectPath,

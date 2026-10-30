@@ -18,7 +18,12 @@ service HostControl {
   rpc CancelTurn(CancelTurnRequest) returns (TurnCancellation);
   rpc CommitTurnResult(CommitTurnResultRequest) returns (TurnResult);
   rpc GetTurn(GetTurnRequest) returns (TurnResult);
+  rpc BeginTask(BeginTaskRequest) returns (ExecutionTask);
+  rpc RenewTaskLease(TaskLeaseRequest) returns (ExecutionTask);
+  rpc CommitTaskResult(CommitTaskResultRequest) returns (ExecutionTask);
+  rpc GetTask(GetTaskRequest) returns (ExecutionTask);
   rpc ExecuteTool(ExecuteToolRequest) returns (ToolResult);
+  rpc ReadArtifact(ReadArtifactRequest) returns (ArtifactChunk);
   rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
   rpc ListProjectGroups(ListProjectGroupsRequest) returns (ProjectGroups);
@@ -243,6 +248,29 @@ message ToolResult {
   bool truncated = 3;
   int64 event_revision = 4;
   string result_hash = 5;
+  Artifact artifact = 6;
+}
+
+message Artifact {
+  string id = 1;
+  string session_id = 2;
+  uint32 size = 3;
+  string sha256 = 4;
+  string media_type = 5;
+}
+
+message ReadArtifactRequest {
+  string session_id = 1;
+  string artifact_id = 2;
+  int64 offset = 3;
+  uint32 length = 4;
+}
+
+message ArtifactChunk {
+  Artifact artifact = 1;
+  int64 offset = 2;
+  bytes data = 3;
+  bool eof = 4;
 }
 
 message GetSnapshotRequest {
@@ -262,6 +290,7 @@ message Snapshot {
   // Resume pagination here, or subscribe here when has_more is false.
   int64 next_revision = 7;
   repeated TurnState turns = 8;
+  repeated ExecutionTask tasks = 9;
 }
 
 message TurnState {
@@ -390,4 +419,49 @@ message ImportProjectGroupsRequest {
 message ImportProjectGroupsResponse {
   uint32 imported = 1;
   bool already_complete = 2;
+}
+
+message BeginTaskRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string task_id = 3;
+  string parent_tool_call_id = 4;
+  int64 runtime_generation = 5;
+  string owner = 6;
+  string lease_token = 7;
+}
+
+message TaskLeaseRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string task_id = 3;
+  int64 runtime_generation = 4;
+  string owner = 5;
+  string lease_token = 6;
+}
+
+message CommitTaskResultRequest {
+  TaskLeaseRequest lease = 1;
+  string status = 2;
+  string report = 3;
+  string error_code = 4;
+}
+
+message GetTaskRequest {
+  string session_id = 1;
+  string task_id = 2;
+}
+
+message ExecutionTask {
+  string session_id = 1;
+  string turn_id = 2;
+  string task_id = 3;
+  string parent_tool_call_id = 4;
+  int64 runtime_generation = 5;
+  string owner = 6;
+  string lease_token = 7;
+  int64 lease_expires_at_ms = 8;
+  string status = 9;
+  string report = 10;
+  string error_code = 11;
 }

@@ -10,6 +10,7 @@ import { ContextMenu } from "./ContextMenu";
 import { useAppStore } from "../stores/app-store";
 import type { ToolBlock, ToolChip } from "../lib/tool-presentation";
 import { AskToolRichText } from "./AskToolRichText";
+import { ToolArtifactPreview } from "./ToolArtifactPreview";
 
 /*
  * Renderer for the structured tool presentation (D192). Blocks arrive with a
@@ -36,6 +37,8 @@ const BLOCK_LABEL_KEYS: Record<ToolBlock["role"], string> = {
 
 function blockCopyText(block: ToolBlock): string {
   switch (block.kind) {
+    case "artifact":
+      return block.preview;
     case "asktool":
       return block.questions
         .map(({ question, answers }) => `${question}：${answers?.join("、") ?? ""}`)
@@ -208,6 +211,17 @@ function MatchList({ block }: { block: Extract<ToolBlock, { kind: "matches" }> }
 
 function BlockBody({ block, streaming }: { block: ToolBlock; streaming: boolean }) {
   switch (block.kind) {
+    case "artifact":
+      return (
+        <ToolArtifactPreview
+          key={JSON.stringify([
+            block.artifact?.sessionId, block.artifact?.id, block.artifact?.size,
+            block.artifact?.sha256, block.artifact?.mediaType,
+          ])}
+          artifact={block.artifact}
+          preview={block.preview}
+        />
+      );
     case "asktool":
       return <AskToolResult block={block} />;
     case "code":

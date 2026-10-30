@@ -1,0 +1,10 @@
+$ vitest run
+
+ RUN  v4.1.11 /Users/gml/.codex/worktrees/python-project-groups/Loom/packages/host-runtime
+
+
+ Test Files  22 passed (22)
+      Tests  165 passed (165)
+   Start at  03:06:51
+   Duration  2.15s (transform 2.51s, setup 0ms, import 4.65s, tests 2.96s, environment 1ms)
+

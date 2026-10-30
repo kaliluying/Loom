@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import type { ToolArtifactMetadata, ToolArtifactReadInput } from "@pi-desktop/shared";
 
 const PROTOCOL_VERSION = 1;
 const PROTO_RELATIVE_PATH = "agent_host/v1/host.proto";
@@ -51,6 +52,20 @@ export type HostTurnAdmission = {
   queuePosition: number;
 };
 
+export type HostExecutionTask = {
+  sessionId: string;
+  turnId: string;
+  taskId: string;
+  parentToolCallId: string;
+  runtimeGeneration: number;
+  owner: string;
+  leaseToken: string;
+  leaseExpiresAtMs: number;
+  status: string;
+  report: string;
+  errorCode: string;
+};
+
 export type HostTurnCancellation = {
   turnId: string;
   sessionId: string;
@@ -92,6 +107,7 @@ export type HostToolResult = {
   truncated: boolean;
   eventRevision: number;
   resultHash: string;
+  artifact?: ToolArtifactMetadata;
 };
 
 export type HostSnapshot = {
@@ -103,6 +119,7 @@ export type HostSnapshot = {
   hasMore: boolean;
   nextRevision: number;
   turns: HostTurnState[];
+  tasks: HostExecutionTask[];
 };
 
 export type HostTurnState = {
@@ -184,7 +201,12 @@ type HostStub = grpc.Client & {
   cancelTurn: UnaryMethod;
   commitTurnResult: UnaryMethod;
   getTurn: UnaryMethod;
+  beginTask: UnaryMethod;
+  renewTaskLease: UnaryMethod;
+  commitTaskResult: UnaryMethod;
+  getTask: UnaryMethod;
   executeTool: UnaryMethod;
+  readArtifact: UnaryMethod;
   getSnapshot: UnaryMethod;
   listProjectGroups: UnaryMethod;
   createProjectGroup: UnaryMethod;
@@ -421,6 +443,22 @@ export class PythonHostClient {
     return this.call("getTurn", { turnId });
   }
 
+  beginTask(parent: HostTurnAdmission, taskId: string, parentToolCallId: string): Promise<HostExecutionTask> {
+    return this.call("beginTask", { ...parent, taskId, parentToolCallId });
+  }
+
+  renewTaskLease(task: HostExecutionTask): Promise<HostExecutionTask> {
+    return this.call("renewTaskLease", task);
+  }
+
+  commitTaskResult(task: HostExecutionTask, status: string, report: string, errorCode = ""): Promise<HostExecutionTask> {
+    return this.call("commitTaskResult", { lease: task, status, report, errorCode });
+  }
+
+  getTask(sessionId: string, taskId: string): Promise<HostExecutionTask> {
+    return this.call("getTask", { sessionId, taskId });
+  }
+
   executeRead(
     sessionId: string,
     toolCallId: string,
@@ -428,6 +466,7 @@ export class PythonHostClient {
     idempotencyKey: string,
     lease?: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
     maxBytes?: number,
+    signal?: AbortSignal,
   ): Promise<HostToolResult> {
     return this.call("executeTool", {
       sessionId,
@@ -443,7 +482,13 @@ export class PythonHostClient {
         leaseToken: lease.leaseToken,
         principal: "agent-runtime",
       } : {}),
-    });
+    }, signal);
+  }
+
+  readArtifact(input: ToolArtifactReadInput, signal?: AbortSignal): Promise<{
+    artifact: ToolArtifactMetadata; offset: number; data: Uint8Array; eof: boolean;
+  }> {
+    return this.call("readArtifact", input, signal);
   }
 
   getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {
@@ -585,12 +630,16 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "executeTool" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups">, request: Request): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
+      const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
+        signal?.removeEventListener("abort", abort);
         if (error) reject(error);
         else resolve(response as T);
       });
+      const abort = () => call.cancel();
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
     });
   }
 }

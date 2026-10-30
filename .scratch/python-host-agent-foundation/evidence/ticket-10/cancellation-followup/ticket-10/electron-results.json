@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "provider": "loopback SSE fixture",
+  "profile": "temporary",
+  "results": [
+    "Artifact Read through production IPC and tool consumer; bounded chunk paging, durable identity after reload, foreign Session denied"
+  ],
+  "hostRestartRetrieval": true
+}

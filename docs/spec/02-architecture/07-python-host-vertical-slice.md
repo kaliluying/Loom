@@ -10,7 +10,7 @@
 
 The normal desktop still starts the Rust Host and Node Agent Runtime for
 capabilities that have not migrated. The Python Host entry owns a separate
-SQLite database (schema version 5). It must never open or migrate the shipped Rust database. Unknown schema
+SQLite database (schema version 7). It must never open or migrate the shipped Rust database. Unknown schema
 versions and databases with unrelated tables are rejected before schema writes.
 No renderer entry, default runtime selection, or existing IPC contract changes.
 
@@ -126,7 +126,7 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The schema version 5 `idempotency`
+there is no successful partial command. The schema version 7 `idempotency`
 table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.
@@ -136,9 +136,11 @@ Session, optional Task, Runtime Generation, owner, and current lease token.
 Read requires a ToolCall ID, idempotency key and file path. IDs and keys
 contain 1 to 256 characters.
 `maxBytes` is an integer (not boolean) from 1 to 1,048,576, default 1,048,576.
-The Host reads at most `maxBytes + 1`, returns truncated UTF-8 text with
-replacement decoding and SHA-256 of the returned bytes, and never opens
-special files as ordinary text.
+The Host reads at most `maxBytes + 1` and retains SHA-256 of the returned
+bytes. UTF-8 text up to 65,536 bytes stays inline. Larger or binary results
+use an immutable Artifact; the tool result retains bounded identity metadata
+and Main retrieves at most 8,192 bytes for its initial preview. The Host never
+opens special files as ordinary text.
 
 Canonical containment checks reject traversal and out-of-project symlinks.
 Opening each canonical component relative to an anchored directory descriptor
@@ -153,6 +155,35 @@ commits the result and success event together. This version does not promise
 grant revocation or execution of mutating tools.
 
 ## Event recovery and bounds
+
+### Immutable Read Artifacts
+
+Artifacts live in the owner-only `artifacts/` directory beside the separate
+Python database, never in project roots. SQLite records the opaque identity,
+owning Session/Main Principal, originating ToolCall, byte size, SHA-256 and
+media type. The existing 1 MiB Read limit still applies. An identical Read
+retry returns the original Artifact identity even if the source changes.
+
+`ReadArtifact` validates the authenticated Main Principal and owning Session
+on every request. Offset is nonnegative and length is 1 to 65,536 bytes.
+Retrieval opens the fixed identity without following symlinks and validates
+the complete bounded snapshot's type, size and hash before returning a range.
+Unauthorized, missing or corrupted results fail closed. Cancelled retrieval
+does not alter the snapshot. Reload/restart recovery uses the identity stored
+in the durable tool transcript, and Renderer retrieves only through existing
+preload/Main IPC. Its tool consumer displays bounded chunks and errors.
+RPC cancellation explicitly signals the filesystem worker; retrieval stops at
+the next chunk boundary. Interrupted Artifact creation removes incomplete output
+and rolls back metadata and the Read result, allowing an identical-key retry.
+
+Committed Artifacts have the lifetime of their owning Session. This slice
+has no Session deletion or independent Artifact garbage collection API.
+Host startup removes only its named incomplete temporary files and published
+Artifact files without a committed metadata row (crash/rollback recovery);
+unrelated files are preserved. Schema 7 adds metadata without rewriting
+existing Sessions, Turn transcripts, grants or project records.
+
+### Subscription recovery
 
 Events have stable IDs and global monotonic revisions; Session-filtered streams
 may therefore contain gaps. Snapshot atomically returns the Session, a pinned
@@ -173,7 +204,7 @@ hide them or block unrelated Sessions; transient progress may be dropped by
 later slices without changing this recovery contract.
 
 This is not yet a full state projection or a retained-history compaction
-protocol. Bounded subscriber admission, Artifacts, and full structured security
+protocol. Full structured security
 audit coverage must be completed before replacing the existing Host. The first
 Read capability now supports authenticated,
 Session/project-scoped revocation. Revocation is idempotent, survives restart,

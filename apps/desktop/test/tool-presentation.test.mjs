@@ -46,6 +46,40 @@ test("unwraps the pi-ai envelope exactly once", () => {
   assert.equal(toolResultPayload({}), undefined);
 });
 
+test("artifact results use their own session and bounded preview instead of generic tool mapping", () => {
+  const artifact = {
+    id: "artifact-a", sessionId: "message-session", size: 100_000,
+    sha256: "a".repeat(64), mediaType: "text/plain",
+  };
+  for (const toolName of ["Read", "Bash", "plugin_opaque"]) {
+    const blocks = buildToolPresentation({
+      toolName,
+      toolResult: {
+        details: { artifact },
+        content: [{ type: "text", text: "  preview\n" + "a".repeat(10_000) }],
+      },
+    });
+    assert.equal(blocks.length, 1);
+    assert.deepEqual(blocks[0], {
+      kind: "artifact", role: "output", artifact,
+      preview: ("  preview\n" + "a".repeat(10_000)).slice(0, 8192),
+    });
+  }
+  const invalid = buildToolPresentation({
+    toolResult: { details: { artifact: { ...artifact, sessionId: "" } } },
+    content: "safe fallback",
+  });
+  assert.deepEqual(invalid, [{
+    kind: "artifact", role: "output", artifact: null, preview: "safe fallback",
+  }]);
+  assert.equal(hasToolDetails({ toolResult: { details: { artifact } } }), true);
+  const unicode = buildToolPresentation({
+    toolResult: { details: { artifact }, content: [{ type: "text", text: "€".repeat(8192) }] },
+  })[0].preview;
+  assert.ok(new TextEncoder().encode(unicode).length <= 8192);
+  assert.ok(!unicode.includes("\ufffd"), "preview must not split a UTF-8 character");
+});
+
 test("Read renders file content as code with a path-derived language", () => {
   const blocks = buildToolPresentation(
     {

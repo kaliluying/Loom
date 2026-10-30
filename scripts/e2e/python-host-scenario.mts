@@ -101,16 +101,26 @@ async function waitFor(condition: () => boolean, message: string): Promise<void>
 
 export async function startProviderFixture() {
   const requests: Array<Record<string, unknown>> = [];
+  const activeResponses = new Set<import("node:http").ServerResponse>();
+  let notifyTaskStopRequest!: () => void;
+  let releaseTaskStopResponse!: () => void;
+  const taskStopRequest = new Promise<void>((resolve) => { notifyTaskStopRequest = resolve; });
+  const taskStopResponse = new Promise<void>((resolve) => { releaseTaskStopResponse = resolve; });
   const server = createServer(async (request, response) => {
+    activeResponses.add(response);
+    response.once("close", () => activeResponses.delete(response));
     let body = "";
     for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body) as {
-      messages?: Array<{ content?: unknown; role?: unknown }>;
+      messages?: Array<{ content?: unknown; role?: unknown; tool_calls?: Array<{ function?: { name?: string } }> }>;
       model?: unknown;
     };
     requests.push(payload as Record<string, unknown>);
     const lastUser = payload.messages?.findLastIndex((message) => message.role === "user") ?? -1;
-    const prompt = String(payload.messages?.[lastUser]?.content ?? "");
+    const userContent = payload.messages?.[lastUser]?.content;
+    const prompt = typeof userContent === "string" ? userContent : Array.isArray(userContent)
+      ? userContent.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "").join("\n")
+      : "";
     const hasToolResult = payload.messages?.slice(lastUser + 1).some((message) => message.role === "tool") ?? false;
     if (prompt.includes("provider failure") && (!prompt.includes("read through Python Host") || hasToolResult)) {
       response.writeHead(400, { "content-type": "application/json" });
@@ -132,6 +142,36 @@ export async function startProviderFixture() {
     const writeChunk = (chunk: Record<string, unknown>) => {
       response.write(`data: ${JSON.stringify({ ...base, ...chunk })}\n\n`);
     };
+    const parentTask = prompt.includes("delegate fixture");
+    const requestedTools = payload.messages?.slice(lastUser + 1).flatMap((message) =>
+      message.tool_calls?.map((call) => call.function?.name) ?? []) ?? [];
+    if (parentTask && prompt.includes("task-stop") && requestedTools.includes("Task") && !requestedTools.includes("TaskStop")) {
+      notifyTaskStopRequest();
+      await taskStopResponse;
+      writeChunk({ choices: [{ index: 0, delta: { tool_calls: [{
+        index: 0, id: `stop-${base.id}`, type: "function",
+        function: { name: "TaskStop", arguments: "{}" },
+      }] }, finish_reason: null }] });
+      writeChunk({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+        usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 } });
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (parentTask && (!requestedTools.includes("Task") || (!prompt.includes("task-stop") && !requestedTools.includes("TaskWait")))) {
+      const start = !requestedTools.includes("Task");
+      const childPrompt = `read through Python Host child${prompt.includes("task-stop") ? " task-stop permission" : ""}${prompt.includes("child failure") ? " provider failure" : ""}${prompt.includes("child cancellation") ? " cancel after partial" : ""}`;
+      writeChunk({ choices: [{ index: 0, delta: { tool_calls: [{
+        index: 0, id: `task-${base.id}`, type: "function",
+        function: { name: start ? "Task" : "TaskWait", arguments: JSON.stringify(start ? { agent: "reader", task: childPrompt } : {}) },
+      }, ...(start && prompt.includes("admission limit") ? [{
+        index: 1, id: `second-${base.id}`, type: "function",
+        function: { name: "Task", arguments: JSON.stringify({ agent: "reader", task: childPrompt }) },
+      }] : [])] }, finish_reason: null }] });
+      writeChunk({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+        usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 } });
+      response.end("data: [DONE]\n\n");
+      return;
+    }
     if (prompt.includes("read through Python Host") && !hasToolResult) {
       writeChunk({
         choices: [{
@@ -142,7 +182,10 @@ export async function startProviderFixture() {
               index: 0,
               id: `read-${base.id}`,
               type: "function",
-              function: { name: "Read", arguments: JSON.stringify({ path: prompt.includes("missing file") ? "missing.txt" : "README.md" }) },
+              function: { name: "Read", arguments: JSON.stringify({
+                path: prompt.includes("large") ? "LARGE.txt" : prompt.includes("binary") ? "BINARY.bin" : prompt.includes("missing file") ? "missing.txt" : "README.md",
+                ...(prompt.includes("bounded") ? { maxBytes: 70_000 } : {}),
+              }) },
             }],
           },
           finish_reason: null,
@@ -192,7 +235,11 @@ export async function startProviderFixture() {
       supportedThinkingLevels: ["off"],
     },
     requests,
+    activeRequests: () => activeResponses.size,
+    taskStopRequest,
+    releaseTaskStop: releaseTaskStopResponse,
     close: async () => {
+      releaseTaskStopResponse();
       server.closeAllConnections();
       await new Promise<void>((resolveClose, reject) => {
         server.close((error) => error ? reject(error) : resolveClose());
@@ -266,7 +313,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     } catch (error) {
       commitFailure = error;
     }
-    assert.ok(commitFailure && typeof commitFailure === "object" && "proposal" in commitFailure);
+    assert.ok(commitFailure && typeof commitFailure === "object" && "proposal" in commitFailure, String(commitFailure));
     assert.equal((commitFailure as { code?: number }).code, 13);
     const proposal = (commitFailure as { proposal: Parameters<typeof turnAgent.commitProposal>[0] }).proposal;
     const retried = await turnAgent.commitProposal(proposal);
@@ -366,6 +413,60 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     const cancelledResult = await cancelledRun;
     assert.equal(cancelledResult.result.status, "cancelled");
     assert.equal((await client.getTurn(cancellationAdmission.turnId)).status, "cancelled");
+
+    const delegatedSession = await client.createSession(project, "delegated read");
+    await client.grantCapability(delegatedSession.id, project);
+    const sessionsBeforeTask = (await client.listSessions()).sessions.length;
+    const delegated = await turnAgent.runTurn({
+      sessionId: delegatedSession.id, content: "delegate fixture normal",
+      provider: provider.provider, projectPath: project,
+    });
+    assert.equal(delegated.result.status, "completed");
+    const delegatedSnapshot = await client.getSnapshot(delegatedSession.id);
+    assert.equal(delegatedSnapshot.tasks.length, 1, JSON.stringify(delegated.events.filter(
+      (event) => event.event.type === "tool_end",
+    ).map((event) => event.event.result)));
+    const completedTask = delegatedSnapshot.tasks[0];
+    assert.equal(completedTask.status, "completed");
+    assert.equal(completedTask.turnId, delegated.admission.turnId);
+    assert.equal(completedTask.leaseToken, "");
+    assert.equal((await client.listSessions()).sessions.length, sessionsBeforeTask);
+    const delegatedMessages = (await turnAgent.getSession(delegatedSession.id)).messages as Array<Record<string, unknown>>;
+    assert.ok(delegatedMessages.some((row) => row.toolName === "Read" && row.parentToolCallId === completedTask.parentToolCallId &&
+      JSON.stringify(row.toolResult).includes("hello from the Python Host")),
+    JSON.stringify(delegatedMessages.filter((row) => row.role === "tool")));
+    assert.ok(delegatedMessages.some((row) => row.toolName === "Task" && JSON.stringify(row.toolResult).includes('"status":"completed"')));
+    assert.ok(delegatedMessages.some((row) => row.toolName === "TaskWait" && JSON.stringify(row.toolResult).includes("fixture response")));
+    assert.ok(delegatedSnapshot.events.some((event) => event.type === "task.completed" && event.terminal));
+    const failedChild = await turnAgent.runTurn({
+      sessionId: delegatedSession.id, content: "delegate fixture child failure",
+      provider: provider.provider, projectPath: project,
+    });
+    assert.equal(failedChild.result.status, "completed");
+    assert.equal((await client.getSnapshot(delegatedSession.id)).tasks.at(-1)?.status, "error");
+
+    const limitedChild = await turnAgent.runTurn({
+      sessionId: delegatedSession.id, content: "delegate fixture admission limit",
+      provider: provider.provider, projectPath: project,
+    });
+    assert.equal(limitedChild.result.status, "completed");
+    assert.ok(limitedChild.events.some((event) => event.event.type === "tool_end" && JSON.stringify(event.event.result).includes("TASK_LIMIT")));
+    assert.equal((await client.getSnapshot(delegatedSession.id)).tasks.filter((task) => task.turnId === limitedChild.admission.turnId).length, 1);
+
+    const delegatedCancellation = turnAgent.runTurn({
+      sessionId: delegatedSession.id, content: "delegate fixture child cancellation",
+      provider: provider.provider, projectPath: project,
+    });
+    await waitFor(() => provider?.requests.some((request) =>
+      JSON.stringify(request).includes("read through Python Host child cancel after partial") &&
+      (request.messages as Array<{ role: string }>).some((message) => message.role === "tool")) ?? false,
+      "delegated child did not reach its actual Read result");
+    const childCancellationAdmission = turnAgent.activeTurn(delegatedSession.id);
+    assert.ok(childCancellationAdmission);
+    await turnAgent.cancelTurn({ sessionId: delegatedSession.id, turnId: childCancellationAdmission.turnId });
+    assert.equal((await delegatedCancellation).result.status, "cancelled");
+    assert.equal((await client.getSnapshot(delegatedSession.id)).tasks.at(-1)?.status, "cancelled");
+    await waitFor(() => provider?.activeRequests() === 0, "cancel left a provider stream alive");
 
     await provider.close();
     provider = undefined;
@@ -629,9 +730,41 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     const restartQueued = await host.client.enqueueTurn(
       restartQueueSession.id, 13, "electron-main", "queued",
     );
-    assert.equal((await host.stop()).code, 0);
-    host = undefined;
+    const restartTask = await host.client.beginTask(restartActive, "restart-child", "restart-call");
+    provider = await startProviderFixture();
+    const restartRuntimeSession = await host.client.createSession(project, "running child restart");
+    await host.client.grantCapability(restartRuntimeSession.id, project);
+    const restartAgent = new PythonHostAgent({ client: host.client, runtimeGeneration: 13 });
+    const runningAtRestart = restartAgent.runTurn({
+      sessionId: restartRuntimeSession.id, content: "delegate fixture child cancellation",
+      provider: provider.provider, projectPath: project,
+    }).then(() => "committed", () => "fenced");
+    let runningTaskId: string;
+    try {
+      await waitFor(() => provider?.requests.some((request) =>
+        JSON.stringify(request).includes("read through Python Host child cancel after partial") &&
+        (request.messages as Array<{ role: string }>).some((message) => message.role === "tool")) ?? false,
+      "restart child did not reach its actual Read result");
+      const tasksAtRestart = (await host.client.getSnapshot(restartRuntimeSession.id)).tasks;
+      assert.equal(tasksAtRestart.length, 1);
+      assert.equal(tasksAtRestart[0].status, "running");
+      runningTaskId = tasksAtRestart[0].taskId;
+      assert.equal((await host.stop()).code, 0);
+      host = undefined;
+    } finally {
+      // The owning supervisor disposes its actual Runtime when the Host exits.
+      await restartAgent.dispose();
+    }
+    assert.equal(await runningAtRestart, "fenced");
+    await waitFor(() => provider?.activeRequests() === 0, "restart left a child provider stream alive");
+    await provider.close();
+    provider = undefined;
     host = await startHost(root);
+    assert.equal((await host.client.getSnapshot(restartRuntimeSession.id)).tasks
+      .find((task) => task.taskId === runningTaskId)?.status, "interrupted");
+    assert.equal((await host.client.getTask(restartQueueSession.id, restartTask.taskId)).status, "interrupted");
+    await assert.rejects(host.client.commitTaskResult(restartTask, "completed", "stale child"), hasCode(9));
+    await assert.rejects(host.client.executeRead(restartQueueSession.id, "stale-child", "README.md", "stale-child", restartTask), hasCode(9));
     assert.equal((await host.client.getTurn(restartActive.turnId)).status, "interrupted");
     assert.equal((await host.client.getTurn(restartQueued.turnId)).status, "queued");
     const explicitlyStarted = await host.client.startNextTurn({

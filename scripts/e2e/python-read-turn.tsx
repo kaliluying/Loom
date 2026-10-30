@@ -32,12 +32,19 @@ function ReadTurn() {
       agentStatuses: { [id]: status },
       pendingPermissions: { [id]: pending.permissions },
     });
-    const snapshot = (detail as unknown as { snapshot: { turns: Array<{ status: string }> } }).snapshot;
+    const snapshot = (detail as unknown as { snapshot: {
+      turns: Array<{ status: string }>;
+      tasks: Array<{ status: string; parentToolCallId: string }>;
+    } }).snapshot;
     const last = snapshot.turns.at(-1);
     const lastUser = detail.session.messages.findLastIndex((item) => item.role === "user");
     const tools = detail.session.messages.slice(lastUser + 1).filter((item) => item.role === "tool");
     const denied = tools.some((item) => item.toolStatus === "denied");
-    const failed = tools.some((item) => item.isError && item.toolStatus !== "denied");
+    const cancelledTaskCalls = new Set(snapshot.tasks
+      .filter((task) => task.status === "cancelled")
+      .map((task) => task.parentToolCallId));
+    const failed = tools.some((item) => item.isError && item.toolStatus !== "denied" &&
+      !cancelledTaskCalls.has(item.parentToolCallId ?? ""));
     setOutcome(last?.status === "completed" && denied ? "denied"
       : last?.status === "error" || (last?.status === "completed" && failed) ? "failed" : last?.status ?? "Ready");
   };

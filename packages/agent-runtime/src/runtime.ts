@@ -1052,6 +1052,8 @@ export type AgentRuntimeOptions = {
    * merged and capped by Electron main. Empty means no `Task` tool at all.
    */
   subagents?: SubagentDefinition[];
+  /** Opt-in Host admission and terminal fencing for delegated Tasks. */
+  hostTaskLeases?: boolean;
   /**
    * Provider resolved for each definition that pins one, keyed by its model
    * key. Main owns credential lookup, so a pinned provider that is missing
@@ -1088,6 +1090,7 @@ export type RuntimeMatchConfig = {
   workspaceRoot?: string;
   commandShell: CommandShellOption;
   subagents?: SubagentDefinition[];
+  hostTaskLeases?: boolean;
   subagentProviders?: Record<string, RuntimeProviderConfig>;
   /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
   subagentModelKeys?: string[];
@@ -1883,6 +1886,7 @@ export class DesktopAgentRuntime {
   private extensionProviderHeaders?: Record<string, string>;
   /** Subagent definitions offered through the `Task` tool (ADR 0062). */
   private subagents: SubagentDefinition[];
+  private readonly hostTaskLeases: boolean;
   private subagentProviders: Record<string, RuntimeProviderConfig>;
   private subagentModelKeys: Set<string>;
   /** On-demand Task.model grants; never mixed into launch opt-in matching. */
@@ -2121,6 +2125,7 @@ export class DesktopAgentRuntime {
     this.pluginSkills = [...(opts.pluginSkills ?? [])].sort((left, right) => left.id.localeCompare(right.id));
     this.trustedExtensionSpecs = opts.trustedExtensions ?? [];
     this.subagents = opts.subagents ?? [];
+    this.hostTaskLeases = opts.hostTaskLeases === true;
     this.subagentProviders = opts.subagentProviders ?? {};
     this.subagentModelKeys = new Set(opts.subagentModelKeys ?? []);
     this.subagentOverrideProviders = {};
@@ -2814,6 +2819,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // bodies are part of the `Task` tool's behavior, so unlike skills they
       // are compared in full.
       safeJson(this.subagents) === safeJson(config.subagents ?? []) &&
+      this.hostTaskLeases === (config.hostTaskLeases === true) &&
       safeJson(this.subagentProviders) === safeJson(config.subagentProviders ?? {}) &&
       safeJson([...this.subagentModelKeys].sort()) ===
         safeJson([...new Set(config.subagentModelKeys ?? [])].sort()) &&
@@ -3508,6 +3514,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         signal,
         onUpdate,
       ) => {
+        const hostTurnId = this.turnId;
+        const hostTaskId = this.hostTaskLeases
+          ? this.mutationOwners.get(toolCallId)
+          : undefined;
         const mutationPath = PATH_MUTATING_TOOLS.has(toolName) && isRecord(params) && typeof params.path === "string"
           ? this.remoteWorkspace
             ? remoteMutationIdentity(this.remoteWorkspace, params.path)
@@ -3580,6 +3590,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           abortPromise = this.host
             .call("tools.abort", {
               sessionId: this.sessionId,
+              ...(this.hostTaskLeases && hostTurnId ? { turnId: hostTurnId } : {}),
+              ...(hostTaskId ? { taskId: hostTaskId } : {}),
               toolCallId,
               toolName,
             })
@@ -3647,10 +3659,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               denied?: boolean;
             }>("tools.execute", {
               sessionId: this.sessionId,
-              turnId: this.turnId,
+              turnId: hostTurnId,
               toolCallId,
               toolName,
               args: params,
+              ...(hostTaskId ? { taskId: hostTaskId } : {}),
               mode: this.mode,
               ...(isBash
                 ? {
@@ -4976,6 +4989,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           );
         }
         const delegationId = randomUUID();
+        if (this.hostTaskLeases) {
+          try {
+            await this.host.call("tasks.begin", {
+              sessionId: this.sessionId, turnId: this.turnId,
+              taskId: delegationId, parentToolCallId: toolCallId,
+            });
+          } catch (error) {
+            return this.subagentToolError(toolCallId,
+              `Task admission refused: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
         // ADR 0329: in an isolated session a delegate that can write files gets
         // its own worktree, keyed by its chain so a resume reuses it.
         const worktreeKey = this.delegateNeedsWorktree(declaredToolNames)
@@ -5001,6 +5025,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           }
         }
         const controller = new AbortController();
+        if (this.hostTaskLeases && (this.disposed || this.runCancelled || this.turnHadError || resumeEpoch !== this.turnEpoch)) {
+          controller.abort();
+        }
         const thinkingLevel: SubagentThinkingLevel =
           definition.thinkingLevel === "omit"
             ? "omit"
@@ -5123,7 +5150,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           // completion promise for a worker that never existed.
           record.reportDelivered = true;
           if (worktreeKey) void this.settleDelegateWorktree(worktreeKey, false, delegationId);
-          this.settleDelegation(record, {
+          await this.finishDelegation(record, {
             agentName: definition.name,
             modelId: provider.modelId,
             thinkingLevel,
@@ -5246,6 +5273,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     record: DelegationRecord,
     result: SubagentRunResult,
   ): Promise<void> {
+    if (this.hostTaskLeases && record.status === "running") {
+      try {
+        await this.host.call("tasks.complete", {
+          sessionId: this.sessionId, turnId: record.taskTurnId,
+          taskId: record.delegationId, status: result.status,
+          report: result.report, errorCode: result.error?.code,
+        });
+      } catch (error) {
+        result = { ...result, status: "failed", report: "",
+          error: { code: "TASK_COMMIT_FAILED", message: error instanceof Error ? error.message : String(error) } };
+      }
+    }
     if (record.worktreeKey && record.status === "running") {
       const note = await this.settleDelegateWorktree(
         record.worktreeKey,
@@ -9399,6 +9438,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // from here as well, so a stop always releases them.
     for (const abortTool of [...this.activeToolAborts]) abortTool();
     await settlement;
+    if (this.hostTaskLeases) {
+      await Promise.all(this.runningDelegations().map((record) => record.completion));
+    }
   }
 
   private trackTurnOperation<T>(

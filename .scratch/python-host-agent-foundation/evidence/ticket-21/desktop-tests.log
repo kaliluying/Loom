@@ -1,0 +1,19 @@
+✔ an isolated session launches in its worktree with its project's configuration (499.541292ms)
+✔ lists Python local groups together with Rust remote groups (0.870459ms)
+✔ routes local mutations to Python and remote mutations to Rust (0.467042ms)
+✔ refreshes Rust Session roots before a local group can detach a folder (0.301833ms)
+✔ keeps legacy local groups on Rust for compatibility (0.170833ms)
+✔ migration passes stable group identity, settings, and session roots to Python (0.222334ms)
+✔ does not route through a migrated host after Python becomes unavailable (0.276458ms)
+✔ legacy memory IPC routes a migrated project's settings to Python (0.153208ms)
+✔ project group timestamps survive the real protobuf boundary and desktop projection (38.257709ms)
+✔ a cold Main restart fails closed after ownership was persisted (8.835791ms)
+✔ pre-marker Python databases also prevent a cold fallback (1.253959ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 549.945

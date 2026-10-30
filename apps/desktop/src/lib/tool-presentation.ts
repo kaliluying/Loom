@@ -1,5 +1,10 @@
 import type { UiMessage } from "@pi-desktop/shared";
 import {
+  isToolArtifactMetadata,
+  TOOL_ARTIFACT_PREVIEW_MAX_BYTES,
+  type ToolArtifactMetadata,
+} from "@pi-desktop/shared";
+import {
   delegationLifecycleKind,
   getToolAction,
   getToolSummaryKey,
@@ -76,6 +81,11 @@ type BlockBase = {
 };
 
 export type ToolBlock =
+  | (BlockBase & {
+      kind: "artifact";
+      artifact: ToolArtifactMetadata | null;
+      preview: string;
+    })
   | (BlockBase & {
       kind: "asktool";
       questions: { question: string; answers: string[] | null }[];
@@ -743,7 +753,19 @@ export function buildToolPresentation(
   const action = getToolAction(message.toolName);
   const args = asRecord(message.toolArgs);
   const payload = toolResultPayload(message);
-  const blocks = resultBlocks(action, message, args, payload, options);
+  const details = asRecord(payload);
+  const hasArtifact = !!details && Object.hasOwn(details, "artifact");
+  const blocks: ToolBlock[] = hasArtifact
+    ? [{
+        kind: "artifact",
+        role: "output",
+        artifact: isToolArtifactMetadata(details.artifact) ? details.artifact : null,
+        preview: new TextDecoder().decode(new TextEncoder().encode(
+          (envelopeText(asRecord(message.toolResult) ?? {}) ?? message.content ?? "")
+            .slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES),
+        ).slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES), { stream: true }),
+      }]
+    : resultBlocks(action, message, args, payload, options);
   if (!args) return blocks;
 
   // Arguments are worth showing when the result blocks did not already carry

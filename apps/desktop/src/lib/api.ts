@@ -1,4 +1,10 @@
 import { projectPlanHistory } from "./plan-history";
+import {
+  isToolArtifactReadInput,
+  isToolArtifactReadResult,
+  type ToolArtifactReadInput,
+  type ToolArtifactReadResult,
+} from "@pi-desktop/shared";
 import { guardRemoteInvocation } from "./remote-ipc-safety";
 import { isRemoteSession, safeSessionSummary } from "./remote-session-safety";
 import type {
@@ -681,6 +687,12 @@ function normalizePlansChangedEvent(value: unknown): PlanningStateEvent {
 }
 
 export const api = {
+  readToolArtifact: async (input: ToolArtifactReadInput): Promise<ToolArtifactReadResult> => {
+    if (!isToolArtifactReadInput(input)) throw new Error("Invalid artifact read request");
+    const result = await invoke<unknown>(IPC.invoke.toolReadArtifact, input);
+    if (!isToolArtifactReadResult(result, input)) throw new Error("Invalid artifact read response");
+    return result;
+  },
   getVersion: () => invoke<AppVersionInfo>(IPC.invoke.appGetVersion),
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),
   getOnboarding: () => invoke<OnboardingState>(IPC.invoke.appGetOnboarding),

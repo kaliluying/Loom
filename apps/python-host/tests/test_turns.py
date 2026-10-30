@@ -170,6 +170,31 @@ def test_tool_transcript_requires_identity_and_rolls_back(tmp_path: Path, field:
         store.close()
 
 
+def test_cancelled_inline_read_rolls_back_instead_of_recording_a_failed_read(tmp_path: Path) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        project = Path(str(session["project_root"]))
+        (project / "README.md").write_text("fixture", encoding="utf-8")
+        store.grant_capability(session["id"], str(project), "read", "workspace.read")
+        turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        checks = iter((False, True))
+
+        with pytest.raises(InterruptedError):
+            store.execute_read(
+                session["id"], "read-cancelled", {"path": "README.md"}, "read-cancelled",
+                turn_id=turn["id"], runtime_generation=turn["runtime_generation"],
+                owner=turn["owner"], lease_token=turn["lease_token"],
+                cancelled=lambda: next(checks),
+            )
+
+        assert not any(event["type"] == "audit.read" for event in store.events_after(session["id"], 0))
+        assert store._connection.execute(
+            "SELECT COUNT(*) FROM idempotency WHERE idempotency_key = 'read-cancelled'"
+        ).fetchone()[0] == 0
+    finally:
+        store.close()
+
+
 def test_transcript_and_snapshot_keep_turn_creation_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store, session = make_store(tmp_path, now_ms=lambda: 1000)
     original_id = store._id

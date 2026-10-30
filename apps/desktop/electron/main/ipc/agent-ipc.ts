@@ -767,6 +767,10 @@ export function registerAgentIpc({
     },
   );
 
+  handle(IPC.invoke.toolReadArtifact, async (input: { sessionId: string; artifactId: string; offset: number; length: number }) => {
+    if (!pythonReadTurn) throw new Error("Artifact retrieval is unavailable");
+    return pythonReadTurn.readArtifact(input);
+  });
   handle(IPC.invoke.toolResolvePermission, async (resolution: {
     requestId: string;
     decision: string;

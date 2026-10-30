@@ -1,0 +1,32 @@
+▲ [WARNING] "import.meta" is not available with the "cjs" output format and will be empty [empty-import-meta]
+
+    apps/desktop/electron/main/python-host-client.ts:225:33:
+      225 │   const moduleDirectory = typeof import.meta.url === "string"
+          ╵                                  ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+▲ [WARNING] "import.meta" is not available with the "cjs" output format and will be empty [empty-import-meta]
+
+    apps/desktop/electron/main/python-host-client.ts:226:28:
+      226 │     ? dirname(fileURLToPath(import.meta.url))
+          ╵                             ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+sandbox_extension_issue_file_to_process failed for /Users/gml/.codex/worktrees/python-project-groups/Loom/apps/desktop/node_modules/electron/dist/Electron.app: 1 (Operation not permitted)
+PYTHON_PROJECT_MAIN_HOST_CONNECTED
+PYTHON_PROJECT_EXPECTED {"label":"invalid root","status":3}
+PYTHON_PROJECT_EXPECTED {"label":"same-group Read scope","status":7}
+PYTHON_PROJECT_EXPECTED {"label":"cross-project Read scope","status":7}
+PYTHON_PROJECT_EXPECTED {"label":"active root detach","status":9}
+PYTHON_PROJECT_HOST_RPC {"method":"project.groups.import","groupId":"migrated-project"}
+PYTHON_PROJECT_PRODUCTION_WORKSPACE_IPC_REGISTERED
+PYTHON_PROJECT_PROBE {"ok":true,"saved":true,"promoted":true,"preserved":true,"createdGroupId":"group_ddef6845b9cc49de98347d7f446f237d","importedSettings":true,"invalidRootRejected":true,"groupId":"migrated-project"}
+PYTHON_PROJECT_ARCHIVE_RESTORE {"archived":{"archived":true,"groupId":"migrated-project","persisted":true},"restored":{"archived":false,"groupId":"migrated-project","persisted":true},"reloaded":true}
+PYTHON_PROJECT_EXPECTED {"label":"edited same-group Read scope","status":7}
+PYTHON_PROJECT_EXPECTED {"label":"edited cross-project Read scope","status":7}
+PYTHON_PROJECT_MAIN_HOST_CONNECTED
+PYTHON_PROJECT_REOPEN {"groupId":"migrated-project","rootCount":2,"createdGroupId":"group_ddef6845b9cc49de98347d7f446f237d"}
+
+COMMAND_EXIT_CODE=0

@@ -1,0 +1,7 @@
+sandbox_extension_issue_file_to_process failed for /Users/gml/.codex/worktrees/python-project-groups/Loom/apps/desktop/node_modules/electron/dist/Electron.app: 1 (Operation not permitted)
+[agent/runtime] {"ts":"2026-10-30T04:43:54.647Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:44:10.131Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+Error occurred in handler for 'pi-desktop/fs/resolveRef': Error: No handler registered for 'pi-desktop/fs/resolveRef'
+    at Session.<anonymous> (node:electron/js2c/browser_init:2:119920)
+    at Session.emit (node:events:514:28)
+[agent/runtime] {"ts":"2026-10-30T04:45:51.384Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}

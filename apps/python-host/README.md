@@ -68,7 +68,7 @@ original result. These commands share a Host-wide key namespace: changing the
 operation, intended Session, canonical project, effective title, or capability
 returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
 legacy creation behavior. Command state, lifecycle event, and retry result
-commit together in the current schema version 5 database, which migrates existing
+commit together in the current schema version 7 database, which migrates existing
 version 1 databases without assuming an empty store. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
 
@@ -134,6 +134,29 @@ Permission denials and ordinary Read errors retain distinct durable results.
 
 For an AI simulated/manual walkthrough, set `PI_PYTHON_READ_TURN_MANUAL=1` on
 the Read Turn command. The isolated window stays open until closed, bounded by
-a five-minute cleanup timeout. This harness covers text-only root Turns and
+a five-minute cleanup timeout. This harness covers root Turns and
 Read; it does not enable production providers, attachments, transcript rewrites,
 queue dispatch, installer packaging, or the full desktop application.
+
+Large Read results (over 65,536 bytes) and binary results are immutable
+Session-owned Artifacts in the private `artifacts/` directory beside the
+Python database. Tool transcripts retain metadata and an initial preview of
+at most 8,192 bytes. The existing Read ceiling remains 1 MiB; small UTF-8 text
+keeps its inline behavior. Main relays authenticated `ReadArtifact` ranges
+of at most 65,536 bytes and the tool consumer loads one window at a time.
+Each read verifies Session/Main ownership, safe file type, size and SHA-256.
+Changing the source cannot change a committed Artifact.
+RPC cancellation signals the filesystem worker explicitly: chunked retrieval
+stops without changing the snapshot, and interrupted creation rolls back its
+metadata and removes incomplete output so the same Read key can be retried.
+
+Artifacts survive reload and Host restart for their owning Session's lifetime.
+There is no Session deletion API in this slice. Startup removes only named
+incomplete outputs and orphaned published identities without committed metadata,
+preserving unrelated files. `scripts/e2e/python-artifact-scenario.mts` covers
+the actual Host/Runtime process path, ranges, pre-aborted requests, binary output,
+cross-Session denial, restart, corruption and missing files. The Read Turn
+Electron harness additionally exercises the production tool-result consumer
+through preload/Main IPC. `tests/test_artifact_cancellation.py` synchronizes
+real Host process cancellation after the first chunk of retrieval/creation and
+checks worker termination, rollback and retry.

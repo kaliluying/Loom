@@ -1,0 +1,24 @@
+$ node --test scripts/e2e/python-host-electron-runner.test.mjs && node --experimental-strip-types scripts/e2e-python-host-vslice.mjs
+✔ a runner timeout terminates its real Python Host and removes its profile (8012.361041ms)
+✔ repeated interruptions during cleanup still reap a TERM-resistant descendant (3090.124709ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11148.951875
+[agent/runtime] {"ts":"2026-10-30T04:38:00.517Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:01.015Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:01.500Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:01.994Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:02.185Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:02.379Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:03.126Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:03.614Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:04.361Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:06.009Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+[agent/runtime] {"ts":"2026-10-30T04:38:08.343Z","level":"info","channel":"agent","category":"runtime","event":"child.process.stderr","message":"child process stderr","data":{"output":"[agent-sidecar] ready (host-proxy mode)"}}
+python-artifact-process: PASS (Runtime Read, bounded preview/ranges, binary, scope, pre-aborted request, restart, corruption, missing)
+python-host-vslice: PASS

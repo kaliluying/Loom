@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { addUsage, applyMessageUpdate, usageForEvent, type AgentEventEnvelope, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
+import { realpath } from "node:fs/promises";
+import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
 import { AgentSidecar } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@pi-desktop/host-runtime";
 import {
   PythonHostClient,
   type HostSession,
+  type HostExecutionTask,
   type HostTurnCancellation,
   type HostTurnAdmission,
   type HostTurnResult,
@@ -14,6 +16,8 @@ export type PythonHostTurnEvent = {
   sessionId: string;
   turnId: string;
   ts: number;
+  parentToolCallId?: string;
+  agentName?: string;
   event: Record<string, unknown>;
 };
 
@@ -49,13 +53,20 @@ type RuntimeSession = HostSession & { messages?: unknown[] };
 
 type ActivePythonHostTurn = {
   admission: HostTurnAdmission;
+  tasks: Map<string, HostExecutionTask>;
+  toolAborts: Map<string, AbortController>;
   sidecar: AgentSidecar;
   waitForTerminal: () => Promise<void>;
   fail: (error: Error) => void;
   cancellationRequested: boolean;
+  runtimeAbort?: Promise<unknown>;
   abort: AbortController;
   withLease: <T>(operation: () => Promise<T>) => Promise<T>;
 };
+
+function toolScopeKey(taskId: string | undefined, toolCallId: string): string {
+  return `${taskId ?? "root"}:${toolCallId}`;
+}
 
 function parseMessages(session: HostSession): unknown[] {
   return (session.messagesJson ?? []).flatMap((encoded) => {
@@ -176,10 +187,11 @@ export class PythonHostAgent {
     }
     active.cancellationRequested = true;
     active.abort.abort();
-    await active.sidecar.call("agent.abort", {
+    active.runtimeAbort ??= active.sidecar.call("agent.abort", {
       sessionId: input.sessionId,
       turnId: input.turnId,
     });
+    await active.runtimeAbort;
     await active.waitForTerminal();
     return cancellation;
   }
@@ -192,7 +204,8 @@ export class PythonHostAgent {
     userMessageId?: string;
     onAccepted?: (admission: HostTurnAdmission) => void;
   }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
-    await this.getSession(input.sessionId);
+    const session = await this.getSession(input.sessionId);
+    if (await realpath(input.projectPath) !== session.projectRoot) throw new Error("session project scope mismatch");
     const admission = await this.options.client.beginTurn(
       input.sessionId,
       this.runtimeGeneration,
@@ -217,12 +230,58 @@ export class PythonHostAgent {
     });
     // Startup or transport failure may precede the await below.
     void terminal.catch(() => undefined);
-    const sidecar = new AgentSidecar(this.options.onStderr);
+    const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
     const hostLink: SidecarHostLink = {
       call: async <T>(method: string, params: unknown = {}): Promise<T> => {
         const inputParams = params as Record<string, unknown>;
         if (method === "session.get") {
-          return { session: await this.getSession(String(inputParams.id ?? input.sessionId)) } as T;
+          if (String(inputParams.id ?? input.sessionId) !== input.sessionId) throw new Error("session scope mismatch");
+          return { session: await this.getSession(input.sessionId) } as T;
+        }
+        if (method === "tasks.begin" || method === "tasks.complete") {
+          const active = this.activeTurns.get(input.sessionId);
+          if (!active || inputParams.sessionId !== input.sessionId || inputParams.turnId !== admission.turnId ||
+              typeof inputParams.taskId !== "string" || !inputParams.taskId) {
+            throw new Error("Task scope mismatch");
+          }
+          if (method === "tasks.begin") {
+            if (active.abort.signal.aborted || typeof inputParams.parentToolCallId !== "string") throw new Error("Task admission cancelled");
+            const task = await active.withLease(() => this.options.client.beginTask(
+              admission, String(inputParams.taskId), String(inputParams.parentToolCallId),
+            ));
+            active.tasks.set(task.taskId, task);
+            return { ok: true } as T;
+          }
+          const task = active.tasks.get(inputParams.taskId);
+          if (!task || task.status !== "running") throw new Error("Task is not active");
+          const status = active.cancellationRequested || inputParams.status === "aborted" || inputParams.status === "stopped"
+            ? "cancelled" : inputParams.status === "completed" ? "completed" : "error";
+          if (typeof inputParams.report !== "string" || inputParams.report.length > 12000) throw new Error("Invalid Task report");
+          await active.withLease(() => this.options.client.commitTaskResult(
+            task, status, String(inputParams.report), typeof inputParams.errorCode === "string" ? inputParams.errorCode : "",
+          ));
+          task.status = status;
+          return { ok: true } as T;
+        }
+        if (method === "tools.abort") {
+          const active = this.activeTurns.get(input.sessionId);
+          const taskId = typeof inputParams.taskId === "string" ? inputParams.taskId : undefined;
+          const toolCallId = inputParams.toolCallId;
+          const task = taskId ? active?.tasks.get(taskId) : undefined;
+          const scopeMismatch = !active || inputParams.sessionId !== input.sessionId ||
+            inputParams.turnId !== active.admission.turnId || typeof toolCallId !== "string" || !toolCallId ||
+            (inputParams.taskId !== undefined && typeof inputParams.taskId !== "string") ||
+            (taskId !== undefined && (!task || (task.status !== "running" && task.status !== "cancelled")));
+          if (scopeMismatch) {
+            throw new Error(`Tool abort scope mismatch: ${JSON.stringify({
+              active: Boolean(active), sessionMatches: inputParams.sessionId === input.sessionId,
+              turnMatches: inputParams.turnId === active?.admission.turnId,
+              toolCallIdValid: typeof toolCallId === "string" && Boolean(toolCallId),
+              taskIdType: typeof inputParams.taskId, taskKnown: Boolean(task), taskStatus: task?.status,
+            })}`);
+          }
+          active.toolAborts.get(toolScopeKey(taskId, toolCallId))?.abort();
+          return { ok: true } as T;
         }
         if (method === "session.appendMessage") {
           if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
@@ -245,7 +304,7 @@ export class PythonHostAgent {
               content: `Tool ${toolName || "(unknown)"} is unavailable in this Python Host slice.`,
             } as T;
           }
-          if (!active || active.admission.turnId !== turnId || !toolCallId) {
+          if (!active || active.admission.turnId !== turnId || !toolCallId || inputParams.sessionId !== input.sessionId) {
             return {
               ok: false,
               denied: true,
@@ -253,6 +312,11 @@ export class PythonHostAgent {
               errorCode: "TOOL_TURN_INVALID",
               content: "Read was requested outside the admitted Runtime turn.",
             } as T;
+          }
+          const taskId = inputParams.taskId;
+          const task = typeof taskId === "string" ? active.tasks.get(taskId) : undefined;
+          if (taskId !== undefined && (!task || task.status !== "running")) {
+            return { ok: false, isError: true, errorCode: "TASK_LEASE_INVALID", content: "Task is not active" } as T;
           }
           const args = inputParams.args;
           if (!args || typeof args !== "object" || Array.isArray(args)) {
@@ -266,7 +330,8 @@ export class PythonHostAgent {
           }
           const path = (args as { path?: unknown }).path;
           const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
-          if (typeof path !== "string" || !path.trim() || (maxBytes !== undefined && typeof maxBytes !== "number")) {
+          if (typeof path !== "string" || !path.trim() ||
+              (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes)))) {
             return {
               ok: false,
               denied: true,
@@ -275,6 +340,10 @@ export class PythonHostAgent {
               content: "Read requires a non-empty path and an optional integer maxBytes.",
             } as T;
           }
+          const toolController = new AbortController();
+          const toolKey = toolScopeKey(task?.taskId, toolCallId);
+          active.toolAborts.set(toolKey, toolController);
+          const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
           let release: (() => Promise<void>) | undefined;
           try {
             release = await this.options.beforeRead?.({
@@ -282,21 +351,36 @@ export class PythonHostAgent {
               turnId,
               toolCallId,
               args: args as Record<string, unknown>,
-              signal: active.abort.signal,
+              signal,
             });
-            if (active.abort.signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+            if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
             const result = await active.withLease(() => this.options.client.executeRead(
               input.sessionId,
               toolCallId,
               path,
               toolCallId,
-              active.admission,
+              task ?? active.admission,
               maxBytes,
+              signal,
             ));
+            let content = result.content.map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text }));
+            if (result.artifact) {
+              const preview = await this.options.client.readArtifact({
+                sessionId: input.sessionId, artifactId: result.artifact.id, offset: 0,
+                length: TOOL_ARTIFACT_PREVIEW_MAX_BYTES,
+              }, signal);
+              const bytes = Buffer.from(preview.data);
+              content = [{
+                type: "text", text: result.artifact.mediaType.startsWith("text/")
+                  ? bytes.toString("utf8") : bytes.toString("hex"),
+              }];
+            }
             return {
               ok: true,
-              content: result.content.map((item) => ({ type: item.kind === "text" ? "text" : item.kind, text: item.text })),
-              details: { truncated: result.truncated, sha256: result.resultHash },
+              content: result.artifact ? {
+                content, artifact: result.artifact,
+                truncated: result.truncated, sha256: result.resultHash,
+              } : content,
             } as T;
           } catch (error) {
             const failure = grpcToolError(error);
@@ -310,6 +394,7 @@ export class PythonHostAgent {
               },
             } as T;
           } finally {
+            active.toolAborts.delete(toolKey);
             await release?.();
           }
         }
@@ -365,6 +450,7 @@ export class PythonHostAgent {
             createdAt: new Date(started.startedAt).toISOString(),
             toolCallId,
             toolName: started.name,
+            ...(event.parentToolCallId ? { parentToolCallId: event.parentToolCallId, agentName: event.agentName } : {}),
             toolArgs: started.args,
             toolStatus: denied ? "denied" : event.event.isError ? "error" : "success",
             toolResult: result,
@@ -388,6 +474,8 @@ export class PythonHostAgent {
     let leaseOperation: Promise<unknown> = Promise.resolve();
     const activeTurn: ActivePythonHostTurn = {
       admission,
+      tasks: new Map(),
+      toolAborts: new Map(),
       sidecar,
       waitForTerminal: () => terminal,
       fail: (error) => terminalReject?.(error),
@@ -412,6 +500,9 @@ export class PythonHostAgent {
         void activeTurn.withLease(async () => {
           const renewed = await this.options.client.renewTurnLease(admission);
           Object.assign(admission, renewed);
+          for (const task of activeTurn.tasks.values()) {
+            if (task.status === "running") Object.assign(task, await this.options.client.renewTaskLease(task));
+          }
         }).then(scheduleRenewal, (error: unknown) => {
           terminalReject?.(error instanceof Error ? error : new Error(String(error)));
           activeTurn.abort.abort();
@@ -430,6 +521,12 @@ export class PythonHostAgent {
         mode: "agent",
         provider: input.provider,
         thinkingLevel: "off",
+        hostTaskLeases: true,
+        subagents: [{
+          name: "reader", description: "Read one bounded file and report its content.",
+          tools: ["Read"], prompt: "Read the requested file and return a short report. Do not delegate.",
+          source: "builtin",
+        }],
         commandShell: {
           id: "bash",
           label: "Bash",
@@ -437,13 +534,32 @@ export class PythonHostAgent {
           available: true,
           isDefault: true,
         },
-        projectPath: input.projectPath,
+        projectPath: session.projectRoot,
         });
         await terminal;
       } catch {
         // Runtime transport failure is a durable failed Turn when Host is alive.
         failureCode = "RUNTIME_DISCONNECTED";
         activeTurn.abort.abort();
+      }
+      // A parent terminal event may precede its delegates' abort acknowledgements.
+      // Drain the actual Runtime before committing its authoritative parent result.
+      if ([...activeTurn.tasks.values()].some((task) => task.status === "running")) {
+        activeTurn.runtimeAbort ??= sidecar.call("agent.abort", { sessionId: input.sessionId, turnId: admission.turnId });
+      }
+      if (activeTurn.runtimeAbort) {
+        try {
+          await activeTurn.runtimeAbort;
+        } catch {
+          failureCode ??= "RUNTIME_DISCONNECTED";
+        }
+      }
+      await sidecar.dispose();
+      for (const task of activeTurn.tasks.values()) {
+        if (task.status !== "running") continue;
+        const status = activeTurn.cancellationRequested ? "cancelled" : "error";
+        await activeTurn.withLease(() => this.options.client.commitTaskResult(task, status, "", failureCode ?? "RUNTIME_DISCONNECTED"));
+        task.status = status;
       }
       renewing = false;
       clearTimeout(renewal);

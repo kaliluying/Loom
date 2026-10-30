@@ -8,6 +8,7 @@ import secrets
 import signal
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import grpc
@@ -48,6 +49,16 @@ def _turn_result_message(result):
         error_code=result.get("errorCode") or "",
         result_hash=result.get("resultHash") or "",
         event_revision=result.get("eventRevision", 0),
+    )
+
+
+def _task_message(row, *, lease=False):
+    return host_pb2.ExecutionTask(
+        session_id=row["session_id"], turn_id=row["turn_id"], task_id=row["id"],
+        parent_tool_call_id=row["parent_tool_call_id"], runtime_generation=row["runtime_generation"],
+        owner=row["owner"], lease_token=row["lease_token"] if lease else "",
+        lease_expires_at_ms=row["lease_expires_at_ms"], status=row["status"],
+        report=row["report"], error_code=row["error_code"],
     )
 
 
@@ -103,6 +114,12 @@ def _event_message(row):
         session_id=row["session_id"],
         payload_json=row["payload_json"],
         terminal=bool(row["terminal"]),
+    )
+
+def _artifact_message(value):
+    return host_pb2.Artifact(
+        id=value["id"], session_id=value["sessionId"], size=value["size"],
+        sha256=value["sha256"], media_type=value["mediaType"],
     )
 
 
@@ -170,7 +187,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             server_principal="python-host",
             capabilities=[
                 "sessions", "workspace.read", "capabilities.revoke", "events.snapshot",
-                "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel",
+                "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
             ],
         )
 
@@ -339,6 +356,45 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         return host_pb2.Sessions(
             sessions=[_session_message(row) for row in self._store.list_sessions()]
         )
+
+    async def _task_operation(self, context, operation, *, lease=False):
+        await self._authorize(context)
+        try:
+            return _task_message(operation(), lease=lease)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except OverflowError as error:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+        except RuntimeError as error:
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def BeginTask(self, request, context):
+        return await self._task_operation(context, lambda: self._store.begin_task(
+            request.turn_id, request.session_id, request.task_id, request.parent_tool_call_id,
+            request.runtime_generation, request.owner, request.lease_token,
+        ), lease=True)
+
+    async def RenewTaskLease(self, request, context):
+        return await self._task_operation(context, lambda: self._store.renew_task_lease(
+            request.turn_id, request.session_id, request.task_id, request.runtime_generation,
+            request.owner, request.lease_token,
+        ), lease=True)
+
+    async def CommitTaskResult(self, request, context):
+        lease = request.lease
+        return await self._task_operation(context, lambda: self._store.commit_task_result(
+            lease.turn_id, lease.session_id, lease.task_id, lease.runtime_generation,
+            lease.owner, lease.lease_token, request.status, request.report, request.error_code,
+        ))
+
+    async def GetTask(self, request, context):
+        return await self._task_operation(context, lambda: self._store.get_task(
+            request.session_id, request.task_id,
+        ))
 
     async def BeginTurn(self, request, context):
         await self._authorize(context)
@@ -586,11 +642,13 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         expected_principal = "agent-runtime" if request.turn_id else "electron-main"
         if request.principal not in ("", expected_principal):
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")
+        cancellation = threading.Event()
         try:
             args = json.loads(request.args_json)
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be a JSON object")
-            result = self._store.execute_read(
+            result = await asyncio.to_thread(
+                self._store.execute_read,
                 request.session_id,
                 request.tool_call_id,
                 args,
@@ -601,6 +659,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 owner=request.owner,
                 lease_token=request.lease_token,
                 principal=expected_principal,
+                cancelled=cancellation.is_set,
             )
             return host_pb2.ToolResult(
                 status=result["status"],
@@ -608,11 +667,12 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 truncated=result["truncated"],
                 event_revision=result.get("eventRevision", 0),
                 result_hash=result["sha256"],
+                artifact=_artifact_message(result["artifact"]) if "artifact" in result else None,
             )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except PermissionError as error:
-            if str(error) in {
+            if str(error).startswith("TASK_") or str(error) in {
                 "TURN_TASK", "TURN_INTERRUPTED", "TURN_TERMINAL", "RUNTIME_GENERATION",
                 "TURN_OWNER", "TURN_LEASE", "TURN_CANCELLED", "LEASE_EXPIRED",
             }:
@@ -623,12 +683,41 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
                 return
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        except InterruptedError:
+            await context.abort(grpc.StatusCode.CANCELLED, "Artifact operation cancelled")
         except FileNotFoundError:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Read file not found")
         except OSError:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Read path cannot be opened safely")
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        finally:
+            # gRPC may cancel the awaiting task without updating context.cancelled().
+            cancellation.set()
+
+    async def ReadArtifact(self, request, context):
+        await self._authorize(context)
+        cancellation = threading.Event()
+        try:
+            result = await asyncio.to_thread(
+                self._store.read_artifact, request.session_id, request.artifact_id,
+                request.offset, request.length, principal="electron-main",
+                cancelled=cancellation.is_set,
+            )
+            return host_pb2.ArtifactChunk(
+                artifact=_artifact_message(result["artifact"]), offset=result["offset"],
+                data=result["data"], eof=result["eof"],
+            )
+        except (KeyError, FileNotFoundError):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Artifact not found")
+        except PermissionError:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Artifact unavailable to this Session")
+        except InterruptedError:
+            await context.abort(grpc.StatusCode.CANCELLED, "Artifact retrieval cancelled")
+        except (ValueError, OSError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid Artifact range or corrupted content")
+        finally:
+            cancellation.set()
 
     async def GetSnapshot(self, request, context):
         await self._authorize(context)
@@ -645,6 +734,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 has_more=snapshot["has_more"],
                 next_revision=snapshot["next_revision"],
                 turns=[_turn_state_message(turn) for turn in snapshot["turns"]],
+                tasks=[_task_message(task) for task in snapshot["tasks"]],
             )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))

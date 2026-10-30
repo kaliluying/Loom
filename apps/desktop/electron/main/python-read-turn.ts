@@ -70,6 +70,21 @@ export class PythonReadTurn {
     return { sessions: sessions.map(sessionSummary) };
   }
 
+  async readArtifact(input: { sessionId: string; artifactId: string; offset: number; length: number }) {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    if (!input || typeof input.sessionId !== "string" || !input.sessionId.trim() || input.sessionId.length > 256 ||
+        typeof input.artifactId !== "string" || !/^artifact_[0-9a-f]{32}$/.test(input.artifactId) ||
+        !Number.isSafeInteger(input.offset) || input.offset < 0 ||
+        !Number.isSafeInteger(input.length) || input.length < 1 || input.length > 65_536) {
+      throw new Error("Invalid Artifact retrieval scope or range");
+    }
+    const result = await this.options.client.readArtifact(input);
+    return {
+      artifact: result.artifact, offset: result.offset,
+      dataBase64: Buffer.from(result.data).toString("base64"), eof: result.eof,
+    };
+  }
+
   private async snapshot(sessionId: string): Promise<HostSnapshot> {
     const snapshot = await this.options.client.getSnapshot(sessionId);
     const activeIds = new Set(snapshot.turns

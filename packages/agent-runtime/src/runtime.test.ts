@@ -186,6 +186,7 @@ function createRuntime(
     projectMemory: string;
     pluginTools: PluginToolDef[];
     subagents: SubagentDefinition[];
+    hostTaskLeases: boolean;
     subagentProviders: Record<string, RuntimeProviderConfig>;
     subagentModelKeys: string[];
     pluginSkills: import("./plugin-skills-prompt.js").PluginSkillDef[];
@@ -217,6 +218,7 @@ function createRuntime(
     customSystemPrompt: overrides.customSystemPrompt,
     pluginTools: overrides.pluginTools,
     subagents: overrides.subagents,
+    hostTaskLeases: overrides.hostTaskLeases,
     subagentProviders: overrides.subagentProviders,
     subagentModelKeys: overrides.subagentModelKeys,
     projectInstructions: overrides.projectInstructions,
@@ -2515,6 +2517,51 @@ describe("DesktopAgentRuntime configuration matching", () => {
     });
     // The orphaned call settling later must not resurface as an unhandled
     // rejection or a second tool result.
+    finishExecution({ ok: true, content: "late result" });
+    await runtime.dispose();
+  });
+
+  it("scopes delegated tool aborts to the active Turn and Task lease", async () => {
+    let finishExecution!: (value: { ok: boolean; content: unknown }) => void;
+    const execution = new Promise<{ ok: boolean; content: unknown }>((resolve) => {
+      finishExecution = resolve;
+    });
+    const host = {
+      call: vi.fn((method: string) =>
+        method === "tools.execute" ? execution : Promise.resolve({ ok: true }),
+      ),
+      onNotification: vi.fn(() => () => undefined),
+    };
+    const runtime = createRuntime({ host, hostTaskLeases: true, turnId: "turn-1" });
+    const [read] = (runtime as any).scopeDelegateTools(
+      [runtimeTool(runtime, "Read")],
+      { name: "reader" },
+      "task-1",
+    );
+    const controller = new AbortController();
+    const pending = read.execute("read-1", { path: "README.md" }, controller.signal);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(host.call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({
+      sessionId: "session-1", turnId: "turn-1", taskId: "task-1", toolCallId: "read-1",
+    }));
+    const internal = runtime as unknown as {
+      turnId?: string;
+      mutationOwners: Map<string, string>;
+    };
+    internal.turnId = "turn-2";
+    internal.mutationOwners.delete("read-1");
+
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+    expect(host.call).toHaveBeenCalledWith("tools.abort", {
+      sessionId: "session-1",
+      turnId: "turn-1",
+      taskId: "task-1",
+      toolCallId: "read-1",
+      toolName: "Read",
+    });
     finishExecution({ ok: true, content: "late result" });
     await runtime.dispose();
   });
@@ -8627,6 +8674,57 @@ describe("DesktopAgentRuntime subagents", () => {
     source: "user",
     filePath: "/home/.agents/subagents/reviewer.md",
   };
+
+  it("refuses Host Task admission before starting a child Runtime", async () => {
+    const callsBefore = subagentRuns.calls.length;
+    const host = { call: vi.fn(async (method: string) => {
+      if (method === "tasks.begin") throw new Error("TASK_LIMIT");
+      return { ok: true };
+    }) };
+    const runtime = createRuntime({ host, subagents: [explorer], hostTaskLeases: true, turnId: "parent" });
+    try {
+      const result = await runtimeTool(runtime, "Task").execute("task-limit", { agent: "explorer", task: "Read files." });
+      expect(result).toMatchObject({ details: { error: "Task admission refused: TASK_LIMIT" } });
+      expect(JSON.stringify(result)).toContain("TASK_LIMIT");
+      expect(subagentRuns.calls).toHaveLength(callsBefore);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("waits for Host Task persistence before delivering the child report", async () => {
+    let releaseCommit!: () => void;
+    let noteCommit!: () => void;
+    const committing = new Promise<void>((resolve) => { noteCommit = resolve; });
+    const commit = new Promise<void>((resolve) => { releaseCommit = resolve; });
+    const host = { call: vi.fn(async (method: string) => {
+      if (method === "tasks.complete") {
+        noteCommit();
+        await commit;
+      }
+      return { ok: true, content: "read" };
+    }) };
+    const runtime = createRuntime({ host, subagents: [explorer], hostTaskLeases: true, turnId: "parent" });
+    try {
+      await runtimeTool(runtime, "Task").execute("task-persist", { agent: "explorer", task: "Read files." });
+      await committing;
+      let delivered = false;
+      const waiting = Promise.resolve(runtimeTool(runtime, "TaskWait").execute("wait-persist", {})).then((result) => {
+        delivered = true;
+        return result;
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(delivered).toBe(false);
+      expect(host.call).toHaveBeenCalledWith("tasks.complete", expect.objectContaining({
+        sessionId: "session-1", turnId: "parent", status: "completed", report: "done",
+      }));
+      releaseCommit();
+      expect(await waiting).toMatchObject({ details: { status: "completed" } });
+    } finally {
+      releaseCommit();
+      await runtime.dispose();
+    }
+  });
 
   function taskTool(runtime: DesktopAgentRuntime) {
     return (runtime as any).agent.state.tools.find(

@@ -13,7 +13,12 @@ const profile = process.env.PI_PYTHON_HOST_TEST_PROFILE;
 if (!profile) throw new Error("Read Turn E2E requires an isolated profile");
 app.setPath("userData", profile);
 app.setPath("sessionData", profile);
-const evidence = resolve(".scratch/python-host-agent-foundation/evidence/ticket-08");
+const evidenceRoot = resolve(process.env.PI_PYTHON_READ_TURN_EVIDENCE ??
+  ".scratch/python-host-agent-foundation/evidence");
+const evidence = join(evidenceRoot, "ticket-08");
+const artifactEvidence = join(evidenceRoot, "ticket-10");
+const taskEvidence = join(evidenceRoot, "ticket-09");
+const largeFixture = "immutable Read fixture\n".repeat(10_000);
 let host: Awaited<ReturnType<typeof startHost>> | undefined;
 let provider: Awaited<ReturnType<typeof startProviderFixture>> | undefined;
 let window: BrowserWindow;
@@ -44,19 +49,41 @@ async function reload() {
   await until(`window.readTurnProbe && readTurnProbe().id`);
 }
 async function screenshot(name: string) {
+  await settleRendering();
   await writeFile(join(evidence, `${name}.png`), (await window.webContents.capturePage()).toPNG());
 }
+async function settleRendering() {
+  await js(`Promise.all(document.getAnimations().filter(animation=>animation.effect?.getComputedTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})))`);
+  await js(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+}
+async function expandTool(id: string) {
+  const row = `[data-message-id="${id}"]`;
+  await js(`(()=>{const section=document.querySelector(${JSON.stringify(row)})?.closest('.turn-process')??[...document.querySelectorAll('.turn-process')].at(-1);section?.querySelector(':scope > button[aria-expanded="false"]')?.click();})()`);
+  await until(`document.querySelector(${JSON.stringify(row)})`);
+  await js(`document.querySelector(${JSON.stringify(`${row} .tool-row-header[aria-expanded="false"]`)})?.click()`);
+}
 async function assertTurnTokens(tokens: number) {
+  await until(`[...document.querySelectorAll('.turn-usage-total')].at(-1)?.textContent===${JSON.stringify(String(tokens))}`);
   assert.equal(await js("document.querySelectorAll('.turn-usage-total').length > 0 && [...document.querySelectorAll('.turn-usage-total')].at(-1).textContent"), String(tokens));
+}
+function providerText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.flatMap((part) => part && typeof part === "object" && "text" in part && typeof part.text === "string"
+    ? [part.text] : []).join("\n");
 }
 
 void app.whenReady().then(async () => {
   const results: string[] = [];
   try {
     await mkdir(evidence, { recursive: true });
+    await mkdir(artifactEvidence, { recursive: true });
+    await mkdir(taskEvidence, { recursive: true });
     const project = join(profile!, "project");
     await mkdir(project);
     await writeFile(join(project, "README.md"), "Read Turn fixture file\n");
+    await writeFile(join(project, "LARGE.txt"), largeFixture);
+    await writeFile(join(project, "BINARY.bin"), Buffer.from([0, 255, 23, 0, 128]));
     host = await startHost(profile!);
     await host.client.handshake("electron-main");
     provider = await startProviderFixture();
@@ -267,7 +294,162 @@ void app.whenReady().then(async () => {
     assert.deepEqual(recovered.session.messagesJson, (await host.client.getSession(allowedId)).messagesJson);
     await screenshot("host-restarted");
     results.push("Host disconnect fails closed; restart Snapshot fences interrupted Turn, restores durable history and rejects stale approval");
+    await click("#new-session");
+    await until(`readTurnProbe().id!==${JSON.stringify(interruptedId)}`);
+    const artifactSessionId = await js<string>("readTurnProbe().id");
+    await send("bounded large read through Python Host");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    const artifactTool = (await host.client.getSnapshot(artifactSessionId)).session.messagesJson!
+      .map((json) => JSON.parse(json)).findLast((message) => message.role === "tool");
+    const artifactResult = artifactTool.toolResult as {
+      content: Array<{ text?: unknown }>;
+      details: { artifact: { id: string; sessionId: string; size: number }; truncated: boolean };
+    };
+    const artifact = artifactResult.details.artifact;
+    const initialPreview = artifactResult.content.find((part) => typeof part.text === "string")?.text as string;
+    assert.equal(artifactTool.toolArgs.maxBytes, 70_000);
+    assert.equal(artifactResult.details.truncated, true);
+    assert.equal(artifact.sessionId, artifactSessionId);
+    assert.equal(artifact.size, 70_000);
+    assert.equal(Buffer.byteLength(initialPreview), 8_192);
+    assert.equal(initialPreview, largeFixture.slice(0, 8_192));
+    assert.ok(JSON.stringify(artifactTool).length < 48_000);
+    const artifactSelector = `[data-testid="tool-artifact-preview"][data-artifact-id="${artifact.id}"]`;
+    // Expand the production tool row that owns this durable Artifact.
+    await expandTool(artifactTool.id);
+    const renderedInitialPreview = await js<string>(`document.querySelector(${JSON.stringify(`${artifactSelector} .tool-row-content`)})?.textContent`);
+    assert.equal(Buffer.byteLength(renderedInitialPreview), 8_192);
+    assert.equal(renderedInitialPreview, initialPreview);
+    const providerFollowup = provider!.requests.find((request) =>
+      Array.isArray(request.messages) && (request.messages as Array<Record<string, unknown>>).some((message) =>
+        message.role === "tool" && providerText(message.content).includes("immutable Read fixture")));
+    assert.ok(providerFollowup, "the next Provider request must contain the bounded Artifact preview");
+    const providerPreview = (providerFollowup.messages as Array<Record<string, unknown>>)
+      .find((message) => message.role === "tool" && providerText(message.content).includes("immutable Read fixture"));
+    assert.equal(providerText(providerPreview?.content), initialPreview);
+    await click(`${artifactSelector} [data-testid="tool-artifact-read"]`);
+    await until(`document.querySelector(${JSON.stringify(`${artifactSelector} [data-testid="tool-artifact-range"]`)})?.textContent.includes('65536')`);
+    assert.match(await js<string>(`document.querySelector(${JSON.stringify(`${artifactSelector} [data-testid="tool-artifact-chunk"]`)}).textContent`), /immutable Read fixture/);
+    await click(`${artifactSelector} [data-testid="tool-artifact-read"]`);
+    await until(`document.querySelector(${JSON.stringify(`${artifactSelector} [data-testid="tool-artifact-range"]`)})?.textContent.includes('70000')`);
+    await js(`document.querySelector(${JSON.stringify(`${artifactSelector} [data-testid="tool-artifact-read"]`)}).scrollIntoView({block:'center'})`);
+    await settleRendering();
+    await writeFile(join(artifactEvidence, "large-preview.png"), (await window.webContents.capturePage()).toPNG());
+    await reload();
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    assert.ok((await js<Array<{ toolResult?: { details?: { artifact?: { id: string } } } }>>("readTurnProbe().messages"))
+      .some((message) => message.toolResult?.details?.artifact?.id === artifact.id));
+    const deniedArtifact = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(id)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:1})`);
+    assert.equal(deniedArtifact.ok, false);
+    results.push("Artifact Read through production IPC and tool consumer; bounded chunk paging, durable identity after reload, foreign Session denied");
+
+    const sessionCount = (await host.client.listSessions()).sessions.length;
+    await send("delegate fixture normal");
+    await until(`readTurnProbe().permissions.length===1`);
+    await decision("Allow once");
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    const taskSnapshot = await host.client.getSnapshot(artifactSessionId);
+    const task = taskSnapshot.tasks.at(-1)!;
+    assert.equal(task.status, "completed");
+    assert.equal((await host.client.listSessions()).sessions.length, sessionCount);
+    const taskMessages = taskSnapshot.session.messagesJson!.map((json) => JSON.parse(json));
+    const taskTool = taskMessages.findLast((message) => message.toolName === "Task");
+    assert.equal(taskTool.id, task.parentToolCallId);
+    assert.ok(taskMessages.some((message) => message.toolName === "Read" && message.parentToolCallId === taskTool.id));
+    await expandTool(taskTool.id);
+    await until(`document.querySelector(${JSON.stringify(`[data-message-id="${taskTool.id}"]`)})?.textContent.includes('reader')`);
+    await until(`document.querySelector('#outcome').textContent==='completed' && !readTurnProbe().running`);
+    await js(`document.querySelector(${JSON.stringify(`[data-message-id="${taskTool.id}"]`)}).scrollIntoView({block:'center'})`);
+    await settleRendering();
+    await writeFile(join(taskEvidence, "completed-task.png"), (await window.webContents.capturePage()).toPNG());
+    await reload();
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    assert.ok((await js<Array<{ id: string }>>("readTurnProbe().messages")).some((message) => message.id === taskTool.id));
+    results.push("Task delegates a real child Read through permission IPC; completed projection and child ownership survive reload without another Session");
+
+    await send("delegate fixture task-stop pending permission");
+    await provider!.taskStopRequest;
+    await until(`readTurnProbe().permissions.length===1`);
+    const pendingInteractive = await js<{ ok: boolean; data?: { permissions: unknown[] } }>(
+      `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.pendingInteractive)},{sessionId:${JSON.stringify(artifactSessionId)}})`);
+    assert.equal(pendingInteractive.ok, true);
+    assert.equal(pendingInteractive.data?.permissions.length, 1);
+    const beforeTaskStop = await host.client.getSnapshot(artifactSessionId);
+    const delegatedTurnId = beforeTaskStop.turns.at(-1)!.turnId;
+    const pendingTask = beforeTaskStop.tasks.find((item) => item.turnId === delegatedTurnId);
+    assert.ok(pendingTask);
+    assert.equal(pendingTask.status, "running");
+    provider!.releaseTaskStop();
+    try {
+      await until(`document.querySelector('#outcome').textContent==='completed' && !readTurnProbe().running && readTurnProbe().permissions.length===0`);
+    } catch (error) {
+      const snapshot = await host!.client.getSnapshot(artifactSessionId);
+      const messages = snapshot.session.messagesJson!.map((json) => JSON.parse(json) as Record<string, unknown>);
+      const ui = await js<{ outcome: string; running: boolean; permissions: number }>(
+        `(()=>{const probe=readTurnProbe();return {outcome:document.querySelector('#outcome')?.textContent??'',running:probe.running,permissions:probe.permissions.length}})()`);
+      console.error("PYTHON_READ_TURN_TASK_STOP_DIAGNOSTICS " + JSON.stringify({
+        ui,
+        turns: snapshot.turns.map(({ status, errorCode }) => ({ status, errorCode })),
+        tasks: snapshot.tasks.map(({ status, errorCode }) => ({ status, errorCode })),
+        tools: messages.filter((message) => message.role === "tool").slice(-6).map((message) => {
+          const result = message.toolResult as { details?: { errorCode?: unknown; status?: unknown } } | undefined;
+          return {
+            toolName: message.toolName,
+            toolStatus: message.toolStatus,
+            isError: message.isError,
+            errorCode: result?.details?.errorCode,
+            resultStatus: result?.details?.status,
+            resultShape: JSON.stringify(message.toolResult).slice(0, 800),
+          };
+        }),
+        activeProviderRequests: provider!.activeRequests(),
+      }));
+      throw error;
+    }
+    const afterTaskStop = await host.client.getSnapshot(artifactSessionId);
+    assert.equal(afterTaskStop.turns.at(-1)?.status, "completed");
+    assert.equal(afterTaskStop.tasks.find((item) => item.taskId === pendingTask.taskId)?.status, "cancelled");
+    const stoppedTaskTool = afterTaskStop.session.messagesJson!.map((json) => JSON.parse(json))
+      .findLast((message) => message.toolName === "TaskStop");
+    assert.ok(stoppedTaskTool);
+    assert.equal(stoppedTaskTool.isError, false);
+    assert.ok(JSON.stringify(stoppedTaskTool.toolResult).includes('"status":"stopped"'));
+    assert.ok(!afterTaskStop.session.messagesJson!.map((json) => JSON.parse(json)).some((message) =>
+      message.toolName === "Read" && message.parentToolCallId === pendingTask.parentToolCallId && message.toolStatus === "success"));
+    const clearedInteractive = await js<{ ok: boolean; data?: { permissions: unknown[] } }>(
+      `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.pendingInteractive)},{sessionId:${JSON.stringify(artifactSessionId)}})`);
+    assert.equal(clearedInteractive.ok, true);
+    assert.equal(clearedInteractive.data?.permissions.length, 0);
+    const childRequests = provider!.requests.filter((request) =>
+      Array.isArray(request.messages) && (request.messages as Array<Record<string, unknown>>).some((message) =>
+        providerText(message.content).includes("read through Python Host child task-stop permission")));
+    assert.equal(childRequests.length, 1, "cancelled child must not issue another Provider request");
+    assert.equal(provider!.activeRequests(), 0, "TaskStop must leave no Provider stream open");
+    results.push("TaskStop cancels a child awaiting Read permission; Host Task settles cancelled, permission clears, and no child Provider stream remains");
+
+    await adapter!.dispose();
+    await host.stop();
+    host = await startHost(profile!);
+    await host.client.handshake("electron-main");
+    registerAdapter();
+    await reload();
+    await until(`document.querySelector('#outcome').textContent==='completed'`);
+    const recoveredArtifact = await js<{ ok: boolean; data: { dataBase64: string } }>(
+      `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(artifactSessionId)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:23})`);
+    assert.equal(recoveredArtifact.ok, true);
+    assert.equal(Buffer.from(recoveredArtifact.data.dataBase64, "base64").toString(), "immutable Read fixture\n");
     await writeFile(join(evidence, "results.json"), JSON.stringify({ results, profile: "temporary", provider: "loopback SSE fixture", status: "PASS" }, null, 2));
+    await writeFile(join(artifactEvidence, "electron-results.json"), JSON.stringify({
+      status: "PASS", provider: "loopback SSE fixture", profile: "temporary",
+      results: results.filter((result) => result.includes("Artifact")),
+      hostRestartRetrieval: true,
+    }, null, 2));
+    await writeFile(join(taskEvidence, "electron-results.json"), JSON.stringify({
+      status: "PASS", provider: "loopback SSE fixture", profile: "temporary",
+      results: results.filter((result) => result.startsWith("Task")),
+    }, null, 2));
     console.log("python-read-turn-electron: PASS " + JSON.stringify(results));
   } catch (error) {
     console.error(error instanceof Error ? error.stack : String(error));

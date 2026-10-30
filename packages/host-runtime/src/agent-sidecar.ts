@@ -110,6 +110,8 @@ export type SidecarLaunch = {
 
 export type AgentSidecarOptions = {
   launch: SidecarLaunch;
+  /** Enable the embedding Python Host's scoped Task lease bridge. */
+  hostTaskLeases?: boolean;
   /** Receives raw stderr text as it arrives; the embedding host owns redaction and logging. */
   onStderr: StderrHandler;
 };
@@ -157,9 +159,11 @@ export class AgentSidecar {
   // ask for auth it is already using, and a session that never bound an OAuth
   // row can ask for nothing at all.
   private vendorAuthBindings = new Map<string, Set<string>>();
+  private readonly hostTaskLeases: boolean;
 
   constructor(options: AgentSidecarOptions) {
     const { launch, onStderr } = options;
+    this.hostTaskLeases = options.hostTaskLeases === true;
     this.child = spawn(launch.command, launch.args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: launch.env ?? process.env,
@@ -460,7 +464,8 @@ export class AgentSidecar {
     if (msg.method === "host.proxy" && msg.id !== undefined) {
       try {
         const method = String(msg.params?.method || "");
-        if (!HOST_PROXY_ALLOWED.has(method)) {
+        if (!HOST_PROXY_ALLOWED.has(method) &&
+            !(this.hostTaskLeases && (method === "tasks.begin" || method === "tasks.complete"))) {
           throw Object.assign(
             new Error(`host method not allowed from sidecar: ${method}`),
             { code: -32601 },
