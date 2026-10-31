@@ -25,6 +25,13 @@ EVENT_WRITE_TIMEOUT_SECONDS = 1
 
 
 def _session_message(row, messages=()):
+    keys = row.keys() if hasattr(row, "keys") else ()
+    deleted_at_ms = (
+        row["deleted_at_ms"]
+        if "deleted_at_ms" in keys and row["deleted_at_ms"] is not None
+        else 0
+    )
+    message_count = row["message_count"] if "message_count" in keys else len(messages)
     return host_pb2.Session(
         id=row["id"],
         project_root=row["project_root"],
@@ -33,7 +40,8 @@ def _session_message(row, messages=()):
         created_at_ms=row["created_at_ms"],
         updated_at_ms=row["updated_at_ms"],
         messages_json=[json.dumps(message, sort_keys=True, separators=(",", ":")) for message in messages],
-        message_count=row["message_count"] if "message_count" in row.keys() else len(messages),
+        message_count=message_count,
+        deleted_at_ms=deleted_at_ms,
     )
 
 
@@ -409,9 +417,154 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def ListSessions(self, request, context):
         await self._authorize(context)
-        return host_pb2.Sessions(
-            sessions=[_session_message(row) for row in self._store.list_sessions()]
+        include_archived = (
+            request.include_archived
+            if request.HasField("include_archived")
+            else True
         )
+        include_deleted = (
+            request.include_deleted
+            if request.HasField("include_deleted")
+            else False
+        )
+        return host_pb2.Sessions(
+            sessions=[
+                _session_message(row)
+                for row in self._store.list_sessions(
+                    include_archived=include_archived,
+                    include_deleted=include_deleted,
+                    project_root=request.project_root,
+                )
+            ]
+        )
+
+    async def RenameSession(self, request, context):
+        await self._authorize(context)
+        try:
+            session = self._store.rename_session(
+                request.session_id, request.title, request.idempotency_key
+            )
+            return _session_message(session)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def ArchiveSession(self, request, context):
+        await self._authorize(context)
+        try:
+            session = self._store.archive_session(
+                request.session_id, request.idempotency_key
+            )
+            return _session_message(session)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def RestoreSession(self, request, context):
+        await self._authorize(context)
+        try:
+            session = self._store.restore_session(
+                request.session_id, request.idempotency_key
+            )
+            return _session_message(session)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def DeleteSession(self, request, context):
+        await self._authorize(context)
+        try:
+            res = self._store.delete_session(
+                request.session_id,
+                request.mode or "trash",
+                request.idempotency_key,
+            )
+            return host_pb2.DeleteSessionResponse(
+                ok=bool(res.get("ok")),
+                session_id=str(res.get("sessionId", "")),
+                mode=str(res.get("mode", "")),
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+
+    async def MoveSessionProject(self, request, context):
+        await self._authorize(context)
+        try:
+            session = self._store.move_session_project(
+                request.session_id,
+                request.project_root,
+                request.idempotency_key,
+            )
+            return _session_message(session)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+
+    async def SearchSessions(self, request, context):
+        await self._authorize(context)
+        try:
+            result = self._store.search_sessions(
+                request.query,
+                offset=request.offset,
+                limit=request.limit or 30,
+                include_archived=request.include_archived,
+            )
+            hits = []
+            for hit in result.get("hits", []):
+                session_proto = _session_message(hit["session"])
+                matches_proto = [
+                    host_pb2.SessionMessageMatch(
+                        message_id=m["messageId"],
+                        role=m["role"],
+                        created_at=m["createdAt"],
+                        snippet=m["snippet"],
+                    )
+                    for m in hit.get("matches", [])
+                ]
+                hits.append(
+                    host_pb2.SessionMatch(
+                        session=session_proto,
+                        project_name=hit.get("projectName", ""),
+                        metadata_match=bool(hit.get("metadataMatch", False)),
+                        message_count=int(hit.get("messageCount", 0)),
+                        matches=matches_proto,
+                    )
+                )
+            next_offset = result.get("nextOffset")
+            return host_pb2.SearchSessionsResponse(
+                hits=hits,
+                next_offset=next_offset if next_offset is not None else 0,
+                has_more=next_offset is not None,
+            )
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
     async def _task_operation(self, context, operation, *, lease=False):
         await self._authorize(context)

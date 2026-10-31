@@ -194,6 +194,7 @@ export function registerSessionIpc({
   };
 
   handle(IPC.invoke.sessionSearch, async (input) => {
+    if (pythonReadTurn) return pythonReadTurn.searchSessions(input);
     if (!host) throw new Error("host unavailable");
     return searchSessionsAcrossSources(host, sidecar, input);
   });
@@ -406,6 +407,14 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
+    if (pythonReadTurn) {
+      const res = await pythonReadTurn.deleteSession(id);
+      await persistenceOutbox.dropSession(id);
+      forgetTranscriptRewriteHistory(id);
+      sessionProjects.delete(id);
+      logger.app("session", "info", "session deleted", { sessionId: id });
+      return res;
+    }
     if (!host) throw new Error("host unavailable");
     const res = await host.call("session.delete", { id });
     await persistenceOutbox.dropSession(id);
@@ -429,6 +438,7 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
+    if (pythonReadTurn) return pythonReadTurn.renameSession(id, title);
     if (!host) throw new Error("host unavailable");
     return host.call("session.rename", { id, title });
   });
@@ -444,7 +454,6 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionMoveProject,
     async (input: { sessionId?: string; projectPath?: string } = {}) => {
-      if (!host) throw new Error("host unavailable");
       const sessionId = String(input.sessionId ?? "").trim();
       rejectNativeMutation(sessionId, "project move");
       const projectPath = String(input.projectPath ?? "").trim();
@@ -458,6 +467,21 @@ export function registerSessionIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
+      if (pythonReadTurn) {
+        if (activeTurns.has(sessionId)) {
+          throw Object.assign(new Error("Cannot move a running session"), {
+            errorCode: ErrorCodes.AGENT_BUSY,
+          });
+        }
+        const result = await pythonReadTurn.moveSessionProject({ sessionId, projectPath });
+        sessionProjects.set(sessionId, projectPath);
+        logger.app("session", "info", "session project moved", {
+          sessionId,
+          data: { projectPath },
+        });
+        return result;
+      }
+      if (!host) throw new Error("host unavailable");
       const releaseSessionOperation = await acquireSessionOperation(sessionId);
       try {
       if (activeTurns.has(sessionId)) {

@@ -3,6 +3,7 @@ import { applyMessageUpdate } from "@pi-desktop/shared";
 import type {
   AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
   SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
+  SessionSearchPage,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent";
 import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client";
@@ -25,6 +26,12 @@ type PendingRead = {
 
 /** Isolated development route; normal desktop registration does not enable it. */
 export class PythonReadTurn {
+  private readonly options: {
+    client: PythonHostClient;
+    provider: Record<string, unknown>;
+    emit: (event: AgentEventEnvelope) => void;
+    onStderr?: (text: string) => void;
+  };
   private readonly agent: PythonHostAgent;
   private readonly pending = new Map<string, PendingRead>();
   private readonly running = new Map<string, Promise<unknown>>();
@@ -33,12 +40,13 @@ export class PythonReadTurn {
   private readonly messages = new Map<string, Map<string, UiMessage>>();
   private disposed = false;
 
-  constructor(private readonly options: {
+  constructor(options: {
     client: PythonHostClient;
     provider: Record<string, unknown>;
     emit: (event: AgentEventEnvelope) => void;
     onStderr?: (text: string) => void;
   }) {
+    this.options = options;
     this.agent = new PythonHostAgent({
       client: options.client,
       onStderr: options.onStderr,
@@ -299,5 +307,65 @@ export class PythonReadTurn {
     return decision === "allow-once" ? async () => {
       await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
     } : undefined;
+  }
+
+  async renameSession(id: string, title: string): Promise<{ ok: boolean; session?: SessionSummary }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const session = await this.options.client.renameSession(id, title);
+    return { ok: true, session: sessionSummary(session) };
+  }
+
+  async archiveSession(id: string): Promise<{ ok: boolean; session?: SessionSummary }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const session = await this.options.client.archiveSession(id);
+    return { ok: true, session: sessionSummary(session) };
+  }
+
+  async restoreSession(id: string): Promise<{ ok: boolean; session?: SessionSummary }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const session = await this.options.client.restoreSession(id);
+    return { ok: true, session: sessionSummary(session) };
+  }
+
+  async deleteSession(id: string, mode: "trash" | "permanent" = "trash"): Promise<{ ok: boolean }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const res = await this.options.client.deleteSession(id, mode);
+    this.messages.delete(id);
+    return { ok: res.ok };
+  }
+
+  async moveSessionProject(input: { sessionId: string; projectPath: string }): Promise<{ session: SessionSummary }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const session = await this.options.client.moveSessionProject(input.sessionId, input.projectPath);
+    return { session: sessionSummary(session) };
+  }
+
+  async searchSessions(input: unknown): Promise<SessionSearchPage> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const request = input && typeof input === "object" ? input : {};
+    const query = typeof Reflect.get(request, "query") === "string" ? String(Reflect.get(request, "query")) : "";
+    const rawOffset = Reflect.get(request, "offset");
+    const offset = Number.isInteger(rawOffset) ? Math.max(0, Number(rawOffset)) : 0;
+    const rawLimit = Reflect.get(request, "limit");
+    const limit = Number.isInteger(rawLimit) ? Math.max(1, Number(rawLimit)) : 30;
+    const includeArchived = Reflect.get(request, "includeArchived") !== false;
+
+    const res = await this.options.client.searchSessions(query, offset, limit, includeArchived);
+    const hits = (res.hits || []).map((hit) => ({
+      session: sessionSummary(hit.session),
+      projectName: hit.projectName || null,
+      metadataMatch: Boolean(hit.metadataMatch),
+      messageCount: Number(hit.messageCount || 0),
+      matches: (hit.matches || []).map((m) => ({
+        messageId: m.messageId,
+        role: m.role as "user" | "assistant",
+        createdAt: m.createdAt,
+        snippet: m.snippet,
+      })),
+    }));
+    return {
+      hits,
+      nextOffset: res.hasMore ? res.nextOffset : null,
+    };
   }
 }

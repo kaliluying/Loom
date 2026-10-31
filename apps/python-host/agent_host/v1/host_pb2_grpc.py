@@ -59,6 +59,36 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.Sessions.FromString,
                 _registered_method=True)
+        self.RenameSession = channel.unary_unary(
+                '/agent_host.v1.HostControl/RenameSession',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RenameSessionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Session.FromString,
+                _registered_method=True)
+        self.ArchiveSession = channel.unary_unary(
+                '/agent_host.v1.HostControl/ArchiveSession',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ArchiveSessionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Session.FromString,
+                _registered_method=True)
+        self.RestoreSession = channel.unary_unary(
+                '/agent_host.v1.HostControl/RestoreSession',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RestoreSessionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Session.FromString,
+                _registered_method=True)
+        self.DeleteSession = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteSession',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteSessionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteSessionResponse.FromString,
+                _registered_method=True)
+        self.MoveSessionProject = channel.unary_unary(
+                '/agent_host.v1.HostControl/MoveSessionProject',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.MoveSessionProjectRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Session.FromString,
+                _registered_method=True)
+        self.SearchSessions = channel.unary_unary(
+                '/agent_host.v1.HostControl/SearchSessions',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SearchSessionsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SearchSessionsResponse.FromString,
+                _registered_method=True)
         self.GrantCapability = channel.unary_unary(
                 '/agent_host.v1.HostControl/GrantCapability',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.GrantCapabilityRequest.SerializeToString,
@@ -334,6 +364,42 @@ class HostControlServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListSessions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RenameSession(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ArchiveSession(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RestoreSession(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteSession(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MoveSessionProject(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SearchSessions(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -660,6 +726,36 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ListSessions,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.Sessions.SerializeToString,
+            ),
+            'RenameSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.RenameSession,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RenameSessionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Session.SerializeToString,
+            ),
+            'ArchiveSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.ArchiveSession,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ArchiveSessionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Session.SerializeToString,
+            ),
+            'RestoreSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.RestoreSession,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RestoreSessionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Session.SerializeToString,
+            ),
+            'DeleteSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteSession,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteSessionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DeleteSessionResponse.SerializeToString,
+            ),
+            'MoveSessionProject': grpc.unary_unary_rpc_method_handler(
+                    servicer.MoveSessionProject,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.MoveSessionProjectRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Session.SerializeToString,
+            ),
+            'SearchSessions': grpc.unary_unary_rpc_method_handler(
+                    servicer.SearchSessions,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SearchSessionsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SearchSessionsResponse.SerializeToString,
             ),
             'GrantCapability': grpc.unary_unary_rpc_method_handler(
                     servicer.GrantCapability,
@@ -1042,6 +1138,168 @@ class HostControl:
             '/agent_host.v1.HostControl/ListSessions',
             agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.Sessions.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RenameSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RenameSession',
+            agent__host_dot_v1_dot_host__pb2.RenameSessionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Session.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ArchiveSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ArchiveSession',
+            agent__host_dot_v1_dot_host__pb2.ArchiveSessionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Session.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RestoreSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RestoreSession',
+            agent__host_dot_v1_dot_host__pb2.RestoreSessionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Session.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteSession',
+            agent__host_dot_v1_dot_host__pb2.DeleteSessionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DeleteSessionResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MoveSessionProject(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/MoveSessionProject',
+            agent__host_dot_v1_dot_host__pb2.MoveSessionProjectRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Session.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SearchSessions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SearchSessions',
+            agent__host_dot_v1_dot_host__pb2.SearchSessionsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SearchSessionsResponse.FromString,
             options,
             channel_credentials,
             insecure,

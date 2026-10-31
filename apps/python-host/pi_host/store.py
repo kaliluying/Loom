@@ -1,4 +1,5 @@
 from __future__ import annotations
+from datetime import datetime, timezone
 
 import hashlib
 import json
@@ -28,7 +29,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -76,10 +77,10 @@ class HostStore:
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
         allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers", "credentials", "mcp_servers"}
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION) or tables - allowed_tables:
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -92,7 +93,8 @@ class HostStore:
                 title TEXT NOT NULL,
                 status TEXT NOT NULL,
                 created_at_ms INTEGER NOT NULL,
-                updated_at_ms INTEGER NOT NULL
+                updated_at_ms INTEGER NOT NULL,
+                deleted_at_ms INTEGER DEFAULT NULL
             );
             CREATE TABLE IF NOT EXISTS capability_grants (
                 id TEXT PRIMARY KEY,
@@ -271,7 +273,18 @@ class HostStore:
         )
         if version == 8:
             self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
-        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
+        session_cols = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(sessions)")
+        }
+        if "deleted_at_ms" not in session_cols:
+            self._connection.execute("ALTER TABLE sessions ADD COLUMN deleted_at_ms INTEGER DEFAULT NULL")
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_deleted ON sessions(deleted_at_ms) WHERE deleted_at_ms IS NOT NULL"
+        )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status)"
+        )
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -284,6 +297,8 @@ class HostStore:
 
     @staticmethod
     def _json(value: object) -> str:
+        if isinstance(value, sqlite3.Row):
+            value = dict(value)
         return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
     @staticmethod
@@ -511,13 +526,12 @@ class HostStore:
             json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
 
-    def _command_result(self, idempotency_key: str, request_hash: str) -> dict[str, Any] | None:
+    def _command_result(self, idempotency_key: str, request_hash: str, session_id: str = "") -> dict[str, Any] | None:
         if not idempotency_key:
             return None
-        # Empty Session scope reserves a Host-wide namespace for creation commands.
         previous = self._connection.execute(
-            "SELECT request_hash, result_json FROM idempotency WHERE session_id = '' AND idempotency_key = ?",
-            (idempotency_key,),
+            "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
+            (session_id, idempotency_key),
         ).fetchone()
         if previous is None:
             return None
@@ -852,12 +866,17 @@ class HostStore:
                 )
             return result
 
-    def get_session(self, session_id: str) -> sqlite3.Row:
+    def get_session(self, session_id: str, *, include_deleted: bool = False) -> sqlite3.Row:
         with self._lock:
             row = self._connection.execute(
                 "SELECT * FROM sessions WHERE id = ?", (session_id,)
             ).fetchone()
         if row is None:
+            raise KeyError("session not found")
+        keys = row.keys() if hasattr(row, "keys") else []
+        has_deleted = "deleted_at_ms" in keys
+        deleted = row["deleted_at_ms"] if has_deleted else None
+        if not include_deleted and (row["status"] == "soft_deleted" or (deleted is not None and deleted > 0)):
             raise KeyError("session not found")
         return row
 
@@ -1118,14 +1137,334 @@ class HostStore:
             "memory": self.get_project_group_memory(group["id"]),
         }
 
-    def list_sessions(self) -> list[sqlite3.Row]:
+    def list_sessions(
+        self,
+        include_archived: bool = True,
+        include_deleted: bool = False,
+        project_root: str = "",
+    ) -> list[sqlite3.Row]:
+        query = """SELECT sessions.*, (
+            SELECT COUNT(*) FROM turn_messages JOIN turns ON turns.id = turn_messages.turn_id
+            WHERE turns.session_id = sessions.id
+        ) AS message_count FROM sessions WHERE 1=1"""
+        params: list[Any] = []
+        session_cols = {
+            col[1] for col in self._connection.execute("PRAGMA table_info(sessions)")
+        }
+        if not include_deleted:
+            if "deleted_at_ms" in session_cols:
+                query += " AND (sessions.deleted_at_ms IS NULL OR sessions.deleted_at_ms = 0)"
+            query += " AND sessions.status != 'soft_deleted'"
+        if not include_archived:
+            query += " AND sessions.status != 'archived'"
+        if project_root:
+            root = str(self.canonical_project_root(project_root))
+            query += " AND sessions.project_root = ?"
+            params.append(root)
+        query += " ORDER BY sessions.updated_at_ms DESC, sessions.created_at_ms DESC, sessions.id ASC"
         with self._lock:
-            return self._connection.execute(
-                """SELECT sessions.*, (
-                    SELECT COUNT(*) FROM turn_messages JOIN turns ON turns.id = turn_messages.turn_id
-                    WHERE turns.session_id = sessions.id
-                ) AS message_count FROM sessions ORDER BY sessions.created_at_ms, sessions.rowid"""
-            ).fetchall()
+            return self._connection.execute(query, params).fetchall()
+
+    def rename_session(
+        self, session_id: str, title: str, idempotency_key: str = ""
+    ) -> sqlite3.Row | dict[str, Any]:
+        title = title.strip()
+        if not title:
+            raise ValueError("session title must not be empty")
+        if len(title) > 256:
+            raise ValueError("session title must not exceed 256 characters")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "RenameSession", "sessionId": session_id, "title": title},
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash, session_id=session_id)
+            if previous is not None:
+                return previous
+            session = self.get_session(session_id)
+            now = self._now_ms()
+            self._connection.execute(
+                "UPDATE sessions SET title = ?, updated_at_ms = ? WHERE id = ?",
+                (title, now, session_id),
+            )
+            self._append_event(
+                "session.renamed",
+                session_id,
+                {"sessionId": session_id, "title": title, "previousTitle": session["title"]},
+            )
+            result = self.get_session(session_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def archive_session(
+        self, session_id: str, idempotency_key: str = ""
+    ) -> sqlite3.Row | dict[str, Any]:
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "ArchiveSession", "sessionId": session_id},
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash, session_id=session_id)
+            if previous is not None:
+                return previous
+            self.get_session(session_id)
+            now = self._now_ms()
+            self._connection.execute(
+                "UPDATE sessions SET status = 'archived', updated_at_ms = ? WHERE id = ?",
+                (now, session_id),
+            )
+            self._append_event(
+                "session.archived",
+                session_id,
+                {"sessionId": session_id, "archived": True},
+            )
+            result = self.get_session(session_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def restore_session(
+        self, session_id: str, idempotency_key: str = ""
+    ) -> sqlite3.Row | dict[str, Any]:
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "RestoreSession", "sessionId": session_id},
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash, session_id=session_id)
+            if previous is not None:
+                return previous
+            self.get_session(session_id, include_deleted=True)
+            now = self._now_ms()
+            self._connection.execute(
+                "UPDATE sessions SET status = 'active', deleted_at_ms = NULL, updated_at_ms = ? WHERE id = ?",
+                (now, session_id),
+            )
+            self._append_event(
+                "session.restored",
+                session_id,
+                {"sessionId": session_id, "archived": False},
+            )
+            result = self.get_session(session_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def delete_session(
+        self, session_id: str, mode: str = "trash", idempotency_key: str = ""
+    ) -> dict[str, Any]:
+        if mode not in ("trash", "permanent"):
+            raise ValueError(f"Invalid deletion mode: {mode}")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "DeleteSession", "sessionId": session_id, "mode": mode},
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash, session_id=session_id)
+            if previous is not None:
+                return previous
+            session = self.get_session(session_id, include_deleted=True)
+            active_turn = self._connection.execute(
+                "SELECT id FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested')",
+                (session_id,),
+            ).fetchone()
+            if active_turn is not None:
+                raise RuntimeError("Cannot delete session with active turn")
+            now = self._now_ms()
+            if mode == "trash":
+                self._connection.execute(
+                    "UPDATE turns SET status = 'cancelled' WHERE session_id = ? AND status = 'queued'",
+                    (session_id,),
+                )
+                self._connection.execute(
+                    "UPDATE capability_grants SET revoked = 1 WHERE session_id = ? AND revoked = 0",
+                    (session_id,),
+                )
+                self._connection.execute(
+                    "UPDATE sessions SET status = 'soft_deleted', deleted_at_ms = ?, updated_at_ms = ? WHERE id = ?",
+                    (now, now, session_id),
+                )
+                self._append_event(
+                    "session.deleted",
+                    session_id,
+                    {"sessionId": session_id, "mode": "trash"},
+                )
+            else:
+                self._artifacts.drop_session_artifacts(session_id)
+                self._connection.execute(
+                    "DELETE FROM turn_messages WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
+                    (session_id,),
+                )
+                self._connection.execute(
+                    "DELETE FROM turn_usage WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
+                    (session_id,),
+                )
+                self._connection.execute(
+                    "DELETE FROM turn_notifications WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
+                    (session_id,),
+                )
+                self._connection.execute("DELETE FROM turns WHERE session_id = ?", (session_id,))
+                self._connection.execute("DELETE FROM capability_grants WHERE session_id = ?", (session_id,))
+                self._connection.execute("DELETE FROM idempotency WHERE session_id = ?", (session_id,))
+                self._connection.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+                self._append_event(
+                    "session.deleted",
+                    session_id,
+                    {"sessionId": session_id, "mode": "permanent"},
+                )
+            outcome = {"ok": True, "sessionId": session_id, "mode": mode}
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, json.dumps(outcome, sort_keys=True)),
+                )
+            return outcome
+
+    def move_session_project(
+        self, session_id: str, new_project_root: str, idempotency_key: str = ""
+    ) -> sqlite3.Row | dict[str, Any]:
+        try:
+            root = self.canonical_project_root(new_project_root)
+            if not root.is_dir():
+                raise ValueError(f"Project path is not a directory: {new_project_root}")
+        except (ValueError, FileNotFoundError, OSError):
+            raise ValueError(f"Project path is not a directory: {new_project_root}")
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "MoveSessionProject", "sessionId": session_id, "projectRoot": str(root)},
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            previous = self._command_result(idempotency_key, request_hash, session_id=session_id)
+            if previous is not None:
+                return previous
+            session = self.get_session(session_id)
+            active_turn = self._connection.execute(
+                "SELECT id FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested')",
+                (session_id,),
+            ).fetchone()
+            if active_turn is not None:
+                raise RuntimeError("Cannot move a running session")
+            self._connection.execute(
+                "UPDATE capability_grants SET revoked = 1 WHERE session_id = ? AND revoked = 0",
+                (session_id,),
+            )
+            now = self._now_ms()
+            self._connection.execute(
+                "UPDATE sessions SET project_root = ?, updated_at_ms = ? WHERE id = ?",
+                (str(root), now, session_id),
+            )
+            self._append_event(
+                "session.moved",
+                session_id,
+                {"sessionId": session_id, "oldProjectRoot": session["project_root"], "newProjectRoot": str(root)},
+            )
+            result = self.get_session(session_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, self._json(result)),
+                )
+            return result
+
+    def search_sessions(
+        self, query: str, offset: int = 0, limit: int = 30, include_archived: bool = True
+    ) -> dict[str, Any]:
+        query = query.strip()
+        if len(query) > 500:
+            raise ValueError("query exceeds 500 characters")
+        if not query:
+            return {"hits": [], "nextOffset": None}
+        offset = max(0, offset)
+        limit = max(1, min(limit, 500))
+        q_lower = query.lower()
+
+        with self._lock:
+            session_cols = {
+                col[1] for col in self._connection.execute("PRAGMA table_info(sessions)")
+            }
+            sql = "SELECT * FROM sessions WHERE status != 'soft_deleted'"
+            if "deleted_at_ms" in session_cols:
+                sql += " AND (deleted_at_ms IS NULL OR deleted_at_ms = 0)"
+            if not include_archived:
+                sql += " AND status != 'archived'"
+            sql += " ORDER BY updated_at_ms DESC, created_at_ms DESC, id ASC"
+            candidate_sessions = self._connection.execute(sql).fetchall()
+
+            hits = []
+            for session in candidate_sessions:
+                title = session["title"]
+                project_root = session["project_root"]
+                project_name = self._project_display_name(project_root)
+                metadata_match = (q_lower in title.lower()) or (q_lower in project_name.lower())
+
+                msg_rows = self._connection.execute(
+                    """SELECT tm.message_json FROM turn_messages tm
+                       JOIN turns t ON t.id = tm.turn_id
+                       WHERE t.session_id = ?
+                       ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
+                    (session["id"],),
+                ).fetchall()
+
+                matching_messages = []
+                for msg_row in msg_rows:
+                    try:
+                        msg_obj = json.loads(msg_row[0])
+                    except Exception:
+                        continue
+                    role = msg_obj.get("role", "")
+                    content = msg_obj.get("content", "")
+                    text = ""
+                    if isinstance(content, str):
+                        text = content
+                    elif isinstance(content, list):
+                        text = " ".join(
+                            part.get("text", "") for part in content if isinstance(part, dict) and "text" in part
+                        )
+                    if q_lower in text.lower():
+                        pos = text.lower().find(q_lower)
+                        budget = 180
+                        start = max(0, pos - budget // 3)
+                        end = min(len(text), max(start + budget, pos + len(query)))
+                        snippet = f"{'…' if start > 0 else ''}{text[start:end]}{'…' if end < len(text) else ''}"
+                        created_at = msg_obj.get("createdAt") or (
+                            datetime.fromtimestamp(session["created_at_ms"] / 1000.0, timezone.utc).isoformat()
+                        )
+                        matching_messages.append({
+                            "messageId": str(msg_obj.get("id", "")),
+                            "role": role,
+                            "createdAt": created_at,
+                            "snippet": snippet,
+                        })
+
+                message_count = len(matching_messages)
+                if metadata_match or message_count > 0:
+                    hits.append({
+                        "session": dict(session),
+                        "projectName": project_name,
+                        "metadataMatch": metadata_match,
+                        "messageCount": message_count,
+                        "matches": matching_messages[:2],
+                    })
+
+            total_hits = len(hits)
+            paged_hits = hits[offset : offset + limit]
+            next_offset = (offset + limit) if (offset + limit < total_hits) else None
+            return {"hits": paged_hits, "nextOffset": next_offset}
 
     def _provider_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)

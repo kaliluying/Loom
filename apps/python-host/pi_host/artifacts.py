@@ -54,6 +54,26 @@ class ArtifactStore:
             if (incomplete or orphan) and stat.S_ISREG(path.lstat().st_mode):
                 path.unlink()
 
+    def drop_session_artifacts(self, session_id: str) -> None:
+        rows = self.connection.execute(
+            "SELECT id FROM artifacts WHERE session_id = ?", (session_id,)
+        ).fetchall()
+        for row in rows:
+            path = self.directory / row[0]
+            if path.exists():
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            if self.legacy_directory:
+                legacy_path = self.legacy_directory / row[0]
+                if legacy_path.exists():
+                    try:
+                        legacy_path.unlink()
+                    except OSError:
+                        pass
+        self.connection.execute("DELETE FROM artifacts WHERE session_id = ?", (session_id,))
+
     def put(
         self,
         session_id: str,

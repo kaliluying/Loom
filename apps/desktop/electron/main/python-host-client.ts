@@ -37,6 +37,28 @@ export type HostSession = {
   updatedAtMs: number;
   messagesJson?: string[];
   messageCount: number;
+  deletedAtMs?: number;
+};
+
+export type HostSessionMessageMatch = {
+  messageId: string;
+  role: string;
+  createdAt: string;
+  snippet: string;
+};
+
+export type HostSessionMatch = {
+  session: HostSession;
+  projectName: string;
+  metadataMatch: boolean;
+  messageCount: number;
+  matches: HostSessionMessageMatch[];
+};
+
+export type HostSearchSessionsResponse = {
+  hits: HostSessionMatch[];
+  nextOffset: number;
+  hasMore: boolean;
 };
 
 export type HostTurnAdmission = {
@@ -413,6 +435,12 @@ type HostStub = grpc.Client & {
   createSession: UnaryMethod;
   getSession: UnaryMethod;
   listSessions: UnaryMethod;
+  renameSession: UnaryMethod;
+  archiveSession: UnaryMethod;
+  restoreSession: UnaryMethod;
+  deleteSession: UnaryMethod;
+  moveSessionProject: UnaryMethod;
+  searchSessions: UnaryMethod;
   grantCapability: UnaryMethod;
   revokeCapability: UnaryMethod;
   beginTurn: UnaryMethod;
@@ -554,8 +582,32 @@ export class PythonHostClient {
     return this.call("getSession", { sessionId });
   }
 
-  listSessions(): Promise<{ sessions: HostSession[] }> {
-    return this.call("listSessions", {});
+  listSessions(options?: { includeArchived?: boolean; includeDeleted?: boolean; projectRoot?: string }): Promise<{ sessions: HostSession[] }> {
+    return this.call("listSessions", options ?? {});
+  }
+
+  renameSession(sessionId: string, title: string, idempotencyKey?: string): Promise<HostSession> {
+    return this.call("renameSession", { sessionId, title, idempotencyKey });
+  }
+
+  archiveSession(sessionId: string, idempotencyKey?: string): Promise<HostSession> {
+    return this.call("archiveSession", { sessionId, idempotencyKey });
+  }
+
+  restoreSession(sessionId: string, idempotencyKey?: string): Promise<HostSession> {
+    return this.call("restoreSession", { sessionId, idempotencyKey });
+  }
+
+  deleteSession(sessionId: string, mode: "trash" | "permanent" = "trash", idempotencyKey?: string): Promise<{ ok: boolean; sessionId: string; mode: string }> {
+    return this.call("deleteSession", { sessionId, mode, idempotencyKey });
+  }
+
+  moveSessionProject(sessionId: string, projectRoot: string, idempotencyKey?: string): Promise<HostSession> {
+    return this.call("moveSessionProject", { sessionId, projectRoot, idempotencyKey });
+  }
+
+  searchSessions(query: string, offset = 0, limit = 30, includeArchived = true): Promise<HostSearchSessionsResponse> {
+    return this.call("searchSessions", { query, offset, limit, includeArchived });
   }
 
   grantCapability(
@@ -1103,7 +1155,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);
