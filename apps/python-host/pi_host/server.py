@@ -145,6 +145,19 @@ def _project_group_message(group):
     return message
 
 
+def _credential_message(record: dict[str, Any]) -> host_pb2.CredentialRecord:
+    return host_pb2.CredentialRecord(
+        credential_id=record["id"],
+        credential_type=record.get("credential_type", "user"),
+        purpose=record.get("purpose", ""),
+        secret_ref=record.get("secret_ref", ""),
+        has_secret=bool(record.get("has_secret", False)),
+        description=record.get("description", ""),
+        created_at_ms=record["created_at_ms"],
+        updated_at_ms=record["updated_at_ms"],
+    )
+
+
 def _provider_message(provider: dict[str, Any]) -> host_pb2.ProviderRecord:
     return host_pb2.ProviderRecord(
         id=str(provider.get("id") or ""),
@@ -208,7 +221,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             capabilities=[
                 "sessions", "workspace.read", "workspace.search", "workspace.write", "workspace.edit", "workspace.shell", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
-                "providers", "credentials.provider", "provider.secret",
+                "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
             ],
         )
 
@@ -920,6 +933,122 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             if "PROVIDER_SECRET_MISSING" in str(error):
                 await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "PROVIDER_SECRET_MISSING")
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def SetCredential(self, request, context):
+        await self._authorize(context)
+        try:
+            cred = self._store.set_credential(
+                id=request.credential_id,
+                credential_type=request.credential_type or "user",
+                purpose=request.purpose,
+                secret_value=request.secret_value,
+                description=request.description,
+            )
+            return host_pb2.CredentialResponse(credential=_credential_message(cred), found=True)
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def GetCredential(self, request, context):
+        await self._authorize(context)
+        cred = self._store.get_credential(request.credential_id)
+        if not cred:
+            return host_pb2.CredentialResponse(found=False)
+        return host_pb2.CredentialResponse(credential=_credential_message(cred), found=True)
+
+    async def DeleteCredential(self, request, context):
+        await self._authorize(context)
+        ok = self._store.delete_credential(request.credential_id)
+        return host_pb2.DeleteCredentialResponse(ok=ok)
+
+    async def ListCredentials(self, request, context):
+        await self._authorize(context)
+        creds = self._store.list_credentials(request.credential_type)
+        return host_pb2.CredentialsResponse(credentials=[_credential_message(c) for c in creds])
+
+    async def ResolveCredential(self, request, context):
+        await self._authorize(context)
+        try:
+            res = self._store.resolve_credential(
+                session_id=request.session_id,
+                credential_id=request.credential_id,
+                purpose=request.purpose,
+                turn_id=request.turn_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                principal=request.principal or "electron-main",
+            )
+            return host_pb2.ResolveCredentialResponse(
+                credential_id=res["credential_id"],
+                credential_type=res["credential_type"],
+                purpose=res["purpose"],
+                secret_value=res["secret_value"],
+            )
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            if "CREDENTIAL_SECRET_MISSING" in str(error):
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "CREDENTIAL_SECRET_MISSING")
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def ExecuteNetworkRequest(self, request, context):
+        await self._authorize(context)
+        cancellation = threading.Event()
+        context.add_done_callback(lambda _: cancellation.set())
+        try:
+            result = await asyncio.to_thread(
+                self._store.execute_network_request,
+                request.session_id,
+                request.url,
+                method=request.method or "GET",
+                headers=dict(request.headers),
+                body=request.body,
+                redirect_policy=request.redirect_policy or "follow",
+                credential_id=request.credential_id,
+                credential_purpose=request.credential_purpose,
+                allowed_destinations=list(request.allowed_destinations),
+                timeout_ms=request.timeout_ms or 15000,
+                idempotency_key=request.idempotency_key,
+                turn_id=request.turn_id,
+                task_id="",
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                principal=request.principal or "electron-main",
+                cancelled=cancellation.is_set,
+            )
+            return host_pb2.NetworkResponse(
+                status=result["status"],
+                headers=result["headers"],
+                body=result["body"],
+                final_url=result["final_url"],
+                redirect_count=result["redirect_count"],
+                truncated=result["truncated"],
+                result_hash=result["result_hash"],
+                error_code=result.get("error_code", ""),
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except TimeoutError:
+            await context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, "network request timed out")
+        except InterruptedError:
+            await context.abort(grpc.StatusCode.CANCELLED, "network request cancelled")
+        except ValueError as error:
+            msg = str(error)
+            if "REDIRECT_DISALLOWED" in msg:
+                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, msg)
+            elif "TOO_MANY_REDIRECTS" in msg:
+                await context.abort(grpc.StatusCode.UNAVAILABLE, msg)
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, msg)
+        except OSError as error:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, str(error))
+        finally:
+            cancellation.set()
+
 
 
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:

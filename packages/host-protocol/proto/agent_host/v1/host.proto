@@ -43,6 +43,12 @@ service HostControl {
   rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
   rpc SetProviderSecret(SetProviderSecretRequest) returns (ProviderResponse);
   rpc ResolveProviderSecret(ResolveProviderSecretRequest) returns (ResolveProviderSecretResponse);
+  rpc SetCredential(SetCredentialRequest) returns (CredentialResponse);
+  rpc GetCredential(GetCredentialRequest) returns (CredentialResponse);
+  rpc DeleteCredential(DeleteCredentialRequest) returns (DeleteCredentialResponse);
+  rpc ListCredentials(ListCredentialsRequest) returns (CredentialsResponse);
+  rpc ResolveCredential(ResolveCredentialRequest) returns (ResolveCredentialResponse);
+  rpc ExecuteNetworkRequest(NetworkRequest) returns (NetworkResponse);
 }
 
 message HealthRequest {}
@@ -566,4 +572,96 @@ message ResolveProviderSecretResponse {
   string auth_kind = 3;
   string base_url = 4;
   string api_style = 5;
+}
+
+message SetCredentialRequest {
+  string credential_id = 1;
+  string credential_type = 2;
+  string purpose = 3;
+  string secret_value = 4;
+  string description = 5;
+}
+
+message GetCredentialRequest {
+  string credential_id = 1;
+}
+
+message DeleteCredentialRequest {
+  string credential_id = 1;
+}
+
+message DeleteCredentialResponse {
+  bool ok = 1;
+}
+
+message ListCredentialsRequest {
+  string credential_type = 1;
+}
+
+message CredentialRecord {
+  string credential_id = 1;
+  string credential_type = 2;
+  string purpose = 3;
+  string secret_ref = 4;
+  bool has_secret = 5;
+  string description = 6;
+  int64 created_at_ms = 7;
+  int64 updated_at_ms = 8;
+}
+
+message CredentialsResponse {
+  repeated CredentialRecord credentials = 1;
+}
+
+message CredentialResponse {
+  CredentialRecord credential = 1;
+  bool found = 2;
+}
+
+message ResolveCredentialRequest {
+  string session_id = 1;
+  string credential_id = 2;
+  string purpose = 3;
+  string turn_id = 4;
+  int64 runtime_generation = 5;
+  string owner = 6;
+  string lease_token = 7;
+  string principal = 8;
+}
+
+message ResolveCredentialResponse {
+  string credential_id = 1;
+  string credential_type = 2;
+  string purpose = 3;
+  string secret_value = 4;
+}
+
+message NetworkRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  int64 runtime_generation = 3;
+  string owner = 4;
+  string lease_token = 5;
+  string principal = 6;
+  string url = 7;
+  string method = 8;
+  map<string, string> headers = 9;
+  string body = 10;
+  string redirect_policy = 11;
+  string credential_id = 12;
+  string credential_purpose = 13;
+  repeated string allowed_destinations = 14;
+  uint32 timeout_ms = 15;
+  string idempotency_key = 16;
+}
+
+message NetworkResponse {
+  uint32 status = 1;
+  map<string, string> headers = 2;
+  string body = 3;
+  string final_url = 4;
+  uint32 redirect_count = 5;
+  bool truncated = 6;
+  string result_hash = 7;
+  string error_code = 8;
 }

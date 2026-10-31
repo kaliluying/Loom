@@ -11,7 +11,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 from .artifacts import ArtifactStore, needs_artifact
-from .secrets import SecretStore, secret_ref_for_provider, secret_ref_for_provider_oauth
+import http.client
+import socket
+import urllib.parse
+from .secrets import SecretStore, secret_ref_for_provider, secret_ref_for_provider_oauth, secret_ref_for_credential
 from .workspace_edit import execute_edit
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_write import execute_write
@@ -24,7 +27,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -71,11 +74,11 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers"}
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers", "credentials"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -217,6 +220,15 @@ class HostStore:
                 created_at_ms INTEGER NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS credentials (
+                id TEXT PRIMARY KEY,
+                credential_type TEXT NOT NULL DEFAULT 'user',
+                purpose TEXT NOT NULL,
+                secret_ref TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
             """
         )
         if version == 3:
@@ -240,7 +252,7 @@ class HostStore:
         )
         if version == 8:
             self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
-        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9):
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -1404,6 +1416,414 @@ class HostStore:
             raise failure
         return result
 
+    def _credential_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        secret_ref = data.get("secret_ref") or ""
+        data["has_secret"] = bool(secret_ref and self.secrets.has(secret_ref))
+        return data
+
+    def list_credentials(self, credential_type: str = "") -> list[dict[str, Any]]:
+        with self._lock:
+            if credential_type:
+                rows = self._connection.execute(
+                    "SELECT * FROM credentials WHERE credential_type = ? ORDER BY created_at_ms ASC",
+                    (credential_type,),
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    "SELECT * FROM credentials ORDER BY created_at_ms ASC"
+                ).fetchall()
+            return [self._credential_from_row(r) for r in rows]
+
+    def get_credential(self, id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM credentials WHERE id = ?", (id,)).fetchone()
+            return self._credential_from_row(row) if row else None
+
+    def set_credential(
+        self,
+        *,
+        id: str,
+        credential_type: str = "user",
+        purpose: str = "",
+        secret_value: str = "",
+        description: str = "",
+    ) -> dict[str, Any]:
+        if not id or len(id) > 256:
+            raise ValueError("credential id must contain 1 to 256 characters")
+        if credential_type not in {"user", "mcp"}:
+            raise ValueError("credential_type must be user or mcp")
+        now = self._now_ms()
+        ref = secret_ref_for_credential(credential_type, id, purpose)
+        with self._lock, self._connection:
+            if secret_value:
+                self.secrets.set(ref, secret_value)
+            row = self._connection.execute("SELECT * FROM credentials WHERE id = ?", (id,)).fetchone()
+            if row:
+                self._connection.execute(
+                    "UPDATE credentials SET credential_type = ?, purpose = ?, secret_ref = ?, description = ?, updated_at_ms = ? WHERE id = ?",
+                    (credential_type, purpose, ref, description, now, id),
+                )
+            else:
+                self._connection.execute(
+                    "INSERT INTO credentials(id, credential_type, purpose, secret_ref, description, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (id, credential_type, purpose, ref, description, now, now),
+                )
+            updated = self._connection.execute("SELECT * FROM credentials WHERE id = ?", (id,)).fetchone()
+            return self._credential_from_row(updated)
+
+    def delete_credential(self, id: str) -> bool:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM credentials WHERE id = ?", (id,)).fetchone()
+            if not row:
+                return False
+            ref = row["secret_ref"]
+            if ref:
+                self.secrets.delete(ref)
+            self._connection.execute("DELETE FROM credentials WHERE id = ?", (id,))
+            return True
+
+    def resolve_credential(
+        self,
+        *,
+        session_id: str,
+        credential_id: str,
+        purpose: str = "",
+        turn_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+        principal: str = "electron-main",
+    ) -> dict[str, Any]:
+        failure = None
+        result = None
+        with self._lock, self._connection:
+            if principal not in {"electron-main", "agent-runtime"}:
+                failure = PermissionError("unauthorized principal")
+                if session_id:
+                    self._append_event(
+                        "audit.credential.resolved",
+                        session_id,
+                        {
+                            "principal": principal,
+                            "sessionId": session_id,
+                            "credentialId": credential_id,
+                            "purpose": purpose or "",
+                            "decision": "denied",
+                            "secretLength": 0,
+                            "secretHash": "",
+                            "reason": "unauthorized_principal",
+                        },
+                    )
+            else:
+                try:
+                    if session_id:
+                        self.get_session(session_id)
+                    if turn_id:
+                        self._turn_for_lease(
+                            turn_id=turn_id,
+                            session_id=session_id,
+                            task_id="",
+                            runtime_generation=runtime_generation,
+                            owner=owner,
+                            lease_token=lease_token,
+                        )
+                    row = self._connection.execute("SELECT * FROM credentials WHERE id = ?", (credential_id,)).fetchone()
+                    if not row:
+                        failure = KeyError("credential not found")
+                        if session_id:
+                            self._append_event(
+                                "audit.credential.resolved",
+                                session_id,
+                                {
+                                    "principal": principal,
+                                    "sessionId": session_id,
+                                    "credentialId": credential_id,
+                                    "purpose": purpose or "",
+                                    "decision": "denied",
+                                    "secretLength": 0,
+                                    "secretHash": "",
+                                    "reason": "credential_not_found",
+                                },
+                            )
+                    else:
+                        cred = dict(row)
+                        cred_type = cred.get("credential_type") or "user"
+                        required_cap = f"credentials.{cred_type}"
+                        if session_id and not self.has_capability(session_id, required_cap, required_cap):
+                            failure = PermissionError(f"capability {required_cap} not granted")
+                            self._append_event(
+                                "audit.credential.resolved",
+                                session_id,
+                                {
+                                    "principal": principal,
+                                    "sessionId": session_id,
+                                    "credentialId": credential_id,
+                                    "credentialType": cred_type,
+                                    "purpose": purpose or cred.get("purpose", ""),
+                                    "decision": "denied",
+                                    "secretLength": 0,
+                                    "secretHash": "",
+                                    "reason": f"missing_capability_{required_cap}",
+                                },
+                            )
+                        else:
+                            secret_ref = cred.get("secret_ref") or ""
+                            secret_value = self.secrets.get(secret_ref)
+                            if not secret_value:
+                                failure = ValueError("CREDENTIAL_SECRET_MISSING")
+                                if session_id:
+                                    self._append_event(
+                                        "audit.credential.resolved",
+                                        session_id,
+                                        {
+                                            "principal": principal,
+                                            "sessionId": session_id,
+                                            "credentialId": credential_id,
+                                            "credentialType": cred_type,
+                                            "purpose": purpose or cred.get("purpose", ""),
+                                            "decision": "denied",
+                                            "secretLength": 0,
+                                            "secretHash": "",
+                                            "reason": "secret_missing",
+                                        },
+                                    )
+                            else:
+                                secret_hash = hashlib.sha256(secret_value.encode("utf-8")).hexdigest()
+                                if session_id:
+                                    self._append_event(
+                                        "audit.credential.resolved",
+                                        session_id,
+                                        {
+                                            "principal": principal,
+                                            "sessionId": session_id,
+                                            "credentialId": credential_id,
+                                            "credentialType": cred_type,
+                                            "purpose": purpose or cred.get("purpose", ""),
+                                            "decision": "allowed",
+                                            "secretLength": len(secret_value),
+                                            "secretHash": secret_hash,
+                                        },
+                                    )
+                                result = {
+                                    "credential_id": credential_id,
+                                    "credential_type": cred_type,
+                                    "purpose": purpose or cred.get("purpose", ""),
+                                    "secret_value": secret_value,
+                                }
+                except Exception as err:
+                    if failure is None:
+                        failure = err
+        if failure is not None:
+            raise failure
+        return result
+
+    def execute_network_request(
+        self,
+        session_id: str,
+        url: str,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        body: str = "",
+        redirect_policy: str = "follow",
+        credential_id: str = "",
+        credential_purpose: str = "",
+        allowed_destinations: list[str] | None = None,
+        timeout_ms: int = 15000,
+        idempotency_key: str = "",
+        *,
+        turn_id: str = "",
+        task_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+        principal: str = "electron-main",
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> dict[str, Any]:
+        if principal not in {"electron-main", "agent-runtime"}:
+            raise PermissionError("unauthorized principal")
+        session = self.get_session(session_id)
+        if turn_id:
+            self._turn_for_lease(
+                turn_id=turn_id,
+                session_id=session_id,
+                task_id=task_id,
+                runtime_generation=runtime_generation,
+                owner=owner,
+                lease_token=lease_token,
+            )
+        cred_ref = ""
+        cred_purpose = ""
+        req_headers = dict(headers or {})
+        try:
+            if not self.has_capability(session_id, "network.outbound", "network.outbound"):
+                raise PermissionError("capability network.outbound not granted")
+            if credential_id:
+                resolved = self.resolve_credential(
+                    session_id=session_id,
+                    credential_id=credential_id,
+                    purpose=credential_purpose,
+                    turn_id=turn_id,
+                    runtime_generation=runtime_generation,
+                    owner=owner,
+                    lease_token=lease_token,
+                    principal=principal,
+                )
+                if not any(k.lower() == "authorization" for k in req_headers):
+                    req_headers["Authorization"] = f"Bearer {resolved["secret_value"]}"
+                cred_ref = secret_ref_for_credential(resolved["credential_type"], credential_id, credential_purpose or resolved.get("purpose", ""))
+                cred_purpose = credential_purpose or resolved.get("purpose", "")
+
+            parsed = urllib.parse.urlsplit(url)
+            if parsed.scheme not in {"http", "https"}:
+                raise ValueError("only http(s) URLs allowed")
+            host = (parsed.hostname or "").lower()
+            cloud_metadata_hosts = {
+                "169.254.169.254", "metadata.google.internal", "metadata",
+                "instance-data", "100.100.100.200", "fd00:ec2::254",
+            }
+            if host in cloud_metadata_hosts:
+                raise PermissionError("egress to cloud metadata host is disallowed")
+
+            def is_allowed_dest(h: str, port: int | None, patterns: list[str]) -> bool:
+                for pat in patterns:
+                    p = pat.strip().lower()
+                    if p.startswith("*."):
+                        s = p[2:]
+                        if h == s or h.endswith("." + s):
+                            return True
+                    elif ":" in p:
+                        hp = f"{h}:{port}" if port else h
+                        if hp == p:
+                            return True
+                    else:
+                        if h == p:
+                            return True
+                return False
+
+            if allowed_destinations is not None and len(allowed_destinations) > 0:
+                if not is_allowed_dest(host, parsed.port, allowed_destinations):
+                    raise PermissionError(f"destination {host} not allowed by network policy")
+
+            if idempotency_key:
+                req_data = f"{session_id}:{url}:{method}:{body}:{credential_id}:{idempotency_key}"
+                request_hash = hashlib.sha256(req_data.encode("utf-8")).hexdigest()
+                with self._lock:
+                    prev = self._command_result(idempotency_key, request_hash)
+                    if prev is not None:
+                        return prev
+
+            current_url = url
+            current_headers = dict(req_headers)
+            timeout_sec = max(0.1, timeout_ms / 1000.0)
+            hop = 0
+            while True:
+                if cancelled():
+                    raise InterruptedError("network request cancelled")
+                p = urllib.parse.urlsplit(current_url)
+                is_https = p.scheme == "https"
+                port = p.port or (443 if is_https else 80)
+                path = p.path or "/"
+                if p.query:
+                    path = f"{path}?{p.query}"
+                conn_class = http.client.HTTPSConnection if is_https else http.client.HTTPConnection
+                conn = conn_class(p.hostname, port, timeout=timeout_sec)
+                try:
+                    body_bytes = body.encode("utf-8") if isinstance(body, str) else (body or None)
+                    conn.request(method.upper(), path, body=body_bytes, headers=current_headers)
+                    resp = conn.getresponse()
+                    status = resp.status
+                    resp_headers = {k: v for k, v in resp.getheaders()}
+                    body_data = resp.read()
+                    body_text = body_data.decode("utf-8", errors="replace")
+                except socket.timeout:
+                    raise TimeoutError("network request timed out")
+                except OSError as e:
+                    raise OSError(f"network connection failed: {e}")
+                finally:
+                    conn.close()
+
+                is_redirect = 300 <= status <= 399
+                location = resp_headers.get("Location") or resp_headers.get("location")
+
+                if is_redirect and redirect_policy == "error":
+                    raise ValueError("REDIRECT_DISALLOWED: net.fetch redirect policy refused a 3xx response")
+
+                if is_redirect and redirect_policy == "follow" and location:
+                    if hop >= 5:
+                        raise ValueError("TOO_MANY_REDIRECTS: too many redirects")
+                    new_url = urllib.parse.urljoin(current_url, location)
+                    new_p = urllib.parse.urlsplit(new_url)
+                    new_host = (new_p.hostname or "").lower()
+                    if new_host in cloud_metadata_hosts:
+                        raise PermissionError("egress to cloud metadata host is disallowed")
+                    if allowed_destinations and not is_allowed_dest(new_host, new_p.port, allowed_destinations):
+                        raise PermissionError(f"redirect to unauthorized destination {new_host} refused")
+                    if new_p.netloc != p.netloc:
+                        current_headers.pop("Authorization", None)
+                        current_headers.pop("authorization", None)
+                    current_url = new_url
+                    hop += 1
+                    continue
+                break
+
+            with self._lock, self._connection:
+                self._append_event(
+                    "audit.network.request",
+                    session_id,
+                    {
+                        "principal": principal,
+                        "sessionId": session_id,
+                        "turnId": turn_id or "",
+                        "url": url,
+                        "method": method.upper(),
+                        "status": status,
+                        "decision": "allowed",
+                        "credentialRef": cred_ref,
+                        "credentialPurpose": cred_purpose,
+                        "redirectCount": hop,
+                        "bytes": len(body_data),
+                    },
+                )
+                result = {
+                    "status": status,
+                    "headers": resp_headers,
+                    "body": body_text,
+                    "final_url": current_url,
+                    "redirect_count": hop,
+                    "truncated": False,
+                    "result_hash": hashlib.sha256(body_data).hexdigest(),
+                    "error_code": "",
+                }
+                if idempotency_key:
+                    self._connection.execute(
+                        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                        (idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+                    )
+                return result
+        except Exception as error:
+            if not isinstance(error, (InterruptedError,)):
+                with self._lock, self._connection:
+                    self._append_event(
+                        "audit.network.request",
+                        session_id,
+                        {
+                            "principal": principal,
+                            "sessionId": session_id,
+                            "turnId": turn_id or "",
+                            "url": url,
+                            "method": method.upper(),
+                            "status": 0,
+                            "decision": "denied",
+                            "credentialRef": cred_ref,
+                            "credentialPurpose": cred_purpose,
+                            "redirectCount": hop if "hop" in locals() else 0,
+                            "bytes": 0,
+                            "reason": str(error),
+                        },
+                    )
+            raise
+
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
             self.get_session(session_id)
@@ -1969,13 +2389,16 @@ class HostStore:
                     ("read", "workspace.read"), ("write", "workspace.write"),
                     ("edit", "workspace.edit"), ("shell", "workspace.shell"),
                     ("provider.secret", "provider.secret"), ("credentials.provider", "credentials.provider"),
+                    ("network.outbound", "network.outbound"),
+                    ("credentials.user", "credentials.user"),
+                    ("credentials.mcp", "credentials.mcp"),
                 }:
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
                 self._append_event(
                     "audit.capability.denied", session_id,
-                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell", "provider.secret", "credentials.provider"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
+                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell", "provider.secret", "credentials.provider", "network.outbound", "credentials.user", "credentials.mcp"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
                 )
             else:
                 now = self._now_ms()
@@ -2337,7 +2760,7 @@ class HostStore:
             "sessionId": session["id"],
             "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
             "capability": capability,
-            "capabilityClass": capability if capability in {"provider.secret", "credentials.provider"} else f"workspace.{capability}",
+            "capabilityClass": capability if capability in {"provider.secret", "credentials.provider", "network.outbound", "credentials.user", "credentials.mcp"} else f"workspace.{capability}",
             "decision": decision,
             "outcome": outcome,
         }

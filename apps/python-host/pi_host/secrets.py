@@ -16,6 +16,11 @@ def secret_ref_for_provider_oauth(provider_id: str) -> str:
     return f"secret:provider:{provider_id}:oauth"
 
 
+def secret_ref_for_credential(credential_type: str, credential_id: str, purpose: str = "") -> str:
+    clean_purpose = purpose or "default"
+    return f"secret:credential:{credential_type}:{credential_id}:{clean_purpose}"
+
+
 class SecretStore:
     """Encrypted file-based secret store with owner-only permissions and HMAC authentication."""
 

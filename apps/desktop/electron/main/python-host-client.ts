@@ -164,6 +164,65 @@ export type HostProjectGroup = {
   detachedPaths: string[];
 };
 
+export type HostCredentialRecord = {
+  credentialId: string;
+  credentialType: "user" | "mcp";
+  purpose: string;
+  secretRef: string;
+  hasSecret: boolean;
+  description: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+export type HostResolveCredentialRequest = {
+  sessionId?: string;
+  credentialId: string;
+  purpose?: string;
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+};
+
+export type HostResolveCredentialResponse = {
+  credentialId: string;
+  credentialType: "user" | "mcp";
+  purpose: string;
+  secretValue: string;
+};
+
+export type HostNetworkRequest = {
+  sessionId: string;
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  redirectPolicy?: "follow" | "error" | "manual";
+  credentialId?: string;
+  credentialPurpose?: string;
+  allowedDestinations?: string[];
+  timeoutMs?: number;
+  idempotencyKey?: string;
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+};
+
+export type HostNetworkResponse = {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+  finalUrl: string;
+  redirectCount: number;
+  truncated: boolean;
+  resultHash: string;
+  errorCode: string;
+};
+
 export type HostProviderRecord = {
   id: string;
   name: string;
@@ -290,6 +349,12 @@ type HostStub = grpc.Client & {
   deleteProvider: UnaryMethod;
   setProviderSecret: UnaryMethod;
   resolveProviderSecret: UnaryMethod;
+  setCredential: UnaryMethod;
+  getCredential: UnaryMethod;
+  deleteCredential: UnaryMethod;
+  listCredentials: UnaryMethod;
+  resolveCredential: UnaryMethod;
+  executeNetworkRequest: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -387,12 +452,26 @@ export class PythonHostClient {
     return this.call("listSessions", {});
   }
 
-  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string, capability: "read" | "write" | "edit" | "shell" = "read"): Promise<HostCapabilityGrant> {
+  grantCapability(
+    sessionId: string,
+    projectRoot: string,
+    idempotencyKey?: string,
+    capability: "read" | "write" | "edit" | "shell" | "provider.secret" | "credentials.provider" | "network.outbound" | "credentials.user" | "credentials.mcp" = "read",
+    capabilityClass?: string,
+  ): Promise<HostCapabilityGrant> {
+    const defaultClass =
+      capability === "provider.secret" ||
+      capability === "credentials.provider" ||
+      capability === "network.outbound" ||
+      capability === "credentials.user" ||
+      capability === "credentials.mcp"
+        ? capability
+        : `workspace.${capability}`;
     return this.call("grantCapability", {
       sessionId,
       projectRoot,
       capability,
-      capabilityClass: `workspace.${capability}`,
+      capabilityClass: capabilityClass || defaultClass,
       idempotencyKey,
     });
   }
@@ -770,6 +849,36 @@ export class PythonHostClient {
     return this.call("resolveProviderSecret", input);
   }
 
+  setCredential(
+    credentialId: string,
+    credentialType: "user" | "mcp",
+    purpose: string,
+    secretValue: string,
+    description = "",
+  ): Promise<{ credential: HostCredentialRecord; found: boolean }> {
+    return this.call("setCredential", { credentialId, credentialType, purpose, secretValue, description });
+  }
+
+  getCredential(credentialId: string): Promise<{ credential?: HostCredentialRecord; found: boolean }> {
+    return this.call("getCredential", { credentialId });
+  }
+
+  deleteCredential(credentialId: string): Promise<{ ok: boolean }> {
+    return this.call("deleteCredential", { credentialId });
+  }
+
+  listCredentials(credentialType = ""): Promise<{ credentials: HostCredentialRecord[] }> {
+    return this.call("listCredentials", { credentialType });
+  }
+
+  resolveCredential(input: HostResolveCredentialRequest): Promise<HostResolveCredentialResponse> {
+    return this.call("resolveCredential", input);
+  }
+
+  executeNetworkRequest(input: HostNetworkRequest, signal?: AbortSignal): Promise<HostNetworkResponse> {
+    return this.call("executeNetworkRequest", input, signal);
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -785,7 +894,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

@@ -234,6 +234,36 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.FromString,
                 _registered_method=True)
+        self.SetCredential = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetCredential',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetCredentialRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.CredentialResponse.FromString,
+                _registered_method=True)
+        self.GetCredential = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetCredential',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetCredentialRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.CredentialResponse.FromString,
+                _registered_method=True)
+        self.DeleteCredential = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteCredential',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteCredentialRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteCredentialResponse.FromString,
+                _registered_method=True)
+        self.ListCredentials = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListCredentials',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListCredentialsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.CredentialsResponse.FromString,
+                _registered_method=True)
+        self.ResolveCredential = channel.unary_unary(
+                '/agent_host.v1.HostControl/ResolveCredential',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ResolveCredentialRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveCredentialResponse.FromString,
+                _registered_method=True)
+        self.ExecuteNetworkRequest = channel.unary_unary(
+                '/agent_host.v1.HostControl/ExecuteNetworkRequest',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.NetworkRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.NetworkResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -479,6 +509,42 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def SetCredential(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetCredential(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteCredential(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListCredentials(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ResolveCredential(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ExecuteNetworkRequest(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -681,6 +747,36 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ResolveProviderSecret,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.SerializeToString,
+            ),
+            'SetCredential': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetCredential,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetCredentialRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.CredentialResponse.SerializeToString,
+            ),
+            'GetCredential': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetCredential,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetCredentialRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.CredentialResponse.SerializeToString,
+            ),
+            'DeleteCredential': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteCredential,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteCredentialRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DeleteCredentialResponse.SerializeToString,
+            ),
+            'ListCredentials': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListCredentials,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListCredentialsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.CredentialsResponse.SerializeToString,
+            ),
+            'ResolveCredential': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResolveCredential,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveCredentialRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ResolveCredentialResponse.SerializeToString,
+            ),
+            'ExecuteNetworkRequest': grpc.unary_unary_rpc_method_handler(
+                    servicer.ExecuteNetworkRequest,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.NetworkRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.NetworkResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1763,6 +1859,168 @@ class HostControl:
             '/agent_host.v1.HostControl/ResolveProviderSecret',
             agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetCredential(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetCredential',
+            agent__host_dot_v1_dot_host__pb2.SetCredentialRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.CredentialResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetCredential(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetCredential',
+            agent__host_dot_v1_dot_host__pb2.GetCredentialRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.CredentialResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteCredential(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteCredential',
+            agent__host_dot_v1_dot_host__pb2.DeleteCredentialRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DeleteCredentialResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListCredentials(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListCredentials',
+            agent__host_dot_v1_dot_host__pb2.ListCredentialsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.CredentialsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResolveCredential(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ResolveCredential',
+            agent__host_dot_v1_dot_host__pb2.ResolveCredentialRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ResolveCredentialResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ExecuteNetworkRequest(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ExecuteNetworkRequest',
+            agent__host_dot_v1_dot_host__pb2.NetworkRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.NetworkResponse.FromString,
             options,
             channel_credentials,
             insecure,
