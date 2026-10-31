@@ -274,6 +274,31 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.RecordArtifactRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.Artifact.FromString,
                 _registered_method=True)
+        self.ListMcpServers = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListMcpServers',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListMcpServersRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.McpServers.FromString,
+                _registered_method=True)
+        self.GetMcpServer = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetMcpServer',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetMcpServerRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.McpServerResponse.FromString,
+                _registered_method=True)
+        self.SetMcpServer = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetMcpServer',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetMcpServerRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.McpServerResponse.FromString,
+                _registered_method=True)
+        self.DeleteMcpServer = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteMcpServer',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteMcpServerRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteMcpServerResponse.FromString,
+                _registered_method=True)
+        self.AdmitMcpTool = channel.unary_unary(
+                '/agent_host.v1.HostControl/AdmitMcpTool',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -567,6 +592,36 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListMcpServers(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetMcpServer(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetMcpServer(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteMcpServer(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def AdmitMcpTool(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -809,6 +864,31 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.RecordArtifact,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.RecordArtifactRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.Artifact.SerializeToString,
+            ),
+            'ListMcpServers': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListMcpServers,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListMcpServersRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.McpServers.SerializeToString,
+            ),
+            'GetMcpServer': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetMcpServer,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetMcpServerRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.McpServerResponse.SerializeToString,
+            ),
+            'SetMcpServer': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetMcpServer,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetMcpServerRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.McpServerResponse.SerializeToString,
+            ),
+            'DeleteMcpServer': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteMcpServer,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteMcpServerRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DeleteMcpServerResponse.SerializeToString,
+            ),
+            'AdmitMcpTool': grpc.unary_unary_rpc_method_handler(
+                    servicer.AdmitMcpTool,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -2107,6 +2187,141 @@ class HostControl:
             '/agent_host.v1.HostControl/RecordArtifact',
             agent__host_dot_v1_dot_host__pb2.RecordArtifactRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.Artifact.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListMcpServers(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListMcpServers',
+            agent__host_dot_v1_dot_host__pb2.ListMcpServersRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.McpServers.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetMcpServer(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetMcpServer',
+            agent__host_dot_v1_dot_host__pb2.GetMcpServerRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.McpServerResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetMcpServer(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetMcpServer',
+            agent__host_dot_v1_dot_host__pb2.SetMcpServerRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.McpServerResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteMcpServer(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteMcpServer',
+            agent__host_dot_v1_dot_host__pb2.DeleteMcpServerRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DeleteMcpServerResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AdmitMcpTool(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/AdmitMcpTool',
+            agent__host_dot_v1_dot_host__pb2.AdmitMcpToolRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.AdmitMcpToolResponse.FromString,
             options,
             channel_credentials,
             insecure,

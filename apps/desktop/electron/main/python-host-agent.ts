@@ -4,6 +4,7 @@ import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_
 import { AgentSidecar } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@pi-desktop/host-runtime";
 import type { BrowserHost } from "./browser-host.ts";
+import type { UserMcpRuntime } from "./user-mcp.ts";
 import {
   PythonHostClient,
   type HostSession,
@@ -42,8 +43,9 @@ type PythonHostAgentOptions = {
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
   browserHost?: BrowserHost;
+  userMcp?: Pick<UserMcpRuntime, "callTool" | "hasTool" | "toolsForProject" | "cancelSessionCalls" | "findTool">;
   beforeTool?: (input: {
-    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser";
+    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string;
     turnId: string;
     toolCallId: string;
@@ -163,10 +165,13 @@ export class PythonHostAgent {
   }
 
   async dispose(): Promise<void> {
+    for (const sessionId of this.activeTurns.keys()) {
+      this.options.userMcp?.cancelSessionCalls?.(sessionId);
+    }
     await Promise.all([...this.activeTurns.values()].map(async (active) => {
       active.abort.abort();
       active.fail(new Error("Python Host agent disposed"));
-      await active.sidecar.dispose();
+      await active.sidecar?.dispose();
     }));
   }
 
@@ -176,6 +181,7 @@ export class PythonHostAgent {
     leaseToken?: string;
     idempotencyKey?: string;
   }): Promise<HostTurnCancellation> {
+    this.options.userMcp?.cancelSessionCalls?.(input.sessionId);
     const active = this.activeTurns.get(input.sessionId);
     const cancel = () => this.options.client.cancelTurn({
       turnId: input.turnId,
@@ -205,42 +211,16 @@ export class PythonHostAgent {
     return cancellation;
   }
 
-  async runTurn(input: {
-    sessionId: string;
-    content: string;
-    provider: Record<string, unknown>;
-    projectPath: string;
-    userMessageId?: string;
-    onAccepted?: (admission: HostTurnAdmission) => void;
-  }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
-    const session = await this.getSession(input.sessionId);
-    if (await realpath(input.projectPath) !== session.projectRoot) throw new Error("session project scope mismatch");
-    const admission = await this.options.client.beginTurn(
-      input.sessionId,
-      this.runtimeGeneration,
-      this.owner,
-    );
-    const userMessage = {
-      id: input.userMessageId ?? randomUUID(),
-      role: "user",
-      content: input.content,
-      status: "complete",
-      createdAt: new Date().toISOString(),
-    };
-    const staged: unknown[] = [];
-    let usage: MessageUsage | undefined;
-    let failureCode: string | undefined;
-    const toolCalls = new Map<string, { name: string; args: unknown; startedAt: number }>();
-    let terminalResolve: (() => void) | undefined;
-    let terminalReject: ((error: Error) => void) | undefined;
-    const terminal = new Promise<void>((resolve, reject) => {
-      terminalResolve = resolve;
-      terminalReject = reject;
-    });
-    // Startup or transport failure may precede the await below.
-    void terminal.catch(() => undefined);
-    const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
-    const hostLink: SidecarHostLink = {
+
+  createHostLink(
+    input: { sessionId: string; projectPath: string },
+    session: RuntimeSession,
+    admission: HostTurnAdmission,
+    staged: unknown[] = [],
+    sidecar?: AgentSidecar,
+    toolCalls: Map<string, { name: string; args: unknown; startedAt: number }> = new Map(),
+  ): SidecarHostLink {
+    return {
       call: async <T>(method: string, params: unknown = {}): Promise<T> => {
         const inputParams = params as Record<string, unknown>;
         if (method === "session.get") {
@@ -290,6 +270,7 @@ export class PythonHostAgent {
             })}`);
           }
           active.toolAborts.get(toolScopeKey(taskId, toolCallId))?.abort();
+          this.options.userMcp?.cancelSessionCalls?.(input.sessionId);
           return { ok: true } as T;
         }
         if (method === "session.appendMessage") {
@@ -304,7 +285,8 @@ export class PythonHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser") {
+          const isMcp = toolName.startsWith("mcp_");
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp) {
             return {
               ok: false,
               denied: true,
@@ -468,6 +450,91 @@ export class PythonHostAgent {
               if (release) await release().catch(() => undefined);
             }
           }
+          if (isMcp) {
+            const toolController = new AbortController();
+            const toolKey = toolScopeKey(task?.taskId, toolCallId);
+            active.toolAborts.set(toolKey, toolController);
+            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
+            signal.addEventListener("abort", () => this.options.userMcp?.cancelSessionCalls?.(input.sessionId), { once: true });
+            let release: (() => Promise<void>) | undefined;
+            try {
+              release = await this.options.beforeTool?.({
+                toolName,
+                sessionId: input.sessionId,
+                turnId,
+                toolCallId,
+                args: args as Record<string, unknown>,
+                signal,
+              });
+              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+              if (!this.options.userMcp) {
+                return {
+                  ok: false,
+                  denied: false,
+                  isError: true,
+                  errorCode: "UNAVAILABLE",
+                  content: "User MCP runtime is unavailable.",
+                } as T;
+              }
+              const found = this.options.userMcp.findTool(toolName);
+              const serverId = found?.serverId ?? toolName.slice(4).split("_")[0];
+              const mcpTool = found?.toolName ?? toolName.slice(4).split("_").slice(1).join("_");
+
+              await active.withLease(() => this.options.client.admitMcpTool({
+                sessionId: input.sessionId,
+                serverId,
+                toolName: mcpTool,
+                argumentsJson: JSON.stringify(args),
+                turnId: active.admission.turnId,
+                runtimeGeneration: active.admission.runtimeGeneration,
+                owner: active.admission.owner,
+                leaseToken: active.admission.leaseToken,
+                principal: "agent-runtime",
+                idempotencyKey: toolCallId,
+                toolCallId,
+              }, signal));
+
+              const res = await this.options.userMcp.callTool(toolName, args, session.projectRoot, input.sessionId);
+              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+
+              const jsonStr = typeof res === "string" ? res : JSON.stringify(res);
+              if (Buffer.byteLength(jsonStr, "utf8") > TOOL_ARTIFACT_PREVIEW_MAX_BYTES) {
+                const recorded = await this.options.client.recordArtifact(
+                  input.sessionId,
+                  toolCallId,
+                  Buffer.from(jsonStr, "utf8"),
+                  "application/json",
+                  signal,
+                );
+                return {
+                  ok: true,
+                  content: {
+                    content: [{ type: "text", text: jsonStr.slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES) }],
+                    artifact: recorded,
+                    truncated: true,
+                  },
+                } as T;
+              }
+
+              return {
+                ok: true,
+                content: res,
+              } as T;
+            } catch (err: any) {
+              const details = err?.details || err?.message || String(err);
+              const isDenied = err?.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
+              return {
+                ok: false,
+                denied: isDenied,
+                isError: true,
+                errorCode: err?.errorCode || err?.details || (err?.code ? String(err.code) : "MCP_ERROR"),
+                content: details,
+              } as T;
+            } finally {
+              active.toolAborts.delete(toolKey);
+              if (release) await release().catch(() => undefined);
+            }
+          }
           const path = (args as { path?: unknown }).path;
           const filePath = typeof path === "string" ? path : "";
           const searchTool = toolName === "Glob" || toolName === "Grep";
@@ -594,14 +661,21 @@ export class PythonHostAgent {
           }
         }
         if (method === "tools.list") {
-          return { tools: [
+          const list: { name: string; description: string; [k: string]: unknown }[] = [
             { name: "Read", description: "Read a bounded text file in the session workspace." },
             { name: "Glob", description: "Find workspace files using a bounded glob pattern." },
             { name: "Grep", description: "Search workspace text using a bounded regular expression." },
             { name: "Write", description: "Write one workspace file after explicit permission." },
             { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
             { name: "Bash", description: "Run a bounded shell command in the session workspace after explicit permission." },
-          ] } as T;
+          ];
+          if (this.options.userMcp) {
+            const mcpTools = await this.options.userMcp.toolsForProject(session.projectRoot);
+            for (const t of mcpTools) {
+              list.push({ name: t.fullName, description: t.description });
+            }
+          }
+          return { tools: list } as T;
         }
         if (method === "app.health") return { ok: true } as T;
         throw Object.assign(new Error(`Python Host bridge does not expose ${method}`), {
@@ -609,8 +683,46 @@ export class PythonHostAgent {
         });
       },
       onNotification: () => () => undefined,
-      onExit: (handler) => sidecar.onExit(handler),
+      onExit: (handler) => (sidecar ? sidecar.onExit(handler) : () => undefined),
     };
+  }
+
+  async runTurn(input: {
+    sessionId: string;
+    content: string;
+    provider: Record<string, unknown>;
+    projectPath: string;
+    userMessageId?: string;
+    onAccepted?: (admission: HostTurnAdmission) => void;
+  }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
+    const session = await this.getSession(input.sessionId);
+    if (await realpath(input.projectPath) !== session.projectRoot) throw new Error("session project scope mismatch");
+    const admission = await this.options.client.beginTurn(
+      input.sessionId,
+      this.runtimeGeneration,
+      this.owner,
+    );
+    const userMessage = {
+      id: input.userMessageId ?? randomUUID(),
+      role: "user",
+      content: input.content,
+      status: "complete",
+      createdAt: new Date().toISOString(),
+    };
+    const staged: unknown[] = [];
+    let usage: MessageUsage | undefined;
+    let failureCode: string | undefined;
+    const toolCalls = new Map<string, { name: string; args: unknown; startedAt: number }>();
+    let terminalResolve: (() => void) | undefined;
+    let terminalReject: ((error: Error) => void) | undefined;
+    const terminal = new Promise<void>((resolve, reject) => {
+      terminalResolve = resolve;
+      terminalReject = reject;
+    });
+    // Startup or transport failure may precede the await below.
+    void terminal.catch(() => undefined);
+    const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
+    const hostLink = this.createHostLink(input, session, admission, staged, sidecar, toolCalls);
     const events: PythonHostTurnEvent[] = [];
     const unsubscribe = sidecar.onNotification((method, params) => {
       if (method !== "agent.event" || !params || typeof params !== "object") return;

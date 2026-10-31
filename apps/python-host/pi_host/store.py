@@ -28,7 +28,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -75,11 +75,11 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers", "credentials"}
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers", "credentials", "mcp_servers"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -230,6 +230,24 @@ class HostStore:
                 created_at_ms INTEGER NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS mcp_servers (
+                id TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                transport TEXT NOT NULL,
+                command TEXT NOT NULL DEFAULT '',
+                args_json TEXT NOT NULL DEFAULT '[]',
+                env_json TEXT NOT NULL DEFAULT '{}',
+                url TEXT NOT NULL DEFAULT '',
+                headers_json TEXT NOT NULL DEFAULT '{}',
+                timeout_seconds INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                scope_json TEXT NOT NULL DEFAULT '{}',
+                description TEXT NOT NULL DEFAULT '',
+                level TEXT NOT NULL DEFAULT 'global',
+                project_path TEXT NOT NULL DEFAULT '',
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
             """
         )
         if version == 3:
@@ -253,7 +271,7 @@ class HostStore:
         )
         if version == 8:
             self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
-        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -1499,7 +1517,8 @@ class HostStore:
         failure = None
         result = None
         with self._lock, self._connection:
-            if principal not in {"electron-main", "agent-runtime"}:
+            is_mcp = principal.startswith("mcp:")
+            if principal not in {"electron-main", "agent-runtime"} and not is_mcp:
                 failure = PermissionError("unauthorized principal")
                 if session_id:
                     self._append_event(
@@ -1550,8 +1569,26 @@ class HostStore:
                     else:
                         cred = dict(row)
                         cred_type = cred.get("credential_type") or "user"
-                        required_cap = f"credentials.{cred_type}"
-                        if session_id and not self.has_capability(session_id, required_cap, required_cap):
+                        if is_mcp and cred_type != "mcp":
+                            failure = PermissionError("unauthorized principal for user credential")
+                            if session_id:
+                                self._append_event(
+                                    "audit.credential.resolved",
+                                    session_id,
+                                    {
+                                        "principal": principal,
+                                        "sessionId": session_id,
+                                        "credentialId": credential_id,
+                                        "credentialType": cred_type,
+                                        "purpose": purpose or cred.get("purpose", ""),
+                                        "decision": "denied",
+                                        "secretLength": 0,
+                                        "secretHash": "",
+                                        "reason": "unauthorized_principal_for_user_credential",
+                                    },
+                                )
+                        elif session_id and not self.has_capability(session_id, f"credentials.{cred_type}", f"credentials.{cred_type}"):
+                            required_cap = f"credentials.{cred_type}" 
                             failure = PermissionError(f"capability {required_cap} not granted")
                             self._append_event(
                                 "audit.credential.resolved",
@@ -1641,7 +1678,8 @@ class HostStore:
         principal: str = "electron-main",
         cancelled: Callable[[], bool] = lambda: False,
     ) -> dict[str, Any]:
-        if principal not in {"electron-main", "agent-runtime"}:
+        is_mcp = principal.startswith("mcp:")
+        if principal not in {"electron-main", "agent-runtime"} and not is_mcp:
             raise PermissionError("unauthorized principal")
         session = self.get_session(session_id)
         if turn_id:
@@ -1671,7 +1709,7 @@ class HostStore:
                     principal=principal,
                 )
                 if not any(k.lower() == "authorization" for k in req_headers):
-                    req_headers["Authorization"] = f"Bearer {resolved["secret_value"]}"
+                    req_headers["Authorization"] = f"Bearer {resolved['secret_value']}"
                 cred_ref = secret_ref_for_credential(resolved["credential_type"], credential_id, credential_purpose or resolved.get("purpose", ""))
                 cred_purpose = credential_purpose or resolved.get("purpose", "")
 
@@ -2003,6 +2041,292 @@ class HostStore:
             raise PermissionError("unauthorized principal")
         self.get_session(session_id)
         return self._artifacts.put(session_id, tool_call_id, data, media_type=media_type)
+
+    @staticmethod
+    def _mcp_server_from_row(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        for key, default in (
+            ("args_json", []),
+            ("env_json", {}),
+            ("headers_json", {}),
+        ):
+            raw = data.pop(key, None)
+            target_key = key.replace("_json", "")
+            if isinstance(raw, str):
+                try:
+                    data[target_key] = json.loads(raw)
+                except Exception:
+                    data[target_key] = default
+            else:
+                data[target_key] = default
+        data["enabled"] = bool(data.get("enabled", 1))
+        return data
+
+    @staticmethod
+    def _is_mcp_server_active(server: dict[str, Any], project_path: str = "") -> bool:
+        if not server.get("enabled", True):
+            return False
+        srv_proj = server.get("project_path") or ""
+        if server.get("level") == "project" and srv_proj:
+            if not project_path:
+                return False
+            if not HostStore._path_matches(srv_proj, project_path):
+                return False
+        scope_raw = server.get("scope_json") or "{}"
+        try:
+            scope = json.loads(scope_raw) if isinstance(scope_raw, str) else (scope_raw or {})
+        except Exception:
+            scope = {}
+        mode = scope.get("mode", "global")
+        if mode == "global":
+            return True
+        if mode == "projects":
+            if not project_path:
+                return False
+            projects = scope.get("projects") or []
+            return any(
+                isinstance(p, str) and HostStore._path_matches(p, project_path)
+                for p in projects
+            )
+        return True
+
+    @staticmethod
+    def _path_matches(entry: str, target: str) -> bool:
+        e = entry.strip().rstrip("/\\").lower()
+        t = target.strip().rstrip("/\\").lower()
+        if not e or not t:
+            return False
+        if e == t:
+            return True
+        prefix = e + "/"
+        return t.startswith(prefix)
+
+    def list_mcp_servers(self, project_path: str = "", include_disabled: bool = False) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._connection.execute("SELECT * FROM mcp_servers ORDER BY created_at_ms ASC").fetchall()
+            servers = [self._mcp_server_from_row(r) for r in rows]
+            if not include_disabled:
+                servers = [s for s in servers if s.get("enabled", True)]
+            if project_path:
+                servers = [s for s in servers if self._is_mcp_server_active(s, project_path)]
+            return servers
+
+    def get_mcp_server(self, server_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM mcp_servers WHERE id = ?", (server_id,)).fetchone()
+            if not row:
+                return None
+            return self._mcp_server_from_row(row)
+
+    def set_mcp_server(self, server: dict[str, Any]) -> dict[str, Any]:
+        server_id = str(server.get("id") or "").strip()
+        if not server_id:
+            raise ValueError("id must be a non-empty string")
+        label = str(server.get("label") or "").strip()
+        if not label:
+            raise ValueError("label must be a non-empty string")
+        transport = str(server.get("transport") or "").strip().lower()
+        if transport not in {"stdio", "http"}:
+            raise ValueError(f"unsupported transport: {transport}")
+
+        command = str(server.get("command") or "").strip()
+        args = server.get("args") or []
+        env = server.get("env") or {}
+        url = str(server.get("url") or "").strip()
+        headers = server.get("headers") or {}
+
+        if transport == "stdio":
+            if not command:
+                raise ValueError("stdio transport requires non-empty command")
+        elif transport == "http":
+            if not url:
+                raise ValueError("http transport requires non-empty url")
+            parsed = urllib.parse.urlsplit(url)
+            if parsed.scheme not in {"http", "https"}:
+                raise ValueError(f"disallowed URL scheme: {parsed.scheme}")
+            if not parsed.hostname:
+                raise ValueError("http URL requires host")
+            if parsed.username or parsed.password:
+                raise ValueError("credentials in URL not allowed")
+            cloud_metadata_hosts = {
+                "169.254.169.254", "metadata.google.internal", "metadata",
+                "instance-data", "100.100.100.200", "fd00:ec2::254",
+            }
+            if parsed.hostname.lower() in cloud_metadata_hosts:
+                raise PermissionError("access to cloud metadata host is disallowed")
+
+        timeout_seconds = int(server.get("timeout_seconds") or 0)
+        enabled = 1 if server.get("enabled", True) else 0
+        scope_json = str(server.get("scope_json") or "{}")
+        description = str(server.get("description") or "")
+        level = str(server.get("level") or "global")
+        project_path = str(server.get("project_path") or "")
+        now = self._clock()
+
+        with self._lock, self._connection:
+            existing = self._connection.execute("SELECT created_at_ms FROM mcp_servers WHERE id = ?", (server_id,)).fetchone()
+            created_at_ms = existing[0] if existing else now
+            self._connection.execute(
+                """
+                INSERT INTO mcp_servers (
+                    id, label, transport, command, args_json, env_json,
+                    url, headers_json, timeout_seconds, enabled, scope_json,
+                    description, level, project_path, created_at_ms, updated_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    label = excluded.label,
+                    transport = excluded.transport,
+                    command = excluded.command,
+                    args_json = excluded.args_json,
+                    env_json = excluded.env_json,
+                    url = excluded.url,
+                    headers_json = excluded.headers_json,
+                    timeout_seconds = excluded.timeout_seconds,
+                    enabled = excluded.enabled,
+                    scope_json = excluded.scope_json,
+                    description = excluded.description,
+                    level = excluded.level,
+                    project_path = excluded.project_path,
+                    updated_at_ms = excluded.updated_at_ms
+                """,
+                (
+                    server_id, label, transport, command,
+                    json.dumps(args), json.dumps(env),
+                    url, json.dumps(headers), timeout_seconds, enabled,
+                    scope_json, description, level, project_path,
+                    created_at_ms, now,
+                ),
+            )
+            return self.get_mcp_server(server_id)
+
+    def delete_mcp_server(self, server_id: str) -> bool:
+        with self._lock, self._connection:
+            cursor = self._connection.execute("DELETE FROM mcp_servers WHERE id = ?", (server_id,))
+            return cursor.rowcount > 0
+
+    def admit_mcp_tool(
+        self,
+        session_id: str,
+        server_id: str,
+        tool_name: str,
+        arguments_json: str = "",
+        *,
+        turn_id: str = "",
+        task_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+        principal: str = "electron-main",
+        idempotency_key: str = "",
+        tool_call_id: str = "",
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> dict[str, Any]:
+        if principal not in {"electron-main", "agent-runtime"}:
+            raise PermissionError("unauthorized principal")
+        session = self.get_session(session_id)
+        if turn_id:
+            self._turn_for_lease(
+                turn_id=turn_id,
+                session_id=session_id,
+                task_id=task_id,
+                runtime_generation=runtime_generation,
+                owner=owner,
+                lease_token=lease_token,
+            )
+
+        sid = server_id.strip()
+        tname = tool_name.strip()
+        if not sid or not tname:
+            raise ValueError("server_id and tool_name must be non-empty")
+
+        server = self.get_mcp_server(sid)
+        failure: Exception | None = None
+        if server is None:
+            failure = KeyError(f"mcp server not found: {sid}")
+        elif not server.get("enabled", True):
+            failure = PermissionError(f"mcp server {sid} is disabled")
+        elif not self._is_mcp_server_active(server, session["project_root"]):
+            failure = PermissionError(f"mcp server {sid} is not active in project")
+
+        req_cap_class = "mcp.call"
+        allowed_caps = {
+            ("mcp.call", "mcp.call"),
+            ("mcp", "mcp.call"),
+            ("mcp", "mcp"),
+            ("mcp.call", "tools.mcp"),
+            (f"mcp.{sid}", "mcp.call"),
+            (f"mcp.{sid}", f"mcp.{sid}"),
+        }
+        has_cap = False
+        with self._lock:
+            for cap_name, cap_cls in allowed_caps:
+                row = self._connection.execute(
+                    "SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = ? AND capability_class = ? AND revoked = 0 LIMIT 1",
+                    (session_id, cap_name, cap_cls),
+                ).fetchone()
+                if row is not None:
+                    has_cap = True
+                    break
+
+        if failure is None and not has_cap:
+            failure = PermissionError(f"capability {req_cap_class} not granted")
+
+        if cancelled():
+            raise InterruptedError("MCP_TOOL_CANCELLED")
+
+        server_principal = f"mcp:{sid}"
+        request_hash = ""
+        if idempotency_key:
+            req_data = f"{session_id}:{sid}:{tname}:{arguments_json}:{turn_id}:{idempotency_key}"
+            request_hash = hashlib.sha256(req_data.encode("utf-8")).hexdigest()
+            with self._lock:
+                prev = self._command_result(idempotency_key, request_hash)
+                if prev is not None:
+                    return prev
+
+        with self._lock, self._connection:
+            if failure is not None:
+                audit = self._audit_payload(
+                    session, "denied", "denied", principal=principal, capability="mcp.call",
+                ) | {
+                    "serverId": sid,
+                    "serverPrincipal": server_principal,
+                    "toolName": tname,
+                    "toolCallId": tool_call_id,
+                    "reason": str(failure),
+                }
+                self._append_event("audit.mcp.denied", session_id, audit)
+            else:
+                admission_id = self._id("adm_mcp")
+                audit = self._audit_payload(
+                    session, "allowed", "succeeded", principal=principal, capability="mcp.call",
+                ) | {
+                    "serverId": sid,
+                    "serverPrincipal": server_principal,
+                    "toolName": tname,
+                    "toolCallId": tool_call_id,
+                    "admissionId": admission_id,
+                }
+                revision = self._append_event("audit.mcp.call", session_id, audit)
+                result = {
+                    "admitted": True,
+                    "sessionId": session_id,
+                    "serverId": sid,
+                    "toolName": tname,
+                    "requiredCapability": req_cap_class,
+                    "serverPrincipal": server_principal,
+                    "admissionId": admission_id,
+                    "eventRevision": revision,
+                    "errorCode": "",
+                }
+                if idempotency_key:
+                    self._connection.execute(
+                        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                        (idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+                    )
+        if failure is not None:
+            raise failure
+        return result
 
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
@@ -2579,7 +2903,11 @@ class HostStore:
                     ("inspect", "browser.inspect"),
                     ("control", "browser.control"),
                     ("browser", "browser.open"),
-                }:
+                    ("mcp.call", "mcp.call"),
+                    ("mcp", "mcp.call"),
+                    ("mcp", "mcp"),
+                    ("mcp.call", "tools.mcp"),
+                } and not (capability.startswith("mcp.") and capability_class in {"mcp.call", capability}):
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
@@ -2947,7 +3275,15 @@ class HostStore:
             "sessionId": session["id"],
             "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
             "capability": capability,
-            "capabilityClass": capability if capability in {"provider.secret", "credentials.provider", "network.outbound", "credentials.user", "credentials.mcp"} else f"workspace.{capability}",
+            "capabilityClass": (
+                capability
+                if capability in {
+                    "provider.secret", "credentials.provider", "network.outbound",
+                    "credentials.user", "credentials.mcp", "browser.open", "browser.inspect",
+                    "browser.control", "mcp.call", "mcp",
+                } or capability.startswith("browser.") or capability.startswith("mcp.")
+                else f"workspace.{capability}"
+            ),
             "decision": decision,
             "outcome": outcome,
         }

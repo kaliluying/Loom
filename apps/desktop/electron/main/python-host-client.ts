@@ -238,6 +238,51 @@ export type BrowserActionAdmission = {
   errorCode: string;
 };
 
+export type McpServerRecordProto = {
+  id: string;
+  label: string;
+  transport: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  url: string;
+  headers: Record<string, string>;
+  timeoutSeconds: number;
+  enabled: boolean;
+  scopeJson: string;
+  description: string;
+  level: string;
+  projectPath: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+export type AdmitMcpToolInput = {
+  sessionId: string;
+  serverId: string;
+  toolName: string;
+  argumentsJson?: string;
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+  idempotencyKey?: string;
+  toolCallId?: string;
+};
+
+export type AdmitMcpToolResponse = {
+  admitted: boolean;
+  sessionId: string;
+  serverId: string;
+  toolName: string;
+  requiredCapability: string;
+  serverPrincipal: string;
+  admissionId: string;
+  eventRevision: number;
+  errorCode?: string;
+};
+
 export type HostNetworkResponse = {
   status: number;
   headers: Record<string, string>;
@@ -383,6 +428,11 @@ type HostStub = grpc.Client & {
   executeNetworkRequest: UnaryMethod;
   admitBrowserAction: UnaryMethod;
   recordArtifact: UnaryMethod;
+  listMcpServers: UnaryMethod;
+  getMcpServer: UnaryMethod;
+  setMcpServer: UnaryMethod;
+  deleteMcpServer: UnaryMethod;
+  admitMcpTool: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -484,7 +534,7 @@ export class PythonHostClient {
     sessionId: string,
     projectRoot: string,
     idempotencyKey?: string,
-    capability: "read" | "write" | "edit" | "shell" | "provider.secret" | "credentials.provider" | "network.outbound" | "credentials.user" | "credentials.mcp" | "browser.open" | "browser.inspect" | "browser.control" = "read",
+    capability: "read" | "write" | "edit" | "shell" | "provider.secret" | "credentials.provider" | "network.outbound" | "credentials.user" | "credentials.mcp" | "browser.open" | "browser.inspect" | "browser.control" | "mcp.call" | "mcp" | string = "read",
     capabilityClass?: string,
   ): Promise<HostCapabilityGrant> {
     const defaultClass =
@@ -493,8 +543,11 @@ export class PythonHostClient {
       capability === "network.outbound" ||
       capability === "credentials.user" ||
       capability === "credentials.mcp" ||
-      capability.startsWith("browser.")
-        ? capability
+      capability.startsWith("browser.") ||
+      capability === "mcp.call" ||
+      capability === "mcp" ||
+      capability.startsWith("mcp.")
+        ? (capability.startsWith("mcp.") || capability === "mcp" ? "mcp.call" : capability)
         : `workspace.${capability}`;
     return this.call("grantCapability", {
       sessionId,
@@ -934,6 +987,58 @@ export class PythonHostClient {
     }, signal);
   }
 
+  listMcpServers(input: { projectPath?: string; includeDisabled?: boolean } = {}, signal?: AbortSignal): Promise<{ servers: McpServerRecordProto[] }> {
+    return this.call("listMcpServers", {
+      projectPath: input.projectPath ?? "",
+      includeDisabled: input.includeDisabled ?? false,
+    }, signal);
+  }
+
+  getMcpServer(id: string, signal?: AbortSignal): Promise<{ server?: McpServerRecordProto; found: boolean }> {
+    return this.call("getMcpServer", { id }, signal);
+  }
+
+  setMcpServer(server: Partial<McpServerRecordProto> & { id: string; label: string; transport: string }, signal?: AbortSignal): Promise<{ server?: McpServerRecordProto; found: boolean }> {
+    return this.call("setMcpServer", {
+      server: {
+        id: server.id,
+        label: server.label,
+        transport: server.transport,
+        command: server.command ?? "",
+        args: server.args ?? [],
+        env: server.env ?? {},
+        url: server.url ?? "",
+        headers: server.headers ?? {},
+        timeoutSeconds: server.timeoutSeconds ?? 0,
+        enabled: server.enabled !== false,
+        scopeJson: server.scopeJson ?? "{}",
+        description: server.description ?? "",
+        level: server.level ?? "global",
+        projectPath: server.projectPath ?? "",
+      },
+    }, signal);
+  }
+
+  deleteMcpServer(id: string, signal?: AbortSignal): Promise<{ ok: boolean }> {
+    return this.call("deleteMcpServer", { id }, signal);
+  }
+
+  admitMcpTool(input: AdmitMcpToolInput, signal?: AbortSignal): Promise<AdmitMcpToolResponse> {
+    return this.call("admitMcpTool", {
+      sessionId: input.sessionId,
+      serverId: input.serverId,
+      toolName: input.toolName,
+      argumentsJson: input.argumentsJson ?? "",
+      turnId: input.turnId ?? "",
+      runtimeGeneration: input.runtimeGeneration ?? 0,
+      owner: input.owner ?? "",
+      leaseToken: input.leaseToken ?? "",
+      principal: input.principal ?? "",
+      idempotencyKey: input.idempotencyKey ?? "",
+      toolCallId: input.toolCallId ?? "",
+    }, signal);
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -949,7 +1054,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

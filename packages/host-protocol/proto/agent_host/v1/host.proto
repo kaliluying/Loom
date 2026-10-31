@@ -51,6 +51,11 @@ service HostControl {
   rpc ExecuteNetworkRequest(NetworkRequest) returns (NetworkResponse);
   rpc AdmitBrowserAction(BrowserActionRequest) returns (BrowserActionAdmission);
   rpc RecordArtifact(RecordArtifactRequest) returns (Artifact);
+  rpc ListMcpServers(ListMcpServersRequest) returns (McpServers);
+  rpc GetMcpServer(GetMcpServerRequest) returns (McpServerResponse);
+  rpc SetMcpServer(SetMcpServerRequest) returns (McpServerResponse);
+  rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
+  rpc AdmitMcpTool(AdmitMcpToolRequest) returns (AdmitMcpToolResponse);
 }
 
 message HealthRequest {}
@@ -699,4 +704,79 @@ message RecordArtifactRequest {
   string tool_call_id = 2;
   bytes data = 3;
   string media_type = 4;
+}
+
+message McpServerRecord {
+  string id = 1;
+  string label = 2;
+  string transport = 3;
+  string command = 4;
+  repeated string args = 5;
+  map<string, string> env = 6;
+  string url = 7;
+  map<string, string> headers = 8;
+  uint32 timeout_seconds = 9;
+  bool enabled = 10;
+  string scope_json = 11;
+  string description = 12;
+  string level = 13;
+  string project_path = 14;
+  int64 created_at_ms = 15;
+  int64 updated_at_ms = 16;
+}
+
+message ListMcpServersRequest {
+  string project_path = 1;
+  bool include_disabled = 2;
+}
+
+message McpServers {
+  repeated McpServerRecord servers = 1;
+}
+
+message GetMcpServerRequest {
+  string id = 1;
+}
+
+message McpServerResponse {
+  McpServerRecord server = 1;
+  bool found = 2;
+}
+
+message SetMcpServerRequest {
+  McpServerRecord server = 1;
+}
+
+message DeleteMcpServerRequest {
+  string id = 1;
+}
+
+message DeleteMcpServerResponse {
+  bool ok = 1;
+}
+
+message AdmitMcpToolRequest {
+  string session_id = 1;
+  string server_id = 2;
+  string tool_name = 3;
+  string arguments_json = 4;
+  string turn_id = 5;
+  int64 runtime_generation = 6;
+  string owner = 7;
+  string lease_token = 8;
+  string principal = 9;
+  string idempotency_key = 10;
+  string tool_call_id = 11;
+}
+
+message AdmitMcpToolResponse {
+  bool admitted = 1;
+  string session_id = 2;
+  string server_id = 3;
+  string tool_name = 4;
+  string required_capability = 5;
+  string server_principal = 6;
+  string admission_id = 7;
+  int64 event_revision = 8;
+  string error_code = 9;
 }

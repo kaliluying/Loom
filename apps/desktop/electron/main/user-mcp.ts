@@ -348,7 +348,7 @@ export class UserMcpRuntime {
     this.calls.cancelSession(sessionId);
   }
 
-  private findTool(fullName: string): { serverId: string; toolName: string } | undefined {
+  findTool(fullName: string): { serverId: string; toolName: string } | undefined {
     for (const [serverId, tools] of this.discoveredTools) {
       for (const toolName of tools) {
         if (userMcpToolName(serverId, toolName) === fullName) {

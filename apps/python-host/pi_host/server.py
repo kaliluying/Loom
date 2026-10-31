@@ -117,6 +117,27 @@ def _event_message(row):
         terminal=bool(row["terminal"]),
     )
 
+
+def _mcp_server_message(server: dict[str, Any]) -> host_pb2.McpServerRecord:
+    return host_pb2.McpServerRecord(
+        id=str(server.get("id") or ""),
+        label=str(server.get("label") or ""),
+        transport=str(server.get("transport") or "stdio"),
+        command=str(server.get("command") or ""),
+        args=list(server.get("args") or []),
+        env=dict(server.get("env") or {}),
+        url=str(server.get("url") or ""),
+        headers=dict(server.get("headers") or {}),
+        timeout_seconds=int(server.get("timeout_seconds") or 0),
+        enabled=bool(server.get("enabled", True)),
+        scope_json=str(server.get("scope_json") or "{}"),
+        description=str(server.get("description") or ""),
+        level=str(server.get("level") or "global"),
+        project_path=str(server.get("project_path") or ""),
+        created_at_ms=int(server.get("created_at_ms") or 0),
+        updated_at_ms=int(server.get("updated_at_ms") or 0),
+    )
+
 def _artifact_message(value):
     return host_pb2.Artifact(
         id=value["id"], session_id=value["sessionId"], size=value["size"],
@@ -222,6 +243,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "sessions", "workspace.read", "workspace.search", "workspace.write", "workspace.edit", "workspace.shell", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
                 "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
+                "browser", "mcp", "mcp.servers", "mcp.call",
             ],
         )
 
@@ -1123,6 +1145,108 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def ListMcpServers(self, request, context):
+        await self._authorize(context)
+        servers = self._store.list_mcp_servers(
+            project_path=request.project_path,
+            include_disabled=request.include_disabled,
+        )
+        return host_pb2.McpServers(servers=[_mcp_server_message(s) for s in servers])
+
+    async def GetMcpServer(self, request, context):
+        await self._authorize(context)
+        server = self._store.get_mcp_server(request.id)
+        if server is None:
+            return host_pb2.McpServerResponse(found=False)
+        return host_pb2.McpServerResponse(server=_mcp_server_message(server), found=True)
+
+    async def SetMcpServer(self, request, context):
+        await self._authorize(context)
+        try:
+            s_dict = {
+                "id": request.server.id,
+                "label": request.server.label,
+                "transport": request.server.transport,
+                "command": request.server.command,
+                "args": list(request.server.args),
+                "env": dict(request.server.env),
+                "url": request.server.url,
+                "headers": dict(request.server.headers),
+                "timeout_seconds": request.server.timeout_seconds,
+                "enabled": request.server.enabled,
+                "scope_json": request.server.scope_json,
+                "description": request.server.description,
+                "level": request.server.level,
+                "project_path": request.server.project_path,
+            }
+            updated = self._store.set_mcp_server(s_dict)
+            return host_pb2.McpServerResponse(server=_mcp_server_message(updated), found=True)
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+
+    async def DeleteMcpServer(self, request, context):
+        await self._authorize(context)
+        ok = self._store.delete_mcp_server(request.id)
+        return host_pb2.DeleteMcpServerResponse(ok=ok)
+
+    async def AdmitMcpTool(self, request, context):
+        await self._authorize(context)
+        expected_principal = "agent-runtime" if request.turn_id else "electron-main"
+        if request.principal not in ("", expected_principal):
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")
+        cancellation = threading.Event()
+        context.add_done_callback(lambda _: cancellation.set())
+        try:
+            result = await asyncio.to_thread(
+                self._store.admit_mcp_tool,
+                request.session_id,
+                request.server_id,
+                request.tool_name,
+                arguments_json=request.arguments_json,
+                turn_id=request.turn_id,
+                task_id="",
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                principal=expected_principal,
+                idempotency_key=request.idempotency_key,
+                tool_call_id=request.tool_call_id,
+                cancelled=cancellation.is_set,
+            )
+            return host_pb2.AdmitMcpToolResponse(
+                admitted=result["admitted"],
+                session_id=result["sessionId"],
+                server_id=result["serverId"],
+                tool_name=result["toolName"],
+                required_capability=result["requiredCapability"],
+                server_principal=result["serverPrincipal"],
+                admission_id=result["admissionId"],
+                event_revision=result["eventRevision"],
+                error_code=result.get("errorCode", ""),
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            if str(error).startswith("TASK_") or str(error) in {
+                "TURN_TASK", "TURN_INTERRUPTED", "TURN_TERMINAL", "RUNTIME_GENERATION",
+                "TURN_OWNER", "TURN_LEASE", "TURN_CANCELLED", "LEASE_EXPIRED",
+            }:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except InterruptedError:
+            await context.abort(grpc.StatusCode.CANCELLED, "MCP tool cancelled")
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        finally:
+            cancellation.set()
+
 
 
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
