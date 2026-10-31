@@ -203,6 +203,10 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
+const isPythonHostOptIn =
+  process.env.PI_DESKTOP_PYTHON_HOST_OPT_IN === "1" ||
+  process.env.PI_PYTHON_HOST_OPT_IN === "1" ||
+  process.argv.includes("--opt-in-python-host");
 const pythonHostProcess = new PythonHostProcess({
   dataDir,
   onStderr: (text) => logger.child("host", `[python-host] ${text}`),
@@ -834,6 +838,8 @@ const { startHost } = createHostRuntime({
   isQuitting: () => mainState.quitting,
   ensureSystemProxyRelay,
   pythonHost: pythonHostProcess,
+  browserHost,
+  isPythonHostOptIn,
 });
 
 runtimeLifecycle = createRuntimeLifecycle({
@@ -908,6 +914,7 @@ function registerIpc() {
     getMainWindow,
     getHost,
     getProjectGroupHost: () => mainState.runtimeState.projectGroupHost ?? null,
+    ...(isPythonHostOptIn ? { getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null } : {}),
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getBackendRouter: () => startupState.backendRouter,
@@ -1102,6 +1109,7 @@ registerShutdownHandlers({
   state: shutdownState,
   getHost,
   getPythonHost: () => mainState.pythonHost,
+  ...(isPythonHostOptIn ? { getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null } : {}),
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,

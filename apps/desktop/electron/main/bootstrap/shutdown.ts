@@ -36,6 +36,7 @@ export type ShutdownDependencies = {
   state: ShutdownState;
   getHost: () => HostProcess | null;
   getPythonHost: () => PythonHostProcess | null;
+  getPythonReadTurn?: () => { dispose(): Promise<void> } | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
   activeTurns: Map<string, string>;
@@ -64,6 +65,7 @@ export function registerShutdownHandlers({
   state,
   getHost,
   getPythonHost,
+  getPythonReadTurn,
   getSidecar,
   getMcpControl,
   activeTurns,
@@ -212,6 +214,7 @@ export function registerShutdownHandlers({
       await persistenceOutbox.flush(getHost);
       const hostShutdown = getHost()?.dispose();
       const pythonHostShutdown = getPythonHost()?.dispose();
+      const pythonReadTurnShutdown = getPythonReadTurn?.()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
       updater.dispose();
       // Plugin hosts are stopped as a shutdown, not left for the process teardown
@@ -228,6 +231,11 @@ export function registerShutdownHandlers({
         await hostShutdown;
       } catch (error) {
         logger.app("lifecycle", "warn", "host shutdown failed", { data: String(error) });
+      }
+      try {
+        await pythonReadTurnShutdown;
+      } catch (error) {
+        logger.app("lifecycle", "warn", "python read turn shutdown failed", { data: String(error) });
       }
       await pythonHostShutdown;
       await Promise.allSettled([

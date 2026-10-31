@@ -49,6 +49,7 @@ export type RegisterIpcDependencies = {
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   getProjectGroupHost: () => import("../project-group-host").ProjectGroupHost | null;
+  getPythonReadTurn?: () => import("../python-read-turn").PythonReadTurn | null;
   traySessions: ReturnType<typeof createTraySessions>;
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
@@ -101,6 +102,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     getHost,
     getProjectGroupHost,
+    getPythonReadTurn,
     getSidecar,
     getAgentHostBridge,
     getBackendRouter,
@@ -277,8 +279,19 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     setViewingSessionId: setNotificationViewingSessionId,
     sendToRenderer,
   });
+  const pythonReadTurn = getPythonReadTurn
+    ? new Proxy({} as import("../python-read-turn").PythonReadTurn, {
+        get(_target, prop) {
+          const target = getPythonReadTurn();
+          if (!target) throw new Error("Python Host is unavailable");
+          const val = Reflect.get(target, prop);
+          return typeof val === "function" ? val.bind(target) : val;
+        },
+      })
+    : undefined;
   registerSessionIpc({
     registrar,
+    pythonReadTurn,
     getHost,
     getSidecar,
     dataDir,
@@ -373,6 +386,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerScheduledIpc({
     registrar,
     getHost,
+    pythonReadTurn,
     scheduledRunsBySession,
     isQuitting: dependencies.isQuitting,
     invoke: async (channel, args) => {
@@ -425,6 +439,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   });
   registerAgentIpc({
     registrar,
+    pythonReadTurn,
     getHost,
     getSidecar,
     getAgentHostBridge,

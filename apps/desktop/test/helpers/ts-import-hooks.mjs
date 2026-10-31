@@ -23,6 +23,13 @@ export async function resolve(specifier, context, next) {
         ? null
         : `${specifier}.ts`;
     if (typescript === null) throw error;
-    return next(typescript, context);
+    try {
+      return await next(typescript, context);
+    } catch (tsError) {
+      if (!/\.[a-z]+$/i.test(specifier)) {
+        return next(`${specifier}/index.ts`, context);
+      }
+      throw tsError;
+    }
   }
 }

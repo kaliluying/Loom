@@ -832,6 +832,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.plansPending, async (input: { sessionId?: string } = {}) => {
+    if (pythonReadTurn) return pythonReadTurn.plansPending(String(input?.sessionId ?? ""));
     if (!host) throw new Error("host unavailable");
     return host.call("plans.pending", {
       ...(typeof input.sessionId === "string" && input.sessionId.trim()
@@ -841,6 +842,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.plansResolve, async (resolution: PlanResolveRequest) => {
+    if (pythonReadTurn) return pythonReadTurn.plansResolve(resolution);
     if (!host) throw new Error("host unavailable");
     const proposalId = String(resolution?.proposalId ?? "").trim();
     if (!proposalId) throw new Error("proposalId required");

@@ -1,11 +1,13 @@
 import { IPC } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import type { PythonReadTurn } from "../python-read-turn";
 import { executeScheduledTask } from "../runtime/scheduled-runner";
 
 export type ScheduledIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
+  pythonReadTurn?: PythonReadTurn;
   scheduledRunsBySession: Map<string, string>;
   invoke: (channel: string, args: readonly unknown[]) => Promise<unknown>;
   isQuitting: () => boolean;
@@ -14,6 +16,7 @@ export type ScheduledIpcDependencies = {
 export function registerScheduledIpc({
   registrar,
   getHost,
+  pythonReadTurn,
   scheduledRunsBySession,
   invoke,
   isQuitting,
@@ -25,6 +28,7 @@ export function registerScheduledIpc({
   registrar.handle(
     IPC.invoke.scheduledListRuns,
     async (options: { taskId?: unknown; limit?: unknown; latestPerTask?: unknown } = {}) => {
+      if (pythonReadTurn) return pythonReadTurn.listScheduledRuns(options as any);
       const host = getHost();
       if (!host) throw new Error("host unavailable");
       const taskId = typeof options?.taskId === "string" ? options.taskId.trim() : "";
@@ -41,6 +45,7 @@ export function registerScheduledIpc({
   );
   registrar.handle(IPC.invoke.scheduledExecute, async (id: string, automatic = false) => {
     if (typeof id !== "string" || typeof automatic !== "boolean") throw new Error("invalid task request");
+    if (pythonReadTurn) return pythonReadTurn.executeScheduledTask(id, automatic);
     const host = getHost();
     if (!host) throw new Error("host unavailable");
     return executeScheduledTask({
@@ -54,24 +59,33 @@ export function registerScheduledIpc({
   };
 
   handle(IPC.invoke.scheduledList, async (host: HostProcess | null) => {
+    if (pythonReadTurn) return pythonReadTurn.listScheduled();
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.list");
   });
   handle(IPC.invoke.scheduledCreate, async (host: HostProcess | null, input: any = {}) => {
+    if (pythonReadTurn) return pythonReadTurn.createScheduled(input);
     if (!host) throw new Error("host unavailable");
     const prompt = String(input.prompt || "").trim();
     if (!prompt) throw new Error("prompt required");
     return host.call("scheduled.create", { ...input, prompt });
   });
   handle(IPC.invoke.scheduledUpdate, async (host: HostProcess | null, input: any = {}) => {
+    if (pythonReadTurn) return pythonReadTurn.updateScheduled(input);
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.update", input);
   });
   handle(IPC.invoke.scheduledDelete, async (host: HostProcess | null, id: string) => {
+    if (pythonReadTurn) return pythonReadTurn.deleteScheduled(id);
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.delete", { id });
   });
   handle(IPC.invoke.scheduledRun, async (host: HostProcess | null, id: string) => {
+    if (pythonReadTurn) {
+      const result = await pythonReadTurn.runScheduled(id);
+      scheduledRunsBySession.set(result.sessionId, result.runId);
+      return result;
+    }
     if (!host) throw new Error("host unavailable");
     const result = await host.call<{
       sessionId: string;

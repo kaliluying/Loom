@@ -21,6 +21,7 @@ import type { StartupState } from "./startup";
 import type { ShutdownState } from "./shutdown";
 import type { HostProcess } from "../host-process";
 import type { PythonHostProcess } from "../python-host-process";
+import type { PythonReadTurn } from "../python-read-turn";
 import type { ProjectGroupHost } from "../project-group-host";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { AgentHostBridge } from "../agent-host-bridge";
@@ -69,6 +70,7 @@ export class MainProcessState {
 
   host: HostProcess | null = null;
   pythonHost: PythonHostProcess | null = null;
+  pythonReadTurn: PythonReadTurn | null = null;
   projectGroupHost: ProjectGroupHost | null = null;
   sidecar: AgentSidecar | null = null;
   mcpControl: McpControlServer | null = null;
@@ -291,6 +293,12 @@ export class MainProcessState {
       },
       set projectGroupHost(value) {
         self.projectGroupHost = value;
+      },
+      get pythonReadTurn() {
+        return self.pythonReadTurn;
+      },
+      set pythonReadTurn(value) {
+        self.pythonReadTurn = value;
       },
       get sidecar() {
         return self.sidecar;

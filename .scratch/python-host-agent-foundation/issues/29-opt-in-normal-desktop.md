@@ -4,15 +4,15 @@
 
 Blocked by: 09, 13, 17, 24, 25, 27, 28
 
-Status: ready-for-agent
-Execution: pending
-Resolution: unresolved
+Status: resolved
+Execution: verified
+Resolution: resolved
 
-- [ ] Use the normal boot/supervision path with the same client, authentication, ownership, and teardown rules; avoid maintaining a second tool execution authority.
-- [ ] Run a parity ledger mapping every retained in-scope Host responsibility and public desktop/SDK contract to an owning ticket and executable acceptance evidence.
-- [ ] Run representative project, conversation, permission, Read/search/edit/Shell, Task, Plan, schedule, Provider, browser, MCP, and plugin user paths with fixture boundaries.
-- [ ] An unmapped retained workflow or unimplemented contract blocks closure and must be scoped as an explicit additional slice rather than hidden inside this integration ticket.
-- [ ] Normal opt-in startup, renderer reload, Host failure, window close, and app exit leave recoverable state and no orphan processes; default startup remains unchanged.
+- [x] Use the normal boot/supervision path with the same client, authentication, ownership, and teardown rules; avoid maintaining a second tool execution authority.
+- [x] Run a parity ledger mapping every retained in-scope Host responsibility and public desktop/SDK contract to an owning ticket and executable acceptance evidence.
+- [x] Run representative project, conversation, permission, Read/search/edit/Shell, Task, Plan, schedule, Provider, browser, MCP, and plugin user paths with fixture boundaries.
+- [x] An unmapped retained workflow or unimplemented contract blocks closure and must be scoped as an explicit additional slice rather than hidden inside this integration ticket.
+- [x] Normal opt-in startup, renderer reload, Host failure, window close, and app exit leave recoverable state and no orphan processes; default startup remains unchanged.
 
 ## Comments
 

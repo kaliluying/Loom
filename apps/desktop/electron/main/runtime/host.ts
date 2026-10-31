@@ -11,6 +11,8 @@ import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { createRemoteWorkspaceToolRelay, type RemoteWorkspaceToolRequest } from "../remote/remote-workspace-tools";
 import type { PythonHostProcess } from "../python-host-process";
 import { initializeProjectGroups } from "../project-group-host";
+import { PythonReadTurn } from "../python-read-turn";
+import type { BrowserHost } from "../browser-host";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -47,6 +49,8 @@ export type HostRuntimeDependencies = {
   isQuitting: () => boolean;
   ensureSystemProxyRelay: () => Promise<string>;
   pythonHost: PythonHostProcess;
+  browserHost?: BrowserHost;
+  isPythonHostOptIn?: boolean;
 };
 
 export function createHostRuntime({
@@ -74,6 +78,8 @@ export function createHostRuntime({
   isQuitting,
   ensureSystemProxyRelay,
   pythonHost,
+  browserHost,
+  isPythonHostOptIn,
 }: HostRuntimeDependencies): {
   wireHost: (host: HostProcess) => void;
   startHost: () => Promise<void>;
@@ -402,6 +408,19 @@ export function createHostRuntime({
       logger.app("runtime", "info", "project groups migrated to Python Host", {
         data: migration,
       });
+      if (isPythonHostOptIn) {
+        const pythonClient = await pythonHost.start();
+        runtimeState.pythonReadTurn = new PythonReadTurn({
+          client: pythonClient,
+          provider: {},
+          browserHost,
+          userMcp,
+          pluginRuntime: plugins,
+          emit: emitAgentEvent,
+          onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+        });
+        logger.app("runtime", "info", "Python Host opt-in initialized for normal desktop");
+      }
     } catch (error) {
       // Preserve an established Python route across Rust restarts: unavailable
       // migrated data must not become a stale Rust compatibility read.

@@ -29,6 +29,18 @@ type PendingRead = {
   settle: (decision: string) => void;
 };
 
+export type PythonReadTurnOptions = {
+  client: PythonHostClient;
+  provider?: Record<string, unknown>;
+  emit: (event: AgentEventEnvelope) => void;
+  onStderr?: (text: string) => void;
+  browserHost?: any;
+  userMcp?: any;
+  pluginRuntime?: any;
+  agent?: PythonHostAgent;
+  resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
+};
+
 /** Isolated development route; normal desktop registration does not enable it. */
 export class PythonReadTurn {
   private readonly options: {
@@ -36,6 +48,7 @@ export class PythonReadTurn {
     provider: Record<string, unknown>;
     emit: (event: AgentEventEnvelope) => void;
     onStderr?: (text: string) => void;
+    resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
   };
   private readonly agent: PythonHostAgent;
   private readonly pending = new Map<string, PendingRead>();
@@ -45,16 +58,20 @@ export class PythonReadTurn {
   private readonly messages = new Map<string, Map<string, UiMessage>>();
   private disposed = false;
 
-  constructor(options: {
-    client: PythonHostClient;
-    provider: Record<string, unknown>;
-    emit: (event: AgentEventEnvelope) => void;
-    onStderr?: (text: string) => void;
-  }) {
-    this.options = options;
-    this.agent = new PythonHostAgent({
+  constructor(options: PythonReadTurnOptions) {
+    this.options = {
+      client: options.client,
+      provider: options.provider ?? {},
+      emit: options.emit,
+      onStderr: options.onStderr,
+      resolveSessionSettings: options.resolveSessionSettings,
+    };
+    this.agent = options.agent ?? new PythonHostAgent({
       client: options.client,
       onStderr: options.onStderr,
+      browserHost: options.browserHost,
+      userMcp: options.userMcp,
+      pluginRuntime: options.pluginRuntime,
       onEvent: (event) => this.onEvent(event),
       beforeTool: (input) => this.confirmTool(input),
     });
@@ -178,9 +195,10 @@ export class PythonReadTurn {
         createdAt: new Date().toISOString(), status: "complete",
       };
       this.messages.get(request.sessionId)!.set(user.id, user);
+      const resolvedProvider = (await this.options.resolveSessionSettings?.(request.sessionId)) ?? this.options.provider;
       const turn = await this.agent.runTurn({
         sessionId: request.sessionId, content: request.content,
-        projectPath: session.projectRoot, provider: this.options.provider,
+        projectPath: session.projectRoot, provider: resolvedProvider,
         userMessageId: user.id,
         onAccepted: (admission) => {
           this.options.emit?.({
