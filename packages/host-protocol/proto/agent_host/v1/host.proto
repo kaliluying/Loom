@@ -49,6 +49,8 @@ service HostControl {
   rpc ListCredentials(ListCredentialsRequest) returns (CredentialsResponse);
   rpc ResolveCredential(ResolveCredentialRequest) returns (ResolveCredentialResponse);
   rpc ExecuteNetworkRequest(NetworkRequest) returns (NetworkResponse);
+  rpc AdmitBrowserAction(BrowserActionRequest) returns (BrowserActionAdmission);
+  rpc RecordArtifact(RecordArtifactRequest) returns (Artifact);
 }
 
 message HealthRequest {}
@@ -664,4 +666,37 @@ message NetworkResponse {
   bool truncated = 6;
   string result_hash = 7;
   string error_code = 8;
+}
+
+message BrowserActionRequest {
+  string session_id = 1;
+  string action = 2;
+  string url = 3;
+  string path = 4;
+  string turn_id = 5;
+  int64 runtime_generation = 6;
+  string owner = 7;
+  string lease_token = 8;
+  string principal = 9;
+  string idempotency_key = 10;
+  string tool_call_id = 11;
+  string target_details_json = 12;
+}
+
+message BrowserActionAdmission {
+  bool admitted = 1;
+  string session_id = 2;
+  string action = 3;
+  string required_capability = 4;
+  string target = 5;
+  string admission_id = 6;
+  int64 event_revision = 7;
+  string error_code = 8;
+}
+
+message RecordArtifactRequest {
+  string session_id = 1;
+  string tool_call_id = 2;
+  bytes data = 3;
+  string media_type = 4;
 }

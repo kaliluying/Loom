@@ -1051,6 +1051,80 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
 
 
+    async def AdmitBrowserAction(self, request, context):
+        await self._authorize(context)
+        expected_principal = "agent-runtime" if request.turn_id else "electron-main"
+        if request.principal not in ("", expected_principal):
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")
+        cancellation = threading.Event()
+        context.add_done_callback(lambda _: cancellation.set())
+        try:
+            result = await asyncio.to_thread(
+                self._store.admit_browser_action,
+                request.session_id,
+                request.action,
+                url=request.url,
+                path=request.path,
+                turn_id=request.turn_id,
+                task_id="",
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                principal=expected_principal,
+                idempotency_key=request.idempotency_key,
+                tool_call_id=request.tool_call_id,
+                target_details_json=request.target_details_json,
+                cancelled=cancellation.is_set,
+            )
+            return host_pb2.BrowserActionAdmission(
+                admitted=result["admitted"],
+                session_id=result["sessionId"],
+                action=result["action"],
+                required_capability=result["requiredCapability"],
+                target=result["target"],
+                admission_id=result["admissionId"],
+                event_revision=result["eventRevision"],
+                error_code=result.get("errorCode", ""),
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            if str(error).startswith("TASK_") or str(error) in {
+                "TURN_TASK", "TURN_INTERRUPTED", "TURN_TERMINAL", "RUNTIME_GENERATION",
+                "TURN_OWNER", "TURN_LEASE", "TURN_CANCELLED", "LEASE_EXPIRED",
+            }:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except InterruptedError:
+            await context.abort(grpc.StatusCode.CANCELLED, "Browser action cancelled")
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        finally:
+            cancellation.set()
+
+    async def RecordArtifact(self, request, context):
+        await self._authorize(context)
+        try:
+            result = await asyncio.to_thread(
+                self._store.record_artifact,
+                request.session_id,
+                request.tool_call_id,
+                request.data,
+                request.media_type or "image/png",
+            )
+            return _artifact_message(result)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
     if os.name == "nt":
         raise RuntimeError("Named Pipe transport is not implemented in the Python Host yet")

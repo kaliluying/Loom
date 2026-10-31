@@ -14,6 +14,7 @@ from .artifacts import ArtifactStore, needs_artifact
 import http.client
 import socket
 import urllib.parse
+import urllib.request
 from .secrets import SecretStore, secret_ref_for_provider, secret_ref_for_provider_oauth, secret_ref_for_credential
 from .workspace_edit import execute_edit
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
@@ -1824,6 +1825,185 @@ class HostStore:
                     )
             raise
 
+    def admit_browser_action(
+        self,
+        session_id: str,
+        action: str,
+        url: str = "",
+        path: str = "",
+        *,
+        turn_id: str = "",
+        task_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+        principal: str = "electron-main",
+        idempotency_key: str = "",
+        tool_call_id: str = "",
+        target_details_json: str = "",
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> dict[str, Any]:
+        if principal not in {"electron-main", "agent-runtime"}:
+            raise PermissionError("unauthorized principal")
+        session = self.get_session(session_id)
+        if turn_id:
+            self._turn_for_lease(
+                turn_id=turn_id,
+                session_id=session_id,
+                task_id=task_id,
+                runtime_generation=runtime_generation,
+                owner=owner,
+                lease_token=lease_token,
+            )
+
+        act = action.strip()
+        if act not in {"navigate", "snapshot", "screenshot", "click", "fill", "evaluate", "console", "cdp"}:
+            raise ValueError(f"unsupported browser action: {action}")
+
+        if act == "navigate":
+            req_cap_class = "browser.open"
+            allowed_caps = {("browser.open", "browser.open"), ("open", "browser.open"), ("browser", "browser.open")}
+        elif act in {"snapshot", "screenshot", "console", "evaluate"}:
+            req_cap_class = "browser.inspect"
+            allowed_caps = {
+                ("browser.inspect", "browser.inspect"), ("inspect", "browser.inspect"),
+                ("browser.control", "browser.control"), ("control", "browser.control"),
+            }
+        else:
+            req_cap_class = "browser.control"
+            allowed_caps = {("browser.control", "browser.control"), ("control", "browser.control")}
+
+        has_cap = False
+        with self._lock:
+            for cap_name, cap_cls in allowed_caps:
+                row = self._connection.execute(
+                    "SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = ? AND capability_class = ? AND revoked = 0 LIMIT 1",
+                    (session_id, cap_name, cap_cls),
+                ).fetchone()
+                if row is not None:
+                    has_cap = True
+                    break
+
+        raw_url = url.strip()
+        raw_path = path.strip()
+        target_summary = (raw_url or raw_path) if act == "navigate" else act
+        failure = None
+
+        if not has_cap:
+            failure = PermissionError(f"capability {req_cap_class} not granted")
+        elif act == "navigate":
+            if not raw_url and not raw_path:
+                failure = ValueError("navigate requires url or path")
+            elif raw_url:
+                parsed = urllib.parse.urlsplit(raw_url)
+                if parsed.scheme not in {"http", "https", "file"}:
+                    failure = ValueError(f"disallowed URL scheme: {parsed.scheme}")
+                elif parsed.scheme in {"http", "https"}:
+                    host = (parsed.hostname or "").lower()
+                    cloud_metadata_hosts = {
+                        "169.254.169.254", "metadata.google.internal", "metadata",
+                        "instance-data", "100.100.100.200", "fd00:ec2::254",
+                    }
+                    if host in cloud_metadata_hosts:
+                        failure = PermissionError("access to cloud metadata host is disallowed")
+                    else:
+                        target_summary = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+                elif parsed.scheme == "file":
+                    file_path = urllib.request.url2pathname(parsed.path)
+                    root = Path(session["project_root"]).resolve()
+                    candidate = Path(file_path).resolve()
+                    try:
+                        candidate.relative_to(root)
+                        target_summary = f"file://{candidate}"
+                    except ValueError:
+                        failure = PermissionError("file target is outside project workspace")
+                    if failure is None and candidate.exists():
+                        try:
+                            candidate.resolve().relative_to(root)
+                        except ValueError:
+                            failure = PermissionError("file target is outside project workspace")
+            elif raw_path:
+                root = Path(session["project_root"]).resolve()
+                candidate = (root / raw_path).resolve()
+                try:
+                    candidate.relative_to(root)
+                    target_summary = raw_path
+                except ValueError:
+                    failure = PermissionError("file target is outside project workspace")
+                if failure is None and candidate.exists():
+                    try:
+                        candidate.resolve().relative_to(root)
+                    except ValueError:
+                        failure = PermissionError("file target is outside project workspace")
+
+        if cancelled():
+            raise InterruptedError("BROWSER_ACTION_CANCELLED")
+
+        request_hash = ""
+        if idempotency_key:
+            req_data = f"{session_id}:{act}:{url}:{path}:{turn_id}:{idempotency_key}"
+            request_hash = hashlib.sha256(req_data.encode("utf-8")).hexdigest()
+            with self._lock:
+                prev = self._command_result(idempotency_key, request_hash)
+                if prev is not None:
+                    return prev
+
+        with self._lock, self._connection:
+            if failure is not None:
+                audit = self._audit_payload(
+                    session, "denied", "denied", principal=principal,
+                ) | {
+                    "action": act,
+                    "requiredCapability": req_cap_class,
+                    "target": target_summary,
+                    "toolCallId": tool_call_id,
+                    "reason": str(failure),
+                }
+                self._append_event("audit.browser.denied", session_id, audit)
+            else:
+                admission_id = self._id("adm_browser")
+                audit = self._audit_payload(
+                    session, "allowed", "succeeded", principal=principal,
+                ) | {
+                    "action": act,
+                    "requiredCapability": req_cap_class,
+                    "target": target_summary,
+                    "toolCallId": tool_call_id,
+                    "admissionId": admission_id,
+                }
+                revision = self._append_event("audit.browser.action", session_id, audit)
+                result = {
+                    "admitted": True,
+                    "sessionId": session_id,
+                    "action": act,
+                    "requiredCapability": req_cap_class,
+                    "target": target_summary,
+                    "admissionId": admission_id,
+                    "eventRevision": revision,
+                    "errorCode": "",
+                }
+                if idempotency_key:
+                    self._connection.execute(
+                        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                        (idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+                    )
+        if failure is not None:
+            raise failure
+        return result
+
+    def record_artifact(
+        self,
+        session_id: str,
+        tool_call_id: str,
+        data: bytes,
+        media_type: str = "image/png",
+        principal: str = "electron-main",
+    ) -> dict[str, Any]:
+        if principal not in {"electron-main", "agent-runtime"}:
+            raise PermissionError("unauthorized principal")
+        self.get_session(session_id)
+        return self._artifacts.put(session_id, tool_call_id, data, media_type=media_type)
+
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
             self.get_session(session_id)
@@ -2392,13 +2572,20 @@ class HostStore:
                     ("network.outbound", "network.outbound"),
                     ("credentials.user", "credentials.user"),
                     ("credentials.mcp", "credentials.mcp"),
+                    ("browser.open", "browser.open"),
+                    ("browser.inspect", "browser.inspect"),
+                    ("browser.control", "browser.control"),
+                    ("open", "browser.open"),
+                    ("inspect", "browser.inspect"),
+                    ("control", "browser.control"),
+                    ("browser", "browser.open"),
                 }:
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
                 self._append_event(
                     "audit.capability.denied", session_id,
-                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell", "provider.secret", "credentials.provider", "network.outbound", "credentials.user", "credentials.mcp"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
+                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell", "provider.secret", "credentials.provider", "network.outbound", "credentials.user", "credentials.mcp", "browser.open", "browser.inspect", "browser.control", "open", "inspect", "control", "browser"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
                 )
             else:
                 now = self._now_ms()

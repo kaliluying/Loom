@@ -235,7 +235,7 @@ export class PythonReadTurn {
   }
 
   private async confirmTool(input: {
-    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash";
+    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser";
     sessionId: string; turnId: string; toolCallId: string;
     args: Record<string, unknown>; signal: AbortSignal;
   }): Promise<(() => Promise<void>) | undefined> {
@@ -271,7 +271,7 @@ export class PythonReadTurn {
     const session = await this.options.client.getSession(input.sessionId);
     const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId,
       input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep"
-        ? "read" : input.toolName === "Write" ? "write" : input.toolName === "Edit" ? "edit" : "shell");
+        ? "read" : input.toolName === "Write" ? "write" : input.toolName === "Edit" ? "edit" : input.toolName === "Bash" ? "shell" : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect"));
     if (input.signal.aborted) {
       await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
       throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });

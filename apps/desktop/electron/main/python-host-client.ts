@@ -212,6 +212,32 @@ export type HostNetworkRequest = {
   principal?: string;
 };
 
+export type BrowserActionInput = {
+  sessionId: string;
+  action: string;
+  url?: string;
+  path?: string;
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+  idempotencyKey?: string;
+  toolCallId?: string;
+  targetDetailsJson?: string;
+};
+
+export type BrowserActionAdmission = {
+  admitted: boolean;
+  sessionId: string;
+  action: string;
+  requiredCapability: string;
+  target: string;
+  admissionId: string;
+  eventRevision: number;
+  errorCode: string;
+};
+
 export type HostNetworkResponse = {
   status: number;
   headers: Record<string, string>;
@@ -355,6 +381,8 @@ type HostStub = grpc.Client & {
   listCredentials: UnaryMethod;
   resolveCredential: UnaryMethod;
   executeNetworkRequest: UnaryMethod;
+  admitBrowserAction: UnaryMethod;
+  recordArtifact: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -456,7 +484,7 @@ export class PythonHostClient {
     sessionId: string,
     projectRoot: string,
     idempotencyKey?: string,
-    capability: "read" | "write" | "edit" | "shell" | "provider.secret" | "credentials.provider" | "network.outbound" | "credentials.user" | "credentials.mcp" = "read",
+    capability: "read" | "write" | "edit" | "shell" | "provider.secret" | "credentials.provider" | "network.outbound" | "credentials.user" | "credentials.mcp" | "browser.open" | "browser.inspect" | "browser.control" = "read",
     capabilityClass?: string,
   ): Promise<HostCapabilityGrant> {
     const defaultClass =
@@ -464,7 +492,8 @@ export class PythonHostClient {
       capability === "credentials.provider" ||
       capability === "network.outbound" ||
       capability === "credentials.user" ||
-      capability === "credentials.mcp"
+      capability === "credentials.mcp" ||
+      capability.startsWith("browser.")
         ? capability
         : `workspace.${capability}`;
     return this.call("grantCapability", {
@@ -879,6 +908,32 @@ export class PythonHostClient {
     return this.call("executeNetworkRequest", input, signal);
   }
 
+  admitBrowserAction(input: BrowserActionInput, signal?: AbortSignal): Promise<BrowserActionAdmission> {
+    return this.call("admitBrowserAction", {
+      sessionId: input.sessionId,
+      action: input.action,
+      url: input.url ?? "",
+      path: input.path ?? "",
+      turnId: input.turnId ?? "",
+      runtimeGeneration: input.runtimeGeneration ?? 0,
+      owner: input.owner ?? "",
+      leaseToken: input.leaseToken ?? "",
+      principal: input.principal ?? "",
+      idempotencyKey: input.idempotencyKey ?? "",
+      toolCallId: input.toolCallId ?? "",
+      targetDetailsJson: input.targetDetailsJson ?? "",
+    }, signal);
+  }
+
+  recordArtifact(sessionId: string, toolCallId: string, data: Buffer | Uint8Array, mediaType?: string, signal?: AbortSignal): Promise<ToolArtifactMetadata> {
+    return this.call("recordArtifact", {
+      sessionId,
+      toolCallId,
+      data,
+      mediaType: mediaType || "image/png",
+    }, signal);
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -894,7 +949,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

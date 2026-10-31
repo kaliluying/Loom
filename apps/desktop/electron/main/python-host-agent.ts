@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises";
 import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
 import { AgentSidecar } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@pi-desktop/host-runtime";
+import type { BrowserHost } from "./browser-host.ts";
 import {
   PythonHostClient,
   type HostSession,
@@ -40,8 +41,9 @@ type PythonHostAgentOptions = {
   owner?: string;
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
+  browserHost?: BrowserHost;
   beforeTool?: (input: {
-    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash";
+    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser";
     sessionId: string;
     turnId: string;
     toolCallId: string;
@@ -302,7 +304,7 @@ export class PythonHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash") {
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser") {
             return {
               ok: false,
               denied: true,
@@ -338,6 +340,133 @@ export class PythonHostAgent {
               errorCode: "INVALID_ARGUMENT",
               content: `${toolName} arguments must be an object.`,
             } as T;
+          }
+
+          if (toolName === "Browser") {
+            const action = String((args as { action?: unknown }).action ?? "").trim();
+            if (!action) {
+              return {
+                ok: false,
+                denied: true,
+                isError: true,
+                errorCode: "INVALID_ARGUMENT",
+                content: "Browser tool requires an action.",
+              } as T;
+            }
+            const toolController = new AbortController();
+            const toolKey = toolScopeKey(task?.taskId, toolCallId);
+            active.toolAborts.set(toolKey, toolController);
+            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
+            let release: (() => Promise<void>) | undefined;
+            try {
+              release = await this.options.beforeTool?.({
+                toolName: "Browser",
+                sessionId: input.sessionId,
+                turnId,
+                toolCallId,
+                args: args as Record<string, unknown>,
+                signal,
+              });
+              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+              if (!this.options.browserHost) {
+                return {
+                  ok: false,
+                  denied: false,
+                  isError: true,
+                  errorCode: "UNAVAILABLE",
+                  content: "Browser host is unavailable.",
+                } as T;
+              }
+              await active.withLease(() => this.options.client.admitBrowserAction({
+                sessionId: input.sessionId,
+                action,
+                url: typeof (args as { url?: unknown }).url === "string" ? (args as { url?: string }).url : undefined,
+                path: typeof (args as { path?: unknown }).path === "string" ? (args as { path?: string }).path : undefined,
+                turnId: active.admission.turnId,
+                runtimeGeneration: active.admission.runtimeGeneration,
+                owner: active.admission.owner,
+                leaseToken: active.admission.leaseToken,
+                principal: "agent-runtime",
+                idempotencyKey: toolCallId,
+                toolCallId,
+              }, signal));
+
+              const browserHost = this.options.browserHost;
+              let payload: Record<string, unknown> = { ok: true, action };
+              switch (action) {
+                case "navigate": {
+                  const state = await browserHost.navigate({
+                    url: (args as { url?: string }).url,
+                    path: (args as { path?: string }).path,
+                  }, input.sessionId);
+                  payload = { ok: true, action, state };
+                  break;
+                }
+                case "snapshot": {
+                  const tree = await browserHost.snapshot(input.sessionId);
+                  payload = { ok: true, action, ...tree };
+                  break;
+                }
+                case "screenshot": {
+                  const shot = await browserHost.screenshot({
+                    fullPage: (args as { fullPage?: boolean }).fullPage === true,
+                  }, input.sessionId);
+                  payload = {
+                    ok: true,
+                    action,
+                    text: shot.path
+                      ? `Captured screenshot (${shot.mimeType}) saved at ${shot.path}.`
+                      : `Captured screenshot (${shot.mimeType}).`,
+                    path: shot.path,
+                    mimeType: shot.mimeType,
+                    images: [{ mimeType: shot.mimeType, data: shot.data }],
+                  };
+                  break;
+                }
+                case "click": {
+                  await browserHost.click(String((args as { uid?: unknown }).uid ?? ""), input.sessionId);
+                  payload = { ok: true, action, uid: (args as { uid?: unknown }).uid };
+                  break;
+                }
+                case "fill": {
+                  await browserHost.fill(String((args as { uid?: unknown }).uid ?? ""), String((args as { text?: unknown }).text ?? ""), input.sessionId);
+                  payload = { ok: true, action, uid: (args as { uid?: unknown }).uid };
+                  break;
+                }
+                case "evaluate": {
+                  const res = await browserHost.evaluate(String((args as { expression?: unknown }).expression ?? ""), input.sessionId);
+                  payload = { ok: true, action, result: res };
+                  break;
+                }
+                case "console": {
+                  const limit = typeof (args as { limit?: unknown }).limit === "number" ? (args as { limit?: number }).limit : undefined;
+                  const logs = browserHost.console(limit, input.sessionId);
+                  payload = { ok: true, action, ...logs };
+                  break;
+                }
+                case "cdp": {
+                  const res = await browserHost.cdpCommand(String((args as { method?: unknown }).method ?? ""), (args as { params?: unknown }).params, input.sessionId);
+                  payload = { ok: true, action, result: res };
+                  break;
+                }
+                default:
+                  return { ok: false, isError: true, errorCode: "INVALID_ARGUMENT", content: `unknown action "${action}"` } as T;
+              }
+              return payload as T;
+            } catch (err: any) {
+              const details = err?.details || err?.message || String(err);
+              const isDenied = err?.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace");
+              return {
+                ok: false,
+                denied: isDenied,
+                isError: true,
+                errorCode: err?.details || (err?.code ? String(err.code) : "BROWSER_ERROR"),
+                content: details,
+              } as T;
+            } finally {
+              active.toolAborts.delete(toolKey);
+              if (release) await release().catch(() => undefined);
+            }
           }
           const path = (args as { path?: unknown }).path;
           const filePath = typeof path === "string" ? path : "";

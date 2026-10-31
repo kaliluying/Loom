@@ -60,6 +60,7 @@ class ArtifactStore:
         tool_call_id: str,
         data: bytes,
         *,
+        media_type: str = "",
         cancelled: Callable[[], bool] = lambda: False,
     ) -> dict:
         if len(data) > MAX_ARTIFACT_BYTES:
@@ -87,13 +88,14 @@ class ArtifactStore:
                 os.fsync(directory_fd)
             finally:
                 os.close(directory_fd)
-            media_type = "text/plain; charset=utf-8"
-            try:
-                data.decode("utf-8", errors="strict")
-                if b"\0" in data:
+            if not media_type:
+                media_type = "text/plain; charset=utf-8"
+                try:
+                    data.decode("utf-8", errors="strict")
+                    if b"\0" in data:
+                        media_type = "application/octet-stream"
+                except UnicodeDecodeError:
                     media_type = "application/octet-stream"
-            except UnicodeDecodeError:
-                media_type = "application/octet-stream"
             result = {
                 "id": artifact_id, "sessionId": session_id,
                 "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),

@@ -264,6 +264,16 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.NetworkRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.NetworkResponse.FromString,
                 _registered_method=True)
+        self.AdmitBrowserAction = channel.unary_unary(
+                '/agent_host.v1.HostControl/AdmitBrowserAction',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.BrowserActionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.BrowserActionAdmission.FromString,
+                _registered_method=True)
+        self.RecordArtifact = channel.unary_unary(
+                '/agent_host.v1.HostControl/RecordArtifact',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RecordArtifactRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Artifact.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -545,6 +555,18 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def AdmitBrowserAction(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RecordArtifact(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -777,6 +799,16 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ExecuteNetworkRequest,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.NetworkRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.NetworkResponse.SerializeToString,
+            ),
+            'AdmitBrowserAction': grpc.unary_unary_rpc_method_handler(
+                    servicer.AdmitBrowserAction,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.BrowserActionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.BrowserActionAdmission.SerializeToString,
+            ),
+            'RecordArtifact': grpc.unary_unary_rpc_method_handler(
+                    servicer.RecordArtifact,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RecordArtifactRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Artifact.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -2021,6 +2053,60 @@ class HostControl:
             '/agent_host.v1.HostControl/ExecuteNetworkRequest',
             agent__host_dot_v1_dot_host__pb2.NetworkRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.NetworkResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AdmitBrowserAction(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/AdmitBrowserAction',
+            agent__host_dot_v1_dot_host__pb2.BrowserActionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.BrowserActionAdmission.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RecordArtifact(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RecordArtifact',
+            agent__host_dot_v1_dot_host__pb2.RecordArtifactRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Artifact.FromString,
             options,
             channel_credentials,
             insecure,
