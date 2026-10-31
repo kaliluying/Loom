@@ -64,6 +64,14 @@ service HostControl {
   rpc AdmitMcpTool(AdmitMcpToolRequest) returns (AdmitMcpToolResponse);
   rpc AdmitPluginTool(AdmitPluginToolRequest) returns (AdmitPluginToolResponse);
   rpc AppendCompaction(AppendCompactionRequest) returns (CompactionResponse);
+  rpc EnterPlan(EnterPlanRequest) returns (PlanStateResponse);
+  rpc SubmitPlan(SubmitPlanRequest) returns (PlanProposalResponse);
+  rpc GetPendingPlans(GetPendingPlansRequest) returns (PendingPlansResponse);
+  rpc ResolvePlan(ResolvePlanRequest) returns (PlanResolutionResponse);
+  rpc ClaimPlanExecution(ClaimPlanExecutionRequest) returns (PlanExecutionResponse);
+  rpc FinishPlanExecution(FinishPlanExecutionRequest) returns (PlanExecutionResponse);
+  rpc ListQueuedPlanExecutions(ListQueuedPlanExecutionsRequest) returns (QueuedPlanExecutionsResponse);
+  rpc AbortPlan(AbortPlanRequest) returns (AbortPlanResponse);
 }
 
 message HealthRequest {}
@@ -120,6 +128,8 @@ message Session {
   uint32 message_count = 8;
   int64 deleted_at_ms = 9;
   repeated string compactions_json = 10;
+  string mode = 11;
+  string permission_mode = 12;
 }
 
 message RenameSessionRequest {
@@ -891,4 +901,136 @@ message AdmitPluginToolResponse {
   string admission_id = 7;
   int64 event_revision = 8;
   string error_code = 9;
+}
+
+message EnterPlanRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string tool_call_id = 3;
+  string kind = 4;
+}
+
+message PlanStateResponse {
+  bool ok = 1;
+  string state = 2;
+  string kind = 3;
+}
+
+message SubmitPlanRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string tool_call_id = 3;
+  string kind = 4;
+  string title = 5;
+  string markdown = 6;
+  string question = 7;
+}
+
+message PlanArtifactProto {
+  string relative_path = 1;
+  string sha256 = 2;
+  uint64 size_bytes = 3;
+}
+
+message PlanProposalProto {
+  string id = 1;
+  string session_id = 2;
+  string turn_id = 3;
+  string tool_call_id = 4;
+  string kind = 5;
+  string title = 6;
+  string markdown = 7;
+  string question = 8;
+  string status = 9;
+  string created_at = 10;
+  string updated_at = 11;
+  string expires_at = 12;
+  string resolved_at = 13;
+  string action = 14;
+  string target_permission_mode = 15;
+  string error_code = 16;
+  PlanArtifactProto artifact = 17;
+  int64 version = 18;
+  string execution_id = 19;
+  string execution_state = 20;
+  string plan = 21;
+}
+
+message PlanProposalResponse {
+  string status = 1;
+  PlanProposalProto proposal = 2;
+}
+
+message GetPendingPlansRequest {
+  string session_id = 1;
+}
+
+message PendingPlansResponse {
+  repeated PlanProposalProto plans = 1;
+  string state = 2;
+  string kind = 3;
+}
+
+message ResolvePlanRequest {
+  string proposal_id = 1;
+  string session_id = 2;
+  string turn_id = 3;
+  string tool_call_id = 4;
+  string action = 5;
+  optional int64 version = 6;
+  optional string target_permission_mode = 7;
+}
+
+message PlanExecutionProto {
+  string id = 1;
+  string proposal_id = 2;
+  string session_id = 3;
+  string kind = 4;
+  string plan = 5;
+  string title = 6;
+  string question = 7;
+  PlanArtifactProto artifact = 8;
+  string target_permission_mode = 9;
+  string state = 10;
+}
+
+message PlanResolutionResponse {
+  bool ok = 1;
+  PlanProposalProto proposal = 2;
+  string state = 3;
+  string action = 4;
+  string target_permission_mode = 5;
+  PlanExecutionProto execution = 6;
+}
+
+message ClaimPlanExecutionRequest {
+  string execution_id = 1;
+}
+
+message PlanExecutionResponse {
+  PlanExecutionProto execution = 1;
+}
+
+message FinishPlanExecutionRequest {
+  string execution_id = 1;
+  string status = 2;
+  optional string error_code = 3;
+}
+
+message ListQueuedPlanExecutionsRequest {
+  string session_id = 1;
+}
+
+message QueuedPlanExecutionsResponse {
+  repeated PlanExecutionProto executions = 1;
+}
+
+message AbortPlanRequest {
+  string session_id = 1;
+}
+
+message AbortPlanResponse {
+  bool ok = 1;
+  bool changed = 2;
+  string kind = 3;
 }

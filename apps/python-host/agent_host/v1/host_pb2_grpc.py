@@ -339,6 +339,46 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.AppendCompactionRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.CompactionResponse.FromString,
                 _registered_method=True)
+        self.EnterPlan = channel.unary_unary(
+                '/agent_host.v1.HostControl/EnterPlan',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.EnterPlanRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.PlanStateResponse.FromString,
+                _registered_method=True)
+        self.SubmitPlan = channel.unary_unary(
+                '/agent_host.v1.HostControl/SubmitPlan',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SubmitPlanRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.PlanProposalResponse.FromString,
+                _registered_method=True)
+        self.GetPendingPlans = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetPendingPlans',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetPendingPlansRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.PendingPlansResponse.FromString,
+                _registered_method=True)
+        self.ResolvePlan = channel.unary_unary(
+                '/agent_host.v1.HostControl/ResolvePlan',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ResolvePlanRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.PlanResolutionResponse.FromString,
+                _registered_method=True)
+        self.ClaimPlanExecution = channel.unary_unary(
+                '/agent_host.v1.HostControl/ClaimPlanExecution',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ClaimPlanExecutionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.PlanExecutionResponse.FromString,
+                _registered_method=True)
+        self.FinishPlanExecution = channel.unary_unary(
+                '/agent_host.v1.HostControl/FinishPlanExecution',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.FinishPlanExecutionRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.PlanExecutionResponse.FromString,
+                _registered_method=True)
+        self.ListQueuedPlanExecutions = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListQueuedPlanExecutions',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListQueuedPlanExecutionsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.QueuedPlanExecutionsResponse.FromString,
+                _registered_method=True)
+        self.AbortPlan = channel.unary_unary(
+                '/agent_host.v1.HostControl/AbortPlan',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.AbortPlanRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.AbortPlanResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -710,6 +750,54 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def EnterPlan(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SubmitPlan(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetPendingPlans(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ResolvePlan(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ClaimPlanExecution(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def FinishPlanExecution(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListQueuedPlanExecutions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def AbortPlan(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -1017,6 +1105,46 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.AppendCompaction,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.AppendCompactionRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.CompactionResponse.SerializeToString,
+            ),
+            'EnterPlan': grpc.unary_unary_rpc_method_handler(
+                    servicer.EnterPlan,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.EnterPlanRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.PlanStateResponse.SerializeToString,
+            ),
+            'SubmitPlan': grpc.unary_unary_rpc_method_handler(
+                    servicer.SubmitPlan,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SubmitPlanRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.PlanProposalResponse.SerializeToString,
+            ),
+            'GetPendingPlans': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetPendingPlans,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetPendingPlansRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.PendingPlansResponse.SerializeToString,
+            ),
+            'ResolvePlan': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResolvePlan,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ResolvePlanRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.PlanResolutionResponse.SerializeToString,
+            ),
+            'ClaimPlanExecution': grpc.unary_unary_rpc_method_handler(
+                    servicer.ClaimPlanExecution,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ClaimPlanExecutionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.PlanExecutionResponse.SerializeToString,
+            ),
+            'FinishPlanExecution': grpc.unary_unary_rpc_method_handler(
+                    servicer.FinishPlanExecution,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.FinishPlanExecutionRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.PlanExecutionResponse.SerializeToString,
+            ),
+            'ListQueuedPlanExecutions': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListQueuedPlanExecutions,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListQueuedPlanExecutionsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.QueuedPlanExecutionsResponse.SerializeToString,
+            ),
+            'AbortPlan': grpc.unary_unary_rpc_method_handler(
+                    servicer.AbortPlan,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.AbortPlanRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.AbortPlanResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -2666,6 +2794,222 @@ class HostControl:
             '/agent_host.v1.HostControl/AppendCompaction',
             agent__host_dot_v1_dot_host__pb2.AppendCompactionRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.CompactionResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def EnterPlan(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/EnterPlan',
+            agent__host_dot_v1_dot_host__pb2.EnterPlanRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.PlanStateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SubmitPlan(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SubmitPlan',
+            agent__host_dot_v1_dot_host__pb2.SubmitPlanRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.PlanProposalResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetPendingPlans(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetPendingPlans',
+            agent__host_dot_v1_dot_host__pb2.GetPendingPlansRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.PendingPlansResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResolvePlan(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ResolvePlan',
+            agent__host_dot_v1_dot_host__pb2.ResolvePlanRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.PlanResolutionResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ClaimPlanExecution(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ClaimPlanExecution',
+            agent__host_dot_v1_dot_host__pb2.ClaimPlanExecutionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.PlanExecutionResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def FinishPlanExecution(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/FinishPlanExecution',
+            agent__host_dot_v1_dot_host__pb2.FinishPlanExecutionRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.PlanExecutionResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListQueuedPlanExecutions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListQueuedPlanExecutions',
+            agent__host_dot_v1_dot_host__pb2.ListQueuedPlanExecutionsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.QueuedPlanExecutionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AbortPlan(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/AbortPlan',
+            agent__host_dot_v1_dot_host__pb2.AbortPlanRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.AbortPlanResponse.FromString,
             options,
             channel_credentials,
             insecure,

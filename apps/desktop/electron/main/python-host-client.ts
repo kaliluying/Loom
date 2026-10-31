@@ -3,7 +3,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import type { ToolArtifactMetadata, ToolArtifactReadInput } from "@pi-desktop/shared";
+import type {
+  ToolArtifactMetadata,
+  ToolArtifactReadInput,
+  PlanProposal,
+  PlanExecution,
+  PlanResolveRequest,
+  PlanResolutionResult,
+  PlansPendingResult,
+  PlanExecutionFinishStatus,
+} from "@pi-desktop/shared";
 
 const PROTOCOL_VERSION = 1;
 const PROTO_RELATIVE_PATH = "agent_host/v1/host.proto";
@@ -39,6 +48,8 @@ export type HostSession = {
   messageCount: number;
   deletedAtMs?: number;
   compactionsJson?: string[];
+  mode?: string;
+  permissionMode?: string;
 };
 
 export type HostSessionMessageMatch = {
@@ -491,6 +502,14 @@ type HostStub = grpc.Client & {
   admitMcpTool: UnaryMethod;
   admitPluginTool: UnaryMethod;
   appendCompaction: UnaryMethod;
+  enterPlan: UnaryMethod;
+  submitPlan: UnaryMethod;
+  getPendingPlans: UnaryMethod;
+  resolvePlan: UnaryMethod;
+  claimPlanExecution: UnaryMethod;
+  finishPlanExecution: UnaryMethod;
+  listQueuedPlanExecutions: UnaryMethod;
+  abortPlan: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -1151,6 +1170,76 @@ export class PythonHostClient {
     }, signal);
   }
 
+
+  enterPlan(input: { sessionId: string; turnId: string; toolCallId: string; kind?: string }): Promise<{ ok: boolean; state: string; kind: string }> {
+    return this.call("enterPlan", {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      toolCallId: input.toolCallId,
+      kind: input.kind || "plan",
+    });
+  }
+
+  submitPlan(input: {
+    sessionId: string;
+    turnId: string;
+    toolCallId: string;
+    kind?: string;
+    title: string;
+    markdown: string;
+    question?: string;
+  }): Promise<{ status: string; proposal: PlanProposal }> {
+    return this.call("submitPlan", {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      toolCallId: input.toolCallId,
+      kind: input.kind || "plan",
+      title: input.title,
+      markdown: input.markdown,
+      question: input.question || "",
+    });
+  }
+
+  getPendingPlans(sessionId: string): Promise<PlansPendingResult> {
+    return this.call("getPendingPlans", { sessionId });
+  }
+
+  resolvePlan(input: PlanResolveRequest): Promise<PlanResolutionResult> {
+    return this.call("resolvePlan", {
+      proposalId: input.proposalId,
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      toolCallId: input.toolCallId,
+      action: input.action,
+      version: input.version,
+      targetPermissionMode: input.targetPermissionMode,
+    });
+  }
+
+  claimPlanExecution(executionId: string): Promise<{ execution: PlanExecution }> {
+    return this.call("claimPlanExecution", { executionId });
+  }
+
+  finishPlanExecution(
+    executionId: string,
+    status: PlanExecutionFinishStatus,
+    errorCode?: string,
+  ): Promise<{ execution: PlanExecution }> {
+    return this.call("finishPlanExecution", {
+      executionId,
+      status,
+      errorCode,
+    });
+  }
+
+  listQueuedPlanExecutions(sessionId?: string): Promise<{ executions: PlanExecution[] }> {
+    return this.call("listQueuedPlanExecutions", { sessionId: sessionId ?? "" });
+  }
+
+  abortPlan(sessionId: string): Promise<{ ok: boolean; changed: boolean; kind: string }> {
+    return this.call("abortPlan", { sessionId });
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -1166,12 +1255,18 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);
-        if (error) reject(error);
-        else resolve(response as T);
+        if (error) {
+          const details = (error as any).details;
+          const code = (error as any).code;
+          const enriched = Object.assign(error, {
+            errorCode: details || String(code),
+          });
+          reject(enriched);
+        } else resolve(response as T);
       });
       const abort = () => call.cancel();
       signal?.addEventListener("abort", abort, { once: true });

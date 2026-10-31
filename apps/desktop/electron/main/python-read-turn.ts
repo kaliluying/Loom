@@ -4,6 +4,8 @@ import type {
   AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
   SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
   SessionSearchPage, ContextCompactionRecord,
+  PlanExecution, PlanResolveRequest, PlanResolutionResult, PlansPendingResult,
+  PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent";
 import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client";
@@ -13,7 +15,8 @@ function sessionSummary(session: HostSession): SessionSummary {
     id: session.id, title: session.title, projectPath: session.projectRoot,
     createdAt: new Date(session.createdAtMs).toISOString(),
     updatedAt: new Date(session.updatedAtMs).toISOString(),
-    mode: "agent", thinkingLevel: "off", permissionMode: "ask",
+    mode: (session.mode as Mode) || "agent", thinkingLevel: "off",
+    permissionMode: (session.permissionMode as GlobalPermissionMode) || "ask",
     messageCount: session.messageCount,
   };
 }
@@ -379,5 +382,46 @@ export class PythonReadTurn {
       hits,
       nextOffset: res.hasMore ? res.nextOffset : null,
     };
+  }
+
+  async plansPending(sessionId: string): Promise<PlansPendingResult> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.getPendingPlans(sessionId);
+  }
+
+  async plansResolve(input: PlanResolveRequest): Promise<PlanResolutionResult> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const result = await this.options.client.resolvePlan(input);
+    if (result.ok && result.execution) {
+      void this.dispatchApprovedPlan(result.execution);
+    }
+    return result;
+  }
+
+  async abortPlan(sessionId: string): Promise<{ ok: boolean; changed: boolean; kind: string }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.abortPlan(sessionId);
+  }
+
+  async dispatchApprovedPlan(execution: PlanExecution): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await this.options.client.claimPlanExecution(execution.id);
+    } catch {
+      return;
+    }
+    try {
+      await this.prompt({
+        sessionId: execution.sessionId,
+        content: `Execute approved plan:\n\n${execution.plan}`,
+      });
+      await this.options.client.finishPlanExecution(execution.id, "completed");
+    } catch (error: any) {
+      await this.options.client.finishPlanExecution(
+        execution.id,
+        "interrupted",
+        error?.errorCode || error?.details || "PLAN_EXECUTION_FAILED",
+      ).catch(() => {});
+    }
   }
 }

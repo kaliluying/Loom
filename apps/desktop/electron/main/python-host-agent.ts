@@ -316,6 +316,40 @@ export class PythonHostAgent {
           this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId);
           return { ok: true } as T;
         }
+        if (method === "plans.enter") {
+          const res = await this.options.client.enterPlan(inputParams as any);
+          session.mode = (inputParams.kind as string) || "plan";
+          return res as T;
+        }
+        if (method === "plans.submit") {
+          return this.options.client.submitPlan(inputParams as any) as T;
+        }
+        if (method === "plans.pending") {
+          return this.options.client.getPendingPlans(String(inputParams.sessionId ?? input.sessionId)) as T;
+        }
+        if (method === "plans.resolve") {
+          return this.options.client.resolvePlan(inputParams as any) as T;
+        }
+        if (method === "plans.claimExecution") {
+          return this.options.client.claimPlanExecution(String(inputParams.executionId)) as T;
+        }
+        if (method === "plans.finishExecution") {
+          return this.options.client.finishPlanExecution(
+            String(inputParams.executionId),
+            inputParams.status as any,
+            typeof inputParams.errorCode === "string" ? inputParams.errorCode : undefined,
+          ) as T;
+        }
+        if (method === "plans.queuedExecutions") {
+          return this.options.client.listQueuedPlanExecutions(
+            typeof inputParams.sessionId === "string" ? inputParams.sessionId : undefined,
+          ) as T;
+        }
+        if (method === "plans.abort") {
+          const res = await this.options.client.abortPlan(String(inputParams.sessionId ?? input.sessionId));
+          if (res.changed) session.mode = "agent";
+          return res as T;
+        }
         if (method === "session.appendMessage") {
           if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
             throw new Error("session scope mismatch");
@@ -350,7 +384,7 @@ export class PythonHostAgent {
           }
           const taskId = inputParams.taskId;
           const task = typeof taskId === "string" ? active.tasks.get(taskId) : undefined;
-          if ((toolName === "Write" || toolName === "Edit") && (taskId !== undefined || inputParams.mode !== "agent")) {
+          if ((toolName === "Write" || toolName === "Edit") && (taskId !== undefined || inputParams.mode !== "agent" || session.mode !== "agent")) {
             return { ok: false, denied: true, isError: true, errorCode: "TOOL_NOT_ALLOWED",
               content: `${toolName} requires an Agent root Turn.` } as T;
           }

@@ -174,6 +174,8 @@ def execute_write(
                     raise PermissionError("Write requires an admitted Runtime Turn")
                 if task_id:
                     raise PermissionError("TASK_WRITE_UNSUPPORTED")
+                if session["mode"] != "agent":
+                    raise PermissionError("Write requires agent mode")
                 store._turn_for_lease(turn_id, session_id, "", runtime_generation, owner, lease_token)
                 if not store.has_capability(session_id, "write", "workspace.write"):
                     raise PermissionError("workspace.write capability is not granted")

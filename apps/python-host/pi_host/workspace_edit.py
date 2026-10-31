@@ -514,6 +514,8 @@ def execute_edit(
             raise PermissionError("Edit requires an admitted Runtime Turn")
         if task_id:
             raise PermissionError("TASK_EDIT_UNSUPPORTED")
+        if session["mode"] != "agent":
+            raise PermissionError("Edit requires agent mode")
         store._turn_for_lease(turn_id, session_id, "", runtime_generation, owner, lease_token)
         if not store.has_capability(session_id, "edit", "workspace.edit"):
             raise PermissionError("workspace.edit capability is not granted")

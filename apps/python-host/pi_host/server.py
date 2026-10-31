@@ -33,6 +33,8 @@ def _session_message(row, messages=(), compactions=()):
     )
     message_count = row["message_count"] if "message_count" in keys else len(messages)
     comp_list = compactions if compactions else (row["compactions"] if "compactions" in keys else ())
+    mode = row["mode"] if "mode" in keys else "agent"
+    permission_mode = row["permission_mode"] if "permission_mode" in keys else "inherit"
     return host_pb2.Session(
         id=row["id"],
         project_root=row["project_root"],
@@ -44,6 +46,8 @@ def _session_message(row, messages=(), compactions=()):
         message_count=message_count,
         deleted_at_ms=deleted_at_ms,
         compactions_json=[json.dumps(c, sort_keys=True, separators=(",", ":")) for c in comp_list],
+        mode=mode,
+        permission_mode=permission_mode,
     )
 
 
@@ -1471,6 +1475,179 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
         except Exception as error:
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def EnterPlan(self, request, context):
+        await self._authorize(context)
+        try:
+            res = await asyncio.to_thread(
+                self._store.enter_plan_mode,
+                request.session_id,
+                request.turn_id,
+                request.tool_call_id,
+                request.kind or "plan",
+            )
+            return host_pb2.PlanStateResponse(ok=res["ok"], state=res["state"], kind=res["kind"])
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def SubmitPlan(self, request, context):
+        await self._authorize(context)
+        try:
+            res = await asyncio.to_thread(
+                self._store.submit_plan,
+                request.session_id,
+                request.turn_id,
+                request.tool_call_id,
+                request.kind or "plan",
+                request.title,
+                request.markdown,
+                request.question,
+            )
+            return host_pb2.PlanProposalResponse(status=res["status"], proposal=_proposal_message(res))
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def GetPendingPlans(self, request, context):
+        await self._authorize(context)
+        try:
+            session_id = request.session_id if request.session_id else None
+            plans = await asyncio.to_thread(self._store.get_pending_plans, session_id)
+            state = {"state": "", "kind": ""}
+            if session_id:
+                state = await asyncio.to_thread(self._store.plan_state_for_session, session_id)
+            return host_pb2.PendingPlansResponse(
+                plans=[_proposal_message(p) for p in plans],
+                state=state["state"],
+                kind=state["kind"],
+            )
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def ResolvePlan(self, request, context):
+        await self._authorize(context)
+        try:
+            version = request.version if request.HasField("version") else None
+            target_permission = request.target_permission_mode if request.HasField("target_permission_mode") else None
+            res = await asyncio.to_thread(
+                self._store.resolve_plan,
+                request.proposal_id,
+                request.session_id,
+                request.turn_id,
+                request.tool_call_id,
+                request.action,
+                version=version,
+                target_permission_mode=target_permission,
+            )
+            execution = _execution_message(res["execution"]) if res.get("execution") else None
+            return host_pb2.PlanResolutionResponse(
+                ok=res["ok"],
+                proposal=_proposal_message(res["proposal"]),
+                state=res["state"],
+                action=res.get("action", "") or "",
+                target_permission_mode=res.get("target_permission_mode", "") or "",
+                execution=execution,
+            )
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def ClaimPlanExecution(self, request, context):
+        await self._authorize(context)
+        try:
+            res = await asyncio.to_thread(self._store.claim_plan_execution, request.execution_id)
+            return host_pb2.PlanExecutionResponse(execution=_execution_message(res["execution"]))
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def FinishPlanExecution(self, request, context):
+        await self._authorize(context)
+        try:
+            error_code = request.error_code if request.HasField("error_code") else None
+            res = await asyncio.to_thread(self._store.finish_plan_execution, request.execution_id, request.status, error_code)
+            return host_pb2.PlanExecutionResponse(execution=_execution_message(res["execution"]))
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def ListQueuedPlanExecutions(self, request, context):
+        await self._authorize(context)
+        try:
+            session_id = request.session_id if request.session_id else None
+            res = await asyncio.to_thread(self._store.list_queued_plan_executions, session_id)
+            return host_pb2.QueuedPlanExecutionsResponse(executions=[_execution_message(e) for e in res])
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+    async def AbortPlan(self, request, context):
+        await self._authorize(context)
+        try:
+            res = await asyncio.to_thread(self._store.abort_plan, request.session_id)
+            return host_pb2.AbortPlanResponse(ok=res["ok"], changed=res["changed"], kind=res["kind"])
+        except ValueError as error:
+            await _handle_plan_error(context, error)
+
+
+def _artifact_proto(a):
+    if not a:
+        return None
+    return host_pb2.PlanArtifactProto(
+        relative_path=a.get("relative_path", "") or a.get("relativePath", ""),
+        sha256=a.get("sha256", ""),
+        size_bytes=int(a.get("size_bytes", 0) or a.get("sizeBytes", 0)),
+    )
+
+
+def _proposal_message(p):
+    return host_pb2.PlanProposalProto(
+        id=p["id"],
+        session_id=p["session_id"],
+        turn_id=p["turn_id"],
+        tool_call_id=p["tool_call_id"],
+        kind=p.get("kind", "plan"),
+        title=p["title"],
+        markdown=p["markdown"],
+        question=p["question"],
+        status=p["status"],
+        created_at=p["created_at"],
+        updated_at=p["updated_at"],
+        expires_at=p["expires_at"] or "",
+        resolved_at=p["resolved_at"] or "",
+        action=p["action"] or "",
+        target_permission_mode=p["target_permission_mode"] or "",
+        error_code=p["error_code"] or "",
+        artifact=_artifact_proto(p.get("artifact")),
+        version=p["version"],
+        execution_id=p["execution_id"] or "",
+        execution_state=p["execution_state"] or "",
+        plan=p.get("plan", "") or p["markdown"],
+    )
+
+
+def _execution_message(e):
+    return host_pb2.PlanExecutionProto(
+        id=e["id"],
+        proposal_id=e["proposal_id"],
+        session_id=e["session_id"],
+        kind=e.get("kind", "plan"),
+        plan=e["plan"],
+        title=e["title"],
+        question=e["question"],
+        artifact=_artifact_proto(e.get("artifact")),
+        target_permission_mode=e["target_permission_mode"],
+        state=e["state"],
+    )
+
+
+async def _handle_plan_error(context, error):
+    err_str = str(error)
+    if err_str in {"PLAN_INVALID_ARGUMENT", "PLAN_INVALID_ACTION", "PLAN_PERMISSION_MODE_INVALID", "PLAN_PERMISSION_MODE_REQUIRED", "PLAN_MARKDOWN_TOO_LARGE", "PLAN_ARTIFACT_PATH_UNSAFE", "PLAN_ARTIFACT_COLLISION_LIMIT"}:
+        await context.abort(grpc.StatusCode.INVALID_ARGUMENT, err_str)
+    elif err_str in {"PLAN_SESSION_NOT_FOUND", "PLAN_NOT_FOUND", "PLAN_EXECUTION_NOT_FOUND"}:
+        await context.abort(grpc.StatusCode.NOT_FOUND, err_str)
+    elif err_str in {"PLAN_APPROVAL_CONFLICT", "PLAN_EXECUTION_CONFLICT"}:
+        await context.abort(grpc.StatusCode.ALREADY_EXISTS, err_str)
+    elif err_str in {"PLAN_APPROVAL_TIMEOUT"}:
+        await context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, err_str)
+    else:
+        await context.abort(grpc.StatusCode.FAILED_PRECONDITION, err_str)
 
 
 
