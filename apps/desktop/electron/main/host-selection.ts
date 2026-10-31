@@ -10,7 +10,8 @@ export function isPythonHostEnabled(
   ) {
     return false;
   }
-  if (platform === "darwin") {
+  if (platform === "darwin" || platform === "linux") {
+    // Default on accepted macOS releases (Ticket 35) and Linux releases (Ticket 36)
     return true;
   }
   return (
