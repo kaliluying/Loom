@@ -283,6 +283,33 @@ export type AdmitMcpToolResponse = {
   errorCode?: string;
 };
 
+
+export type AdmitPluginToolInput = {
+  sessionId: string;
+  pluginId: string;
+  toolName: string;
+  argumentsJson?: string;
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+  idempotencyKey?: string;
+  toolCallId?: string;
+};
+
+export type AdmitPluginToolResponse = {
+  admitted: boolean;
+  sessionId: string;
+  pluginId: string;
+  toolName: string;
+  requiredCapability: string;
+  pluginPrincipal: string;
+  admissionId: string;
+  eventRevision: number;
+  errorCode?: string;
+};
+
 export type HostNetworkResponse = {
   status: number;
   headers: Record<string, string>;
@@ -433,6 +460,7 @@ type HostStub = grpc.Client & {
   setMcpServer: UnaryMethod;
   deleteMcpServer: UnaryMethod;
   admitMcpTool: UnaryMethod;
+  admitPluginTool: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -546,8 +574,12 @@ export class PythonHostClient {
       capability.startsWith("browser.") ||
       capability === "mcp.call" ||
       capability === "mcp" ||
-      capability.startsWith("mcp.")
-        ? (capability.startsWith("mcp.") || capability === "mcp" ? "mcp.call" : capability)
+      capability.startsWith("mcp.") ||
+      capability === "plugin.call" ||
+      capability === "plugin" ||
+      capability.startsWith("plugin.") ||
+      capability === "credentials.plugin"
+        ? (capability.startsWith("mcp.") || capability === "mcp" ? "mcp.call" : (capability.startsWith("plugin.") || capability === "plugin" ? "plugin.call" : capability))
         : `workspace.${capability}`;
     return this.call("grantCapability", {
       sessionId,
@@ -1039,6 +1071,23 @@ export class PythonHostClient {
     }, signal);
   }
 
+
+  admitPluginTool(input: AdmitPluginToolInput, signal?: AbortSignal): Promise<AdmitPluginToolResponse> {
+    return this.call("admitPluginTool", {
+      sessionId: input.sessionId,
+      pluginId: input.pluginId,
+      toolName: input.toolName,
+      argumentsJson: input.argumentsJson ?? "",
+      turnId: input.turnId ?? "",
+      runtimeGeneration: input.runtimeGeneration ?? 0,
+      owner: input.owner ?? "",
+      leaseToken: input.leaseToken ?? "",
+      principal: input.principal ?? "",
+      idempotencyKey: input.idempotencyKey ?? "",
+      toolCallId: input.toolCallId ?? "",
+    }, signal);
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -1054,7 +1103,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

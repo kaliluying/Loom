@@ -299,6 +299,11 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolResponse.FromString,
                 _registered_method=True)
+        self.AdmitPluginTool = channel.unary_unary(
+                '/agent_host.v1.HostControl/AdmitPluginTool',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.AdmitPluginToolRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.AdmitPluginToolResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -622,6 +627,12 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def AdmitPluginTool(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -889,6 +900,11 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.AdmitMcpTool,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.AdmitMcpToolResponse.SerializeToString,
+            ),
+            'AdmitPluginTool': grpc.unary_unary_rpc_method_handler(
+                    servicer.AdmitPluginTool,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.AdmitPluginToolRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.AdmitPluginToolResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -2322,6 +2338,33 @@ class HostControl:
             '/agent_host.v1.HostControl/AdmitMcpTool',
             agent__host_dot_v1_dot_host__pb2.AdmitMcpToolRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.AdmitMcpToolResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AdmitPluginTool(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/AdmitPluginTool',
+            agent__host_dot_v1_dot_host__pb2.AdmitPluginToolRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.AdmitPluginToolResponse.FromString,
             options,
             channel_credentials,
             insecure,

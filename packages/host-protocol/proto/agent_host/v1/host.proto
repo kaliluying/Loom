@@ -56,6 +56,7 @@ service HostControl {
   rpc SetMcpServer(SetMcpServerRequest) returns (McpServerResponse);
   rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
   rpc AdmitMcpTool(AdmitMcpToolRequest) returns (AdmitMcpToolResponse);
+  rpc AdmitPluginTool(AdmitPluginToolRequest) returns (AdmitPluginToolResponse);
 }
 
 message HealthRequest {}
@@ -776,6 +777,32 @@ message AdmitMcpToolResponse {
   string tool_name = 4;
   string required_capability = 5;
   string server_principal = 6;
+  string admission_id = 7;
+  int64 event_revision = 8;
+  string error_code = 9;
+}
+
+message AdmitPluginToolRequest {
+  string session_id = 1;
+  string plugin_id = 2;
+  string tool_name = 3;
+  string arguments_json = 4;
+  string turn_id = 5;
+  int64 runtime_generation = 6;
+  string owner = 7;
+  string lease_token = 8;
+  string principal = 9;
+  string idempotency_key = 10;
+  string tool_call_id = 11;
+}
+
+message AdmitPluginToolResponse {
+  bool admitted = 1;
+  string session_id = 2;
+  string plugin_id = 3;
+  string tool_name = 4;
+  string required_capability = 5;
+  string plugin_principal = 6;
   string admission_id = 7;
   int64 event_revision = 8;
   string error_code = 9;

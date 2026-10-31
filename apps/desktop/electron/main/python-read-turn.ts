@@ -242,12 +242,13 @@ export class PythonReadTurn {
     const grantKey = `${input.sessionId}:${input.toolName}`;
     if (this.sessionGrants.has(grantKey)) return undefined;
     const isMcp = input.toolName.startsWith("mcp_");
+    const isPlugin = input.toolName.startsWith("plugin_");
     const request: ToolPermissionRequest = {
       requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
       toolName: input.toolName, argsPreview: input.args,
       risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep"
         ? "low"
-        : isMcp
+        : isMcp || isPlugin
           ? "medium"
           : "high",
       reason: "",
@@ -285,7 +286,9 @@ export class PythonReadTurn {
             ? "shell"
             : isMcp
               ? "mcp.call"
-              : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
+              : isPlugin
+                ? "plugin.call"
+                : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
     const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId,
       capability);
     if (input.signal.aborted) {

@@ -1470,8 +1470,8 @@ class HostStore:
     ) -> dict[str, Any]:
         if not id or len(id) > 256:
             raise ValueError("credential id must contain 1 to 256 characters")
-        if credential_type not in {"user", "mcp"}:
-            raise ValueError("credential_type must be user or mcp")
+        if credential_type not in {"user", "mcp", "plugin"}:
+            raise ValueError("credential_type must be user, mcp, or plugin")
         now = self._now_ms()
         ref = secret_ref_for_credential(credential_type, id, purpose)
         with self._lock, self._connection:
@@ -1518,7 +1518,8 @@ class HostStore:
         result = None
         with self._lock, self._connection:
             is_mcp = principal.startswith("mcp:")
-            if principal not in {"electron-main", "agent-runtime"} and not is_mcp:
+            is_plugin = principal.startswith("plugin:")
+            if principal not in {"electron-main", "agent-runtime"} and not is_mcp and not is_plugin:
                 failure = PermissionError("unauthorized principal")
                 if session_id:
                     self._append_event(
@@ -1570,6 +1571,24 @@ class HostStore:
                         cred = dict(row)
                         cred_type = cred.get("credential_type") or "user"
                         if is_mcp and cred_type != "mcp":
+                            failure = PermissionError("unauthorized principal for user credential")
+                            if session_id:
+                                self._append_event(
+                                    "audit.credential.resolved",
+                                    session_id,
+                                    {
+                                        "principal": principal,
+                                        "sessionId": session_id,
+                                        "credentialId": credential_id,
+                                        "credentialType": cred_type,
+                                        "purpose": purpose or cred.get("purpose", ""),
+                                        "decision": "denied",
+                                        "secretLength": 0,
+                                        "secretHash": "",
+                                        "reason": "unauthorized_principal_for_user_credential",
+                                    },
+                                )
+                        elif is_plugin and cred_type != "plugin":
                             failure = PermissionError("unauthorized principal for user credential")
                             if session_id:
                                 self._append_event(
@@ -2328,6 +2347,122 @@ class HostStore:
             raise failure
         return result
 
+    def admit_plugin_tool(
+        self,
+        session_id: str,
+        plugin_id: str,
+        tool_name: str,
+        arguments_json: str = "",
+        *,
+        turn_id: str = "",
+        task_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+        principal: str = "agent-runtime",
+        idempotency_key: str = "",
+        tool_call_id: str = "",
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> dict[str, Any]:
+        if principal not in {"electron-main", "agent-runtime"}:
+            raise PermissionError("unauthorized principal")
+        session = self.get_session(session_id)
+        if turn_id:
+            self._turn_for_lease(
+                turn_id=turn_id,
+                session_id=session_id,
+                task_id=task_id,
+                runtime_generation=runtime_generation,
+                owner=owner,
+                lease_token=lease_token,
+            )
+
+        pid = plugin_id.strip()
+        tname = tool_name.strip()
+        if not pid or not tname:
+            raise ValueError("plugin_id and tool_name must be non-empty")
+
+        req_cap_class = "plugin.call"
+        allowed_caps = {
+            ("plugin.call", "plugin.call"),
+            ("plugin", "plugin.call"),
+            ("plugin", "plugin"),
+            ("plugin.call", "tools.plugin"),
+            (f"plugin.{pid}", "plugin.call"),
+            (f"plugin.{pid}", f"plugin.{pid}"),
+        }
+        has_cap = False
+        with self._lock:
+            for cap_name, cap_cls in allowed_caps:
+                row = self._connection.execute(
+                    "SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = ? AND capability_class = ? AND revoked = 0 LIMIT 1",
+                    (session_id, cap_name, cap_cls),
+                ).fetchone()
+                if row is not None:
+                    has_cap = True
+                    break
+
+        failure: Exception | None = None
+        if not has_cap:
+            failure = PermissionError(f"capability {req_cap_class} not granted")
+
+        if cancelled():
+            raise InterruptedError("PLUGIN_TOOL_CANCELLED")
+
+        plugin_principal = f"plugin:{pid}"
+        request_hash = ""
+        if idempotency_key:
+            req_data = f"{session_id}:{pid}:{tname}:{arguments_json}:{turn_id}:{idempotency_key}"
+            request_hash = hashlib.sha256(req_data.encode("utf-8")).hexdigest()
+            with self._lock:
+                prev = self._command_result(idempotency_key, request_hash)
+                if prev is not None:
+                    return prev
+
+        with self._lock, self._connection:
+            if failure is not None:
+                audit = self._audit_payload(
+                    session, "denied", "denied", principal=principal, capability="plugin.call",
+                ) | {
+                    "pluginId": pid,
+                    "pluginPrincipal": plugin_principal,
+                    "toolName": tname,
+                    "toolCallId": tool_call_id,
+                    "reason": str(failure),
+                }
+                self._append_event("audit.plugin.denied", session_id, audit)
+            else:
+                admission_id = self._id("adm_plugin")
+                audit = self._audit_payload(
+                    session, "allowed", "succeeded", principal=principal, capability="plugin.call",
+                ) | {
+                    "pluginId": pid,
+                    "pluginPrincipal": plugin_principal,
+                    "toolName": tname,
+                    "toolCallId": tool_call_id,
+                    "admissionId": admission_id,
+                }
+                revision = self._append_event("audit.plugin.call", session_id, audit)
+                result = {
+                    "admitted": True,
+                    "sessionId": session_id,
+                    "pluginId": pid,
+                    "toolName": tname,
+                    "requiredCapability": req_cap_class,
+                    "pluginPrincipal": plugin_principal,
+                    "admissionId": admission_id,
+                    "eventRevision": revision,
+                    "errorCode": "",
+                }
+                if idempotency_key:
+                    self._connection.execute(
+                        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES ('', ?, ?, ?)",
+                        (idempotency_key, request_hash, json.dumps(result, sort_keys=True)),
+                    )
+        if failure is not None:
+            raise failure
+        return result
+
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
             self.get_session(session_id)
@@ -2907,7 +3042,15 @@ class HostStore:
                     ("mcp", "mcp.call"),
                     ("mcp", "mcp"),
                     ("mcp.call", "tools.mcp"),
-                } and not (capability.startswith("mcp.") and capability_class in {"mcp.call", capability}):
+                    ("plugin.call", "plugin.call"),
+                    ("plugin", "plugin.call"),
+                    ("plugin", "plugin"),
+                    ("plugin.call", "tools.plugin"),
+                    ("credentials.plugin", "credentials.plugin"),
+                } and not (
+                    (capability.startswith("mcp.") and capability_class in {"mcp.call", capability})
+                    or (capability.startswith("plugin.") and capability_class in {"plugin.call", capability})
+                ):
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
@@ -3280,8 +3423,8 @@ class HostStore:
                 if capability in {
                     "provider.secret", "credentials.provider", "network.outbound",
                     "credentials.user", "credentials.mcp", "browser.open", "browser.inspect",
-                    "browser.control", "mcp.call", "mcp",
-                } or capability.startswith("browser.") or capability.startswith("mcp.")
+                    "browser.control", "mcp.call", "mcp", "plugin.call", "plugin", "credentials.plugin",
+                } or capability.startswith("browser.") or capability.startswith("mcp.") or capability.startswith("plugin.")
                 else f"workspace.{capability}"
             ),
             "decision": decision,

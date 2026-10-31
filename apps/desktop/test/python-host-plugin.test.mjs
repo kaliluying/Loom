@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { register } from "node:module";
+import test from "node:test";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { PythonHostClient } = await import("../electron/main/python-host-client.ts");
+
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const pythonBin = join(repoRoot, "apps/python-host/.venv/bin/python");
+const protoPath = join(repoRoot, "packages/host-protocol/proto/agent_host/v1/host.proto");
+const pythonCwd = join(repoRoot, "apps/python-host");
+
+async function startHost(root) {
+  const authToken = randomBytes(32).toString("hex");
+  const socketPath = join(root, "host.sock");
+  const dbPath = join(root, "host.sqlite");
+  const child = spawn(
+    pythonBin,
+    ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
+    {
+      cwd: pythonCwd,
+      stdio: ["pipe", "ignore", "pipe"],
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8" },
+    },
+  );
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-8_000); });
+  child.stdin.on("error", (error) => {
+    if (error.code !== "EPIPE") stderr += error.message;
+  });
+  const closed = new Promise((resolveExit) => {
+    child.once("error", (error) => resolveExit({ code: null, error }));
+    child.once("close", (code) => resolveExit({ code }));
+  });
+  child.stdin.end(`${authToken}\n`);
+  const client = new PythonHostClient({ socketPath, authToken, protoPath });
+  const stop = async () => {
+    client.close();
+    const force = setTimeout(() => child.kill("SIGKILL"), 3_000);
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    await closed;
+    clearTimeout(force);
+  };
+  for (let i = 0; i < 40; i += 1) {
+    try {
+      await client.health();
+      return { client, stop, root, child, authToken };
+    } catch {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  await stop();
+  throw new Error(`Python Host did not become healthy: ${stderr}`);
+}
+
+test("Python Host plugin tool admission, audit, and capability ceilings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "plugin-test-"));
+  const host = await startHost(root);
+  const { client } = host;
+
+  try {
+    const { mkdir } = await import("node:fs/promises");
+    const projectRoot = join(root, "workspace");
+    await mkdir(projectRoot, { recursive: true });
+    const session = await client.createSession(projectRoot, "Plugin Test Session");
+    const sessionId = session.id;
+
+    // 1. Tool admission denied without plugin.call capability
+    await assert.rejects(
+      client.admitPluginTool({
+        sessionId,
+        pluginId: "custom-plugin",
+        toolName: "analyze",
+        argumentsJson: JSON.stringify({ query: "test" }),
+      }),
+      (err) => err.code === 7 && err.details.includes("plugin.call"),
+      "Admit without plugin.call capability must fail",
+    );
+
+    // 2. Grant plugin.call capability and admit tool
+    await client.grantCapability(sessionId, projectRoot, "grant-plugin", "plugin.call");
+    const admitted = await client.admitPluginTool({
+      sessionId,
+      pluginId: "custom-plugin",
+      toolName: "analyze",
+      argumentsJson: JSON.stringify({ query: "test" }),
+      toolCallId: "call-plugin-1",
+    });
+    assert.equal(admitted.admitted, true);
+    assert.equal(admitted.pluginId, "custom-plugin");
+    assert.equal(admitted.toolName, "analyze");
+    assert.equal(admitted.pluginPrincipal, "plugin:custom-plugin");
+
+    // 3. Ceiling: Plugin principal cannot resolve user credentials
+    await client.setCredential("user-secret", "user", "general", "user-secret-val", "User Secret");
+    await assert.rejects(
+      client.resolveCredential({
+        credentialId: "user-secret",
+        sessionId,
+        principal: "plugin:custom-plugin",
+      }),
+      (err) => err.code === 7 && err.details.includes("principal"),
+      "Plugin principal must not resolve user credentials",
+    );
+
+    // 4. Ceiling: Plugin principal cannot invoke browser actions
+    await assert.rejects(
+      client.admitBrowserAction({
+        sessionId,
+        action: "navigate",
+        url: "https://example.com",
+        principal: "plugin:custom-plugin",
+      }),
+      (err) => err.code === 7 && err.details.includes("principal"),
+      "Plugin principal must not admit browser actions",
+    );
+
+    // 5. Ceiling: Plugin principal can resolve plugin credential with credentials.plugin grant
+    await client.setCredential("plugin-token", "plugin", "general", "secret-plugin-token-xyz", "Plugin Token");
+    await client.grantCapability(sessionId, projectRoot, "grant-plugin-cred", "credentials.plugin");
+    const pluginCredResolved = await client.resolveCredential({
+      credentialId: "plugin-token",
+      sessionId,
+      principal: "plugin:custom-plugin",
+    });
+    assert.equal(pluginCredResolved.secretValue, "secret-plugin-token-xyz");
+
+    // 6. Audit events exist
+    const snapshot = await client.getSnapshot(sessionId, 0);
+    const pluginAuditEvents = snapshot.events.filter((e) => e.type.startsWith("audit.plugin."));
+    assert.ok(pluginAuditEvents.some((e) => e.type === "audit.plugin.denied"), "Audit includes denied events");
+    assert.ok(pluginAuditEvents.some((e) => e.type === "audit.plugin.call"), "Audit includes allowed call events");
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cutoff, and cancellation", async () => {
+  const { PythonHostAgent } = await import("../electron/main/python-host-agent.ts");
+  const root = await mkdtemp(join(tmpdir(), "plugin-agent-test-"));
+  const host = await startHost(root);
+  const { client } = host;
+
+  try {
+    const { mkdir } = await import("node:fs/promises");
+    const projectRoot = join(root, "workspace");
+    await mkdir(projectRoot, { recursive: true });
+    const session = await client.createSession(projectRoot, "Plugin Agent Test Session");
+    const sessionId = session.id;
+
+    let cancelledSession = null;
+    let toolCalled = null;
+
+    const mockPluginRuntime = {
+      getTools: () => [
+        {
+          fullName: "plugin_custom-plugin_analyze",
+          pluginId: "custom-plugin",
+          name: "analyze",
+          description: "Custom plugin analyze tool",
+          risk: "medium",
+          execute: async (args, ctx) => {
+            toolCalled = { args, ctx };
+            if (args?.oversized) {
+              return { data: "y".repeat(70_000) };
+            }
+            return { result: "analyzed: " + JSON.stringify(args) };
+          },
+        },
+      ],
+      cancelSessionInvocations: (sId) => {
+        cancelledSession = sId;
+      },
+    };
+
+    const agent = new PythonHostAgent({
+      client,
+      pluginRuntime: mockPluginRuntime,
+    });
+
+    const turnAdmission = await client.beginTurn(
+      sessionId,
+      1,
+      "electron-main",
+    );
+    const turnId = turnAdmission.turnId;
+
+    const bridge = agent.createHostLink({ sessionId, projectPath: projectRoot }, session, turnAdmission);
+    const toolList = await bridge.call("tools.list", {});
+    assert.ok(toolList.tools.some((t) => t.name === "plugin_custom-plugin_analyze"));
+
+    const activeTurn = {
+      admission: turnAdmission,
+      tasks: new Map(),
+      toolAborts: new Map(),
+      sidecar: { dispose: async () => {} },
+      waitForTerminal: async () => {},
+      fail: () => {},
+      cancellationRequested: false,
+      abort: new AbortController(),
+      withLease: async (op) => op(),
+    };
+    agent["activeTurns"].set(sessionId, activeTurn);
+
+    // Admit requires plugin.call capability
+    await client.grantCapability(sessionId, projectRoot, "grant-plugin-agent", "plugin.call");
+
+    // 1. Execute plugin tool
+    const execRes = await bridge.call("tools.execute", {
+      sessionId,
+      turnId,
+      toolCallId: "call-plugin-exec-1",
+      toolName: "plugin_custom-plugin_analyze",
+      args: { target: "src/main.ts" },
+    });
+    assert.equal(execRes.ok, true);
+    assert.deepEqual(execRes.content, { result: "analyzed: {\"target\":\"src/main.ts\"}" });
+    assert.equal(toolCalled.args.target, "src/main.ts");
+    assert.equal(toolCalled.ctx.sessionId, sessionId);
+
+    // 2. Oversized output creates artifact
+    const overRes = await bridge.call("tools.execute", {
+      sessionId,
+      turnId,
+      toolCallId: "call-plugin-exec-2",
+      toolName: "plugin_custom-plugin_analyze",
+      args: { oversized: true },
+    });
+    assert.equal(overRes.ok, true);
+    assert.equal(overRes.content.truncated, true);
+    assert.ok(overRes.content.artifact?.id?.startsWith("artifact_"));
+
+    // 3. Cancellation invokes pluginRuntime.cancelSessionInvocations
+    await bridge.call("tools.abort", {
+      sessionId,
+      turnId,
+      toolCallId: "call-plugin-exec-1",
+    });
+    assert.equal(cancelledSession, sessionId);
+
+    await agent.dispose();
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

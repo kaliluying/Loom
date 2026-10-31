@@ -44,6 +44,17 @@ type PythonHostAgentOptions = {
   onStderr?: (text: string) => void;
   browserHost?: BrowserHost;
   userMcp?: Pick<UserMcpRuntime, "callTool" | "hasTool" | "toolsForProject" | "cancelSessionCalls" | "findTool">;
+  pluginRuntime?: {
+    getTools(): Array<{
+      fullName: string;
+      pluginId: string;
+      name: string;
+      description: string;
+      risk?: string;
+      execute: (args: unknown, ctx?: any) => Promise<unknown>;
+    }>;
+    cancelSessionInvocations?: (sessionId: string) => void;
+  };
   beforeTool?: (input: {
     toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string;
@@ -167,6 +178,7 @@ export class PythonHostAgent {
   async dispose(): Promise<void> {
     for (const sessionId of this.activeTurns.keys()) {
       this.options.userMcp?.cancelSessionCalls?.(sessionId);
+      this.options.pluginRuntime?.cancelSessionInvocations?.(sessionId);
     }
     await Promise.all([...this.activeTurns.values()].map(async (active) => {
       active.abort.abort();
@@ -182,6 +194,7 @@ export class PythonHostAgent {
     idempotencyKey?: string;
   }): Promise<HostTurnCancellation> {
     this.options.userMcp?.cancelSessionCalls?.(input.sessionId);
+    this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId);
     const active = this.activeTurns.get(input.sessionId);
     const cancel = () => this.options.client.cancelTurn({
       turnId: input.turnId,
@@ -271,6 +284,7 @@ export class PythonHostAgent {
           }
           active.toolAborts.get(toolScopeKey(taskId, toolCallId))?.abort();
           this.options.userMcp?.cancelSessionCalls?.(input.sessionId);
+          this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId);
           return { ok: true } as T;
         }
         if (method === "session.appendMessage") {
@@ -286,7 +300,8 @@ export class PythonHostAgent {
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
           const isMcp = toolName.startsWith("mcp_");
-          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp) {
+          const isPlugin = toolName.startsWith("plugin_");
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp && !isPlugin) {
             return {
               ok: false,
               denied: true,
@@ -443,6 +458,103 @@ export class PythonHostAgent {
                 denied: isDenied,
                 isError: true,
                 errorCode: err?.details || (err?.code ? String(err.code) : "BROWSER_ERROR"),
+                content: details,
+              } as T;
+            } finally {
+              active.toolAborts.delete(toolKey);
+              if (release) await release().catch(() => undefined);
+            }
+          }
+          if (isPlugin) {
+            const toolController = new AbortController();
+            const toolKey = toolScopeKey(task?.taskId, toolCallId);
+            active.toolAborts.set(toolKey, toolController);
+            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
+            signal.addEventListener("abort", () => this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId), { once: true });
+            let release: (() => Promise<void>) | undefined;
+            try {
+              release = await this.options.beforeTool?.({
+                toolName,
+                sessionId: input.sessionId,
+                turnId,
+                toolCallId,
+                args: args as Record<string, unknown>,
+                signal,
+              });
+              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+              if (!this.options.pluginRuntime) {
+                return {
+                  ok: false,
+                  denied: false,
+                  isError: true,
+                  errorCode: "UNAVAILABLE",
+                  content: "Plugin runtime is unavailable.",
+                } as T;
+              }
+              const registered = this.options.pluginRuntime.getTools().find((t) => t.fullName === toolName);
+              if (!registered) {
+                return {
+                  ok: false,
+                  denied: false,
+                  isError: true,
+                  errorCode: "NOT_FOUND",
+                  content: `Plugin tool not found: ${toolName}`,
+                } as T;
+              }
+
+              await active.withLease(() => this.options.client.admitPluginTool({
+                sessionId: input.sessionId,
+                pluginId: registered.pluginId,
+                toolName: registered.name,
+                argumentsJson: JSON.stringify(args),
+                turnId: active.admission.turnId,
+                runtimeGeneration: active.admission.runtimeGeneration,
+                owner: active.admission.owner,
+                leaseToken: active.admission.leaseToken,
+                principal: "agent-runtime",
+                idempotencyKey: toolCallId,
+                toolCallId,
+              }, signal));
+
+              const res = await registered.execute(args, {
+                sessionId: input.sessionId,
+                turnId: active.admission.turnId,
+                mode: inputParams.mode,
+                signal,
+              });
+              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+
+              const jsonStr = typeof res === "string" ? res : JSON.stringify(res);
+              if (Buffer.byteLength(jsonStr, "utf8") > TOOL_ARTIFACT_PREVIEW_MAX_BYTES) {
+                const recorded = await this.options.client.recordArtifact(
+                  input.sessionId,
+                  toolCallId,
+                  Buffer.from(jsonStr, "utf8"),
+                  "application/json",
+                  signal,
+                );
+                return {
+                  ok: true,
+                  content: {
+                    content: [{ type: "text", text: jsonStr.slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES) }],
+                    artifact: recorded,
+                    truncated: true,
+                  },
+                } as T;
+              }
+
+              return {
+                ok: true,
+                content: res,
+              } as T;
+            } catch (err: any) {
+              const details = err?.details || err?.message || String(err);
+              const isDenied = err?.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
+              return {
+                ok: false,
+                denied: isDenied,
+                isError: true,
+                errorCode: err?.errorCode || err?.details || (err?.code ? String(err.code) : "PLUGIN_ERROR"),
                 content: details,
               } as T;
             } finally {
@@ -669,6 +781,11 @@ export class PythonHostAgent {
             { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
             { name: "Bash", description: "Run a bounded shell command in the session workspace after explicit permission." },
           ];
+          if (this.options.pluginRuntime) {
+            for (const t of this.options.pluginRuntime.getTools()) {
+              list.push({ name: t.fullName, description: t.description });
+            }
+          }
           if (this.options.userMcp) {
             const mcpTools = await this.options.userMcp.toolsForProject(session.projectRoot);
             for (const t of mcpTools) {

@@ -243,7 +243,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "sessions", "workspace.read", "workspace.search", "workspace.write", "workspace.edit", "workspace.shell", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
                 "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
-                "browser", "mcp", "mcp.servers", "mcp.call",
+                "browser", "mcp", "mcp.servers", "mcp.call", "plugin", "plugin.call", "credentials.plugin",
             ],
         )
 
@@ -1240,6 +1240,61 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
         except InterruptedError:
             await context.abort(grpc.StatusCode.CANCELLED, "MCP tool cancelled")
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+        finally:
+            cancellation.set()
+
+    async def AdmitPluginTool(self, request, context):
+        await self._authorize(context)
+        expected_principal = "agent-runtime" if request.turn_id else "electron-main"
+        if request.principal not in ("", expected_principal):
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "invalid tool principal")
+        cancellation = threading.Event()
+        context.add_done_callback(lambda _: cancellation.set())
+        try:
+            result = await asyncio.to_thread(
+                self._store.admit_plugin_tool,
+                request.session_id,
+                request.plugin_id,
+                request.tool_name,
+                arguments_json=request.arguments_json,
+                turn_id=request.turn_id,
+                task_id="",
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                principal=expected_principal,
+                idempotency_key=request.idempotency_key,
+                tool_call_id=request.tool_call_id,
+                cancelled=cancellation.is_set,
+            )
+            return host_pb2.AdmitPluginToolResponse(
+                admitted=result["admitted"],
+                session_id=result["sessionId"],
+                plugin_id=result["pluginId"],
+                tool_name=result["toolName"],
+                required_capability=result["requiredCapability"],
+                plugin_principal=result["pluginPrincipal"],
+                admission_id=result["admissionId"],
+                event_revision=result["eventRevision"],
+                error_code=result.get("errorCode", ""),
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            if str(error).startswith("TASK_") or str(error) in {
+                "TURN_TASK", "TURN_INTERRUPTED", "TURN_TERMINAL", "RUNTIME_GENERATION",
+                "TURN_OWNER", "TURN_LEASE", "TURN_CANCELLED", "LEASE_EXPIRED",
+            }:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except InterruptedError:
+            await context.abort(grpc.StatusCode.CANCELLED, "Plugin tool cancelled")
         except RuntimeError as error:
             if str(error) == "IDEMPOTENCY_CONFLICT":
                 await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
