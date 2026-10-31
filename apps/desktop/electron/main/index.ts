@@ -33,6 +33,7 @@ import {
   refreshProjectGroups,
 } from "./workspace-roots";
 import { PersistenceOutbox } from "./persistence-outbox";
+import { isPythonHostEnabled } from "./host-selection";
 import { Logger } from "./logger";
 import { describeError, installMainProcessErrorHandlers } from "./main-process-errors";
 import {
@@ -203,10 +204,7 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
-const isPythonHostOptIn =
-  process.env.PI_DESKTOP_PYTHON_HOST_OPT_IN === "1" ||
-  process.env.PI_PYTHON_HOST_OPT_IN === "1" ||
-  process.argv.includes("--opt-in-python-host");
+const isPythonHostOptIn = isPythonHostEnabled();
 const pythonHostProcess = new PythonHostProcess({
   dataDir,
   onStderr: (text) => logger.child("host", `[python-host] ${text}`),

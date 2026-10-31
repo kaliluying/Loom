@@ -46,7 +46,7 @@ This ledger maps retained, in-scope Host responsibilities and public desktop/SDK
 | Windows Control Transport | Ticket 32 (`32-windows-control-transport.md`) | Named pipes / Windows-specific gRPC IPC transport. |
 | Windows Read Safety | Ticket 33 (`33-windows-read-safety.md`) | Windows path separator, file locking, and terminal semantics. |
 | Windows Distribution Packaging | Ticket 34 (`34-package-windows.md`) | Bundling Python runtime on Windows installers. |
-| macOS Default Host Switch | Ticket 35 (`35-default-macos.md`) | Promoting Python Host to default backend on macOS. |
+| macOS Default Host Switch | Ticket 35 (`35-default-macos.md`) | Promoting Python Host to default backend on macOS (Resolved). |
 | Linux Default Host Switch | Ticket 36 (`36-default-linux.md`) | Promoting Python Host to default backend on Linux. |
 | Windows Default Host Switch | Ticket 37 (`37-default-windows.md`) | Promoting Python Host to default backend on Windows. |
 | Rust Host Retirement | Ticket 38 (`38-retire-rust-host.md`) | Deprecation and removal of the legacy Rust Host process. |
