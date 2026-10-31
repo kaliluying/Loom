@@ -15,11 +15,14 @@ function hasCode(code: number): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
-export async function startHost(root: string, extraEnv: Record<string, string> = {}) {
+export async function startHost(
+  root: string, extraEnv: Record<string, string> = {},
+  entrypoint = ["-m", "pi_host.server"],
+) {
   const authToken = randomBytes(32).toString("hex");
   const child = spawn(
     resolve("apps/python-host/.venv/bin/python"),
-    ["-m", "pi_host.server", "--socket", join(root, "host.sock"), "--db", join(root, "host.sqlite")],
+    [...entrypoint, "--socket", join(root, "host.sock"), "--db", join(root, "host.sqlite")],
     {
       cwd: resolve("apps/python-host"),
       stdio: ["pipe", "ignore", "pipe"],

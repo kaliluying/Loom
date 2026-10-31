@@ -114,7 +114,10 @@
   `Grep` with the existing `workspace.read` permission; verify default,
   `.pi-desktopignore` and `.gitignore` exclusions, case-insensitive content,
   empty results, duplicate gRPC recovery, escaped-path denial, active regex
-  cancellation, Main recreation and Host restart Snapshot recovery. Unit
+  cancellation before the client RPC deadline, Main recreation and Host
+  restart Snapshot recovery. A test-only Host bootstrap pauses after a real
+  file read until RPC cancellation, so Stop cannot pass through a timeout.
+  Unit
   fixtures additionally cover global ignore, explicit ignored-tree scope,
   sensitive files, symlink escape, binary skip, output modes, budgets, runtime
   timeout, lease/principal/capability denial and redacted audit events.
@@ -122,7 +125,11 @@
   Python gRPC; no Renderer Node/SQLite access exists. Search results are
   newest-first and bounded with accurate `truncated`/`notice`; cancelled and
   denied calls never commit successful idempotency results, while an identical
-  committed retry returns the original result after revocation or restart.
+  committed retry returns the original result after revocation or restart,
+  without new filesystem access. The cached identity includes the original
+  Session, Turn/Task, generation, owner, Principal, ToolCall and arguments;
+  changed identities conflict. New calls still require current permission,
+  lease and cancellation checks.
 - **Coverage:** `scripts/e2e/python-read-turn-main.mts`,
   `apps/python-host/tests/test_search.py`, and the shared Host gRPC path in
   `apps/python-host/tests/test_service.py`.

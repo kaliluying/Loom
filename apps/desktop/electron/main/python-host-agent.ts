@@ -183,6 +183,11 @@ export class PythonHostAgent {
       leaseToken: input.leaseToken ?? active?.admission.leaseToken,
       idempotencyKey: input.idempotencyKey,
     });
+    if (active?.admission.turnId === input.turnId &&
+        (input.leaseToken === undefined || input.leaseToken === active.admission.leaseToken)) {
+      // Release in-flight read RPCs before cancellation waits on their lease queue.
+      for (const controller of active.toolAborts.values()) controller.abort();
+    }
     const cancellation = active ? await active.withLease(cancel) : await cancel();
     if (active?.admission.turnId !== input.turnId || cancellation.status !== "cancellation_requested") {
       return cancellation;

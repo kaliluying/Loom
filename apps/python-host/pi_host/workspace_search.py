@@ -5,10 +5,13 @@ import json
 import os
 import stat
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
 import regex
+
+from .workspace_hashline import split_lines, tag_of_bytes
 
 DEFAULT_IGNORES = {
     "node_modules", "dist", "build", ".target", "target", ".venv", "venv",
@@ -37,6 +40,38 @@ MAX_REGEX_SECONDS = 0.25
 MAX_IGNORE_BYTES = 64 * 1024
 
 IgnoreRule = tuple[str, str, bool]
+
+
+@lru_cache(maxsize=128)
+def _glob_alternatives(pattern: str) -> tuple[str, ...]:
+    pending, expanded = [pattern], []
+    while pending:
+        candidate = pending.pop()
+        opening = candidate.find("{")
+        if opening < 0:
+            expanded.append(candidate)
+            continue
+        depth, start, choices = 1, opening + 1, []
+        for index in range(start, len(candidate)):
+            char = candidate[index]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    choices.append(candidate[start:index])
+                    break
+            elif char == "," and depth == 1:
+                choices.append(candidate[start:index])
+                start = index + 1
+        else:
+            raise ValueError("unclosed glob alternation")
+        if len(choices) < 2:
+            raise ValueError("glob alternation requires comma-separated choices")
+        if len(pending) + len(expanded) + len(choices) > 256:
+            raise ValueError("glob alternation exceeds 256 patterns")
+        pending.extend(candidate[:opening] + choice + candidate[index + 1:] for choice in choices)
+    return tuple(expanded)
 
 
 def _sensitive(path: Path) -> bool:
@@ -68,22 +103,23 @@ def _path_glob(pattern: str, path: str) -> bool:
 
 def _glob_matches(pattern: str, relative: str) -> bool:
     normalized = pattern.lstrip("/")
-    if "/" in normalized:
-        return _path_glob(normalized, relative)
-    return _path_glob(normalized, relative) or _path_glob(normalized, relative.rsplit("/", 1)[-1])
+    return any(
+        _path_glob(item, relative)
+        or "/" not in item and _path_glob(item, relative.rsplit("/", 1)[-1])
+        for item in _glob_alternatives(normalized)
+    )
 
 
 def _read_rules(
     path: Path, base: str, cancelled: Callable[[], bool] = lambda: False,
     deadline: float | None = None,
 ) -> list[IgnoreRule]:
-    if path.is_symlink():
-        return []
     try:
-        if path.stat().st_size > MAX_IGNORE_BYTES:
-            raise ValueError("ignore rules exceed the search limit")
-        with path.open("rb") as stream:
-            data = stream.read(MAX_IGNORE_BYTES + 1)
+        # Descriptor-relative NOFOLLOW/NONBLOCK also rejects swapped links and FIFOs.
+        path = path.absolute()
+        data = _read_candidate(Path(path.anchor), path, MAX_IGNORE_BYTES + 1)
+        if data is None:
+            return []
         if len(data) > MAX_IGNORE_BYTES:
             raise ValueError("ignore rules exceed the search limit")
         lines = data.decode("utf-8").splitlines()
@@ -148,6 +184,10 @@ def _ignored(relative: str, rules: list[IgnoreRule], is_dir: bool = False) -> bo
         if _matches_rule(relative, base, pattern, is_dir):
             ignored = not negate
     return ignored
+
+
+def _protected(path: Path, protected_paths: set[Path]) -> bool:
+    return any(path == protected or protected in path.parents for protected in protected_paths)
 
 
 def _open_root(root: Path) -> int:
@@ -235,6 +275,8 @@ def _candidates(
                     child_search_parts = search_parts + (name,)
                     relative = Path(*child_search_parts).as_posix()
                     child = root.joinpath(*child_root_parts)
+                    if _protected(child, protected_paths):
+                        continue
                     if entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
@@ -252,7 +294,7 @@ def _candidates(
                         continue
                     if not entry.is_file(follow_symlinks=False):
                         continue
-                    if _sensitive(child) or child.resolve() in protected_paths:
+                    if _sensitive(child):
                         continue
                     if not scoped and (name in DEFAULT_IGNORE_FILES or name.endswith(DEFAULT_IGNORE_SUFFIXES)):
                         continue
@@ -278,7 +320,10 @@ def _result_size(result: dict) -> int:
     return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
-def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool], protected_paths=()) -> dict:
+def search(
+    root_path: str, tool: str, args: dict, cancelled: Callable[[], bool], protected_paths=(),
+    record_snapshot: Callable[[Path, bytes, set[int]], None] | None = None,
+) -> dict:
     root = Path(root_path).resolve(strict=True)
     raw_path = args.get("path")
     if raw_path is not None and (not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path):
@@ -293,9 +338,9 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
         raise PermissionError("path is blocked by workspace security policy")
     deadline = time.monotonic() + MAX_SEARCH_SECONDS
     protected = {Path(path).resolve() for path in protected_paths}
+    if _protected(start, protected):
+        raise PermissionError("path is a protected Host path")
     if start.is_file():
-        if start in protected:
-            raise PermissionError("path is a protected Host file")
         candidates, candidates_capped = [(start.stat().st_mtime, start)], False
     else:
         candidates, candidates_capped = _candidates(
@@ -350,6 +395,8 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
     matches: list[dict] = []
     files: list[str] = []
     counts: list[dict] = []
+    tags: dict[str, str] = {}
+    tags_unavailable = False
     total_count = 0
     consumed = 0
     clipped_lines = 0
@@ -361,7 +408,7 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
             raise InterruptedError("SEARCH_CANCELLED")
         if time.monotonic() > deadline:
             raise TimeoutError("SEARCH_TIMEOUT")
-        relative_start = path.relative_to(start).as_posix()
+        relative_start = path.name if start.is_file() else path.relative_to(start).as_posix()
         if include and not _glob_matches(include, relative_start):
             continue
         remaining = MAX_BYTES - consumed
@@ -374,12 +421,24 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
             continue
         if data is None or b"\0" in data or path.suffix.lower() in BINARY_SUFFIXES:
             continue
+        sample = data[:4096]
+        if sum(byte < 9 or 13 < byte < 32 for byte in sample) * 10 > len(sample) * 3:
+            continue
         file_truncated = len(data) > remaining
         consumed += min(len(data), remaining)
         text = data[:remaining].decode("utf-8", errors="replace")
         file_matches = 0
         relative = path.relative_to(root).as_posix()
-        for number, line in enumerate(text.splitlines(), 1):
+        file_tag = None
+        if not file_truncated and "\r" not in text.replace("\r\n", ""):
+            try:
+                file_tag = tag_of_bytes(data)
+            except UnicodeDecodeError:
+                pass
+        next_tags = tags | ({relative: file_tag} if file_tag else {})
+        seen: set[int] = set()
+        for number, line in enumerate(split_lines(text)[0], 1):
+            line = line.removesuffix("\r")
             if scanned_lines >= MAX_LINES:
                 truncated = True
                 result_limited = True
@@ -413,7 +472,7 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
                 next_files = files if relative in files else files + [relative]
                 candidate = {
                     "matches": next_matches, "count": len(next_matches), "files": len(next_files),
-                    "truncated": truncated,
+                    "truncated": truncated, "tags": next_tags,
                 }
                 if _result_size(candidate) > MAX_RESULT_BYTES:
                     truncated = True
@@ -421,24 +480,35 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
                     break
                 matches = next_matches
                 files = next_files
+                tags = next_tags
+                if len(clipped) == len(line):
+                    seen.add(number)
             elif mode == "filesWithMatches":
                 if relative not in files:
                     candidate_files = files + [relative]
-                    candidate = {"files": candidate_files, "count": len(candidate_files), "truncated": truncated}
+                    candidate = {"files": candidate_files, "count": len(candidate_files),
+                                 "truncated": truncated, "tags": next_tags}
                     if len(files) >= head or _result_size(candidate) > MAX_RESULT_BYTES:
                         truncated = True
                         result_limited = True
                         break
                     files = candidate_files
+                    tags = next_tags
                 break
         if mode == "count" and file_matches:
             next_counts = counts + [{"path": relative, "count": file_matches}]
-            candidate = {"counts": next_counts, "count": total_count + file_matches, "truncated": truncated}
+            candidate = {"counts": next_counts, "count": total_count + file_matches,
+                         "truncated": truncated, "tags": next_tags}
             if len(counts) >= head or _result_size(candidate) > MAX_RESULT_BYTES:
                 truncated = True
                 break
             counts = next_counts
             total_count += file_matches
+            tags = next_tags
+        if relative in tags and record_snapshot is not None:
+            record_snapshot(path, data, seen)
+        if file_matches and file_tag is None:
+            tags_unavailable = True
         if result_limited:
             break
         if file_truncated:
@@ -452,11 +522,14 @@ def search(root_path: str, tool: str, args: dict, cancelled: Callable[[], bool],
     else:
         result = {"counts": counts, "count": total_count}
     result["truncated"] = truncated
-    if truncated or clipped_lines:
+    result["tags"] = tags
+    if truncated or clipped_lines or tags_unavailable:
         notices = []
         if truncated:
             notices.append("results are truncated; narrow path/include or raise headLimit")
         if clipped_lines:
             notices.append(f"{clipped_lines} matching line(s) longer than {MAX_LINE_CHARS} characters were cut")
+        if tags_unavailable:
+            notices.append("some files have no complete editable snapshot within the byte budget; Read before Edit")
         result["notice"] = "; ".join(notices)
     return result

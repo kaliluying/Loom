@@ -1739,7 +1739,8 @@ class HostStore:
             delegated = bool(task_id and self._connection.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone())
             request_hash = hashlib.sha256(self._json({
                 "tool": tool_name, "toolCallId": tool_call_id, "args": args,
-                **({"turnId": turn_id, "taskId": task_id} if delegated else {}),
+                "turnId": turn_id, "taskId": task_id, "runtimeGeneration": runtime_generation,
+                "owner": owner, "principal": principal,
             }).encode()).hexdigest()
             previous = self._connection.execute(
                 "SELECT request_hash, result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
@@ -1748,7 +1749,16 @@ class HostStore:
             admitted = False
             failure: Exception | None = None
             result_fields: dict[str, Any] | None = None
+            snapshots: list[tuple[Path, bytes, set[int]]] = []
             try:
+                if principal != "agent-runtime":
+                    raise PermissionError("search requires an admitted Runtime Principal")
+                if previous is not None:
+                    if previous["request_hash"] != request_hash:
+                        raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                    # Authenticated Main can recover this exact completed call after
+                    # revocation/restart, without admitting new filesystem access.
+                    return json.loads(previous["result_json"])
                 if delegated:
                     self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
                 if turn_id:
@@ -1760,13 +1770,10 @@ class HostStore:
                     raise PermissionError("workspace.read capability is not granted")
                 if cancelled():
                     raise InterruptedError("SEARCH_CANCELLED")
-                if previous is not None:
-                    if previous["request_hash"] != request_hash:
-                        raise RuntimeError("IDEMPOTENCY_CONFLICT")
-                    return json.loads(previous["result_json"])
                 admitted = True
                 result_fields = search_workspace(
                     session["project_root"], tool_name, args, cancelled, self._protected_paths,
+                    lambda path, data, seen: snapshots.append((path, data, seen)),
                 )
                 if cancelled():
                     raise InterruptedError("SEARCH_CANCELLED")
@@ -1796,6 +1803,8 @@ class HostStore:
                     "not_found" if isinstance(failure, FileNotFoundError) else "search_failed"
                 )
             if result_fields is not None and failure is None:
+                for path, data, seen in snapshots:
+                    self.record_workspace_snapshot(session_id, str(path), tag_of_bytes(data), data, seen)
                 payload = {"status": "succeeded", "content": [], **result_fields}
                 encoded = self._json(payload).encode()
                 payload["sha256"] = hashlib.sha256(encoded).hexdigest()
@@ -1820,6 +1829,10 @@ class HostStore:
     ) -> None:
         if len(content) > 16 * 1024 * 1024:
             return
+        previous = self.workspace_snapshot(session_id, path, tag)
+        if previous is not None and bytes(previous["content"]) == content:
+            old_seen = previous["seen_lines_json"]
+            seen_lines = None if old_seen is None or seen_lines is None else seen_lines | set(json.loads(old_seen))
         self._connection.execute(
             "INSERT OR REPLACE INTO workspace_snapshots(session_id, path, tag, content, sha256, seen_lines_json, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (session_id, path, tag, content, hashlib.sha256(content).hexdigest(),

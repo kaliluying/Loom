@@ -669,7 +669,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             content = [host_pb2.ToolContent(kind=item["kind"], text=item.get("text", ""), json=item.get("json", "")) for item in result["content"]]
             metadata = {key: result[key] for key in (
                 "tag", "header", "ops", "deleted", "path", "movedFrom", "matches", "files", "counts",
-                "count", "truncated", "notice",
+                "count", "truncated", "notice", "tags",
             ) if key in result}
             if metadata:
                 content.append(host_pb2.ToolContent(kind="json", json=json.dumps(metadata, sort_keys=True)))

@@ -362,6 +362,8 @@ def test_runtime_tool_principal_is_bound_to_the_admitted_turn():
             assert json.loads(grep_result.content[0].json)["matches"] == [
                 {"path": "readme", "line": 1, "text": "hello"}
             ]
+            from pi_host.workspace_hashline import tag_of_bytes
+            assert json.loads(grep_result.content[0].json)["tags"] == {"readme": tag_of_bytes(b"hello")}
             snapshot = await client.GetSnapshot(
                 pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
             )

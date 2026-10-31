@@ -1,5 +1,6 @@
 import hashlib
 import json
+import multiprocessing
 import os
 
 import pytest
@@ -187,20 +188,25 @@ def test_search_security_empty_modes_budget_and_cancel(tmp_path):
         store.close()
 
 
-def test_search_retry_rechecks_grant_lease_and_cancellation(tmp_path):
+def test_search_retry_recovers_only_the_same_completed_call_without_readmission(tmp_path, monkeypatch):
     store, project, session, grant_id, scope = setup_search(tmp_path)
     try:
         completed = run_search(store, session, scope, key="committed")
         store.revoke_capability(session, str(project), grant_id)
-        with pytest.raises(PermissionError):
-            run_search(store, session, scope, key="committed")
+        def no_second_search(*args, **kwargs):
+            raise AssertionError("a committed retry must not search the workspace again")
+
+        monkeypatch.setattr("pi_host.store.search_workspace", no_second_search)
+        assert run_search(store, session, scope, key="committed") == completed
         with pytest.raises(PermissionError):
             run_search(store, session, scope, key="revoked")
-        with pytest.raises(PermissionError):
+        with pytest.raises(RuntimeError, match="IDEMPOTENCY_CONFLICT"):
             run_search(store, session, scope, key="committed", owner="wrong-owner")
-        store.grant_capability(session, str(project), "read", "workspace.read")
-        with pytest.raises(InterruptedError):
-            run_search(store, session, scope, key="committed", cancelled=lambda: True)
+        with pytest.raises(PermissionError):
+            run_search(store, session, scope, key="committed", principal="electron-main")
+        assert run_search(store, session, scope, key="committed", cancelled=lambda: True) == completed
+        store.close()
+        store = HostStore(tmp_path / "host.sqlite")
         assert run_search(store, session, scope, key="committed") == completed
         events = audit_events(store, session)
         assert any(event.get("reason") == "permission_denied" and event["decision"] == "denied" for event in events)
@@ -254,5 +260,146 @@ def test_oversized_ignore_file_is_bounded(tmp_path, monkeypatch):
     try:
         with pytest.raises(ValueError, match="ignore rules exceed"):
             run_search(store, session, scope, "Glob", {"pattern": "*.py"}, "large-ignore")
+    finally:
+        store.close()
+
+
+def _search_with_ignore_pipe(project, completed):
+    workspace_search.search(str(project), "Glob", {"pattern": "*.py"}, lambda: False)
+    completed.set()
+
+
+@pytest.mark.parametrize("name", [".gitignore", ".pi-desktopignore", "user/ignore"])
+def test_search_skips_ignore_fifo_without_blocking(tmp_path, name, monkeypatch):
+    (tmp_path / "visible.py").write_text("Needle\n")
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    monkeypatch.setenv("PI_DESKTOP_DATA_DIR", str(tmp_path / "user"))
+    os.mkfifo(tmp_path / name)
+    context = multiprocessing.get_context("spawn")
+    completed = context.Event()
+    process = context.Process(target=_search_with_ignore_pipe, args=(tmp_path, completed))
+    process.start()
+    try:
+        assert completed.wait(3), "search blocked while opening an ignore FIFO"
+    finally:
+        process.terminate()
+        process.join(3)
+        if process.is_alive():
+            process.kill()
+            process.join(3)
+
+
+def test_ignore_swap_to_symlink_is_never_followed(tmp_path, monkeypatch):
+    (tmp_path / "visible.py").write_text("Needle\n")
+    rules = tmp_path / ".pi-desktopignore"
+    rules.write_text("")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-ignore"
+    outside.write_text("*.py\n")
+    real_open = os.open
+
+    def swap_before_open(path, flags, *args, **kwargs):
+        if path == rules.name:
+            rules.unlink()
+            rules.symlink_to(outside)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_before_open)
+    result = workspace_search.search(str(tmp_path), "Glob", {"pattern": "*.py"}, lambda: False)
+    assert result["matches"] == ["visible.py"]
+
+
+def test_search_prunes_protected_descendants_and_explicit_scope(tmp_path):
+    store, project, session, _, scope = setup_search(tmp_path)
+    protected = project / "private-artifacts"
+    protected.mkdir()
+    (protected / "other-session.txt").write_text("Needle private artifact\n")
+    store._protected_paths += (protected,)
+    try:
+        assert "private-artifacts/other-session.txt" not in run_search(
+            store, session, scope, "Glob", {"pattern": "**/*"}, "protected-glob",
+        )["matches"]
+        assert not any(row["path"].startswith("private-artifacts/") for row in run_search(
+            store, session, scope, args={"pattern": "Needle"}, key="protected-grep",
+        )["matches"])
+        for path in ("private-artifacts", "private-artifacts/other-session.txt"):
+            with pytest.raises(PermissionError, match="protected"):
+                run_search(store, session, scope, args={"pattern": "Needle", "path": path}, key=path)
+    finally:
+        store.close()
+
+
+def test_brace_globs_and_single_file_includes(tmp_path):
+    store, project, session, _, scope = setup_search(tmp_path)
+    (project / "code.ts").write_text("Needle typescript\n")
+    try:
+        assert set(run_search(store, session, scope, "Glob", {
+            "pattern": "*.{py,ts}",
+        }, "brace-glob")["matches"]) == {"a.py", "b.py", "code.ts"}
+        assert run_search(store, session, scope, args={
+            "path": "a.py", "include": "*.{py,ts}", "pattern": "Needle",
+        }, key="single-include")["matches"] == [{"path": "a.py", "line": 1, "text": "Needle one"}]
+    finally:
+        store.close()
+
+
+def test_grep_binary_detection_and_lf_line_numbers(tmp_path):
+    store, project, session, _, scope = setup_search(tmp_path)
+    (project / "control.txt").write_bytes(b"\x01" * 80 + b"Needle\n")
+    (project / "unicode.py").write_text("first\u2028Needle\n")
+    try:
+        result = run_search(store, session, scope, args={"pattern": "Needle"}, key="text-lines")
+        assert not any(row["path"] == "control.txt" for row in result["matches"])
+        assert next(row for row in result["matches"] if row["path"] == "unicode.py") == {
+            "path": "unicode.py", "line": 1, "text": "first\u2028Needle",
+        }
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("mode", ["content", "filesWithMatches", "count"])
+def test_grep_tags_preserve_edit_provenance(tmp_path, mode):
+    from pi_host.workspace_hashline import tag_of_bytes
+
+    store, project, session, _, scope = setup_search(tmp_path)
+    try:
+        result = run_search(store, session, scope, args={
+            "path": "a.py", "pattern": "Needle", "outputMode": mode,
+        }, key="provenance")
+        tag = result["tags"]["a.py"]
+        assert tag == tag_of_bytes((project / "a.py").read_bytes())
+        store.grant_capability(session, str(project), "edit", "workspace.edit")
+        unseen = store.execute_edit(session, "unseen", {
+            "path": "a.py", "tag": tag, "ops": "PUT 2.=2:\n+changed\n",
+        }, "unseen", **scope)
+        assert unseen["errorCode"] == "EDIT_LINES_UNSEEN"
+        if mode == "content":
+            edited = store.execute_edit(session, "seen", {
+                "path": "a.py", "tag": tag, "ops": "PUT 1.=1:\n+changed\n",
+            }, "seen", **scope)
+            assert edited["status"] == "succeeded"
+            assert (project / "a.py").read_text() == "changed\nother\n"
+        else:
+            unseen = store.execute_edit(session, "not-displayed", {
+                "path": "a.py", "tag": tag, "ops": "PUT 1.=1:\n+changed\n",
+            }, "not-displayed", **scope)
+            assert unseen["errorCode"] == "EDIT_LINES_UNSEEN"
+    finally:
+        store.close()
+
+
+def test_grep_snapshots_fuse_only_full_displayed_lines(tmp_path):
+    store, project, session, _, scope = setup_search(tmp_path)
+    (project / "clipped.py").write_text("Needle " + "x" * workspace_search.MAX_LINE_CHARS + "\n")
+    try:
+        first = run_search(store, session, scope, args={"path": "a.py", "pattern": "Needle"}, key="line-one")
+        run_search(store, session, scope, args={"path": "a.py", "pattern": "other"}, key="line-two")
+        snapshot = store.workspace_snapshot(session, str(project / "a.py"), first["tags"]["a.py"])
+        assert json.loads(snapshot["seen_lines_json"]) == [1, 2]
+        clipped = run_search(store, session, scope, args={
+            "path": "clipped.py", "pattern": "Needle",
+        }, key="clipped")
+        snapshot = store.workspace_snapshot(session, str(project / "clipped.py"), clipped["tags"]["clipped.py"])
+        assert json.loads(snapshot["seen_lines_json"]) == []
+        assert "were cut" in clipped["notice"]
     finally:
         store.close()

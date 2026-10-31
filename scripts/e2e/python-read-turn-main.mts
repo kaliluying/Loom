@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { app, BrowserWindow, ipcMain } from "electron";
-import { mkdir, writeFile, readFile, access, symlink } from "node:fs/promises";
+import { mkdir, writeFile, readFile, access, symlink, watch } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { IPC, ok, err } from "@pi-desktop/shared";
 import { PythonReadTurn } from "../../apps/desktop/electron/main/python-read-turn.ts";
@@ -28,8 +28,8 @@ let adapter: PythonReadTurn | undefined;
 async function js<T = unknown>(source: string): Promise<T> {
   return window.webContents.executeJavaScript(source, true);
 }
-async function until(source: string): Promise<void> {
-  await js(`new Promise((resolve,reject)=>{const end=performance.now()+15000;function check(){try{if(${source})return resolve();}catch{}if(performance.now()>end)return reject(new Error('Timed out: '+${JSON.stringify(source)}));requestAnimationFrame(check);}check();})`);
+async function until(source: string, timeoutMs = 15_000): Promise<void> {
+  await js(`new Promise((resolve,reject)=>{const end=performance.now()+${timeoutMs};function check(){try{if(${source})return resolve();}catch{}if(performance.now()>end)return reject(new Error('Timed out: '+${JSON.stringify(source)}));requestAnimationFrame(check);}check();})`);
 }
 async function click(selector: string) {
   await until(`document.querySelector(${JSON.stringify(selector)})`);
@@ -294,7 +294,7 @@ void app.whenReady().then(async () => {
     const unavailable = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.sessionGet)},{id:${JSON.stringify(interruptedId)}})`);
     assert.equal(unavailable.ok, false);
     await adapter!.dispose();
-    host = await startHost(profile!);
+    host = await startHost(profile!, {}, [resolve("scripts/e2e/python-search-cancellation-host.py")]);
     await host.client.handshake("electron-main");
     registerAdapter();
     await reload();
@@ -537,6 +537,7 @@ void app.whenReady().then(async () => {
     ]);
     assert.equal(grepTool.toolResult.details.files, 1);
     assert.equal(grepTool.toolResult.details.truncated, false);
+    assert.match(grepTool.toolResult.details.tags["fixture.py"], /^[0-9A-F]{4}$/);
     results.push("Renderer Grep permission, case-insensitive fixture match, and durable structured transcript");
 
     await send("grep empty search through Python Host");
@@ -588,21 +589,19 @@ void app.whenReady().then(async () => {
     assert.ok(Buffer.byteLength(JSON.stringify(largeSearchDetails)) < 128 * 1024);
     results.push("Symlink escapes are denied and large Grep results retain truncation notice within the 128 KiB payload budget");
 
-    const executeGrep = host.client.executeGrep.bind(host.client);
-    let resolveGrepStarted: (() => void) | undefined;
-    const grepStarted = new Promise<void>((resolveStarted) => { resolveGrepStarted = resolveStarted; });
-    host.client.executeGrep = (...args) => {
-      const call = executeGrep(...args);
-      resolveGrepStarted?.();
-      return call;
-    };
+    const grepStarted = (async () => {
+      for await (const event of watch(profile!, { signal: AbortSignal.timeout(15_000) })) {
+        if (event.filename === "search-started") return;
+      }
+      throw new Error("Search worker did not reach the cancellation barrier");
+    })();
     await send("grep running cancel search through Python Host");
     await until(`readTurnProbe().permissions.length===1`);
     await decision("Allow once");
     await grepStarted;
     await click("#stop");
-    await until(`document.querySelector('#outcome').textContent==='cancelled'`);
-    host.client.executeGrep = executeGrep;
+    // Stop must interrupt the worker before the client's five-second RPC deadline.
+    await until(`document.querySelector('#outcome').textContent==='cancelled'`, 3_000);
     const cancelledSearch = await host.client.getSnapshot(searchSessionId);
     assert.equal(cancelledSearch.turns.at(-1)?.status, "cancelled");
     const cancelledSearchAudit = cancelledSearch.events.filter((event) => event.type === "audit.read")
