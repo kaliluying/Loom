@@ -3,7 +3,7 @@ import { applyMessageUpdate } from "@pi-desktop/shared";
 import type {
   AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
   SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
-  SessionSearchPage,
+  SessionSearchPage, ContextCompactionRecord,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent";
 import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client";
@@ -111,6 +111,14 @@ export class PythonReadTurn {
     const snapshot = await this.snapshot(sessionId);
     const session = snapshot.session;
     const messages = (session.messagesJson ?? []).map((json) => JSON.parse(json) as UiMessage);
+    const compactions = (session.compactionsJson ?? []).flatMap((json) => {
+      try {
+        const item = JSON.parse(json) as unknown;
+        return item && typeof item === "object" ? [item as ContextCompactionRecord] : [];
+      } catch {
+        return [];
+      }
+    });
     const active = snapshot.turns.some((turn) =>
       turn.status === "running" || turn.status === "cancellation_requested");
     if (active) {
@@ -123,6 +131,7 @@ export class PythonReadTurn {
       session: {
         ...sessionSummary(session),
         messages, messageCount: messages.length,
+        ...(compactions.length > 0 ? { compactions, compaction: compactions.at(-1) } : {}),
       },
       snapshot,
     };
@@ -177,10 +186,13 @@ export class PythonReadTurn {
         },
       });
       for (const encoded of turn.result.messagesJson) {
-        this.options.emit({
-          sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
-          event: { type: "message_end", message: JSON.parse(encoded) as UiMessage },
-        });
+        const msg = JSON.parse(encoded) as UiMessage;
+        if (msg.id !== user.id) {
+          this.options.emit({
+            sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
+            event: { type: "message_end", message: msg },
+          });
+        }
       }
       this.options.emit({
         sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),

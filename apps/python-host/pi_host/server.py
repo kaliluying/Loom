@@ -24,7 +24,7 @@ MAX_SESSION_SUBSCRIPTIONS = 4
 EVENT_WRITE_TIMEOUT_SECONDS = 1
 
 
-def _session_message(row, messages=()):
+def _session_message(row, messages=(), compactions=()):
     keys = row.keys() if hasattr(row, "keys") else ()
     deleted_at_ms = (
         row["deleted_at_ms"]
@@ -32,6 +32,7 @@ def _session_message(row, messages=()):
         else 0
     )
     message_count = row["message_count"] if "message_count" in keys else len(messages)
+    comp_list = compactions if compactions else (row["compactions"] if "compactions" in keys else ())
     return host_pb2.Session(
         id=row["id"],
         project_root=row["project_root"],
@@ -42,6 +43,7 @@ def _session_message(row, messages=()):
         messages_json=[json.dumps(message, sort_keys=True, separators=(",", ":")) for message in messages],
         message_count=message_count,
         deleted_at_ms=deleted_at_ms,
+        compactions_json=[json.dumps(c, sort_keys=True, separators=(",", ":")) for c in comp_list],
     )
 
 
@@ -411,7 +413,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         try:
             detail = self._store.get_session_detail(request.session_id)
-            return _session_message(detail, detail["messages"])
+            return _session_message(detail, detail["messages"], detail.get("compactions", ()))
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
 
@@ -953,7 +955,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 request.session_id, request.last_seen_revision, request.snapshot_revision
             )
             return host_pb2.Snapshot(
-                session=_session_message(snapshot["session"], snapshot["messages"]),
+                session=_session_message(snapshot["session"], snapshot["messages"], snapshot.get("compactions", ())),
                 session_id=request.session_id,
                 event_revision=snapshot["event_revision"],
                 events=[_event_message(row) for row in snapshot["events"]],
@@ -1454,6 +1456,21 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
         finally:
             cancellation.set()
+
+    async def AppendCompaction(self, request, context):
+        await self._authorize(context)
+        try:
+            compaction = json.loads(request.compaction_json)
+            record = await asyncio.to_thread(self._store.append_compaction, request.session_id, compaction)
+            return host_pb2.CompactionResponse(
+                compaction_json=json.dumps(record, sort_keys=True, separators=(",", ":"))
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except Exception as error:
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
 
 
 

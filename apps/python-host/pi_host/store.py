@@ -29,7 +29,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -76,11 +76,11 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers", "credentials", "mcp_servers"}
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers", "credentials", "mcp_servers", "session_compactions"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -250,6 +250,22 @@ class HostStore:
                 created_at_ms INTEGER NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS session_compactions (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                summary TEXT NOT NULL,
+                first_kept_message_id TEXT,
+                through_message_id TEXT NOT NULL,
+                tokens_before INTEGER NOT NULL,
+                usage_json TEXT,
+                retained_tail_json TEXT,
+                details_json TEXT,
+                provider_id TEXT,
+                model_id TEXT,
+                created_at_ms INTEGER NOT NULL,
+                sequence INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_compactions_session ON session_compactions(session_id, sequence);
             """
         )
         if version == 3:
@@ -284,7 +300,7 @@ class HostStore:
         self._connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status)"
         )
-        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -1317,6 +1333,7 @@ class HostStore:
                     "DELETE FROM turn_notifications WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
                     (session_id,),
                 )
+                self._connection.execute("DELETE FROM session_compactions WHERE session_id = ?", (session_id,))
                 self._connection.execute("DELETE FROM turns WHERE session_id = ?", (session_id,))
                 self._connection.execute("DELETE FROM capability_grants WHERE session_id = ?", (session_id,))
                 self._connection.execute("DELETE FROM idempotency WHERE session_id = ?", (session_id,))
@@ -2815,11 +2832,132 @@ class HostStore:
                 (session_id,),
             ).fetchall()
 
+    def append_compaction(self, session_id: str, compaction: dict[str, Any]) -> dict[str, Any]:
+        compaction_id = str(compaction.get("id") or "").strip()
+        summary = str(compaction.get("summary") or "").strip()
+        through_msg_id = str(compaction.get("throughMessageId") or compaction.get("through_message_id") or "").strip()
+        tokens_before = compaction.get("tokensBefore") if compaction.get("tokensBefore") is not None else compaction.get("tokens_before")
+        if not compaction_id or not summary or not through_msg_id or tokens_before is None or int(tokens_before) < 0:
+            raise ValueError("invalid compaction record")
+        tokens_before = int(tokens_before)
+        first_kept = compaction.get("firstKeptMessageId") or compaction.get("first_kept_message_id")
+        first_kept_str = str(first_kept).strip() if first_kept else None
+        usage = compaction.get("usage")
+        retained_tail = compaction.get("retainedTail") or compaction.get("retained_tail")
+        details = compaction.get("details")
+        provider_id = compaction.get("providerId") or compaction.get("provider_id")
+        model_id = compaction.get("modelId") or compaction.get("model_id")
+        now_ms = self._clock()
+        created_at_ms = now_ms
+        created_at_val = compaction.get("createdAt") or compaction.get("created_at")
+        if isinstance(created_at_val, str) and created_at_val.strip():
+            try:
+                dt = datetime.fromisoformat(created_at_val.replace("Z", "+00:00"))
+                created_at_ms = int(dt.timestamp() * 1000)
+            except Exception:
+                created_at_ms = now_ms
+        elif isinstance(compaction.get("createdAtMs"), int):
+            created_at_ms = compaction["createdAtMs"]
+
+        with self._lock, self._connection:
+            self.get_session(session_id)
+            seq_row = self._connection.execute(
+                "SELECT COALESCE(MAX(sequence), 0) + 1 FROM session_compactions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            seq = seq_row[0] if seq_row else 1
+            self._connection.execute(
+                """
+                INSERT INTO session_compactions (
+                    id, session_id, summary, first_kept_message_id, through_message_id,
+                    tokens_before, usage_json, retained_tail_json, details_json,
+                    provider_id, model_id, created_at_ms, sequence
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    compaction_id,
+                    session_id,
+                    summary,
+                    first_kept_str,
+                    through_msg_id,
+                    tokens_before,
+                    self._json(usage) if usage is not None else None,
+                    self._json(retained_tail) if retained_tail is not None else None,
+                    self._json(details) if details is not None else None,
+                    str(provider_id) if provider_id else None,
+                    str(model_id) if model_id else None,
+                    created_at_ms,
+                    seq,
+                ),
+            )
+            created_iso = datetime.fromtimestamp(created_at_ms / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
+            record: dict[str, Any] = {
+                "id": compaction_id,
+                "sessionId": session_id,
+                "summary": summary,
+                "throughMessageId": through_msg_id,
+                "tokensBefore": tokens_before,
+                "createdAt": created_iso,
+            }
+            if first_kept_str:
+                record["firstKeptMessageId"] = first_kept_str
+            if usage is not None:
+                record["usage"] = usage
+            if retained_tail is not None:
+                record["retainedTail"] = retained_tail
+            if details is not None:
+                record["details"] = details
+            if provider_id:
+                record["providerId"] = str(provider_id)
+            if model_id:
+                record["modelId"] = str(model_id)
+            return record
+
+    def list_compactions(self, session_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            self.get_session(session_id)
+            rows = self._connection.execute(
+                """
+                SELECT * FROM session_compactions
+                WHERE session_id = ?
+                ORDER BY sequence ASC
+                """,
+                (session_id,),
+            ).fetchall()
+            compactions = []
+            for row in rows:
+                created_iso = datetime.fromtimestamp(row["created_at_ms"] / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
+                record: dict[str, Any] = {
+                    "id": row["id"],
+                    "sessionId": row["session_id"],
+                    "summary": row["summary"],
+                    "throughMessageId": row["through_message_id"],
+                    "tokensBefore": row["tokens_before"],
+                    "createdAt": created_iso,
+                }
+                if row["first_kept_message_id"]:
+                    record["firstKeptMessageId"] = row["first_kept_message_id"]
+                if row["usage_json"]:
+                    record["usage"] = json.loads(row["usage_json"])
+                if row["retained_tail_json"]:
+                    record["retainedTail"] = json.loads(row["retained_tail_json"])
+                if row["details_json"]:
+                    record["details"] = json.loads(row["details_json"])
+                if row["provider_id"]:
+                    record["providerId"] = row["provider_id"]
+                if row["model_id"]:
+                    record["modelId"] = row["model_id"]
+                compactions.append(record)
+            return compactions
+
     def get_session_detail(self, session_id: str) -> dict[str, Any]:
         session = self.get_session(session_id)
+        compactions = self.list_compactions(session_id)
         return {
             **dict(session),
             "messages": [json.loads(row["message_json"]) for row in self.transcript(session_id)],
+            "compactions": compactions,
+            "compaction": compactions[-1] if compactions else None,
         }
 
     def _task_event(self, row, status: str) -> None:
@@ -3826,11 +3964,14 @@ class HostStore:
             tasks = [dict(row) for row in self._connection.execute(
                 "SELECT * FROM tasks WHERE session_id = ? ORDER BY rowid", (session_id,)
             )]
+        compactions = self.list_compactions(session_id)
         has_more = len(rows) > 256
         rows = rows[:256]
         return {
             "session": session,
             "messages": messages,
+            "compactions": compactions,
+            "compaction": compactions[-1] if compactions else None,
             "event_revision": target,
             "events": rows,
             "requires_full_refresh": False,

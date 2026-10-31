@@ -63,6 +63,7 @@ service HostControl {
   rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
   rpc AdmitMcpTool(AdmitMcpToolRequest) returns (AdmitMcpToolResponse);
   rpc AdmitPluginTool(AdmitPluginToolRequest) returns (AdmitPluginToolResponse);
+  rpc AppendCompaction(AppendCompactionRequest) returns (CompactionResponse);
 }
 
 message HealthRequest {}
@@ -118,6 +119,7 @@ message Session {
   repeated string messages_json = 7;
   uint32 message_count = 8;
   int64 deleted_at_ms = 9;
+  repeated string compactions_json = 10;
 }
 
 message RenameSessionRequest {
@@ -152,6 +154,16 @@ message MoveSessionProjectRequest {
   string session_id = 1;
   string project_root = 2;
   string idempotency_key = 3;
+}
+
+message AppendCompactionRequest {
+  string session_id = 1;
+  string compaction_json = 2;
+  string idempotency_key = 3;
+}
+
+message CompactionResponse {
+  string compaction_json = 1;
 }
 
 message SearchSessionsRequest {

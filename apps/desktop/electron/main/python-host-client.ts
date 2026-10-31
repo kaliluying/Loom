@@ -38,6 +38,7 @@ export type HostSession = {
   messagesJson?: string[];
   messageCount: number;
   deletedAtMs?: number;
+  compactionsJson?: string[];
 };
 
 export type HostSessionMessageMatch = {
@@ -489,6 +490,7 @@ type HostStub = grpc.Client & {
   deleteMcpServer: UnaryMethod;
   admitMcpTool: UnaryMethod;
   admitPluginTool: UnaryMethod;
+  appendCompaction: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -608,6 +610,15 @@ export class PythonHostClient {
 
   searchSessions(query: string, offset = 0, limit = 30, includeArchived = true): Promise<HostSearchSessionsResponse> {
     return this.call("searchSessions", { query, offset, limit, includeArchived });
+  }
+
+  async appendCompaction(sessionId: string, compaction: Record<string, unknown>, idempotencyKey?: string): Promise<Record<string, unknown>> {
+    const res = await this.call<{ compactionJson: string }>("appendCompaction", {
+      sessionId,
+      compactionJson: JSON.stringify(compaction),
+      idempotencyKey,
+    });
+    return JSON.parse(res.compactionJson) as Record<string, unknown>;
   }
 
   grantCapability(
@@ -1155,7 +1166,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

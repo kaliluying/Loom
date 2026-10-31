@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
+import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage, type ContextCompactionRecord } from "@pi-desktop/shared";
 import { AgentSidecar } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@pi-desktop/host-runtime";
 import type { BrowserHost } from "./browser-host.ts";
@@ -65,7 +65,11 @@ type PythonHostAgentOptions = {
   }) => Promise<(() => Promise<void>) | undefined>;
 };
 
-type RuntimeSession = HostSession & { messages?: unknown[] };
+type RuntimeSession = HostSession & {
+  messages?: unknown[];
+  compaction?: ContextCompactionRecord;
+  compactions?: ContextCompactionRecord[];
+};
 
 type ActivePythonHostTurn = {
   admission: HostTurnAdmission;
@@ -95,8 +99,25 @@ function parseMessages(session: HostSession): unknown[] {
   });
 }
 
+function parseCompactions(session: HostSession): ContextCompactionRecord[] {
+  return (session.compactionsJson ?? []).flatMap((encoded) => {
+    try {
+      const compaction = JSON.parse(encoded) as unknown;
+      return compaction && typeof compaction === "object" ? [compaction as ContextCompactionRecord] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 function runtimeSession(session: HostSession): RuntimeSession {
-  return { ...session, messages: parseMessages(session) };
+  const compactions = parseCompactions(session);
+  return {
+    ...session,
+    messages: parseMessages(session),
+    compactions,
+    compaction: compactions.at(-1),
+  };
 }
 
 function messageId(message: unknown): string | undefined {
@@ -239,6 +260,14 @@ export class PythonHostAgent {
         if (method === "session.get") {
           if (String(inputParams.id ?? input.sessionId) !== input.sessionId) throw new Error("session scope mismatch");
           return { session: await this.getSession(input.sessionId) } as T;
+        }
+        if (method === "session.appendCompaction") {
+          const sessionId = String(inputParams.sessionId ?? input.sessionId);
+          if (sessionId !== input.sessionId) throw new Error("session scope mismatch");
+          const compaction = inputParams.compaction as Record<string, unknown>;
+          if (!compaction || typeof compaction !== "object") throw new Error("compaction required");
+          const saved = await this.options.client.appendCompaction(sessionId, compaction);
+          return { ok: true, compaction: saved } as T;
         }
         if (method === "tasks.begin" || method === "tasks.complete") {
           const active = this.activeTurns.get(input.sessionId);
