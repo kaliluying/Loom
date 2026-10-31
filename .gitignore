@@ -18,6 +18,7 @@ apps/desktop/release/
 packages/*/dist/
 packages/*/dist-bundle/
 apps/*/dist-bundle/
+apps/*/dist-bundle-mac/
 
 # Local design-source exports
 docs/image/pi_logo.png

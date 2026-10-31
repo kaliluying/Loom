@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PythonHostClient } from "./python-host-client";
 import { getModuleDirectory } from "./module-path";
 
@@ -19,6 +19,7 @@ function resolvePythonHostRoot(): string {
   const candidates = [
     process.env.PI_DESKTOP_PYTHON_HOST_ROOT,
     process.resourcesPath ? join(process.resourcesPath, "python-host") : undefined,
+    join(moduleDirectory, "../../../../apps/python-host/dist-bundle-mac"),
     join(moduleDirectory, "../../../../apps/python-host"),
   ];
   const root = candidates.find((candidate) => candidate && existsSync(join(candidate, "pi_host", "server.py")));
@@ -30,6 +31,13 @@ function resolvePythonBinary(root: string): string {
   const candidates = [
     process.env.PI_DESKTOP_PYTHON_HOST_BIN,
     join(root, ".venv", "bin", "python"),
+    join(root, ".venv", "bin", "python3"),
+    join(root, "runtime", "bin", "python3"),
+    join(root, "runtime", "bin", "python"),
+    join(root, "bin", "python3"),
+    join(root, "bin", "python"),
+    process.resourcesPath ? join(process.resourcesPath, "python-runtime", "bin", "python3") : undefined,
+    process.resourcesPath ? join(process.resourcesPath, "python-runtime", "bin", "python") : undefined,
     join(root, ".venv", "Scripts", "python.exe"),
   ];
   const binary = candidates.find((candidate) => candidate && existsSync(candidate));
@@ -77,12 +85,20 @@ export class PythonHostProcess {
     const socketPath = join(runtimeDir, "host.sock");
     const dbPath = join(runtimeDir, "host.sqlite");
     const authToken = randomBytes(32).toString("hex");
+    const pythonBin = resolvePythonBinary(root);
+    const pythonEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONPATH: root };
+    delete pythonEnv.PYTHONHOME;
+    const binDir = dirname(pythonBin);
+    if (existsSync(join(binDir, "..", "lib"))) {
+      pythonEnv.VIRTUAL_ENV = dirname(binDir);
+      pythonEnv.PATH = `${binDir}:${pythonEnv.PATH || ""}`;
+    }
     const child = spawn(
-      resolvePythonBinary(root),
+      pythonBin,
       ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
       {
         cwd: root,
-        env: { ...process.env, PYTHONPATH: root },
+        env: pythonEnv,
         stdio: ["pipe", "ignore", "pipe"],
       },
     );
