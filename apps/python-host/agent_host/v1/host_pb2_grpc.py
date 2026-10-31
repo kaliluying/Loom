@@ -379,6 +379,46 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.AbortPlanRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.AbortPlanResponse.FromString,
                 _registered_method=True)
+        self.ListScheduledTasks = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListScheduledTasks',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTasksRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ScheduledTasksResponse.FromString,
+                _registered_method=True)
+        self.CreateScheduledTask = channel.unary_unary(
+                '/agent_host.v1.HostControl/CreateScheduledTask',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.CreateScheduledTaskRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ScheduledTaskResponse.FromString,
+                _registered_method=True)
+        self.UpdateScheduledTask = channel.unary_unary(
+                '/agent_host.v1.HostControl/UpdateScheduledTask',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.UpdateScheduledTaskRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ScheduledTaskResponse.FromString,
+                _registered_method=True)
+        self.DeleteScheduledTask = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteScheduledTask',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteScheduledTaskRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteScheduledTaskResponse.FromString,
+                _registered_method=True)
+        self.RunScheduledTask = channel.unary_unary(
+                '/agent_host.v1.HostControl/RunScheduledTask',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RunScheduledTaskRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.RunScheduledTaskResponse.FromString,
+                _registered_method=True)
+        self.GetDueScheduledTasks = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetDueScheduledTasks',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetDueScheduledTasksRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.GetDueScheduledTasksResponse.FromString,
+                _registered_method=True)
+        self.FinishScheduledTaskRun = channel.unary_unary(
+                '/agent_host.v1.HostControl/FinishScheduledTaskRun',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.FinishScheduledTaskRunRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.FinishScheduledTaskRunResponse.FromString,
+                _registered_method=True)
+        self.ListScheduledTaskRuns = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListScheduledTaskRuns',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -798,6 +838,54 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListScheduledTasks(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CreateScheduledTask(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpdateScheduledTask(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteScheduledTask(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RunScheduledTask(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetDueScheduledTasks(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def FinishScheduledTaskRun(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListScheduledTaskRuns(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -1145,6 +1233,46 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.AbortPlan,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.AbortPlanRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.AbortPlanResponse.SerializeToString,
+            ),
+            'ListScheduledTasks': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListScheduledTasks,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTasksRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ScheduledTasksResponse.SerializeToString,
+            ),
+            'CreateScheduledTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.CreateScheduledTask,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.CreateScheduledTaskRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ScheduledTaskResponse.SerializeToString,
+            ),
+            'UpdateScheduledTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateScheduledTask,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.UpdateScheduledTaskRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ScheduledTaskResponse.SerializeToString,
+            ),
+            'DeleteScheduledTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteScheduledTask,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteScheduledTaskRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DeleteScheduledTaskResponse.SerializeToString,
+            ),
+            'RunScheduledTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.RunScheduledTask,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RunScheduledTaskRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.RunScheduledTaskResponse.SerializeToString,
+            ),
+            'GetDueScheduledTasks': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetDueScheduledTasks,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetDueScheduledTasksRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.GetDueScheduledTasksResponse.SerializeToString,
+            ),
+            'FinishScheduledTaskRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.FinishScheduledTaskRun,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.FinishScheduledTaskRunRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.FinishScheduledTaskRunResponse.SerializeToString,
+            ),
+            'ListScheduledTaskRuns': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListScheduledTaskRuns,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -3010,6 +3138,222 @@ class HostControl:
             '/agent_host.v1.HostControl/AbortPlan',
             agent__host_dot_v1_dot_host__pb2.AbortPlanRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.AbortPlanResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListScheduledTasks(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListScheduledTasks',
+            agent__host_dot_v1_dot_host__pb2.ListScheduledTasksRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ScheduledTasksResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CreateScheduledTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/CreateScheduledTask',
+            agent__host_dot_v1_dot_host__pb2.CreateScheduledTaskRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ScheduledTaskResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpdateScheduledTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/UpdateScheduledTask',
+            agent__host_dot_v1_dot_host__pb2.UpdateScheduledTaskRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ScheduledTaskResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteScheduledTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteScheduledTask',
+            agent__host_dot_v1_dot_host__pb2.DeleteScheduledTaskRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DeleteScheduledTaskResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RunScheduledTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RunScheduledTask',
+            agent__host_dot_v1_dot_host__pb2.RunScheduledTaskRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.RunScheduledTaskResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetDueScheduledTasks(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetDueScheduledTasks',
+            agent__host_dot_v1_dot_host__pb2.GetDueScheduledTasksRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.GetDueScheduledTasksResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def FinishScheduledTaskRun(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/FinishScheduledTaskRun',
+            agent__host_dot_v1_dot_host__pb2.FinishScheduledTaskRunRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.FinishScheduledTaskRunResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListScheduledTaskRuns(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListScheduledTaskRuns',
+            agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsResponse.FromString,
             options,
             channel_credentials,
             insecure,

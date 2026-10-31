@@ -48,6 +48,7 @@ def _session_message(row, messages=(), compactions=()):
         compactions_json=[json.dumps(c, sort_keys=True, separators=(",", ":")) for c in comp_list],
         mode=mode,
         permission_mode=permission_mode,
+        scheduled_run=bool(row["scheduled_run"]) if "scheduled_run" in keys else False,
     )
 
 
@@ -1585,6 +1586,166 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await _handle_plan_error(context, error)
 
 
+    async def ListScheduledTasks(self, request, context):
+        await self._authorize(context)
+        tasks = await asyncio.to_thread(self._store.list_scheduled_tasks)
+        return host_pb2.ScheduledTasksResponse(tasks=[_scheduled_task_proto(t) for t in tasks])
+
+    async def CreateScheduledTask(self, request, context):
+        await self._authorize(context)
+        params: dict[str, Any] = {
+            "title": request.title,
+            "prompt": request.prompt,
+            "cadence": request.cadence,
+        }
+        if request.HasField("id") and request.id:
+            params["id"] = request.id
+        if request.HasField("schedule"):
+            s = request.schedule
+            sched: dict[str, Any] = {
+                "hour": s.hour,
+                "minute": s.minute,
+                "weekday": s.weekday,
+                "weekdays": list(s.weekdays) if len(s.weekdays) > 0 else None,
+            }
+            if s.HasField("interval_minutes"):
+                sched["interval_minutes"] = s.interval_minutes
+            params["schedule"] = sched
+        if request.HasField("enabled"):
+            params["enabled"] = request.enabled
+        if request.HasField("workspace_path") and request.workspace_path:
+            params["workspacePath"] = request.workspace_path
+        if request.HasField("permission_mode") and request.permission_mode:
+            params["permissionMode"] = request.permission_mode
+        if request.HasField("provider_id") and request.provider_id:
+            params["providerId"] = request.provider_id
+        if request.HasField("model_id") and request.model_id:
+            params["modelId"] = request.model_id
+        if request.HasField("thinking_level") and request.thinking_level:
+            params["thinkingLevel"] = request.thinking_level
+        if request.HasField("session_mode") and request.session_mode:
+            params["sessionMode"] = request.session_mode
+        if request.HasField("mode") and request.mode:
+            params["mode"] = request.mode
+        now_ms = request.now_ms if request.HasField("now_ms") else None
+        try:
+            task = await asyncio.to_thread(self._store.create_scheduled_task, params, now_ms=now_ms)
+            return host_pb2.ScheduledTaskResponse(task=_scheduled_task_proto(task))
+        except ValueError as error:
+            await _handle_scheduled_error(context, error)
+
+    async def UpdateScheduledTask(self, request, context):
+        await self._authorize(context)
+        params: dict[str, Any] = {"id": request.id}
+        if request.HasField("title"):
+            params["title"] = request.title
+        if request.HasField("prompt"):
+            params["prompt"] = request.prompt
+        if request.HasField("cadence"):
+            params["cadence"] = request.cadence
+        if request.clear_schedule:
+            params["clear_schedule"] = True
+        elif request.HasField("schedule"):
+            s = request.schedule
+            sched: dict[str, Any] = {
+                "hour": s.hour,
+                "minute": s.minute,
+                "weekday": s.weekday,
+                "weekdays": list(s.weekdays) if len(s.weekdays) > 0 else None,
+            }
+            if s.HasField("interval_minutes"):
+                sched["interval_minutes"] = s.interval_minutes
+            params["schedule"] = sched
+        if request.HasField("enabled"):
+            params["enabled"] = request.enabled
+        if request.clear_workspace_path:
+            params["clear_workspace_path"] = True
+        elif request.HasField("workspace_path"):
+            params["workspacePath"] = request.workspace_path
+        if request.clear_permission_mode:
+            params["clear_permission_mode"] = True
+        elif request.HasField("permission_mode"):
+            params["permissionMode"] = request.permission_mode
+        if request.clear_provider_model:
+            params["clear_provider_model"] = True
+        else:
+            if request.HasField("provider_id"):
+                params["providerId"] = request.provider_id
+            if request.HasField("model_id"):
+                params["modelId"] = request.model_id
+        if request.clear_thinking_level:
+            params["clear_thinking_level"] = True
+        elif request.HasField("thinking_level"):
+            params["thinkingLevel"] = request.thinking_level
+        if request.HasField("session_mode"):
+            params["sessionMode"] = request.session_mode
+        if request.HasField("mode"):
+            params["mode"] = request.mode
+        now_ms = request.now_ms if request.HasField("now_ms") else None
+        try:
+            task = await asyncio.to_thread(self._store.update_scheduled_task, params, now_ms=now_ms)
+            if task is None:
+                await context.abort(grpc.StatusCode.NOT_FOUND, "task not found")
+            return host_pb2.ScheduledTaskResponse(task=_scheduled_task_proto(task))
+        except ValueError as error:
+            await _handle_scheduled_error(context, error)
+
+    async def DeleteScheduledTask(self, request, context):
+        await self._authorize(context)
+        try:
+            ok = await asyncio.to_thread(self._store.delete_scheduled_task, request.id)
+            return host_pb2.DeleteScheduledTaskResponse(ok=ok)
+        except ValueError as error:
+            await _handle_scheduled_error(context, error)
+
+    async def RunScheduledTask(self, request, context):
+        await self._authorize(context)
+        now_ms = request.now_ms if request.HasField("now_ms") else None
+        try:
+            res = await asyncio.to_thread(
+                self._store.run_scheduled_task,
+                request.id,
+                automatic=request.automatic,
+                now_ms=now_ms,
+            )
+            return host_pb2.RunScheduledTaskResponse(
+                session_id=res["session_id"],
+                prompt=res["prompt"],
+                run_id=res["run_id"],
+                task=_scheduled_task_proto(res["task"]),
+            )
+        except (KeyError, ValueError) as error:
+            await _handle_scheduled_error(context, error)
+
+    async def GetDueScheduledTasks(self, request, context):
+        await self._authorize(context)
+        now_ms = request.now_ms if request.HasField("now_ms") else None
+        ids = await asyncio.to_thread(self._store.get_due_scheduled_tasks, now_ms=now_ms)
+        return host_pb2.GetDueScheduledTasksResponse(ids=ids)
+
+    async def FinishScheduledTaskRun(self, request, context):
+        await self._authorize(context)
+        error_code = request.error_code if request.HasField("error_code") and request.error_code else None
+        ok = await asyncio.to_thread(
+            self._store.finish_scheduled_task_run,
+            request.run_id,
+            status=request.status,
+            error_code=error_code,
+        )
+        return host_pb2.FinishScheduledTaskRunResponse(ok=ok)
+
+    async def ListScheduledTaskRuns(self, request, context):
+        await self._authorize(context)
+        task_id = request.task_id if request.HasField("task_id") and request.task_id else None
+        limit = request.limit if request.HasField("limit") else 50
+        runs = await asyncio.to_thread(
+            self._store.list_scheduled_task_runs,
+            task_id=task_id,
+            limit=limit,
+            latest_per_task=request.latest_per_task,
+        )
+        return host_pb2.ListScheduledTaskRunsResponse(runs=[_task_run_proto(r) for r in runs])
+
 def _artifact_proto(a):
     if not a:
         return None
@@ -1649,6 +1810,88 @@ async def _handle_plan_error(context, error):
     else:
         await context.abort(grpc.StatusCode.FAILED_PRECONDITION, err_str)
 
+
+
+
+
+def _schedule_proto(s):
+    if not s:
+        return None
+    interval = s.get("interval_minutes") if s.get("interval_minutes") is not None else s.get("intervalMinutes")
+    kwargs = {
+        "hour": int(s.get("hour", 0)),
+        "minute": int(s.get("minute", 0)),
+        "weekday": int(s.get("weekday", 0)),
+        "weekdays": [int(d) for d in s.get("weekdays") or ()],
+    }
+    if interval is not None:
+        kwargs["interval_minutes"] = int(interval)
+    return host_pb2.ScheduleProto(**kwargs)
+
+
+def _scheduled_task_proto(t):
+    if not t:
+        return None
+    kwargs = {
+        "id": t["id"],
+        "title": t["title"],
+        "prompt": t["prompt"],
+        "cadence": t["cadence"],
+        "mode": t.get("mode", "agent"),
+        "enabled": bool(t["enabled"]),
+        "created_at": t["created_at"],
+        "updated_at": t["updated_at"],
+        "session_mode": t.get("session_mode", "perRun"),
+    }
+    if t.get("last_run_at"):
+        kwargs["last_run_at"] = t["last_run_at"]
+    if t.get("schedule"):
+        kwargs["schedule"] = _schedule_proto(t["schedule"])
+    if t.get("next_run_at"):
+        kwargs["next_run_at"] = t["next_run_at"]
+    if t.get("workspace_path"):
+        kwargs["workspace_path"] = t["workspace_path"]
+    if t.get("permission_mode"):
+        kwargs["permission_mode"] = t["permission_mode"]
+    if t.get("provider_id"):
+        kwargs["provider_id"] = t["provider_id"]
+    if t.get("model_id"):
+        kwargs["model_id"] = t["model_id"]
+    if t.get("thinking_level"):
+        kwargs["thinking_level"] = t["thinking_level"]
+    return host_pb2.ScheduledTaskProto(**kwargs)
+
+
+def _task_run_proto(r):
+    if not r:
+        return None
+    kwargs = {
+        "id": r["id"],
+        "task_id": r["task_id"],
+        "status": r["status"],
+        "started_at": r["started_at"],
+    }
+    if r.get("session_id"):
+        kwargs["session_id"] = r["session_id"]
+    if r.get("error_code"):
+        kwargs["error_code"] = r["error_code"]
+    if r.get("ended_at"):
+        kwargs["ended_at"] = r["ended_at"]
+    return host_pb2.ScheduledTaskRunProto(**kwargs)
+
+
+async def _handle_scheduled_error(context, error):
+    err_str = str(error)
+    if "SCHEDULE_NOT_FOUND" in err_str or "not found" in err_str.lower():
+        await context.abort(grpc.StatusCode.NOT_FOUND, err_str)
+    elif "SCHEDULE_ALREADY_RUNNING" in err_str or "already running" in err_str.lower():
+        await context.abort(grpc.StatusCode.ALREADY_EXISTS, err_str)
+    elif "SCHEDULE_NOT_DUE" in err_str or "no longer due" in err_str.lower():
+        await context.abort(grpc.StatusCode.FAILED_PRECONDITION, err_str)
+    elif "PLAN_REQUIRES_INTERACTIVE_SESSION" in err_str:
+        await context.abort(grpc.StatusCode.FAILED_PRECONDITION, err_str)
+    else:
+        await context.abort(grpc.StatusCode.INVALID_ARGUMENT, err_str)
 
 
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:

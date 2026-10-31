@@ -6,6 +6,7 @@ import type {
   SessionSearchPage, ContextCompactionRecord,
   PlanExecution, PlanResolveRequest, PlanResolutionResult, PlansPendingResult,
   PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
+  ScheduledTask, ScheduledTaskRun,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent";
 import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client";
@@ -17,6 +18,7 @@ function sessionSummary(session: HostSession): SessionSummary {
     updatedAt: new Date(session.updatedAtMs).toISOString(),
     mode: (session.mode as Mode) || "agent", thinkingLevel: "off",
     permissionMode: (session.permissionMode as GlobalPermissionMode) || "ask",
+    scheduledRun: Boolean(session.scheduledRun),
     messageCount: session.messageCount,
   };
 }
@@ -181,7 +183,7 @@ export class PythonReadTurn {
         projectPath: session.projectRoot, provider: this.options.provider,
         userMessageId: user.id,
         onAccepted: (admission) => {
-          this.options.emit({
+          this.options.emit?.({
             sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
             event: { type: "message_end", message: user },
           });
@@ -191,13 +193,13 @@ export class PythonReadTurn {
       for (const encoded of turn.result.messagesJson) {
         const msg = JSON.parse(encoded) as UiMessage;
         if (msg.id !== user.id) {
-          this.options.emit({
+          this.options.emit?.({
             sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
             event: { type: "message_end", message: msg },
           });
         }
       }
-      this.options.emit({
+      this.options.emit?.({
         sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
         event: { type: "agent_end", messageIds: turn.result.messagesJson.map((json) => (JSON.parse(json) as UiMessage).id) },
       });
@@ -206,7 +208,7 @@ export class PythonReadTurn {
     this.admissions.set(request.sessionId, acceptance);
     void work.catch((error: unknown) => {
       rejected(error);
-      this.options.emit({
+      this.options.emit?.({
         sessionId: request.sessionId, ts: Date.now(),
         event: { type: "error", error: { code: "PYTHON_HOST_TURN_FAILED", message: "Python Host turn failed", retriable: true } },
       });
@@ -290,7 +292,7 @@ export class PythonReadTurn {
           resolve(value);
         },
       });
-      this.options.emit({
+      this.options.emit?.({
         sessionId: input.sessionId, turnId: input.turnId, ts: Date.now(),
         event: { type: "tool_permission_request", request },
       });
@@ -422,6 +424,83 @@ export class PythonReadTurn {
         "interrupted",
         error?.errorCode || error?.details || "PLAN_EXECUTION_FAILED",
       ).catch(() => {});
+    }
+  }
+
+  async listScheduled(): Promise<{ tasks: ScheduledTask[] }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.listScheduledTasks();
+  }
+
+  async createScheduled(input: any): Promise<{ task: ScheduledTask }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.createScheduledTask(input);
+  }
+
+  async updateScheduled(input: any): Promise<{ task: ScheduledTask }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.updateScheduledTask(input);
+  }
+
+  async deleteScheduled(id: string): Promise<{ ok: boolean }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.deleteScheduledTask(id);
+  }
+
+  async runScheduled(
+    id: string,
+    automatic = false,
+    nowMs?: number,
+  ): Promise<{ sessionId: string; prompt: string; runId: string; task: ScheduledTask }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.runScheduledTask(id, automatic, nowMs);
+  }
+
+  async dueScheduled(nowMs?: number): Promise<{ ids: string[] }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.getDueScheduledTasks(nowMs);
+  }
+
+  async finishScheduledRun(
+    runId: string,
+    status = "completed",
+    errorCode?: string,
+  ): Promise<{ ok: boolean }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.finishScheduledTaskRun(runId, status, errorCode);
+  }
+
+  async listScheduledRuns(options?: {
+    taskId?: string;
+    limit?: number;
+    latestPerTask?: boolean;
+  }): Promise<{ runs: ScheduledTaskRun[] }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.options.client.listScheduledTaskRuns(options);
+  }
+
+  async executeScheduledTask(
+    id: string,
+    automatic = false,
+    nowMs?: number,
+  ): Promise<{ sessionId: string; prompt: string; runId: string; task: ScheduledTask }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    const launch = await this.options.client.runScheduledTask(id, automatic, nowMs);
+    try {
+      await this.prompt({
+        sessionId: launch.sessionId,
+        content: launch.prompt,
+      });
+      return launch;
+    } catch (error: any) {
+      await this.options.client
+        .finishScheduledTaskRun(
+          launch.runId,
+          "error",
+          error?.errorCode || error?.details || "SCHEDULE_DISPATCH_FAILED",
+        )
+        .catch(() => {});
+      throw error;
     }
   }
 }

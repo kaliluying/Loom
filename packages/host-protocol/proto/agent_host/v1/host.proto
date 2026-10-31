@@ -72,6 +72,14 @@ service HostControl {
   rpc FinishPlanExecution(FinishPlanExecutionRequest) returns (PlanExecutionResponse);
   rpc ListQueuedPlanExecutions(ListQueuedPlanExecutionsRequest) returns (QueuedPlanExecutionsResponse);
   rpc AbortPlan(AbortPlanRequest) returns (AbortPlanResponse);
+  rpc ListScheduledTasks(ListScheduledTasksRequest) returns (ScheduledTasksResponse);
+  rpc CreateScheduledTask(CreateScheduledTaskRequest) returns (ScheduledTaskResponse);
+  rpc UpdateScheduledTask(UpdateScheduledTaskRequest) returns (ScheduledTaskResponse);
+  rpc DeleteScheduledTask(DeleteScheduledTaskRequest) returns (DeleteScheduledTaskResponse);
+  rpc RunScheduledTask(RunScheduledTaskRequest) returns (RunScheduledTaskResponse);
+  rpc GetDueScheduledTasks(GetDueScheduledTasksRequest) returns (GetDueScheduledTasksResponse);
+  rpc FinishScheduledTaskRun(FinishScheduledTaskRunRequest) returns (FinishScheduledTaskRunResponse);
+  rpc ListScheduledTaskRuns(ListScheduledTaskRunsRequest) returns (ListScheduledTaskRunsResponse);
 }
 
 message HealthRequest {}
@@ -130,6 +138,7 @@ message Session {
   repeated string compactions_json = 10;
   string mode = 11;
   string permission_mode = 12;
+  bool scheduled_run = 13;
 }
 
 message RenameSessionRequest {
@@ -1033,4 +1042,140 @@ message AbortPlanResponse {
   bool ok = 1;
   bool changed = 2;
   string kind = 3;
+}
+
+message ScheduleProto {
+  uint32 hour = 1;
+  uint32 minute = 2;
+  uint32 weekday = 3;
+  repeated uint32 weekdays = 4;
+  optional uint32 interval_minutes = 5;
+}
+
+message ScheduledTaskProto {
+  string id = 1;
+  string title = 2;
+  string prompt = 3;
+  string cadence = 4;
+  string mode = 5;
+  bool enabled = 6;
+  string created_at = 7;
+  string updated_at = 8;
+  optional string last_run_at = 9;
+  optional ScheduleProto schedule = 10;
+  optional string next_run_at = 11;
+  optional string workspace_path = 12;
+  optional string permission_mode = 13;
+  optional string provider_id = 14;
+  optional string model_id = 15;
+  optional string thinking_level = 16;
+  string session_mode = 17;
+}
+
+message ScheduledTaskRunProto {
+  string id = 1;
+  string task_id = 2;
+  optional string session_id = 3;
+  string status = 4;
+  optional string error_code = 5;
+  string started_at = 6;
+  optional string ended_at = 7;
+}
+
+message ListScheduledTasksRequest {}
+
+message ScheduledTasksResponse {
+  repeated ScheduledTaskProto tasks = 1;
+}
+
+message CreateScheduledTaskRequest {
+  optional string id = 1;
+  string title = 2;
+  string prompt = 3;
+  string cadence = 4;
+  optional ScheduleProto schedule = 5;
+  optional bool enabled = 6;
+  optional string workspace_path = 7;
+  optional string permission_mode = 8;
+  optional string provider_id = 9;
+  optional string model_id = 10;
+  optional string thinking_level = 11;
+  optional string session_mode = 12;
+  optional string mode = 13;
+  optional int64 now_ms = 14;
+}
+
+message ScheduledTaskResponse {
+  ScheduledTaskProto task = 1;
+}
+
+message UpdateScheduledTaskRequest {
+  string id = 1;
+  optional string title = 2;
+  optional string prompt = 3;
+  optional string cadence = 4;
+  optional ScheduleProto schedule = 5;
+  bool clear_schedule = 6;
+  optional bool enabled = 7;
+  optional string workspace_path = 8;
+  bool clear_workspace_path = 9;
+  optional string permission_mode = 10;
+  bool clear_permission_mode = 11;
+  optional string provider_id = 12;
+  optional string model_id = 13;
+  bool clear_provider_model = 14;
+  optional string thinking_level = 15;
+  bool clear_thinking_level = 16;
+  optional string session_mode = 17;
+  optional string mode = 18;
+  optional int64 now_ms = 19;
+}
+
+message DeleteScheduledTaskRequest {
+  string id = 1;
+}
+
+message DeleteScheduledTaskResponse {
+  bool ok = 1;
+}
+
+message RunScheduledTaskRequest {
+  string id = 1;
+  bool automatic = 2;
+  optional int64 now_ms = 3;
+}
+
+message RunScheduledTaskResponse {
+  string session_id = 1;
+  string prompt = 2;
+  string run_id = 3;
+  ScheduledTaskProto task = 4;
+}
+
+message GetDueScheduledTasksRequest {
+  optional int64 now_ms = 1;
+}
+
+message GetDueScheduledTasksResponse {
+  repeated string ids = 1;
+}
+
+message FinishScheduledTaskRunRequest {
+  string run_id = 1;
+  string status = 2;
+  optional string error_code = 3;
+}
+
+message FinishScheduledTaskRunResponse {
+  bool ok = 1;
+}
+
+message ListScheduledTaskRunsRequest {
+  optional string task_id = 1;
+  optional int64 limit = 2;
+  bool latest_per_task = 3;
+}
+
+message ListScheduledTaskRunsResponse {
+  repeated ScheduledTaskRunProto runs = 1;
 }

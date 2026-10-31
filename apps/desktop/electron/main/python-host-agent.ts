@@ -350,6 +350,38 @@ export class PythonHostAgent {
           if (res.changed) session.mode = "agent";
           return res as T;
         }
+        if (method === "scheduled.list") {
+          return this.options.client.listScheduledTasks() as T;
+        }
+        if (method === "scheduled.create") {
+          return this.options.client.createScheduledTask(inputParams as any) as T;
+        }
+        if (method === "scheduled.update") {
+          return this.options.client.updateScheduledTask(inputParams as any) as T;
+        }
+        if (method === "scheduled.delete") {
+          return this.options.client.deleteScheduledTask(inputParams.id as string) as T;
+        }
+        if (method === "scheduled.run") {
+          return this.options.client.runScheduledTask(
+            inputParams.id as string,
+            Boolean(inputParams.automatic),
+            inputParams.nowMs as number | undefined,
+          ) as T;
+        }
+        if (method === "scheduled.due") {
+          return this.options.client.getDueScheduledTasks(inputParams.nowMs as number | undefined) as T;
+        }
+        if (method === "scheduled.finishRun") {
+          return this.options.client.finishScheduledTaskRun(
+            inputParams.runId as string,
+            inputParams.status as string,
+            typeof inputParams.errorCode === "string" ? inputParams.errorCode : undefined,
+          ) as T;
+        }
+        if (method === "scheduled.listRuns") {
+          return this.options.client.listScheduledTaskRuns(inputParams as any) as T;
+        }
         if (method === "session.appendMessage") {
           if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
             throw new Error("session scope mismatch");

@@ -12,6 +12,9 @@ import type {
   PlanResolutionResult,
   PlansPendingResult,
   PlanExecutionFinishStatus,
+  ScheduledTask,
+  ScheduledTaskRun,
+  ScheduledTaskSchedule,
 } from "@pi-desktop/shared";
 
 const PROTOCOL_VERSION = 1;
@@ -50,6 +53,7 @@ export type HostSession = {
   compactionsJson?: string[];
   mode?: string;
   permissionMode?: string;
+  scheduledRun?: boolean;
 };
 
 export type HostSessionMessageMatch = {
@@ -510,6 +514,14 @@ type HostStub = grpc.Client & {
   finishPlanExecution: UnaryMethod;
   listQueuedPlanExecutions: UnaryMethod;
   abortPlan: UnaryMethod;
+  listScheduledTasks: UnaryMethod;
+  createScheduledTask: UnaryMethod;
+  updateScheduledTask: UnaryMethod;
+  deleteScheduledTask: UnaryMethod;
+  runScheduledTask: UnaryMethod;
+  getDueScheduledTasks: UnaryMethod;
+  finishScheduledTaskRun: UnaryMethod;
+  listScheduledTaskRuns: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -1240,6 +1252,144 @@ export class PythonHostClient {
     return this.call("abortPlan", { sessionId });
   }
 
+  
+  listScheduledTasks(): Promise<{ tasks: ScheduledTask[] }> {
+    return this.call("listScheduledTasks", {});
+  }
+
+  createScheduledTask(input: {
+    id?: string;
+    title?: string;
+    prompt: string;
+    cadence?: string;
+    schedule?: ScheduledTaskSchedule | null;
+    enabled?: boolean;
+    workspacePath?: string;
+    permissionMode?: string;
+    providerId?: string;
+    modelId?: string;
+    thinkingLevel?: string;
+    sessionMode?: string;
+    mode?: string;
+    nowMs?: number;
+  }): Promise<{ task: ScheduledTask }> {
+    const schedule = input.schedule
+      ? {
+          hour: input.schedule.hour,
+          minute: input.schedule.minute,
+          weekday: input.schedule.weekday,
+          weekdays: input.schedule.weekdays ?? [],
+          intervalMinutes: input.schedule.intervalMinutes,
+        }
+      : undefined;
+    return this.call("createScheduledTask", {
+      id: input.id,
+      title: input.title ?? "",
+      prompt: input.prompt,
+      cadence: input.cadence ?? "manual",
+      schedule,
+      enabled: input.enabled,
+      workspacePath: input.workspacePath,
+      permissionMode: input.permissionMode,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      thinkingLevel: input.thinkingLevel,
+      sessionMode: input.sessionMode,
+      mode: input.mode,
+      nowMs: input.nowMs,
+    });
+  }
+
+  updateScheduledTask(input: {
+    id: string;
+    title?: string;
+    prompt?: string;
+    cadence?: string;
+    schedule?: ScheduledTaskSchedule | null;
+    clearSchedule?: boolean;
+    enabled?: boolean;
+    workspacePath?: string;
+    clearWorkspacePath?: boolean;
+    permissionMode?: string;
+    clearPermissionMode?: boolean;
+    providerId?: string;
+    modelId?: string;
+    clearProviderModel?: boolean;
+    thinkingLevel?: string;
+    clearThinkingLevel?: boolean;
+    sessionMode?: string;
+    mode?: string;
+    nowMs?: number;
+  }): Promise<{ task: ScheduledTask }> {
+    const clearSchedule = input.clearSchedule || input.schedule === null;
+    const schedule = input.schedule
+      ? {
+          hour: input.schedule.hour,
+          minute: input.schedule.minute,
+          weekday: input.schedule.weekday,
+          weekdays: input.schedule.weekdays ?? [],
+          intervalMinutes: input.schedule.intervalMinutes,
+        }
+      : undefined;
+    return this.call("updateScheduledTask", {
+      id: input.id,
+      title: input.title,
+      prompt: input.prompt,
+      cadence: input.cadence,
+      schedule,
+      clearSchedule,
+      enabled: input.enabled,
+      workspacePath: input.workspacePath,
+      clearWorkspacePath: input.clearWorkspacePath,
+      permissionMode: input.permissionMode,
+      clearPermissionMode: input.clearPermissionMode,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      clearProviderModel: input.clearProviderModel,
+      thinkingLevel: input.thinkingLevel,
+      clearThinkingLevel: input.clearThinkingLevel,
+      sessionMode: input.sessionMode,
+      mode: input.mode,
+      nowMs: input.nowMs,
+    });
+  }
+
+  deleteScheduledTask(id: string): Promise<{ ok: boolean }> {
+    return this.call("deleteScheduledTask", { id });
+  }
+
+  runScheduledTask(
+    id: string,
+    automatic = false,
+    nowMs?: number,
+  ): Promise<{ sessionId: string; prompt: string; runId: string; task: ScheduledTask }> {
+    return this.call("runScheduledTask", { id, automatic, nowMs });
+  }
+
+  getDueScheduledTasks(nowMs?: number): Promise<{ ids: string[] }> {
+    return this.call("getDueScheduledTasks", { nowMs });
+  }
+
+  finishScheduledTaskRun(
+    runId: string,
+    status = "completed",
+    errorCode?: string,
+  ): Promise<{ ok: boolean }> {
+    return this.call("finishScheduledTaskRun", { runId, status, errorCode });
+  }
+
+  listScheduledTaskRuns(options?: {
+    taskId?: string;
+    limit?: number;
+    latestPerTask?: boolean;
+  }): Promise<{ runs: ScheduledTaskRun[] }> {
+    return this.call("listScheduledTaskRuns", {
+      taskId: options?.taskId,
+      limit: options?.limit,
+      latestPerTask: options?.latestPerTask ?? false,
+    });
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -1255,7 +1405,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);
