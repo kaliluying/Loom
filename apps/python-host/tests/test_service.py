@@ -364,6 +364,25 @@ def test_runtime_tool_principal_is_bound_to_the_admitted_turn():
             ]
             from pi_host.workspace_hashline import tag_of_bytes
             assert json.loads(grep_result.content[0].json)["tags"] == {"readme": tag_of_bytes(b"hello")}
+            await client.GrantCapability(
+                pb.GrantCapabilityRequest(
+                    session_id=session.id,
+                    project_root=str(root),
+                    capability="shell",
+                    capability_class="workspace.shell",
+                ),
+                metadata=AUTH,
+            )
+            bash_result = await client.ExecuteTool(pb.ExecuteToolRequest(
+                session_id=session.id, turn_id=admission.turn_id, tool_call_id="runtime-bash",
+                tool_name="Bash", args_json='{"command":"echo service-shell"}', idempotency_key="runtime-bash",
+                runtime_generation=admission.runtime_generation, owner=admission.owner,
+                lease_token=admission.lease_token, principal="agent-runtime",
+            ), metadata=AUTH)
+            assert bash_result.status == "succeeded"
+            bash_metadata = json.loads(bash_result.content[-1].json)
+            assert bash_metadata["exitCode"] == 0
+            assert "service-shell" in bash_metadata["stdout"]
             snapshot = await client.GetSnapshot(
                 pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
             )

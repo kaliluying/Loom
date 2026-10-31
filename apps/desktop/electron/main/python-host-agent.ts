@@ -41,7 +41,7 @@ type PythonHostAgentOptions = {
   onEvent?: (event: PythonHostTurnEvent) => void;
   onStderr?: (text: string) => void;
   beforeTool?: (input: {
-    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit";
+    toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash";
     sessionId: string;
     turnId: string;
     toolCallId: string;
@@ -302,7 +302,7 @@ export class PythonHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit") {
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash") {
             return {
               ok: false,
               denied: true,
@@ -342,6 +342,8 @@ export class PythonHostAgent {
           const path = (args as { path?: unknown }).path;
           const filePath = typeof path === "string" ? path : "";
           const searchTool = toolName === "Glob" || toolName === "Grep";
+          const isShell = toolName === "Bash";
+          const command = (args as { command?: unknown }).command;
           const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
           const writeContent = (args as { content?: unknown }).content;
           const tag = (args as { tag?: unknown }).tag;
@@ -353,7 +355,8 @@ export class PythonHostAgent {
           const editArgsValid = toolName !== "Edit" ||
             (hasHashlineArgs && !hasLegacyArgs && typeof tag === "string" && typeof ops === "string") ||
             (!hasHashlineArgs && hasLegacyArgs && typeof oldString === "string" && typeof newString === "string");
-          if ((!searchTool && (typeof path !== "string" || !path.trim())) ||
+          if ((!searchTool && !isShell && (typeof path !== "string" || !path.trim())) ||
+              (isShell && (typeof command !== "string" || !command.trim())) ||
               (toolName === "Write" && typeof writeContent !== "string") ||
               !editArgsValid ||
               (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes)))) {
@@ -362,7 +365,7 @@ export class PythonHostAgent {
               denied: true,
               isError: true,
               errorCode: "INVALID_ARGUMENT",
-              content: `${toolName} requires a non-empty path and valid tool arguments.`,
+              content: `${toolName} requires ${isShell ? "a non-empty command" : "a non-empty path"} and valid tool arguments.`,
             } as T;
           }
           const toolController = new AbortController();
@@ -380,26 +383,28 @@ export class PythonHostAgent {
               signal,
             });
             if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-            const result = await active.withLease(() => toolName === "Glob"
-              ? this.options.client.executeGlob(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
-              : toolName === "Grep"
-                ? this.options.client.executeGrep(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
-                : toolName === "Write"
-              ? this.options.client.executeWrite(input.sessionId, toolCallId, filePath, writeContent as string,
-                toolCallId, active.admission)
-              : toolName === "Edit"
-                ? this.options.client.executeEdit(input.sessionId, toolCallId, args as {
-                  path: string; tag?: string; ops?: string; old_string?: string; new_string?: string;
-                }, toolCallId, active.admission)
-                : this.options.client.executeRead(
-              input.sessionId,
-              toolCallId,
-              filePath,
-              toolCallId,
-              task ?? active.admission,
-              maxBytes,
-              signal,
-            ));
+            const result = await active.withLease(() => toolName === "Bash"
+              ? this.options.client.executeBash(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
+              : toolName === "Glob"
+                ? this.options.client.executeGlob(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
+                : toolName === "Grep"
+                  ? this.options.client.executeGrep(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
+                  : toolName === "Write"
+                ? this.options.client.executeWrite(input.sessionId, toolCallId, filePath, writeContent as string,
+                  toolCallId, active.admission)
+                : toolName === "Edit"
+                  ? this.options.client.executeEdit(input.sessionId, toolCallId, args as {
+                    path: string; tag?: string; ops?: string; old_string?: string; new_string?: string;
+                  }, toolCallId, active.admission)
+                  : this.options.client.executeRead(
+                input.sessionId,
+                toolCallId,
+                filePath,
+                toolCallId,
+                task ?? active.admission,
+                maxBytes,
+                signal,
+              ));
             const metadata = result.content.find((item) => item.kind === "json" && item.json)?.json;
             const details = metadata ? (() => {
               try { return JSON.parse(metadata) as Record<string, unknown>; } catch { return {}; }
@@ -433,7 +438,7 @@ export class PythonHostAgent {
             } as T;
           } catch (error) {
             const grpcFailure = grpcToolError(error);
-            const transportUncertain = (toolName === "Write" || toolName === "Edit") &&
+            const transportUncertain = (toolName === "Write" || toolName === "Edit" || toolName === "Bash") &&
               error !== null && typeof error === "object" && "code" in error &&
               [1, 2, 4, 13, 14].includes(Number(error.code));
             const failure = transportUncertain ? {
@@ -454,7 +459,7 @@ export class PythonHostAgent {
             try {
               await release?.();
             } catch (error) {
-              if (toolName !== "Write" && toolName !== "Edit") throw error;
+              if (toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash") throw error;
               this.options.onStderr?.(`Python Host ${toolName} capability cleanup failed.\n`);
             }
           }
@@ -466,6 +471,7 @@ export class PythonHostAgent {
             { name: "Grep", description: "Search workspace text using a bounded regular expression." },
             { name: "Write", description: "Write one workspace file after explicit permission." },
             { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
+            { name: "Bash", description: "Run a bounded shell command in the session workspace after explicit permission." },
           ] } as T;
         }
         if (method === "app.health") return { ok: true } as T;

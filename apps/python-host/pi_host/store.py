@@ -14,6 +14,7 @@ from .artifacts import ArtifactStore, needs_artifact
 from .workspace_edit import execute_edit
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_write import execute_write
+from .workspace_shell import execute_shell
 from .workspace_search import search as search_workspace
 
 MAX_PENDING_EVENTS = 512
@@ -1641,14 +1642,14 @@ class HostStore:
                     raise PermissionError("capability grant project does not match session")
                 if (capability, capability_class) not in {
                     ("read", "workspace.read"), ("write", "workspace.write"),
-                    ("edit", "workspace.edit"),
+                    ("edit", "workspace.edit"), ("shell", "workspace.shell"),
                 }:
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
                 self._append_event(
                     "audit.capability.denied", session_id,
-                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
+                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
                 )
             else:
                 now = self._now_ms()
@@ -1721,6 +1722,7 @@ class HostStore:
 
     execute_write = execute_write
     execute_edit = execute_edit
+    execute_shell = execute_shell
 
     def execute_search(
         self, session_id: str, tool_name: str, tool_call_id: str, args: dict[str, Any], idempotency_key: str,

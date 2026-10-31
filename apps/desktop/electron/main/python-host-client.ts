@@ -316,7 +316,7 @@ export class PythonHostClient {
     return this.call("listSessions", {});
   }
 
-  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string, capability: "read" | "write" | "edit" = "read"): Promise<HostCapabilityGrant> {
+  grantCapability(sessionId: string, projectRoot: string, idempotencyKey?: string, capability: "read" | "write" | "edit" | "shell" = "read"): Promise<HostCapabilityGrant> {
     return this.call("grantCapability", {
       sessionId,
       projectRoot,
@@ -532,6 +532,17 @@ export class PythonHostClient {
   ): Promise<HostToolResult> {
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Grep", argsJson: JSON.stringify(args),
+      idempotencyKey, ...lease, principal: "agent-runtime",
+    }, signal);
+  }
+
+  executeBash(
+    sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string,
+    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+    signal?: AbortSignal,
+  ): Promise<HostToolResult> {
+    return this.call("executeTool", {
+      sessionId, toolCallId, toolName: "Bash", argsJson: JSON.stringify(args),
       idempotencyKey, ...lease, principal: "agent-runtime",
     }, signal);
   }
