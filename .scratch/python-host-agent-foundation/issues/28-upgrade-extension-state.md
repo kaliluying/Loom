@@ -4,15 +4,15 @@
 
 Blocked by: 18, 20, 26
 
-Status: ready-for-agent
-Execution: pending
-Resolution: unresolved
+Status: resolved
+Execution: verified
+Resolution: resolved
 
-- [ ] Map existing installed-plugin identity, enable state, version metadata, per-plugin storage, MCP configuration, and credential references.
-- [ ] Re-evaluate authorization against the new Principal model; never silently convert legacy approval into broader Session or credential capability.
-- [ ] Reuse checkpointed single-writer migration and demonstrate interruption, retry, corrupted input, and supported restore without duplicate processes.
-- [ ] Open the migrated panel, run its permitted tool, deny an undeclared request, disable it, and restart using actual internal integration.
-- [ ] Use copied state and artificial credentials only; retain existing extension compatibility or document an explicitly approved migration exception.
+- [x] Map existing installed-plugin identity, enable state, version metadata, per-plugin storage, MCP configuration, and credential references.
+- [x] Re-evaluate authorization against the new Principal model; never silently convert legacy approval into broader Session or credential capability.
+- [x] Reuse checkpointed single-writer migration and demonstrate interruption, retry, corrupted input, and supported restore without duplicate processes.
+- [x] Open the migrated panel, run its permitted tool, deny an undeclared request, disable it, and restart using actual internal integration.
+- [x] Use copied state and artificial credentials only; retain existing extension compatibility or document an explicitly approved migration exception.
 
 ## Comments
 

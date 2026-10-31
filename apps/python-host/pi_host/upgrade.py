@@ -216,6 +216,9 @@ def upgrade_rust_database(
             kv_rows = conn.execute("SELECT * FROM kv").fetchall() if "kv" in tables else []
             providers_rows = conn.execute("SELECT * FROM providers").fetchall() if "providers" in tables else []
             models_rows = conn.execute("SELECT * FROM models").fetchall() if "models" in tables else []
+            secrets_meta_rows = conn.execute("SELECT * FROM secrets_meta").fetchall() if "secrets_meta" in tables else []
+            mcp_rows = conn.execute("SELECT * FROM mcp_servers").fetchall() if "mcp_servers" in tables else []
+            credentials_rows = conn.execute("SELECT * FROM credentials").fetchall() if "credentials" in tables else []
 
             project_by_id = {row["id"]: row for row in projects_rows}
 
@@ -857,6 +860,234 @@ def upgrade_rust_database(
             if fault_injector:
                 fault_injector("PROVIDERS", "after")
 
+            # --- Stage: EXTENSIONS ---
+            if fault_injector:
+                fault_injector("EXTENSIONS", "before")
+
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS credentials_py (
+                    id TEXT PRIMARY KEY,
+                    credential_type TEXT NOT NULL DEFAULT 'user',
+                    purpose TEXT NOT NULL,
+                    secret_ref TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at_ms INTEGER NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mcp_servers_py (
+                    id TEXT PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    transport TEXT NOT NULL,
+                    command TEXT NOT NULL DEFAULT '',
+                    args_json TEXT NOT NULL DEFAULT '[]',
+                    env_json TEXT NOT NULL DEFAULT '{}',
+                    url TEXT NOT NULL DEFAULT '',
+                    headers_json TEXT NOT NULL DEFAULT '{}',
+                    timeout_seconds INTEGER NOT NULL DEFAULT 0,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    scope_json TEXT NOT NULL DEFAULT '{}',
+                    description TEXT NOT NULL DEFAULT '',
+                    level TEXT NOT NULL DEFAULT 'global',
+                    project_path TEXT NOT NULL DEFAULT '',
+                    created_at_ms INTEGER NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                """
+            )
+
+            # Migrate credentials from secrets_meta (non-provider)
+            for sm in secrets_meta_rows:
+                owner_kind = sm["owner_kind"] if "owner_kind" in sm.keys() and sm["owner_kind"] else "user"
+                if owner_kind != "provider":
+                    cred_id = sm["owner_id"] if "owner_id" in sm.keys() and sm["owner_id"] else sm["secret_ref"]
+                    cred_type = owner_kind
+                    purpose = sm["kind"] if "kind" in sm.keys() and sm["kind"] else "default"
+                    s_ref = sm["secret_ref"]
+                    desc = f"Migrated {owner_kind} credential"
+                    up_ms = _normalize_timestamp_ms(sm["updated_at"]) if "updated_at" in sm.keys() else now_ms
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO credentials_py
+                        (id, credential_type, purpose, secret_ref, description, created_at_ms, updated_at_ms)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (cred_id, cred_type, purpose, s_ref, desc, up_ms, up_ms),
+                    )
+
+            # Retain pre-existing credentials
+            for c in credentials_rows:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO credentials_py
+                    (id, credential_type, purpose, secret_ref, description, created_at_ms, updated_at_ms)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (c["id"], c["credential_type"], c["purpose"], c["secret_ref"], c["description"], c["created_at_ms"], c["updated_at_ms"]),
+                )
+
+            # Discover and migrate MCP Servers
+            enabled_map: dict[str, bool] = {}
+            mcp_state_path = db_path.parent / "agent-capabilities" / "mcp.json"
+            if mcp_state_path.is_file():
+                try:
+                    data = json.loads(mcp_state_path.read_text(encoding="utf-8"))
+                    for k, v in data.get("values", {}).items():
+                        if isinstance(k, str) and k.startswith("{"):
+                            try:
+                                sk = json.loads(k)
+                                if "id" in sk:
+                                    enabled_map[sk["id"]] = bool(v)
+                            except Exception:
+                                pass
+                        elif isinstance(k, str):
+                            enabled_map[k] = bool(v)
+                except Exception:
+                    pass
+
+            def insert_mcp_server(
+                server_id: str,
+                label: str,
+                transport: str,
+                command: str = "",
+                args: list[str] | None = None,
+                env: dict[str, str] | None = None,
+                url: str = "",
+                headers: dict[str, str] | None = None,
+                timeout_seconds: int = 0,
+                enabled: bool | None = None,
+                description: str = "",
+                level: str = "global",
+                project_path: str = "",
+                created_ms: int = now_ms,
+                updated_ms: int = now_ms,
+            ):
+                if not server_id:
+                    return
+                if enabled is None:
+                    enabled = enabled_map.get(server_id, True)
+                args_json = json.dumps(args or [], separators=(",", ":"))
+                env_json = json.dumps(env or {}, separators=(",", ":"))
+                headers_json = json.dumps(headers or {}, separators=(",", ":"))
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO mcp_servers_py
+                    (id, label, transport, command, args_json, env_json, url, headers_json,
+                     timeout_seconds, enabled, scope_json, description, level, project_path,
+                     created_at_ms, updated_at_ms)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        server_id,
+                        label or server_id,
+                        transport or "stdio",
+                        command or "",
+                        args_json,
+                        env_json,
+                        url or "",
+                        headers_json,
+                        int(timeout_seconds or 0),
+                        1 if enabled else 0,
+                        description or "",
+                        level or "global",
+                        project_path or "",
+                        created_ms,
+                        updated_ms,
+                    ),
+                )
+
+            # Pre-existing mcp_servers table rows
+            for r in mcp_rows:
+                insert_mcp_server(
+                    server_id=r["id"],
+                    label=r["label"],
+                    transport=r["transport"],
+                    command=r["command"],
+                    args=json.loads(r["args_json"]) if "args_json" in r.keys() and r["args_json"] else [],
+                    env=json.loads(r["env_json"]) if "env_json" in r.keys() and r["env_json"] else {},
+                    url=r["url"] if "url" in r.keys() else "",
+                    headers=json.loads(r["headers_json"]) if "headers_json" in r.keys() and r["headers_json"] else {},
+                    timeout_seconds=r["timeout_seconds"] if "timeout_seconds" in r.keys() else 0,
+                    enabled=bool(r["enabled"]) if "enabled" in r.keys() else None,
+                    description=r["description"] if "description" in r.keys() else "",
+                    level=r["level"] if "level" in r.keys() else "global",
+                    project_path=r["project_path"] if "project_path" in r.keys() else "",
+                    created_ms=r["created_at_ms"] if "created_at_ms" in r.keys() else now_ms,
+                    updated_ms=r["updated_at_ms"] if "updated_at_ms" in r.keys() else now_ms,
+                )
+
+            # Scan for MCP server config files
+            search_dirs = [
+                (db_path.parent / ".agents" / "servers", "global", ""),
+                (db_path.parent / "servers", "global", ""),
+            ]
+            for p in projects_rows:
+                if "path" in p.keys() and p["path"]:
+                    search_dirs.append((Path(p["path"]) / ".agents" / "servers", "project", p["path"]))
+
+            for s_dir, s_level, s_proj in search_dirs:
+                if s_dir.is_dir():
+                    for f in s_dir.glob("*.json"):
+                        try:
+                            content = json.loads(f.read_text(encoding="utf-8"))
+                            s_id = content.get("id") or f.stem
+                            insert_mcp_server(
+                                server_id=s_id,
+                                label=content.get("label") or s_id,
+                                transport=content.get("transport") or ("http" if content.get("url") else "stdio"),
+                                command=content.get("command") or "",
+                                args=content.get("args") or [],
+                                env=content.get("env") or {},
+                                url=content.get("url") or "",
+                                headers=content.get("headers") or {},
+                                timeout_seconds=content.get("timeoutSeconds") or content.get("timeout_seconds") or 0,
+                                enabled=enabled_map.get(s_id, True),
+                                description=content.get("description") or "",
+                                level=s_level,
+                                project_path=s_proj,
+                            )
+                        except Exception:
+                            # Corrupted or unparseable input handled gracefully
+                            pass
+
+            # Also check plugin-contributed MCP servers from plugins/registry.json
+            plugin_registry_path = db_path.parent / "plugins" / "registry.json"
+            if plugin_registry_path.is_file():
+                try:
+                    plugins_data = json.loads(plugin_registry_path.read_text(encoding="utf-8"))
+                    if isinstance(plugins_data, list):
+                        for pl in plugins_data:
+                            mcp_contribs = pl.get("mcpServers") or pl.get("contributes", {}).get("mcpServers") or []
+                            if isinstance(mcp_contribs, list):
+                                for ms in mcp_contribs:
+                                    ms_id = ms.get("id")
+                                    if ms_id:
+                                        insert_mcp_server(
+                                            server_id=ms_id,
+                                            label=ms.get("label") or ms_id,
+                                            transport=ms.get("transport") or ("http" if ms.get("url") else "stdio"),
+                                            command=ms.get("command") or "",
+                                            args=ms.get("args") or [],
+                                            env=ms.get("env") or {},
+                                            url=ms.get("url") or "",
+                                            headers=ms.get("headers") or {},
+                                            timeout_seconds=ms.get("timeoutSeconds") or 0,
+                                            enabled=bool(pl.get("enabled", True)),
+                                            description=ms.get("description") or f"Contributed by {pl.get('id', 'plugin')}",
+                                            level="global",
+                                        )
+                except Exception:
+                    pass
+
+            conn.execute(
+                "UPDATE migration_checkpoints SET stage = 'EXTENSIONS', updated_at_ms = ? WHERE migration_id = ?",
+                (int(time.time() * 1000), migration_id),
+            )
+            conn.commit()
+
+            if fault_injector:
+                fault_injector("EXTENSIONS", "after")
+
             # --- Stage: FINALIZE ---
             if fault_injector:
                 fault_injector("FINALIZE", "before")
@@ -905,6 +1136,14 @@ def upgrade_rust_database(
                 -- Replace task_runs
                 DROP TABLE IF EXISTS task_runs;
                 ALTER TABLE task_runs_py RENAME TO task_runs;
+
+                -- Replace credentials
+                DROP TABLE IF EXISTS credentials;
+                ALTER TABLE credentials_py RENAME TO credentials;
+
+                -- Replace mcp_servers
+                DROP TABLE IF EXISTS mcp_servers;
+                ALTER TABLE mcp_servers_py RENAME TO mcp_servers;
 
                 -- Standard Python Host support tables
                 CREATE TABLE IF NOT EXISTS capability_grants (
@@ -956,33 +1195,7 @@ def upgrade_rust_database(
                     created_at_ms INTEGER NOT NULL,
                     PRIMARY KEY (session_id, path, tag)
                 );
-                CREATE TABLE IF NOT EXISTS credentials (
-                    id TEXT PRIMARY KEY,
-                    credential_type TEXT NOT NULL DEFAULT 'user',
-                    purpose TEXT NOT NULL,
-                    secret_ref TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    created_at_ms INTEGER NOT NULL,
-                    updated_at_ms INTEGER NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS mcp_servers (
-                    id TEXT PRIMARY KEY,
-                    label TEXT NOT NULL,
-                    transport TEXT NOT NULL,
-                    command TEXT NOT NULL DEFAULT '',
-                    args_json TEXT NOT NULL DEFAULT '[]',
-                    env_json TEXT NOT NULL DEFAULT '{}',
-                    url TEXT NOT NULL DEFAULT '',
-                    headers_json TEXT NOT NULL DEFAULT '{}',
-                    timeout_seconds INTEGER NOT NULL DEFAULT 0,
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    scope_json TEXT NOT NULL DEFAULT '{}',
-                    description TEXT NOT NULL DEFAULT '',
-                    level TEXT NOT NULL DEFAULT 'global',
-                    project_path TEXT NOT NULL DEFAULT '',
-                    created_at_ms INTEGER NOT NULL,
-                    updated_at_ms INTEGER NOT NULL
-                );
+                -- credentials and mcp_servers replaced from staging above
                 CREATE TABLE IF NOT EXISTS host_migrations (
                     migration_id TEXT PRIMARY KEY,
                     completed_at_ms INTEGER NOT NULL
@@ -1029,6 +1242,11 @@ def upgrade_rust_database(
             comp_count = conn.execute("SELECT COUNT(*) FROM session_compactions").fetchone()[0]
             turn_count = conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0]
 
+            migrated_mcp = [
+                row[0] for row in conn.execute("SELECT id FROM mcp_servers").fetchall()
+            ]
+            cred_count = conn.execute("SELECT COUNT(*) FROM credentials").fetchone()[0]
+
             return {
                 "sourceVersion": version,
                 "backupPath": str(backup_path),
@@ -1036,6 +1254,8 @@ def upgrade_rust_database(
                 "sessions": {"count": len(migrated_sessions), "ids": migrated_sessions},
                 "providers": {"count": len(migrated_providers), "ids": migrated_providers},
                 "settings": {"count": kv_count},
+                "mcpServers": {"count": len(migrated_mcp), "ids": migrated_mcp},
+                "credentials": {"count": cred_count},
                 "messages": {"count": msg_count},
                 "compactions": {"count": comp_count},
                 "turns": {"count": turn_count},
