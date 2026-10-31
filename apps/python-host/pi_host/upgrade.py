@@ -213,6 +213,9 @@ def upgrade_rust_database(
             plan_rows = conn.execute("SELECT * FROM plan_approvals").fetchall() if "plan_approvals" in tables else []
             task_rows = conn.execute("SELECT * FROM scheduled_tasks").fetchall() if "scheduled_tasks" in tables else []
             run_rows = conn.execute("SELECT * FROM task_runs").fetchall() if "task_runs" in tables else []
+            kv_rows = conn.execute("SELECT * FROM kv").fetchall() if "kv" in tables else []
+            providers_rows = conn.execute("SELECT * FROM providers").fetchall() if "providers" in tables else []
+            models_rows = conn.execute("SELECT * FROM models").fetchall() if "models" in tables else []
 
             project_by_id = {row["id"]: row for row in projects_rows}
 
@@ -734,6 +737,126 @@ def upgrade_rust_database(
             if fault_injector:
                 fault_injector("EXECUTIONS", "after")
 
+            # --- Stage: SETTINGS ---
+            if fault_injector:
+                fault_injector("SETTINGS", "before")
+
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS kv_py (
+                    ns TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    value_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (ns, key)
+                );
+                """
+            )
+            for k in kv_rows:
+                conn.execute(
+                    "INSERT OR REPLACE INTO kv_py (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
+                    (k["ns"], k["key"], k["value_json"], k["updated_at"]),
+                )
+
+            conn.execute(
+                "UPDATE migration_checkpoints SET stage = 'SETTINGS', updated_at_ms = ? WHERE migration_id = ?",
+                (int(time.time() * 1000), migration_id),
+            )
+            conn.commit()
+
+            if fault_injector:
+                fault_injector("SETTINGS", "after")
+
+            # --- Stage: PROVIDERS ---
+            if fault_injector:
+                fault_injector("PROVIDERS", "before")
+
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS providers_py (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    vendor_key TEXT NOT NULL DEFAULT 'custom',
+                    base_url TEXT,
+                    api_style TEXT,
+                    auth_kind TEXT NOT NULL DEFAULT 'api_key_and_base_url',
+                    secret_ref TEXT,
+                    models_json TEXT NOT NULL DEFAULT '[]',
+                    default_model_id TEXT,
+                    config_json TEXT NOT NULL DEFAULT '{}',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at_ms INTEGER NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                """
+            )
+
+            models_by_provider: dict[str, list[dict[str, Any]]] = {}
+            for m in models_rows:
+                pid = m["provider_id"]
+                if pid not in models_by_provider:
+                    models_by_provider[pid] = []
+                caps = []
+                if "capabilities_json" in m.keys() and m["capabilities_json"]:
+                    try:
+                        caps = json.loads(m["capabilities_json"])
+                    except Exception:
+                        caps = []
+                models_by_provider[pid].append({
+                    "id": m["model_id"],
+                    "name": m["display_name"],
+                    "contextWindow": m["context_window"] if "context_window" in m.keys() else None,
+                    "maxOutputTokens": m["max_output_tokens"] if "max_output_tokens" in m.keys() else None,
+                    "capabilities": caps,
+                })
+
+            for p in providers_rows:
+                p_id = p["id"]
+                p_models = models_by_provider.get(p_id, [])
+                if not p_models and "config_json" in p.keys() and p["config_json"]:
+                    try:
+                        cfg = json.loads(p["config_json"])
+                        if isinstance(cfg.get("models"), list):
+                            p_models = cfg["models"]
+                    except Exception:
+                        pass
+                models_j = json.dumps(p_models, sort_keys=True, separators=(",", ":"))
+                v_key = p["vendor_key"] if "vendor_key" in p.keys() and p["vendor_key"] else "custom"
+                b_url = p["base_url"] if "base_url" in p.keys() and p["base_url"] else ""
+                api_st = p["api_style"] if "api_style" in p.keys() and p["api_style"] else (
+                    p["protocol"] if "protocol" in p.keys() and p["protocol"] else "openai_compatible"
+                )
+                a_kind = p["auth_kind"] if "auth_kind" in p.keys() and p["auth_kind"] else "api_key_and_base_url"
+                s_ref = p["secret_ref"] if "secret_ref" in p.keys() and p["secret_ref"] else (
+                    f"secret:provider:{p_id}:api_key" if a_kind != "none" else ""
+                )
+                def_model = p["default_model_id"] if "default_model_id" in p.keys() and p["default_model_id"] else (
+                    p_models[0]["id"] if p_models else ""
+                )
+                cfg_j = p["config_json"] if "config_json" in p.keys() and p["config_json"] else "{}"
+                en = int(bool(p["enabled"])) if "enabled" in p.keys() else 1
+                c_ms = _normalize_timestamp_ms(p["created_at"]) if "created_at" in p.keys() else now_ms
+                u_ms = _normalize_timestamp_ms(p["updated_at"]) if "updated_at" in p.keys() else now_ms
+
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO providers_py
+                    (id, name, vendor_key, base_url, api_style, auth_kind, secret_ref, models_json,
+                     default_model_id, config_json, enabled, created_at_ms, updated_at_ms)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (p_id, p["name"], v_key, b_url, api_st, a_kind, s_ref, models_j, def_model, cfg_j, en, c_ms, u_ms),
+                )
+
+            conn.execute(
+                "UPDATE migration_checkpoints SET stage = 'PROVIDERS', updated_at_ms = ? WHERE migration_id = ?",
+                (int(time.time() * 1000), migration_id),
+            )
+            conn.commit()
+
+            if fault_injector:
+                fault_injector("PROVIDERS", "after")
+
             # --- Stage: FINALIZE ---
             if fault_injector:
                 fault_injector("FINALIZE", "before")
@@ -749,12 +872,19 @@ def upgrade_rust_database(
                 DROP TABLE IF EXISTS session_import_origins;
                 DROP TABLE IF EXISTS session_todo;
                 DROP TABLE IF EXISTS message_revisions;
-                DROP TABLE IF EXISTS kv;
                 DROP TABLE IF EXISTS secrets_meta;
                 DROP TABLE IF EXISTS audit_log;
                 DROP TABLE IF EXISTS worktrees;
                 DROP TABLE IF EXISTS projects;
                 DROP TABLE IF EXISTS models;
+
+                -- Replace kv
+                DROP TABLE IF EXISTS kv;
+                ALTER TABLE kv_py RENAME TO kv;
+
+                -- Replace providers
+                DROP TABLE IF EXISTS providers;
+                ALTER TABLE providers_py RENAME TO providers;
 
                 -- Replace sessions
                 DROP TABLE IF EXISTS sessions;
@@ -891,6 +1021,10 @@ def upgrade_rust_database(
             migrated_sessions = [
                 row[0] for row in conn.execute("SELECT id FROM sessions").fetchall()
             ]
+            migrated_providers = [
+                row[0] for row in conn.execute("SELECT id FROM providers").fetchall()
+            ]
+            kv_count = conn.execute("SELECT COUNT(*) FROM kv").fetchone()[0]
             msg_count = conn.execute("SELECT COUNT(*) FROM turn_messages").fetchone()[0]
             comp_count = conn.execute("SELECT COUNT(*) FROM session_compactions").fetchone()[0]
             turn_count = conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0]
@@ -900,6 +1034,8 @@ def upgrade_rust_database(
                 "backupPath": str(backup_path),
                 "projects": {"count": len(migrated_projects), "ids": migrated_projects},
                 "sessions": {"count": len(migrated_sessions), "ids": migrated_sessions},
+                "providers": {"count": len(migrated_providers), "ids": migrated_providers},
+                "settings": {"count": kv_count},
                 "messages": {"count": msg_count},
                 "compactions": {"count": comp_count},
                 "turns": {"count": turn_count},

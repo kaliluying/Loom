@@ -4,15 +4,15 @@
 
 Blocked by: 15, 26
 
-Status: ready-for-agent
-Execution: pending
-Resolution: unresolved
+Status: resolved
+Execution: verified
+Resolution: resolved
 
-- [ ] Define supported mappings and verification for existing settings and Provider/model references; retain platform secret-store references where compatible.
-- [ ] Unavailable or incompatible credentials produce a recoverable explicit state rather than plaintext export or a silent fallback.
-- [ ] Reuse the checkpointed single-writer migration boundary and prove interruption, retry, supported rollback, and unchanged unrelated settings.
-- [ ] Verify migrated behavior through existing settings controls and a fixture-provider Turn with bounded redacted diagnostics.
-- [ ] No production credential is read; fixture secrets cover both successful lookup and missing-secret recovery.
+- [x] Define supported mappings and verification for existing settings and Provider/model references; retain platform secret-store references where compatible.
+- [x] Unavailable or incompatible credentials produce a recoverable explicit state rather than plaintext export or a silent fallback.
+- [x] Reuse the checkpointed single-writer migration boundary and prove interruption, retry, supported rollback, and unchanged unrelated settings.
+- [x] Verify migrated behavior through existing settings controls and a fixture-provider Turn with bounded redacted diagnostics.
+- [x] No production credential is read; fixture secrets cover both successful lookup and missing-secret recovery.
 
 ## Comments
 

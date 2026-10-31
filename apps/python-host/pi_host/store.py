@@ -101,7 +101,7 @@ class HostStore:
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
         allowed_tables = base_tables | project_tables | turn_tables | {
             "tasks", "artifacts", "workspace_snapshots", "providers", "credentials",
-            "mcp_servers", "session_compactions", "plan_approvals", "scheduled_tasks", "task_runs", "migration_checkpoints"
+            "mcp_servers", "session_compactions", "plan_approvals", "scheduled_tasks", "task_runs", "migration_checkpoints", "kv"
         }
         if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
@@ -277,6 +277,13 @@ class HostStore:
                 project_path TEXT NOT NULL DEFAULT '',
                 created_at_ms INTEGER NOT NULL,
                 updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS kv (
+                ns TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (ns, key)
             );
             CREATE TABLE IF NOT EXISTS session_compactions (
                 id TEXT PRIMARY KEY,
@@ -1590,7 +1597,13 @@ class HostStore:
         data["enabled"] = bool(data.get("enabled", 1))
         auth_kind = data.get("auth_kind") or "api_key_and_base_url"
         secret_ref = data.get("secret_ref") or ""
-        data["has_secret"] = bool(secret_ref and self.secrets.has(secret_ref)) if auth_kind != "none" else False
+        has_secret = False
+        if auth_kind != "none" and secret_ref:
+            try:
+                has_secret = bool(self.secrets.has(secret_ref) and self.secrets.get(secret_ref))
+            except Exception:
+                has_secret = False
+        data["has_secret"] = has_secret
         return data
 
     def list_providers(self, include_disabled: bool = False) -> list[dict[str, Any]]:
@@ -1733,6 +1746,29 @@ class HostStore:
             self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
             return True
 
+    def get_setting(self, key: str, ns: str = "app") -> Any:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT value_json FROM kv WHERE ns = ? AND key = ?", (ns, key)
+            ).fetchone()
+            if row:
+                try:
+                    return json.loads(row[0])
+                except Exception:
+                    return None
+            return None
+
+    def set_setting(self, key: str, value: Any, ns: str = "app") -> None:
+        with self._lock, self._connection:
+            now = self._clock()
+            self._connection.execute(
+                """
+                INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (ns, key, json.dumps(value, separators=(",", ":")), now),
+            )
+
     def set_provider_secret(self, id: str, secret_value: str) -> dict[str, Any]:
         with self._lock, self._connection:
             row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
@@ -1845,7 +1881,10 @@ class HostStore:
                             }
                         else:
                             secret_ref = provider.get("secret_ref") or secret_ref_for_provider(provider_id)
-                            secret_value = self.secrets.get(secret_ref)
+                            try:
+                                secret_value = self.secrets.get(secret_ref)
+                            except Exception:
+                                secret_value = None
                             if not secret_value:
                                 failure = ValueError("PROVIDER_SECRET_MISSING")
                                 if session_id:
