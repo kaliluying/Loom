@@ -2275,6 +2275,19 @@ export class PluginRuntime {
     }
   }
 
+  /** Explicitly remove private data for an uninstalled plugin. */
+  purgePluginData(pluginId: string): void {
+    const dir = this.pluginDataDir(pluginId);
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Resolves the isolated private storage path for one plugin. */
+  pluginDataPath(pluginId: string): string {
+    return this.pluginDataDir(pluginId);
+  }
+
   /**
    * Watch a loaded development plugin so source edits reload it in place.
    *

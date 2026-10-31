@@ -398,6 +398,7 @@ export function registerPluginIpc({
     if (!host) throw new Error("host unavailable");
     pluginViews.closePlugin(id);
     await plugins.unload(id);
+    plugins.purgePluginData?.(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
     const res = await host.call("plugins.uninstall", { id });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "uninstall", pluginId: id });

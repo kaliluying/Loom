@@ -78,6 +78,18 @@ def test_admit_plugin_tool_and_capability_ceiling(tmp_path: Path):
     with pytest.raises(PermissionError, match="unauthorized principal"):
         store.admit_browser_action(session_id, "navigate", principal="plugin:my-plugin")
 
+    # 7. Network ceiling: plugin principal cannot invoke network requests directly
+    with pytest.raises(PermissionError, match="unauthorized principal"):
+        store.execute_network_request(session_id, "https://api.example.com", principal="plugin:my-plugin")
+
+    # 8. Artifact ceiling: plugin principal cannot read artifacts directly
+    with pytest.raises(PermissionError, match="not authorized|unauthorized principal"):
+        store.read_artifact(session_id, "art_123", 0, 100, principal="plugin:my-plugin")
+
+    # 9. Panel principal cannot impersonate trusted callers or resolve user credentials
+    with pytest.raises(PermissionError, match="unauthorized principal"):
+        store.resolve_credential(session_id=session_id, credential_id="user-cred", principal="panel:my-plugin")
+
     store.close()
 
 
