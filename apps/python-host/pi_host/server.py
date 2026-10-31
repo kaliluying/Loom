@@ -1931,7 +1931,7 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
                     socket.unlink()
                 else:
                     raise RuntimeError("Python Host is already running at the socket")
-        store = HostStore(database, protected_paths=(socket, Path(f"{socket}.lock")))
+        store = HostStore(database, database_locked=True, protected_paths=(socket, Path(f"{socket}.lock")))
         # Group migration is bounded by the Store, but must be large enough to
         # carry a realistic multi-project snapshot before that validation runs.
         server = grpc.aio.server(options=[("grpc.max_receive_message_length", 16 * 1024 * 1024)])

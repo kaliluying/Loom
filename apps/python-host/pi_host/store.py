@@ -48,6 +48,7 @@ class HostStore:
         now_ms: Callable[[], int] | None = None,
         lease_duration_ms: int = TURN_LEASE_DURATION_MS,
         protected_paths: tuple[Path, ...] = (),
+        database_locked: bool = False,
     ) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(db_path, check_same_thread=False)
@@ -65,6 +66,24 @@ class HostStore:
         if lease_duration_ms <= 0:
             raise ValueError("lease_duration_ms must be positive")
         self._lease_duration_ms = lease_duration_ms
+        from pi_host.upgrade import is_rust_database, upgrade_rust_database, SUPPORTED_RUST_VERSIONS
+
+        init_version = self._connection.execute("PRAGMA user_version").fetchone()[0]
+        init_tables = {
+            row[0] for row in self._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        is_rust, rust_ver = is_rust_database(init_version, init_tables, self._connection)
+        if is_rust:
+            if rust_ver not in SUPPORTED_RUST_VERSIONS:
+                self._connection.close()
+                raise ValueError(f"unsupported database schema version: {rust_ver}")
+            self._connection.close()
+            upgrade_rust_database(database, acquire_lock=not database_locked)
+            self._connection = sqlite3.connect(database, check_same_thread=False)
+            self._connection.row_factory = sqlite3.Row
+
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
         tables = {
             row[0] for row in self._connection.execute(
@@ -82,7 +101,7 @@ class HostStore:
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
         allowed_tables = base_tables | project_tables | turn_tables | {
             "tasks", "artifacts", "workspace_snapshots", "providers", "credentials",
-            "mcp_servers", "session_compactions", "plan_approvals", "scheduled_tasks", "task_runs"
+            "mcp_servers", "session_compactions", "plan_approvals", "scheduled_tasks", "task_runs", "migration_checkpoints"
         }
         if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
