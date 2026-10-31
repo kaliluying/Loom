@@ -109,6 +109,87 @@ def test_command_retries_recover_session_and_read_approval_over_grpc():
         asyncio.run(run(Path(folder)))
 
 
+def test_provider_rpcs_and_secret_resolution():
+    async def run(root):
+        async with running_host(root) as client:
+            hs = await client.Handshake(
+                pb.HandshakeRequest(protocol_version=1, client_name="test", principal="electron-main"),
+                metadata=AUTH,
+            )
+            assert "providers" in hs.capabilities
+            assert "credentials.provider" in hs.capabilities
+
+            created = await client.CreateProvider(
+                pb.CreateProviderRequest(
+                    id="p-rpc-1",
+                    name="RPC Provider",
+                    vendor_key="custom",
+                    base_url="https://rpc.example.com",
+                    api_style="openai-chat",
+                    auth_kind="api_key_and_base_url",
+                    secret_value="rpc-secret-val",
+                    enabled=True,
+                ),
+                metadata=AUTH,
+            )
+            assert created.found
+            assert created.provider.id == "p-rpc-1"
+            assert created.provider.has_secret
+
+            got = await client.GetProvider(pb.GetProviderRequest(id="p-rpc-1"), metadata=AUTH)
+            assert got.found
+            assert got.provider.name == "RPC Provider"
+            assert got.provider.has_secret
+
+            listed = await client.ListProviders(pb.ListProvidersRequest(include_disabled=True), metadata=AUTH)
+            assert any(p.id == "p-rpc-1" for p in listed.providers)
+
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root), title="Provider Session"),
+                metadata=AUTH,
+            )
+            turn = await client.BeginTurn(
+                pb.BeginTurnRequest(session_id=session.id, runtime_generation=1, owner="electron-main"),
+                metadata=AUTH,
+            )
+
+            resolved = await client.ResolveProviderSecret(
+                pb.ResolveProviderSecretRequest(
+                    session_id=session.id,
+                    provider_id="p-rpc-1",
+                    purpose="model.completion",
+                    turn_id=turn.turn_id,
+                    runtime_generation=1,
+                    owner="electron-main",
+                    lease_token=turn.lease_token,
+                    principal="electron-main",
+                ),
+                metadata=AUTH,
+            )
+            assert resolved.secret_value == "rpc-secret-val"
+            assert resolved.provider_id == "p-rpc-1"
+
+            # Untrusted principal denied
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await client.ResolveProviderSecret(
+                    pb.ResolveProviderSecretRequest(
+                        session_id=session.id,
+                        provider_id="p-rpc-1",
+                        principal="third-party-plugin",
+                    ),
+                    metadata=AUTH,
+                )
+            assert failure.value.code() == grpc.StatusCode.PERMISSION_DENIED
+
+            del_resp = await client.DeleteProvider(pb.DeleteProviderRequest(id="p-rpc-1"), metadata=AUTH)
+            assert del_resp.ok
+            after_del = await client.GetProvider(pb.GetProviderRequest(id="p-rpc-1"), metadata=AUTH)
+            assert not after_del.found
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_project_group_rpc_roundtrip_and_context_survives_host_restart():
     async def run(root):
         primary = root / "primary"

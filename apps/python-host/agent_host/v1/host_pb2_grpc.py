@@ -199,6 +199,41 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.FromString,
                 _registered_method=True)
+        self.ListProviders = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListProviders',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListProvidersRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.Providers.FromString,
+                _registered_method=True)
+        self.GetProvider = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetProvider',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetProviderRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+                _registered_method=True)
+        self.CreateProvider = channel.unary_unary(
+                '/agent_host.v1.HostControl/CreateProvider',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.CreateProviderRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+                _registered_method=True)
+        self.UpdateProvider = channel.unary_unary(
+                '/agent_host.v1.HostControl/UpdateProvider',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.UpdateProviderRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+                _registered_method=True)
+        self.DeleteProvider = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteProvider',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteProviderRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteProviderResponse.FromString,
+                _registered_method=True)
+        self.SetProviderSecret = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetProviderSecret',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetProviderSecretRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+                _registered_method=True)
+        self.ResolveProviderSecret = channel.unary_unary(
+                '/agent_host.v1.HostControl/ResolveProviderSecret',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -402,6 +437,48 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListProviders(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetProvider(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CreateProvider(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpdateProvider(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteProvider(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetProviderSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ResolveProviderSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -569,6 +646,41 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ImportProjectGroups,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.SerializeToString,
+            ),
+            'ListProviders': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListProviders,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListProvidersRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.Providers.SerializeToString,
+            ),
+            'GetProvider': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetProvider,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetProviderRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.SerializeToString,
+            ),
+            'CreateProvider': grpc.unary_unary_rpc_method_handler(
+                    servicer.CreateProvider,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.CreateProviderRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.SerializeToString,
+            ),
+            'UpdateProvider': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateProvider,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.UpdateProviderRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.SerializeToString,
+            ),
+            'DeleteProvider': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteProvider,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteProviderRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DeleteProviderResponse.SerializeToString,
+            ),
+            'SetProviderSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetProviderSecret,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetProviderSecretRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProviderResponse.SerializeToString,
+            ),
+            'ResolveProviderSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResolveProviderSecret,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1462,6 +1574,195 @@ class HostControl:
             '/agent_host.v1.HostControl/ImportProjectGroups',
             agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListProviders(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListProviders',
+            agent__host_dot_v1_dot_host__pb2.ListProvidersRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.Providers.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetProvider(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetProvider',
+            agent__host_dot_v1_dot_host__pb2.GetProviderRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CreateProvider(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/CreateProvider',
+            agent__host_dot_v1_dot_host__pb2.CreateProviderRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpdateProvider(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/UpdateProvider',
+            agent__host_dot_v1_dot_host__pb2.UpdateProviderRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteProvider(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteProvider',
+            agent__host_dot_v1_dot_host__pb2.DeleteProviderRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DeleteProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetProviderSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetProviderSecret',
+            agent__host_dot_v1_dot_host__pb2.SetProviderSecretRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResolveProviderSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ResolveProviderSecret',
+            agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.FromString,
             options,
             channel_credentials,
             insecure,

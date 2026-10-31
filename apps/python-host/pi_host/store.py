@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 from .artifacts import ArtifactStore, needs_artifact
+from .secrets import SecretStore, secret_ref_for_provider, secret_ref_for_provider_oauth
 from .workspace_edit import execute_edit
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_write import execute_write
@@ -23,7 +24,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
@@ -44,9 +45,10 @@ class HostStore:
         self._connection = sqlite3.connect(db_path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         database = db_path.resolve()
+        self.secrets = SecretStore(database.parent)
         self._protected_paths = (
             database, Path(f"{database}-wal"), Path(f"{database}-shm"), Path(f"{database}.lock"),
-            Path(f"{database}.artifacts"), database.parent / "artifacts", *protected_paths,
+            Path(f"{database}.artifacts"), database.parent / "artifacts", database.parent / "secrets", *protected_paths,
         )
         self._edit_registers: dict[str, dict[str, list[str]]] = {}
         self._lock = threading.RLock()
@@ -69,11 +71,11 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots"}
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables = base_tables | project_tables | turn_tables | {"tasks", "artifacts", "workspace_snapshots", "providers"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, 7, 8, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -200,6 +202,21 @@ class HostStore:
                 created_at_ms INTEGER NOT NULL,
                 PRIMARY KEY (session_id, path, tag)
             );
+            CREATE TABLE IF NOT EXISTS providers (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                vendor_key TEXT NOT NULL DEFAULT 'custom',
+                base_url TEXT,
+                api_style TEXT,
+                auth_kind TEXT NOT NULL DEFAULT 'api_key_and_base_url',
+                secret_ref TEXT,
+                models_json TEXT NOT NULL DEFAULT '[]',
+                default_model_id TEXT,
+                config_json TEXT NOT NULL DEFAULT '{}',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
             """
         )
         if version == 3:
@@ -223,7 +240,7 @@ class HostStore:
         )
         if version == 8:
             self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
-        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8):
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
@@ -1079,6 +1096,314 @@ class HostStore:
                 ) AS message_count FROM sessions ORDER BY sessions.created_at_ms, sessions.rowid"""
             ).fetchall()
 
+    def _provider_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["enabled"] = bool(data.get("enabled", 1))
+        auth_kind = data.get("auth_kind") or "api_key_and_base_url"
+        secret_ref = data.get("secret_ref") or ""
+        data["has_secret"] = bool(secret_ref and self.secrets.has(secret_ref)) if auth_kind != "none" else False
+        return data
+
+    def list_providers(self, include_disabled: bool = False) -> list[dict[str, Any]]:
+        with self._lock:
+            query = (
+                "SELECT * FROM providers ORDER BY created_at_ms ASC"
+                if include_disabled
+                else "SELECT * FROM providers WHERE enabled = 1 ORDER BY created_at_ms ASC"
+            )
+            rows = self._connection.execute(query).fetchall()
+            return [self._provider_from_row(r) for r in rows]
+
+    def get_provider(self, id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            return self._provider_from_row(row) if row else None
+
+    def create_provider(
+        self,
+        *,
+        id: str = "",
+        name: str,
+        vendor_key: str = "custom",
+        base_url: str = "",
+        api_style: str = "",
+        auth_kind: str = "api_key_and_base_url",
+        models_json: str = "[]",
+        default_model_id: str = "",
+        config_json: str = "{}",
+        secret_value: str = "",
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise ValueError("name must not be empty")
+        provider_id = id.strip() if id and id.strip() else self._id("provider")
+        if len(provider_id) > 128:
+            raise ValueError("provider id exceeds maximum length")
+        now = self._now_ms()
+        with self._lock, self._connection:
+            existing = self._connection.execute("SELECT 1 FROM providers WHERE id = ?", (provider_id,)).fetchone()
+            if existing:
+                raise ValueError("provider already exists")
+            secret_ref = None
+            if auth_kind != "none" and secret_value:
+                secret_ref = secret_ref_for_provider(provider_id)
+                self.secrets.set(secret_ref, secret_value)
+            self._connection.execute(
+                """
+                INSERT INTO providers (
+                    id, name, vendor_key, base_url, api_style, auth_kind,
+                    secret_ref, models_json, default_model_id, config_json,
+                    enabled, created_at_ms, updated_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    provider_id, name, vendor_key or "custom", base_url or "",
+                    api_style or "", auth_kind or "api_key_and_base_url", secret_ref,
+                    models_json or "[]", default_model_id or "", config_json or "{}",
+                    1 if enabled else 0, now, now,
+                ),
+            )
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+            return self._provider_from_row(row)
+
+    def update_provider(
+        self,
+        *,
+        id: str,
+        name: str | None = None,
+        vendor_key: str | None = None,
+        base_url: str | None = None,
+        api_style: str | None = None,
+        auth_kind: str | None = None,
+        models_json: str | None = None,
+        default_model_id: str | None = None,
+        config_json: str | None = None,
+        secret_value: str | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any]:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            if not row:
+                raise KeyError("provider not found")
+            curr = dict(row)
+            new_name = name.strip() if name is not None else curr["name"]
+            if not new_name:
+                raise ValueError("name must not be empty")
+            new_vendor_key = vendor_key if vendor_key is not None else curr["vendor_key"]
+            new_base_url = base_url if base_url is not None else curr["base_url"]
+            new_api_style = api_style if api_style is not None else curr["api_style"]
+            new_auth_kind = auth_kind if auth_kind is not None else curr["auth_kind"]
+            new_models_json = models_json if models_json is not None else curr["models_json"]
+            new_default_model_id = default_model_id if default_model_id is not None else curr["default_model_id"]
+            new_config_json = config_json if config_json is not None else curr["config_json"]
+            new_enabled = enabled if enabled is not None else bool(curr["enabled"])
+            secret_ref = curr["secret_ref"]
+            if new_auth_kind == "none":
+                if secret_ref:
+                    self.secrets.delete(secret_ref)
+                self.secrets.delete(secret_ref_for_provider(id))
+                self.secrets.delete(secret_ref_for_provider_oauth(id))
+                secret_ref = None
+            elif secret_value is not None:
+                if secret_value:
+                    secret_ref = secret_ref_for_provider(id)
+                    self.secrets.set(secret_ref, secret_value)
+                else:
+                    if secret_ref:
+                        self.secrets.delete(secret_ref)
+                    self.secrets.delete(secret_ref_for_provider(id))
+                    secret_ref = None
+            now = self._now_ms()
+            self._connection.execute(
+                """
+                UPDATE providers SET
+                    name = ?, vendor_key = ?, base_url = ?, api_style = ?,
+                    auth_kind = ?, secret_ref = ?, models_json = ?, default_model_id = ?,
+                    config_json = ?, enabled = ?, updated_at_ms = ?
+                WHERE id = ?
+                """,
+                (
+                    new_name, new_vendor_key, new_base_url, new_api_style,
+                    new_auth_kind, secret_ref, new_models_json, new_default_model_id,
+                    new_config_json, 1 if new_enabled else 0, now, id,
+                ),
+            )
+            updated = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            return self._provider_from_row(updated)
+
+    def delete_provider(self, id: str) -> bool:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            if not row:
+                return False
+            if row["secret_ref"]:
+                self.secrets.delete(row["secret_ref"])
+            self.secrets.delete(secret_ref_for_provider(id))
+            self.secrets.delete(secret_ref_for_provider_oauth(id))
+            self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
+            return True
+
+    def set_provider_secret(self, id: str, secret_value: str) -> dict[str, Any]:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            if not row:
+                raise KeyError("provider not found")
+            ref = secret_ref_for_provider(id)
+            now = self._now_ms()
+            if secret_value:
+                self.secrets.set(ref, secret_value)
+                self._connection.execute(
+                    "UPDATE providers SET secret_ref = ?, updated_at_ms = ? WHERE id = ?",
+                    (ref, now, id),
+                )
+            else:
+                self.secrets.delete(ref)
+                self._connection.execute(
+                    "UPDATE providers SET secret_ref = NULL, updated_at_ms = ? WHERE id = ?",
+                    (now, id),
+                )
+            updated = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            return self._provider_from_row(updated)
+
+    def resolve_provider_secret(
+        self,
+        *,
+        session_id: str,
+        provider_id: str,
+        purpose: str = "",
+        turn_id: str = "",
+        runtime_generation: int = 0,
+        owner: str = "",
+        lease_token: str = "",
+        principal: str = "electron-main",
+    ) -> dict[str, Any]:
+        failure = None
+        result = None
+        with self._lock, self._connection:
+            if principal not in {"electron-main", "agent-runtime"}:
+                failure = PermissionError("unauthorized principal")
+                if session_id:
+                    self._append_event(
+                        "audit.provider.secret",
+                        session_id,
+                        {
+                            "principal": principal,
+                            "sessionId": session_id,
+                            "providerId": provider_id,
+                            "purpose": purpose or "",
+                            "decision": "denied",
+                            "secretLength": 0,
+                            "secretHash": "",
+                            "reason": "unauthorized_principal",
+                        },
+                    )
+            else:
+                try:
+                    if session_id:
+                        self.get_session(session_id)
+                    if turn_id:
+                        self._turn_for_lease(
+                            turn_id=turn_id,
+                            session_id=session_id,
+                            task_id="",
+                            runtime_generation=runtime_generation,
+                            owner=owner,
+                            lease_token=lease_token,
+                        )
+                    row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+                    if not row:
+                        failure = KeyError("provider not found")
+                        if session_id:
+                            self._append_event(
+                                "audit.provider.secret",
+                                session_id,
+                                {
+                                    "principal": principal,
+                                    "sessionId": session_id,
+                                    "providerId": provider_id,
+                                    "purpose": purpose or "",
+                                    "decision": "denied",
+                                    "secretLength": 0,
+                                    "secretHash": "",
+                                    "reason": "provider_not_found",
+                                },
+                            )
+                    else:
+                        provider = dict(row)
+                        auth_kind = provider.get("auth_kind") or "api_key_and_base_url"
+                        if auth_kind == "none":
+                            if session_id:
+                                self._append_event(
+                                    "audit.provider.secret",
+                                    session_id,
+                                    {
+                                        "principal": principal,
+                                        "sessionId": session_id,
+                                        "providerId": provider_id,
+                                        "purpose": purpose or "",
+                                        "decision": "allowed",
+                                        "secretLength": 0,
+                                        "secretHash": "",
+                                    },
+                                )
+                            result = {
+                                "provider_id": provider_id,
+                                "secret_value": "",
+                                "auth_kind": "none",
+                                "base_url": provider.get("base_url") or "",
+                                "api_style": provider.get("api_style") or "",
+                            }
+                        else:
+                            secret_ref = provider.get("secret_ref") or secret_ref_for_provider(provider_id)
+                            secret_value = self.secrets.get(secret_ref)
+                            if not secret_value:
+                                failure = ValueError("PROVIDER_SECRET_MISSING")
+                                if session_id:
+                                    self._append_event(
+                                        "audit.provider.secret",
+                                        session_id,
+                                        {
+                                            "principal": principal,
+                                            "sessionId": session_id,
+                                            "providerId": provider_id,
+                                            "purpose": purpose or "",
+                                            "decision": "denied",
+                                            "secretLength": 0,
+                                            "secretHash": "",
+                                            "reason": "secret_missing",
+                                        },
+                                    )
+                            else:
+                                secret_hash = hashlib.sha256(secret_value.encode("utf-8")).hexdigest()
+                                if session_id:
+                                    self._append_event(
+                                        "audit.provider.secret",
+                                        session_id,
+                                        {
+                                            "principal": principal,
+                                            "sessionId": session_id,
+                                            "providerId": provider_id,
+                                            "purpose": purpose or "",
+                                            "decision": "allowed",
+                                            "secretLength": len(secret_value),
+                                            "secretHash": secret_hash,
+                                        },
+                                    )
+                                result = {
+                                    "provider_id": provider_id,
+                                    "secret_value": secret_value,
+                                    "auth_kind": auth_kind,
+                                    "base_url": provider.get("base_url") or "",
+                                    "api_style": provider.get("api_style") or "",
+                                }
+                except Exception as err:
+                    if failure is None:
+                        failure = err
+        if failure is not None:
+            raise failure
+        return result
+
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
             self.get_session(session_id)
@@ -1643,13 +1968,14 @@ class HostStore:
                 if (capability, capability_class) not in {
                     ("read", "workspace.read"), ("write", "workspace.write"),
                     ("edit", "workspace.edit"), ("shell", "workspace.shell"),
+                    ("provider.secret", "provider.secret"), ("credentials.provider", "credentials.provider"),
                 }:
                     raise PermissionError("unsupported workspace capability")
             except (PermissionError, ValueError, OSError) as error:
                 failure = error
                 self._append_event(
                     "audit.capability.denied", session_id,
-                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
+                    self._audit_payload(session, "denied", "denied", capability=capability if capability in {"read", "write", "edit", "shell", "provider.secret", "credentials.provider"} else "read") | {"operation": "grant", "reason": "invalid_scope"},
                 )
             else:
                 now = self._now_ms()
@@ -2011,7 +2337,7 @@ class HostStore:
             "sessionId": session["id"],
             "projectRootHash": hashlib.sha256(session["project_root"].encode()).hexdigest(),
             "capability": capability,
-            "capabilityClass": f"workspace.{capability}",
+            "capabilityClass": capability if capability in {"provider.secret", "credentials.provider"} else f"workspace.{capability}",
             "decision": decision,
             "outcome": outcome,
         }

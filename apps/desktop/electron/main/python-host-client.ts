@@ -164,6 +164,70 @@ export type HostProjectGroup = {
   detachedPaths: string[];
 };
 
+export type HostProviderRecord = {
+  id: string;
+  name: string;
+  vendorKey: string;
+  baseUrl: string;
+  apiStyle: string;
+  authKind: string;
+  secretRef: string;
+  hasSecret: boolean;
+  modelsJson: string;
+  defaultModelId: string;
+  configJson: string;
+  enabled: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+export type HostCreateProviderInput = {
+  id?: string;
+  name: string;
+  vendorKey?: string;
+  baseUrl?: string;
+  apiStyle?: string;
+  authKind?: string;
+  modelsJson?: string;
+  defaultModelId?: string;
+  configJson?: string;
+  secretValue?: string;
+  enabled?: boolean;
+};
+
+export type HostUpdateProviderInput = {
+  id: string;
+  name?: string;
+  vendorKey?: string;
+  baseUrl?: string;
+  apiStyle?: string;
+  authKind?: string;
+  modelsJson?: string;
+  defaultModelId?: string;
+  configJson?: string;
+  secretValue?: string;
+  enabled?: boolean;
+};
+
+export type HostResolveProviderSecretRequest = {
+  sessionId: string;
+  providerId: string;
+  purpose?: string;
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+};
+
+export type HostResolveProviderSecretResponse = {
+  providerId: string;
+  secretValue: string;
+  authKind: string;
+  baseUrl: string;
+  apiStyle: string;
+};
+
 export type HostProjectMemory = {
   content: string;
   entries: Array<{ id: string; title: string; content: string }>;
@@ -219,6 +283,13 @@ type HostStub = grpc.Client & {
   setProjectGroupInstructions: UnaryMethod;
   getProjectGroupContext: UnaryMethod;
   importProjectGroups: UnaryMethod;
+  listProviders: UnaryMethod;
+  getProvider: UnaryMethod;
+  createProvider: UnaryMethod;
+  updateProvider: UnaryMethod;
+  deleteProvider: UnaryMethod;
+  setProviderSecret: UnaryMethod;
+  resolveProviderSecret: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
 };
 
@@ -671,6 +742,34 @@ export class PythonHostClient {
     });
   }
 
+  listProviders(includeDisabled = false): Promise<{ providers: HostProviderRecord[] }> {
+    return this.call("listProviders", { includeDisabled });
+  }
+
+  getProvider(id: string): Promise<{ provider?: HostProviderRecord; found: boolean }> {
+    return this.call("getProvider", { id });
+  }
+
+  createProvider(input: HostCreateProviderInput): Promise<{ provider: HostProviderRecord; found: boolean }> {
+    return this.call("createProvider", { enabled: true, ...input });
+  }
+
+  updateProvider(input: HostUpdateProviderInput): Promise<{ provider: HostProviderRecord; found: boolean }> {
+    return this.call("updateProvider", input);
+  }
+
+  deleteProvider(id: string): Promise<{ ok: boolean }> {
+    return this.call("deleteProvider", { id });
+  }
+
+  setProviderSecret(id: string, secretValue: string): Promise<{ provider: HostProviderRecord; found: boolean }> {
+    return this.call("setProviderSecret", { id, secretValue });
+  }
+
+  resolveProviderSecret(input: HostResolveProviderSecretRequest): Promise<HostResolveProviderSecretResponse> {
+    return this.call("resolveProviderSecret", input);
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
     this.streams.add(stream);
@@ -686,7 +785,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

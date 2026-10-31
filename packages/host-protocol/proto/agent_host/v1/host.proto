@@ -36,6 +36,13 @@ service HostControl {
   rpc SetProjectGroupInstructions(SetProjectGroupInstructionsRequest) returns (ProjectInstructionsResponse);
   rpc GetProjectGroupContext(ProjectGroupContextRequest) returns (ProjectGroupContextResponse);
   rpc ImportProjectGroups(ImportProjectGroupsRequest) returns (ImportProjectGroupsResponse);
+  rpc ListProviders(ListProvidersRequest) returns (Providers);
+  rpc GetProvider(GetProviderRequest) returns (ProviderResponse);
+  rpc CreateProvider(CreateProviderRequest) returns (ProviderResponse);
+  rpc UpdateProvider(UpdateProviderRequest) returns (ProviderResponse);
+  rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
+  rpc SetProviderSecret(SetProviderSecretRequest) returns (ProviderResponse);
+  rpc ResolveProviderSecret(ResolveProviderSecretRequest) returns (ResolveProviderSecretResponse);
 }
 
 message HealthRequest {}
@@ -465,4 +472,98 @@ message ExecutionTask {
   string status = 9;
   string report = 10;
   string error_code = 11;
+}
+
+message ProviderRecord {
+  string id = 1;
+  string name = 2;
+  string vendor_key = 3;
+  string base_url = 4;
+  string api_style = 5;
+  string auth_kind = 6;
+  string secret_ref = 7;
+  bool has_secret = 8;
+  string models_json = 9;
+  string default_model_id = 10;
+  string config_json = 11;
+  bool enabled = 12;
+  int64 created_at_ms = 13;
+  int64 updated_at_ms = 14;
+}
+
+message ListProvidersRequest {
+  bool include_disabled = 1;
+}
+
+message Providers {
+  repeated ProviderRecord providers = 1;
+}
+
+message GetProviderRequest {
+  string id = 1;
+}
+
+message CreateProviderRequest {
+  string id = 1;
+  string name = 2;
+  string vendor_key = 3;
+  string base_url = 4;
+  string api_style = 5;
+  string auth_kind = 6;
+  string models_json = 7;
+  string default_model_id = 8;
+  string config_json = 9;
+  string secret_value = 10;
+  optional bool enabled = 11;
+}
+
+message UpdateProviderRequest {
+  string id = 1;
+  string name = 2;
+  string vendor_key = 3;
+  string base_url = 4;
+  string api_style = 5;
+  string auth_kind = 6;
+  string models_json = 7;
+  string default_model_id = 8;
+  string config_json = 9;
+  string secret_value = 10;
+  optional bool enabled = 11;
+}
+
+message DeleteProviderRequest {
+  string id = 1;
+}
+
+message DeleteProviderResponse {
+  bool ok = 1;
+}
+
+message SetProviderSecretRequest {
+  string id = 1;
+  string secret_value = 2;
+}
+
+message ProviderResponse {
+  ProviderRecord provider = 1;
+  bool found = 2;
+}
+
+message ResolveProviderSecretRequest {
+  string session_id = 1;
+  string provider_id = 2;
+  string purpose = 3;
+  string turn_id = 4;
+  int64 runtime_generation = 5;
+  string owner = 6;
+  string lease_token = 7;
+  string principal = 8;
+}
+
+message ResolveProviderSecretResponse {
+  string provider_id = 1;
+  string secret_value = 2;
+  string auth_kind = 3;
+  string base_url = 4;
+  string api_style = 5;
 }

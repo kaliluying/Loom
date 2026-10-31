@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from pi_host.artifacts import ArtifactStore, MAX_ARTIFACT_BYTES, MAX_ARTIFACT_CHUNK_BYTES, needs_artifact
-from pi_host.store import HostStore
+from pi_host.store import HostStore, SCHEMA_VERSION
 
 
 def repository(tmp_path: Path) -> tuple[ArtifactStore, sqlite3.Connection]:
@@ -245,5 +245,5 @@ def test_version_five_database_preserves_transcript_and_gets_artifacts(tmp_path:
     assert [item["content"] for item in reopened.snapshot(session["id"], 0)["messages"]] == [
         "preserved prompt", "preserved answer",
     ]
-    assert reopened._connection.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert reopened._connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     reopened.close()

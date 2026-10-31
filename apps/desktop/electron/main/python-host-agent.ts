@@ -586,33 +586,59 @@ export class PythonHostAgent {
     try {
       input.onAccepted?.(admission);
       try {
+        let promptProvider = input.provider;
+        const providerId = typeof input.provider?.id === "string" ? input.provider.id : undefined;
+        const authKind = typeof input.provider?.authKind === "string" ? input.provider.authKind : undefined;
+        const hasSecret = Boolean(input.provider?.hasSecret);
+        if (providerId && (hasSecret || (authKind && authKind !== "none"))) {
+          const resolved = await this.options.client.resolveProviderSecret({
+            sessionId: input.sessionId,
+            providerId,
+            purpose: "model.completion",
+            turnId: admission.turnId,
+            runtimeGeneration: admission.runtimeGeneration,
+            owner: admission.owner,
+            leaseToken: admission.leaseToken,
+            principal: "electron-main",
+          });
+          promptProvider = {
+            ...input.provider,
+            apiKey: resolved.secretValue,
+            ...(resolved.baseUrl ? { baseUrl: resolved.baseUrl } : {}),
+            ...(resolved.apiStyle ? { apiStyle: resolved.apiStyle } : {}),
+          };
+        }
         await sidecar.call("agent.prompt", {
-        sessionId: input.sessionId,
-        turnId: admission.turnId,
-        userMessageId: userMessage.id,
-        content: input.content,
-        mode: "agent",
-        provider: input.provider,
-        thinkingLevel: "off",
-        hostTaskLeases: true,
-        subagents: [{
-          name: "reader", description: "Inspect workspace files and report relevant findings.",
-          tools: ["Read", "Glob", "Grep"], prompt: "Use Read, Glob, and Grep to inspect the requested workspace and return a short report. Do not delegate.",
-          source: "builtin",
-        }],
-        commandShell: {
-          id: "bash",
-          label: "Bash",
-          dialect: "posix",
-          available: true,
-          isDefault: true,
-        },
-        projectPath: session.projectRoot,
+          sessionId: input.sessionId,
+          turnId: admission.turnId,
+          userMessageId: userMessage.id,
+          content: input.content,
+          mode: "agent",
+          provider: promptProvider,
+          thinkingLevel: "off",
+          hostTaskLeases: true,
+          subagents: [{
+            name: "reader", description: "Inspect workspace files and report relevant findings.",
+            tools: ["Read", "Glob", "Grep"], prompt: "Use Read, Glob, and Grep to inspect the requested workspace and return a short report. Do not delegate.",
+            source: "builtin",
+          }],
+          commandShell: {
+            id: "bash",
+            label: "Bash",
+            dialect: "posix",
+            available: true,
+            isDefault: true,
+          },
+          projectPath: session.projectRoot,
         });
         await terminal;
-      } catch {
-        // Runtime transport failure is a durable failed Turn when Host is alive.
-        failureCode = "RUNTIME_DISCONNECTED";
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("PROVIDER_SECRET_MISSING")) {
+          failureCode = "PROVIDER_SECRET_MISSING";
+        } else {
+          // Runtime transport failure is a durable failed Turn when Host is alive.
+          failureCode = "RUNTIME_DISCONNECTED";
+        }
         activeTurn.abort.abort();
       }
       // A parent terminal event may precede its delegates' abort acknowledgements.

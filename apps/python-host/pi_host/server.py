@@ -145,6 +145,25 @@ def _project_group_message(group):
     return message
 
 
+def _provider_message(provider: dict[str, Any]) -> host_pb2.ProviderRecord:
+    return host_pb2.ProviderRecord(
+        id=str(provider.get("id") or ""),
+        name=str(provider.get("name") or ""),
+        vendor_key=str(provider.get("vendor_key") or "custom"),
+        base_url=str(provider.get("base_url") or ""),
+        api_style=str(provider.get("api_style") or ""),
+        auth_kind=str(provider.get("auth_kind") or "api_key_and_base_url"),
+        secret_ref=str(provider.get("secret_ref") or ""),
+        has_secret=bool(provider.get("has_secret", False)),
+        models_json=str(provider.get("models_json") or "[]"),
+        default_model_id=str(provider.get("default_model_id") or ""),
+        config_json=str(provider.get("config_json") or "{}"),
+        enabled=bool(provider.get("enabled", True)),
+        created_at_ms=int(provider.get("created_at_ms") or 0),
+        updated_at_ms=int(provider.get("updated_at_ms") or 0),
+    )
+
+
 def _private_directory(path: Path) -> None:
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.stat()
@@ -189,6 +208,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             capabilities=[
                 "sessions", "workspace.read", "workspace.search", "workspace.write", "workspace.edit", "workspace.shell", "capabilities.revoke", "events.snapshot",
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
+                "providers", "credentials.provider", "provider.secret",
             ],
         )
 
@@ -802,6 +822,104 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 self._subscriptions[request.session_id] = remaining
             else:
                 del self._subscriptions[request.session_id]
+
+    async def ListProviders(self, request, context):
+        await self._authorize(context)
+        providers = self._store.list_providers(include_disabled=request.include_disabled)
+        return host_pb2.Providers(providers=[_provider_message(p) for p in providers])
+
+    async def GetProvider(self, request, context):
+        await self._authorize(context)
+        p = self._store.get_provider(request.id)
+        if p is None:
+            return host_pb2.ProviderResponse(found=False)
+        return host_pb2.ProviderResponse(provider=_provider_message(p), found=True)
+
+    async def CreateProvider(self, request, context):
+        await self._authorize(context)
+        try:
+            p = self._store.create_provider(
+                id=request.id,
+                name=request.name,
+                vendor_key=request.vendor_key,
+                base_url=request.base_url,
+                api_style=request.api_style,
+                auth_kind=request.auth_kind,
+                models_json=request.models_json,
+                default_model_id=request.default_model_id,
+                config_json=request.config_json,
+                secret_value=request.secret_value,
+                enabled=request.enabled if request.HasField("enabled") else True,
+            )
+            return host_pb2.ProviderResponse(provider=_provider_message(p), found=True)
+        except ValueError as error:
+            if "already exists" in str(error):
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def UpdateProvider(self, request, context):
+        await self._authorize(context)
+        try:
+            p = self._store.update_provider(
+                id=request.id,
+                name=request.name if request.name else None,
+                vendor_key=request.vendor_key if request.vendor_key else None,
+                base_url=request.base_url if request.base_url else None,
+                api_style=request.api_style if request.api_style else None,
+                auth_kind=request.auth_kind if request.auth_kind else None,
+                models_json=request.models_json if request.models_json else None,
+                default_model_id=request.default_model_id if request.default_model_id else None,
+                config_json=request.config_json if request.config_json else None,
+                secret_value=request.secret_value if request.secret_value else None,
+                enabled=request.enabled if request.HasField("enabled") else None,
+            )
+            return host_pb2.ProviderResponse(provider=_provider_message(p), found=True)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def DeleteProvider(self, request, context):
+        await self._authorize(context)
+        ok = self._store.delete_provider(request.id)
+        return host_pb2.DeleteProviderResponse(ok=ok)
+
+    async def SetProviderSecret(self, request, context):
+        await self._authorize(context)
+        try:
+            p = self._store.set_provider_secret(request.id, request.secret_value)
+            return host_pb2.ProviderResponse(provider=_provider_message(p), found=True)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def ResolveProviderSecret(self, request, context):
+        await self._authorize(context)
+        try:
+            res = self._store.resolve_provider_secret(
+                session_id=request.session_id,
+                provider_id=request.provider_id,
+                purpose=request.purpose,
+                turn_id=request.turn_id,
+                runtime_generation=request.runtime_generation,
+                owner=request.owner,
+                lease_token=request.lease_token,
+                principal=request.principal or "electron-main",
+            )
+            return host_pb2.ResolveProviderSecretResponse(
+                provider_id=res["provider_id"],
+                secret_value=res["secret_value"],
+                auth_kind=res["auth_kind"],
+                base_url=res["base_url"],
+                api_style=res["api_style"],
+            )
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            if "PROVIDER_SECRET_MISSING" in str(error):
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "PROVIDER_SECRET_MISSING")
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
 
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
