@@ -19,6 +19,7 @@ packages/*/dist/
 packages/*/dist-bundle/
 apps/*/dist-bundle/
 apps/*/dist-bundle-mac/
+apps/*/dist-bundle-linux/
 
 # Local design-source exports
 docs/image/pi_logo.png

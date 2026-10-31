@@ -27,9 +27,10 @@
     "pack": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --dir",
     "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs",
     "bundle:python-host:mac": "node ../../scripts/bundle-python-host-mac.mjs",
+    "bundle:python-host:linux": "node ../../scripts/bundle-python-host-linux.mjs",
     "dist:mac": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
     "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win",
-    "dist:linux": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --linux --publish never"
+    "dist:linux": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
     "@picovoice/pvrecorder-node": "1.2.9",
@@ -295,6 +296,10 @@
         {
           "from": "../../target/release/pi-desktop-host-core",
           "to": "bin/pi-desktop-host-core"
+        },
+        {
+          "from": "../../apps/python-host/dist-bundle-linux",
+          "to": "python-host"
         }
       ]
     },

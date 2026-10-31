@@ -3,6 +3,7 @@ import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_p
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
+import { assertLinuxGlibcSupported } from "./linux-glibc";
 import { PythonHostClient } from "./python-host-client";
 import { getModuleDirectory } from "./module-path";
 
@@ -20,6 +21,7 @@ function resolvePythonHostRoot(): string {
     process.env.PI_DESKTOP_PYTHON_HOST_ROOT,
     process.resourcesPath ? join(process.resourcesPath, "python-host") : undefined,
     join(moduleDirectory, "../../../../apps/python-host/dist-bundle-mac"),
+    join(moduleDirectory, "../../../../apps/python-host/dist-bundle-linux"),
     join(moduleDirectory, "../../../../apps/python-host"),
   ];
   const root = candidates.find((candidate) => candidate && existsSync(join(candidate, "pi_host", "server.py")));
@@ -78,6 +80,7 @@ export class PythonHostProcess {
   async start(): Promise<PythonHostClient> {
     if (this.client?.isAvailable()) return this.client;
     this.disposing = false;
+    assertLinuxGlibcSupported();
     const root = resolvePythonHostRoot();
     const runtimeDir = join(this.options.dataDir, "python-host");
     mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
