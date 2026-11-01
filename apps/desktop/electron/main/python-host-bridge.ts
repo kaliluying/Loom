@@ -636,7 +636,6 @@ export class PythonHostBridge {
       case "session.collaboration.settle":
       case "session.collaboration.list":
       case "session.collaboration.result":
-      case "session.fork":
       case "session.deriveTitle":
       case "session.saveRevision":
       case "session.listRevisions":
@@ -657,6 +656,11 @@ export class PythonHostBridge {
           history: [],
           records: [],
         } as T;
+
+      case "session.fork":
+        throw Object.assign(new Error("session fork is not available on Python Host"), {
+          errorCode: "CAPABILITY_UNAVAILABLE",
+        });
 
       case "todos.get":
         return {

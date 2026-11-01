@@ -86,6 +86,11 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
     const projects = await bridge.call("projects.list");
     assert.ok(projects.projects.some((p) => p.path === "/my/repo" || p.path === "/test/project"));
 
+    await assert.rejects(
+      bridge.call("session.fork", { sessionId: "s1" }),
+      (error) => error?.errorCode === "CAPABILITY_UNAVAILABLE",
+    );
+
     // providers.list delegates to pythonClient
     const provList = await bridge.call("providers.list", { includeDisabled: false });
     assert.equal(provList.providers[0]?.id, "mock-p1");

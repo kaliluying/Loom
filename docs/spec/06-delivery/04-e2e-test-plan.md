@@ -71,6 +71,16 @@
 - **Status:** Automated Node and Electron Main process scenarios; candidate
   results recorded in the slice plan after validation.
 
+### E2E-PYTHON-HOST-session-capability-surface
+
+- **Expected:** Python Host session projections advertise
+  `canEditMessages: false`, so the Renderer omits branch and message-edit
+  actions. A direct unsupported `session.fork` call fails with
+  `CAPABILITY_UNAVAILABLE` instead of returning an empty session that can
+  crash the Renderer.
+- **Coverage:** `apps/desktop/test/python-host-session-organization.test.mjs`
+  and `apps/desktop/test/python-host-retire-rust-host.test.mjs`.
+
 ### E2E-PYTHON-HOST-bounded-event-recovery
 
 - **Entry:** `node --experimental-strip-types

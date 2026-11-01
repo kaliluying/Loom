@@ -20,6 +20,12 @@ function sessionSummary(session: HostSession): SessionSummary {
     permissionMode: (session.permissionMode as GlobalPermissionMode) || "ask",
     scheduledRun: Boolean(session.scheduledRun),
     messageCount: session.messageCount,
+    capabilities: {
+      canPrompt: true,
+      canStop: true,
+      canRefresh: true,
+      canEditMessages: false,
+    },
   };
 }
 

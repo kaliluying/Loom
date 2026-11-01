@@ -107,6 +107,9 @@ test("session organization and search survive protobuf boundary and map to deskt
   try {
     await client.connect();
 
+    const listed = await readTurn.listSessions();
+    assert.equal(listed.sessions[0].capabilities?.canEditMessages, false);
+
     // Rename session
     const renamed = await readTurn.renameSession("sess-1", "Renamed Title");
     assert.equal(renamed.ok, true);
