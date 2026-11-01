@@ -42,4 +42,12 @@ test("Main module paths resolve to the output root from inside Rollup chunks", a
     join(getModuleDirectory(pathToFileURL(join(root, "out/main/chunks/index-ABCD1234.js")).href), "plugin-host-process.js"),
     join(root, "out/main/plugin-host-process.js"),
   );
+  assert.equal(
+    join(getModuleDirectory(pathToFileURL(join(root, "apps/desktop/out/main/chunks/client-ABCD1234.js")).href), "../../../../packages/host-protocol/proto"),
+    join(root, "packages/host-protocol/proto"),
+  );
+  assert.equal(
+    join(getModuleDirectory(pathToFileURL(join(root, "apps/desktop/out/main/chunks/process-ABCD1234.js")).href), "../../../../apps/python-host"),
+    join(root, "apps/python-host"),
+  );
 });

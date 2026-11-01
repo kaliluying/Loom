@@ -23,6 +23,7 @@ function resolvePythonHostRoot(): string {
     join(moduleDirectory, "../../../../apps/python-host/dist-bundle-mac"),
     join(moduleDirectory, "../../../../apps/python-host/dist-bundle-linux"),
     join(moduleDirectory, "../../../../apps/python-host"),
+    join(moduleDirectory, "../../../../../apps/python-host"),
   ];
   const root = candidates.find((candidate) => candidate && existsSync(join(candidate, "pi_host", "server.py")));
   if (!root) throw new Error("Python Host package not found");

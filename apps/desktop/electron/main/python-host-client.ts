@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getModuleDirectory } from "./module-path";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import type {
@@ -527,13 +528,14 @@ type HostStub = grpc.Client & {
 
 function resolveProtoPath(explicit?: string): string {
   const moduleDirectory = typeof import.meta.url === "string"
-    ? dirname(fileURLToPath(import.meta.url))
+    ? getModuleDirectory(import.meta.url)
     : "";
   const candidates = [
     explicit,
     process.env.PI_DESKTOP_HOST_PROTO,
     process.resourcesPath ? join(process.resourcesPath, "host-protocol", PROTO_RELATIVE_PATH) : undefined,
     join(moduleDirectory, "../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
+    join(moduleDirectory, "../../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
   ];
   const path = candidates.find(
     (candidate): candidate is string => typeof candidate === "string" && existsSync(candidate),
