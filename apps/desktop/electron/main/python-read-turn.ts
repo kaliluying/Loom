@@ -8,8 +8,8 @@ import type {
   PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
   ScheduledTask, ScheduledTaskRun,
 } from "@pi-desktop/shared";
-import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent";
-import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client";
+import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
+import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
   return {
@@ -201,6 +201,10 @@ export class PythonReadTurn {
         projectPath: session.projectRoot, provider: resolvedProvider,
         userMessageId: user.id,
         onAccepted: (admission) => {
+          this.options.emit?.({
+            sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
+            event: { type: "message_start", message: user },
+          });
           this.options.emit?.({
             sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
             event: { type: "message_end", message: user },

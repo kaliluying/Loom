@@ -309,13 +309,20 @@ test("proxy correctly reflects lazily initialized pythonReadTurn", () => {
 test("PythonReadTurn delegates provider resolution and forwards resolved provider to agent", async () => {
   let resolvedSessionId = null;
   let receivedProvider = null;
+  const emittedEvents = [];
   const mockAgent = {
     runTurn: async (input) => {
       receivedProvider = input.provider;
       input.onAccepted?.({ turnId: "turn-1" });
       return {
         admission: { turnId: "turn-1" },
-        result: { status: "completed", messagesJson: [] },
+        result: {
+          status: "completed",
+          messagesJson: [
+            JSON.stringify({ id: "msg-user", role: "user", content: "hi" }),
+            JSON.stringify({ id: "msg-asst", role: "assistant", content: "hello" }),
+          ],
+        },
       };
     },
   };
@@ -325,7 +332,7 @@ test("PythonReadTurn delegates provider resolution and forwards resolved provide
   const readTurn = new PythonReadTurn({
     client: mockClient,
     agent: mockAgent,
-    emit: () => {},
+    emit: (event) => { emittedEvents.push(event); },
     resolveSessionSettings: async (sessionId) => {
       resolvedSessionId = sessionId;
       return {
@@ -338,10 +345,21 @@ test("PythonReadTurn delegates provider resolution and forwards resolved provide
 
   const promptResult = await readTurn.prompt({
     sessionId: "s1",
+    messageId: "msg-user",
     content: "hi",
   });
   assert.equal(promptResult.accepted, true);
   assert.equal(resolvedSessionId, "s1");
   assert.equal(receivedProvider?.id, "resolved-provider");
   assert.equal(receivedProvider?.apiKey, "test-secret");
+  assert.deepEqual(
+    emittedEvents.map((e) => e.event.type),
+    ["message_start", "message_end", "message_end", "agent_end"],
+  );
+  assert.equal(emittedEvents[0].event.message.id, "msg-user");
+  assert.equal(emittedEvents[0].event.message.role, "user");
+  assert.equal(emittedEvents[1].event.message.id, "msg-user");
+  assert.equal(emittedEvents[2].event.message.id, "msg-asst");
+  assert.equal(emittedEvents[2].event.message.role, "assistant");
+  assert.deepEqual(emittedEvents[3].event.messageIds, ["msg-user", "msg-asst"]);
 });
