@@ -40,10 +40,10 @@ test("isPythonHostEnabled defaults to true on macOS, respects opt-out, and keeps
   assert.equal(isPythonHostEnabled("darwin", { PI_PYTHON_HOST_OPT_OUT: "1" }, []), false);
   assert.equal(isPythonHostEnabled("darwin", {}, ["--disable-python-host"]), false);
 
-  // Linux default is false (opt-in until ticket 36 cutover)
-  assert.equal(isPythonHostEnabled("linux", {}, []), false);
+  // Linux default is true (Ticket 36 cutover)
+  assert.equal(isPythonHostEnabled("linux", {}, []), true);
   assert.equal(isPythonHostEnabled("linux", { PI_DESKTOP_PYTHON_HOST_OPT_IN: "1" }, []), true);
-  assert.equal(isPythonHostEnabled("linux", {}, ["--opt-in-python-host"]), true);
+  assert.equal(isPythonHostEnabled("linux", { PI_DESKTOP_PYTHON_HOST_OPT_OUT: "1" }, []), false);
 
   // Windows default is false (opt-in until ticket 37 cutover)
   assert.equal(isPythonHostEnabled("win32", {}, []), false);
