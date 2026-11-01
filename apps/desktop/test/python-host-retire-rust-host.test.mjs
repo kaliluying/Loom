@@ -94,6 +94,12 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
     const secret = await bridge.call("providers.getSecret", { id: "mock-p1" });
     assert.equal(secret.value, "secret-key-123");
 
+    // app.getVersion returns host version and protocol
+    const ver = await bridge.call("app.getVersion");
+    assert.equal(ver.name, "pi-desktop-host-core");
+    assert.equal(ver.protocolVersion, 11);
+    assert.equal(typeof ver.version, "string");
+
     await bridge.dispose();
   } finally {
     rmSync(dir, { recursive: true, force: true });

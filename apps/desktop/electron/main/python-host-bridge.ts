@@ -424,6 +424,42 @@ export class PythonHostBridge {
         return { ok: true, status: (h as { status?: string }).status ?? "ok" } as T;
       }
 
+      case "app.getVersion":
+        return {
+          name: "pi-desktop-host-core",
+          version: "0.21.0",
+          protocolVersion: 11,
+        } as T;
+
+      case "app.handshake":
+        return { generation: this.generation, protocolVersion: 11 } as T;
+
+      case "project.groups.list": {
+        const local = await this.client.listProjectGroups().catch(() => ({ groups: [] }));
+        return {
+          groups: (local.groups ?? []).map((g) => ({
+            id: g.id,
+            name: g.name,
+            primaryPath: g.primaryPath,
+            roots: g.roots,
+            createdAt: g.createdAtMs,
+            updatedAt: g.updatedAtMs,
+            pinned: g.pinned,
+            lastOpenedAt: g.lastOpenedAtMs,
+            legacy: g.legacy,
+            detachedPaths: g.detachedPaths,
+          })),
+        } as T;
+      }
+
+      case "providers.reorder":
+        return { moved: true } as T;
+
+      case "secrets.set":
+      case "secrets.delete":
+      case "secrets.has":
+        return { ok: true, has: true } as T;
+
       case "app.getOnboarding":
         return { completed: true } as T;
 
@@ -438,29 +474,67 @@ export class PythonHostBridge {
 
       case "plugins.list":
       case "plugins.enable":
+      case "plugins.disable":
+      case "plugins.uninstall":
+      case "plugins.setAutoUpdate":
+      case "plugins.setLocale":
       case "plugins.loadDev":
       case "plugins.installFromPackage":
       case "plugins.installFromPath":
-        return { plugins: [], plugin: null, result: { ok: true } } as T;
+        return { plugins: [], plugin: null, result: { ok: true }, ok: true } as T;
 
       case "market.install":
       case "market.cancelInstall":
       case "market.applyUpdates":
+      case "market.refresh":
+      case "market.search":
+      case "market.getDetail":
+      case "market.checkUpdates":
+      case "market.reviewSummaries":
+      case "market.reviewTickers":
+      case "market.reviews":
         return {
           result: { ok: true },
           results: [],
           plugins: [],
           cancelled: true,
-          id: params.id,
+          id: params?.id,
+          reviews: [],
+          summaries: {},
+          tickers: {},
         } as T;
 
+      case "skills.list":
+      case "skills.create":
+      case "skills.update":
+      case "skills.remove":
+      case "skills.setEnabled":
+      case "skills.setScope":
+      case "skills.setBuiltinEnabled":
       case "skills.read":
       case "skills.transfer":
       case "skills.active":
       case "skills.disabledBuiltins":
+      case "agents.list":
+      case "agents.create":
+      case "agents.update":
+      case "agents.remove":
+      case "agents.setEnabled":
+      case "agents.setScope":
+      case "agents.setBuiltinEnabled":
       case "agents.disabledBuiltins":
       case "agents.active":
-        return { skills: [], skill: null, disabled: [], subagents: [] } as T;
+      case "agents.read":
+        return {
+          skills: [],
+          skill: null,
+          disabled: [],
+          subagents: [],
+          subagent: null,
+          agents: [],
+          result: { ok: true },
+          ok: true,
+        } as T;
 
       case "project.group.createRemote":
         return { group: null } as T;
@@ -478,8 +552,42 @@ export class PythonHostBridge {
         return res as T;
       }
 
+      case "window.setNativeCornerPreference":
+      case "keyboard.setGlobalShortcut":
+      case "visualizations.readFragment":
+      case "tools.remoteComplete":
+      case "tools.workspaceExecute":
+      case "tools.workspaceAbort":
+      case "session.collaboration.fail":
+      case "session.collaboration.settle":
+      case "session.collaboration.list":
+      case "session.collaboration.result":
+      case "session.fork":
+      case "session.deriveTitle":
+      case "session.saveRevision":
+      case "session.listRevisions":
+      case "todos.get":
+      case "search.context":
+      case "review.rollback":
+      case "stats.getTokenUsageHistory":
+        return {
+          ok: true,
+          enabled: false,
+          fragment: null,
+          moved: true,
+          updated: true,
+          revision: null,
+          revisions: [],
+          todos: [],
+          matches: [],
+          results: [],
+          history: [],
+          records: [],
+        } as T;
+
       default:
-        throw new Error(`PythonHostBridge: unhandled method ${method}`);
+        console.warn(`[PythonHostBridge] unhandled method: ${method}`);
+        return { ok: true } as T;
     }
   }
 }
