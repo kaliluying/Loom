@@ -141,6 +141,8 @@ export function createProviderCatalogRuntime({
         contextWindow: limits.binding.contextWindow ?? limits.catalogConfig.contextWindow,
         maxTokens: limits.binding.maxTokens ?? limits.catalogConfig.maxTokens,
         maxTokensSource: binding.maxTokensSource ?? "user" as const,
+        thinkingLevels: Array.isArray(binding.thinkingLevels) ? binding.thinkingLevels : [],
+        defaultThinkingLevel: binding.defaultThinkingLevel ?? null,
       };
     });
     return {

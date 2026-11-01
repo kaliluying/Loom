@@ -100,15 +100,16 @@ export function useBackgroundTasks(
         const result = await api.backgroundTasksList();
         if (disposed) return;
         const observedAt = Date.now();
-        setAllTasks(result.tasks);
-        setVisibility((current) => observeTasks(current, result.tasks, observedAt));
+        const tasks = Array.isArray(result?.tasks) ? result.tasks : [];
+        setAllTasks(tasks);
+        setVisibility((current) => observeTasks(current, tasks, observedAt));
         setClock(observedAt);
 
         // Fold the snapshot into the badge for the session on screen. A task is
         // "new" only while the tasks panel is not the one being looked at.
         const currentSession = sessionIdRef.current;
         if (currentSession) {
-          const sessionTasks = result.tasks.filter((task) => task.sessionId === currentSession);
+          const sessionTasks = tasks.filter((task) => task.sessionId === currentSession);
           const seen = knownIds.current.get(currentSession) ?? new Set<string>();
           setDockView((current) => {
             const state = sessionDockState(current, currentSession);
@@ -125,7 +126,7 @@ export function useBackgroundTasks(
         }
 
         setError((current) => current === "load" ? null : current);
-        pollAgain = result.tasks.some((task) => task.state === "running");
+        pollAgain = tasks.some((task) => task.state === "running");
       } catch (failure) {
         if (disposed) return;
         console.error("Background task list failed", failure);
@@ -160,7 +161,7 @@ export function useBackgroundTasks(
   // history is kept out of the container by the visible-row rule below, not by
   // dropping tasks from this list: removal and output reads still need them.
   const sessionTasks = useMemo(
-    () => (sessionId ? allTasks.filter((task) => task.sessionId === sessionId) : []),
+    () => (sessionId && Array.isArray(allTasks) ? allTasks.filter((task) => task.sessionId === sessionId) : []),
     [allTasks, sessionId],
   );
 

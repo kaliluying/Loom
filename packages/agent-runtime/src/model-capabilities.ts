@@ -91,7 +91,7 @@ export function capabilitiesFromModelInfo(model?: ModelInfo | null): ModelCapabi
 export function modelConfigWithBinding(
   model: ModelConfig,
   binding?:
-    | Pick<
+    | Partial<Pick<
         ModelBinding,
         | "contextWindow"
         | "contextWindowSource"
@@ -102,7 +102,7 @@ export function modelConfigWithBinding(
         | "supportsImages"
         | "supportsDocuments"
         | "nativeWebSearch"
-      >
+      >>
     | null,
 ): ModelConfig {
   // A live-only account model may already carry explicit sibling capabilities.
@@ -114,7 +114,7 @@ export function modelConfigWithBinding(
   // A generic discovery row carries no trusted capability restriction. Keep
   // all levels selectable unless the user stored a non-empty override.
   // This is an effective runtime policy, not published catalog metadata.
-  if (model.source === "generic" && !binding?.thinkingLevels.length) {
+  if (model.source === "generic" && !binding?.thinkingLevels?.length) {
     model = {
       ...model,
       reasoning: true,
@@ -127,9 +127,12 @@ export function modelConfigWithBinding(
     };
   }
   if (!binding) return model;
-  const requestedLevels = model.source === "generic" && binding.thinkingLevels.length === 0
-    ? [...THINKING_LEVELS]
-    : THINKING_LEVELS.filter((level) => binding.thinkingLevels.includes(level));
+  const requestedLevels =
+    binding.thinkingLevels && binding.thinkingLevels.length > 0
+      ? THINKING_LEVELS.filter((level) => binding.thinkingLevels!.includes(level))
+      : model.source === "generic"
+        ? [...THINKING_LEVELS]
+        : (model.supportedThinkingLevels ?? []);
   // Known native models cannot gain unsupported effort mappings from saved settings.
   const enabledThinkingLevels = model.source === "pi"
     ? requestedLevels.filter(level => model.supportedThinkingLevels?.includes(level))
@@ -174,7 +177,7 @@ export function modelConfigWithBinding(
       ...(model.limit ?? {}),
       context: contextWindow,
     },
-    maxTokens: binding.maxTokens,
+    maxTokens: binding.maxTokens ?? model.maxTokens,
     reasoning: model.source === "pi"
       ? model.reasoning || enabledThinkingLevels.some((level) => level !== "off")
       : enabledThinkingLevels.some((level) => level !== "off"),

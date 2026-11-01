@@ -33,6 +33,13 @@ if (document.documentElement.dataset.platform === "darwin") {
 // element so the thumb shows while it moves, not only under the pointer.
 installScrollbarReveal(document);
 
+window.addEventListener("error", (event) => {
+  console.error("[renderer window.error]", event.error || event.message);
+});
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("[renderer window.unhandledrejection]", event.reason);
+});
+
 const rootEl = document.getElementById("root");
 if (!rootEl) {
   throw new Error("root element missing");

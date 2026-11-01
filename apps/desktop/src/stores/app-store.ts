@@ -282,6 +282,7 @@ export const useAppStore = create<AppState>((set, get) => {
         settingsRequest,
         snapshotRequest,
       );
+      console.log("[bootstrap] snapshot ok?", bootstrapResult.ok, "settings:", !!bootstrapResult.settings);
       recoveredSettings = bootstrapResult.settings;
       if (!bootstrapResult.ok) {
         throw bootstrapResult.error;
@@ -307,13 +308,13 @@ export const useAppStore = create<AppState>((set, get) => {
       const cachedProviderModels = Object.fromEntries(
         (
           await Promise.all(
-            providers.providers.map(async (provider) => {
+            (providers?.providers ?? []).map(async (provider) => {
               try {
                 const cached = await api.listProviderModels({
                   providerId: provider.id,
                   source: "cache",
                 });
-                return cached.models.length > 0
+                return (cached?.models?.length ?? 0) > 0
                   ? ([provider.id, cached.models] as const)
                   : null;
               } catch {
@@ -438,6 +439,8 @@ export const useAppStore = create<AppState>((set, get) => {
         });
       }
     } catch (e) {
+      console.error("[bootstrap error caught]:", e);
+      if (e instanceof Error && e.stack) console.error(e.stack);
       // A superseded attempt reports nothing: its failure belongs to a wait the
       // user already left behind.
       if (generation !== bootstrapGeneration) return;
@@ -445,7 +448,7 @@ export const useAppStore = create<AppState>((set, get) => {
         ready: true,
         healthOk: false,
         ...(recoveredSettings ? { settings: recoveredSettings } : {}),
-        error: e instanceof Error ? e.message : String(e),
+        error: e instanceof Error ? (e.stack || e.message) : String(e),
       });
     }
   },

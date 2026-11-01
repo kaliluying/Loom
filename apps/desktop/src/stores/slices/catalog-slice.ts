@@ -96,11 +96,12 @@ export function createCatalogSlice({
               source: "cache",
             });
             if (generation !== catalogRuntime.providerGeneration()) return;
-            hydrated = cached.models.length > 0;
+            const models = cached?.models ?? [];
+            hydrated = models.length > 0;
             set((state) => ({
               providerModels: {
                 ...state.providerModels,
-                [providerId]: cached.models,
+                [providerId]: models,
               },
             }));
           } catch {
@@ -114,21 +115,22 @@ export function createCatalogSlice({
             source: "refresh",
           });
           if (generation !== catalogRuntime.providerGeneration()) return;
+          const models = refreshed?.models ?? [];
           if (
             (refreshed.source === "remote" || refreshed.source === "catalog") &&
-            refreshed.models.length > 0
+            models.length > 0
           ) {
             set((state) => ({
               providerModels: {
                 ...state.providerModels,
-                [providerId]: refreshed.models,
+                [providerId]: models,
               },
             }));
-          } else if (!hydrated && refreshed.models.length > 0) {
+          } else if (!hydrated && models.length > 0) {
             set((state) => ({
               providerModels: {
                 ...state.providerModels,
-                [providerId]: refreshed.models,
+                [providerId]: models,
               },
             }));
           }

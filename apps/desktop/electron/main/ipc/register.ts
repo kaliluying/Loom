@@ -87,13 +87,14 @@ export type RegisterIpcDependencies = {
 function wrap<T>(fn: () => Promise<T>): Promise<Result<T>> {
   return fn()
     .then((data) => ok(data))
-    .catch((e: any) =>
-      err(
+    .catch((e: any) => {
+      console.error("[IPC handler error]", e);
+      return err(
         e?.data?.errorCode || e?.errorCode || ErrorCodes.INTERNAL,
         e instanceof Error ? e.message : String(e),
         { retriable: e?.data?.retriable === true, details: e?.data },
-      ),
-    );
+      );
+    });
 }
 
 export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {

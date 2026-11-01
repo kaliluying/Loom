@@ -38,7 +38,7 @@ export function copyProviderConfiguration(provider: ProviderPublic, name: string
       ...(model.maxTokensSource !== undefined
         ? { maxTokensSource: model.maxTokensSource }
         : {}),
-      thinkingLevels: [...model.thinkingLevels],
+      thinkingLevels: [...(model.thinkingLevels ?? [])],
       defaultThinkingLevel: model.defaultThinkingLevel,
       ...(model.thinkingProtocol !== undefined
         ? { thinkingProtocol: model.thinkingProtocol }

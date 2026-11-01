@@ -1089,6 +1089,8 @@ export class PythonHostAgent {
         });
         await terminal;
       } catch (error) {
+        console.error(`[PythonHostAgent] runTurn failed for session ${input.sessionId}:`, error);
+        this.options.onStderr?.(`[PythonHostAgent] runTurn failed: ${error instanceof Error ? (error.stack || error.message) : String(error)}`);
         if (!failureCode) {
           if (error instanceof Error && error.message.includes("PROVIDER_SECRET_MISSING")) {
             failureCode = "PROVIDER_SECRET_MISSING";

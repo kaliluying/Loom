@@ -59,7 +59,8 @@ export function observeTasks(
   tasks: readonly BackgroundTaskSummary[],
   now: number,
 ): BarVisibility {
-  const liveIds = new Set(tasks.map((task) => task.id));
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
+  const liveIds = new Set(safeTasks.map((task) => task.id));
   const seenRunning = pruneSet(state.seenRunning, liveIds);
   const endedAt = pruneMap(state.endedAt, liveIds);
   const dismissed = pruneSet(state.dismissed, liveIds);
@@ -68,7 +69,7 @@ export function observeTasks(
     endedAt.size !== state.endedAt.size ||
     dismissed.size !== state.dismissed.size;
 
-  for (const task of tasks) {
+  for (const task of safeTasks) {
     if (task.state === "running") {
       if (!seenRunning.has(task.id)) {
         seenRunning.add(task.id);

@@ -916,7 +916,7 @@ export function ModelSelectionPanes({
                         aria-label={t("settings.supportedThinkingLevels")}
                       >
                         {levelChoices.map((level) => {
-                          const on = binding.thinkingLevels.includes(level);
+                          const on = Boolean(binding.thinkingLevels?.includes(level));
                           return (
                             <TooltipButton
                               key={level}
@@ -926,11 +926,12 @@ export function ModelSelectionPanes({
                               tooltip={level}
                               aria-pressed={on}
                               onClick={() => {
+                                const currentLevels = binding.thinkingLevels ?? [];
                                 const next: ThinkingLevel[] = on
-                                  ? binding.thinkingLevels.filter(
+                                  ? currentLevels.filter(
                                       (entry) => entry !== level,
                                     )
-                                  : [...binding.thinkingLevels, level];
+                                  : [...currentLevels, level];
                                 updateBinding(binding.id, {
                                   thinkingLevels: next,
                                   defaultThinkingLevel: resolveBindingDefaultThinkingLevel(

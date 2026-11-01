@@ -28,6 +28,15 @@ function toRuntimeProvider(p: HostProviderRecord) {
   try {
     if (p.modelsJson) models = JSON.parse(p.modelsJson);
   } catch {}
+  if (Array.isArray(models)) {
+    models = models.map((m: any) => ({
+      ...m,
+      contextWindow: m.contextWindow ?? 128_000,
+      maxTokens: m.maxTokens ?? m.maxOutputTokens ?? 4_096,
+      thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels : [],
+      defaultThinkingLevel: m.defaultThinkingLevel ?? null,
+    }));
+  }
   let config: Record<string, unknown> = {};
   try {
     if (p.configJson) config = JSON.parse(p.configJson);
@@ -266,6 +275,13 @@ export class PythonHostBridge {
 
       case "session.get": {
         const s = await this.client.getSession(params.id);
+        const metaRow = this.getDb()
+          .prepare("SELECT value_json FROM kv WHERE ns = ? AND key = ?")
+          .get("session_meta", params.id) as { value_json: string } | undefined;
+        let meta: Record<string, unknown> = {};
+        if (metaRow) {
+          try { meta = JSON.parse(metaRow.value_json); } catch {}
+        }
         return {
           session: {
             id: s.id,
@@ -273,12 +289,61 @@ export class PythonHostBridge {
             projectPath: s.projectRoot,
             createdAt: new Date(s.createdAtMs).toISOString(),
             updatedAt: new Date(s.updatedAtMs).toISOString(),
-            mode: s.mode || "agent",
+            mode: meta.mode ?? s.mode ?? "agent",
             messageCount: s.messageCount,
             scheduledRun: Boolean(s.scheduledRun),
             messages: s.messagesJson
               ? s.messagesJson.map((j) => JSON.parse(j))
               : [],
+            providerId: meta.providerId ?? null,
+            modelId: meta.modelId ?? null,
+            thinkingLevel: meta.thinkingLevel ?? "off",
+            permissionMode: meta.permissionMode ?? s.permissionMode ?? "inherit",
+            fastMode: Boolean(meta.fastMode),
+          },
+        } as T;
+      }
+
+      case "session.configure": {
+        const id = String(params?.id ?? "");
+        const s = await this.client.getSession(id);
+        const metaRow = this.getDb()
+          .prepare("SELECT value_json FROM kv WHERE ns = ? AND key = ?")
+          .get("session_meta", id) as { value_json: string } | undefined;
+        let meta: Record<string, unknown> = {};
+        if (metaRow) {
+          try { meta = JSON.parse(metaRow.value_json); } catch {}
+        }
+        if (params.providerId !== undefined) meta.providerId = params.providerId;
+        if (params.modelId !== undefined) meta.modelId = params.modelId;
+        if (params.thinkingLevel !== undefined) meta.thinkingLevel = params.thinkingLevel;
+        if (params.mode !== undefined) meta.mode = params.mode;
+        if (params.permissionMode !== undefined) meta.permissionMode = params.permissionMode;
+        if (params.fastMode !== undefined) meta.fastMode = params.fastMode;
+        this.getDb()
+          .prepare(
+            "INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
+          )
+          .run("session_meta", id, JSON.stringify(meta), Date.now());
+
+        return {
+          session: {
+            id: s.id,
+            title: s.title,
+            projectPath: s.projectRoot,
+            createdAt: new Date(s.createdAtMs).toISOString(),
+            updatedAt: new Date(s.updatedAtMs).toISOString(),
+            mode: meta.mode ?? s.mode ?? "agent",
+            messageCount: s.messageCount,
+            scheduledRun: Boolean(s.scheduledRun),
+            messages: s.messagesJson
+              ? s.messagesJson.map((j) => JSON.parse(j))
+              : [],
+            providerId: meta.providerId ?? null,
+            modelId: meta.modelId ?? null,
+            thinkingLevel: meta.thinkingLevel ?? "off",
+            permissionMode: meta.permissionMode ?? s.permissionMode ?? "inherit",
+            fastMode: Boolean(meta.fastMode),
           },
         } as T;
       }
@@ -299,6 +364,12 @@ export class PythonHostBridge {
 
       case "session.getScratchPath":
         return { path: join(this.dataDir, "scratch", params.id) } as T;
+
+      case "session.queueList":
+        return { entries: [] } as T;
+
+      case "session.queueRemove":
+        return { ok: true } as T;
 
       case "session.saveActiveRevision":
         return { saved: null } as T;
@@ -357,14 +428,17 @@ export class PythonHostBridge {
 
       case "commandShells.list":
         const defaultShell = {
-          id: "bash",
-          label: "Bash",
-          dialect: "posix",
+          id: process.platform === "win32" ? "windows-powershell" : "bash",
+          label: process.platform === "win32" ? "Windows PowerShell" : "Bash",
+          dialect: process.platform === "win32" ? "powershell" : "posix",
           available: true,
           isDefault: true,
         };
         return {
+          configuredId: null,
           effective: defaultShell,
+          fallback: false,
+          choices: [defaultShell],
           shells: [defaultShell],
         } as T;
 
@@ -566,7 +640,6 @@ export class PythonHostBridge {
       case "session.deriveTitle":
       case "session.saveRevision":
       case "session.listRevisions":
-      case "todos.get":
       case "search.context":
       case "review.rollback":
       case "stats.getTokenUsageHistory":
@@ -583,6 +656,32 @@ export class PythonHostBridge {
           results: [],
           history: [],
           records: [],
+        } as T;
+
+      case "todos.get":
+        return {
+          sessionId: String(params?.sessionId ?? ""),
+          todos: [],
+          revision: 0,
+          updatedAt: Date.now(),
+        } as T;
+
+      case "backgroundTasks.list":
+        return { tasks: [] } as T;
+
+      case "backgroundTasks.output":
+        return { output: "" } as T;
+
+      case "backgroundTasks.stop":
+        return { ok: true, found: false } as T;
+
+      case "session.collaboration.status":
+        return {
+          sessionId: String(params?.sessionId ?? ""),
+          title: "",
+          status: "idle",
+          observedAt: new Date().toISOString(),
+          recentExchanges: [],
         } as T;
 
       default:

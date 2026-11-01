@@ -119,10 +119,10 @@ export function thinkingProviderForModel(
   if (!provider || !modelId) return provider;
   const model = modelCatalog?.find((candidate) => sameComposerModelId(candidate.modelId, modelId));
 
-  const binding = provider.models.find((candidate) =>
+  const binding = provider.models?.find((candidate) =>
     sameComposerModelId(candidate.id, modelId),
   );
-  const configuredLevels = binding
+  const configuredLevels = binding?.thinkingLevels
     ? THINKING_LEVELS.filter((level) => binding.thinkingLevels.includes(level))
     : undefined;
 

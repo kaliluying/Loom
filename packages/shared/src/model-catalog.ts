@@ -140,8 +140,8 @@ const THINKING_ORDER: readonly ThinkingLevel[] = [
 ];
 
 /** Sort thinking levels into canonical ascending order, dropping duplicates. */
-export function sortThinkingLevels(levels: readonly ThinkingLevel[]): ThinkingLevel[] {
-  return [...new Set(levels)].sort(
+export function sortThinkingLevels(levels?: readonly ThinkingLevel[] | null): ThinkingLevel[] {
+  return [...new Set(levels ?? [])].sort(
     (left, right) => THINKING_ORDER.indexOf(left) - THINKING_ORDER.indexOf(right),
   );
 }

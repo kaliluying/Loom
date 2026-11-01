@@ -117,7 +117,7 @@ export function useProviderModels(
           source: "cache",
         });
         if (requestSeq.current !== requestId) return;
-        cachedModels = cached.models;
+        cachedModels = cached?.models ?? [];
         if (cachedModels.length > 0) {
           // Paint the known list instantly; the live answer replaces it.
           setState({

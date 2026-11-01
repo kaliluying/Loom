@@ -272,6 +272,20 @@ export async function createWindow({
     );
   }
   suppressLinuxFramelessSystemMenu(window);
+  window.webContents.on("console-message", (_event, level, message, line, sourceId) => {
+    const text = `[renderer] ${message} (${sourceId}:${line})`;
+    if (level >= 3) {
+      console.error(text);
+      logger.app("runtime", "error", "renderer console error", {
+        data: { message, line, sourceId },
+      });
+    } else if (level === 2) {
+      console.warn(text);
+      logger.app("runtime", "warn", "renderer console warn", {
+        data: { message, line, sourceId },
+      });
+    }
+  });
   const initialBounds = window.getBounds();
   windowState.workPanelBaseBounds = restoredBounds
     ? { ...restoredBounds }

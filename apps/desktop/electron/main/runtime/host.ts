@@ -426,11 +426,12 @@ export function createHostRuntime({
         onStderr: (text) => logger.child("host", `[python-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};
-          const session = await pythonClient.getSession(sessionId).catch(() => null);
+          const sessionRes = await bridge.call<any>("session.get", { id: sessionId }).catch(() => null);
+          const session = sessionRes?.session;
           const settings = await bridge.call<any>("settings.get").catch(() => ({}));
           const launch = await resolveAgentRuntimeLaunch(
             sessionId,
-            session ? { ...session, projectPath: session.projectRoot } : {},
+            session ?? {},
             settings,
           );
           return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
