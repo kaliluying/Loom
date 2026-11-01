@@ -5,7 +5,7 @@ import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
 import { assertLinuxGlibcSupported } from "./linux-glibc";
 import { PythonHostClient } from "./python-host-client";
-import { getModuleDirectory } from "./module-path";
+import { getModuleDirectory } from "./module-path.ts";
 
 type PythonHostProcessOptions = {
   dataDir: string;
