@@ -131,6 +131,7 @@ function fixture({ activeTurn } = {}) {
     pluginActiveInProject: () => true,
     sendToRenderer() {},
     emitAgentEvent() {},
+    recordTurnStart() {},
     togglePluginLauncher: async () => undefined,
     finishTurn: async () => undefined,
     isTurnDispatchable: coordination.isTurnDispatchable,

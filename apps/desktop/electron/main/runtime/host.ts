@@ -28,6 +28,7 @@ export type HostRuntimeDependencies = {
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
   sendToRenderer: (channel: string, payload: unknown) => void;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
+  recordTurnStart: (sessionId: string, turnId: string) => void;
   togglePluginLauncher: () => Promise<void>;
   finishTurn: FinishTurn;
   finishApprovedExecution: (
@@ -68,6 +69,7 @@ export function createHostRuntime({
   pluginActiveInProject,
   sendToRenderer,
   emitAgentEvent,
+  recordTurnStart,
   togglePluginLauncher,
   finishTurn,
   isTurnDispatchable,
@@ -397,6 +399,13 @@ export function createHostRuntime({
     void superviseRestart("host");
   });
   };
+  const onPythonTurnStarted = (sessionId: string, turnId: string): void => {
+    activeTurns.set(sessionId, turnId);
+    recordTurnStart(sessionId, turnId);
+  };
+  const onPythonTurnEnded = (sessionId: string, turnId: string): void => {
+    if (activeTurns.get(sessionId) === turnId) activeTurns.delete(sessionId);
+  };
   const startHost = async (): Promise<void> => {
 
   assertLinuxGlibcSupported();
@@ -423,6 +432,8 @@ export function createHostRuntime({
         userMcp,
         pluginRuntime: plugins,
         emit: emitAgentEvent,
+        onTurnStarted: onPythonTurnStarted,
+        onTurnEnded: onPythonTurnEnded,
         onStderr: (text) => logger.child("host", `[python-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};
@@ -471,6 +482,8 @@ export function createHostRuntime({
           userMcp,
           pluginRuntime: plugins,
           emit: emitAgentEvent,
+          onTurnStarted: onPythonTurnStarted,
+          onTurnEnded: onPythonTurnEnded,
           onStderr: (text) => logger.child("host", `[python-host] ${text}`),
           resolveSessionSettings: async (sessionId) => {
             if (!resolveAgentRuntimeLaunch) return {};

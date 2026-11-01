@@ -824,6 +824,7 @@ const { startHost } = createHostRuntime({
   pluginActiveInProject,
   sendToRenderer,
   emitAgentEvent,
+  recordTurnStart,
   togglePluginLauncher,
   finishTurn,
   isTurnDispatchable,

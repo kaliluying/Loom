@@ -39,6 +39,8 @@ export type PythonReadTurnOptions = {
   client: PythonHostClient;
   provider?: Record<string, unknown>;
   emit: (event: AgentEventEnvelope) => void;
+  onTurnStarted?: (sessionId: string, turnId: string) => void;
+  onTurnEnded?: (sessionId: string, turnId: string) => void;
   onStderr?: (text: string) => void;
   browserHost?: any;
   userMcp?: any;
@@ -53,6 +55,8 @@ export class PythonReadTurn {
     client: PythonHostClient;
     provider: Record<string, unknown>;
     emit: (event: AgentEventEnvelope) => void;
+    onTurnStarted?: (sessionId: string, turnId: string) => void;
+    onTurnEnded?: (sessionId: string, turnId: string) => void;
     onStderr?: (text: string) => void;
     resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
   };
@@ -69,6 +73,8 @@ export class PythonReadTurn {
       client: options.client,
       provider: options.provider ?? {},
       emit: options.emit,
+      onTurnStarted: options.onTurnStarted,
+      onTurnEnded: options.onTurnEnded,
       onStderr: options.onStderr,
       resolveSessionSettings: options.resolveSessionSettings,
     };
@@ -193,6 +199,7 @@ export class PythonReadTurn {
       accepted = resolve;
       rejected = reject;
     });
+    let acceptedTurnId: string | undefined;
     const work = (async () => {
       const session = await this.options.client.getSession(request.sessionId);
       this.messages.set(request.sessionId, new Map());
@@ -207,6 +214,8 @@ export class PythonReadTurn {
         projectPath: session.projectRoot, provider: resolvedProvider,
         userMessageId: user.id,
         onAccepted: (admission) => {
+          acceptedTurnId = admission.turnId;
+          this.options.onTurnStarted?.(request.sessionId, admission.turnId);
           this.options.emit?.({
             sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
             event: { type: "message_start", message: user },
@@ -238,9 +247,13 @@ export class PythonReadTurn {
       rejected(error);
       this.options.emit?.({
         sessionId: request.sessionId, ts: Date.now(),
+        ...(acceptedTurnId ? { turnId: acceptedTurnId } : {}),
         event: { type: "error", error: { code: "PYTHON_HOST_TURN_FAILED", message: "Python Host turn failed", retriable: true } },
       });
     }).finally(() => {
+      if (acceptedTurnId) {
+        this.options.onTurnEnded?.(request.sessionId, acceptedTurnId);
+      }
       this.running.delete(request.sessionId);
       this.admissions.delete(request.sessionId);
       this.messages.delete(request.sessionId);

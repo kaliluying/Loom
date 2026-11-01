@@ -152,6 +152,7 @@ test("createHostRuntime boots completely on Python Host when isPythonHostOptIn i
       pluginActiveInProject: () => true,
       sendToRenderer: () => {},
       emitAgentEvent: () => {},
+      recordTurnStart: () => {},
       togglePluginLauncher: async () => {},
       finishTurn: async () => {},
       isTurnDispatchable: () => true,

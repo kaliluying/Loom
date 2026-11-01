@@ -205,17 +205,23 @@
   paid API, Read grant or Shell permission are available.
 - **Steps:** Admit a root Turn through Main, stream an assistant response,
   retain model deltas in the Runtime-to-desktop callback, and submit one
-  proposal. Inject one Host commit failure, retry the exact proposal, and
+  proposal. Verify Main registers the accepted Python Turn identity before
+  publishing transcript rows, then verify `agent_end` clears the Renderer
+  running state. Inject one Host commit failure, retry the exact proposal, and
   verify transcript, usage, notification and terminal event state are present
   exactly once. Then return a deterministic provider failure and verify the
-  Runtime error and durable failed Turn.
+  Runtime error, durable failed Turn and cleared running state.
 - **Expected:** Main is the only Host client and the Runtime only uses the
   existing reverse Host bridge. `tools.execute` fails closed. A committed
   proposal is idempotent, a changed proposal is rejected, and a failed commit
-  leaves no partial transcript or terminal state. Provider failure is durable
-  without invoking a real service. Runtime generation, owner and lease remain
-  Host-validated; renewal and restart fencing are Ticket 05 scope.
-- **Coverage:** `apps/desktop/electron/main/python-host-agent.ts`, the real
+  leaves no partial transcript or terminal state. Every accepted Python Turn
+  carries its identity through normal and error terminal events, so a visible
+  answer cannot leave the Composer in a running state. Provider failure is
+  durable without invoking a real service. Runtime generation, owner and
+  lease remain Host-validated; renewal and restart fencing are Ticket 05
+  scope.
+- **Coverage:** `apps/desktop/electron/main/python-read-turn.ts`,
+  `apps/desktop/electron/main/python-host-agent.ts`, the real
   `packages/host-runtime` / `packages/agent-runtime` sidecar chain,
   `apps/python-host/tests/test_turns.py`, `apps/python-host/tests/test_service.py`,
   and the shared Node/Electron process scenario.
