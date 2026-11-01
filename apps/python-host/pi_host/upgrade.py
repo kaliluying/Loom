@@ -1108,6 +1108,8 @@ def upgrade_rust_database(
                 DROP TABLE IF EXISTS worktrees;
                 DROP TABLE IF EXISTS projects;
                 DROP TABLE IF EXISTS models;
+                DROP TABLE IF EXISTS session_collaboration_messages;
+                DROP TABLE IF EXISTS session_collaboration_links;
 
                 -- Replace kv
                 DROP TABLE IF EXISTS kv;

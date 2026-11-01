@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { register, createRequire } from "node:module";
 import test from "node:test";
 
@@ -15,7 +16,7 @@ const loader = require("@grpc/proto-loader");
 
 test("session organization and search survive protobuf boundary and map to desktop projections", async () => {
   const directory = await mkdtemp(join(tmpdir(), "session-org-"));
-  const protoPath = resolve("packages/host-protocol/proto/agent_host/v1/host.proto");
+  const protoPath = fileURLToPath(new URL("../../../packages/host-protocol/proto/agent_host/v1/host.proto", import.meta.url));
   const definition = loader.loadSync(protoPath, { longs: Number, defaults: true });
   const proto = grpc.loadPackageDefinition(definition).agent_host.v1;
   const server = new grpc.Server();

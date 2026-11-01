@@ -1,10 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
-import { assertLinuxGlibcSupported } from "./linux-glibc";
-import { PythonHostClient } from "./python-host-client";
+import { assertLinuxGlibcSupported } from "./linux-glibc.ts";
+import { PythonHostClient } from "./python-host-client.ts";
 import { getModuleDirectory } from "./module-path.ts";
 
 export type ProcessExitHandler = (info: {
@@ -100,6 +101,41 @@ export class PythonHostProcess {
     chmodSync(runtimeDir, 0o700);
     const socketPath = join(runtimeDir, "host.sock");
     const dbPath = join(runtimeDir, "host.sqlite");
+
+    const rustDbPath = join(this.options.dataDir, "pi.sqlite");
+    if (existsSync(rustDbPath)) {
+      let shouldMigrate = !existsSync(dbPath);
+      if (!shouldMigrate) {
+        try {
+          const req = createRequire(import.meta.url);
+          const { DatabaseSync } = req("node:sqlite");
+          const targetDb = new DatabaseSync(dbPath, { readOnly: true });
+          const targetRows = targetDb.prepare("SELECT count(*) as count FROM providers").all() as [{ count: number }];
+          targetDb.close();
+          if (targetRows[0]?.count === 0) {
+            const rustDb = new DatabaseSync(rustDbPath, { readOnly: true });
+            const rustRows = rustDb.prepare("SELECT count(*) as count FROM providers").all() as [{ count: number }];
+            rustDb.close();
+            if (rustRows[0]?.count > 0) {
+              shouldMigrate = true;
+            }
+          }
+        } catch {}
+      }
+      if (shouldMigrate) {
+        if (existsSync(dbPath)) {
+          try {
+            copyFileSync(dbPath, `${dbPath}.bak`);
+          } catch {}
+        }
+        copyFileSync(rustDbPath, dbPath);
+        if (existsSync(`${rustDbPath}-wal`) && statSync(`${rustDbPath}-wal`).size > 0) {
+          try {
+            copyFileSync(`${rustDbPath}-wal`, `${dbPath}-wal`);
+          } catch {}
+        }
+      }
+    }
     const authToken = randomBytes(32).toString("hex");
     const pythonBin = resolvePythonBinary(root);
     const pythonEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONPATH: root };
@@ -140,12 +176,45 @@ export class PythonHostProcess {
       await client.connect();
       await client.handshake("electron-main", "pi-desktop-python-host");
       this.client = client;
+      await this.migrateLegacySecrets(client);
       return client;
     } catch (error) {
       client.close();
       await this.dispose();
       throw error;
     }
+  }
+
+  private async migrateLegacySecrets(client: PythonHostClient): Promise<void> {
+    try {
+      const secretsDir = join(this.options.dataDir, "secrets");
+      const machineKeyPath = join(secretsDir, ".machine-key");
+      if (!existsSync(machineKeyPath)) return;
+      const machineKey = readFileSync(machineKeyPath);
+      if (machineKey.length !== 32) return;
+
+      const { providers } = await client.listProviders(true).catch(() => ({ providers: [] }));
+      for (const provider of providers) {
+        const secretRef = `secret:provider:${provider.id}:api_key`;
+        const hash = createHash("sha256").update(secretRef).digest("hex");
+        const secretFile = join(secretsDir, `${hash}.bin`);
+        if (!existsSync(secretFile)) continue;
+        try {
+          const raw = readFileSync(secretFile, "utf8").trim();
+          const blob = Buffer.from(raw, "base64");
+          if (blob.length < 28) continue;
+          const nonce = blob.subarray(0, 12);
+          const tag = blob.subarray(blob.length - 16);
+          const ciphertext = blob.subarray(12, blob.length - 16);
+          const decipher = createDecipheriv("aes-256-gcm", machineKey, nonce);
+          decipher.setAuthTag(tag);
+          const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+          if (plain) {
+            await client.setProviderSecret(provider.id, plain).catch(() => {});
+          }
+        } catch {}
+      }
+    } catch {}
   }
 
   async dispose(): Promise<void> {

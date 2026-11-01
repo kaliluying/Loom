@@ -991,6 +991,9 @@ export class PythonHostAgent {
       if (type === "error") {
         const error = event.event.error;
         failureCode = errorCode(error) ?? "PROVIDER_ERROR";
+        if (!event.parentToolCallId) {
+          terminalResolve?.();
+        }
       }
       if (type === "agent_end") {
         terminalResolve?.();
@@ -1086,15 +1089,17 @@ export class PythonHostAgent {
         });
         await terminal;
       } catch (error) {
-        if (error instanceof Error && error.message.includes("PROVIDER_SECRET_MISSING")) {
-          failureCode = "PROVIDER_SECRET_MISSING";
-        } else if ((error as { errorCode?: string } | null | undefined)?.errorCode) {
-          failureCode = (error as { errorCode: string }).errorCode;
-        } else if (error instanceof Error && error.message.includes("MODEL_NOT_CONFIGURED")) {
-          failureCode = "MODEL_NOT_CONFIGURED";
-        } else {
-          // Runtime transport failure is a durable failed Turn when Host is alive.
-          failureCode = "RUNTIME_DISCONNECTED";
+        if (!failureCode) {
+          if (error instanceof Error && error.message.includes("PROVIDER_SECRET_MISSING")) {
+            failureCode = "PROVIDER_SECRET_MISSING";
+          } else if ((error as { errorCode?: string } | null | undefined)?.errorCode) {
+            failureCode = (error as { errorCode: string }).errorCode;
+          } else if (error instanceof Error && error.message.includes("MODEL_NOT_CONFIGURED")) {
+            failureCode = "MODEL_NOT_CONFIGURED";
+          } else {
+            // Runtime transport failure is a durable failed Turn when Host is alive.
+            failureCode = "RUNTIME_DISCONNECTED";
+          }
         }
         activeTurn.abort.abort();
       }

@@ -35,7 +35,7 @@ export type ShutdownDependencies = {
   hasSingleInstanceLock: boolean;
   state: ShutdownState;
   getHost: () => HostProcess | null;
-  getPythonHost: () => PythonHostProcess | null;
+  getPythonHost?: () => PythonHostProcess | null;
   getPythonReadTurn?: () => { dispose(): Promise<void> } | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
@@ -213,7 +213,7 @@ export function registerShutdownHandlers({
       }
       await persistenceOutbox.flush(getHost);
       const hostShutdown = getHost()?.dispose();
-      const pythonHostShutdown = getPythonHost()?.dispose();
+      const pythonHostShutdown = getPythonHost?.()?.dispose();
       const pythonReadTurnShutdown = getPythonReadTurn?.()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
       updater.dispose();

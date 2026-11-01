@@ -25,12 +25,11 @@ test("desktop dev builds all workspace dependencies before Electron starts", asy
   const predev = scripts.predev ?? "";
   const hostBuild = "cargo build --manifest-path ../../Cargo.toml -p host-core";
 
-  assert.ok(predev.includes(depsScript), "predev must rebuild workspace dependencies");
-  assert.ok(predev.includes(hostBuild), "predev must continue building host-core");
-  assert.ok(
-    predev.indexOf(depsScript) < predev.indexOf(hostBuild),
-    "workspace dependency builds must complete before the desktop boot sequence continues",
-  );
+ assert.ok(predev.includes("scripts/predev-desktop.mjs"), "predev must invoke predev-desktop.mjs");
+ const predevSource = await readFile(new URL("../../../scripts/predev-desktop.mjs", import.meta.url), "utf8");
+ assert.ok(predevSource.includes(depsScript), "predev script must rebuild workspace dependencies");
+ assert.ok(predevSource.includes("win32"), "predev script must check for Windows before building Rust host-core");
+ assert.ok(predevSource.includes(hostBuild), "predev script must retain Rust host-core build on Windows");
 });
 
 test("packaging scripts rebuild workspace dependencies before bundling", async () => {

@@ -346,13 +346,13 @@ test("Windows/Linux explicit minimize paths use the native taskbar", () => {
   });
   assert.deepEqual(packageJson.build.mac.extraResources, [
     {
-      from: "../../target/release/pi-desktop-host-core",
-      to: "bin/pi-desktop-host-core",
-    },
-    {
       from: "build/tray-icon-mac.png",
       to: "tray-icon-mac.png",
     },
+   {
+     from: "../../apps/python-host/dist-bundle-mac",
+     to: "python-host",
+   },
   ]);
   assert.match(iconScriptSource, /tray-icon-mac\.png/);
   assert.match(iconScriptSource, /ImageChops\.multiply/);
@@ -402,7 +402,7 @@ test("desktop packaging builds the native host before every local target", () =>
     packageJson.scripts["build:host-release"],
     /cargo build --release .* -p host-core/,
   );
-  for (const name of ["pack", "dist", "dist:mac", "dist:win", "dist:linux"]) {
+ for (const name of ["pack", "dist", "dist:win"]) {
     const script = packageJson.scripts[name];
     assert.match(script, /pnpm run build:host-release/);
     const packagingCommand = script.includes("build-desktop-release.mjs")
@@ -418,8 +418,10 @@ test("desktop packaging builds the native host before every local target", () =>
       ({ to }) => to === "bin/pi-desktop-host-core.exe",
     ),
   );
-  assert.equal(packageJson.build.linux.extraResources[0].to, "bin/pi-desktop-host-core");
-  assert.equal(packageJson.build.mac.extraResources[0].to, "bin/pi-desktop-host-core");
+ assert.ok(!packageJson.scripts["dist:mac"].includes("build:host-release"));
+ assert.ok(!packageJson.scripts["dist:linux"].includes("build:host-release"));
+ assert.equal(packageJson.build.linux.extraResources[0].to, "python-host");
+ assert.equal(packageJson.build.mac.extraResources[1].to, "python-host");
   assert.match(iconScriptSource, /package_icon = BUILD \/ "icon\.png"/);
   assert.match(iconScriptSource, /shutil\.which\("iconutil"\)/);
 });

@@ -96,11 +96,7 @@ export type GroupHost = {
 export async function refreshProjectGroups(
   host: GroupHost | null,
 ): Promise<boolean> {
-  if (!host || !host.isAvailable()) {
-    const changed = groups !== null;
-    rememberProjectGroups(null);
-    return changed;
-  }
+  if (!host || !host.isAvailable()) return false;
   let next: ProjectGroupRecord[] | null = null;
   try {
     const result = (await host.call("project.groups.list", undefined, 5_000)) as {

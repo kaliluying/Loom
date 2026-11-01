@@ -13,7 +13,7 @@
   "type": "module",
   "scripts": {
     "build:deps": "pnpm --filter '@pi-desktop/desktop^...' build",
-    "predev": "pnpm run build:deps && cargo build --manifest-path ../../Cargo.toml -p host-core",
+    "predev": "node ../../scripts/predev-desktop.mjs",
     "dev": "node ../../scripts/dev-electron.mjs",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
@@ -28,9 +28,9 @@
     "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs",
     "bundle:python-host:mac": "node ../../scripts/bundle-python-host-mac.mjs",
     "bundle:python-host:linux": "node ../../scripts/bundle-python-host-linux.mjs",
-    "dist:mac": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
+    "dist:mac": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
     "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win",
-    "dist:linux": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
+    "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
     "@picovoice/pvrecorder-node": "1.2.9",
@@ -179,10 +179,6 @@
       },
       "extraResources": [
         {
-          "from": "../../target/release/pi-desktop-host-core",
-          "to": "bin/pi-desktop-host-core"
-        },
-        {
           "from": "build/tray-icon-mac.png",
           "to": "tray-icon-mac.png"
         },
@@ -293,10 +289,6 @@
       "category": "Development",
       "icon": "build/icon.png",
       "extraResources": [
-        {
-          "from": "../../target/release/pi-desktop-host-core",
-          "to": "bin/pi-desktop-host-core"
-        },
         {
           "from": "../../apps/python-host/dist-bundle-linux",
           "to": "python-host"
