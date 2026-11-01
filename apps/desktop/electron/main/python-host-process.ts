@@ -7,6 +7,12 @@ import { assertLinuxGlibcSupported } from "./linux-glibc";
 import { PythonHostClient } from "./python-host-client";
 import { getModuleDirectory } from "./module-path.ts";
 
+export type ProcessExitHandler = (info: {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  intentional: boolean;
+}) => void;
+
 type PythonHostProcessOptions = {
   dataDir: string;
   onStderr?: (text: string) => void;
@@ -64,6 +70,7 @@ export class PythonHostProcess {
   private child: PythonHostChild | null = null;
   private client: PythonHostClient | null = null;
   private disposing = false;
+  private readonly exitHandlers = new Set<ProcessExitHandler>();
   private readonly options: PythonHostProcessOptions;
 
   constructor(options: PythonHostProcessOptions) {
@@ -72,6 +79,11 @@ export class PythonHostProcess {
 
   isAvailable(): boolean {
     return this.client?.isAvailable() === true && this.child?.exitCode === null;
+  }
+
+  onExit(handler: ProcessExitHandler): () => void {
+    this.exitHandlers.add(handler);
+    return () => this.exitHandlers.delete(handler);
   }
 
   getClient(): PythonHostClient | null {
@@ -113,7 +125,13 @@ export class PythonHostProcess {
       const client = this.client;
       this.client = null;
       client?.close();
+      const info = { code, signal, intentional: this.disposing };
       if (!this.disposing) this.options.onExit?.(code, signal);
+      for (const handler of this.exitHandlers) {
+        try {
+          handler(info);
+        } catch {}
+      }
     });
     child.stdin.write(`${authToken}\n`);
 

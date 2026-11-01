@@ -13,6 +13,7 @@ import type { PythonHostProcess } from "../python-host-process";
 import { initializeProjectGroups } from "../project-group-host";
 import { PythonReadTurn } from "../python-read-turn";
 import type { BrowserHost } from "../browser-host";
+import { PythonHostBridge } from "../python-host-bridge";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -399,6 +400,56 @@ export function createHostRuntime({
   const startHost = async (): Promise<void> => {
 
   assertLinuxGlibcSupported();
+  if (isPythonHostOptIn) {
+    try {
+      const pythonClient = await pythonHost.start();
+      const bridge = new PythonHostBridge(dataDir, pythonClient, pythonHost);
+      wireHost(bridge as unknown as HostProcess);
+      runtimeState.host = bridge as unknown as HostProcess;
+      try {
+        const migration = await initializeProjectGroups(dataDir, null, pythonHost, runtimeState);
+        logger.app("runtime", "info", "project groups initialized on Python Host", {
+          data: migration,
+        });
+      } catch (error) {
+        logger.app("runtime", "error", "Python project group initialization failed", {
+          data: String(error),
+        });
+      }
+      runtimeState.pythonReadTurn = new PythonReadTurn({
+        client: pythonClient,
+        provider: {},
+        browserHost,
+        userMcp,
+        pluginRuntime: plugins,
+        emit: emitAgentEvent,
+        onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+        resolveSessionSettings: async (sessionId) => {
+          if (!resolveAgentRuntimeLaunch) return {};
+          const session = await pythonClient.getSession(sessionId).catch(() => null);
+          const settings = await bridge.call<any>("settings.get").catch(() => ({}));
+          const launch = await resolveAgentRuntimeLaunch(
+            sessionId,
+            session ? { ...session, projectPath: session.projectRoot } : {},
+            settings,
+          );
+          return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
+        },
+      });
+      logger.app("runtime", "info", "Python Host initialized as primary host", {
+        data: { generation: bridge.generation },
+      });
+      void importLegacyScheduled();
+      await persistenceOutbox.flush(() => runtimeState.host);
+      return;
+    } catch (error) {
+      runtimeState.host = null;
+      logger.flushChild("host");
+      await pythonHost.dispose().catch(() => {});
+      throw error;
+    }
+  }
+
   const systemProxyRelayUrl = await ensureSystemProxyRelay();
   const h = new HostProcess(dataDir, (text) => logger.child("host", text));
   wireHost(h);

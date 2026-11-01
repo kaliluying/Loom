@@ -38,7 +38,7 @@ function isRustOwnedGroup(group: ProjectGroupRecord): boolean {
 /** Persist intent before importing, so a crash cannot restore stale Rust authority. */
 export async function initializeProjectGroups(
   dataDir: string,
-  rust: HostProcess,
+  rust: HostProcess | null,
   pythonHost: Pick<PythonHostProcess, "start">,
   state: { projectGroupHost?: ProjectGroupHost | null },
 ): Promise<{ imported: number; alreadyComplete: boolean }> {
@@ -63,10 +63,10 @@ export async function initializeProjectGroups(
 export class ProjectGroupHost implements GroupCall {
   private readonly rustOwnedIds = new Set<string>();
   private readonly rustOwnedPaths = new Set<string>();
-  private readonly rust: HostProcess;
+  private readonly rust: HostProcess | null;
   private readonly client: PythonHostClient | null;
 
-  constructor(rust: HostProcess, python: PythonHostClient | null) {
+  constructor(rust: HostProcess | null, python: PythonHostClient | null) {
     this.rust = rust;
     this.client = python;
   }
@@ -77,11 +77,15 @@ export class ProjectGroupHost implements GroupCall {
   }
 
   isAvailable(): boolean {
-    return this.rust.isAvailable() && this.client?.isAvailable() === true;
+    return (this.rust ? this.rust.isAvailable() : true) && this.client?.isAvailable() === true;
   }
 
   async migrateFromRust(): Promise<{ imported: number; alreadyComplete: boolean }> {
-    const listed = await this.rust.call<{ groups?: ProjectGroupRecord[] }>(
+    const rust = this.rust;
+    if (!rust) {
+      return { imported: 0, alreadyComplete: true };
+    }
+    const listed = await rust.call<{ groups?: ProjectGroupRecord[] }>(
       "project.groups.list",
       undefined,
       5_000,
@@ -97,10 +101,10 @@ export class ProjectGroupHost implements GroupCall {
     const imports = await Promise.all(
       local.map(async (group) => {
         const [memory, instructions] = await Promise.all([
-          this.rust.call<{ memory?: HostProjectMemory }>("project.group.memory.get", {
+          rust.call<{ memory?: HostProjectMemory }>("project.group.memory.get", {
             groupId: group.id,
           }),
-          this.rust.call<{ content?: string }>("project.group.instructions.get", {
+          rust.call<{ content?: string }>("project.group.instructions.get", {
             groupId: group.id,
           }),
         ]);
@@ -111,7 +115,7 @@ export class ProjectGroupHost implements GroupCall {
         };
       }),
     );
-    const sessions = await this.rust.call<{
+    const sessions = await rust.call<{
       sessions?: Array<{ projectPath?: string | null }>;
     }>("session.list", undefined, 5_000);
     const sessionRoots = (sessions.sessions ?? [])
@@ -126,6 +130,11 @@ export class ProjectGroupHost implements GroupCall {
   }
 
   private async refreshRustOwnedGroups(): Promise<void> {
+    if (!this.rust) {
+      this.rustOwnedIds.clear();
+      this.rustOwnedPaths.clear();
+      return;
+    }
     const result = await this.rust.call<{ groups?: ProjectGroupRecord[] }>(
       "project.groups.list",
       undefined,
@@ -142,12 +151,14 @@ export class ProjectGroupHost implements GroupCall {
   }
 
   private async rustOwnedGroup(groupId: string): Promise<boolean> {
+    if (!this.rust) return false;
     if (this.rustOwnedIds.has(groupId)) return true;
     await this.refreshRustOwnedGroups();
     return this.rustOwnedIds.has(groupId);
   }
 
   private async syncSessionRoots(): Promise<void> {
+    if (!this.rust) return;
     const sessions = await this.rust.call<{
       sessions?: Array<{ projectPath?: string | null }>;
     }>("session.list", undefined, 5_000);
@@ -168,7 +179,14 @@ export class ProjectGroupHost implements GroupCall {
         const { context } = await this.call<{ context: { groupId: string } | null }>(
           "project.group.context", { path },
         );
-        if (!context) return this.rust.call<T>(method, params, timeoutMs);
+        if (!context) {
+          if (!this.rust) {
+            return (method === "project.memory.get"
+              ? { memory: { content: "", entries: [], updatedAt: 0 } }
+              : { ok: true }) as T;
+          }
+          return this.rust.call<T>(method, params, timeoutMs);
+        }
         if (method === "project.memory.get") {
           return this.call<T>("project.group.memory.get", { groupId: context.groupId });
         }
@@ -180,10 +198,11 @@ export class ProjectGroupHost implements GroupCall {
         return this.call<T>("project.group.memory.set", { groupId: context.groupId, entries });
       }
       case "project.groups.list": {
-        const [local, remote] = await Promise.all([
-          this.python.listProjectGroups(),
-          this.rust.call<{ groups?: ProjectGroupRecord[] }>("project.groups.list", undefined, timeoutMs),
-        ]);
+        const local = await this.python.listProjectGroups();
+        if (!this.rust) {
+          return { groups: local.groups.map(localGroup) } as T;
+        }
+        const remote = await this.rust.call<{ groups?: ProjectGroupRecord[] }>("project.groups.list", undefined, timeoutMs);
         const rustOwnedGroups = (remote.groups ?? []).filter(isRustOwnedGroup);
         this.rustOwnedIds.clear();
         this.rustOwnedPaths.clear();
@@ -202,7 +221,7 @@ export class ProjectGroupHost implements GroupCall {
       }
       case "project.group.update": {
         if (await this.rustOwnedGroup(String(input.groupId ?? ""))) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         await this.syncSessionRoots();
         const result = await this.python.updateProjectGroup(
@@ -215,7 +234,7 @@ export class ProjectGroupHost implements GroupCall {
       }
       case "project.group.rename": {
         if (await this.rustOwnedGroup(String(input.groupId ?? ""))) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         const result = await this.python.renameProjectGroup(
           String(input.groupId ?? ""),
@@ -225,12 +244,12 @@ export class ProjectGroupHost implements GroupCall {
       }
       case "project.group.memory.get":
         if (await this.rustOwnedGroup(String(input.groupId ?? ""))) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         return (await this.python.getProjectGroupMemory(String(input.groupId ?? ""))) as T;
       case "project.group.memory.set":
         if (await this.rustOwnedGroup(String(input.groupId ?? ""))) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         return (await this.python.setProjectGroupMemory(
           String(input.groupId ?? ""),
@@ -238,12 +257,12 @@ export class ProjectGroupHost implements GroupCall {
         )) as T;
       case "project.group.instructions.get":
         if (await this.rustOwnedGroup(String(input.groupId ?? ""))) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         return (await this.python.getProjectGroupInstructions(String(input.groupId ?? ""))) as T;
       case "project.group.instructions.set":
         if (await this.rustOwnedGroup(String(input.groupId ?? ""))) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         return (await this.python.setProjectGroupInstructions(
           String(input.groupId ?? ""),
@@ -252,11 +271,12 @@ export class ProjectGroupHost implements GroupCall {
       case "project.group.context": {
         const path = String(input.path ?? "");
         if (path.startsWith("remote-project:") || this.rustOwnedPaths.has(path)) {
-          return this.rust.call<T>(method, params, timeoutMs);
+          return this.rust!.call<T>(method, params, timeoutMs);
         }
         return (await this.python.getProjectGroupContext(path)) as T;
       }
       case "project.group.createRemote":
+        if (!this.rust) throw new Error("remote project groups require Rust host");
         return this.rust.call<T>(method, params, timeoutMs);
       default:
         throw new Error(`Project Group Host does not expose ${method}`);
