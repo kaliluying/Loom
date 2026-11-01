@@ -838,6 +838,16 @@ const { startHost } = createHostRuntime({
   pythonHost: pythonHostProcess,
   browserHost,
   isPythonHostOptIn,
+  resolveAgentRuntimeLaunch: (...args) => {
+    if (!sessionLaunchRuntime) {
+      throw new Error("session launch runtime is not initialized");
+    }
+    return (
+      sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
+        ...args: any[]
+      ) => Promise<any>
+    )(...args);
+  },
 });
 
 runtimeLifecycle = createRuntimeLifecycle({

@@ -1043,7 +1043,7 @@ export class PythonHostAgent {
         const providerId = typeof input.provider?.id === "string" ? input.provider.id : undefined;
         const authKind = typeof input.provider?.authKind === "string" ? input.provider.authKind : undefined;
         const hasSecret = Boolean(input.provider?.hasSecret);
-        if (providerId && (hasSecret || (authKind && authKind !== "none"))) {
+        if (!input.provider?.apiKey && providerId && (hasSecret || (authKind && authKind !== "none"))) {
           const resolved = await this.options.client.resolveProviderSecret({
             sessionId: input.sessionId,
             providerId,
@@ -1088,6 +1088,10 @@ export class PythonHostAgent {
       } catch (error) {
         if (error instanceof Error && error.message.includes("PROVIDER_SECRET_MISSING")) {
           failureCode = "PROVIDER_SECRET_MISSING";
+        } else if ((error as { errorCode?: string } | null | undefined)?.errorCode) {
+          failureCode = (error as { errorCode: string }).errorCode;
+        } else if (error instanceof Error && error.message.includes("MODEL_NOT_CONFIGURED")) {
+          failureCode = "MODEL_NOT_CONFIGURED";
         } else {
           // Runtime transport failure is a durable failed Turn when Host is alive.
           failureCode = "RUNTIME_DISCONNECTED";

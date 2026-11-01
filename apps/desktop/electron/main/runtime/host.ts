@@ -51,6 +51,7 @@ export type HostRuntimeDependencies = {
   pythonHost: PythonHostProcess;
   browserHost?: BrowserHost;
   isPythonHostOptIn?: boolean;
+  resolveAgentRuntimeLaunch?: (...args: any[]) => Promise<any>;
 };
 
 export function createHostRuntime({
@@ -80,6 +81,7 @@ export function createHostRuntime({
   pythonHost,
   browserHost,
   isPythonHostOptIn,
+  resolveAgentRuntimeLaunch,
 }: HostRuntimeDependencies): {
   wireHost: (host: HostProcess) => void;
   startHost: () => Promise<void>;
@@ -418,6 +420,17 @@ export function createHostRuntime({
           pluginRuntime: plugins,
           emit: emitAgentEvent,
           onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+          resolveSessionSettings: async (sessionId) => {
+            if (!resolveAgentRuntimeLaunch) return {};
+            const session = await pythonClient.getSession(sessionId).catch(() => null);
+            const settings = await h.call<any>("settings.get").catch(() => ({}));
+            const launch = await resolveAgentRuntimeLaunch(
+              sessionId,
+              session ? { ...session, projectPath: session.projectRoot } : {},
+              settings,
+            );
+            return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
+          },
         });
         logger.app("runtime", "info", "Python Host opt-in initialized for normal desktop");
       }

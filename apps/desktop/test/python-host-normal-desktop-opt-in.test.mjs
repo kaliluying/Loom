@@ -28,6 +28,7 @@ const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts");
 const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
 const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
+const { PythonReadTurn } = await import("../electron/main/python-read-turn.ts");
 const { IPC } = await import("@pi-desktop/shared");
 
 test("default mode without opt-in delegates agent, session and scheduled IPC to Rust host", async () => {
@@ -303,4 +304,44 @@ test("proxy correctly reflects lazily initialized pythonReadTurn", () => {
     plansPending: (id) => `plans-for-${id}`,
   };
   assert.equal(proxy.plansPending("abc"), "plans-for-abc");
+});
+
+test("PythonReadTurn delegates provider resolution and forwards resolved provider to agent", async () => {
+  let resolvedSessionId = null;
+  let receivedProvider = null;
+  const mockAgent = {
+    runTurn: async (input) => {
+      receivedProvider = input.provider;
+      input.onAccepted?.({ turnId: "turn-1" });
+      return {
+        admission: { turnId: "turn-1" },
+        result: { status: "completed", messagesJson: [] },
+      };
+    },
+  };
+  const mockClient = {
+    getSession: async () => ({ id: "s1", projectRoot: "/test" }),
+  };
+  const readTurn = new PythonReadTurn({
+    client: mockClient,
+    agent: mockAgent,
+    emit: () => {},
+    resolveSessionSettings: async (sessionId) => {
+      resolvedSessionId = sessionId;
+      return {
+        id: "resolved-provider",
+        modelId: "default-model",
+        apiKey: "test-secret",
+      };
+    },
+  });
+
+  const promptResult = await readTurn.prompt({
+    sessionId: "s1",
+    content: "hi",
+  });
+  assert.equal(promptResult.accepted, true);
+  assert.equal(resolvedSessionId, "s1");
+  assert.equal(receivedProvider?.id, "resolved-provider");
+  assert.equal(receivedProvider?.apiKey, "test-secret");
 });
