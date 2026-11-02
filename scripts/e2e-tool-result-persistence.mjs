@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { HostProcess } from "../packages/host-runtime/dist/host-process.js";
 import { MAX_HOST_STDIN_LINE_BYTES } from "../packages/shared/dist/index.js";
 import { toolResultFromUi } from "../packages/agent-runtime/dist/runtime.js";
@@ -41,6 +43,9 @@ function screenshot(seed) {
 
 const binaryPath = process.env.PI_DESKTOP_HOST_BIN;
 assert.ok(binaryPath, "PI_DESKTOP_HOST_BIN must name the candidate's built Host binary");
+const pythonRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "apps/python-host");
+const python = process.env.PI_DESKTOP_PYTHON_HOST_BIN ??
+  (existsSync(join(pythonRoot, ".venv/bin/python")) ? join(pythonRoot, ".venv/bin/python") : "python3");
 const dataDir = await mkdtemp(join(tmpdir(), "pi-tool-image-e2e-"));
 const createdAt = "2026-10-24T19:00:00.000Z";
 let host;
@@ -186,7 +191,7 @@ try {
   await host.dispose(); host = undefined;
   movedDataDir = await mkdtemp(join(tmpdir(), "pi-tool-image-moved-"));
   await cp(dataDir, movedDataDir, { recursive: true });
-  await promisify(execFile)(binaryPath, ["--relocate-data", dataDir, movedDataDir]);
+  await promisify(execFile)(python, ["-m", "pi_host.relocation", dataDir, movedDataDir], { cwd: pythonRoot });
   assert.equal(await readFile(join(dataDir, nestedPath), "utf8"), originalNestedRaw, "relocation leaves source intact");
   host = start(movedDataDir); await host.handshake();
   const movedNested = (await host.call("session.get", { id: nestedId })).session.messages[0];

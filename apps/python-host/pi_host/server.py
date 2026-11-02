@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import secrets
@@ -14,7 +15,7 @@ from pathlib import Path
 import grpc
 
 from agent_host.v1 import host_pb2, host_pb2_grpc
-from .store import HostStore
+from .store import HostStore, WorktreeError
 from .workspace_edit import EditError
 
 PROTOCOL_VERSION = 1
@@ -22,6 +23,13 @@ HOST_VERSION = "python-host-vslice-0.1"
 MAX_SUBSCRIPTIONS = 16
 MAX_SESSION_SUBSCRIPTIONS = 4
 EVENT_WRITE_TIMEOUT_SECONDS = 1
+
+
+def _strict_json_loads(raw: str):
+    def reject_constant(value: str):
+        raise ValueError(f"non-standard JSON constant: {value}")
+
+    return json.loads(raw, parse_constant=reject_constant)
 
 
 def _session_message(row, messages=(), compactions=()):
@@ -35,6 +43,13 @@ def _session_message(row, messages=(), compactions=()):
     comp_list = compactions if compactions else (row["compactions"] if "compactions" in keys else ())
     mode = row["mode"] if "mode" in keys else "agent"
     permission_mode = row["permission_mode"] if "permission_mode" in keys else "inherit"
+    worktree = None
+    if "worktree_branch" in keys and row["worktree_branch"]:
+        worktree = {
+            "branch": row["worktree_branch"],
+            "status": row["worktree_status"] or "active",
+            "setupStatus": row["worktree_setup_status"] or "none",
+        }
     return host_pb2.Session(
         id=row["id"],
         project_root=row["project_root"],
@@ -49,6 +64,7 @@ def _session_message(row, messages=(), compactions=()):
         mode=mode,
         permission_mode=permission_mode,
         scheduled_run=bool(row["scheduled_run"]) if "scheduled_run" in keys else False,
+        worktree_json=json.dumps(worktree, sort_keys=True, separators=(",", ":")) if worktree else "",
     )
 
 
@@ -213,6 +229,25 @@ def _provider_message(provider: dict[str, Any]) -> host_pb2.ProviderRecord:
     )
 
 
+def _queue_message(entry: dict[str, Any]) -> host_pb2.QueueEntry:
+    return host_pb2.QueueEntry(
+        id=entry["id"],
+        session_id=entry["sessionId"],
+        principal=entry["principal"],
+        idempotency_key=entry.get("idempotencyKey") or "",
+        input_hash=entry["inputHash"],
+        content=entry["content"],
+        attachments_json=json.dumps(entry.get("attachments"), separators=(",", ":")) if entry.get("attachments") is not None else "",
+        session_message_id=entry.get("sessionMessageId") or "",
+        user_message_id=entry.get("userMessageId") or "",
+        voice_origin_json=json.dumps(entry.get("voice_origin"), separators=(",", ":")) if entry.get("voice_origin") is not None else "",
+        permission_mode=entry["permissionMode"],
+        position=entry["position"],
+        priority=entry.get("priority") if entry.get("priority") is not None else 0,
+        created_at=entry["createdAt"],
+    )
+
+
 def _private_directory(path: Path) -> None:
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.stat()
@@ -230,6 +265,19 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         # is deliberately no RPC or model-controlled trigger for this seam.
         self._fail_commit_once = fail_commit_once
         self._subscriptions: dict[str, int] = {}
+        self._notification_queues: set[asyncio.Queue[tuple[str, str]]] = set()
+        self._loop = asyncio.get_running_loop()
+
+    def notify(self, method: str, params: dict) -> None:
+        value = (method, json.dumps(params, sort_keys=True, separators=(",", ":")))
+        def publish() -> None:
+            for queue in tuple(self._notification_queues):
+                try:
+                    queue.put_nowait(value)
+                except asyncio.QueueFull:
+                    pass
+
+        self._loop.call_soon_threadsafe(publish)
 
     async def _authorize(self, context) -> None:
         tokens = [
@@ -259,6 +307,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
                 "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
                 "browser", "mcp", "mcp.servers", "mcp.call", "plugin", "plugin.call", "credentials.plugin",
+                "config-sync",
             ],
         )
 
@@ -266,6 +315,56 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         return host_pb2.ProjectGroups(
             groups=[_project_group_message(group) for group in self._store.list_project_groups()]
+        )
+
+    async def GetSettings(self, request, context):
+        await self._authorize(context)
+        settings = self._store.get_setting("app")
+        return host_pb2.SettingsResponse(
+            settings_json=json.dumps(settings if isinstance(settings, dict) else {}, separators=(",", ":"), allow_nan=False)
+        )
+
+    async def SetSettings(self, request, context):
+        await self._authorize(context)
+        try:
+            settings = _strict_json_loads(request.settings_json)
+        except (TypeError, ValueError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid settings JSON")
+        if not isinstance(settings, dict):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "settings must be an object")
+        settings = self._store.update_setting("app", settings)
+        return host_pb2.SettingsResponse(
+            settings_json=json.dumps(settings, separators=(",", ":"), allow_nan=False)
+        )
+
+    async def GetState(self, request, context):
+        await self._authorize(context)
+        found, value = self._store.get_state_entry(request.namespace, request.key)
+        return host_pb2.StateResponse(
+            found=found,
+            value_json=json.dumps(value, separators=(",", ":"), allow_nan=False) if found else "",
+        )
+
+    async def UpdateState(self, request, context):
+        await self._authorize(context)
+        try:
+            value = _strict_json_loads(request.value_json)
+            value = self._store.update_state(
+                request.namespace,
+                request.key,
+                value,
+                merge_object=request.merge_object,
+            )
+        except (TypeError, ValueError, json.JSONDecodeError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        return host_pb2.StateResponse(
+            found=True, value_json=json.dumps(value, separators=(",", ":"), allow_nan=False)
+        )
+
+    async def DeleteState(self, request, context):
+        await self._authorize(context)
+        return host_pb2.DeleteStateResponse(
+            deleted=self._store.delete_state(request.namespace, request.key)
         )
 
     async def CreateProjectGroup(self, request, context):
@@ -404,8 +503,10 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         try:
             return _session_message(self._store.create_session(
-                request.project_root, request.title, request.idempotency_key
+                request.project_root, request.title, request.idempotency_key, request.isolated
             ))
+        except WorktreeError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"{error.code}: {error.message}")
         except RuntimeError as error:
             if str(error) == "IDEMPOTENCY_CONFLICT":
                 await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
@@ -572,6 +673,138 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             )
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def _config_sync_call(self, method: str, request, context):
+        await self._authorize(context)
+        try:
+            params = _strict_json_loads(request.params_json or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid config sync parameters")
+        if not isinstance(params, dict):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "config sync parameters must be an object")
+        try:
+            if method == "configSync.getState":
+                result = await asyncio.to_thread(self._store.config_sync.state)
+            elif method == "configSync.test":
+                result = await asyncio.to_thread(self._store.config_sync.test, params)
+            elif method == "configSync.configure":
+                result = await asyncio.to_thread(self._store.config_sync.configure, params)
+            elif method == "configSync.syncNow":
+                result = await asyncio.to_thread(self._store.config_sync.sync_now)
+            elif method == "configSync.pause":
+                result = await asyncio.to_thread(self._store.config_sync.pause, bool(params.get("paused", True)))
+            elif method == "configSync.unlock":
+                result = await asyncio.to_thread(self._store.config_sync.unlock, params)
+            elif method == "configSync.approve":
+                result = await asyncio.to_thread(self._store.config_sync.approve, params)
+            elif method == "configSync.reject":
+                result = await asyncio.to_thread(self._store.config_sync.reject, params)
+            elif method == "configSync.mapProject":
+                result = await asyncio.to_thread(self._store.config_sync.map_project, params)
+            elif method == "configSync.listHistory":
+                result = await asyncio.to_thread(self._store.config_sync.list_history)
+            elif method == "configSync.restore":
+                result = await asyncio.to_thread(self._store.config_sync.restore, params)
+            elif method == "configSync.changePassword":
+                result = await asyncio.to_thread(self._store.config_sync.change_password, params)
+            elif method == "configSync.disconnect":
+                result = await asyncio.to_thread(self._store.config_sync.disconnect)
+            else:
+                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "unknown config sync method")
+            return host_pb2.ConfigSyncResponse(
+                result_json=json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
+        except ValueError as error:
+            message = str(error)
+            if message.startswith("CONFIG_SYNC_AUTH"):
+                code = grpc.StatusCode.UNAUTHENTICATED
+            elif message.startswith("CONFIG_SYNC_NETWORK") or message.startswith("CONFIG_SYNC_REMOTE"):
+                code = grpc.StatusCode.UNAVAILABLE
+            elif message.startswith("CONFIG_SYNC_LIMIT_EXCEEDED"):
+                code = grpc.StatusCode.RESOURCE_EXHAUSTED
+            elif message.startswith("CONFIG_SYNC_LOCKED"):
+                code = grpc.StatusCode.FAILED_PRECONDITION
+            elif message.startswith("CONFIG_SYNC_CONFLICT"):
+                code = grpc.StatusCode.ABORTED
+            elif message.startswith("CONFIG_SYNC_TIMEOUT"):
+                code = grpc.StatusCode.DEADLINE_EXCEEDED
+            else:
+                code = grpc.StatusCode.INVALID_ARGUMENT
+            await context.abort(code, message)
+
+    async def ConfigSyncGetState(self, request, context):
+        return await self._config_sync_call("configSync.getState", request, context)
+
+    async def ConfigSyncTest(self, request, context):
+        return await self._config_sync_call("configSync.test", request, context)
+
+    async def ConfigSyncConfigure(self, request, context):
+        return await self._config_sync_call("configSync.configure", request, context)
+
+    async def ConfigSyncSyncNow(self, request, context):
+        return await self._config_sync_call("configSync.syncNow", request, context)
+
+    async def ConfigSyncPause(self, request, context):
+        return await self._config_sync_call("configSync.pause", request, context)
+
+    async def ConfigSyncUnlock(self, request, context):
+        return await self._config_sync_call("configSync.unlock", request, context)
+
+    async def ConfigSyncApprove(self, request, context):
+        return await self._config_sync_call("configSync.approve", request, context)
+
+    async def ConfigSyncReject(self, request, context):
+        return await self._config_sync_call("configSync.reject", request, context)
+
+    async def ConfigSyncMapProject(self, request, context):
+        return await self._config_sync_call("configSync.mapProject", request, context)
+
+    async def ConfigSyncListHistory(self, request, context):
+        return await self._config_sync_call("configSync.listHistory", request, context)
+
+    async def ConfigSyncRestore(self, request, context):
+        return await self._config_sync_call("configSync.restore", request, context)
+
+    async def ConfigSyncChangePassword(self, request, context):
+        return await self._config_sync_call("configSync.changePassword", request, context)
+
+    async def ConfigSyncDisconnect(self, request, context):
+        return await self._config_sync_call("configSync.disconnect", request, context)
+
+    async def ExecuteDesktopRpc(self, request, context):
+        await self._authorize(context)
+        if not request.method or len(request.method) > 128:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "desktop RPC method is required")
+        try:
+            params = _strict_json_loads(request.params_json or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid desktop RPC parameters")
+        if not isinstance(params, dict):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "desktop RPC parameters must be an object")
+        try:
+            result = await asyncio.to_thread(self._store._desktop_rpc, request.method, params)
+            return host_pb2.DesktopRpcResponse(
+                result_json=json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except NotImplementedError as error:
+            await context.abort(grpc.StatusCode.UNIMPLEMENTED, str(error))
+        except WorktreeError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, f"{error.code}: {error.message}")
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except PermissionError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+        except RuntimeError as error:
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+            else:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
 
     async def _task_operation(self, context, operation, *, lease=False):
         await self._authorize(context)
@@ -749,7 +982,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             if self._fail_commit_once:
                 self._fail_commit_once = False
                 raise OSError("injected turn commit failure")
-            messages = [json.loads(item) for item in request.messages_json]
+            messages = [_strict_json_loads(item) for item in request.messages_json]
             proposal = {
                 "turnId": request.turn_id,
                 "sessionId": request.session_id,
@@ -761,9 +994,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "messages": messages,
             }
             if request.usage_json:
-                proposal["usage"] = json.loads(request.usage_json)
+                proposal["usage"] = _strict_json_loads(request.usage_json)
             if request.notification_json:
-                proposal["notification"] = json.loads(request.notification_json)
+                proposal["notification"] = _strict_json_loads(request.notification_json)
             if request.error_code:
                 proposal["errorCode"] = request.error_code
             return _turn_result_message(self._store.commit_turn_result(proposal))
@@ -780,6 +1013,134 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
         except OSError as error:
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def AppendMessage(self, request, context):
+        await self._authorize(context)
+        try:
+            message = _strict_json_loads(request.message_json)
+            result = self._store.append_message(request.session_id, message, request.turn_id)
+            return host_pb2.AppendMessageResponse(
+                ok=bool(result["ok"]), duplicate=bool(result["duplicate"])
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (TypeError, json.JSONDecodeError, ValueError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def RecordUsage(self, request, context):
+        await self._authorize(context)
+        try:
+            usage = _strict_json_loads(request.usage_json)
+            return host_pb2.RecordUsageResponse(
+                ok=self._store.record_usage(request.session_id, request.turn_id, usage)
+            )
+        except (TypeError, json.JSONDecodeError, ValueError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def SaveInflightMessage(self, request, context):
+        await self._authorize(context)
+        try:
+            message = _strict_json_loads(request.message_json)
+            saved = self._store.save_inflight_message(
+                request.session_id, request.turn_id, message
+            )
+            return host_pb2.SaveInflightMessageResponse(ok=True, saved=saved)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (TypeError, json.JSONDecodeError, ValueError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def RecoverInflightMessages(self, request, context):
+        await self._authorize(context)
+        try:
+            return host_pb2.RecoverInflightMessagesResponse(
+                ok=True, count=self._store.recover_inflight_messages()
+            )
+        except OSError as error:
+            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+
+    async def QueuePush(self, request, context):
+        await self._authorize(context)
+        try:
+            result = self._store.queue_push({
+                "id": request.id,
+                "sessionId": request.session_id,
+                "principal": request.principal,
+                "idempotencyKey": request.idempotency_key or None,
+                "inputHash": request.input_hash,
+                "content": request.content,
+                "attachments": _strict_json_loads(request.attachments_json) if request.attachments_json else None,
+                "sessionMessageId": request.session_message_id or None,
+                "userMessageId": request.user_message_id or None,
+                "voiceOrigin": _strict_json_loads(request.voice_origin_json) if request.voice_origin_json else None,
+                "permissionMode": request.permission_mode,
+            })
+            return _queue_message(result)
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except RuntimeError as error:
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS if str(error) == "IDEMPOTENCY_CONFLICT" else grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+        except (TypeError, ValueError, json.JSONDecodeError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def QueueList(self, request, context):
+        await self._authorize(context)
+        return host_pb2.QueueEntries(entries=[
+            _queue_message(entry) for entry in self._store.queue_list(request.session_id)
+        ])
+
+    async def QueueRemove(self, request, context):
+        await self._authorize(context)
+        return host_pb2.QueueRemoveResponse(removed=self._store.queue_remove(request.id))
+
+    async def QueuePrioritize(self, request, context):
+        await self._authorize(context)
+        try:
+            return _queue_message(self._store.queue_prioritize(request.id))
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+
+    async def QueueReorder(self, request, context):
+        await self._authorize(context)
+        try:
+            return host_pb2.QueueReorderResponse(
+                moved=self._store.queue_reorder(request.id, request.direction)
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def ListNotifications(self, request, context):
+        await self._authorize(context)
+        result = self._store.list_notifications(
+            unread_only=request.unread_only, limit=request.limit or 50
+        )
+        return host_pb2.NotificationsResponse(
+            notifications=[host_pb2.NotificationRecord(
+                id=item["id"], kind=item["kind"], session_id=item["sessionId"],
+                session_title=item["sessionTitle"], turn_id=item["turnId"],
+                error_code=item.get("errorCode") or "", created_at=item["createdAt"],
+                read_at=item.get("readAt") or "",
+            ) for item in result["notifications"]],
+            unread_count=result["unreadCount"],
+        )
+
+    async def MarkNotificationRead(self, request, context):
+        await self._authorize(context)
+        return host_pb2.NotificationMutationResponse(
+            ok=self._store.mark_notification_read(request.id)
+        )
+
+    async def MarkAllNotificationsRead(self, request, context):
+        await self._authorize(context)
+        self._store.mark_all_notifications_read()
+        return host_pb2.NotificationMutationResponse(ok=True)
+
+    async def ClearNotifications(self, request, context):
+        await self._authorize(context)
+        self._store.clear_notifications()
+        return host_pb2.NotificationMutationResponse(ok=True)
 
     async def GetTurn(self, request, context):
         await self._authorize(context)
@@ -886,6 +1247,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             metadata = {key: result[key] for key in (
                 "tag", "header", "ops", "deleted", "path", "movedFrom", "matches", "files", "counts",
                 "count", "truncated", "notice", "tags", "exitCode", "commandShellId", "stdout", "stderr",
+                "backgroundTaskId", "command",
+                "review",
             ) if key in result}
             if metadata:
                 content.append(host_pb2.ToolContent(kind="json", json=json.dumps(metadata, sort_keys=True)))
@@ -1018,6 +1381,17 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             else:
                 del self._subscriptions[request.session_id]
 
+    async def SubscribeNotifications(self, request, context):
+        await self._authorize(context)
+        queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue(maxsize=64)
+        self._notification_queues.add(queue)
+        try:
+            while not context.done():
+                method, params_json = await queue.get()
+                yield host_pb2.HostNotification(method=method, params_json=params_json)
+        finally:
+            self._notification_queues.discard(queue)
+
     async def ListProviders(self, request, context):
         await self._authorize(context)
         providers = self._store.list_providers(include_disabled=request.include_disabled)
@@ -1114,6 +1488,70 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except ValueError as error:
             if "PROVIDER_SECRET_MISSING" in str(error):
                 await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "PROVIDER_SECRET_MISSING")
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def ReorderProviders(self, request, context):
+        await self._authorize(context)
+        try:
+            return host_pb2.ReorderProvidersResponse(moved=self._store.reorder_providers(
+                id=request.id, target_id=request.target_id, placement=request.placement,
+            ))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def ListProviderModels(self, request, context):
+        await self._authorize(context)
+        models = self._store.list_provider_models(request.provider_id)
+        return host_pb2.ProviderModelsResponse(
+            models_json=json.dumps(models, separators=(",", ":")),
+        )
+
+    async def CacheProviderModels(self, request, context):
+        await self._authorize(context)
+        try:
+            models = _strict_json_loads(request.models_json) if request.models_json else []
+            if not isinstance(models, list):
+                raise ValueError("models must be an array")
+            cached, result = self._store.cache_provider_models(
+                request.provider_id, models, request.complete,
+            )
+            return host_pb2.ProviderModelsResponse(
+                models_json=json.dumps(result, separators=(",", ":")), cached=cached,
+            )
+        except KeyError as error:
+            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except (TypeError, ValueError, json.JSONDecodeError) as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def SetSecret(self, request, context):
+        await self._authorize(context)
+        try:
+            self._store.set_secret(request.secret_ref, request.value)
+            return host_pb2.SecretResponse(ok=True, has=True)
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def DeleteSecret(self, request, context):
+        await self._authorize(context)
+        try:
+            self._store.delete_secret(request.secret_ref)
+            return host_pb2.SecretResponse(ok=True, has=False)
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def HasSecret(self, request, context):
+        await self._authorize(context)
+        try:
+            return host_pb2.SecretResponse(has=self._store.has_secret(request.secret_ref))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+
+    async def GetSecret(self, request, context):
+        await self._authorize(context)
+        try:
+            value = self._store.get_secret(request.secret_ref)
+            return host_pb2.SecretResponse(value=value or "", has=value is not None)
+        except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
     async def SetCredential(self, request, context):
@@ -1896,7 +2334,7 @@ async def _handle_scheduled_error(context, error):
 
 async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
     if os.name == "nt":
-        raise RuntimeError("Named Pipe transport is not implemented in the Python Host yet")
+        raise RuntimeError("The local Python Host supports macOS and Linux only")
     import fcntl
 
     socket = Path(socket_path)
@@ -1910,6 +2348,7 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
     socket_identity = None
     loop = asyncio.get_running_loop()
     handlers = []
+    sync_scheduler = None
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         database = Path(db_path).resolve()
@@ -1935,18 +2374,26 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
         # Group migration is bounded by the Store, but must be large enough to
         # carry a realistic multi-project snapshot before that validation runs.
         server = grpc.aio.server(options=[("grpc.max_receive_message_length", 16 * 1024 * 1024)])
-        host_pb2_grpc.add_HostControlServicer_to_server(
-            HostControlServicer(
-                store,
-                auth_token,
-                fail_commit_once=os.environ.get("PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE") == "1",
-            ),
-            server,
+        servicer = HostControlServicer(
+            store,
+            auth_token,
+            fail_commit_once=os.environ.get("PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE") == "1",
         )
+        store.config_sync.emit = servicer.notify
+        host_pb2_grpc.add_HostControlServicer_to_server(servicer, server)
         server.add_insecure_port(f"unix://{socket}")
         await server.start()
         socket_identity = socket.stat().st_ino
         os.chmod(socket, 0o600)
+        async def run_config_sync_scheduler():
+            while True:
+                try:
+                    await asyncio.to_thread(store.config_sync.sync_if_enabled)
+                except Exception as error:
+                    print(f"config sync scheduler failed: {error}", file=sys.stderr)
+                await asyncio.sleep(30)
+
+        sync_scheduler = asyncio.create_task(run_config_sync_scheduler())
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda: asyncio.create_task(server.stop(1)))
             handlers.append(sig)
@@ -1957,6 +2404,10 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
         try:
             if server is not None:
                 await server.stop(0)
+            if sync_scheduler is not None:
+                sync_scheduler.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sync_scheduler
         finally:
             try:
                 if store is not None:

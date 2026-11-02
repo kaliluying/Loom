@@ -1,14 +1,139 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { readNdjsonLines } from "../../packages/shared/dist/ndjson.js";
 import { assert, shortJson } from "./assert.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+
+let pythonClientModule;
+let pythonClientBundle;
+
+function loadPythonClient() {
+  if (pythonClientModule) return pythonClientModule;
+  const require = createRequire(join(root, "package.json"));
+  const { buildSync } = require("esbuild");
+  const dir = mkdtempSync(join(tmpdir(), "pi-config-sync-client-"));
+  pythonClientBundle = join(dir, "client.cjs");
+  buildSync({
+    entryPoints: [join(root, "apps/desktop/electron/main/python-host-client.ts")],
+    outfile: pythonClientBundle,
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    nodePaths: [join(root, "apps/desktop/node_modules")],
+  });
+  pythonClientModule = require(pythonClientBundle);
+  return pythonClientModule;
+}
+
+export class PythonHost {
+  constructor(_binary, dataDir, { env = {}, quiet = false } = {}) {
+    this.dataDir = dataDir;
+    this.env = { ...env };
+    this.quiet = quiet;
+    this.child = null;
+    this.client = null;
+    this.authToken = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  }
+
+  async start() {
+    if (this.child) throw new Error("host is already running");
+    const python = process.env.PI_PYTHON_HOST_PYTHON || join(root, "apps/python-host/.venv/bin/python");
+    mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
+    const socketPath = join(this.dataDir, "host.sock");
+    const dbPath = join(this.dataDir, "host.sqlite");
+    const child = spawn(python, ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath], {
+      cwd: join(root, "apps/python-host"),
+      stdio: ["pipe", "ignore", "pipe"],
+      env: { ...process.env, ...this.env, PI_DESKTOP_DATA_DIR: this.dataDir },
+    });
+    this.child = child;
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (text) => { if (!this.quiet && process.env.DEBUG_HOST) process.stderr.write(text); });
+    child.stdin.end(this.authToken + "\n");
+    const { PythonHostClient } = loadPythonClient();
+    const client = new PythonHostClient({
+      socketPath,
+      authToken: this.authToken,
+      protoPath: join(root, "packages/host-protocol/proto/agent_host/v1/host.proto"),
+      connectTimeoutMs: 45_000,
+    });
+    await client.connect();
+    await client.handshake("electron-main", "pi-desktop-config-sync");
+    this.client = client;
+    child.once("exit", () => { this.client = null; });
+    return { protocolVersion: 11 };
+  }
+
+  async call(method, params = {}) {
+    if (!this.client) throw new Error("Python Host is not running for " + method);
+    const c = this.client;
+    switch (method) {
+      case "settings.get": return c.getSettings();
+      case "settings.set": return c.setSettings(params);
+      case "providers.list": return c.listProviders(Boolean(params.includeDisabled));
+      case "providers.get": return c.getProvider(String(params.id || ""));
+      case "providers.create": return c.createProvider({ ...params, modelsJson: JSON.stringify(params.models || []), configJson: JSON.stringify(params.config || {}) });
+      case "providers.update": return c.updateProvider({ ...params, modelsJson: params.models ? JSON.stringify(params.models) : params.modelsJson, configJson: params.config ? JSON.stringify(params.config) : params.configJson });
+      case "providers.delete": return c.deleteProvider(String(params.id || ""));
+      case "mcp.list": return c.listMcpServers({ projectPath: params.projectPath, includeDisabled: params.includeDisabled });
+      case "mcp.upsert": return c.setMcpServer(params.server || params);
+      case "mcp.remove": return c.deleteMcpServer(String(params.id || ""));
+      case "project.groups.list": {
+        const result = await c.listProjectGroups();
+        return { groups: result.groups.map((group) => ({
+          id: group.id, name: group.name, primaryPath: group.primaryPath, roots: group.roots,
+          createdAt: group.createdAtMs, updatedAt: group.updatedAtMs, pinned: group.pinned,
+          lastOpenedAt: group.lastOpenedAtMs, legacy: group.legacy, detachedPaths: group.detachedPaths,
+        })) };
+      }
+      case "project.group.create": return c.createProjectGroup(params.name, params.folders);
+      case "project.group.rename": return c.renameProjectGroup(params.groupId, params.name);
+      case "projects.list": {
+        const result = await c.listSessions();
+        const paths = [...new Set(result.sessions.map((session) => session.projectRoot).filter(Boolean))];
+        return { projects: paths.map((path) => ({ path, name: path.split(/[\\/]/).filter(Boolean).at(-1) || path })) };
+      }
+      case "configSync.getState": return c.configSyncGetState();
+      case "configSync.test": return c.configSyncTest(params);
+      case "configSync.configure": return c.configSyncConfigure(params);
+      case "configSync.syncNow": return c.configSyncSyncNow();
+      case "configSync.pause": return c.configSyncPause(params);
+      case "configSync.unlock": return c.configSyncUnlock(params);
+      case "configSync.approve": return c.configSyncApprove(params);
+      case "configSync.reject": return c.configSyncReject(params);
+      case "configSync.mapProject": return c.configSyncMapProject(params);
+      case "configSync.listHistory": return c.configSyncListHistory();
+      case "configSync.restore": return c.configSyncRestore(params);
+      case "configSync.changePassword": return c.configSyncChangePassword(params);
+      case "configSync.disconnect": return c.configSyncDisconnect();
+      default: return c.executeDesktopRpc(method, params);
+    }
+  }
+
+  async stop() {
+    this.client?.close();
+    this.client = null;
+    const child = this.child;
+    this.child = null;
+    if (!child) return;
+    child.kill("SIGTERM");
+    await new Promise((resolveExit) => {
+      const timer = setTimeout(resolveExit, 3_000);
+      child.once("exit", () => { clearTimeout(timer); resolveExit(); });
+    });
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }
+
+  async restart() { await this.stop(); return this.start(); }
+}
 
 export function hostBinaryCandidates() {
   const names =

@@ -6,10 +6,9 @@
 #   node scripts/release.mjs 0.2.0 --tag   # bump versions + commit + create tag v0.2.0
 #   git push origin <branch> v0.2.0        # push → this workflow builds & publishes
 #
-# Builds installers for every platform defined in the electron-builder config
-# (macOS dmg/zip arm64 and x64, Windows NSIS and portable ZIP x64, Linux
-# AppImage/deb/rpm x64 and arm64), each
-# with its native pi-desktop-host-core Rust sidecar. The Linux app.asar is also
+# Builds installers for the supported desktop platforms (macOS dmg/zip arm64
+# and x64, Linux AppImage/deb/rpm x64 and arm64), each with its bundled
+# Python Host. The Linux app.asar is also
 # exported as a system-Electron repackaging asset, and all outputs — with their
 # electron-updater latest*.yml feeds — are published to the GitHub Release
 # (D126/D285/D364/D603). macOS tag artifacts are Developer ID-signed, notarized, and
@@ -60,6 +59,8 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - uses: astral-sh/setup-uv@v5
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -106,16 +107,9 @@ jobs:
             artifact: mac-x64
             platform: macos
             dist: dist:mac
-          - name: Windows x64
-            os: windows-latest
-            arch: x64
-            artifact: windows-x64
-            platform: windows
-            dist: dist:win
           - name: Linux x64
-            # Ubuntu 22.04 keeps host-core at glibc 2.35 so Ubuntu 22.04,
-            # Debian 12, and Fedora 36+ can load the binary. ubuntu-latest
-            # (24.04) would raise the floor to 2.39.
+            # Ubuntu 22.04 keeps the bundled Python runtime compatible with
+            # the supported Linux desktop distributions.
             os: ubuntu-22.04
             arch: x64
             runner_arch: x86_64
@@ -125,9 +119,7 @@ jobs:
             dist: dist:linux
           - name: Linux arm64
             # GitHub's native arm64 runner packages the Electron app and the
-            # host-core sidecar at the same architecture; the `-arm` image
-            # keeps the glibc 2.35 floor the x64 lane documents
-            # (ubuntu-24.04-arm would raise it to 2.39).
+            # Python Host bundle at the same architecture.
             os: ubuntu-22.04-arm
             arch: arm64
             runner_arch: aarch64
@@ -145,9 +137,7 @@ jobs:
 
       - name: Verify native runner architecture
         # A mislabelled or emulated runner would wrap one architecture's
-        # Electron app around the other architecture's Rust sidecar. The
-        # Windows rows carry no `runner_arch` because electron-builder
-        # cross-builds Windows from any runner.
+        # Electron app around the other architecture's Python Host bundle.
         if: matrix.runner_arch
         run: |
           set -euo pipefail
@@ -190,29 +180,19 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
 
       - name: Prepare package inputs
         run: |
           set -euo pipefail
-          cargo build --release --locked -p host-core &
-          host_build_pid=$!
-          trap 'kill "$host_build_pid" 2>/dev/null || true' EXIT
-
+          uv sync --locked --directory apps/python-host
           pnpm install --frozen-lockfile
           pnpm --filter '@pi-desktop/desktop^...' --fail-if-no-match build
-
-          wait "$host_build_pid"
-          trap - EXIT
 
       - name: Package installers (${{ matrix.dist }})
         if: matrix.platform != 'macos'
         # The dist scripts pass --publish never themselves: electron-builder
         # must not self-publish on tag builds (no token; softprops owns it).
-        # The explicit architecture keeps the package and native Rust sidecar
-        # aligned with the runner selected by this matrix entry.
         run: pnpm --filter @pi-desktop/desktop run ${{ matrix.dist }} -- --${{ matrix.arch }}
 
       - name: Package unsigned macOS installer
@@ -337,10 +317,6 @@ jobs:
         if: matrix.platform == 'macos' && env.MACOS_SIGN_RELEASE == 'true'
         run: scripts/verify-macos-release.sh apps/desktop/release
 
-      - name: Verify Linux host-core glibc floor
-        if: matrix.platform == 'linux'
-        run: node scripts/check-linux-host-glibc.mjs target/release/pi-desktop-host-core
-
       - name: Export Linux ASAR release asset
         if: matrix.platform == 'linux'
         run: node scripts/export-linux-asar.mjs --arch ${{ matrix.arch }}
@@ -398,7 +374,6 @@ jobs:
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
-            apps/desktop/release/*.exe
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
             apps/desktop/release/*.rpm
@@ -564,12 +539,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          # D126/D285/D364/D603: all desktop platforms and both native macOS
-          # architectures ship from tag builds — installers, the Windows
-          # portable ZIP, the Linux ASAR, blockmaps, and the latest*.yml
-          # feeds that drive electron-updater on each platform (in-app for
-          # Windows NSIS and Linux AppImage; macOS and Windows ZIP remain
-          # manual-delivery by product policy).
+          # D126/D285/D364: supported desktop installers, the Linux ASAR,
+          # blockmaps, and latest*.yml feeds ship from tag builds.
           files: dist/*
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

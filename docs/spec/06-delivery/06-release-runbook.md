@@ -1,7 +1,8 @@
 # 06. Desktop Release Runbook
 
-> Scope: D126/D285/D603 tag artifacts for macOS arm64 and Intel x64, Windows x64,
-> and Linux x64 and arm64, including the Linux system-Electron ASAR assets;
+> Scope: D126/D285/D603 tag artifacts for macOS arm64 and Intel x64 and Linux
+> x64 and arm64, including the Linux system-Electron ASAR assets. The local
+> Windows Desktop path is unsupported;
 > macOS signing/notarization remains the detailed qualification lane below.
 > Cross-references: [milestones](01-mvp-milestones.md) · [process model](../03-runtime/07-process-model.md) · [security](../05-security/01-security.md)
 
@@ -25,21 +26,15 @@ bundle under `.cache/electron-dev/`. Its bundle name, executable, identifier,
 and ICNS resource are development-only PI-Desktop values, so AppKit shows
 PI-Desktop in the application menu and uses the canonical icon in the native
 About panel. The runtime also applies `build/icon_1024.png` to the Dock. Stock
-files under `node_modules` are never modified. Windows/Linux development keeps
-the normal electron-vite executable. Windows Main nevertheless registers the
-same `net.aiuo.pi-desktop` AppUserModelID used by the NSIS package before
-Electron readiness, preventing the stock host identity from owning native
-notifications or taskbar groups. The Windows package additionally pins the
-`PI-Desktop` executable and Start menu shortcut names. The launcher sets
+files under `node_modules` are never modified. Linux development keeps the
+normal electron-vite executable. The launcher sets
 `PI_DESKTOP_DEV=1` so runtime packaging checks keep update delivery disabled
 and preserve developer workspace defaults despite the branded executable name.
 The first `pnpm dev` on Electron 43+ downloads the Electron binary on demand
 (the package no longer installs it during `pnpm install`).
-Packaged lanes use `build/icon.icns` through electron-builder on macOS and
-`build/icon.ico` for the Windows executable and native window icon. The
-renderer imports the same PNG through `BrandLogo`. The PNG is canonical;
-`scripts/make-icon.py` derives the multi-size Windows ICO, the 512px
-Windows/Linux package PNG, the
+Packaged macOS uses `build/icon.icns` through electron-builder. The renderer
+imports the same PNG through `BrandLogo`. The PNG is canonical;
+`scripts/make-icon.py` derives the 512px Linux package PNG, the
 transparent monochrome `build/tray-icon-mac.png` template, and the iconset/ICNS
 when macOS `iconutil` is available, without overwriting the canonical source.
 
@@ -54,8 +49,8 @@ when macOS `iconutil` is available, without overwriting the canonical source.
      `Developer ID Application:` prefix, so the script strips it
    - `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — required for
      notarization (`APPLE_TEAM_ID` must be `DUV63RKYTW`)
-3. Rust toolchain and pnpm workspace installed. The Rust toolchain must run on
-   the native macOS runner: arm64 for Apple Silicon or x86_64 for Intel.
+3. Python/uv and pnpm workspace installed. The bundled Python Host is built
+   for the native runner: arm64 for Apple Silicon or x86_64 for Intel.
 
 ## 3. What the build ships
 
@@ -70,11 +65,9 @@ when macOS `iconutil` is available, without overwriting the canonical source.
   agent sidecar — without it, LAN provider requests from the sidecar fail with
   `EHOSTUNREACH` even though the main process's Test Provider fetch succeeds
   (issue #573).
-- `Resources/bin/pi-desktop-host-core` — Rust host binary (release build).
-- Windows NSIS builds include an x64 `pi-desktop-host-core.exe` statically
-  linked to the MSVC CRT, so a clean Windows x64 or Windows 11 ARM64
-  (x64-emulated) installation does not need a separate Visual C++
-  Redistributable before the local service can start.
+- `Resources/python-host/` — bundled Python Host runtime and package. Local
+  Desktop persistence and migrated Config Sync run through this authenticated
+  gRPC service.
 - `Resources/agent-runtime/` — bundled sidecar, executed with
   `ELECTRON_RUN_AS_NODE=1` (no separate Node shipped).
 - `Resources/licenses/` — notices that must remain distributable when the
@@ -85,8 +78,8 @@ when macOS `iconutil` is available, without overwriting the canonical source.
 - Chromium locale packs for English, Simplified Chinese, Traditional Chinese,
   Turkish, German, Spanish, French, and Korean. Product catalogs remain bundled
   independently of Chromium locales.
-- App icons `build/icon.icns` and `build/icon.ico` (derived from canonical
-  `build/icon_1024.png` by `scripts/make-icon.py`).
+- App icon `build/icon.icns` (derived from canonical `build/icon_1024.png` by
+  `scripts/make-icon.py`).
 - macOS menu bar template `build/tray-icon-mac.png`, derived from the dark PI
   mark with a transparent background; Windows/Linux use the product PNG tray
   resource.
@@ -200,7 +193,7 @@ Artifacts land in `apps/desktop/release/` (DMG + ZIP + blockmaps).
 
 `scripts/release-macos.sh` defaults to the host architecture and accepts
 `MAC_ARCH=arm64` or `MAC_ARCH=x64` only when that architecture matches the
-host. This keeps the native Rust host sidecar and Electron package aligned.
+host. This keeps the bundled Python Host and Electron package aligned.
 
 ### 4.3 GitHub tag and manual workflow
 
@@ -209,12 +202,12 @@ separate validation-job barrier. Each runner validates that the pushed tag
 matches `apps/desktop/package.json` immediately after checkout, before package
 inputs are prepared.
 
-On every platform, the release preparation step starts the locked Rust host
-build in parallel with pnpm installation and native dependency rebuilding. It
+On every platform, the release preparation step prepares the bundled Python
+Host in parallel with pnpm installation and native dependency rebuilding. It
 then builds only the workspace dependencies selected by
 `@pi-desktop/desktop^...`, failing if that dependency selection is unexpectedly
 empty. The platform `dist:*` command remains responsible for bundling the agent
-runtime, verifying the host build, building the Desktop application once, and
+runtime, verifying the Python Host bundle, building the Desktop application once, and
 invoking electron-builder. This avoids a redundant Desktop build without
 changing the package scripts or release artifacts.
 
@@ -228,8 +221,7 @@ stays unsigned without a configured certificate (D078).
 
 The macOS matrix uses `macos-15` for arm64 and `macos-15-intel` for Intel x64.
 Each job verifies `uname -m`, passes the matching `--arm64` or `--x64` flag to
-electron-builder, and builds `pi-desktop-host-core` on that same native
-runner. Tag builds and `sign_macos: true` (the dispatch default) receive
+electron-builder, and verifies the Python Host bundle on that same native runner. Tag builds and `sign_macos: true` (the dispatch default) receive
 `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
 `APPLE_TEAM_ID` only from GitHub Actions secrets, pin the certificate through
 `CSC_NAME=XingYu Liu (DUV63RKYTW)` (bare common name — electron-builder rejects
@@ -238,7 +230,7 @@ the `Developer ID Application:` prefix), force code signing and
 same service on its own (`scripts/notarize-and-staple-macos-release-dmg.sh`),
 and only an `Accepted` status allows the ticket to be stapled. Verification
 then checks the identity, code-signing integrity (including
-`pi-desktop-host-core`), Gatekeeper `Notarized Developer ID`, and both stapled
+the bundled Python Host resources), Gatekeeper `Notarized Developer ID`, and both stapled
 tickets before any artifact upload. The per-architecture `latest-mac.yml` files
 are renamed before upload; the publish job merges them into one feed after
 downloading both artifacts.
@@ -272,7 +264,7 @@ ships an opening-help note or executable first-launch helper, including local
 and unsigned debug builds. Tagged artifacts remain signed and notarized; the
 unsigned lane is for debugging and does not imply Gatekeeper qualification.
 
-DMG, ZIP, NSIS, AppImage, deb, rpm, blockmap, and updater feed outputs are already
+DMG, ZIP, AppImage, deb, rpm, blockmap, and updater feed outputs are already
 compressed or compression-insensitive. The workflow therefore uploads their
 temporary Actions artifacts with compression level zero before the publish job
 assembles the GitHub Release. The Linux runners also copy their unpacked
@@ -463,8 +455,8 @@ until reviewed.
 
 The package inventory must confirm:
 
-- exactly one `Resources/agent-runtime/sidecar.js` and one target-native Rust
-  host binary
+- exactly one `Resources/agent-runtime/sidecar.js` and one bundled
+  `Resources/python-host/` Python Host tree
 - no raw renderer packages such as Mermaid, Shiki, React, KaTeX, or Lucide
   under packaged `node_modules`
 - no dependency `*.map`, test, example, declaration, or second agent-runtime
@@ -492,7 +484,7 @@ applicable to this directory-only validation build.
 | `Resources/app.asar.unpacked` native payload | 137,336 | 0.1 |
 | Historical English and Simplified Chinese Chromium locale packs baseline | 1,033,673 | 1.0 |
 | Agent sidecar | 3,258,983 | 3.1 |
-| Rust host | 7,160,000 | 6.8 |
+| Python Host | measured per release bundle | — |
 
 The pre-optimization unpacked regular-file total was 559,355,716 bytes
 (533.4 MiB). The audited package is 307,630,906 bytes smaller, a 55.0%
@@ -578,26 +570,19 @@ Manual smoke on a clean profile (`PI_DESKTOP_DATA_DIR=$(mktemp -d)`):
 
 ## 6. Native-runner release packages
 
-The repository exposes native-runner commands for every release target. Each
-packaging command first runs `build:host-release`, then bundles the agent
-runtime and Electron app. D126/D285/D603 tag workflows publish these outputs and
+The repository exposes native-runner commands for the supported Desktop targets.
+Each packaging command bundles the Python Host, agent runtime, and Electron app.
+D126/D285/D603 tag workflows publish these outputs and
 their electron-updater manifests. Run a target command on that target OS:
 
 ```text
 macOS Apple Silicon: pnpm --filter @pi-desktop/desktop run dist:mac -- --arm64
 macOS Intel:         pnpm --filter @pi-desktop/desktop run dist:mac -- --x64
-Windows: pnpm --filter @pi-desktop/desktop dist:win
 Linux:   pnpm --filter @pi-desktop/desktop dist:linux -- --x64|--arm64
 ```
 
-The Windows `dist:win` command runs `scripts/build-desktop-release.mjs`,
-which invokes electron-builder once for NSIS and once for ZIP so each package
-gets the correct updater distribution marker.
-
-The macOS packages include `bin/pi-desktop-host-core` built for their runner
-architecture; the Linux packages do the same on their native x64 and arm64
-runners; Windows includes `bin/pi-desktop-host-core.exe`. Signing, rollback,
-and installer upgrade
+The macOS and Linux packages include `python-host/` built for their runner
+architecture. Signing, rollback, and installer upgrade
 qualification remain release hardening work; publication is active under
 D126/D285/D603.
 
@@ -607,20 +592,9 @@ Native-runner output matrix:
   `PI-Desktop-<version>-arm64-mac.zip`
 - macOS Intel x64: `PI-Desktop-<version>-x64.dmg` and
   `PI-Desktop-<version>-x64-mac.zip`
-- Windows x64: NSIS installer `PI-Desktop-Setup-<version>.exe` and portable
-  ZIP `PI-Desktop-Portable-<version>.zip`
 - Linux x64 and arm64: AppImage, deb, and rpm
 - Linux system Electron assets: `PI-Desktop-<version>-linux-x64.asar` and
   `PI-Desktop-<version>-linux-arm64.asar`
-
-The portable Windows ZIP target does not write `latest.yml`. The Windows
-release helper builds NSIS and ZIP separately and stamps the ZIP app metadata
-with `piDistribution = "zip"`; packaged ZIP runs use notify-and-link delivery.
-Legacy portable executables remain manual when `PORTABLE_EXECUTABLE_FILE` is
-present. NSIS keeps the in-app download and quit-and-install lane. Data stays
-in the existing application data directory. Users extract the ZIP and launch
-`PI-Desktop.exe` directly, so the package does not run a self-extracting
-wrapper or request administrator execution.
 
 RPM targets pass `_build_id_links none` to FPM. Bundled Electron binaries live
 under `/opt/PI-Desktop`; omitting global `/usr/lib/.build-id` links prevents
@@ -647,12 +621,11 @@ Shell smoke on each native runner:
 
 ## 7. Known limitations
 
-- Linux deb/rpm and the Windows portable ZIP remain notify-and-link update
-  modes. Packaged macOS, Windows NSIS, and Linux AppImage use in-app
-  `electron-updater`.
+- Linux deb/rpm remain notify-and-link update modes. Packaged macOS and Linux
+  AppImage use in-app `electron-updater`.
 - Linux x64 and arm64 packages are built on Ubuntu 22.04 (native `ubuntu-22.04`
-  and `ubuntu-22.04-arm` runners), so host-core needs glibc 2.35 or newer
-  (Ubuntu 22.04, Debian 12, Fedora 36+). Each tag job runs
+  and `ubuntu-22.04-arm` runners). Remote/headless Rust `pi-host` bundles need
+  glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36+). Each tag job runs
   `scripts/check-linux-host-glibc.mjs` and refuses a binary that needs a
   newer glibc.
 - Linux arm64 microphone capture works on Raspberry Pi boards only:

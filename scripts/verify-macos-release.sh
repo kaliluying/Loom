@@ -33,7 +33,7 @@ fi
 
 APP="${APPS[0]}"
 DMG="${DMGS[0]}"
-HOST_CORE="$APP/Contents/Resources/bin/pi-desktop-host-core"
+PYTHON_HOST="$APP/Contents/Resources/python-host"
 
 echo "==> Inspecting Developer ID signature: $APP"
 SIGNATURE_INFO="$(codesign -dv --verbose=4 "$APP" 2>&1)"
@@ -49,11 +49,19 @@ fi
 echo "==> Verifying code-signing integrity: $APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
-if [[ -f "$HOST_CORE" ]]; then
-  echo "==> Verifying host-core sidecar signature: $HOST_CORE"
-  codesign --verify --strict --verbose=2 "$HOST_CORE"
+if [[ -f "$PYTHON_HOST/bundle-manifest.json" ]]; then
+  echo "==> Verifying bundled Python Host: $PYTHON_HOST"
+  python3 - "$PYTHON_HOST/bundle-manifest.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    manifest = json.load(stream)
+if manifest.get("entry") != "pi_host.server":
+    raise SystemExit("error: bundled Python Host manifest has an unexpected entry")
+PY
 else
-  echo "error: missing host-core sidecar at $HOST_CORE" >&2
+  echo "error: missing bundled Python Host at $PYTHON_HOST" >&2
   exit 1
 fi
 

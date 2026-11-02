@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import socket as socket_module
+import subprocess
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -106,6 +107,283 @@ def test_command_retries_recover_session_and_read_approval_over_grpc():
             ) == snapshot
 
     with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_isolated_session_round_trip_exposes_worktree_summary_over_grpc():
+    async def run(root):
+        project = root / "project"
+        project.mkdir()
+        for args in (("init", "-q", "-b", "main"), ("config", "user.email", "test@example.invalid"), ("config", "user.name", "Python Host Tests")):
+            subprocess.run(["git", *args], cwd=project, check=True)
+        (project / "README.md").write_text("base\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=project, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=project, check=True)
+        async with running_host(root) as client:
+            session = await client.CreateSession(pb.CreateSessionRequest(
+                project_root=str(project), title="isolated", isolated=True,
+            ), metadata=AUTH)
+            summary = json.loads(session.worktree_json)
+            assert summary["branch"].startswith("pi-desktop/")
+            assert summary["status"] == "active"
+            assert json.loads((await client.GetSession(
+                pb.GetSessionRequest(session_id=session.id), metadata=AUTH
+            )).worktree_json) == summary
+
+    with TemporaryDirectory(prefix="ph-worktree-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_settings_round_trip_is_authenticated_and_requires_an_object():
+    async def run(root):
+        async with running_host(root) as client:
+            initial = await client.GetSettings(pb.GetSettingsRequest(), metadata=AUTH)
+            assert json.loads(initial.settings_json) == {}
+
+            written = await client.SetSettings(
+                pb.SetSettingsRequest(settings_json='{"theme":"light","feature":true}'),
+                metadata=AUTH,
+            )
+            assert json.loads(written.settings_json) == {"theme": "light", "feature": True}
+
+            await asyncio.gather(
+                client.SetSettings(
+                    pb.SetSettingsRequest(settings_json='{"language":"en"}'), metadata=AUTH
+                ),
+                client.SetSettings(
+                    pb.SetSettingsRequest(settings_json='{"fontScale":1.1}'), metadata=AUTH
+                ),
+            )
+            assert json.loads(
+                (await client.GetSettings(pb.GetSettingsRequest(), metadata=AUTH)).settings_json
+            ) == {"theme": "light", "feature": True, "language": "en", "fontScale": 1.1}
+
+            with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
+                await client.GetSettings(pb.GetSettingsRequest())
+            assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
+
+            for settings_json in ("not-json", "[]", "null"):
+                with pytest.raises(grpc.aio.AioRpcError) as invalid:
+                    await client.SetSettings(
+                        pb.SetSettingsRequest(settings_json=settings_json), metadata=AUTH
+                    )
+                assert invalid.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+    with TemporaryDirectory(prefix="ph-settings-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_state_rpcs_round_trip_and_merge_atomically():
+    async def run(root):
+        async with running_host(root) as client:
+            missing = await client.GetState(
+                pb.GetStateRequest(namespace="session_meta", key="session-1"),
+                metadata=AUTH,
+            )
+            assert not missing.found
+            await client.UpdateState(
+                pb.UpdateStateRequest(
+                    namespace="session_meta", key="session-1",
+                    value_json='{"mode":"agent","fastMode":false}',
+                ), metadata=AUTH,
+            )
+            await asyncio.gather(*[
+                client.UpdateState(pb.UpdateStateRequest(
+                    namespace="session_meta", key="session-1",
+                    value_json=json.dumps({"providerId": provider}), merge_object=True,
+                ), metadata=AUTH)
+                for provider in ("one", "two", "three")
+            ])
+            state = await client.GetState(
+                pb.GetStateRequest(namespace="session_meta", key="session-1"),
+                metadata=AUTH,
+            )
+            value = json.loads(state.value_json)
+            assert value["mode"] == "agent"
+            assert value["providerId"] in {"one", "two", "three"}
+            deleted = await client.DeleteState(
+                pb.DeleteStateRequest(namespace="session_meta", key="session-1"),
+                metadata=AUTH,
+            )
+            assert deleted.deleted
+            assert not (await client.GetState(
+                pb.GetStateRequest(namespace="session_meta", key="session-1"),
+                metadata=AUTH,
+            )).found
+
+            for value in (None, False, 0, "", []):
+                await client.UpdateState(
+                    pb.UpdateStateRequest(
+                        namespace="state", key="value", value_json=json.dumps(value)
+                    ), metadata=AUTH,
+                )
+                state = await client.GetState(
+                    pb.GetStateRequest(namespace="state", key="value"), metadata=AUTH
+                )
+                assert state.found
+                assert json.loads(state.value_json) == value
+
+            with pytest.raises(grpc.aio.AioRpcError) as invalid:
+                await client.UpdateState(
+                    pb.UpdateStateRequest(
+                        namespace="state", key="bad", value_json="NaN"
+                    ), metadata=AUTH,
+                )
+            assert invalid.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+            with pytest.raises(grpc.aio.AioRpcError) as invalid_settings:
+                await client.SetSettings(
+                    pb.SetSettingsRequest(settings_json='{"score":NaN}'), metadata=AUTH
+                )
+            assert invalid_settings.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+            for method, request in (
+                (client.SetSettings, pb.SetSettingsRequest(settings_json="{}")),
+                (client.GetState, pb.GetStateRequest(namespace="state", key="value")),
+                (client.UpdateState, pb.UpdateStateRequest(namespace="state", key="value", value_json="null")),
+                (client.DeleteState, pb.DeleteStateRequest(namespace="state", key="value")),
+            ):
+                with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
+                    await method(request)
+                assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
+
+    with TemporaryDirectory(prefix="ph-state-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_desktop_rpc_migrates_core_session_calls_and_rejects_unknown_calls():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root), title="Untitled session"),
+                metadata=AUTH,
+            )
+            result = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(
+                    method="session.deriveTitle",
+                    params_json=json.dumps({"id": session.id, "title": "Migrated"}),
+                ),
+                metadata=AUTH,
+            )
+            assert json.loads(result.result_json) == {"updated": True}
+            assert (await client.GetSession(pb.GetSessionRequest(session_id=session.id), metadata=AUTH)).title == "Migrated"
+
+            todo = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(method="todos.get", params_json=json.dumps({"sessionId": session.id})),
+                metadata=AUTH,
+            )
+            assert json.loads(todo.result_json)["revision"] == 0
+
+            with pytest.raises(grpc.aio.AioRpcError) as unsupported:
+                await client.ExecuteDesktopRpc(
+                    pb.DesktopRpcRequest(method="not.real", params_json="{}"), metadata=AUTH
+                )
+            assert unsupported.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+    with TemporaryDirectory(prefix="ph-desktop-rpc-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_desktop_rpc_compat_turn_lifecycle_is_durable_and_idempotent():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root), title="compat turn"), metadata=AUTH
+            )
+            begun = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(
+                    method="session.beginTurn",
+                    params_json=json.dumps({"sessionId": session.id}),
+                ),
+                metadata=AUTH,
+            )
+            turn_id = json.loads(begun.result_json)["turnId"]
+            ended = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(
+                    method="session.endTurn",
+                    params_json=json.dumps({
+                        "turnId": turn_id,
+                        "status": "completed",
+                        "usage": {"operationId": "compat-rpc", "totalTokens": 4},
+                        "createNotification": True,
+                    }),
+                ),
+                metadata=AUTH,
+            )
+            end_result = json.loads(ended.result_json)
+            assert end_result["ok"] is True
+            assert end_result["notification"]["kind"] == "task.completed"
+            assert json.loads((await client.GetTurn(pb.GetTurnRequest(turn_id=turn_id), metadata=AUTH)).usage_json)["totalTokens"] == 4
+
+            replay = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(
+                    method="session.endTurn",
+                    params_json=json.dumps({"turnId": turn_id, "status": "completed"}),
+                ),
+                metadata=AUTH,
+            )
+            assert json.loads(replay.result_json) == {"ok": False}
+            notifications = await client.ListNotifications(
+                pb.ListNotificationsRequest(limit=10), metadata=AUTH
+            )
+            assert notifications.unread_count == 1
+            assert len(notifications.notifications) == 1
+
+    with TemporaryDirectory(prefix="ph-compat-turn-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
+def test_message_usage_and_inflight_rpcs_are_idempotent_and_recoverable():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root), title="messages"), metadata=AUTH
+            )
+            turn = await client.BeginTurn(
+                pb.BeginTurnRequest(session_id=session.id, runtime_generation=1, owner="electron-main"),
+                metadata=AUTH,
+            )
+            user = {"id": "user-1", "role": "user", "content": "hello", "status": "complete"}
+            assistant = {"id": "assistant-1", "role": "assistant", "content": "partial", "status": "streaming"}
+            final = {**assistant, "content": "done", "status": "complete"}
+            first = await client.AppendMessage(
+                pb.AppendMessageRequest(session_id=session.id, turn_id=turn.turn_id, message_json=json.dumps(user)),
+                metadata=AUTH,
+            )
+            duplicate = await client.AppendMessage(
+                pb.AppendMessageRequest(session_id=session.id, turn_id=turn.turn_id, message_json=json.dumps(user)),
+                metadata=AUTH,
+            )
+            assert first.ok and not first.duplicate
+            assert duplicate.ok and duplicate.duplicate
+            await client.SaveInflightMessage(
+                pb.SaveInflightMessageRequest(session_id=session.id, turn_id=turn.turn_id, message_json=json.dumps(assistant)),
+                metadata=AUTH,
+            )
+            usage = {"operationId": "request-1", "inputTokens": 2, "outputTokens": 3, "totalTokens": 5}
+            assert (await client.RecordUsage(pb.RecordUsageRequest(
+                session_id=session.id, turn_id=turn.turn_id, usage_json=json.dumps(usage)
+            ), metadata=AUTH)).ok
+            assert (await client.RecordUsage(pb.RecordUsageRequest(
+                session_id=session.id, turn_id=turn.turn_id, usage_json=json.dumps(usage)
+            ), metadata=AUTH)).ok
+            result = await client.CommitTurnResult(pb.CommitTurnResultRequest(
+                turn_id=turn.turn_id,
+                session_id=session.id,
+                runtime_generation=1,
+                owner="electron-main",
+                lease_token=turn.lease_token,
+                status="completed",
+                messages_json=[json.dumps(user), json.dumps(final)],
+            ), metadata=AUTH)
+            assert [json.loads(item)["content"] for item in result.messages_json] == ["hello", "done"]
+            assert json.loads(result.usage_json)["operations"][0]["operationId"] == "request-1"
+            assert len((await client.GetSession(pb.GetSessionRequest(session_id=session.id), metadata=AUTH)).messages_json) == 2
+
+            with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
+                await client.AppendMessage(pb.AppendMessageRequest(message_json=json.dumps(user)))
+            assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
+
+    with TemporaryDirectory(prefix="ph-messages-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))
 
 

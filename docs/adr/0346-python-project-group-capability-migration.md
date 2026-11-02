@@ -15,25 +15,23 @@ order, and Session root references.
 
 ## Decision
 
-1. Electron Main owns the `ProjectGroupHost` routing boundary. Non-legacy local
-   project groups and their memory, instructions, and context are served by the
-   Python Host after a successful import. Remote and legacy local project groups
-   remain Rust-owned for compatibility.
-2. Startup reads the Rust project-group projection and settings, imports
-   non-legacy local groups into the private Python database with their existing
-   IDs and timestamps, and imports non-remote Session roots. The import is idempotent
-   and completes before startup exposes the capability to callers; local
-   group updates refresh the Rust Session-root snapshot before detach checks.
+1. Electron Main owns the `ProjectGroupHost` routing boundary. On the
+   macOS/Linux primary path, local project groups and their memory, instructions,
+   and context are served by the Python Host after database migration. Remote
+   project groups remain Rust-owned; the local desktop uses Python exclusively; Rust remains available only for
+   remote/headless Host boundaries.
+2. Startup starts the Python Host and exposes the capability only after its
+   private database is ready. Database upgrade and any Rust-schema import are
+   performed by the Python Host startup path; Electron Main does not read or
+   write a Rust project-group projection. Local group updates use the Python
+   Host's Session-root snapshot for detach checks.
 3. Main persists Python ownership intent in its private data directory before
    import. Once intent exists, a Python Host or import failure makes the
    capability unavailable and clears the Main workspace snapshot, including
    across cold Main restarts. An existing Python database from a pre-marker
-   development build is conservatively treated as ownership intent. Only a
-   profile that has never started Python can retain the Rust compatibility
-   path when Python startup fails; callers never silently resume a stale Rust
-   local projection after a possible import.
-4. The Python process is an optional capability runtime during this
-   incremental migration. Its authenticated gRPC endpoint is private to
+   development build is conservatively treated as ownership intent. Callers
+   never silently resume a stale local projection after a possible import.
+4. The Python process is the required local desktop capability runtime. Its authenticated gRPC endpoint is private to
    Electron Main and uses the existing separate-database and lifecycle
    guarantees from ADR 0338.
 
@@ -42,10 +40,10 @@ order, and Session root references.
 ### Positive
 
 - Local project-group state has one authoritative store after migration.
-- Rust continues to serve remote groups and all not-yet-migrated capabilities.
-- Profiles without Python ownership retain startup compatibility. Established
-  and partially attempted migrations fail closed instead of presenting stale
-  local project metadata.
+- Rust continues to serve remote/headless groups and other remote Host
+  boundaries.
+- Local desktop startup fails closed instead of presenting stale local project
+  metadata when Python is unavailable.
 - Existing renderer IPC and project-group shapes remain unchanged.
 
 ### Negative

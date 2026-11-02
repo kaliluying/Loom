@@ -23,20 +23,17 @@ test("build:deps rebuilds every workspace dependency consumed by Electron", asyn
 test("desktop dev builds all workspace dependencies before Electron starts", async () => {
   const scripts = await readScripts();
   const predev = scripts.predev ?? "";
-  const hostBuild = "cargo build --manifest-path ../../Cargo.toml -p host-core";
-
  assert.ok(predev.includes("scripts/predev-desktop.mjs"), "predev must invoke predev-desktop.mjs");
  const predevSource = await readFile(new URL("../../../scripts/predev-desktop.mjs", import.meta.url), "utf8");
  assert.ok(predevSource.includes(depsScript), "predev script must rebuild workspace dependencies");
- assert.ok(predevSource.includes("win32"), "predev script must check for Windows before building Rust host-core");
- assert.ok(predevSource.includes(hostBuild), "predev script must retain Rust host-core build on Windows");
+ assert.doesNotMatch(predevSource, /host-core|cargo build|win32/);
 });
 
 test("packaging scripts rebuild workspace dependencies before bundling", async () => {
   const scripts = await readScripts();
   const rendererBuild = "electron-vite build";
 
-  for (const name of ["pack", "dist", "dist:mac", "dist:win", "dist:linux"]) {
+  for (const name of ["pack", "dist", "dist:mac", "dist:linux"]) {
     const script = scripts[name] ?? "";
 
     assert.ok(

@@ -1,6 +1,6 @@
 # ADR 0022: Application Update Delivery
 
-- Status: Accepted (amended by D364 / D603 / D628 / ADR 0197, D450 / ADR 0289; issue #1098)
+- Status: Superseded for local Windows Desktop (amended by D364 / D603 / D628 / ADR 0197, D450 / ADR 0289; issue #1098)
 - Date: 2026-07-26
 - Deciders: PI-Desktop core
 - Related: D120, D126, D364, D603, D628, D010, D450, ADR 0021, ADR 0197, ADR 0289
@@ -15,6 +15,9 @@ upgrade lane, while Windows NSIS and Linux AppImage support electron-updater's
 download-and-install flow.
 
 ## Decision
+
+> Current scope: this ADR records the historical Windows Desktop update design. Local Windows Desktop packaging, the local Rust Host, and the local Windows updater path are retired; current Desktop releases are macOS/Linux Python Host, while remote/headless Rust `pi-host` remains supported.
+
 
 1. Electron Main exclusively owns `electron-updater`, the fixed GitHub
    Releases feed, update polling, and install lifecycle. Renderer IPC exposes

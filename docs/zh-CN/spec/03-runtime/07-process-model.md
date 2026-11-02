@@ -3,6 +3,8 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/07-process-model) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
+> **当前桌面边界：** macOS/Linux Desktop 只使用 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 不是本地 Desktop fallback，仅保留给 remote/headless `pi-host`。
+
 ## 1. 流程
 
 MVP 目标拓扑：
@@ -11,7 +13,7 @@ MVP 目标拓扑：
 PI-Desktop.app
 ├── Electron Main
 │   ├── Renderer (React UI)
-│   ├── Rust host-core sidecar
+│   ├── Python Host（macOS/Linux 本地 Desktop）
 │   └── Node pi agent sidecar
 ```
 
@@ -21,13 +23,12 @@ PI-Desktop.app
 |---|---|
 | Electron 主要 | 窗口生命周期、跨平台托盘集成、IPC fan-in/out、子进程监控、固定源应用程序更新生命周期 |
 | Renderer | 仅用户界面 |
-| Rust host-core | DB、工具、权限、不可变 Plan/Goal artifacts/Electron 执行字段、shell 目录、插件主机服务、机密适配器 |
+| Python Host | 本地 SQLite、会话、工具、权限、Plan/Goal artifacts、shell 目录、插件主机服务、机密适配器及已迁移的 Config Sync |
 | Node pi sidecar | pi 代理循环、提供商流、工具调用规划 |
 
 ## 3. 启动顺序
 
-启动从单实例锁开始。一个数据目录只允许一个应用进程：host-core 独占
-`pi.sqlite`（D002），Electron 主进程拥有其旁边的持久化 outbox 和日志树，托盘、
+启动从单实例锁开始。一个数据目录只允许一个应用进程：Python Host 独占其私有 SQLite 数据库（D002），Electron 主进程拥有其旁边的持久化 outbox 和日志树，托盘、
 全局启动器快捷键和更新器也都是运行中桌面应用的单例。没有拿到锁的启动会在创建
 窗口、托盘、日志行或子进程之前退出；持有锁的实例通过 `second-instance` 恢复并
 聚焦自己的主窗口，若窗口已关闭或隐藏到托盘则重新创建，与托盘的“显示”操作完全
@@ -44,15 +45,15 @@ profile。
 
 1. Electron 主启动
 2. 加载英文语言环境默认值
-3. 生成 Rust host-core
-4. `app.handshake` 与 host-core
+3. 生成捆绑的 Python Host，并连接其已认证的 gRPC socket
+4. 完成 Python Host handshake
 5. 生成 Node pi 代理 sidecar
-6. 通过 main 将代理 sidecar 工具桥连接到 host-core
+6. 通过 main 将代理 sidecar 工具桥连接到 Python Host
 7. 创建主窗口/渲染器
 8. Renderer 通过 main 执行 `app/getVersion` 健康检查
 
-如果步骤 3-4 失败：使用恢复消息阻止应用程序。在成功主持之前
-引导服务 RPC、host-core 以事务方式标记先前的待批准批准
+如果步骤 3-4 失败：使用恢复消息阻止应用程序。在成功的 Host 启动之前
+引导服务 RPC、Python Host 以事务方式标记先前的待批准批准
 queued/running `plan_approvals` 执行状态已中断并中止它们
 跑步轮流。此内部进程纪元栅栏未序列化或发送
 协议。
@@ -71,7 +72,7 @@ queued/running `plan_approvals` 执行状态已中断并中止它们
 | 崩溃 | 政策 |
 |---|---|
 | Renderer 崩溃 | 重新加载窗口，保留 host/agent 进程；同一主机重新加载仅恢复实时待处理的 Plan/Goal 批准及其截止日期，而不是终端卡 |
-| Rust 主机崩溃 | 将应用程序标记为降级、中断 pending/queued/running 审批工作、将待处理会话保留在其合同模式（Plan 或 Goal）中并将已批准的会话保留在 Agent 中、尝试重新启动主机并关闭活动会话失败 |
+| Python Host 崩溃 | 将应用程序标记为降级、中断 pending/queued/running 审批工作、将待处理会话保留在其合同模式（Plan 或 Goal）中并将已批准的会话保留在 Agent 中、尝试重新启动主机并关闭活动会话失败 |
 | Node 代理崩溃 | 中止活动轮次和实时批准 waiters/queue 条目，在合同模式下保留待处理会话，在 Rust 中保留已批准的 Agent 模式，重新启动 sidecar，并且从不重播执行；sidecar 退出时对其 stderr 尾部做分类——V8 堆耗尽横幅使所属回合以 `AGENT_SIDECAR_OOM` 收尾，其他意外退出以 `AGENT_SIDECAR_CRASHED` 收尾（issue #1077） |
 | Electron 主要崩溃 | 完整的应用程序退出 |
 
@@ -113,11 +114,8 @@ Linux 打包的 host-core 在 Ubuntu 22.04 上构建，需要 glibc 2.35 或更�
   Apple Silicon）并指向对应下载。arm64 构建在 Intel Mac 上根本无法启动，因此
   只能检测 Intel 构建跑在 Apple Silicon 上这一方向。
 
-Windows 安装包目标为 x64。Windows host-core 使用
-`x86_64-pc-windows-msvc` 目标和 `target-feature=+crt-static` 构建，因此 NSIS
-安装包无需在启动本地服务前单独安装 Visual C++ Redistributable。Windows 11 ARM64
-系统通过操作系统的 x64 模拟运行该 x64 安装包；目前不发布原生 Windows ARM64
-工件。
+不存在本地 Windows Desktop 软件包或 Windows Rust Host 构建。发布拓扑中的远程
+Rust `pi-host` bundle 仍仅面向 Linux。
 
 监管参数（传输、重启策略与回合生命周期位于 `packages/host-runtime`，ADR 0284；Electron main 适配它们并负责面向渲染层的状态）：
 
@@ -127,7 +125,6 @@ Windows 安装包目标为 x64。Windows host-core 使用
   预算——每次尝试的流空转看门狗加上重试退避（**D614**，issue #795）；其余调用使用 130
   秒默认值。绝不要为了迁就某个慢方法而放宽默认值：那会同时掩盖其他调用上真正丢失的回复。
 - 超过 64 MiB 的 NDJSON 请求行以 `LIMIT_EXCEEDED` 应答，不结束 stdin 读取器（ADR 0216）。Electron 在写入 stdin 前拒绝同样大小的载荷（ADR 0217）。
-- Windows Alt+Space 钩子只保留 stdout 发送端的弱引用。stdin EOF 后 serve 丢弃最后一个强引用，host-core 退出；泄漏的发送端不能把关闭卡住超过 5 秒（ADR 0217）。
 - 使用指数退避 `0.5s → 1s → 2s` 自动重启（上限 4 秒）。
 - 每个孩子最多**每 2 分钟窗口** 3 次重新启动；除此之外，该应用程序
   保持降级并发出 `hostStatus { ok: false, component, fatal: true }`。
@@ -163,14 +160,14 @@ Windows 安装包目标为 x64。Windows host-core 使用
 ## 5. 关机命令
 
 1.拒绝新的提示
-2. 刷写进行中回复检查点，然后通过 sidecar 中止活动回合，并在 host-core 仍存活时
+2. 刷写进行中回复检查点，然后通过 sidecar 中止活动回合，并在 Python Host 仍存活时
    有界等待（总计 2 秒）其中止最终行经由持久化发件箱落盘（D299）。
    空闲退出仍等待 outbox。下一次握手在渲染器能够 `session.get` 之前等待残留排空（D327）。
 3. 中断 pending/queued/running Plan 和 Goal 工作并拒绝迟到的响应
 4.卸载插件
 5. 停止 Node 代理 sidecar
-6. Flush/close Rust 主机数据库
-7. 停止 Rust 主机
+6. Flush/close Python Host 数据库
+7. 停止 Python Host
 8. 处理更新轮询
 9. 关闭窗口/退出
 
@@ -193,11 +190,11 @@ sidecar/host 关闭序列在更新程序替换应用程序之前运行。
 ## 6. 开发与发布
 
 ### 开发
-- Electron 通过 electronics-vite
-- Rust 通过 `cargo run` 二进制路径
+- Electron 通过 electron-vite
+- Python Host 通过捆绑/开发 Python 运行时
 - Node 通过系统 Node (`>= 22.19`)
 - `desktop` `predev` 按拓扑顺序重建每个工作区依赖关系
-  （`shared`、`i18n`、`plugin-sdk` 和 `agent-runtime`）在 host-core 之前和
+  （`shared`、`i18n`、`plugin-sdk` 和 `agent-runtime`）在 Python Host 之前和
   Electron 启动； Electron 绝不能编译或忽略加载过时的内容
   来自早期源版本的软件包工件
 - Electron 43+ 不再在 `pnpm install` 期间安装其二进制文件；
@@ -206,7 +203,7 @@ sidecar/host 关闭序列在更新程序替换应用程序之前运行。
 
 ### 发布
 - Electron 应用程序包
-- 在资源中发送 Rust 主机二进制文件 (`Resources/bin/pi-desktop-host-core`)
+- 在资源中发送捆绑的 Python Host (`Resources/python-host/`)
 - 代理 sidecar 在 Electron 上运行捆绑的 `agent-runtime/sidecar.js`
   二进制文件本身与 `ELECTRON_RUN_AS_NODE=1` — 没有单独的 Node 运行时
   已发货（解决 **D008**）
@@ -219,9 +216,8 @@ sidecar/host 关闭序列在更新程序替换应用程序之前运行。
 - 打包版本使用 Main 拥有的更新控制器，并使用按安装实例持久化的
   `updatePreference`。自动模式在受支持的包上保持现有应用内下载/安装流程；手动模式
   继续检查固定稳定版更新，但不自动下载或退出安装，并对每个可用版本只提醒一次。
-  Windows NSIS、已打包 macOS 和 Linux AppImage 默认自动；Windows ZIP/便携版，以及
-  不支持自动安装的包默认手动。Windows ZIP/便携版可在确认 NSIS 可能替换解压副本的
-  警告后明确选择自动。偏好和最近提醒版本保存在 Host 所有的应用设置 JSON 中，且不会
+  已打包 macOS 和 Linux AppImage 默认自动；不支持自动安装的包默认手动。偏好和最近提醒
+  版本保存在 Host 所有的应用设置 JSON 中，且不会
   进入便携配置同步。
 
 ## 7. 远程目标拓扑（MVP 后）

@@ -44,9 +44,9 @@ printf 'pnpm %s\\n' "$*" >> "${log}"
 case "$*" in
   *electron-builder*)
     app="${repoRoot}/apps/desktop/release/mac-arm64/PI-Desktop.app"
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/python-host"
     : > "$app/Contents/MacOS/PI-Desktop"
-    : > "$app/Contents/Resources/bin/pi-desktop-host-core"
+    printf '{"entry":"pi_host.server"}\n' > "$app/Contents/Resources/python-host/bundle-manifest.json"
     : > "${repoRoot}/apps/desktop/release/PI-Desktop-0.0.0-arm64.dmg"
     ;;
 esac

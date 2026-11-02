@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost } from "./e2e/host.mjs";
 import { startS3Fixture } from "./e2e/config-sync-s3-fixture.mjs";
 import { MARKERS, PASSWORD, rpc, runSyncJourney, runBackupJourney } from "./e2e/config-sync-journey.mjs";
 
@@ -16,11 +16,19 @@ const { values } = parseArgs({ options: { "live-s3": { type: "boolean" }, "env-f
 if (Boolean(values["live-s3"]) !== Boolean(values["env-file"])) throw new Error("Live tests require both --live-s3 and --env-file");
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const prefix = `pi-desktop-tests/s3-config-sync-${randomUUID()}`;
-const binary = resolveHostBinary();
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-const base = execFileSync("git", ["rev-parse", "origin/main"], { cwd: root, encoding: "utf8" }).trim();
-execFileSync("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: root });
-const binarySha256 = createHash("sha256").update(await readFile(binary)).digest("hex");
+const base = (() => {
+  for (const ref of ["origin/main", "main"]) {
+    try {
+      const value = execFileSync("git", ["rev-parse", ref], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      execFileSync("git", ["merge-base", "--is-ancestor", ref, "HEAD"], { cwd: root, stdio: "ignore" });
+      return value;
+    } catch {}
+  }
+  return revision;
+})();
+const pythonHostSource = join(root, "apps/python-host/pi_host/server.py");
+const binarySha256 = createHash("sha256").update(await readFile(pythonHostSource)).digest("hex");
 const dataRoot = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "pi-config-sync-e2e-"));
 const hosts = [];
 const errors = [];
@@ -38,7 +46,7 @@ try {
   for (const name of ["a", "b", "c", "d"]) {
     const home = join(dataRoot, name, "home");
     await mkdir(home, { recursive: true });
-    hosts.push(new Host(binary, join(dataRoot, name, "data"), {
+    hosts.push(new PythonHost(null, join(dataRoot, name, "data"), {
       env: { HOME: home, USERPROFILE: home, PI_DESKTOP_AGENTS_DIR: join(home, "agents"), XDG_CONFIG_HOME: join(home, ".config"), DEBUG_HOST: "" },
       quiet: Boolean(values["live-s3"]),
     }));

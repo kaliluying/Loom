@@ -7,11 +7,30 @@ import type {
   PlanExecution, PlanResolveRequest, PlanResolutionResult, PlansPendingResult,
   PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
   ScheduledTask, ScheduledTaskRun,
+  SessionWorktreeSummary,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
 import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
+  let worktree: SessionWorktreeSummary | undefined;
+  if (session.worktreeJson) {
+    try {
+      const parsed = JSON.parse(session.worktreeJson) as Partial<SessionWorktreeSummary>;
+      if (typeof parsed.branch === "string" &&
+          (parsed.status === "creating" || parsed.status === "active" ||
+            parsed.status === "conflict" || parsed.status === "merged" || parsed.status === "missing")) {
+        worktree = {
+          branch: parsed.branch,
+          status: parsed.status,
+          ...(parsed.setupStatus === "none" || parsed.setupStatus === "running" ||
+            parsed.setupStatus === "ok" || parsed.setupStatus === "failed" || parsed.setupStatus === null
+            ? { setupStatus: parsed.setupStatus }
+            : {}),
+        };
+      }
+    } catch { worktree = undefined; }
+  }
   return {
     id: session.id, title: session.title, projectPath: session.projectRoot,
     createdAt: new Date(session.createdAtMs).toISOString(),
@@ -20,6 +39,7 @@ function sessionSummary(session: HostSession): SessionSummary {
     permissionMode: (session.permissionMode as GlobalPermissionMode) || "ask",
     scheduledRun: Boolean(session.scheduledRun),
     messageCount: session.messageCount,
+    ...(worktree ? { worktree } : {}),
     capabilities: {
       canPrompt: true,
       canStop: true,
@@ -186,7 +206,7 @@ export class PythonReadTurn {
   async prompt(request: AgentPromptRequest): Promise<{ accepted: boolean; turnId: string }> {
     if (this.disposed) throw new Error("Python Read Turn is disposed");
     if (!request?.sessionId || typeof request.content !== "string" || !request.content.trim() ||
-        request.attachments?.length || request.sessionMessageId || request.truncateFromMessageId ||
+        request.attachments?.length || request.truncateFromMessageId ||
         request.truncateBefore !== undefined || request.voiceOrigin) {
       throw new Error("Python Read Turn requires a text prompt without transcript replacement");
     }
@@ -213,6 +233,7 @@ export class PythonReadTurn {
         sessionId: request.sessionId, content: request.content,
         projectPath: session.projectRoot, provider: resolvedProvider,
         userMessageId: user.id,
+        ...(request.sessionMessageId ? { sessionMessageId: request.sessionMessageId } : {}),
         onAccepted: (admission) => {
           acceptedTurnId = admission.turnId;
           this.options.onTurnStarted?.(request.sessionId, admission.turnId);

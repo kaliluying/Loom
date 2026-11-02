@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from .workspace_hashline import encode_text, join_lines, normalize_text, section_header, split_lines, tag_of_bytes, tag_of_text
+from .review import record_change
 from .workspace_write import UnknownWriteOutcome, _open_parent, _target_state
 
 if TYPE_CHECKING:
@@ -611,6 +612,14 @@ def execute_edit(
                 session_id, str(snapshot_path), result["tag"], data,
                 set(range(1, len(split_lines(text)) + 1)),
             )
+            try:
+                result["review"] = record_change(
+                    store._data_dir, session_id, tool_call_id, str(args["path"]),
+                    "Delete" if deleted else "Edit", True, expected_snapshot,
+                    not deleted, data if not deleted else None,
+                )
+            except (OSError, ValueError):
+                pass
         store._append_event("audit.edit", session_id, store._audit_payload(session, "allowed", result["status"], principal=principal, capability="edit") | {
             "toolCallId": tool_call_id, "requestHash": request_hash,
             "argumentSummary": {"pathHash": hashlib.sha256(str(args.get("path", "")).encode(errors="surrogatepass")).hexdigest()},

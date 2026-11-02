@@ -108,6 +108,37 @@ def test_scheduled_task_crud_and_validation():
         assert store.get_scheduled_task(task["id"]) is None
 
 
+def test_legacy_scheduled_tasks_import_is_idempotent():
+    with TemporaryDirectory() as tmp:
+        store = HostStore(Path(tmp) / "host.sqlite", now_ms=lambda: 1900000000000)
+        legacy = {
+            "id": "legacy-task",
+            "title": "Legacy task",
+            "prompt": "Review the project",
+            "cadence": "weekly",
+            "enabled": False,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-02T00:00:00Z",
+            "lastRunAt": "2026-01-03T00:00:00Z",
+            "configJson": {
+                "schedule": {"hour": 9, "minute": 30, "weekday": 1},
+                "permissionMode": "auto",
+                "sessionMode": "reuse",
+            },
+        }
+
+        assert store._desktop_rpc("scheduled.import", {"tasks": [legacy]}) == {"imported": 1}
+        assert store._desktop_rpc("scheduled.import", {"tasks": [legacy]}) == {"imported": 0}
+        task = store.get_scheduled_task("legacy-task")
+        assert task is not None
+        assert task["enabled"] is False
+        assert task["schedule"] == {"hour": 9, "minute": 30, "weekday": 1, "weekdays": None}
+        assert task["permission_mode"] == "auto"
+        assert task["session_mode"] == "reuse"
+        assert task["created_at"] == "2026-01-01T00:00:00Z"
+        assert task["last_run_at"] == "2026-01-03T00:00:00Z"
+
+
 def test_contract_mode_rejected():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)

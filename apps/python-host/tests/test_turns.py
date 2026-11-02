@@ -53,6 +53,117 @@ def test_begin_and_commit_turn_atomically_persist_transcript_usage_notification_
         store.close()
 
 
+@pytest.mark.parametrize(
+    ("status", "expected_event", "has_notification"),
+    [
+        ("completed", "turn.completed", True),
+        ("error", "turn.failed", True),
+        ("aborted", "turn.cancelled", False),
+        ("cancelled", "turn.cancelled", False),
+    ],
+)
+def test_compat_turn_end_closes_empty_turn_idempotently_without_transcript(
+    tmp_path: Path, status: str, expected_event: str, has_notification: bool
+) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        result = store.end_turn_compat(
+            turn["id"],
+            status=status,
+            error_code="PROVIDER_FAILED" if status == "error" else None,
+            usage={"operationId": "compat-1", "inputTokens": 2, "outputTokens": 1, "totalTokens": 3},
+        )
+        assert result["ok"] is True
+        assert store.get_turn(turn["id"])["status"] == ("aborted" if status in {"aborted", "cancelled"} else status)
+        assert store.transcript(session["id"]) == []
+        assert store.end_turn_compat(turn["id"], status=status)["ok"] is False
+        assert [event["type"] for event in store.events_after(session["id"], 0)] == [
+            "session.created", "turn.started", expected_event,
+        ]
+        assert store.list_notifications()["unreadCount"] == int(has_notification)
+        assert ("notification" in result) is has_notification
+    finally:
+        store.close()
+
+
+def test_compat_turn_end_can_promote_its_own_inflight_checkpoint(tmp_path: Path) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        checkpoint = {
+            "id": "compat-assistant",
+            "role": "assistant",
+            "content": "partial plan result",
+            "status": "streaming",
+        }
+        assert store.save_inflight_message(session["id"], turn["id"], checkpoint)
+        result = store.end_turn_compat(turn["id"], recover_inflight=True)
+        assert result["recovered"] == {**checkpoint, "status": "complete"}
+        assert [json.loads(row["message_json"]) for row in store.transcript(session["id"])] == [result["recovered"]]
+    finally:
+        store.close()
+
+
+def test_commit_turn_result_updates_usage_checkpoint_written_during_turn(tmp_path: Path) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        assert store.record_usage(session["id"], turn["id"], {
+            "operationId": "provider-request-1",
+            "inputTokens": 3,
+            "outputTokens": 2,
+            "totalTokens": 5,
+        })
+
+        final_proposal = proposal(turn)
+        final_proposal["usage"] = {
+            "operationId": "provider-request-1",
+            "inputTokens": 3,
+            "outputTokens": 2,
+            "totalTokens": 5,
+        }
+        result = store.commit_turn_result(final_proposal)
+
+        assert result["status"] == "completed"
+        assert store.get_turn(turn["id"])["status"] == "completed"
+        assert json.loads(store.get_turn(turn["id"])["usage_json"])["totalTokens"] == 5
+    finally:
+        store.close()
+
+
+def test_python_owned_provider_secret_queue_and_notifications_are_durable(tmp_path: Path) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        first = store.create_provider(id="first", name="First", secret_value="secret")
+        second = store.create_provider(id="second", name="Second")
+        assert store.has_secret("secret:provider:first:api_key")
+        assert store.get_secret("secret:provider:first:api_key") == "secret"
+        assert store.reorder_providers(id="second", target_id="first", placement="before")
+        assert [item["id"] for item in store.list_providers()] == ["second", "first"]
+
+        queued = store.queue_push({
+            "sessionId": session["id"], "principal": "user", "idempotencyKey": "q1",
+            "content": "follow up", "permissionMode": "ask",
+        })
+        assert store.queue_push({
+            "sessionId": session["id"], "principal": "user", "idempotencyKey": "q1",
+            "content": "follow up", "permissionMode": "ask",
+        })["id"] == queued["id"]
+        assert store.queue_list(session["id"])[0]["content"] == "follow up"
+        assert store.queue_remove(queued["id"])
+
+        turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        store.commit_turn_result(proposal(turn, status="completed"))
+        inbox = store.list_notifications()
+        assert inbox["unreadCount"] == 1
+        notification_id = inbox["notifications"][0]["id"]
+        assert store.mark_notification_read(notification_id)
+        assert store.list_notifications(unread_only=True)["notifications"] == []
+    finally:
+        store.close()
+
+
 def test_turn_admission_rejects_competing_owner_and_wrong_generation(tmp_path: Path) -> None:
     store, session = make_store(tmp_path)
     try:
@@ -211,5 +322,47 @@ def test_transcript_and_snapshot_keep_turn_creation_order(tmp_path: Path, monkey
             store.commit_turn_result(result)
         assert [json.loads(row["message_json"]) for row in store.transcript(session["id"])] == expected
         assert store.snapshot(session["id"], 0)["messages"] == expected
+    finally:
+        store.close()
+
+
+def test_inflight_checkpoint_is_promoted_after_host_restart(tmp_path: Path) -> None:
+    store, session = make_store(tmp_path)
+    turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+    checkpoint = {
+        "id": "assistant-stream",
+        "role": "assistant",
+        "content": "partial reply",
+        "status": "streaming",
+    }
+    assert store.save_inflight_message(session["id"], turn["id"], checkpoint)
+    store.close()
+
+    reopened = HostStore(tmp_path / "host.sqlite")
+    try:
+        assert reopened.get_turn(turn["id"])["status"] == "interrupted"
+        assert reopened.recover_inflight_messages() == 1
+        messages = [json.loads(row["message_json"]) for row in reopened.transcript(session["id"])]
+        assert messages == [{**checkpoint, "status": "aborted"}]
+        assert reopened.recover_inflight_messages() == 0
+    finally:
+        reopened.close()
+
+
+def test_final_message_only_clears_its_own_inflight_checkpoint(tmp_path: Path) -> None:
+    store, session = make_store(tmp_path)
+    try:
+        old_turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        old_message = {"id": "assistant-old", "role": "assistant", "content": "old", "status": "streaming"}
+        store.save_inflight_message(session["id"], old_turn["id"], old_message)
+        store.commit_turn_result({**proposal(old_turn), "messages": [
+            {"id": "user-old", "role": "user", "content": "old", "status": "complete"},
+            {**old_message, "status": "complete"},
+        ]})
+        new_turn = store.begin_turn(session["id"], runtime_generation=1, owner="electron-main")
+        new_message = {"id": "assistant-new", "role": "assistant", "content": "new", "status": "streaming"}
+        store.save_inflight_message(session["id"], new_turn["id"], new_message)
+        store.append_message(session["id"], {**old_message, "status": "complete"}, old_turn["id"])
+        assert store.get_state_entry("session_inflight", session["id"])[0]
     finally:
         store.close()

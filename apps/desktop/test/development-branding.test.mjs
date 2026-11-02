@@ -36,45 +36,6 @@ const protocolSource = await readFile(
   new URL("../../../packages/shared/src/protocol.ts", import.meta.url),
   "utf8",
 );
-const windowsIcon = await readFile(
-  new URL("../build/icon.ico", import.meta.url),
-);
-
-test("Windows runtime registers the canonical native application identity", () => {
-  const appId = protocolSource.match(/APP_ID = "([^"]+)"/)?.[1];
-  assert.equal(appId, packageJson.build.appId);
-  assert.ok(startupSource.includes("app.whenReady()"), "main process readiness hook");
-  assert.match(installationSource, /app\.setName\(APP_NAME\)/);
-  assert.match(
-    installationSource,
-    /process\.platform === "win32"[\s\S]*app\.setAppUserModelId\(APP_ID\)/,
-  );
-});
-
-test("Windows packages pin PI-Desktop executable and shortcut names", () => {
-  assert.equal(packageJson.build.win.executableName, "PI-Desktop");
-  assert.equal(packageJson.build.nsis.shortcutName, "PI-Desktop");
-});
-
-test("Windows packages and windows use the canonical PI-Desktop icon", () => {
-  assert.equal(packageJson.build.win.icon, "build/icon.ico");
-  assert.deepEqual(
-    packageJson.build.win.extraResources.find((resource) => resource.to === "app-icon.ico"),
-    {
-      from: "build/icon.ico",
-      to: "app-icon.ico",
-    },
-  );
-  assert.deepEqual([...windowsIcon.subarray(0, 4)], [0, 0, 1, 0]);
-  assert.ok(windowsIcon.readUInt16LE(4) >= 4, "ICO must contain multiple sizes");
-  assert.match(iconScriptSource, /windows_icon = BUILD \/ "icon\.ico"/);
-  assert.match(iconScriptSource, /format="ICO"/);
-  assert.match(windowSource, /function windowsIconPath\(\)/);
-  assert.match(windowSource, /app\.isPackaged\s*\n?\s*\?\s*process\.resourcesPath/);
-  assert.match(windowSource, /app-icon\.ico/);
-  assert.match(windowSource, /icon: windowsIconPath\(\)/);
-});
-
 test("Linux packages align the desktop entry with the Wayland app identity", () => {
   assert.equal(packageJson.desktopName, "pi-desktop.desktop");
   assert.equal(packageJson.build.linux.syncDesktopName, true);

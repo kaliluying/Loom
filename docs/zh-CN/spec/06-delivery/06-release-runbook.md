@@ -3,7 +3,9 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/06-release-runbook) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> 范围：macOS arm64、Intel x64、Windows x64 和 Linux x64 及 arm64 的 D126/D285/D603 标记工件，
+> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包捆绑 Python Host；Rust 仅用于 remote/headless `pi-host`。
+
+> 范围：macOS arm64、Intel x64 和 Linux x64 及 arm64 的 D126/D285/D603 标记工件，
 > 包括 Linux 系统 Electron ASAR 资产；
 > macOS signing/notarization 保留下面的详细资格通道。
 > 交叉引用：[里程碑](/zh-CN/spec/06-delivery/01-mvp-milestones) · [进程模型](/zh-CN/spec/03-runtime/07-process-model) · [安全性](/zh-CN/spec/05-security/01-security)
@@ -26,20 +28,14 @@
 和 ICNS 资源是仅用于开发的 PI-Desktop 值，因此 AppKit 显示
 应用程序菜单中的 PI-Desktop 并使用本机中的规范图标
 关于面板。运行时还将 `build/icon_1024.png` 应用于 Dock。库存
-`node_modules` 下的文件永远不会被修改。 Windows/Linux 不断发展
-正常的 electro-vite 可执行文件。尽管如此，Windows Main 还是注册了
-之前 NSIS 包使用的相同 `net.aiuo.pi-desktop` AppUserModelID
-Electron 准备就绪，防止库存主机身份拥有本机
-通知或任务栏组。 Windows 封装另外引脚
-`PI-Desktop` 可执行文件和“开始”菜单快捷方式名称。启动器设置
+`node_modules` 下的文件永远不会被修改。 Linux 开发继续使用正常的 electron-vite 可执行文件。启动器设置
 `PI_DESKTOP_DEV=1` 因此运行时打包检查会禁用更新传送
 并保留开发人员工作区默认值，尽管有品牌可执行文件名称。
 Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
 （该包不再在 `pnpm install` 期间安装它）。
-打包通道在 macOS 上通过 electron-builder 使用 `build/icon.icns`，并在
-Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染器通过
+打包通道在 macOS 上通过 electron-builder 使用 `build/icon.icns`。渲染器通过
 `BrandLogo` 导入相同的 PNG。PNG 是规范来源；`scripts/make-icon.py` 派生
-多尺寸 Windows ICO、512px Windows/Linux 包 PNG，以及 iconset/ICNS（当 macOS
+512px Linux 包 PNG，以及 iconset/ICNS（当 macOS
 `iconutil` 可用时），无需覆盖规范来源。
 
 ## 2. 先决条件（发布通道）
@@ -48,7 +44,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
 2. 本地签名通道的环境变量：
    - `MAC_SIGNING_IDENTITY` — 裸通用名 `XingYu Liu (DUV63RKYTW)`；electron-builder 拒绝保留 `Developer ID Application:` 前缀的名称，脚本会自动去掉该前缀
    - `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` — 公证所必需（`APPLE_TEAM_ID` 必须为 `DUV63RKYTW`）
-3. 安装 Rust 工具链和 pnpm 工作区。Rust 必须在 macOS 本机运行器上运行：
+3. 安装 Python/uv 和 pnpm 工作区。捆绑的 Python Host 必须针对本机运行器构建：
    Apple Silicon 使用 arm64，Intel 使用 x86_64。
 
 ## 3. 构建内容
@@ -61,10 +57,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
   Chromium 主进程与 `ELECTRON_RUN_AS_NODE` 的 agent sidecar；否则主进程的
   Test Provider 能过，但 sidecar 走局域网请求会以 `EHOSTUNREACH` 失败
   （issue #573）。
-- `Resources/bin/pi-desktop-host-core` — Rust 主机二进制文件（发布版本）。
-- Windows NSIS 构建包含静态链接 MSVC CRT 的 x64
-  `pi-desktop-host-core.exe`，因此全新的 Windows x64 或 Windows 11 ARM64
-  （x64 模拟）安装无需在本地服务启动前单独安装 Visual C++ Redistributable。
+- `Resources/python-host/` — 捆绑的 Python Host 运行时和包。本地 Desktop 持久化及已迁移的 Config Sync 通过该已认证的 gRPC 服务运行。
 - `Resources/agent-runtime/` — 捆绑的 sidecar，执行
   `ELECTRON_RUN_AS_NODE=1`（未发货单独的 Node）。
 - `Resources/licenses/` — 通知必须在以下情况下保持可分发：
@@ -74,7 +67,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
   在 Vite 输出中，并且不会再次复制为原始包树。
 - Chromium 语言环境包适用于英语、简体中文、繁体中文和土耳其语。产品目录
   保持捆绑状态，独立于 Chromium 区域设置。
-- 应用程序图标 `build/icon.icns` 和 `build/icon.ico`（源自规范
+- 应用程序图标 `build/icon.icns`（源自规范
   `build/icon_1024.png`，由 `scripts/make-icon.py` 生成）。
 
 ## 4. 发布步骤
@@ -169,8 +162,7 @@ scripts/release-macos.sh
 工件落在 `apps/desktop/release/`（DMG + ZIP + 块图）中。
 
 `scripts/release-macos.sh` 默认使用主机架构，也接受 `MAC_ARCH=arm64` 或
-`MAC_ARCH=x64`，但该值必须与主机匹配，以保持 Rust 本机主机和 Electron
-软件包的架构一致。
+`MAC_ARCH=x64`，但该值必须与主机匹配，以保持捆绑 Python Host 和 Electron 软件包的架构一致。
 
 ### 4.3 GitHub 标签和手动工作流程
 
@@ -179,21 +171,13 @@ GitHub Release 工作流程启动所有本机平台运行程序，无需
 结账后、打包前立即匹配 `apps/desktop/package.json`
 输入已准备好。
 
-在每个平台上，发布准备步骤都会启动锁定的 Rust 主机
-与 pnpm 安装和本机依赖项重建并行构建。它
-然后仅构建由选择的工作区依赖项
-`@pi-desktop/desktop^...`，如果该依赖项选择意外则失败
-空的。平台 `dist:*` 命令仍然负责捆绑代理
-运行时，验证主机构建，构建一次桌面应用程序，以及
-调用电子构建器。这避免了多余的桌面构建，而无需
-更改包脚本或发布工件。
+在每个平台上，发布准备步骤都会与 pnpm 安装和本机依赖项重建并行准备捆绑的 Python Host。它然后仅构建由 `@pi-desktop/desktop^...` 选择的工作区依赖项，如果该依赖项选择意外为空则失败。平台 `dist:*` 命令仍负责捆绑代理运行时，验证 Python Host 包，构建一次桌面应用程序并调用 electron-builder。
 
 **macOS 默认发布策略：** GitHub tag 发布会在上传前对 macOS DMG/ZIP 做 Developer ID 签名、公证、装订和 Gatekeeper 校验（D450 / ADR 0289）。缺少签名或公证密钥则作业失败。`workflow_dispatch` 仅可把 `sign_macos: false` 用于未签名调试产物，不得用于 GitHub Release 标签。本地 `scripts/release-macos.sh` 仍是明确的本地签名通道；未配置证书时 `pnpm dist:mac` 保持未签名（D078）。
 
 macOS 矩阵使用 arm64 的 `macos-15` 和 Intel x64 的
 `macos-15-intel`。每个作业验证 `uname -m`，向 electron-builder 传入匹配
-的 `--arm64` 或 `--x64`，并在同一本机运行器上构建
-`pi-desktop-host-core`。每个架构的 `latest-mac.yml` 会在上传前重命名，
+的 `--arm64` 或 `--x64`，并在同一本机运行器上验证 Python Host 包。每个架构的 `latest-mac.yml` 会在上传前重命名，
 发布作业下载两个工件后再合并为一个更新源。
 
 共享的 electron-builder 配置在 macOS 平台级别为 ZIP 应用带架构后缀的命名模板，
@@ -212,11 +196,11 @@ macOS ZIP 在安装包根目录包含 `PI-Desktop.app`。DMG 和 ZIP 都不附�
 启动命令助手，本地与未签名调试构建也一样。标签发布工件仍会签名并公证；未签名通道
 仅用于调试，不代表已通过 Gatekeeper 验证。
 
-标签构建和 `sign_macos: true`（手动运行的默认值）仅从 GitHub Actions 密钥接收 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`，通过 `CSC_NAME=XingYu Liu (DUV63RKYTW)`（裸通用名——electron-builder 拒绝 `Developer ID Application:` 前缀）固定证书，强制代码签名与 `notarytool` 公证 `PI-Desktop.app`。随后 DMG 会由 `scripts/notarize-and-staple-macos-release-dmg.sh` 单独提交到同一个服务，只有返回 `Accepted` 才允许装订票据。之后验证身份、代码签名完整性（含 `pi-desktop-host-core`）、Gatekeeper `Notarized Developer ID` 以及两份已装订票据，再进行任何工件上传。
+标签构建和 `sign_macos: true`（手动运行的默认值）仅从 GitHub Actions 密钥接收 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`，通过 `CSC_NAME=XingYu Liu (DUV63RKYTW)`（裸通用名——electron-builder 拒绝 `Developer ID Application:` 前缀）固定证书，强制代码签名与 `notarytool` 公证 `PI-Desktop.app`。随后 DMG 会由 `scripts/notarize-and-staple-macos-release-dmg.sh` 单独提交到同一个服务，只有返回 `Accepted` 才允许装订票据。之后验证身份、代码签名完整性（含捆绑的 Python Host 资源）、Gatekeeper `Notarized Developer ID` 以及两份已装订票据，再进行任何工件上传。
 
 对于 app 票据，当设置 `PI_STAPLER_MAX_ATTEMPTS` 时，签名看门狗会注入临时 `xcrun` shim。它只重试确切的 `stapler staple` 操作，最多总计六次、间隔 10 秒；`notarytool` 和其他 `xcrun` 命令会原样透传。electron-notarize 仅会在 Apple 接受 app 提交后调用该命令。DMG 脚本会在其单独提交被接受后执行自己的有界重试。任一重试耗尽都会让作业失败；工件验证仍要求 app 和 DMG 都包含有效的装订票据。
 
-DMG、ZIP、NSIS、AppImage、deb、rpm、块图和更新程序提要输出已
+DMG、ZIP、AppImage、deb、rpm、块图和更新程序提要输出已
 压缩或压缩不敏感。因此，工作流程会上传它们的
 发布作业之前压缩级别为零的临时操作工件
 组装 GitHub 版本。Linux 运行器还会在上传前
@@ -374,8 +358,8 @@ framework/runtime、区域设置和未打包的本机大小。将它们与
 
 包裹库存必须确认：
 
-- 正好一个 `Resources/agent-runtime/sidecar.js` 和一个目标本机 Rust
-  主机二进制文件
+- 正好一个 `Resources/agent-runtime/sidecar.js` 和一个捆绑的
+  `Resources/python-host/` Python Host 树
 - 没有原始渲染器包，例如 Mermaid、Shiki、React、KaTeX 或 Lucide
   封装后的 `node_modules`
 - 无依赖性 `*.map`、测试、示例、声明或第二个代理运行时
@@ -402,7 +386,7 @@ Electron 目标布局。
 | `Resources/app.asar.unpacked` 本机负载 | 137,336 | 0.1 |
 | 历史英语和简体中文 Chromium 语言环境包基线 | 1,033,673 | 1.0 |
 | Agent sidecar | 3,258,983 | 3.1 |
-| Rust 主机 | 7,160,000 | 6.8 |
+| Python Host | 每个发布包单独测量 | — |
 
 优化前解压的常规文件总数为 559,355,716 字节
 (533.4 MiB)。审计后的包小了 307,630,906 字节，减少了 55.0%
@@ -482,24 +466,15 @@ project/Temporary 使用消息加会话图标创建控件。
 ## 6. 本机运行器发布包
 
 该存储库为每个发布目标公开本机运行器构建命令。
-每个打包命令首先运行 `build:host-release`，然后捆绑代理
-运行时和 Electron 应用程序。D126/D285/D603 标签工作流程发布这些输出及其
-电子更新程序清单。在该目标操作系统上运行目标命令：
+每个打包命令捆绑 Python Host、代理运行时和 Electron 应用程序。D126/D285/D603 标签工作流程发布这些输出及其电子更新程序清单。在该目标操作系统上运行目标命令：
 
 ```text
 macOS Apple Silicon: pnpm --filter @pi-desktop/desktop run dist:mac -- --arm64
 macOS Intel:         pnpm --filter @pi-desktop/desktop run dist:mac -- --x64
-Windows: pnpm --filter @pi-desktop/desktop dist:win
 Linux:   pnpm --filter @pi-desktop/desktop dist:linux -- --x64|--arm64
 ```
 
-Windows 的 `dist:win` 命令会运行 `scripts/build-desktop-release.mjs`，分别调用
-一次 electron-builder 构建 NSIS 和 ZIP，确保每个包写入正确的更新器发行类型标记。
-
-macOS 软件包包括按本机架构构建的 `bin/pi-desktop-host-core`；
-Linux 软件包在其本机 x64 与 arm64 运行器上做同样的事；Windows
-软件包包括 `bin/pi-desktop-host-core.exe`。签名、回滚和安装程序升级资质仍保持发布
-硬化工作；发布本身已在 D126/D285/D603 下启用。
+macOS 和 Linux 软件包包括按本机架构构建的 `python-host/`。签名、回滚和安装程序升级资质仍保持发布硬化工作；发布本身已在 D126/D285/D603 下启用。
 
 Native-runner 输出矩阵：
 
@@ -507,17 +482,9 @@ Native-runner 输出矩阵：
   `PI-Desktop-<version>-arm64-mac.zip`
 - macOS Intel x64：`PI-Desktop-<version>-x64.dmg` 和
   `PI-Desktop-<version>-x64-mac.zip`
-- Windows x64：NSIS 安装程序 `PI-Desktop-Setup-<version>.exe` 和便携版
-  ZIP `PI-Desktop-Portable-<version>.zip`
 - Linux x64 和 arm64：AppImage、deb 和 rpm
 - Linux 系统 Electron 资产：`PI-Desktop-<version>-linux-x64.asar` 和
   `PI-Desktop-<version>-linux-arm64.asar`
-
-便携版 Windows ZIP 目标不会写入 `latest.yml`。Windows 发布脚本会分别构建 NSIS
-和 ZIP，并给 ZIP 的应用元数据写入 `piDistribution = "zip"`；已打包的 ZIP 运行使用
-通知加链接交付。旧便携版 exe 仍在存在 `PORTABLE_EXECUTABLE_FILE` 时保持手动更新。
-NSIS 仍走应用内下载并在退出时安装。数据仍在现有应用数据目录。用户解压 ZIP 后
-直接运行 `PI-Desktop.exe`，不会启动自解压包装器，也不会请求管理员权限。
 
 RPM 目标会向 FPM 传入 `_build_id_links none`。捆绑的 Electron 二进制文件位于
 `/opt/PI-Desktop` 下；省略全局 `/usr/lib/.build-id` 链接，可以避免与其他捆绑相同
@@ -543,9 +510,9 @@ electron PI-Desktop-<version>-linux-<arch>.asar
 
 ## 7. 已知限制
 
-- Linux deb/rpm 和 Windows 便携版 ZIP 仍保持通知和链接更新模式。打包的 macOS、Windows NSIS 和 Linux AppImage 使用应用内 `electron-updater`。
+- Linux deb/rpm 仍保持通知和链接更新模式。打包的 macOS 和 Linux AppImage 使用应用内 `electron-updater`。
 - Linux x64 和 arm64 包在 Ubuntu 22.04 上构建（本机 `ubuntu-22.04` 和
-  `ubuntu-22.04-arm` 运行器），因此 host-core 需要 glibc 2.35 或更高版本
+  `ubuntu-22.04-arm` 运行器），remote/headless Rust `pi-host` 需要 glibc 2.35 或更高版本
   （Ubuntu 22.04、Debian 12、Fedora 36+）。每个标签作业都会运行
   `scripts/check-linux-host-glibc.mjs`，拒绝需要更新 glibc 的二进制文件。
 - Linux arm64 的麦克风采集仅在 Raspberry Pi 板卡上可用：

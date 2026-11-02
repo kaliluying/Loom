@@ -3,29 +3,21 @@ import process from "node:process";
 
 const forwardedArgs = process.argv.slice(2);
 
-const hostTarget =
-  process.platform === "win32"
-    ? "win"
-    : process.platform === "darwin"
-      ? "mac"
-      : "linux";
-const requestedTarget = ["linux", "mac", "win"].includes(forwardedArgs[0])
+const hostTarget = process.platform === "darwin" ? "mac" : "linux";
+const requestedTarget = ["linux", "mac"].includes(forwardedArgs[0])
   ? forwardedArgs.shift()
   : undefined;
 const target = requestedTarget ?? hostTarget;
 
-if (!["linux", "mac", "win"].includes(target)) {
+if (!["linux", "mac"].includes(target)) {
   throw new Error(`Unsupported desktop release target: ${target}`);
 }
 
-const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const pnpmCommand = "pnpm";
 
 function runBuilder(args) {
   return new Promise((resolve, reject) => {
     const child = spawn(pnpmCommand, ["exec", "electron-builder", ...args], {
-      // Windows exposes pnpm as a .cmd shim. Launch it through the shell so
-      // Node can start the shim consistently on the hosted Windows runner.
-      shell: process.platform === "win32",
       stdio: "inherit",
     });
 
@@ -46,36 +38,9 @@ function runBuilder(args) {
   });
 }
 
-if (target === "win") {
-  await runBuilder([
-    "--win",
-    "nsis",
-    "--publish",
-    "never",
-    ...forwardedArgs,
-    "-c.extraMetadata.piDistribution=installed",
-  ]);
-  await runBuilder([
-    "--win",
-    "zip",
-    "--publish",
-    "never",
-    ...forwardedArgs,
-    "-c.extraMetadata.piDistribution=zip",
-  ]);
-  await runBuilder([
-    "--win",
-    "portable",
-    "--publish",
-    "never",
-    ...forwardedArgs,
-    "-c.extraMetadata.piDistribution=portable",
-  ]);
-} else {
-  await runBuilder([
-    `--${target}`,
-    "--publish",
-    "never",
-    ...forwardedArgs,
-  ]);
-}
+await runBuilder([
+  `--${target}`,
+  "--publish",
+  "never",
+  ...forwardedArgs,
+]);

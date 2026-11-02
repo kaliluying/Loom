@@ -1,5 +1,10 @@
 # 06. Host RPC Protocol
 
+> Current desktop boundary: macOS/Linux Desktop starts the bundled Python Host
+> over authenticated local gRPC. The local Windows Desktop path is unsupported.
+> Rust host-core remains for remote/headless `pi-host` deployments and the
+> protocol-level tests that target that boundary; it is not a local Desktop
+> fallback.
 
 ### Bounded existing-history operations (#1868)
 
@@ -33,7 +38,8 @@ restores a draft only after Host confirmation, and exposes failures.
 Define the local protocol between:
 
 - Electron main (orchestrator)
-- Rust host-core (privileged backend)
+- Python Host (local Desktop privileged backend)
+- Rust host-core (remote/headless privileged backend)
 - Node pi agent sidecar (tool requester / event source consumer via host)
 
 MVP transport decision (**D001**):
@@ -42,7 +48,9 @@ MVP transport decision (**D001**):
 
 ## 2. Transport
 
-- Process: Electron main spawns Rust host-core sidecar
+- Local Desktop: Electron Main starts the bundled Python Host and connects to
+  its authenticated Unix-domain gRPC socket. Remote/headless `pi-host` may
+  start the Rust host-core process.
 - Channel: child process stdin/stdout
 - Framing: one JSON object per LF-delimited line (NDJSON); CRLF is accepted.
   U+2028 and U+2029 inside JSON strings are payload, never frame delimiters.
@@ -166,7 +174,7 @@ Result:
 ```ts
 type HandshakeResult = {
   protocolVersion: 11
-  host: "rust-host-core"
+host: "rust-host-core" | "python-host"
   hostVersion: string
   features: string[]
   capabilities: string[] // does not include "a2a"

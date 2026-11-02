@@ -22,14 +22,12 @@
     "test": "node --test test/*.test.mjs",
     "lint": "node ../../scripts/check-style-tokens.mjs",
     "clean": "node -e \"fs.rmSync('out',{recursive:true,force:true});fs.rmSync('dist',{recursive:true,force:true})\"",
-    "build:host-release": "cargo build --release --manifest-path ../../Cargo.toml -p host-core",
     "bundle:runtime": "pnpm -C ../../packages/agent-runtime bundle",
-    "pack": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --dir",
-    "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs",
+    "pack": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --dir",
+    "dist": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && pnpm run bundle:python-host:linux && electron-vite build && node ../../scripts/build-desktop-release.mjs",
     "bundle:python-host:mac": "node ../../scripts/bundle-python-host-mac.mjs",
     "bundle:python-host:linux": "node ../../scripts/bundle-python-host-linux.mjs",
     "dist:mac": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
-    "dist:win": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs win",
     "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
@@ -96,9 +94,6 @@
         "repo": "PI-Desktop"
       }
     ],
-    "extraMetadata": {
-      "piDistribution": "installed"
-    },
     "files": [
       "out/**/*",
       "package.json",
@@ -210,54 +205,6 @@
           "path": "/Applications"
         }
       ]
-    },
-    "win": {
-      "executableName": "PI-Desktop",
-      "artifactName": "PI-Desktop-Portable-${version}.${ext}",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icon.ico",
-      "extraResources": [
-        {
-          "from": "resources/app-update.yml",
-          "to": "app-update.yml"
-        },
-        {
-          "from": "../../target/release/pi-desktop-host-core.exe",
-          "to": "bin/pi-desktop-host-core.exe"
-        },
-        {
-          "from": "build/icon.ico",
-          "to": "app-icon.ico"
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "shortcutName": "PI-Desktop",
-      "artifactName": "PI-Desktop-Setup-${version}.${ext}"
-    },
-    "portable": {
-      "artifactName": "PI-Desktop-Portable-${version}.${ext}"
     },
     "deb": {
       "packageName": "pi-desktop",

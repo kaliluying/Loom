@@ -30,8 +30,8 @@ disagrees, so a green `check:release-docs` is a precondition, not a substitute.
 | `macos-signing-watchdog.mjs` | `node scripts/macos-signing-watchdog.mjs [options] -- <command>` | Run a long silent phase (`electron-builder` signing, `notarytool submit --wait`) with a heartbeat, phase tracking, stall diagnostics (last file, `ps` state, codesign log tail), per-file codesign timings, optional bounded app stapler retries, and a hard timeout that fails instead of hanging; it forwards the child output and exit code unchanged and redacts `CSC_KEY_PASSWORD`/`APPLE_APP_SPECIFIC_PASSWORD`/`CSC_LINK` values plus `--password` arguments |
 | `macos-codesign-shim.sh` | used by `macos-signing-watchdog.mjs` | PATH shim that timestamps every `codesign` invocation and then executes the real `codesign`; inert unless `PI_CODESIGN_LOG` is set |
 | `export-linux-asar.mjs` | `node scripts/export-linux-asar.mjs` | Copy the Linux `linux-unpacked/resources/app.asar` into the versioned release asset used for system-Electron repackaging |
-| `build-desktop-release.mjs` | called by the desktop `dist` / `dist:win` scripts | Build the native runner target without publishing; Windows runs separate NSIS and ZIP passes and stamps their updater distribution metadata |
-| `check-linux-host-glibc.mjs` | `node scripts/check-linux-host-glibc.mjs [bin]` | Fail a Linux host-core binary whose needed glibc is above 2.35 |
+| `build-desktop-release.mjs` | called by the desktop `dist` script | Build the macOS or Linux Desktop package without publishing; the package contains the bundled Python Host |
+| `check-linux-host-glibc.mjs` | `node scripts/check-linux-host-glibc.mjs [bin]` | Fail a remote/headless Rust `pi-host` binary whose needed glibc is above 2.35 |
 | `make-icon.py` | `python3 scripts/make-icon.py` | Derive the package PNG, the macOS tray template, and the iconset/ICNS from the canonical PNG |
 | `publish-screenshots.py` | `python3 scripts/publish-screenshots.py` | Publish documentation screenshots |
 
@@ -64,7 +64,7 @@ The scenarios are specified in
 | `e2e-transcript-render.mjs` | `pnpm test:e2e:transcript` | Production transcript render boundaries, runtime status geometry, and deterministic smooth-text cadence |
 | `e2e-gen-ui.mjs` | `pnpm test:e2e:gen-ui` | Offline production GenUI card/protocol journey: slider, theme, expand/Escape, viewport cleanup, global frame quota, and response-level cross-session sandbox |
 | `e2e-renderer-responsiveness.mjs` | `pnpm test:e2e:renderer-responsiveness` | Native Electron click, typing, session switching, disclosure, and scroll while an isolated child process streams large transcript deltas |
-| `e2e-config-sync-multidevice.mjs` | `pnpm test:e2e:config-sync` | Four isolated host-core processes against a SigV4-validating local S3 fixture; covers credential opt-out, approvals, concurrent edits/conflict resolution, mapped skill resources, deletion, sync/backup restore, restart, password rewrap, encrypted storage and cleanup |
+| `e2e-config-sync-multidevice.mjs` | `pnpm test:e2e:config-sync` | Four isolated Python Host processes against a SigV4-validating local S3 fixture; covers credential opt-out, approvals, concurrent edits/conflict resolution, mapped skill resources, deletion, sync/backup restore, restart, password rewrap, encrypted storage and cleanup |
 | `e2e-supervision.mjs` | `pnpm test:e2e:supervision` | Process supervision and restart behavior |
 | `e2e-subagents.mjs` | `pnpm test:e2e:subagents` | Subagent registry over RPC, then through the real loader (D202) |
 | `e2e-send-now-subagents.mjs` | `pnpm test:e2e:send-now-subagents` | Production Composer queue and Main IPC with real Rust Host/agent sidecar and a local SSE fixture; Send now wakes TaskWait, preserves two live delegates and reports, and retains ordinary FIFO input. Uses temporary HOME/data and accepts `PI_DESKTOP_HOST_BIN` for a reused Host binary. |
@@ -72,7 +72,7 @@ The scenarios are specified in
 
 ### Configuration-sync live S3 opt-in
 
-Build the task's Host binary and shared package first, reusing the existing
+Build the task's remote/headless Rust Host binary and shared package first, reusing the existing
 development toolchain. Set `PI_DESKTOP_HOST_BIN` if the binary is outside the
 worktree. The default command uses only local S3 and temporary Host profiles.
 With explicit authorization, run:
@@ -115,10 +115,8 @@ version explicitly supplied for a prerelease preview.
 repeats the `ci.yml` checks (a tag push does not trigger `ci.yml`), and the
 build matrix waits for it. Each platform runner then
 validates the tag against `apps/desktop/package.json` before packaging, then
-runs the native `dist:mac`, `dist:win`, or `dist:linux` command. The Linux
-job uses Ubuntu 22.04 so host-core stays on glibc 2.35, then
-`scripts/check-linux-host-glibc.mjs` refuses a binary that needs a newer
-glibc. Each Linux runner (native x64 and arm64) also exports the exact
+runs the native `dist:mac` or `dist:linux` command. Each Linux runner (native
+x64 and arm64) exports the exact
 app.asar from its own unpacked tree as a versioned release asset; the macOS
 matrix covers arm64 and Intel x64 and
 the publish job assembles the GitHub Release. Tag builds Developer ID-sign,

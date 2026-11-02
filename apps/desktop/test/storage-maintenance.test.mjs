@@ -16,14 +16,14 @@ const result = await build({
   plugins: [{ name: "external-storage-boundaries", setup(builder) {
     builder.onResolve({ filter: /^@pi-desktop\/shared$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/shared/src/protocol.ts", import.meta.url)) }));
     builder.onResolve({ filter: /^@pi-desktop\/i18n$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/i18n/src/index.ts", import.meta.url)) }));
-    builder.onResolve({ filter: /^(electron|node:child_process)$|host-process$/ }, (args) => {
+    builder.onResolve({ filter: /^(electron|node:child_process)$|python-host-process$/ }, (args) => {
       if (args.path === "node:child_process" && args.importer.endsWith("link-types.ts")) return { path: args.path, external: true };
       return { path: args.path, namespace: "storage-test-boundary" };
     });
     builder.onLoad({ filter: /.*/, namespace: "storage-test-boundary" }, (args) => {
       if (args.path === "electron") return { contents: "export const app = globalThis.__storageHarness.app; export const dialog = globalThis.__storageHarness.dialog; export const BrowserWindow = globalThis.__storageHarness.BrowserWindow;" };
       if (args.path === "node:child_process") return { contents: "export function execFile(command, args, options, callback) { globalThis.__storageHarness.execFile(command, args, options, callback); }" };
-      return { contents: "export function resolveHostBinary() { return '/fake/host-core'; }" };
+      return { contents: "export function resolvePythonHostCommand(args = []) { return { command: '/fake/python', args, cwd: '/fake/python-host' }; }" };
     });
   } }],
 });

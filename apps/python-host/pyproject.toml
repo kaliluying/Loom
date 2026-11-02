@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Python Host vertical slice for PI-Desktop"
 requires-python = ">=3.10"
 dependencies = [
+  "cryptography>=46,<47",
   "grpcio>=1.81.1,<2",
   "protobuf>=6.33.5,<7",
   "regex>=2024.11.6,<2027",

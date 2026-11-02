@@ -199,13 +199,13 @@ async function tempRoot(t, prefix) {
  *   Contents/Frameworks/Foo.framework/Versions/A/Foo     mach-o in a framework
  *   Contents/Frameworks/Foo.framework/Versions/Current   symlink to A
  *   Contents/Frameworks/Helper.app/Contents/MacOS/Helper text, nested bundle
- *   Contents/Resources/bin/pi-desktop-host-core          mach-o, executable
+ *   Contents/Resources/python-host/.venv/bin/python      mach-o, executable
  *   Contents/Resources/bin/run.sh                        script, executable
  *   Contents/Resources/native.dylib                      text
  *   Contents/Resources/native.node                       text
  *   Contents/Resources/icudtl.dat                        binary-looking (NUL)
  *   Contents/Info.plist                                  text
- * => 9 files, 11 directories, 1 symlink, 3 mach-o, 1 nested app, 1 binary
+ * => 9 files, 12 directories, 1 symlink, 3 mach-o, 1 nested app, 1 binary
  *    resource
  */
 async function writeBundleFixture(release) {
@@ -216,7 +216,7 @@ async function writeBundleFixture(release) {
     516,
   );
   await writeMachO(
-    join(app, "Contents", "Resources", "bin", "pi-desktop-host-core"),
+    join(app, "Contents", "Resources", "python-host", ".venv", "bin", "python"),
     2052,
   );
   await writeFileWithParents(
@@ -348,7 +348,7 @@ test("inventory counts the signing payload of a release directory", async (t) =>
     result.stdout.includes(`==> PI-Desktop.app inventory: ${app}`),
     result.stdout,
   );
-  assert.match(result.stdout, /^entries: 21 \(files: 9, directories: 11, symlinks: 1\)$/m);
+  assert.match(result.stdout, /^entries: 24 \(files: 9, directories: 14, symlinks: 1\)$/m);
   assert.match(
     result.stdout,
     /^mach-o: 3 \(dylib: 1, node: 1, framework binaries: 1\)$/m,
@@ -362,20 +362,20 @@ test("inventory counts the signing payload of a release directory", async (t) =>
   );
   assert.match(
     result.stdout,
-    /^resources: agent-runtime=<missing>, plugins=<missing>, skills=<missing>, models\.dev=<missing>, bin=2\/\d+$/m,
+    /^resources: agent-runtime=<missing>, plugins=<missing>, skills=<missing>, models\.dev=<missing>, bin=1\/\d+$/m,
   );
   assert.match(result.stdout, /^top-level-cost: Contents\/MacOS=\d+, Contents\/Resources=\d+$/m);
   assert.match(
     result.stdout,
-    /^slowest-likely: Contents\/MacOS\/PI-Desktop \(4100 bytes\), Contents\/Resources\/bin\/pi-desktop-host-core \(2052 bytes\)$/m,
+    /^slowest-likely: Contents\/MacOS\/PI-Desktop \(4100 bytes\), Contents\/Resources\/python-host\/\.venv\/bin\/python \(2052 bytes\)$/m,
   );
   assert.match(result.stdout, /^warning: non-Mach-O regular file in Contents\/Resources\/bin: Contents\/Resources\/bin\/run\.sh$/m);
 
   const json = parseInventoryJson(result.stdout);
   assert.equal(json.bundle, app);
-  assert.equal(json.entries, 21);
+  assert.equal(json.entries, 24);
   assert.equal(json.files, 9);
-  assert.equal(json.directories, 11);
+  assert.equal(json.directories, 14);
   assert.equal(json.symlinks, 1);
   assert.equal(json.machO, 3);
   assert.equal(json.dylib, 1);
@@ -391,7 +391,7 @@ test("inventory counts the signing payload of a release directory", async (t) =>
   assert.equal(json.slowestLikely.length, 2);
   assert.equal(json.slowestLikely[0].path, "Contents/MacOS/PI-Desktop");
   assert.equal(json.slowestLikely[0].bytes, 4100);
-  assert.equal(json.resources.bin.files, 2);
+  assert.equal(json.resources.bin.files, 1);
   assert.equal(json.resources["models.dev"], null);
 });
 
@@ -444,7 +444,7 @@ test("inventory does not double count native-extension files as binary resources
   // A `.dylib` and a `.node` that happen to look binary are already reported by
   // their own counters, so only the `.dat` may raise `binary-resources`.
   await writeMachO(
-    join(app, "Contents", "Resources", "bin", "pi-desktop-host-core"),
+    join(app, "Contents", "Resources", "python-host", ".venv", "bin", "python"),
     256,
   );
   await writeBinaryResource(

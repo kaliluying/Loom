@@ -2,7 +2,7 @@
  * Boot failures that no restart can fix and the UI should name outright:
  *
  * - `DB_SCHEMA_TOO_NEW`: a newer PI-Desktop already migrated the local data
- *   directory; this older build's host-core refuses to open it. Looping
+ *   directory; this older build's Python Host refuses to open it. Looping
  *   restarts only repeats the same stderr line.
  * - `ARCH_MISMATCH`: the installed build is not native to this CPU (typically
  *   the Intel macOS build on Apple Silicon under Rosetta). It runs, but slower,
@@ -19,7 +19,7 @@ export type SchemaTooNew = { found: number; supported: number };
 const SCHEMA_TOO_NEW_RE =
   /database schema version (\d+) is newer than supported (\d+)/;
 
-/** Parse host-core's refusal line from stderr or an error message. */
+/** Parse the Python Host's refusal line from stderr or an error message. */
 export function parseSchemaTooNew(text: unknown): SchemaTooNew | null {
   const match = String(text ?? "").match(SCHEMA_TOO_NEW_RE);
   if (!match) return null;

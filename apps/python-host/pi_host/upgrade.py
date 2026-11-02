@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 SUPPORTED_RUST_VERSIONS = set(range(7, 28))  # Rust schemas v7 through v27
-PYTHON_SCHEMA_VERSION = 16
+PYTHON_SCHEMA_VERSION = 17
 
 
 def is_rust_database(version: int, tables: set[str], conn: sqlite3.Connection | None = None) -> tuple[bool, int]:
@@ -219,6 +219,9 @@ def upgrade_rust_database(
             secrets_meta_rows = conn.execute("SELECT * FROM secrets_meta").fetchall() if "secrets_meta" in tables else []
             mcp_rows = conn.execute("SELECT * FROM mcp_servers").fetchall() if "mcp_servers" in tables else []
             credentials_rows = conn.execute("SELECT * FROM credentials").fetchall() if "credentials" in tables else []
+            todo_rows = conn.execute("SELECT * FROM session_todo ORDER BY session_id, position").fetchall() if "session_todo" in tables else []
+            notification_rows = conn.execute("SELECT * FROM notifications ORDER BY created_at ASC").fetchall() if "notifications" in tables else []
+            worktree_rows = conn.execute("SELECT * FROM worktrees").fetchall() if "worktrees" in tables else []
 
             project_by_id = {row["id"]: row for row in projects_rows}
 
@@ -436,6 +439,69 @@ def upgrade_rust_database(
             if fault_injector:
                 fault_injector("SESSIONS", "after")
 
+            # Preserve isolated-session registry rows before the Rust tables
+            # are replaced. The directories and branches remain user data.
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS worktrees_py (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT REFERENCES sessions_py(id) ON DELETE SET NULL,
+                    delegation_id TEXT,
+                    path TEXT NOT NULL UNIQUE,
+                    common_dir TEXT NOT NULL,
+                    prefix TEXT NOT NULL DEFAULT '',
+                    branch TEXT NOT NULL,
+                    owner_branch TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    setup_status TEXT,
+                    setup_log TEXT,
+                    port_base INTEGER,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_worktrees_py_session_delegation
+                    ON worktrees_py(session_id, IFNULL(delegation_id, '')) WHERE session_id IS NOT NULL;
+                CREATE TABLE IF NOT EXISTS worktree_setup_commands_py (
+                    project_path TEXT PRIMARY KEY,
+                    command TEXT NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                """
+            )
+            for worktree in worktree_rows:
+                columns = set(worktree.keys())
+                session_id = worktree["session_id"] if "session_id" in columns else None
+                if session_id is not None and not any(row["id"] == session_id for row in sessions_rows):
+                    session_id = None
+                status = worktree["status"] if "status" in columns else "active"
+                if status not in {"creating", "active", "conflict", "merged", "missing"}:
+                    status = "missing"
+                setup_status = worktree["setup_status"] if "setup_status" in columns else None
+                if setup_status not in {None, "none", "running", "ok", "failed"}:
+                    setup_status = None
+                conn.execute(
+                    """INSERT OR REPLACE INTO worktrees_py(
+                        id, session_id, delegation_id, path, common_dir, prefix, branch,
+                        owner_branch, status, setup_status, setup_log, port_base, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        worktree["id"], session_id, worktree["delegation_id"] if "delegation_id" in columns else None,
+                        worktree["path"], worktree["common_dir"], worktree["prefix"] if "prefix" in columns else "",
+                        worktree["branch"], worktree["owner_branch"], status, setup_status,
+                        worktree["setup_log"] if "setup_log" in columns else None,
+                        worktree["port_base"] if "port_base" in columns else None,
+                        _normalize_timestamp_ms(worktree["created_at"] if "created_at" in columns else None),
+                        _normalize_timestamp_ms(worktree["updated_at"] if "updated_at" in columns else None),
+                    ),
+                )
+            for project in projects_rows:
+                if "worktree_setup_command" in project.keys() and project["worktree_setup_command"]:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO worktree_setup_commands_py(project_path, command, updated_at_ms) VALUES (?, ?, ?)",
+                        (str(Path(project["path"]).expanduser().resolve(strict=False)), str(project["worktree_setup_command"]), now_ms),
+                    )
+            conn.commit()
+
             # --- Stage: TURNS ---
             if fault_injector:
                 fault_injector("TURNS", "before")
@@ -465,7 +531,8 @@ def upgrade_rust_database(
                 );
                 CREATE TABLE IF NOT EXISTS turn_notifications (
                     turn_id TEXT PRIMARY KEY REFERENCES turns_py(id),
-                    notification_json TEXT NOT NULL
+                    notification_json TEXT NOT NULL,
+                    read_at INTEGER
                 );
                 """
             )
@@ -492,6 +559,11 @@ def upgrade_rust_database(
                 )
                 if usage_json:
                     conn.execute("INSERT OR REPLACE INTO turn_usage VALUES (?, ?)", (t_id, usage_json))
+                if "notification_json" in t.keys() and t["notification_json"]:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)",
+                        (t_id, t["notification_json"]),
+                    )
                 migrated_turns.add(t_id)
 
             # Ensure every session with messages has at least one turn
@@ -1106,11 +1178,9 @@ def upgrade_rust_database(
                 DROP TABLE IF EXISTS secrets_meta;
                 DROP TABLE IF EXISTS audit_log;
                 DROP TABLE IF EXISTS worktrees;
+                DROP TABLE IF EXISTS worktree_setup_commands;
                 DROP TABLE IF EXISTS projects;
                 DROP TABLE IF EXISTS models;
-                DROP TABLE IF EXISTS session_collaboration_messages;
-                DROP TABLE IF EXISTS session_collaboration_links;
-
                 -- Replace kv
                 DROP TABLE IF EXISTS kv;
                 ALTER TABLE kv_py RENAME TO kv;
@@ -1122,6 +1192,10 @@ def upgrade_rust_database(
                 -- Replace sessions
                 DROP TABLE IF EXISTS sessions;
                 ALTER TABLE sessions_py RENAME TO sessions;
+
+                -- Replace isolated-session registry
+                ALTER TABLE worktrees_py RENAME TO worktrees;
+                ALTER TABLE worktree_setup_commands_py RENAME TO worktree_setup_commands;
 
                 -- Replace turns
                 DROP TABLE IF EXISTS turns;
@@ -1202,6 +1276,12 @@ def upgrade_rust_database(
                     migration_id TEXT PRIMARY KEY,
                     completed_at_ms INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS todo_snapshots (
+                    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL DEFAULT 0,
+                    todos_json TEXT NOT NULL DEFAULT '[]'
+                );
 
                 -- Indexes
                 CREATE INDEX IF NOT EXISTS idx_sessions_deleted ON sessions(deleted_at_ms) WHERE deleted_at_ms IS NOT NULL;
@@ -1211,10 +1291,65 @@ def upgrade_rust_database(
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_approvals_one_pending_session ON plan_approvals(session_id) WHERE status = 'pending';
                 CREATE INDEX IF NOT EXISTS idx_plan_approvals_execution_queue ON plan_approvals(execution_state, created_at DESC) WHERE execution_state IN ('queued', 'running');
                 CREATE INDEX IF NOT EXISTS idx_task_runs ON task_runs(task_id, started_at DESC);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_worktrees_session_delegation
+                    ON worktrees(session_id, IFNULL(delegation_id, '')) WHERE session_id IS NOT NULL;
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_worktrees_port_base
+                    ON worktrees(port_base) WHERE port_base IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_worktrees_orphans
+                    ON worktrees(updated_at) WHERE session_id IS NULL;
 
                 PRAGMA foreign_keys = ON;
                 """
             )
+
+            # The old tables are replaced below, but their user-visible state
+            # must be represented by Python-owned rows before they disappear.
+            todos_by_session: dict[str, list[dict[str, Any]]] = {}
+            for row in todo_rows:
+                session_id = str(row["session_id"])
+                todos_by_session.setdefault(session_id, []).append({
+                    "content": str(row["content"]),
+                    "status": str(row["status"]),
+                    "priority": str(row["priority"] or "medium"),
+                })
+            for session_id, todos in todos_by_session.items():
+                session = conn.execute(
+                    "SELECT id FROM sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+                if session is None:
+                    continue
+                updated_at = max(
+                    (_normalize_timestamp_ms(row["updated_at"]) for row in todo_rows if row["session_id"] == session_id),
+                    default=0,
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO todo_snapshots(session_id, revision, updated_at, todos_json) VALUES (?, ?, ?, ?)",
+                    (
+                        session_id,
+                        1,
+                        updated_at,
+                        json.dumps(todos, sort_keys=True, separators=(",", ":")),
+                    ),
+                )
+
+            for row in notification_rows:
+                turn_id = str(row["turn_id"] or "")
+                if not turn_id or conn.execute("SELECT 1 FROM turns WHERE id = ?", (turn_id,)).fetchone() is None:
+                    continue
+                payload = {
+                    "id": str(row["id"]),
+                    "kind": str(row["kind"]),
+                    "sessionId": str(row["session_id"]),
+                    "sessionTitle": str(row["session_title"]),
+                    "turnId": turn_id,
+                    "errorCode": row["error_code"],
+                    "createdAt": _normalize_timestamp_ms(row["created_at"]),
+                }
+                conn.execute(
+                    "INSERT OR REPLACE INTO turn_notifications(turn_id, notification_json, read_at) VALUES (?, ?, ?)",
+                    (turn_id, json.dumps(payload, sort_keys=True, separators=(",", ":")), row["read_at"]),
+                )
             conn.execute(f"PRAGMA user_version = {PYTHON_SCHEMA_VERSION}")
             conn.execute(
                 "INSERT OR REPLACE INTO host_migrations(migration_id, completed_at_ms) VALUES ('rust-db-upgrade-v1', ?)",

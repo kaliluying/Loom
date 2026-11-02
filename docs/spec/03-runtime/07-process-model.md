@@ -8,9 +8,12 @@ MVP target topology:
 PI-Desktop.app
 ├── Electron Main
 │   ├── Renderer (React UI)
-│   ├── Rust host-core sidecar
+│   ├── Python Host (macOS/Linux local Desktop)
 │   └── Node pi agent sidecar
 ```
+
+The local Windows Desktop path is unsupported. Rust host-core is not a local
+Desktop fallback; it remains available for remote/headless `pi-host` bundles.
 
 ## 2. Ownership
 
@@ -18,13 +21,13 @@ PI-Desktop.app
 |---|---|
 | Electron Main | window lifecycle, cross-platform tray integration, IPC fan-in/out, child process supervision, fixed-feed app update lifecycle |
 | Renderer | UI only |
-| Rust host-core | DB, tools, permissions, immutable Plan/Goal artifacts/`plan_approvals` execution fields, shell catalog, plugin host services, secrets adapters |
+| Python Host | local SQLite, sessions, tools, permissions, Plan/Goal artifacts, shell catalog, plugin host services, secrets adapters, and migrated Config Sync |
 | Node pi sidecar | pi agent loop, provider streaming, tool-call planning |
 
 ## 3. Boot order
 
 Boot begins with a single-instance lock. One data directory admits exactly one
-app process: host-core owns `pi.sqlite` exclusively (D002), Electron main owns
+app process: Python Host owns its private SQLite database exclusively (D002), Electron main owns
 the persistence outbox and the log tree beside it, and the tray, the global
 launcher shortcut, and the updater are singletons of the running desktop. A
 launch that does not take the lock quits before it creates a window, a tray, a
@@ -46,15 +49,15 @@ E2E harnesses point a build at a throwaway profile with it.
 
 1. Electron main starts
 2. Load English locale defaults
-3. Spawn Rust host-core
-4. `app.handshake` with host-core
+3. Spawn the bundled Python Host and connect over its authenticated gRPC socket
+4. Complete the Python Host handshake
 5. Spawn Node pi agent sidecar
-6. Connect agent sidecar tool-bridge to host-core via main
+6. Connect agent sidecar tool-bridge to Python Host via main
 7. Create main window / renderer
 8. Renderer performs `app/getVersion` healthcheck through main
 
 If step 3–4 fails: block app with recovery message. Before a successful host
-boot serves RPC, host-core transactionally marks prior pending approvals and
+boot serves RPC, Python Host transactionally marks prior pending approvals and
 queued/running `plan_approvals` execution states interrupted and aborts their
 running turns. This internal process-epoch fence is not serialized or sent over
 the protocol.
@@ -72,17 +75,17 @@ frameless Windows/Linux window can always be closed, and quitting from it goes
 through the renderer quit channel (`pi-desktop/app/quit`), which runs the same
 ordered shutdown as the Quit menu item.
 
-After host-core is up, Electron main reads `AppSettings.networkProxy` and
+After Python Host is up, Electron main reads `AppSettings.networkProxy` and
 applies it before spawning the agent sidecar (D340). Chromium sessions use
 `session.setProxy`; main-process `fetch` is `net.fetch`. In System mode, the
-sidecar provider dispatcher and host-core marketplace `curl` use an
+  sidecar provider dispatcher and Python Host marketplace `curl` use an
 authenticated, loopback-only SOCKS5 relay. Electron resolves each destination
 with `session.defaultSession.resolveProxy`, including PAC rules and their
 ordered fallbacks. The relay's random credential is runtime-only and is sent
 over sidecar configuration / host RPC, never through process environment.
 Custom URLs with userinfo keep credentials for Node and curl; Chromium is
 pointed at a loopback SOCKS5 relay that injects them, because `proxyRules`
-cannot carry userinfo (issue #490). host-core marketplace `curl` gets explicit
+cannot carry userinfo (issue #490). Python Host marketplace `curl` gets explicit
 proxy arguments and does **not** inherit proxy env, so workspace Bash cannot
 see proxy credentials. Direct mode bypasses the System relay. TLS certificate
 verification remains enabled on every route.
@@ -106,7 +109,7 @@ errors remain readable instead of becoming replacement characters.
 | Crash | Policy |
 |---|---|
 | Renderer crash | reload the current window after an unexpected renderer exit, unless the window is closing or the app is quitting; keep host/agent processes; same-host reload restores only live pending Plan/Goal approvals and their deadlines, not terminal cards |
-| Rust host crash | mark app degraded, interrupt pending/queued/running approval work, keep pending sessions in their contract mode (Plan or Goal) and already-approved sessions in Agent, attempt restart host, and fail active sessions closed |
+| Python Host crash | mark app degraded, interrupt pending/queued/running approval work, keep pending sessions in their contract mode (Plan or Goal) and already-approved sessions in Agent, attempt restart host, and fail active sessions closed |
 | Node agent crash | abort active turns and live approval waiters/queue entries, keep pending sessions in their contract mode, preserve already-approved Agent mode in Rust, restart sidecar, and never replay an execution; the sidecar's stderr tail is classified at exit — a V8 heap-exhaustion banner settles the owning turn as `AGENT_SIDECAR_OOM`, any other unexpected exit as `AGENT_SIDECAR_CRASHED` (issue #1077) |
 | Electron main crash | full app exit |
 
@@ -119,7 +122,7 @@ window close do not trigger recovery.
 The next launch that holds the single-instance lock writes one diagnostics
 line for dumps newer than `crash-dumps.json`. Crashpad records
 Chromium-process crashes (main, renderer, GPU, utility); a renderer crash the
-app already recovered still leaves a dump and is logged at warn. Host-core and
+app already recovered still leaves a dump and is logged at warn. Python Host and
 sidecar crashes stay on the supervisor path in this section and the `host` /
 `agent` log channels.
 
@@ -139,7 +142,7 @@ appears on Windows behind a system proxy or gateway that injects Unicode
 header values. The next `net.fetch` or updater request must not re-open that
 native dialog.
 
-Linux packaged host-core is built on Ubuntu 22.04 and needs glibc 2.35 or newer
+Remote/headless Rust `pi-host` is built on Ubuntu 22.04 and needs glibc 2.35 or newer
 (Ubuntu 22.04, Debian 12, Fedora 36+). A lower glibc is a fatal host status,
 not a restart loop: the UI names those releases instead of "Can't reach the
 local service". The Linux tag job must not use a newer runner that would raise
@@ -147,7 +150,7 @@ the needed glibc.
 
 Two more boot outcomes are named rather than left as a generic outage (D380):
 
-- **Downgraded build.** host-core refuses a data directory whose SQLite schema
+- **Downgraded build.** Python Host refuses a data directory whose SQLite schema
   is newer than the build supports (`database schema version N is newer than
   supported M` on stderr). Electron parses that line from the last stderr
   before exit, stops the restart loop on the first failure, and pushes
@@ -162,12 +165,8 @@ Two more boot outcomes are named rather than left as a generic outage (D380):
   download. An arm64 build on an Intel Mac never launches, so only the
   Intel-on-Apple-Silicon direction is detectable.
 
-Windows packages target x64. The Windows host-core build uses the
-`x86_64-pc-windows-msvc` target with `target-feature=+crt-static`, so the NSIS
-package does not require a separately installed Visual C++ Redistributable to
-start its local service. Windows 11 ARM64 systems run this x64 package through
-the operating system's x64 emulation; native Windows ARM64 artifacts are not
-currently published.
+There is no local Windows Desktop package or Windows Rust host build. Remote
+Rust `pi-host` bundles remain Linux-only in the published topology.
 
 Supervision parameters (the transports, restart policy, and turn lifecycle are
 `packages/host-runtime`, ADR 0284; Electron main adapts them and owns the
@@ -175,14 +174,12 @@ renderer-facing status):
 
 - Child exit rejects all in-flight RPCs for that child immediately (no 130s timeout wait).
 - Every RPC carries a finite transport deadline. Bash and desktop-dispatched
-  (`plugin_*` / `mcp_*`) tools add the waits host-core can spend before it
+(`plugin_*` / `mcp_*`) tools add the waits Python Host can spend before it
   reports an outcome, and `agent.compact` adds the sidecar's own summary budget
   — its stream watchdog per attempt plus its retry backoff (**D614**, issue
   #795); everything else uses the 130s default. Never widen the default to cover
   a slow method: that also hides a genuinely lost reply on every other call.
 - An NDJSON request line over 64 MiB is drained and answered with `LIMIT_EXCEEDED`; it does not end the stdin reader (ADR 0216). Electron rejects the same size before writing stdin (ADR 0217).
-- The Windows Alt+Space hook retains only a weak stdout sender. After stdin EOF, serve drops the last strong sender and host-core exits. A leaked sender cannot block shutdown for more than 5 s (ADR 0217).
-
 - Auto-restart with exponential backoff `0.5s → 1s → 2s` (cap 4s).
 - At most **3 restarts per 2-minute window** per child; beyond that the app
   stays degraded and emits `hostStatus { ok: false, component, fatal: true }`.
@@ -200,7 +197,7 @@ renderer-facing status):
   before the fence are discarded, including callbacks delivered while the
   rewrite was running. If the rewrite fails, callbacks buffered by the fence
   are replayed against the unchanged transcript.
-- Host-core's stdin/stdout control path uses one dedicated OS thread per
+- Remote Rust host-core's stdin/stdout control path uses one dedicated OS thread per
   direction rather than Tokio's dynamic blocking pool. Transient pipe resource
   errors are retried; control-thread creation failures are surfaced as a boot
   error, so OS thread pressure cannot become an unhandled host panic. The
@@ -240,17 +237,17 @@ retains the lifecycle boundary whenever the local log write succeeds.
 1. Reject new prompts
 2. Flush the in-flight reply checkpoints, then abort active turns through the
    sidecar and wait, bounded (2 s total), for their aborted final rows to
-   drain through the persistence outbox while host-core is still alive (D299).
+   drain through the persistence outbox while Python Host is still alive (D299).
    An idle quit still awaits the outbox. The next handshake awaits any
    leftover drain before the renderer can `session.get` (D327).
 3. Interrupt pending/queued/running Plan and Goal work and reject late responses
 4. Unload plugins
 5. Stop Node agent sidecar
 6. Drain terminal event writes (turn finalization and regenerate archival),
-   checkpoints and the outbox while Rust host-core remains available, then
+   checkpoints and the outbox while Python Host remains available, then
    flush/close its DB. Terminal writes use a bounded wait of 2 s; a timeout logs
    `quit before event persistence settled` and allows quit to proceed.
-7. Stop Rust host
+7. Stop Python Host
 8. Dispose update polling
 9. Close windows / exit
 
@@ -285,31 +282,18 @@ front of the launcher or a plugin panel (ADR 0086).
 reaches `downloaded`. Electron still emits `before-quit`, so the normal
 sidecar/host shutdown sequence runs before the updater replaces the app.
 
-For Windows NSIS installs, `PI_DESKTOP_UPDATE_CACHE_DIR` may override the
-electron-updater cache base with an absolute, writable directory. The packaged
-`app-update.yml` remains authoritative for the cache subdirectory name. On first
-startup after relocation, Main adopts the differential installer and block map
-from the legacy `%LOCALAPPDATA%` cache, preserves any staged update, then removes
-the old cache directory only when empty. Unknown files and an already-populated
-destination are preserved rather than overwritten or recursively deleted. When
-the update feed confirms the running version is current, Main removes only the
-`pending/` download staging directory; differential baselines stay available for
-the next small update. Do not point the override at an installation directory
-that requires elevation to write.
-
-The download-and-install path remains owned by Electron Main. The installer itself
-still creates `installer.exe` in `%LOCALAPPDATA%`; relocation adopts that copy on
-the next launch rather than changing the NSIS installer or writing into
-`Program Files` (issue #1098).
+Desktop update delivery is available only on the supported macOS/Linux package
+lanes. The local Windows installer and portable package paths are not part of
+the product topology.
 
 ## 6. Dev vs release
 
 ### Dev
 - Electron via electron-vite
-- Rust via `cargo run` binary path
+- Python Host via the bundled/development Python runtime
 - Node via system Node (`>= 22.19`)
 - `desktop` `predev` rebuilds every workspace dependency in topological order
-  (`shared`, `i18n`, `plugin-sdk`, and `agent-runtime`) before host-core and
+  (`shared`, `i18n`, `plugin-sdk`, and `agent-runtime`) before Python Host and
   Electron startup; Electron must never compile against or load stale ignored
   package artifacts from an earlier source revision
 - Electron 43+ no longer installs its binary during `pnpm install`;
@@ -322,7 +306,7 @@ the next launch rather than changing the NSIS installer or writing into
 
 ### Release
 - package Electron app
-- ship Rust host binary in resources (`Resources/bin/pi-desktop-host-core`)
+- ship the bundled Python Host in resources (`Resources/python-host/`)
 - agent sidecar runs the bundled `agent-runtime/sidecar.js` on the Electron
   binary itself with `ELECTRON_RUN_AS_NODE=1` — no separate Node runtime is
   shipped (resolves **D008**)
@@ -336,11 +320,9 @@ the next launch rather than changing the NSIS installer or writing into
   per-install `updatePreference`. Automatic mode keeps the existing in-app
   download/install flow on supported packages; Manual mode checks the fixed
   stable feed without starting downloads or installing on quit, and reminds
-  once per available version. Defaults are Automatic for Windows NSIS,
-  packaged macOS, and Linux AppImage; Windows ZIP/portable and packages without
-  automatic-install support default to Manual. Windows ZIP/portable users can
-  explicitly opt into Automatic after a warning that the NSIS installer may
-  replace the extracted copy. Preference and last-reminded version use the
+  once per available version. Defaults are Automatic for packaged macOS and
+  Linux AppImage; packages without automatic-install support default to Manual.
+  Preference and last-reminded version use the
   existing host-owned app settings JSON; neither is included in portable
   configuration sync.
 

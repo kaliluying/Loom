@@ -1,6 +1,7 @@
 # Python Host capability migration slice
 
-- Status: Project Groups migrated in development; remaining capabilities are incremental
+- Status: macOS/Linux desktop uses Python Host for migrated local capabilities;
+  Rust remains for remote/headless-only boundaries
 - Date: 2026-10-29
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
   through [0346](../../adr/0346-python-project-group-capability-migration.md)
@@ -8,11 +9,15 @@
 
 ## Ownership and compatibility
 
-The normal desktop still starts the Rust Host and Node Agent Runtime for
-capabilities that have not migrated. The Python Host entry owns a separate
-SQLite database (schema version 7). It must never open or migrate the shipped Rust database. Unknown schema
+The macOS/Linux desktop starts the Python Host and Node Agent Runtime. The local
+Windows desktop path is unsupported. Rust remains available for remote/headless
+Host boundaries. All thirteen `configSync.*` RPCs are served by the Python Host
+through the current Python Host Bridge.
+The Python Host owns the migrated SQLite database (schema version 17); it
+upgrades an isolated copy of the shipped Rust database before serving requests
+and never writes the original Rust database. Unknown schema
 versions and databases with unrelated tables are rejected before schema writes.
-No renderer entry, default runtime selection, or existing IPC contract changes.
+No renderer entry or existing IPC contract changes.
 
 Electron Main is the sole direct production client in the target architecture.
 The development Node runner uses the same client and scenario for diagnostics;
@@ -48,19 +53,27 @@ Grants. Read authorization continues to compare the authenticated Session's
 canonical root, so adding a group root cannot silently widen an old grant or
 move an active operation to another project. Host archive/restore is not
 introduced: the existing renderer-local archive/restore presentation remains
-unchanged. Electron Main now routes non-legacy local project-group CRUD,
-memory, instructions, and context through the Python Host after an idempotent
-startup import. Remote and legacy local project groups remain Rust-owned and
-are merged into the Main-facing list. Main persists ownership intent at
+unchanged. Electron Main now routes local project-group CRUD, memory,
+instructions, and context through the Python Host after Python Host startup.
+Remote project groups remain Rust-owned where the remote boundary
+requires it. Main persists ownership intent at
 `python-host/project-groups-owner-v1` before importing. The marker, or an
 existing `python-host/host.sqlite` from a pre-marker development build, prevents
-Rust fallback even if a cold Main restart cannot start Python or import groups.
-Only a profile with neither ownership evidence can use the Rust compatibility
-path after Python startup failure. Once ownership intent exists, the
-project-group capability is unavailable on Python failure and
-the workspace snapshot is cleared until the Host lifecycle recovers it. The
-Python runtime is still a development migration entry and is not yet a
-complete packaged-runtime contract.
+local fallback even if a cold Main restart cannot start Python or import groups.
+Once ownership intent exists, the project-group capability is unavailable on
+Python failure and the workspace snapshot is cleared until the Host lifecycle
+recovers it. The Python runtime is the only local macOS/Linux desktop entry.
+
+The current macOS/Linux migration inventory records the Config Sync Host RPC
+group as Python-owned:
+
+| RPC group | Methods | Current state |
+| --- | --- | --- |
+| Config Sync | `configSync.getState`, `test`, `configure`, `syncNow`, `pause`, `unlock`, `approve`, `reject`, `mapProject`, `listHistory`, `restore`, `changePassword`, `disconnect` | Python Host implementation complete; Rust local implementation removed |
+
+The inventory is derived from the Electron Main `callHost`/`host.call` paths.
+The Config Sync migration is covered by Python unit tests and the desktop bridge
+contract tests; no local Rust implementation remains.
 
 The gRPC boundary explicitly maps desktop `createdAt`, `updatedAt` and
 `lastOpenedAt` milliseconds to protobuf `createdAtMs`, `updatedAtMs` and
@@ -68,10 +81,11 @@ The gRPC boundary explicitly maps desktop `createdAt`, `updatedAt` and
 reaching the existing desktop IPC contract.
 
 The Python project-group Session-root marker is a replaceable snapshot. Main
-refreshes it from Rust before each local group-root update, so Sessions created,
-moved, or deleted after startup cannot bypass or permanently block detach
-protection. Import payloads are bounded to 8 MiB and the gRPC receive limit is
-larger than that bound to allow the Store to reject oversized snapshots.
+refreshes it through the Python Host before each local group-root update, so
+Sessions created, moved, or deleted after startup cannot bypass or permanently
+block detach protection. Import payloads are bounded to 8 MiB and the gRPC
+receive limit is larger than that bound to allow the Store to reject oversized
+snapshots.
 
 ## Local trust and lifecycle
 
@@ -97,8 +111,7 @@ timeout/interruption from SIGTERM to SIGKILL, waits for the group to terminate,
 and removes its temporary profile and fixture state.
 
 This boundary does not sandbox arbitrary native code running as the same OS
-user. Windows Named Pipe transport is a target decision and is explicitly
-unsupported in this implementation.
+user. The local Windows desktop path is explicitly unsupported.
 
 ## Session and Read
 
@@ -126,7 +139,7 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The schema version 7 `idempotency`
+there is no successful partial command. The schema version 17 `idempotency`
 table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.
@@ -333,7 +346,7 @@ flag injects one Host commit failure so the exact proposal can be retried
 without a model-controlled fault trigger or a real Provider call.
 
 Lease renewal, Runtime generation restart fencing and reconnect adoption remain
-Ticket 05 scope. The Rust Host default startup path remains unchanged.
+Ticket 05 scope. Remote/headless Rust startup remains unchanged.
 
 ## Ticket 05: lease renewal and restart fencing
 
@@ -401,7 +414,7 @@ Runtime-consumable tool errors without opening a second filesystem path in
 Electron Main or the Runtime. Approved reads return bounded text, truncation,
 and the content digest. The deterministic SSE fixture covers denied Read,
 grant, successful Read, revocation, stale-owner rejection, and terminal Turn
-completion. Rust Host startup and the normal desktop default remain unchanged.
+completion. Remote/headless Rust startup remains unchanged.
 
 ## Acceptance
 

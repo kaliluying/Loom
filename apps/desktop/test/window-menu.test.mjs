@@ -397,31 +397,14 @@ test("macOS activation resurfaces a tray-hidden window", () => {
   );
 });
 
-test("desktop packaging builds the native host before every local target", () => {
-  assert.match(
-    packageJson.scripts["build:host-release"],
-    /cargo build --release .* -p host-core/,
-  );
- for (const name of ["pack", "dist", "dist:win"]) {
+test("desktop packaging bundles Python Host for supported local targets", () => {
+  for (const name of ["pack", "dist", "dist:mac", "dist:linux"]) {
     const script = packageJson.scripts[name];
-    assert.match(script, /pnpm run build:host-release/);
-    const packagingCommand = script.includes("build-desktop-release.mjs")
-      ? "build-desktop-release.mjs"
-      : "electron-builder";
-    assert.ok(
-      script.indexOf("pnpm run build:host-release") < script.indexOf(packagingCommand),
-      `${name} must build the native host before the packaging command`,
-    );
+    assert.doesNotMatch(script, /build:host-release|dist:win|cargo build/);
+    assert.match(script, /bundle:python-host/);
   }
-  assert.ok(
-    packageJson.build.win.extraResources.some(
-      ({ to }) => to === "bin/pi-desktop-host-core.exe",
-    ),
-  );
- assert.ok(!packageJson.scripts["dist:mac"].includes("build:host-release"));
- assert.ok(!packageJson.scripts["dist:linux"].includes("build:host-release"));
- assert.equal(packageJson.build.linux.extraResources[0].to, "python-host");
- assert.equal(packageJson.build.mac.extraResources[1].to, "python-host");
+  assert.equal(packageJson.build.linux.extraResources[0].to, "python-host");
+  assert.equal(packageJson.build.mac.extraResources[1].to, "python-host");
   assert.match(iconScriptSource, /package_icon = BUILD \/ "icon\.png"/);
   assert.match(iconScriptSource, /shutil\.which\("iconutil"\)/);
 });

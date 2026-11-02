@@ -303,6 +303,17 @@ test("upgrade Rust database provider bindings, settings, secret resolution and t
   try {
     const { client } = host;
 
+    const migratedSettings = await client.getSettings();
+    assert.equal(migratedSettings.theme, "dark");
+    assert.equal(migratedSettings.defaultProviderId, "prov_valid");
+    const updatedSettings = await client.setSettings({
+      ...migratedSettings,
+      theme: "light",
+      rpcRoundTrip: true,
+    });
+    assert.equal(updatedSettings.theme, "light");
+    assert.equal((await client.getSettings()).rpcRoundTrip, true);
+
     // 2. Verify providers migrated
     const listRes = await client.listProviders();
     const provValid = listRes.providers.find((p) => p.id === "prov_valid");

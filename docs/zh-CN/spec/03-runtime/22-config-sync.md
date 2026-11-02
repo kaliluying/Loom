@@ -13,13 +13,13 @@ state and model weights. Only redacted state is returned to the renderer.
 进程路径保持不变：
 
 ```text
-Renderer → Preload IPC → Electron Main → host-core → private S3-compatible bucket
+Renderer → Preload IPC → Electron Main → Python Host → private S3-compatible bucket
 ```
 
-Host Core owns S3 transport, keys, revisions, baselines, staging, approvals and
+Python Host owns S3 transport, keys, revisions, baselines, staging, approvals and
 application. Electron Main is a thin IPC bridge; Agent Runtime owns no sync.
 
-导出路径是 `crates/host-core/src/config_sync/domains.rs` 中按域明确列出的 allowlist。它不会序列化数据库、secrets 目录或任意文件系统树。本地路径、窗口状态、就绪标记、OAuth 会话、插件二进制文件和设备审批属于本地覆盖或排除数据。
+导出路径是 `apps/python-host/pi_host/config_sync.py` 中按域明确列出的 allowlist。它不会序列化数据库、secrets 目录或任意文件系统树。本地路径、窗口状态、就绪标记、OAuth 会话、插件二进制文件和设备审批属于本地覆盖或排除数据。
 同一模块为每个受支持的域暴露适配器注册表，声明 schema 版本、便携/秘密字段、本地覆盖、身份与引用、合并粒度、激活方式以及恢复策略。
 
 ## 2. 便携域
@@ -31,7 +31,7 @@ application. Electron Main is a thin IPC bridge; Agent Runtime owns no sync.
 
 项目和项目组列表保留在本机。同步和备份均不采集或应用其名称、置顶、根目录列表和排序，也不提供 projects 类别。同步和恢复会忽略既有 vault 修订中的旧 `projects` 实体；不会因此删除本机项目或云端修订历史。项目级 MCP、skills、指令、记忆和自动化绑定仍通过本地文件夹映射受支持。需要本地 workspace 的功能由接收设备自行注册项目和项目组。
 
-项目和 workspace 绑定使用不透明的逻辑标识符表示。Host-core 为每个已注册的独立项目分配持久逻辑身份；项目组根目录的身份由组身份和有序根位置派生。设备映射把接收的逻辑 ID 覆盖到本地文件夹，因此不同绝对路径不会产生重复实体。
+项目和 workspace 绑定使用不透明的逻辑标识符表示。Python Host 为每个已注册的独立项目分配持久逻辑身份；项目组根目录的身份由组身份和有序根位置派生。设备映射把接收的逻辑 ID 覆盖到本地文件夹，因此不同绝对路径不会产生重复实体。
 传入的项目作用域可执行内容在本地文件夹映射和审批存在前保持暂存。加密的便携实体负载中不会写入本地路径。没有受支持适配器的插件数据会报告为不支持，而不会被声称为已同步。已审批的插件安装意图保存在 Host 所有的本地覆盖中；它不会拉取插件字节或权限授予。
 
 ## 3. Vault and S3 protocol
@@ -110,7 +110,7 @@ the Host's `syncing` state, disables duplicate actions, and subscribes to the
 remaining progress reports. Individual S3 requests retain their own timeouts;
 normal Host/process shutdown remains the lifecycle boundary.
 
-Host 负责自动同步启用后的启动即时检查、30 秒本地变更防抖以及有界的五分钟远端轮询。失败网络请求使用带 jitter 且有上限的指数重试；paused、locked、不兼容、认证和错误密码状态不会启动重试循环。应用退出时 worker 会随 Host 取消；退出后没有额外 daemon。
+Python Host 负责自动同步启用后的启动即时检查、30 秒本地变更防抖以及有界的五分钟远端轮询。失败网络请求使用带 jitter 且有上限的指数重试；paused、locked、不兼容、认证和错误密码状态不会启动重试循环。应用退出时 scheduler 会随 Python Host 取消；退出后没有额外 daemon。
 
 ## 6. 持久性与兼容性
 

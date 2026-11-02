@@ -33,7 +33,6 @@ import {
   refreshProjectGroups,
 } from "./workspace-roots";
 import { PersistenceOutbox } from "./persistence-outbox";
-import { isPythonHostEnabled } from "./host-selection";
 import { Logger } from "./logger";
 import { describeError, installMainProcessErrorHandlers } from "./main-process-errors";
 import {
@@ -204,7 +203,6 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
-const isPythonHostOptIn = isPythonHostEnabled();
 const pythonHostProcess = new PythonHostProcess({
   dataDir,
   onStderr: (text) => logger.child("host", `[python-host] ${text}`),
@@ -838,7 +836,6 @@ const { startHost } = createHostRuntime({
   ensureSystemProxyRelay,
   pythonHost: pythonHostProcess,
   browserHost,
-  isPythonHostOptIn,
   resolveAgentRuntimeLaunch: (...args) => {
     if (!sessionLaunchRuntime) {
       throw new Error("session launch runtime is not initialized");
@@ -923,7 +920,7 @@ function registerIpc() {
     getMainWindow,
     getHost,
     getProjectGroupHost: () => mainState.runtimeState.projectGroupHost ?? null,
-    ...(isPythonHostOptIn ? { getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null } : {}),
+    getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getBackendRouter: () => startupState.backendRouter,
@@ -1118,7 +1115,7 @@ registerShutdownHandlers({
   state: shutdownState,
   getHost,
   getPythonHost: () => mainState.pythonHost,
-  ...(isPythonHostOptIn ? { getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null } : {}),
+  getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,

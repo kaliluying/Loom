@@ -33,28 +33,14 @@ function pythonGroup(id, primaryPath) {
 }
 
 function fixture({ local = [], remote = [] } = {}) {
-  const rustCalls = [];
   const pythonCalls = [];
-  let rustAvailable = true;
   let pythonAvailable = true;
-  const rust = {
-    isAvailable: () => rustAvailable,
-    async call(method, params) {
-      rustCalls.push({ method, params });
-      if (method === "project.groups.list") return { groups: [...local, ...remote] };
-      if (method === "session.list") return { sessions: [{ projectPath: "/local/project" }] };
-      if (method === "project.group.memory.get") return { memory: { content: "", entries: [], updatedAt: 0 } };
-      if (method === "project.group.instructions.get") return { content: "" };
-      return { from: "rust", method, params };
-    },
-  };
   const python = {
     isAvailable: () => pythonAvailable,
     async listProjectGroups() {
       pythonCalls.push({ method: "listProjectGroups" });
       return {
         groups: local
-          .filter((item) => !item.legacy)
           .map((item) => pythonGroup(item.id, item.primaryPath)),
       };
     },
@@ -90,42 +76,30 @@ function fixture({ local = [], remote = [] } = {}) {
       pythonCalls.push({ method: "getProjectGroupContext", path });
       return { context: null };
     },
-    async importProjectGroups(input) {
-      pythonCalls.push({ method: "importProjectGroups", input });
-      return { imported: input.groups.length, alreadyComplete: false };
-    },
-    async syncProjectGroupSessionRoots(sessionRoots) {
-      pythonCalls.push({ method: "syncProjectGroupSessionRoots", sessionRoots });
-    },
   };
-  const host = new ProjectGroupHost(rust, python);
-  return { host, rust, python, rustCalls, pythonCalls, setRust: (value) => { rustAvailable = value; }, setPython: (value) => { pythonAvailable = value; } };
+  const host = new ProjectGroupHost(python);
+  return { host, python, pythonCalls, setPython: (value) => { pythonAvailable = value; } };
 }
 
-test("lists Python local groups together with Rust remote groups", async () => {
+test("lists local groups from Python Host", async () => {
   const local = group("local", "/local/project");
-  const remote = group("remote", "remote-project:one", true);
-  const fixtureState = fixture({ local: [local], remote: [remote] });
+  const fixtureState = fixture({ local: [local] });
 
   const result = await fixtureState.host.call("project.groups.list");
-  assert.deepEqual(result.groups.map((item) => item.id), ["local", "remote"]);
+  assert.deepEqual(result.groups.map((item) => item.id), ["local"]);
   assert.deepEqual(fixtureState.pythonCalls.map((call) => call.method), ["listProjectGroups"]);
-  assert.deepEqual(fixtureState.rustCalls.map((call) => call.method), ["project.groups.list"]);
 });
 
-test("routes local mutations to Python and remote mutations to Rust", async () => {
+test("routes local mutations to Python Host", async () => {
   const local = group("local", "/local/project");
-  const remote = group("remote", "remote-project:one", true);
-  const fixtureState = fixture({ local: [local], remote: [remote] });
+  const fixtureState = fixture({ local: [local] });
   await fixtureState.host.call("project.groups.list");
 
   await fixtureState.host.call("project.group.rename", { groupId: "local", name: "renamed" });
-  await fixtureState.host.call("project.group.rename", { groupId: "remote", name: "remote renamed" });
   assert.deepEqual(fixtureState.pythonCalls.map((call) => call.method), ["listProjectGroups", "renameProjectGroup"]);
-  assert.equal(fixtureState.rustCalls.at(-1).method, "project.group.rename");
 });
 
-test("refreshes Rust Session roots before a local group can detach a folder", async () => {
+test("updates local groups through Python Host", async () => {
   const local = group("local", "/local/project");
   const fixtureState = fixture({ local: [local] });
   await fixtureState.host.call("project.groups.list");
@@ -137,15 +111,11 @@ test("refreshes Rust Session roots before a local group can detach a folder", as
   });
   assert.deepEqual(
     fixtureState.pythonCalls.map((call) => call.method),
-    ["listProjectGroups", "syncProjectGroupSessionRoots", "updateProjectGroup"],
-  );
-  assert.deepEqual(
-    fixtureState.pythonCalls[1].sessionRoots,
-    ["/local/project"],
+    ["listProjectGroups", "updateProjectGroup"],
   );
 });
 
-test("keeps legacy local groups on Rust for compatibility", async () => {
+test("routes every local group through Python", async () => {
   const legacy = { ...group("legacy", "/legacy/project"), legacy: true };
   const fixtureState = fixture({ local: [legacy] });
 
@@ -153,24 +123,9 @@ test("keeps legacy local groups on Rust for compatibility", async () => {
   assert.deepEqual(result.groups.map((item) => item.id), ["legacy"]);
   await fixtureState.host.call("project.group.context", { path: "/legacy/project" });
   await fixtureState.host.call("project.group.rename", { groupId: "legacy", name: "renamed" });
-  assert.equal(fixtureState.pythonCalls.filter((call) => call.method !== "listProjectGroups").length, 0);
-  assert.deepEqual(
-    fixtureState.rustCalls.map((call) => call.method),
-    ["project.groups.list", "project.group.context", "project.group.rename"],
-  );
-});
-
-test("migration passes stable group identity, settings, and session roots to Python", async () => {
-  const local = group("local", "/local/project");
-  const remote = group("remote", "remote-project:one", true);
-  const fixtureState = fixture({ local: [local], remote: [remote] });
-
-  await fixtureState.host.migrateFromRust();
-  const migration = fixtureState.pythonCalls.find((call) => call.method === "importProjectGroups").input;
-  assert.equal(migration.groups.length, 1);
-  assert.equal(migration.groups[0].id, "local");
-  assert.deepEqual(migration.sessionRoots, ["/local/project"]);
-  assert.equal(fixtureState.pythonCalls.filter((call) => call.method === "importProjectGroups").length, 1);
+  assert.deepEqual(fixtureState.pythonCalls.map((call) => call.method), [
+    "listProjectGroups", "getProjectGroupContext", "renameProjectGroup",
+  ]);
 });
 
 test("does not route through a migrated host after Python becomes unavailable", async () => {
@@ -187,7 +142,6 @@ test("does not route through a migrated host after Python becomes unavailable", 
   for (const method of ["project.memory.get", "project.memory.set", "project.group.context"]) {
     await assert.rejects(fixtureState.host.call(method, { path: "/local/project" }), /unavailable/);
   }
-  assert.deepEqual(fixtureState.rustCalls, []);
 });
 
 test("legacy memory IPC routes a migrated project's settings to Python", async () => {
@@ -195,7 +149,6 @@ test("legacy memory IPC routes a migrated project's settings to Python", async (
   f.python.getProjectGroupContext = async () => ({ context: { groupId: "local" } });
   await f.host.call("project.memory.get", { path: "/local/project" });
   await f.host.call("project.memory.set", { path: "/local/project", content: "new memory" });
-  assert.equal(f.rustCalls.some(({ method }) => method.startsWith("project.memory.")), false);
   assert.equal(f.pythonCalls.at(-1).method, "setProjectGroupMemory");
   assert.equal(f.pythonCalls.at(-1).args[1][0].content, "new memory");
 });

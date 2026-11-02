@@ -24,30 +24,11 @@ registerHooks({
 });
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
-const { isPythonHostEnabled } = await import("../electron/main/host-selection.ts");
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts");
 const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
 const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
 const { IPC } = await import("@pi-desktop/shared");
-
-test("isPythonHostEnabled defaults to true on Linux, respects opt-out, and keeps Windows opt-in", () => {
-  // Linux default is true
-  assert.equal(isPythonHostEnabled("linux", {}, []), true, "Linux must default to Python Host");
-
-  // Linux explicit opt-out via env or argv
-  assert.equal(isPythonHostEnabled("linux", { PI_DESKTOP_PYTHON_HOST_OPT_OUT: "1" }, []), false);
-  assert.equal(isPythonHostEnabled("linux", { PI_PYTHON_HOST_OPT_OUT: "1" }, []), false);
-  assert.equal(isPythonHostEnabled("linux", {}, ["--disable-python-host"]), false);
-
-  // macOS remains default true
-  assert.equal(isPythonHostEnabled("darwin", {}, []), true);
-
-  // Windows default is false (opt-in until ticket 37 cutover)
-  assert.equal(isPythonHostEnabled("win32", {}, []), false);
-  assert.equal(isPythonHostEnabled("win32", { PI_DESKTOP_PYTHON_HOST_OPT_IN: "1" }, []), true);
-  assert.equal(isPythonHostEnabled("win32", {}, ["--opt-in-python-host"]), true);
-});
 
 test("Linux default desktop routes agent, session, and scheduled IPC to PythonReadTurn", async () => {
   const handlers = new Map();
@@ -87,8 +68,7 @@ test("Linux default desktop routes agent, session, and scheduled IPC to PythonRe
     },
   };
 
-  const isDefaultLinux = isPythonHostEnabled("linux", {}, []);
-  assert.equal(isDefaultLinux, true);
+  const isDefaultLinux = true;
 
   registerAgentIpc({
     registrar,

@@ -55,6 +55,7 @@ export type HostSession = {
   mode?: string;
   permissionMode?: string;
   scheduledRun?: boolean;
+  worktreeJson?: string;
 };
 
 export type HostSessionMessageMatch = {
@@ -182,6 +183,11 @@ export type HostEvent = {
   sessionId: string;
   payloadJson: string;
   terminal: boolean;
+};
+
+export type HostTransportNotification = {
+  method: string;
+  paramsJson: string;
 };
 
 export type HostProjectGroupRoot = {
@@ -437,6 +443,34 @@ export type HostProjectGroupContext = {
   memory: HostProjectMemory;
 };
 
+export type HostQueueEntry = {
+  id: string;
+  sessionId: string;
+  principal: string;
+  idempotencyKey?: string;
+  inputHash: string;
+  content: string;
+  attachments?: unknown;
+  sessionMessageId?: string;
+  userMessageId?: string;
+  voiceOrigin?: unknown;
+  permissionMode: string;
+  position: number;
+  priority?: number;
+  createdAt: string;
+};
+
+export type HostNotification = {
+  id: string;
+  kind: string;
+  sessionId: string;
+  sessionTitle: string;
+  turnId: string;
+  errorCode?: string;
+  createdAt: string;
+  readAt?: string | null;
+};
+
 type Request = Record<string, unknown>;
 type UnaryCallback<T> = (error: grpc.ServiceError | null, response: T) => void;
 type UnaryMethod = (
@@ -452,6 +486,11 @@ type HostStub = grpc.Client & {
   createSession: UnaryMethod;
   getSession: UnaryMethod;
   listSessions: UnaryMethod;
+  getSettings: UnaryMethod;
+  setSettings: UnaryMethod;
+  getState: UnaryMethod;
+  updateState: UnaryMethod;
+  deleteState: UnaryMethod;
   renameSession: UnaryMethod;
   archiveSession: UnaryMethod;
   restoreSession: UnaryMethod;
@@ -468,6 +507,19 @@ type HostStub = grpc.Client & {
   cancelTurn: UnaryMethod;
   commitTurnResult: UnaryMethod;
   getTurn: UnaryMethod;
+  appendMessage: UnaryMethod;
+  recordUsage: UnaryMethod;
+  saveInflightMessage: UnaryMethod;
+  recoverInflightMessages: UnaryMethod;
+  queuePush: UnaryMethod;
+  queueList: UnaryMethod;
+  queueRemove: UnaryMethod;
+  queuePrioritize: UnaryMethod;
+  queueReorder: UnaryMethod;
+  listNotifications: UnaryMethod;
+  markNotificationRead: UnaryMethod;
+  markAllNotificationsRead: UnaryMethod;
+  clearNotifications: UnaryMethod;
   beginTask: UnaryMethod;
   renewTaskLease: UnaryMethod;
   commitTaskResult: UnaryMethod;
@@ -492,6 +544,13 @@ type HostStub = grpc.Client & {
   deleteProvider: UnaryMethod;
   setProviderSecret: UnaryMethod;
   resolveProviderSecret: UnaryMethod;
+  reorderProviders: UnaryMethod;
+  listProviderModels: UnaryMethod;
+  cacheProviderModels: UnaryMethod;
+  setSecret: UnaryMethod;
+  deleteSecret: UnaryMethod;
+  hasSecret: UnaryMethod;
+  getSecret: UnaryMethod;
   setCredential: UnaryMethod;
   getCredential: UnaryMethod;
   deleteCredential: UnaryMethod;
@@ -523,7 +582,22 @@ type HostStub = grpc.Client & {
   getDueScheduledTasks: UnaryMethod;
   finishScheduledTaskRun: UnaryMethod;
   listScheduledTaskRuns: UnaryMethod;
+  configSyncGetState: UnaryMethod;
+  configSyncTest: UnaryMethod;
+  configSyncConfigure: UnaryMethod;
+  configSyncSyncNow: UnaryMethod;
+  configSyncPause: UnaryMethod;
+  configSyncUnlock: UnaryMethod;
+  configSyncApprove: UnaryMethod;
+  configSyncReject: UnaryMethod;
+  configSyncMapProject: UnaryMethod;
+  configSyncListHistory: UnaryMethod;
+  configSyncRestore: UnaryMethod;
+  configSyncChangePassword: UnaryMethod;
+  configSyncDisconnect: UnaryMethod;
+  executeDesktopRpc: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
+  subscribeNotifications(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostTransportNotification>;
 };
 
 function resolveProtoPath(explicit?: string): string {
@@ -545,7 +619,7 @@ function resolveProtoPath(explicit?: string): string {
 }
 
 function targetFor(socketPath: string): string {
-  if (process.platform === "win32") throw new Error("Python Host Named Pipe transport is not implemented");
+  if (process.platform === "win32") throw new Error("The local Python Host supports macOS and Linux only");
   return `unix://${socketPath}`;
 }
 
@@ -557,7 +631,7 @@ export class PythonHostClient {
   private readonly client: HostStub;
   private readonly connectTimeoutMs: number;
   private readonly metadata = new grpc.Metadata();
-  private readonly streams = new Set<grpc.ClientReadableStream<HostEvent>>();
+  private readonly streams = new Set<grpc.ClientReadableStream<HostEvent | HostTransportNotification>>();
   private connected = false;
 
   constructor(options: PythonHostClientOptions) {
@@ -600,6 +674,45 @@ export class PythonHostClient {
     return this.call<HostHealth>("health", {});
   }
 
+  async getSettings(): Promise<Record<string, unknown>> {
+    const result = await this.call<{ settingsJson: string }>("getSettings", {});
+    return JSON.parse(result.settingsJson) as Record<string, unknown>;
+  }
+
+  async setSettings(settings: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const result = await this.call<{ settingsJson: string }>("setSettings", {
+      settingsJson: JSON.stringify(settings),
+    });
+    return JSON.parse(result.settingsJson) as Record<string, unknown>;
+  }
+
+  async getState(namespace: string, key: string): Promise<unknown | undefined> {
+    const result = await this.call<{ found: boolean; valueJson: string }>("getState", {
+      namespace,
+      key,
+    });
+    return result.found ? JSON.parse(result.valueJson) : undefined;
+  }
+
+  async updateState(
+    namespace: string,
+    key: string,
+    value: unknown,
+    mergeObject = false,
+  ): Promise<unknown> {
+    const result = await this.call<{ valueJson: string }>("updateState", {
+      namespace,
+      key,
+      valueJson: JSON.stringify(value),
+      mergeObject,
+    });
+    return JSON.parse(result.valueJson);
+  }
+
+  deleteState(namespace: string, key: string): Promise<{ deleted: boolean }> {
+    return this.call("deleteState", { namespace, key });
+  }
+
   handshake(principal: string, clientName = "pi-desktop", clientVersion = "0.21.0"): Promise<HostHandshake> {
     return this.call("handshake", {
       protocolVersion: PROTOCOL_VERSION,
@@ -609,8 +722,8 @@ export class PythonHostClient {
     });
   }
 
-  createSession(projectRoot: string, title: string, idempotencyKey?: string): Promise<HostSession> {
-    return this.call("createSession", { projectRoot, title, idempotencyKey });
+  createSession(projectRoot: string, title: string, idempotencyKey?: string, isolated = false): Promise<HostSession> {
+    return this.call("createSession", { projectRoot, title, idempotencyKey, isolated });
   }
 
   getSession(sessionId: string): Promise<HostSession> {
@@ -802,6 +915,102 @@ export class PythonHostClient {
 
   getTurn(turnId: string): Promise<HostTurnResult> {
     return this.call("getTurn", { turnId });
+  }
+
+  appendMessage(input: { sessionId: string; turnId?: string; message: unknown }): Promise<{ ok: boolean; duplicate: boolean }> {
+    return this.call("appendMessage", {
+      sessionId: input.sessionId,
+      turnId: input.turnId ?? "",
+      messageJson: JSON.stringify(input.message),
+    });
+  }
+
+  recordUsage(input: { sessionId: string; turnId: string; usage: unknown }): Promise<{ ok: boolean }> {
+    return this.call("recordUsage", {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      usageJson: JSON.stringify(input.usage),
+    });
+  }
+
+  saveInflightMessage(input: { sessionId: string; turnId?: string; message: unknown }): Promise<{ ok: boolean; saved: boolean }> {
+    return this.call("saveInflightMessage", {
+      sessionId: input.sessionId,
+      turnId: input.turnId ?? "",
+      messageJson: JSON.stringify(input.message),
+    });
+  }
+
+  recoverInflightMessages(): Promise<{ ok: boolean; count: number }> {
+    return this.call("recoverInflightMessages", {});
+  }
+
+  queuePush(input: Omit<HostQueueEntry, "createdAt" | "position" | "priority"> & { id?: string }): Promise<HostQueueEntry> {
+    return this.call("queuePush", {
+      id: input.id,
+      sessionId: input.sessionId,
+      principal: input.principal,
+      idempotencyKey: input.idempotencyKey,
+      inputHash: input.inputHash,
+      content: input.content,
+      attachmentsJson: input.attachments === undefined ? undefined : JSON.stringify(input.attachments),
+      sessionMessageId: input.sessionMessageId,
+      userMessageId: input.userMessageId,
+      voiceOriginJson: input.voiceOrigin === undefined ? undefined : JSON.stringify(input.voiceOrigin),
+      permissionMode: input.permissionMode,
+    });
+  }
+
+  async queueList(sessionId?: string): Promise<{ entries: HostQueueEntry[] }> {
+    const result = await this.call<{ entries: Array<Record<string, unknown>> }>("queueList", { sessionId });
+    return { entries: result.entries.map((entry) => ({
+      id: String(entry.id), sessionId: String(entry.sessionId), principal: String(entry.principal),
+      idempotencyKey: entry.idempotencyKey ? String(entry.idempotencyKey) : undefined,
+      inputHash: String(entry.inputHash), content: String(entry.content),
+      attachments: entry.attachmentsJson ? JSON.parse(String(entry.attachmentsJson)) : undefined,
+      sessionMessageId: entry.sessionMessageId ? String(entry.sessionMessageId) : undefined,
+      userMessageId: entry.userMessageId ? String(entry.userMessageId) : undefined,
+      voiceOrigin: entry.voiceOriginJson ? JSON.parse(String(entry.voiceOriginJson)) : undefined,
+      permissionMode: String(entry.permissionMode), position: Number(entry.position),
+      priority: Number(entry.priority) || undefined, createdAt: String(entry.createdAt),
+    })) };
+  }
+
+  queueRemove(id: string): Promise<{ removed: boolean }> {
+    return this.call("queueRemove", { id });
+  }
+
+  queuePrioritize(id: string): Promise<HostQueueEntry> {
+    return this.call("queuePrioritize", { id });
+  }
+
+  queueReorder(id: string, direction: "up" | "down"): Promise<{ moved: boolean }> {
+    return this.call("queueReorder", { id, direction });
+  }
+
+  async listNotifications(input: { unreadOnly?: boolean; limit?: number } = {}): Promise<{ notifications: HostNotification[]; unreadCount: number }> {
+    const result = await this.call<{ notifications: Array<Record<string, unknown>>; unreadCount: number }>("listNotifications", input);
+    return {
+      unreadCount: result.unreadCount,
+      notifications: result.notifications.map((item) => ({
+        id: String(item.id), kind: String(item.kind), sessionId: String(item.sessionId),
+        sessionTitle: String(item.sessionTitle), turnId: String(item.turnId),
+        errorCode: item.errorCode ? String(item.errorCode) : undefined,
+        createdAt: String(item.createdAt), readAt: item.readAt ? String(item.readAt) : null,
+      })),
+    };
+  }
+
+  markNotificationRead(id: string): Promise<{ ok: boolean }> {
+    return this.call("markNotificationRead", { id });
+  }
+
+  markAllNotificationsRead(): Promise<{ ok: boolean }> {
+    return this.call("markAllNotificationsRead", {});
+  }
+
+  clearNotifications(): Promise<{ ok: boolean }> {
+    return this.call("clearNotifications", {});
   }
 
   beginTask(parent: HostTurnAdmission, taskId: string, parentToolCallId: string): Promise<HostExecutionTask> {
@@ -1057,6 +1266,38 @@ export class PythonHostClient {
 
   resolveProviderSecret(input: HostResolveProviderSecretRequest): Promise<HostResolveProviderSecretResponse> {
     return this.call("resolveProviderSecret", input);
+  }
+
+  reorderProviders(input: { id: string; targetId: string; placement: "before" | "after" }): Promise<{ moved: boolean }> {
+    return this.call("reorderProviders", input);
+  }
+
+  async listProviderModels(providerId?: string): Promise<{ models: unknown[] }> {
+    const result = await this.call<{ modelsJson: string }>("listProviderModels", { providerId });
+    return { models: JSON.parse(result.modelsJson) as unknown[] };
+  }
+
+  async cacheProviderModels(providerId: string, models: unknown[], complete: boolean): Promise<{ models: unknown[]; cached: number }> {
+    const result = await this.call<{ modelsJson: string; cached: number }>("cacheProviderModels", {
+      providerId, modelsJson: JSON.stringify(models), complete,
+    });
+    return { models: JSON.parse(result.modelsJson) as unknown[], cached: result.cached };
+  }
+
+  setSecret(secretRef: string, value: string): Promise<{ ok: boolean; has: boolean }> {
+    return this.call("setSecret", { secretRef, value });
+  }
+
+  deleteSecret(secretRef: string): Promise<{ ok: boolean; has: boolean }> {
+    return this.call("deleteSecret", { secretRef });
+  }
+
+  hasSecret(secretRef: string): Promise<{ has: boolean }> {
+    return this.call("hasSecret", { secretRef });
+  }
+
+  getSecret(secretRef: string): Promise<{ value: string; has: boolean }> {
+    return this.call("getSecret", { secretRef });
   }
 
   setCredential(
@@ -1392,8 +1633,90 @@ export class PythonHostClient {
     });
   }
 
+  async configSyncGetState<T = unknown>(): Promise<T> {
+    return this.configSyncCall<T>("configSyncGetState");
+  }
+
+  async configSyncTest<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncTest", params);
+  }
+
+  async configSyncConfigure<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncConfigure", params);
+  }
+
+  async configSyncSyncNow<T = unknown>(): Promise<T> {
+    return this.configSyncCall<T>("configSyncSyncNow");
+  }
+
+  async configSyncPause<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncPause", params);
+  }
+
+  async configSyncUnlock<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncUnlock", params);
+  }
+
+  async configSyncApprove<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncApprove", params);
+  }
+
+  async configSyncReject<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncReject", params);
+  }
+
+  async configSyncMapProject<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncMapProject", params);
+  }
+
+  async configSyncListHistory<T = unknown>(): Promise<T> {
+    return this.configSyncCall<T>("configSyncListHistory");
+  }
+
+  async configSyncRestore<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncRestore", params);
+  }
+
+  async configSyncChangePassword<T = unknown>(params: Record<string, unknown>): Promise<T> {
+    return this.configSyncCall<T>("configSyncChangePassword", params);
+  }
+
+  async configSyncDisconnect<T = unknown>(): Promise<T> {
+    return this.configSyncCall<T>("configSyncDisconnect");
+  }
+
+  async executeDesktopRpc<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const response = await this.call<{ resultJson: string }>("executeDesktopRpc", {
+      method,
+      paramsJson: JSON.stringify(params),
+    });
+    return JSON.parse(response.resultJson) as T;
+  }
+
+  private async configSyncCall<T>(
+    method: keyof Pick<HostStub,
+      "configSyncGetState" | "configSyncTest" | "configSyncConfigure" | "configSyncSyncNow" |
+      "configSyncPause" | "configSyncUnlock" | "configSyncApprove" | "configSyncReject" |
+      "configSyncMapProject" | "configSyncListHistory" | "configSyncRestore" |
+      "configSyncChangePassword" | "configSyncDisconnect">,
+    params: Record<string, unknown> = {},
+  ): Promise<T> {
+    const response = await this.call<{ resultJson: string }>(method, {
+      paramsJson: JSON.stringify(params),
+    });
+    return JSON.parse(response.resultJson) as T;
+  }
+
   subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
     const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
+    this.streams.add(stream);
+    stream.once("close", () => this.streams.delete(stream));
+    stream.once("error", () => this.streams.delete(stream));
+    return stream;
+  }
+
+  subscribeNotifications(): grpc.ClientReadableStream<HostTransportNotification> {
+    const stream = this.client.subscribeNotifications({}, this.metadata);
     this.streams.add(stream);
     stream.once("close", () => this.streams.delete(stream));
     stream.once("error", () => this.streams.delete(stream));
@@ -1407,7 +1730,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "importProjectGroups" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "configSyncGetState" | "configSyncTest" | "configSyncConfigure" | "configSyncSyncNow" | "configSyncPause" | "configSyncUnlock" | "configSyncApprove" | "configSyncReject" | "configSyncMapProject" | "configSyncListHistory" | "configSyncRestore" | "configSyncChangePassword" | "configSyncDisconnect" | "executeDesktopRpc">, request: Request, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
         signal?.removeEventListener("abort", abort);

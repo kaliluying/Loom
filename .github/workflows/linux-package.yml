@@ -24,31 +24,18 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
 
       - name: Prepare package inputs
-        # Mirrors release.yml: build host-core with --locked so a drifted
-        # Cargo.lock fails here instead of being silently rewritten by the
-        # desktop `build:host-release` script, which does not pass --locked.
+        # Build the self-contained Python Host bundle before packaging.
         run: |
           set -euo pipefail
-          cargo build --release --locked -p host-core &
-          host_build_pid=$!
-          trap 'kill "$host_build_pid" 2>/dev/null || true' EXIT
-
+          uv sync --locked --directory apps/python-host
           pnpm install --frozen-lockfile
           pnpm --filter '@pi-desktop/desktop^...' --fail-if-no-match build
 
-          wait "$host_build_pid"
-          trap - EXIT
-
       - name: Build Linux packages
         run: pnpm --filter @pi-desktop/desktop run dist:linux -- --x64
-
-      - name: Verify Linux host glibc floor
-        run: node scripts/check-linux-host-glibc.mjs target/release/pi-desktop-host-core
 
       - name: Install RPM inspection tools
         run: |
@@ -69,7 +56,7 @@ jobs:
             exit 1
           fi
           grep -Fx '/opt/PI-Desktop/resources/app.asar' "$rpm_file_list" >/dev/null
-          grep -Fx '/opt/PI-Desktop/resources/bin/pi-desktop-host-core' "$rpm_file_list" >/dev/null
+          grep -Fx '/opt/PI-Desktop/resources/python-host' "$rpm_file_list" >/dev/null
           grep -Fx '/usr/share/applications/pi-desktop.desktop' "$rpm_file_list" >/dev/null
           grep -Fx '/usr/share/icons/hicolor/512x512/apps/pi-desktop.png' "$rpm_file_list" >/dev/null
 

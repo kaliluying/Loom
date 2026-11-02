@@ -75,11 +75,7 @@ test("release runners validate tags without a separate job barrier", () => {
 });
 
 test("release preparation overlaps independent work and avoids duplicate builds", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /cargo build --release --locked -p host-core &/,
-  );
-  assert.match(releaseWorkflowSource, /wait "\$host_build_pid"/);
+  assert.match(releaseWorkflowSource, /uv sync --locked --directory apps\/python-host/);
   assert.match(
     releaseWorkflowSource,
     /pnpm --filter '@pi-desktop\/desktop\^\.\.\.' --fail-if-no-match build/,
@@ -88,6 +84,8 @@ test("release preparation overlaps independent work and avoids duplicate builds"
   // builds the desktop app's workspace dependencies.
   const buildJob = releaseWorkflowSource.match(/^  build:\n[\s\S]*?(?=^  publish:)/m)?.[0];
   assert.ok(buildJob, "release build job is missing");
+  const desktopBuild = buildJob.split("\n  pi-host-bundle:", 1)[0];
+  assert.doesNotMatch(desktopBuild, /(?:^|\n)\s*(?:cargo build|run: node scripts\/check-linux-host-glibc)/);
   assert.doesNotMatch(buildJob, /run: pnpm build:js/);
 });
 
@@ -443,7 +441,6 @@ test("macOS signing instrumentation stays out of the Windows and Linux lanes", (
     releaseWorkflowSource.match(new RegExp(`- name: ${name}[^]*?(?=\\n      - name:)`))?.[0] ??
     "";
   assert.doesNotMatch(stepBlock("Package installers"), instrumentation);
-  assert.doesNotMatch(stepBlock("Verify Linux host-core glibc floor"), instrumentation);
   assert.doesNotMatch(stepBlock("Export Linux ASAR release asset"), instrumentation);
   // The unsigned macOS debug lane reports its bundle size but must not gain a
   // signing identity, notarization, or publishing behaviour.

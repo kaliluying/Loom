@@ -67,17 +67,17 @@
 - **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
 - **Acceptance:** Isolated cross-language capability path. **Milestone:**
   Python migration slice 1. Normal desktop integration, installer distribution
-  and Windows transport remain outside this gate.
+  and local Windows desktop transport remain outside this gate.
 - **Status:** Automated Node and Electron Main process scenarios; candidate
   results recorded in the slice plan after validation.
 
 ### E2E-PYTHON-HOST-session-capability-surface
 
 - **Expected:** Python Host session projections advertise
-  `canEditMessages: false`, so the Renderer omits branch and message-edit
-  actions. A direct unsupported `session.fork` call fails with
-  `CAPABILITY_UNAVAILABLE` instead of returning an empty session that can
-  crash the Renderer.
+  `canEditMessages: false`, so the Renderer omits message-edit actions while
+  branch/fork remains available. A direct `session.fork` call returns a child
+  Session with the requested message prefix and never returns an empty child
+  for a valid source.
 - **Coverage:** `apps/desktop/test/python-host-session-organization.test.mjs`
   and `apps/desktop/test/python-host-retire-rust-host.test.mjs`.
 
@@ -590,7 +590,7 @@
   intercepts relaunch to inspect its result, then explicitly starts another isolated
   child; it does not launch the user's desktop. The same bootstrap harness
   exercises missing-default recovery without showing native dialogs.
-  `storage-maintenance.test.mjs` and Rust `data_relocation` tests cover rollback
+  `storage-maintenance.test.mjs` and Python `test_relocation.py` cover rollback
   and path/filesystem boundaries.
 
 
@@ -914,7 +914,7 @@
   running and retains its second prompt and reply. No live tail is overwritten.
   A whole-session fork and a fork within the active tool loop remain rejected.
   A navigation during the fork response records the child without stealing focus.
-- **Coverage:** Host fork regression, renderer session-fork-running tests,
+- **Coverage:** Python Host fork regression, renderer session-fork-running tests,
   session IPC contract tests, and real-model desktop acceptance. A local model
   fixture or mocked component result is not real-model acceptance evidence.
 
@@ -1245,8 +1245,8 @@
   active while the broader desktop suite remains planned.
 - General performance / stress testing (post-MVP); bounded regression checks
   for desktop responsiveness are covered by the relevant functional scenarios.
-- Native Windows/Linux release qualification (published artifacts exist; native
-  qualification gaps remain documented).
+- Native Windows Desktop qualification is not applicable; Linux release qualification
+  remains covered by the published Linux lanes.
 - Hostile-plugin sandbox scenarios. Publisher provenance and the marketplace
   download boundary are now in scope (E2E-024R through E2E-024V); basic
   browse/install/update flows were already part of the catalog.
@@ -1297,7 +1297,7 @@ levels does not waive the relevant E2E gate.
 
 | Requirement | Detail |
 |---|---|
-| Platform | macOS arm64 and Intel x64, Windows x64, and Linux x64 and arm64 release targets (D126/D285, D638 / ADR 0318) |
+| Platform | macOS arm64 and Intel x64, and Linux x64 and arm64 release targets (D126/D285, D638 / ADR 0318) |
 | Profile | Clean `~/.pi-desktop` profile (no prior config) |
 | Fixtures | Sample project directory (`examples/fixtures/sample-project/`) |
 | Sample plugin | `examples/plugins/hello` loaded from local path |
@@ -1470,7 +1470,7 @@ identify the platform validation still needed.
   arm64 `ubuntu-22.04-arm` runner is available to the repository.
 - **Steps**: 1) Run the tag release workflow. 2) Confirm the arm64 lane ran on
   an `aarch64` runner and that the packaged
-  `target/release/pi-desktop-host-core` is an AArch64 binary. 3) Inspect the
+  the bundled Python Host is built for AArch64. 3) Inspect the
   published Release assets for `PI-Desktop-X.Y.Z-linux-arm64.AppImage`,
   `pi-desktop_X.Y.Z_arm64.deb`, `pi-desktop-X.Y.Z-aarch64.rpm`,
   `PI-Desktop-X.Y.Z-linux-arm64.asar`, and
@@ -1479,7 +1479,7 @@ identify the platform validation still needed.
   `latest-linux-arm64.yml` lists the arm64 one. 5) Install the arm64 AppImage,
   deb, or rpm on an arm64 Linux machine and launch it.
 - **Expected**: Both feeds describe exactly one architecture-labelled AppImage
-  each, the arm64 packages carry an arm64 host-core, the app starts on arm64
+  each, the arm64 packages carry an arm64 Python Host, the app starts on arm64
   Linux, and merging the lanes never replaces the x64 feed with the arm64 one.
 - **Specs linked**: `06-delivery/06-release-runbook.md`, `01-product/01-product-scope.md`
 - **Acceptance**: Quality (release artifact and packaging compatibility)
@@ -1564,7 +1564,7 @@ identify the platform validation still needed.
   `Developer ID Application: XingYu Liu (DUV63RKYTW)`. 3) Run
   `codesign --verify --deep --strict --verbose=2`,
   `spctl --assess --type execute --verbose=4`, and `xcrun stapler validate`
-  against the app, including `Contents/Resources/bin/pi-desktop-host-core`.
+  against the app, including `Contents/Resources/python-host`.
   4) Confirm the app stapler shim retries only `xcrun stapler staple` up to six
   total attempts after the app submission is accepted, then confirm the
   workflow's DMG step reported an Apple notary status of `Accepted` and run
@@ -6187,7 +6187,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 - **Preconditions**: Native notifications are supported; sessions A and B
   exist; the main window can be focused, unfocused, hidden, and minimized. A
-  Windows run uses the NSIS-installed app or the standard development command.
+  Cross-platform native notification qualification is limited to supported macOS/Linux Desktop lanes.
 - **Steps**: 1) Keep the app focused on A and complete a turn in A. 2) While
   still focused on A, complete a turn in B. 3) Unfocus the app while A remains
   current and complete another turn in A. 4) Let A's notification move into
@@ -6378,18 +6378,15 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   plugin detail sheet close button. The titlebar and right-side control band
   share one continuous 1px `border-subtle` separator; the control band's
   leading divider uses the same token and its bottom edge does not disappear
-  under the window buttons. Unknown actions fail closed. The installed Windows
-  taskbar button and Start menu shortcut use the PI-Desktop icon, never
-  Electron's default icon. Each package contains the target-native host binary
-  (`.exe` only on Windows). Passing this scenario on Windows/Linux proves
-  shell readiness, not first-release qualification.
+  under the window buttons. Unknown actions fail closed. Passing this scenario
+  on Linux proves shell readiness, not first-release qualification.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/01-ui-ia.md`, `04-ux/02-i18n-english-first.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/08-component-spec.md`,
   `04-ux/09-interaction-patterns.md`, `06-delivery/06-release-runbook.md`,
   `08-meta/decisions-log.md` (D118, D121, D129, D357)
 - **Acceptance**: A (app startup), Quality
-- **Milestone**: M5 on macOS; post-MVP release qualification on Windows/Linux
+- **Milestone**: M5 on macOS; post-MVP release qualification on Linux
 - **Status**: Unit-covered (`window-menu.test.mjs`,
   `development-branding.test.mjs`); Electron boot probe covers
   platform bridge, native menu installation, and the pre-render maximize
@@ -6435,7 +6432,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `08-meta/decisions-log.md` (D216, D230, D256), ADR 0078, ADR 0090,
   ADR 0123
 - **Acceptance**: A (app startup), Quality
-- **Milestone**: M5 on Windows/Linux (release qualification)
+- **Milestone**: M5 on Linux (release qualification)
 - **Status**: Themed renderer path, broker fallback, and Main close/quit choices
   are covered by `lifecycle-confirmation-dialog-user-path.test.mjs`,
   `lifecycle-dialog-broker.test.mjs`, and `lifecycle-close-behavior-runtime.test.mjs`;
@@ -6451,12 +6448,12 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   title/body. While it is open, issue a second Quit request and verify the same
   decision remains pending: no duplicate dialog and no shutdown bypass. Exercise
   Escape and a backdrop click; confirm the window, tray, host-core, and sidecar
-  remain. 3) Repeat and Confirm; verify ordered shutdown. 4) On Windows/Linux
+  remain. 3) Repeat and Confirm; verify ordered shutdown. 4) On Linux
   with close behavior unset, close the window. Verify the themed D230 dialog
   offers Cancel / Close to tray / Quit: cancel leaves the preference unset, and
   choosing Quit causes no second dialog. 5) Launch with `PI_DESKTOP_BOOT_PROBE=1`
   (and supervision/capture equivalents) and confirm `app.quit()` exits without a
-  dialog. 6) On packaged Windows NSIS or Linux AppImage, restart to install an
+  dialog. 6) On packaged Linux AppImage, restart to install an
   update; confirm no quit warning appears and the installer completes upgrade
   and relaunch.
 - **Expected**: Accidental explicit quit is cancellable. Repeated quit requests
@@ -6490,11 +6487,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   automatic check or invoke Check for Updates from the application menu /
   Settings → Info.
 - **Expected**: Update state reports `available` (manual platforms) or
-  advances through in-app download for packaged macOS, Windows NSIS, and
-  Linux AppImage with `availableVersion` equal to the newer stable tag. A
-  Windows portable ZIP run stays on the manual notify-and-link path and must
-  not download or run the NSIS installer; a legacy portable executable is
-  likewise manual when `PORTABLE_EXECUTABLE_FILE` is present. The
+  advances through in-app download for packaged macOS and Linux AppImage with `availableVersion` equal to the newer stable tag. A
+  supported macOS and Linux packages use the configured update path. The
   client must not report up-to-date merely because no newer release shares the
   same `rc` prerelease channel.
 - **Specs linked**: `04-ux/09-interaction-patterns.md`,
@@ -7948,7 +7942,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 #### E2E-092: Packaged runtime is self-contained without duplicate dependencies
 
-- **Preconditions**: Native macOS arm64 and Intel x64, Windows x64, and Linux
+- **Preconditions**: Native macOS arm64 and Intel x64, and Linux
   x64 packages built from clean release-host directories; a clean application
   profile;
   English and zh-CN available; external network access can be disabled while
@@ -7962,9 +7956,9 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      modules, source maps, tests/examples/declarations, Chromium locales, and
      native prebuild targets.
   3. On each macOS package, run `file` (or `lipo -info`) against the app
-     executable and `Resources/bin/pi-desktop-host-core`; confirm arm64 and
+     executable and `Resources/python-host`; confirm arm64 and
      x86_64 packages contain only their declared architecture and that the
-     Rust host matches the Electron app. Confirm the shared
+     Python Host bundle matches the Electron app. Confirm the shared
      `apps/desktop/package.json` macOS configuration produces arm64 assets named
      `PI-Desktop-X.Y.Z-arm64.dmg` and `PI-Desktop-X.Y.Z-arm64-mac.zip`, while
      the Intel assets use `PI-Desktop-X.Y.Z-x64.dmg` and
@@ -8853,29 +8847,6 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `truncate_from_refreshes_the_stamped_revision`,
   `truncate_from_rpc_cuts_without_shipping_the_kept_prefix`. Desktop journey
   remains Draft.
-
-#### E2E-247: Windows host-core exits after stdin EOF and oversize RPCs fail immediately
-
-- **Preconditions**: Windows host-core with the Alt+Space keyboard hook
-  installed; a JSON-RPC request whose NDJSON line exceeds 64 MiB.
-- **Steps**: 1) Send stdin EOF to a running host-core. 2) From Electron, call
-  a host method whose stringified payload exceeds 64 MiB. 3) If a line still
-  reaches host-core, inspect the `LIMIT_EXCEEDED` reply id.
-- **Expected**: After stdin EOF, host-core exits without waiting 130 s. The
-  Windows keyboard hook does not keep the stdout writer alive. Electron
-  rejects the oversize call with `LIMIT_EXCEEDED` before `stdin.write`. A
-  host-side oversize reply uses the request id peeked from the prefix, not
-  `null`. The UI error is not `host RPC timeout`.
-- **Specs linked**: `03-runtime/07-process-model.md`,
-  `03-runtime/06-host-rpc-protocol.md` §7, ADR 0217, D391
-- **Acceptance**: Quality
-- **Milestone**: M6
-- **Status**: Covered by unit and source-contract tests (2026-09-11):
-  `start_does_not_keep_the_stdout_channel_open`,
-  `peek_jsonrpc_id_reads_a_string_id_from_a_truncated_prefix`,
-  `apps/desktop/test/windows-host-runtime.test.mjs` (weak sender),
-  `apps/desktop/test/rpc-lifecycle-contract.test.mjs` (client precheck),
-  `packages/shared/src/rpc-limits.test.ts`. Desktop journey remains Draft.
 
 #### E2E-248: Subagent details open as closable work-panel tabs with a read-only composer
 
@@ -11080,7 +11051,6 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | F — Persistence (plugin session import visibility) | E2E-257 |
 | G — Plugins (session import visibility) | E2E-257 |
 | Quality (plugin session import visibility) | E2E-257 |
-| Quality (Windows updater cache) | E2E-260 |
 | G — Plugins (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | Security (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | Quality (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
@@ -11128,13 +11098,12 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | M2 (IME slash alias) | E2E-255 |
 | M5 (Skill residency) | E2E-254 |
 | M6 | E2E-104, E2E-105, E2E-106, E2E-107, E2E-108, E2E-109, E2E-110, E2E-111, E2E-112, E2E-113, E2E-114, E2E-115, E2E-116, E2E-117, E2E-118, E2E-119, E2E-120, E2E-103, E2E-172 |
-| M6+ | E2E-121, E2E-122, E2E-148, E2E-150, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-160, E2E-161, E2E-162, E2E-163, E2E-166, E2E-168, E2E-173, E2E-174, E2E-176, E2E-179, E2E-196a, E2E-196b, E2E-196c, E2E-198, E2E-199, E2E-200, E2E-202, E2E-203, E2E-205, E2E-209, E2E-SETTINGS-inline-capability-imports, E2E-210, E2E-UPDATE-preference-and-once-only-reminder, E2E-212, E2E-213, E2E-214, E2E-215, E2E-216, E2E-217, E2E-218, E2E-259, E2E-219, E2E-257, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-PLUGIN-fs-root-follows-the-calling-session, E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ | E2E-121, E2E-122, E2E-148, E2E-150, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-160, E2E-161, E2E-162, E2E-163, E2E-166, E2E-168, E2E-173, E2E-174, E2E-176, E2E-179, E2E-196a, E2E-196b, E2E-196c, E2E-198, E2E-199, E2E-200, E2E-202, E2E-203, E2E-205, E2E-209, E2E-SETTINGS-inline-capability-imports, E2E-210, E2E-UPDATE-preference-and-once-only-reminder, E2E-212, E2E-213, E2E-214, E2E-215, E2E-216, E2E-218, E2E-259, E2E-219, E2E-257, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-PLUGIN-fs-root-follows-the-calling-session, E2E-SUBAGENT-resume-a-settled-delegation |
 | M6+ (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+ (Selected model order) | E2E-MODEL-selected-order-persists |
 | M6+ (MCP server timeout override) | E2E-261 |
 | M6+ (Destination loading and focus) | E2E-087b |
 | M6+ (Session list responsiveness) | E2E-SESSION-list-refresh-keeps-desktop-responsive |
-| M6+ (Windows updater cache) | E2E-260 |
 | M6+ (Independent session communication) | E2E-SESSION-independent-top-level-communication, E2E-SESSION-hover-card-model-and-links |
 | M5 (Chat file references) | E2E-CHAT-shorthand-file-ref-opens-the-matching-file, E2E-CHAT-file-ref-opens-the-surface-that-owns-it |
 | M5 (Composer deep file mentions) | E2E-COMPOSER-deep-file-mentions |
@@ -15108,43 +15077,10 @@ are withdrawn with ADR 0165.
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft
 
-#### E2E-211: Windows portable ZIP launches after extraction (D603)
-
-- **Preconditions**: A Windows x64 tag or `dist:win` package has produced both
-  `PI-Desktop-Setup-<version>.exe` and `PI-Desktop-Portable-<version>.zip` from
-  the shared electron-builder config; a clean user profile is available; the
-  account is a standard user without administrator elevation.
-- **Steps**: 1) Inspect the release directory and `latest.yml`. 2) Extract the
-  portable ZIP to a user-writable directory without running the NSIS installer.
-  3) Launch the extracted `PI-Desktop.exe`. 4) Confirm there is no
-  administrator prompt and that the running app has the PI-Desktop icon and
-  taskbar entry. 5) Open Settings → Info and confirm Manual is selected by
-  default; briefly select Automatic to inspect its replacement warning, then
-  restore Manual. 6) Invoke Check for Updates. 7) Confirm Settings → Info offers
-  the releases page rather than Restart to update. 8) Quit and relaunch the
-  extracted executable.
-- **Expected**: Both Windows artifacts are space-free and uploaded. `latest.yml`
-  points at the NSIS installer only. The extracted ZIP app starts without a
-  setup wizard or administrator prompt, keeps the normal PI-Desktop taskbar
-  identity/icon, uses the existing application data directory, and reports
-  update preference `manual` by default and effective update mode `manual`.
-  Its `resources/app-update.yml` points to the same GitHub feed, so the manual
-  check settles as up-to-date or available instead of failing with `ENOENT`.
-  When an update is available, Settings offers the Releases page; it does not
-  download or run `PI-Desktop-Setup-<version>.exe`. Relaunch restores sessions
-  from that same profile.
-- **Specs linked**: `01-product/01-product-scope.md`,
-  `06-delivery/06-release-runbook.md`, `03-runtime/07-process-model.md`,
-  ADR 0197 / D603
-- **Acceptance**: Quality (release packaging)
-- **Milestone**: M6+
-- **Status**: Unit/source-contract covered (`auto-update.test.mjs`); native
-  Windows launch remains runner validation (run only in a capable environment when this surface changes)
-
 #### E2E-UPDATE-preference-and-once-only-reminder
 
 - **Preconditions**: A disposable packaged profile on a supported automatic
-  installer lane and a Windows portable ZIP profile. The update discovery path
+  installer lane and a supported packaged profile. The update discovery path
   can provide the same stable available version across repeated checks without
   running a production installer.
 - **Steps**: 1) Open Settings → Info on the installed package and confirm
@@ -15158,24 +15094,21 @@ are withdrawn with ADR 0165.
   verify the transfer is cancelled and the update will not install on quit.
   Restart, check the same version again, and verify it remains dismissed and
   does not download. Then surface a newer version and verify automatic
-  downloading resumes. 6) Launch the portable ZIP profile and confirm Manual
-  is the default; inspect the warning before explicitly selecting Automatic.
+  downloading resumes.
 - **Expected**: The preference persists per installation. Manual performs
   discovery only and stores the last reminded version so repeated checks and
   app restarts do not repeat the notice; the Info row remains actionable. A
   dismissed version stays ignored across restarts in either mode. In-app
   dismissal cancels an active transfer and prevents install-on-quit for that
   version; a newer release clears the dismissal and resumes automatic delivery.
-  ZIP and legacy portable builds default to Manual, and Automatic is an
-  explicit, warned opt-in that can replace the extracted copy with NSIS.
+  Supported packaged builds use the update policy for their installer lane.
 - **Specs linked**: `03-runtime/07-process-model.md`,
   `04-ux/09-interaction-patterns.md`, ADR 0022 / D628
 - **Acceptance**: Quality (settings interaction and release safety)
 - **Milestone**: M6+
 - **Status**: Setting selection/persistence covered by
   `pnpm test:e2e:settings-scroll`; dismissal and download cancellation covered
-  by `updater-controller.test.mjs`. Packaged Windows installer journey remains
-  runner validation.
+  by `updater-controller.test.mjs`. Supported-package installer journey remains runner validation.
 
 #### E2E-213: The first Composer model menu paint keeps configured aliases
 
@@ -15287,27 +15220,6 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (sessions), Security, Quality
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
-
-#### E2E-217: Windows host starts on a clean x64-emulated ARM64 install
-
-- **Preconditions**: A clean Windows 11 x64 or ARM64 machine/profile without a
-  separately installed Visual C++ Redistributable, Node.js, or another local
-  agent runtime; the x64 NSIS installer is available.
-- **Steps**: 1) Install PI-Desktop. 2) Launch it for the first time. 3) Wait
-  for the startup splash to yield to the main shell. 4) Inspect the runtime
-  logs, then open Settings → Info.
-- **Expected**: The bundled x64 `pi-desktop-host-core.exe` starts and completes
-  `app.handshake` without `0xC0000135` (`STATUS_DLL_NOT_FOUND`), the shell does
-  not remain on “Can't reach the local service”, host status is healthy, and
-  Settings → Info reports the host version instead of `host unknown`. The
-  package uses the statically linked MSVC CRT; no separate runtime installer
-  is required. Native Windows ARM64 artifacts remain out of scope.
-- **Specs linked**: `03-runtime/07-process-model.md`,
-  `06-delivery/06-release-runbook.md`
-- **Acceptance**: A (app startup), Quality (clean-install packaging)
-- **Milestone**: M6+
-- **Status**: Source-contract-covered; clean-machine Windows x64 and ARM64
-  qualification remains runner validation (run only in a capable environment when this surface changes)
 
 #### E2E-218: An installed Composer transform preserves inline attachment chips
 
@@ -18885,16 +18797,6 @@ renderer's durable transcript reads. No real model or provider is contacted.
   `official-native-search.test.ts`; shared route tests reject lookalike hosts,
   unsafe URLs and unknown gateways. The UI fixture does not prove Host/SQLite
   persistence or live provider availability.
-
-#### E2E-260: Windows updater cache can be relocated and reclaimed safely
-
-- **Preconditions:** Packaged Windows x64 NSIS install, isolated user profile, and a writable cache directory on a non-system volume. Use a local updater-feed fixture; do not contact GitHub or a paid service.
-- **Steps:** 1) Seed the legacy `%LOCALAPPDATA%` updater cache with `installer.exe`, `current.blockmap`, and a staged update. 2) Launch with `PI_DESKTOP_UPDATE_CACHE_DIR` set to the isolated cache base. 3) Confirm Main adopts the baselines and staged update into the configured cache and removes the legacy cache. 4) Complete the staged update and launch the new version. 5) When the fixture reports no newer version, inspect the configured cache.
-- **Expected:** `app-update.yml` determines the cache subdirectory; the pending update and differential baselines survive relocation; when the running version is current only `pending/` is removed, while `installer.exe` and `current.blockmap` remain for the next delta. The default path remains unchanged when the override is unset. The app does not write the download into `Program Files`.
-- **Specs:** `03-runtime/07-process-model.md`, ADR 0022.
-- **Acceptance:** Cache-path, migration, and cleanup unit tests pass; Windows task-candidate validation confirms the updater feed transport, installer handoff, and filesystem behavior without a live release feed.
-- **Milestone:** M6+
-- **Status:** Unit and source-contract covered (`update-cache.test.mjs`, `auto-update.test.mjs`); Windows installer/E2E validation remains required.
 
 ## E2E-OAUTH-pi-installation-identity-and-standalone-load
 

@@ -26,7 +26,7 @@
  * previewed. Use --skip-docs-check only for a deliberate non-release bump.
  *
  * Pushing the tag triggers .github/workflows/release.yml, which builds the
- * macOS / Windows / Linux installers and publishes them to a GitHub Release:
+ * macOS / Linux installers and publishes them to a GitHub Release:
  *
  *   git push origin <branch> v<version>
  */

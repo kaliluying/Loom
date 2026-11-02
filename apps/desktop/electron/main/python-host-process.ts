@@ -1,6 +1,6 @@
 import { createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
@@ -48,11 +48,25 @@ function resolvePythonBinary(root: string): string {
     join(root, "bin", "python"),
     process.resourcesPath ? join(process.resourcesPath, "python-runtime", "bin", "python3") : undefined,
     process.resourcesPath ? join(process.resourcesPath, "python-runtime", "bin", "python") : undefined,
-    join(root, ".venv", "Scripts", "python.exe"),
   ];
   const binary = candidates.find((candidate) => candidate && existsSync(candidate));
   if (binary) return binary;
-  return process.platform === "win32" ? "python.exe" : "python3";
+  return "python3";
+}
+
+export function resolvePythonHostCommand(args: string[] = []): { command: string; args: string[]; cwd: string } {
+  const cwd = resolvePythonHostRoot();
+  return { command: resolvePythonBinary(cwd), args, cwd };
+}
+
+function resolveBuiltinPluginsDir(): string | null {
+  const moduleDirectory = getModuleDirectory(import.meta.url);
+  const candidates = [
+    process.resourcesPath ? join(process.resourcesPath, "plugins") : undefined,
+    join(moduleDirectory, "../../resources/plugins"),
+    join(moduleDirectory, "../../../resources/plugins"),
+  ];
+  return candidates.find((candidate) => candidate && existsSync(candidate)) ?? null;
 }
 
 function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
@@ -93,6 +107,9 @@ export class PythonHostProcess {
 
   async start(): Promise<PythonHostClient> {
     if (this.client?.isAvailable()) return this.client;
+    if (process.platform === "win32") {
+      throw new Error("The local Python Host supports macOS and Linux only.");
+    }
     this.disposing = false;
     assertLinuxGlibcSupported();
     const root = resolvePythonHostRoot();
@@ -128,7 +145,12 @@ export class PythonHostProcess {
             copyFileSync(dbPath, `${dbPath}.bak`);
           } catch {}
         }
-        copyFileSync(rustDbPath, dbPath);
+        for (const suffix of ["-wal", "-shm"]) {
+          try { unlinkSync(`${dbPath}${suffix}`); } catch {}
+        }
+        const temporaryPath = `${dbPath}.migration-${process.pid}.tmp`;
+        copyFileSync(rustDbPath, temporaryPath);
+        renameSync(temporaryPath, dbPath);
         if (existsSync(`${rustDbPath}-wal`) && statSync(`${rustDbPath}-wal`).size > 0) {
           try {
             copyFileSync(`${rustDbPath}-wal`, `${dbPath}-wal`);
@@ -138,7 +160,12 @@ export class PythonHostProcess {
     }
     const authToken = randomBytes(32).toString("hex");
     const pythonBin = resolvePythonBinary(root);
-    const pythonEnv: NodeJS.ProcessEnv = { ...process.env, PYTHONPATH: root };
+    const builtinPlugins = resolveBuiltinPluginsDir();
+    const pythonEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      PYTHONPATH: root,
+      ...(builtinPlugins ? { PI_DESKTOP_BUILTIN_PLUGINS_DIR: builtinPlugins } : {}),
+    };
     delete pythonEnv.PYTHONHOME;
     const binDir = dirname(pythonBin);
     if (existsSync(join(binDir, "..", "lib"))) {

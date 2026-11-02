@@ -25,10 +25,10 @@ const NOTARY_ENV = {
 
 async function writeSignedAppFixture(release) {
   const app = join(release, "mac-arm64", "PI-Desktop.app");
-  const hostCore = join(app, "Contents", "Resources", "bin", "pi-desktop-host-core");
+  const pythonHost = join(app, "Contents", "Resources", "python-host");
   const dmg = join(release, "PI-Desktop-0.14.2-arm64.dmg");
-  await mkdir(join(app, "Contents", "Resources", "bin"), { recursive: true });
-  await writeFile(hostCore, "fixture");
+  await mkdir(pythonHost, { recursive: true });
+  await writeFile(join(pythonHost, "bundle-manifest.json"), '{"entry":"pi_host.server"}\n');
   await writeFile(dmg, "fixture");
   return { app, dmg };
 }
@@ -254,7 +254,7 @@ test("macOS release verification requires a notarized Developer ID app and DMG",
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout, /Notarized Developer ID/);
   assert.match(result.stdout, /PI-Desktop-0\.14\.2-arm64\.dmg/);
-  assert.match(result.stdout, /host-core sidecar/);
+  assert.match(result.stdout, /bundled Python Host/);
   assert.equal(
     await readFile(staplerLog, "utf8"),
     `stapler validate ${app}\nstapler validate ${dmg}\n`,

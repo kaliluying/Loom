@@ -257,7 +257,7 @@ unit/integration 测试；代码 pull request 使用有选择且高价值的 E2E
 
 | 要求 | 详情 |
 |---|---|
-| 平台 | macOS arm64、Intel x64、Windows x64 和 Linux x64 及 arm64 发行目标 (D126/D285、D638 / ADR 0318) |
+| 平台 | macOS arm64、Intel x64 和 Linux x64 及 arm64 发行目标 (D126/D285、D638 / ADR 0318) |
 | 公司简介 | 干净的 `~/.pi-desktop` 配置文件（无需事先配置） |
 | 固定装置 | 示例项目目录 (`examples/fixtures/sample-project/`) |
 | 示例插件 | 从本地路径加载 `examples/plugins/hello` |
@@ -2026,7 +2026,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   的 arm64 `ubuntu-22.04-arm` 运行器。
 - **步骤**：1) 运行标签发布工作流程。2) 确认 arm64 通道运行在
   `aarch64` 运行器上，且打包出的
-  `target/release/pi-desktop-host-core` 是 AArch64 二进制。3) 检查
+  捆绑的 Python Host 为 AArch64 构建。3) 检查
   已发布的 Release 资产中是否有 `PI-Desktop-X.Y.Z-linux-arm64.AppImage`、
   `pi-desktop_X.Y.Z_arm64.deb`、`pi-desktop-X.Y.Z-aarch64.rpm`、
   `PI-Desktop-X.Y.Z-linux-arm64.asar`，以及带 `.sha256` 的
@@ -3057,7 +3057,7 @@ Markdown 源码，不是 `text/html` 负载；对禁用行内 HTML 的外部编�
 
 - **前提**：支持原生通知；会议 A 和 B
   存在；主窗口可以聚焦、不聚焦、隐藏和最小化。一个
-  Windows 运行使用 NSIS 安装的应用程序或标准开发命令。
+  跨平台原生通知验收仅适用于受支持的 macOS/Linux Desktop 通道。
 - **步骤**：1) 让应用程序专注于 A 并在 A 中完成一个回合。2) 当
   仍然专注于 A，在 B 中完成一个回合。3) 在 A 仍然存在时取消应用程序的焦点
 当前并完成 A 中的另一回合。4) 等待 A 的通知进入操作系统通知中心，然后
@@ -3206,9 +3206,7 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
   可在其完整的 46 像素高的命中目标上单击，匹配本机状态，并且
   有易于理解的名称；第一个用户或助理成绩单行从不
   在它们下面绘制，扩展页面标题操作或
-  插件详细信息表关闭按钮。未知操作失败关闭。已安装 Windows 应用的任务栏按钮
-  和“开始”菜单快捷方式使用 PI-Desktop 图标，而不是 Electron 默认图标。每个包装
-  包含目标本机主机二进制文件（`.exe` 仅在 Windows 上）。通过这个场景 Windows/Linux
+  插件详细信息表关闭按钮。未知操作失败关闭。通过这个场景在 Linux
   证明 shell 已准备就绪，而不是首次发布资格。
 - **链接规格**：`03-runtime/01-ipc-protocol.md`，
   `04-ux/01-ui-ia.md`、`04-ux/02-i18n-english-first.md`、
@@ -3264,10 +3262,8 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
   自动检查或从应用程序菜单调用检查更新/
   设置 → 信息。
 - **预期**：更新状态报告 `available`（手动平台）或
-  通过应用内下载 Windows NSIS / Linux AppImage 取得进展
-  `availableVersion` 等于较新的稳定标签。Windows 便携版 ZIP 运行保持手动通知加链接路径，
-  不得下载或运行 NSIS 安装程序；旧便携版 exe 在存在 `PORTABLE_EXECUTABLE_FILE` 时同样
-  保持手动更新。客户不得举报
+  通过应用内下载 macOS / Linux AppImage 取得进展
+  `availableVersion` 等于较新的稳定标签。客户不得举报
   最新只是因为没有较新的版本共享相同的 `rc` 预发行版
   频道。
 - **链接规格**：`04-ux/09-interaction-patterns.md`，
@@ -4168,7 +4164,7 @@ IPC 请求无法关闭。
 #### E2E-196c：macOS 标签工件通过 Gatekeeper 且无需移除隔离属性
 
 - **先决条件**：推送与 `apps/desktop/package.json` 匹配的 `vX.Y.Z` 标签，或手动运行 Release 工作流并保持 `sign_macos: true`（默认）；GitHub Actions 已配置 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID` 密钥；两个本机 macOS 运行器均可用。
-- **步骤**：1) 运行标签工作流。2) 对每个 macOS 架构检查解压后的应用，使用 `codesign -dv --verbose=4` 确认权限为 `Developer ID Application: XingYu Liu (DUV63RKYTW)`。3) 对应用运行 `codesign --verify --deep --strict --verbose=2`、`spctl --assess --type execute --verbose=4` 和 `xcrun stapler validate`，并检查 `Contents/Resources/bin/pi-desktop-host-core`。4) 确认 app stapler shim 只在 app 公证提交被接受后重试 `xcrun stapler staple`，最多六次；再确认工作流的 DMG 步骤报告 Apple 公证状态为 `Accepted`，并对对应的 DMG 运行 `xcrun stapler validate`。5) 在干净的 macOS 配置文件中下载 DMG，将应用移到 `/Applications` 后不清除 `com.apple.quarantine` 直接打开。
+- **步骤**：1) 运行标签工作流。2) 对每个 macOS 架构检查解压后的应用，使用 `codesign -dv --verbose=4` 确认权限为 `Developer ID Application: XingYu Liu (DUV63RKYTW)`。3) 对应用运行 `codesign --verify --deep --strict --verbose=2`、`spctl --assess --type execute --verbose=4` 和 `xcrun stapler validate`，并检查 `Contents/Resources/python-host`。4) 确认 app stapler shim 只在 app 公证提交被接受后重试 `xcrun stapler staple`，最多六次；再确认工作流的 DMG 步骤报告 Apple 公证状态为 `Accepted`，并对对应的 DMG 运行 `xcrun stapler validate`。5) 在干净的 macOS 配置文件中下载 DMG，将应用移到 `/Applications` 后不清除 `com.apple.quarantine` 直接打开。
 - **预期**：每个 macOS 应用通过签名完整性检查，Gatekeeper 报告 `source=Notarized Developer ID`，应用和 DMG 都包含有效的装订票据。DMG 有自己的提交：从未提交过的 DMG 没有票据，装订会以 error 65 失败，因此标签构建绝不能走到该状态。应用可正常打开，无需 `xattr` 命令或“安全性与隐私”覆盖。缺少密钥、提交被拒或装订重试耗尽都会让作业失败。
 - **关联规格**：`06-delivery/06-release-runbook.md`、`05-security/01-security.md`、ADR 0289
 - **验收**：质量、安全
@@ -4195,7 +4191,7 @@ IPC 请求无法关闭。
 
 #### E2E-092：打包的运行时是独立的，没有重复的依赖项
 
-- **先决条件**：本机 macOS arm64 和 Intel x64、Windows x64 及 Linux x64
+- **先决条件**：本机 macOS arm64 和 Intel x64 及 Linux x64
   软件包从干净的发布主机目录构建；干净的应用程序配置文件；
   提供英语和中文版本；可以禁用外部网络访问
   环回仍然可用；与 OpenAI 兼容的确定性环回
@@ -4208,8 +4204,8 @@ IPC 请求无法关闭。
      模块、源映射、tests/examples/declarations、Chromium 语言环境以及
      本机预构建目标。
   3. 对每个 macOS 软件包使用 `file`（或 `lipo -info`）检查应用程序
-     可执行文件和 `Resources/bin/pi-desktop-host-core`；确认 arm64 和
-     x86_64 软件包只包含声明的架构，且 Rust 主机与 Electron 应用一致。
+     可执行文件和 `Resources/python-host`；确认 arm64 和
+     x86_64 软件包只包含声明的架构，且 Python Host 与 Electron 应用一致。
      确认共享的 `apps/desktop/package.json` macOS 配置生成 arm64 文件
      `PI-Desktop-X.Y.Z-arm64.dmg` 和 `PI-Desktop-X.Y.Z-arm64-mac.zip`，
      Intel 工件使用 `PI-Desktop-X.Y.Z-x64.dmg` 和
@@ -5942,7 +5938,7 @@ eleven-tool-round desktop paths are verified by
 | B / F / Quality — 已选模型顺序 | E2E-MODEL-selected-order-persists |
 | E / F / Quality — MCP 服务器超时覆盖 | E2E-261 |
 | C / D / Quality — 折叠项目后重置会话历史 | E2E-263 |
-| A — 应用程序启动 | E2E-001、E2E-002、E2E-003、E2E-004、E2E-067、E2E-076、E2E-079、E2E-092、E2E-097、E2E-143、E2E-150、E2E-168、E2E-204、E2E-217 |
+| A — 应用程序启动 | E2E-001、E2E-002、E2E-003、E2E-004、E2E-067、E2E-076、E2E-079、E2E-092、E2E-097、E2E-143、E2E-150、E2E-168、E2E-204|
 | B——模型配置 | E2E-005、E2E-005G、E2E-006、E2E-007、E2E-038、E2E-050、E2E-052、E2E-055、E2E-066、E2E-080、E2E-082、E2E-151、E2E-005J、E2E-199、E2E-201、E2E-202、E2E-203、E2E-209、E2E-166 |
 | C — 对话和直播 | E2E-CHAT-running-status-survives-output-pauses、E2E-008、E2E-008d、E2E-008a、E2E-009、E2E-010、E2E-011、E2E-011a、E2E-011b、E2E-031、E2E-040、E2E-047、E2E-048、E2E-048c、E2E-048A、E2E-049、E2E-052、 E2E-053、E2E-054、E2E-055、E2E-059、E2E-059a、E2E-060c、E2E-060d、E2E-061、E2E-061a、E2E-062、E2E-064、E2E-065、E2E-068、E2E-071、 E2E-073、E2E-074、E2E-075、E2E-081、E2E-083、E2E-084、E2E-086、E2E-087、E2E-088、E2E-088b、E2E-089、E2E-090、E2E-094、E2E-095、E2E-096、 E2E-097、E2E-098、E2E-099、E2E-102、E2E-102a、E2E-102b、E2E-106、E2E-109、E2E-111、E2E-114、E2E-116、E2E-117、E2E-118、E2E-119、 E2E-120、E2E-121、E2E-代理-001、E2E-142、E2E-144、E2E-145、E2E-146、E2E-147、E2E-151、E2E-199、E2E-250、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
 | C — 对话和直播（输入框草稿） | E2E-011c、E2E-011c-1、E2E-011c-2 |
@@ -5984,7 +5980,6 @@ eleven-tool-round desktop paths are verified by
 | 品质（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | C — 对话与流式（会话列表响应性） | E2E-SESSION-list-refresh-keeps-desktop-responsive |
 | 品质（会话列表响应性） | E2E-SESSION-list-refresh-keeps-desktop-responsive |
-| 品质（Windows 更新缓存） | E2E-260 |
 | 安全性（导入扩展依赖） | E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency |
 | 品质（导入扩展依赖） | E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency |
 | F / G / 安全性 / 品质 — 导入扩展的 npm 恢复 | E2E-PLUGIN-import-extension-recovers-missing-npm |
@@ -6019,13 +6014,12 @@ eleven-tool-round desktop paths are verified by
 | M2（输入法斜杠别名） | E2E-255 |
 | M5（Skill 常驻） | E2E-254 |
 | M6 | E2E-104、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-111、E2E-112、E2E-113、E2E-114、E2E-115、E2E-116、E2E-117、 E2E-118、E2E-119、E2E-120、E2E-103 |
-| M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-211、E2E-UPDATE-preference-and-once-only-reminder、E2E-212、E2E-213、E2E-214、E2E-215、E2E-216、E2E-217、E2E-257、E2E-SETTINGS-inline-capability-imports、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-UPDATE-preference-and-once-only-reminder、E2E-212、E2E-213、E2E-214、E2E-215、E2E-216、E2E-257、E2E-SETTINGS-inline-capability-imports、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
 | M6+（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+（已选模型顺序） | E2E-MODEL-selected-order-persists |
 | M6+（MCP 服务器超时覆盖） | E2E-261 |
 | M6+（目的页加载与焦点） | E2E-087b |
 | M6+（会话列表响应性） | E2E-SESSION-list-refresh-keeps-desktop-responsive |
-| M6+（Windows 更新缓存） | E2E-260 |
 | M6+（独立会话通信） | E2E-SESSION-independent-top-level-communication、E2E-SESSION-hover-card-model-and-links |
 | M5（聊天文件引用） | E2E-CHAT-shorthand-file-ref-opens-the-matching-file、E2E-CHAT-file-ref-opens-the-surface-that-owns-it |
 | M5（Composer 深层文件引用） | E2E-COMPOSER-deep-file-mentions |
@@ -7848,47 +7842,9 @@ eleven-tool-round desktop paths are verified by
 - **里程碑**：M6+
 - **状态**：单元/源码契约已覆盖；完整 UI 路径草稿（适用变更合入前需在具备条件的环境中运行 E2E）
 
-#### E2E-217：Windows 在全新 x64 模拟 ARM64 安装上启动主机
-
-- **前提条件**：全新的 Windows 11 x64 或 ARM64 机器/配置，没有单独安装 Visual C++
-  Redistributable、Node.js 或其他本地代理运行时；已有 x64 NSIS 安装程序。
-- **步骤**：1）安装 PI-Desktop。2）首次启动。3）等待启动 splash 让出给主 shell。4）检查运行时和
-  timing 日志，然后打开“设置 → 信息”。
-- **预期**：捆绑的 x64 `pi-desktop-host-core.exe` 启动并完成 `app.handshake`，没有
-  `0xC0000135`（`STATUS_DLL_NOT_FOUND`）；shell 不会停留在“无法连接本地服务”，主机状态健康，
-  “设置 → 信息”显示主机版本而非 `host unknown`。软件包使用静态链接的 MSVC CRT，无需单独安装运行时。
-  原生 Windows ARM64 工件仍不在范围内。
-- **关联规格**：`03-runtime/07-process-model.md`、`06-delivery/06-release-runbook.md`
-- **验收**：A（应用启动）、质量（全新安装打包）
-- **里程碑**：M6+
-- **状态**：源码契约已覆盖；全新 Windows x64 与 ARM64 资格验证仍需运行器验证（适用变更合入前需在具备条件的环境中运行 E2E）
-#### E2E-211：Windows 便携版 ZIP 解压后即可启动（D603）
-
-- **前提条件**：Windows x64 标签或 `dist:win` 包已从共享 electron-builder 配置
-  产出 `PI-Desktop-Setup-<version>.exe` 和 `PI-Desktop-Portable-<version>.zip`；
-  有干净用户配置；账户是无需管理员提升的标准用户。
-- **步骤**：1) 检查发布目录和 `latest.yml`。2) 将便携版 ZIP 解压到用户可写目录，
-  不运行 NSIS 安装程序。3) 启动解压后的 `PI-Desktop.exe`。4) 确认没有管理员提示，
-  且运行中的应用显示 PI-Desktop 图标和任务栏入口。5) 打开设置 → 关于，确认默认选择
-  手动；短暂选择自动并查看替换警告，再恢复手动。6) 调用检查更新。7) 确认设置 → 关于
-  提供发布页而不是“重启以更新”。8) 退出并再次启动解压后的可执行文件。
-- **预期**：两个 Windows 工件都无空格并已上传。`latest.yml` 只指向 NSIS 安装程序。
-  ZIP 解压后的应用无需安装向导或管理员提示即可启动，保持正常的 PI-Desktop 任务栏
-  标识和图标，使用现有应用数据目录，并默认选择更新偏好 `manual`、报告有效更新模式
-  `manual`。可用更新不会下载或运行
-  `PI-Desktop-Setup-<version>.exe`。再次启动从同一配置恢复会话。
-- **链接规格**：`01-product/01-product-scope.md`、
-  `06-delivery/06-release-runbook.md`、`03-runtime/07-process-model.md`、
-  ADR 0197 / D603
-- **验收**：质量（发布打包）
-- **里程碑**：M6+
-- **状态**：单元/源合同已覆盖（`auto-update.test.mjs`）；本机 Windows 启动仍为
-  运行器验证（除非明确要求，否则不要在本地跑 E2E）
-
 #### E2E-UPDATE-preference-and-once-only-reminder：更新偏好与单次提醒
 
-- **前提条件**：有隔离的打包应用配置（支持自动安装的 Windows NSIS 安装版和
-  Windows 便携 ZIP），并可在不运行生产安装程序的情况下让更新发现路径在多次检查中
+- **前提条件**：有隔离的打包应用配置（支持自动安装的 macOS/Linux 软件包），并可在不运行生产安装程序的情况下让更新发现路径在多次检查中
   返回同一个稳定版。
 - **步骤**：1) 在已安装包中打开设置 → 关于，确认默认选择自动。2) 选择手动，关闭并重新
   打开设置，再重启应用，确认手动偏好仍保留。3) 让检查发现一个稳定版；确认没有自动下载
@@ -7903,7 +7859,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：质量（设置交互与更新安全）
 - **里程碑**：M6+
 - **状态**：`pnpm test:e2e:settings-scroll` 覆盖设置选择与持久化；
-  `update-preference.test.mjs` 覆盖模式/提醒策略。打包 Windows 安装器旅程仍需运行器验证。
+  `update-preference.test.mjs` 覆盖模式/提醒策略。支持平台的安装器旅程仍需运行器验证。
 
 #### E2E-201：为已配置模型设置别名并复制模型 id
 
@@ -7987,7 +7943,7 @@ eleven-tool-round desktop paths are verified by
 #### E2E-204：显式退出在关机前确认（D363）
 
 - **前提条件**：普通交互会话正在运行（不是 boot / supervision / capture 探针）。主窗口可见或已藏到托盘。
-- **步骤**：1) 从托盘菜单选择退出，或按 Cmd+Q / 应用菜单退出；若窗口藏在托盘，确认主窗口先恢复。2) 确认显示主题化应用内弹窗、标题与正文分开且初始焦点为“取消”；弹窗打开时再次触发退出，确认仍只等待同一个决定，既不重复弹窗也不绕过确认。分别按 Escape、点击遮罩取消，确认窗口、托盘、host-core 和 sidecar 仍在。3) 再次操作并确认退出，验证有序关机。4) Windows/Linux 在关闭行为未设置时关窗，确认 D230 主题弹窗提供取消 / 关闭到托盘 / 退出；取消保持未设置，选择退出不会二次询问。5) 以 `PI_DESKTOP_BOOT_PROBE=1`（及 supervision/capture 等价项）启动，确认 `app.quit()` 不弹窗。6) 在打包的 Windows NSIS 或 Linux AppImage 安装上选择“重启以更新”，确认退出警告不出现且安装器完成升级和重启。
+- **步骤**：1) 从托盘菜单选择退出，或按 Cmd+Q / 应用菜单退出；若窗口藏在托盘，确认主窗口先恢复。2) 确认显示主题化应用内弹窗、标题与正文分开且初始焦点为“取消”；弹窗打开时再次触发退出，确认仍只等待同一个决定，既不重复弹窗也不绕过确认。分别按 Escape、点击遮罩取消，确认窗口、托盘、host-core 和 sidecar 仍在。3) 再次操作并确认退出，验证有序关机。4) Linux 在关闭行为未设置时关窗，确认 D230 主题弹窗提供取消 / 关闭到托盘 / 退出；取消保持未设置，选择退出不会二次询问。5) 以 `PI_DESKTOP_BOOT_PROBE=1`（及 supervision/capture 等价项）启动，确认 `app.quit()` 不弹窗。6) 在打包的 macOS 或 Linux AppImage 安装上选择“重启以更新”，确认退出警告不出现且安装器完成升级和重启。
 - **预期**：显式退出可取消；待确认期间的重复退出不会重复弹窗或绕过确认，取消后后续退出会再次询问。托盘退出即使窗口隐藏也能呈现弹窗。已在 D230 选择退出的关窗路径不会再次确认。renderer 不可用、崩溃或超时无响应时限时回退到原生弹窗；原生弹窗也不可用时不得阻塞退出。自动化探针和应用内更新重启均跳过警告，后者直接进入有序关机。
 - **链接规格**：`04-ux/08-component-spec.md`、`04-ux/09-interaction-patterns.md`、`08-meta/decisions-log.md`（D216、D230、D363）、ADR 0022、ADR 0090
 - **验收**：A、质量
@@ -8460,17 +8416,6 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **验收**：C（对话）、F（持久化）、Quality
 - **里程碑**：M6
 - **状态**：由 host-core 单元测试覆盖（2026-09-10）：`truncate_from_drops_the_tail_and_archives_the_discarded_branch`、`truncate_from_rejects_an_unknown_message`、`truncate_from_refreshes_the_stamped_revision`、`truncate_from_rpc_cuts_without_shipping_the_kept_prefix`。桌面行程仍为草稿。
-
-#### E2E-247：Windows 上 stdin EOF 后 host-core 退出，超大 RPC 立即失败
-
-- **前提条件**：已安装 Alt+Space 键盘钩子的 Windows host-core；一条超过 64 MiB 的 JSON-RPC NDJSON 请求。
-- **步骤**：1）向正在运行的 host-core 发送 stdin EOF。2）从 Electron 调用一条序列化后超过 64 MiB 的主机方法。3）若该行仍到达 host-core，检查 `LIMIT_EXCEEDED` 应答的 id。
-- **预期**：stdin EOF 后 host-core 在 130 秒内退出。Windows 键盘钩子不会让 stdout 写线程一直活着。Electron 在 `stdin.write` 之前以 `LIMIT_EXCEEDED` 拒绝超大调用。主机侧超大应答使用从截断前缀取出的请求 id，而不是 `null`。UI 错误不是 `host RPC timeout`。
-- **链接规格**：`03-runtime/07-process-model.md`、`03-runtime/06-host-rpc-protocol.md` §7、ADR 0217、D391
-- **验收**：Quality
-- **里程碑**：M6
-- **状态**：由单元测试与源码契约覆盖（2026-09-11）：`start_does_not_keep_the_stdout_channel_open`、`peek_jsonrpc_id_reads_a_string_id_from_a_truncated_prefix`、`apps/desktop/test/windows-host-runtime.test.mjs`（弱引用）、`apps/desktop/test/rpc-lifecycle-contract.test.mjs`（客户端预检）、`packages/shared/src/rpc-limits.test.ts`。桌面行程仍为草稿。
-
 
 #### E2E-250：上下文用量显示偏好切换检查器引导数值
 
@@ -9870,49 +9815,6 @@ Follow the [current S3 acceptance scenario](/spec/06-delivery/04-e2e-test-plan#e
 - **里程碑：** 提供商配置维护。
 - **状态：** `pnpm test:e2e:provider-api-style`、`official-native-search.test.ts`；
   共享路由测试覆盖伪装域名、不安全地址和未知中转站。未验证线上服务或 Host/SQLite 保存。
-
-#### E2E-260：Windows 更新缓存可安全迁移和回收
-
-- **前提：** 已打包的 Windows x64 NSIS 安装、隔离用户配置，以及非系统卷上的可写缓存目录。使用本地更新源 fixture；不得访问 GitHub 或付费服务。
-- **步骤：** 1）在旧 `%LOCALAPPDATA%` 更新缓存中准备 `installer.exe`、`current.blockmap` 和待安装更新。2）设置 `PI_DESKTOP_UPDATE_CACHE_DIR` 为隔离缓存根目录后启动。3）确认 Main 将差分基线和待安装更新迁移至配置目录，并清理旧目录。4）完成更新并启动新版本。5）fixture 报告没有更新后检查配置目录。
-- **预期：** 缓存子目录名以 `app-update.yml` 为准；迁移保留待安装更新及差分基线。确认当前版本已是最新版本后，只移除 `pending/`，`installer.exe` 和 `current.blockmap` 仍供下次增量更新使用。未设置覆盖变量时默认路径保持不变；应用不会将下载写入 `Program Files`。
-- **规格：** `03-runtime/07-process-model.md`、ADR 0022。
-- **验收：** 缓存路径、迁移和清理单测通过；Windows task-candidate 验证应覆盖更新源传输、安装器交接和文件系统行为，且不连接真实发布源。
-- **里程碑：** M6+
-- **状态：** 单测和源码契约覆盖（`update-cache.test.mjs`、`auto-update.test.mjs`）；仍需 Windows 安装器/E2E 验证。
-
-### E2E-FIXED-TOOL-DECLARATIONS: Stable Flash schemas with independent activation
-
-- Fixture: production AgentSidecar and isolated Host, official Pi Flash binding,
-  and a child-process fetch boundary redirected to local HTTP/SSE. Credentials
-  are dummy values and synthetic tools have no external side effects.
-- Prompt, search Alpha, execute Alpha, search Beta and execute Beta. HTTP payload
-  tests assert identical ordered `tools` and unchanged prior message prefixes.
-  Directly calling a declared but inactive tool must fail before the Host.
-- Restart both processes, then compact and restart again: Alpha stays activated,
-  Beta remains inactive despite its declaration. Activate Beta, then remove it
-  from the catalog and verify it cannot execute. New schema/route epochs must
-  not restore old grants. Host rejection and Plan guards remain effective.
-- Runtime contracts additionally cover legacy migration, interrupted activation,
-  malformed metadata, temporary prompt replacement, deterministic catalog order,
-  the 128-tool boundary and insufficient-context fallback.
-- Automated: `node scripts/e2e-fixed-tool-declarations.mjs` with built
-  shared/host-runtime/agent-runtime and `PI_DESKTOP_HOST_BIN` set to the candidate
-  Host binary; `fixed-tool-runtime.test.ts` and `fixed-tool-declarations.test.ts`
-  cover HTTP payload and policy contracts. Electron UI/outbox is outside this
-  fixture's scope.
-- Separately authorized official Flash experiments compare several independent
-  on-demand/fixed sessions with the same synthetic catalog and call sequence.
-  Record cold requests, both activations, follow-up cache hits/misses and
-  cumulative input cost. Report the larger first request and possible short-chat
-  cost increase, alongside any longer-conversation benefit. Offline test success
-  alone is not evidence of provider cache behavior.
-
-- Overflow/system-update integration: recover a provider context overflow with
-  a system delta after the failed assistant message. Keep that delta, remove the
-  failed assistant before compaction, and reuse one visible assistant message
-  through successful recovery. Terminal failure and Stop retain their existing
-  closure behavior. Covered by the parameterized runtime overflow user-path test.
 
 #### E2E-262：聊天 path:line 引用打开文件并滚动到目标行
 

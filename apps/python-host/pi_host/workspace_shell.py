@@ -276,6 +276,7 @@ def execute_shell(
     if not isinstance(raw_timeout, int) or not (MIN_BASH_TIMEOUT_MS <= raw_timeout <= MAX_BASH_TIMEOUT_MS):
         raise ValueError(f"timeoutMs must be an integer between {MIN_BASH_TIMEOUT_MS} and {MAX_BASH_TIMEOUT_MS}")
     timeout_ms = raw_timeout
+    run_in_background = bool(args.get("runInBackground") or args.get("run_in_background"))
 
     request_hash = hashlib.sha256(
         store._json({
@@ -365,7 +366,11 @@ def execute_shell(
         raise failure
 
     cwd = Path(session["project_root"])
-    if cancelled():
+    if run_in_background:
+        started = store.start_background_task(session_id, command, command_shell_id)
+        result = _result("succeeded", "", "Background command started.")
+        result.update({**started, "exitCode": None, "stdout": "", "stderr": ""})
+    elif cancelled():
         result = _result("cancelled", "TOOL_ABORTED", "Command cancelled before execution.")
         result["exitCode"] = None
         result["commandShellId"] = command_shell_id

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
+from .review import record_change
 
 if TYPE_CHECKING:
     from .store import HostStore
@@ -180,6 +181,8 @@ def execute_write(
                 if not store.has_capability(session_id, "write", "workspace.write"):
                     raise PermissionError("workspace.write capability is not granted")
                 path, data = _validate_path(Path(session["project_root"]), args, store._protected_paths)
+                before_exists = path.is_file()
+                before = path.read_bytes() if before_exists and path.stat().st_size <= 16 * 1024 * 1024 else None
             except (PermissionError, ValueError, RuntimeError) as error:
                 failure = error
                 store._append_event("audit.write", session_id, audit | {
@@ -219,6 +222,13 @@ def execute_write(
                         session_id, str(path), result["tag"], data,
                         set(range(1, len(split_lines(text)) + 1)),
                     )
+                    try:
+                        result["review"] = record_change(
+                            store._data_dir, session_id, tool_call_id, str(args["path"]), "Write",
+                            before_exists, before, True, data,
+                        )
+                    except (OSError, ValueError):
+                        pass
                 store._append_event("audit.write", session_id, audit | {"outcome": result["status"]})
                 result["eventRevision"] = store._append_event(
                     "tool.succeeded" if result["status"] == "succeeded" else "tool.failed",

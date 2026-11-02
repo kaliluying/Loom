@@ -1,6 +1,5 @@
 import { ErrorCodes, IPC, type AgentEventEnvelope, type PlanExecutionFinishStatus, type Risk } from "@pi-desktop/shared";
-import { assertLinuxGlibcSupported } from "../linux-glibc";
-import { HostProcess } from "../host-process";
+import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { PluginRuntime } from "../plugin-runtime";
@@ -52,7 +51,6 @@ export type HostRuntimeDependencies = {
   ensureSystemProxyRelay: () => Promise<string>;
   pythonHost: PythonHostProcess;
   browserHost?: BrowserHost;
-  isPythonHostOptIn?: boolean;
   resolveAgentRuntimeLaunch?: (...args: any[]) => Promise<any>;
 };
 
@@ -83,7 +81,6 @@ export function createHostRuntime({
   ensureSystemProxyRelay,
   pythonHost,
   browserHost,
-  isPythonHostOptIn,
   resolveAgentRuntimeLaunch,
 }: HostRuntimeDependencies): {
   wireHost: (host: HostProcess) => void;
@@ -387,7 +384,7 @@ export function createHostRuntime({
         "PLAN_EXECUTION_INTERRUPTED",
       );
     }
-    logger.app("runtime", "error", "host-core exited unexpectedly", {
+    logger.app("runtime", "error", "Python Host exited unexpectedly", {
       code: ErrorCodes.HOST_UNAVAILABLE,
       data: { exitCode: code, signal },
     });
@@ -407,23 +404,16 @@ export function createHostRuntime({
     if (activeTurns.get(sessionId) === turnId) activeTurns.delete(sessionId);
   };
   const startHost = async (): Promise<void> => {
-
-  assertLinuxGlibcSupported();
-  if (isPythonHostOptIn) {
     try {
       const pythonClient = await pythonHost.start();
       const bridge = new PythonHostBridge(dataDir, pythonClient, pythonHost);
       wireHost(bridge as unknown as HostProcess);
       runtimeState.host = bridge as unknown as HostProcess;
       try {
-        const migration = await initializeProjectGroups(dataDir, null, pythonHost, runtimeState);
-        logger.app("runtime", "info", "project groups initialized on Python Host", {
-          data: migration,
-        });
+        const migration = await initializeProjectGroups(dataDir, pythonHost, runtimeState);
+        logger.app("runtime", "info", "project groups initialized on Python Host", { data: migration });
       } catch (error) {
-        logger.app("runtime", "error", "Python project group initialization failed", {
-          data: String(error),
-        });
+        logger.app("runtime", "error", "Python project group initialization failed", { data: String(error) });
       }
       runtimeState.pythonReadTurn = new PythonReadTurn({
         client: pythonClient,
@@ -438,107 +428,20 @@ export function createHostRuntime({
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};
           const sessionRes = await bridge.call<any>("session.get", { id: sessionId }).catch(() => null);
-          const session = sessionRes?.session;
           const settings = await bridge.call<any>("settings.get").catch(() => ({}));
-          const launch = await resolveAgentRuntimeLaunch(
-            sessionId,
-            session ?? {},
-            settings,
-          );
+          const launch = await resolveAgentRuntimeLaunch(sessionId, sessionRes?.session ?? {}, settings);
           return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
         },
       });
-      logger.app("runtime", "info", "Python Host initialized as primary host", {
-        data: { generation: bridge.generation },
-      });
+      logger.app("runtime", "info", "Python Host initialized as the only local host", { data: { generation: bridge.generation } });
       void importLegacyScheduled();
       await persistenceOutbox.flush(() => runtimeState.host);
-      return;
     } catch (error) {
       runtimeState.host = null;
       logger.flushChild("host");
       await pythonHost.dispose().catch(() => {});
       throw error;
     }
-  }
-
-  const systemProxyRelayUrl = await ensureSystemProxyRelay();
-  const h = new HostProcess(dataDir, (text) => logger.child("host", text));
-  wireHost(h);
-  runtimeState.host = h;
-  try {
-    await h.handshake();
-    try {
-      const migration = await initializeProjectGroups(dataDir, h, pythonHost, runtimeState);
-      logger.app("runtime", "info", "project groups migrated to Python Host", {
-        data: migration,
-      });
-      if (isPythonHostOptIn) {
-        const pythonClient = await pythonHost.start();
-        runtimeState.pythonReadTurn = new PythonReadTurn({
-          client: pythonClient,
-          provider: {},
-          browserHost,
-          userMcp,
-          pluginRuntime: plugins,
-          emit: emitAgentEvent,
-          onTurnStarted: onPythonTurnStarted,
-          onTurnEnded: onPythonTurnEnded,
-          onStderr: (text) => logger.child("host", `[python-host] ${text}`),
-          resolveSessionSettings: async (sessionId) => {
-            if (!resolveAgentRuntimeLaunch) return {};
-            const session = await pythonClient.getSession(sessionId).catch(() => null);
-            const settings = await h.call<any>("settings.get").catch(() => ({}));
-            const launch = await resolveAgentRuntimeLaunch(
-              sessionId,
-              session ? { ...session, projectPath: session.projectRoot } : {},
-              settings,
-            );
-            return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
-          },
-        });
-        logger.app("runtime", "info", "Python Host opt-in initialized for normal desktop");
-      }
-    } catch (error) {
-      // Preserve an established Python route across Rust restarts: unavailable
-      // migrated data must not become a stale Rust compatibility read.
-      logger.app("runtime", "error", runtimeState.projectGroupHost
-        ? "Python project group migration unavailable; migrated route remains closed"
-        : "Python project group migration unavailable; keeping Rust path", {
-        data: String(error),
-      });
-      await pythonHost.dispose().catch((disposeError: unknown) => {
-        logger.app("runtime", "warn", "failed to stop unavailable Python Host", {
-          data: String(disposeError),
-        });
-      });
-    }
-    await h.call("network.configureSystemProxyRelay", {
-      url: systemProxyRelayUrl,
-    });
-    logger.app("runtime", "info", "host-core handshake ok", {
-      data: { generation: h.generation },
-    });
-    void importLegacyScheduled();
-    // Drain before the renderer can session.get. Assistant/tool rows live in
-    // this outbox until host-core appends them; a cold start that raced the
-    // flush showed only user prompts (issue #42 / D327). Boot leaves
-    // completed checkpoints in place so this drain can land the finished
-    // row first; leftovers are then promoted as complete.
-    await persistenceOutbox.flush(() => runtimeState.host);
-    try {
-      await h.call("session.recoverInflightMessages");
-    } catch (error) {
-      logger.app("persistence", "warn", "in-flight reply recovery after outbox drain failed", {
-        data: String(error),
-      });
-    }
-  } catch (error) {
-    if (runtimeState.host === h) runtimeState.host = null;
-    logger.flushChild("host");
-    await h.dispose();
-    throw error;
-  }
   };
   return { wireHost, startHost };
 }

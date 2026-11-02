@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 import secrets
 
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 
 def secret_ref_for_provider(provider_id: str) -> str:
     return f"secret:provider:{provider_id}:api_key"
@@ -22,7 +25,7 @@ def secret_ref_for_credential(credential_type: str, credential_id: str, purpose:
 
 
 class SecretStore:
-    """Encrypted file-based secret store with owner-only permissions and HMAC authentication."""
+    """Encrypted file-based secret store compatible with Rust Host blobs."""
 
     def __init__(self, data_dir: Path) -> None:
         self.dir = Path(data_dir) / "secrets"
@@ -56,15 +59,27 @@ class SecretStore:
             counter += 1
         return bytes(stream[:length])
 
+    def _legacy_get(self, blob: bytes) -> str:
+        if len(blob) < 48:
+            raise ValueError("secret blob too short")
+        nonce = blob[:16]
+        tag = blob[16:48]
+        ciphertext = blob[48:]
+        expected_tag = hmac.new(
+            self._key, b"auth:" + nonce + ciphertext, hashlib.sha256
+        ).digest()
+        if not hmac.compare_digest(tag, expected_tag):
+            raise ValueError("secret authentication failed")
+        keystream = self._keystream(nonce, len(ciphertext))
+        plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream))
+        return plaintext.decode("utf-8")
+
     def set(self, secret_ref: str, value: str) -> None:
         if not secret_ref:
             raise ValueError("secret_ref required")
         plaintext = value.encode("utf-8")
-        nonce = secrets.token_bytes(16)
-        keystream = self._keystream(nonce, len(plaintext))
-        ciphertext = bytes(a ^ b for a, b in zip(plaintext, keystream))
-        tag = hmac.new(self._key, b"auth:" + nonce + ciphertext, hashlib.sha256).digest()
-        blob = nonce + tag + ciphertext
+        nonce = secrets.token_bytes(12)
+        blob = nonce + AESGCM(self._key).encrypt(nonce, plaintext, None)
         encoded = base64.b64encode(blob).decode("ascii")
         path = self._path_for(secret_ref)
         temp_path = path.with_suffix(".tmp")
@@ -81,19 +96,17 @@ class SecretStore:
             return None
         raw = path.read_text(encoding="ascii").strip()
         blob = base64.b64decode(raw)
-        if len(blob) < 48:
+        if len(blob) < 28:
             raise ValueError("secret blob too short")
-        nonce = blob[:16]
-        tag = blob[16:48]
-        ciphertext = blob[48:]
-        expected_tag = hmac.new(
-            self._key, b"auth:" + nonce + ciphertext, hashlib.sha256
-        ).digest()
-        if not hmac.compare_digest(tag, expected_tag):
+        nonce = blob[:12]
+        try:
+            return AESGCM(self._key).decrypt(nonce, blob[12:], None).decode("utf-8")
+        except (InvalidTag, UnicodeDecodeError):
+            # Older Python slices used a private HMAC stream format. Read it so
+            # existing files can be upgraded on the next write without loss.
+            if len(blob) >= 48:
+                return self._legacy_get(blob)
             raise ValueError("secret authentication failed")
-        keystream = self._keystream(nonce, len(ciphertext))
-        plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream))
-        return plaintext.decode("utf-8")
 
     def has(self, secret_ref: str) -> bool:
         return self._path_for(secret_ref).exists()

@@ -24,32 +24,11 @@ registerHooks({
 });
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
-const { isPythonHostEnabled } = await import("../electron/main/host-selection.ts");
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts");
 const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
 const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
 const { IPC } = await import("@pi-desktop/shared");
-
-test("isPythonHostEnabled defaults to true on macOS, respects opt-out, and keeps non-darwin opt-in", () => {
-  // macOS default is true
-  assert.equal(isPythonHostEnabled("darwin", {}, []), true, "macOS must default to Python Host");
-
-  // macOS explicit opt-out via env or argv
-  assert.equal(isPythonHostEnabled("darwin", { PI_DESKTOP_PYTHON_HOST_OPT_OUT: "1" }, []), false);
-  assert.equal(isPythonHostEnabled("darwin", { PI_PYTHON_HOST_OPT_OUT: "1" }, []), false);
-  assert.equal(isPythonHostEnabled("darwin", {}, ["--disable-python-host"]), false);
-
-  // Linux default is true (Ticket 36 cutover)
-  assert.equal(isPythonHostEnabled("linux", {}, []), true);
-  assert.equal(isPythonHostEnabled("linux", { PI_DESKTOP_PYTHON_HOST_OPT_IN: "1" }, []), true);
-  assert.equal(isPythonHostEnabled("linux", { PI_DESKTOP_PYTHON_HOST_OPT_OUT: "1" }, []), false);
-
-  // Windows default is false (opt-in until ticket 37 cutover)
-  assert.equal(isPythonHostEnabled("win32", {}, []), false);
-  assert.equal(isPythonHostEnabled("win32", { PI_DESKTOP_PYTHON_HOST_OPT_IN: "1" }, []), true);
-  assert.equal(isPythonHostEnabled("win32", {}, ["--opt-in-python-host"]), true);
-});
 
 test("macOS default desktop routes agent, session, and scheduled IPC to PythonReadTurn", async () => {
   const handlers = new Map();
@@ -89,8 +68,7 @@ test("macOS default desktop routes agent, session, and scheduled IPC to PythonRe
     },
   };
 
-  const isDefaultMac = isPythonHostEnabled("darwin", {}, []);
-  assert.equal(isDefaultMac, true);
+  const isDefaultMac = true;
 
   registerAgentIpc({
     registrar,

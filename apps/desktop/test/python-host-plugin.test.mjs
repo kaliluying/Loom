@@ -252,3 +252,52 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Python Host desktop RPC owns the local plugin registry lifecycle", async () => {
+  const root = await mkdtemp(join(tmpdir(), "plugin-rpc-test-"));
+  const host = await startHost(root);
+
+  try {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const pluginPath = join(root, "local-plugin");
+    await mkdir(pluginPath, { recursive: true });
+    await writeFile(join(pluginPath, "main.js"), "export function onLoad() {}\n");
+    await writeFile(join(pluginPath, "manifest.json"), JSON.stringify({
+      schemaVersion: 1,
+      id: "rpc.plugin",
+      name: "RPC Plugin",
+      version: "1.0.0",
+      main: "main.js",
+      permissions: ["ui.view"],
+    }));
+
+    const installed = await host.client.executeDesktopRpc("plugins.installFromPath", {
+      path: pluginPath,
+      enable: true,
+      grantedPermissions: ["ui.view"],
+    });
+    assert.equal(installed.result.plugin.id, "rpc.plugin");
+    assert.equal(installed.result.plugin.source, "installed");
+
+    const listed = await host.client.executeDesktopRpc("plugins.list");
+    assert.equal(listed.plugins.length, 1);
+    assert.equal(listed.plugins[0].id, "rpc.plugin");
+
+    const disabled = await host.client.executeDesktopRpc("plugins.disable", { id: "rpc.plugin" });
+    assert.equal(disabled.plugin.enabled, false);
+    const enabled = await host.client.executeDesktopRpc("plugins.enable", { id: "rpc.plugin" });
+    assert.equal(enabled.plugin.enabled, true);
+
+    assert.deepEqual(
+      await host.client.executeDesktopRpc("plugins.uninstall", { id: "rpc.plugin" }),
+      { ok: true },
+    );
+    assert.deepEqual(
+      await host.client.executeDesktopRpc("plugins.list"),
+      { plugins: [] },
+    );
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

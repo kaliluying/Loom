@@ -386,8 +386,33 @@ export class PythonHostAgent {
           if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
             throw new Error("session scope mismatch");
           }
+          await this.options.client.appendMessage({
+            sessionId: input.sessionId,
+            turnId: typeof inputParams.turnId === "string" ? inputParams.turnId : admission.turnId,
+            message: inputParams.message,
+          });
           appendUnique(staged, inputParams.message);
           return { ok: true } as T;
+        }
+        if (method === "session.recordUsage") {
+          if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
+            throw new Error("session scope mismatch");
+          }
+          return await this.options.client.recordUsage({
+            sessionId: input.sessionId,
+            turnId: String(inputParams.turnId ?? admission.turnId),
+            usage: inputParams.usage,
+          }) as T;
+        }
+        if (method === "session.saveInflightMessage") {
+          if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
+            throw new Error("session scope mismatch");
+          }
+          return await this.options.client.saveInflightMessage({
+            sessionId: input.sessionId,
+            turnId: typeof inputParams.turnId === "string" ? inputParams.turnId : admission.turnId,
+            message: inputParams.message,
+          }) as T;
         }
         if (method === "tools.execute") {
           const toolName = String(inputParams.toolName ?? "");
@@ -905,6 +930,7 @@ export class PythonHostAgent {
     provider: Record<string, unknown>;
     projectPath: string;
     userMessageId?: string;
+    sessionMessageId?: string;
     onAccepted?: (admission: HostTurnAdmission) => void;
   }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
     const session = await this.getSession(input.sessionId);
@@ -914,6 +940,23 @@ export class PythonHostAgent {
       this.runtimeGeneration,
       this.owner,
     );
+    if (input.sessionMessageId) {
+      try {
+        await this.options.client.executeDesktopRpc("session.collaboration.bind", {
+          messageId: input.sessionMessageId,
+          turnId: admission.turnId,
+        });
+      } catch (error) {
+        await this.options.client.cancelTurn({
+          turnId: admission.turnId,
+          sessionId: input.sessionId,
+          runtimeGeneration: admission.runtimeGeneration,
+          owner: admission.owner,
+          leaseToken: admission.leaseToken,
+        }).catch(() => undefined);
+        throw error;
+      }
+    }
     const userMessage = {
       id: input.userMessageId ?? randomUUID(),
       role: "user",

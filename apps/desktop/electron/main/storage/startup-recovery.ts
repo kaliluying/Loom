@@ -6,7 +6,7 @@ import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import type { StorageRoots } from "./preferences";
 import { writeStoragePreferences, type StoragePreferences } from "./preferences";
 
-/** Compare persisted Windows paths independently of slash spelling and case. */
+/** Compare persisted storage paths independently of platform spelling. */
 export function sameStoragePath(left: string, right: string, platform: string = process.platform): boolean {
   const path = platform === "win32" ? win32 : posix;
   const normalizedLeft = path.resolve(left);
@@ -42,8 +42,12 @@ async function rootsAtExistingProfile(selectedPath: string, fallbackBrowser: str
   if (!isDirectory(selectedPath)) return null;
   const selectedRoot = await realpath(selectedPath);
   const nestedData = join(selectedRoot, "data");
-  const isStorageRoot = isDirectory(nestedData) && isFile(join(nestedData, "pi.sqlite"));
-  const isDataRoot = isFile(join(selectedRoot, "pi.sqlite"));
+  const isStorageRoot = isDirectory(nestedData) && (
+    isFile(join(nestedData, "pi.sqlite"))
+    || isFile(join(nestedData, "python-host", "host.sqlite"))
+  );
+  const isDataRoot = isFile(join(selectedRoot, "pi.sqlite"))
+    || isFile(join(selectedRoot, "python-host", "host.sqlite"));
   if (!isStorageRoot && !isDataRoot) return null;
 
   const data = isStorageRoot ? nestedData : selectedRoot;

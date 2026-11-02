@@ -89,6 +89,7 @@ const EXPECTED_MACH_O_PREFIXES = [
   "Contents/MacOS/",
   "Contents/Frameworks/",
   "Contents/Resources/bin/",
+  "Contents/Resources/python-host/",
 ];
 
 const warnings = [];

@@ -1,0 +1,615 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+MAX_PACKAGE_BYTES = 50 * 1024 * 1024
+MAX_PACKAGE_FILES = 2000
+MAX_MARKET_BYTES = 8 * 1024 * 1024
+OFFICIAL_CATALOG_URL = "https://plugins.aiuo.net/catalog.json"
+
+
+class PluginStoreError(ValueError):
+    pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _sanitize_id(value: str) -> str:
+    return "".join(char if char.isascii() and (char.isalnum() or char in ".-_") else "_" for char in value)
+
+
+def _locale_key(locale: str) -> str:
+    value = locale.strip().replace("_", "-").lower()
+    return "zh-CN" if value in {"zh", "zh-cn", "zh-hans", "zh-sg"} or value.startswith(("zh-cn-", "zh-hans-", "zh-sg-")) else "en"
+
+
+def _localized(i18n: Any, locale: str, field: str, fallback: Any) -> Any:
+    if not isinstance(i18n, dict):
+        return fallback
+    for key in (_locale_key(locale), "en", "zh-CN"):
+        value = i18n.get(key, {}).get(field) if isinstance(i18n.get(key), dict) else None
+        if isinstance(value, str) and value.strip():
+            return value
+    return fallback
+
+
+def _safe_child(root: Path, relative: str) -> Path:
+    if not isinstance(relative, str) or not relative.strip():
+        raise PluginStoreError("PLUGIN_INVALID: path is required")
+    candidate = (root / relative).resolve()
+    try:
+        candidate.relative_to(root.resolve())
+    except ValueError as error:
+        raise PluginStoreError("PLUGIN_INVALID: path escapes plugin root") from error
+    return candidate
+
+
+def _permission_diff(old: list[str], new: list[str]) -> list[str]:
+    return [permission for permission in new if permission not in old]
+
+
+def _version_key(value: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for part in str(value).split("."):
+        digits = "".join(char for char in part if char.isdigit())
+        parts.append(int(digits or 0))
+    return tuple((parts + [0, 0, 0])[:3])
+
+
+def _manifest_summary(manifest: dict[str, Any], *, locale: str, path: str, enabled: bool,
+                      source: str, bundled: bool, existing: dict[str, Any] | None = None,
+                      permissions: list[str] | None = None, marketplace: dict[str, Any] | None = None,
+                      auto_update: bool | None = None) -> dict[str, Any]:
+    contributes = manifest.get("contributes") if isinstance(manifest.get("contributes"), dict) else {}
+    capabilities: list[str] = []
+    if isinstance(manifest.get("ui"), dict) and manifest["ui"].get("panel"):
+        capabilities.append("panel")
+    if manifest.get("renderer"):
+        capabilities.append("rendererUi")
+    capability_map = {
+        "commands": "commands", "views": "views", "agentExtensions": "agentExtension",
+        "composerTransforms": "composerTransform", "providers": "providers", "agentTools": "tools",
+        "skills": "skills", "themes": "themes", "mcpServers": "mcp", "services": "services",
+    }
+    for key, value in capability_map.items():
+        if isinstance(contributes.get(key), list) and contributes[key]:
+            capabilities.append(value)
+    bus = contributes.get("bus")
+    if isinstance(bus, dict) and any(isinstance(bus.get(key), list) and bus[key] for key in ("publish", "subscribe")):
+        capabilities.append("bus")
+
+    settings: list[dict[str, Any]] = []
+    for item in contributes.get("settings", []) if isinstance(contributes.get("settings"), list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("key"), str) or not isinstance(item.get("title"), str):
+            continue
+        setting = {key: item[key] for key in ("key", "title", "description", "type", "default", "command") if key in item}
+        setting["scope"] = "plugin"
+        if isinstance(item.get("enum"), list):
+            setting["enum"] = item["enum"]
+        settings.append(setting)
+
+    now = _now()
+    row = {
+        "id": manifest["id"],
+        "name": _localized(manifest.get("i18n"), locale, "name", manifest["name"]),
+        "version": manifest["version"],
+        "enabled": enabled,
+        "scope": (existing or {}).get("scope", {"mode": "global", "projects": []}),
+        "source": source,
+        "bundled": bundled,
+        "status": "ready" if enabled else "disabled",
+        "errorMessage": None,
+        "permissions": list(permissions if permissions is not None else manifest.get("permissions", [])),
+        "path": path,
+        "capabilities": capabilities,
+        "description": _localized(manifest.get("i18n"), locale, "description", manifest.get("description")),
+        "author": manifest.get("author"),
+        "installedAt": (existing or {}).get("installedAt", now),
+        "updatedAt": now,
+        "marketplace": marketplace if marketplace is not None else (existing or {}).get("marketplace"),
+        "autoUpdate": auto_update if auto_update is not None else (existing or {}).get("autoUpdate", False),
+        "updateAvailable": None,
+        "yanked": None,
+        "ui": manifest.get("ui"),
+        "fs": manifest.get("fs"),
+        "settings": settings,
+    }
+    # i18n is runtime-only in the Rust registry and is reconstructed from the manifest.
+    return row
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, msg, headers, new_url):
+        return None
+
+
+class PluginStore:
+    """Own plugin registry, installation and marketplace metadata for the local Host."""
+
+    def __init__(self, data_dir: Path, builtin_dir: Path | None = None) -> None:
+        self.data_dir = data_dir.resolve()
+        self.builtin_dir = builtin_dir.resolve() if builtin_dir else None
+        self.registry_path = self.data_dir / "plugins" / "registry.json"
+        self.catalog_path = self.data_dir / "plugins" / "market" / "catalog.json"
+        self.cache_meta_path = self.data_dir / "plugins" / "market" / "cache-meta.json"
+        self._install_cancel: threading.Event | None = None
+        for relative in ("plugins/installed", "plugins/disabled", "plugins/data", "plugins/logs", "plugins/cache/download", "plugins/cache/backup", "plugins/market"):
+            (self.data_dir / relative).mkdir(parents=True, exist_ok=True)
+        self._rows = self._read_registry()
+        self.sync_builtins()
+
+    def _read_registry(self) -> list[dict[str, Any]]:
+        try:
+            raw = json.loads(self.registry_path.read_text())
+        except (OSError, ValueError, json.JSONDecodeError):
+            return []
+        return [row for row in raw if isinstance(row, dict) and isinstance(row.get("id"), str)] if isinstance(raw, list) else []
+
+    def _save(self) -> None:
+        self.registry_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.registry_path.with_suffix(".json.tmp")
+        temp.write_text(json.dumps(self._rows, ensure_ascii=False, indent=2) + "\n")
+        os.replace(temp, self.registry_path)
+
+    def _manifest(self, root: Path) -> dict[str, Any]:
+        try:
+            manifest = json.loads((root / "manifest.json").read_text())
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            raise PluginStoreError(f"PLUGIN_INVALID: manifest.json is not readable: {error}") from error
+        if not isinstance(manifest, dict) or not all(isinstance(manifest.get(key), str) and manifest[key].strip() for key in ("id", "name", "version", "main")):
+            raise PluginStoreError("PLUGIN_INVALID: id/name/version/main required")
+        _safe_child(root, manifest["main"])
+        if not _safe_child(root, manifest["main"]).is_file():
+            raise PluginStoreError("PLUGIN_LOAD_FAILED: main entry missing")
+        ui = manifest.get("ui")
+        if isinstance(ui, dict) and ui.get("panel") and not _safe_child(root, ui["panel"]).is_file():
+            raise PluginStoreError("PLUGIN_INVALID: ui.panel missing")
+        for group in ("skills", "agentExtensions"):
+            entries = manifest.get("contributes", {}).get(group, []) if isinstance(manifest.get("contributes"), dict) else []
+            for entry in entries if isinstance(entries, list) else []:
+                relative = entry.get("path") if isinstance(entry, dict) else entry
+                if isinstance(relative, str) and not _safe_child(root, relative).exists():
+                    raise PluginStoreError(f"PLUGIN_INVALID: contribution missing: {relative}")
+        return manifest
+
+    def _row(self, row: dict[str, Any]) -> dict[str, Any]:
+        result = dict(row)
+        path = Path(result["path"]) if isinstance(result.get("path"), str) else None
+        if path and path.is_dir():
+            try:
+                manifest = self._manifest(path)
+                rebuilt = _manifest_summary(manifest, locale=self.locale, path=str(path), enabled=bool(row.get("enabled")), source=str(row.get("source", "installed")), bundled=bool(row.get("bundled", False)), existing=row, permissions=list(row.get("permissions", manifest.get("permissions", []))), marketplace=row.get("marketplace"), auto_update=row.get("autoUpdate"))
+                rebuilt["updateAvailable"] = row.get("updateAvailable")
+                rebuilt["yanked"] = row.get("yanked")
+                return rebuilt
+            except PluginStoreError:
+                pass
+        return result
+
+    @property
+    def locale(self) -> str:
+        return getattr(self, "_locale", "en")
+
+    def set_locale(self, locale: str) -> dict[str, Any]:
+        if locale.strip() and locale.lower() != "auto":
+            self._locale = locale
+        return {"ok": True, "locale": self.locale}
+
+    def _replace(self, row: dict[str, Any]) -> dict[str, Any]:
+        self._rows = [item for item in self._rows if item.get("id") != row["id"]]
+        self._rows.append(row)
+        self._save()
+        return self._row(row)
+
+    def list(self) -> list[dict[str, Any]]:
+        return [self._row(row) for row in self._rows]
+
+    def _find(self, plugin_id: str) -> dict[str, Any] | None:
+        return next((row for row in self._rows if row.get("id") == plugin_id), None)
+
+    def sync_builtins(self) -> None:
+        if not self.builtin_dir or not self.builtin_dir.is_dir():
+            return
+        shipped: set[str] = set()
+        for child in self.builtin_dir.iterdir():
+            if not child.is_dir() or not (child / "manifest.json").exists():
+                continue
+            try:
+                manifest = self._manifest(child)
+            except PluginStoreError:
+                continue
+            shipped.add(manifest["id"])
+            existing = self._find(manifest["id"])
+            if existing and existing.get("source") not in {"builtin", "marketplace"}:
+                continue
+            self._replace(_manifest_summary(manifest, locale=self.locale, path=str(child), enabled=bool((existing or {}).get("enabled", manifest.get("enabledByDefault", True))), source="builtin", bundled=True, existing=existing, permissions=list((existing or {}).get("permissions", manifest.get("permissions", []))), marketplace=(existing or {}).get("marketplace"), auto_update=(existing or {}).get("autoUpdate", False)))
+        self._rows = [row for row in self._rows if not (row.get("source") == "builtin" and row.get("id") not in shipped)]
+        self._save()
+
+    def load_dev(self, path: str) -> dict[str, Any]:
+        root = Path(path).expanduser().resolve()
+        manifest = self._manifest(root)
+        return {"plugin": self._replace(_manifest_summary(manifest, locale=self.locale, path=str(root), enabled=True, source="dev", bundled=False, existing=self._find(manifest["id"]), permissions=list(manifest.get("permissions", [])), auto_update=False))}
+
+    def set_enabled(self, plugin_id: str, enabled: bool) -> dict[str, Any] | None:
+        row = self._find(plugin_id)
+        if row is None:
+            return None
+        row["enabled"] = enabled
+        row["status"] = "ready" if enabled else "disabled"
+        row["updatedAt"] = _now()
+        self._save()
+        return {"plugin": self._row(row)}
+
+    def uninstall(self, plugin_id: str) -> dict[str, Any]:
+        row = self._find(plugin_id)
+        if row is None:
+            return {"ok": False}
+        if row.get("bundled"):
+            raise PluginStoreError("PLUGIN_INVALID: a bundled plugin cannot be uninstalled; disable it instead")
+        self._rows = [item for item in self._rows if item.get("id") != plugin_id]
+        if row.get("source") != "dev":
+            shutil.rmtree(self.data_dir / "plugins" / "installed" / _sanitize_id(plugin_id), ignore_errors=True)
+        shutil.rmtree(self.data_dir / "plugins" / "data" / _sanitize_id(plugin_id), ignore_errors=True)
+        self._save()
+        return {"ok": True}
+
+    def set_auto_update(self, plugin_id: str, enabled: bool) -> dict[str, Any] | None:
+        row = self._find(plugin_id)
+        if row is None:
+            return None
+        row["autoUpdate"] = enabled
+        row["updatedAt"] = _now()
+        self._save()
+        return {"plugin": self._row(row)}
+
+    def set_scope(self, plugin_id: str, scope: dict[str, Any]) -> dict[str, Any] | None:
+        row = self._find(plugin_id)
+        if row is None:
+            return None
+        row["scope"] = scope if isinstance(scope, dict) else {"mode": "global", "projects": []}
+        row["updatedAt"] = _now()
+        self._save()
+        return {"plugin": self._row(row)}
+
+    def _copy_tree(self, source: Path, target: Path) -> None:
+        files = 0
+        size = 0
+        for root, dirs, names in os.walk(source, followlinks=False):
+            root_path = Path(root)
+            for name in dirs:
+                if (root_path / name).is_symlink():
+                    raise PluginStoreError("PLUGIN_INVALID: symlinks are not allowed in plugin packages")
+            for name in names:
+                src = root_path / name
+                if src.is_symlink():
+                    raise PluginStoreError("PLUGIN_INVALID: symlinks are not allowed in plugin packages")
+                files += 1
+                size += src.stat().st_size
+                if files > MAX_PACKAGE_FILES or size > MAX_PACKAGE_BYTES:
+                    raise PluginStoreError("PLUGIN_INVALID: package exceeds file or size limit")
+        shutil.copytree(source, target)
+
+    def _extract(self, package: Path, target: Path, expected: str | None) -> None:
+        digest = hashlib.sha256()
+        with package.open("rb") as handle:
+            while chunk := handle.read(1024 * 1024):
+                digest.update(chunk)
+        if expected and digest.hexdigest().lower() != expected.lower():
+            raise PluginStoreError("PLUGIN_INTEGRITY: checksum mismatch")
+        if package.stat().st_size > MAX_PACKAGE_BYTES:
+            raise PluginStoreError("PLUGIN_INVALID: package exceeds 50MB limit")
+        with zipfile.ZipFile(package) as archive:
+            members = archive.infolist()
+            if len(members) > MAX_PACKAGE_FILES:
+                raise PluginStoreError("PLUGIN_INVALID: package has too many files")
+            total = 0
+            for member in members:
+                name = member.filename.replace("\\", "/")
+                if name.startswith("/") or ".." in Path(name).parts or member.is_dir():
+                    if ".." in Path(name).parts or name.startswith("/"):
+                        raise PluginStoreError("PLUGIN_INVALID: package path escapes staging directory")
+                    continue
+                if member.external_attr >> 16 & 0o170000 == 0o120000:
+                    raise PluginStoreError("PLUGIN_INVALID: symlinks are not allowed in plugin packages")
+                total += member.file_size
+                if total > MAX_PACKAGE_BYTES:
+                    raise PluginStoreError("PLUGIN_INVALID: package exceeds 50MB limit")
+                destination = _safe_child(target, name)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as source, destination.open("wb") as output:
+                    shutil.copyfileobj(source, output, 1024 * 1024)
+
+    def install_from_path(self, source_path: str, *, enable: bool = True, source: str = "installed",
+                          expected_shasum: str | None = None, auto_update: bool = False,
+                          granted_permissions: list[str] | None = None,
+                          marketplace: dict[str, Any] | None = None) -> dict[str, Any]:
+        source_path_obj = Path(source_path).expanduser().resolve()
+        if not source_path_obj.exists():
+            raise PluginStoreError("PLUGIN_INVALID: package path missing")
+        stage = Path(tempfile.mkdtemp(prefix="plugin-stage-", dir=self.data_dir / "plugins" / "cache" / "download"))
+        try:
+            content = stage / "content"
+            if source_path_obj.is_dir():
+                self._copy_tree(source_path_obj, content)
+            else:
+                content.mkdir()
+                self._extract(source_path_obj, content, expected_shasum)
+                manifests = list(content.rglob("manifest.json"))
+                if len(manifests) != 1:
+                    raise PluginStoreError("PLUGIN_INVALID: package must contain one manifest.json")
+                manifest_root = manifests[0].parent
+                if manifest_root != content:
+                    nested = stage / "root"
+                    shutil.move(str(manifest_root), nested)
+                    content = nested
+            manifest = self._manifest(content)
+            existing = self._find(manifest["id"])
+            granted = list(granted_permissions if granted_permissions is not None else manifest.get("permissions", []))
+            for permission in manifest.get("permissions", []):
+                if permission not in granted:
+                    raise PluginStoreError(f"PLUGIN_PERMISSION_DENIED: missing grant for {permission}")
+            target = self.data_dir / "plugins" / "installed" / _sanitize_id(manifest["id"])
+            backup = stage / "backup"
+            if target.exists():
+                shutil.move(str(target), backup)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(content), target)
+            except Exception:
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+                if backup.exists():
+                    shutil.move(str(backup), target)
+                raise
+            row = _manifest_summary(manifest, locale=self.locale, path=str(target), enabled=enable, source=source, bundled=bool(existing and existing.get("bundled")), existing=existing, permissions=granted, marketplace=marketplace, auto_update=auto_update or bool((existing or {}).get("autoUpdate")))
+            result = {"plugin": self._replace(row), "upgraded": bool(existing and existing.get("version") != manifest["version"]), "permissionDiff": _permission_diff(list((existing or {}).get("permissions", [])), list(manifest.get("permissions", [])))}
+            return {"result": result}
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+
+    def _catalog_url(self) -> str:
+        return os.environ.get("PI_DESKTOP_PLUGIN_MARKET_URL", "").strip() or OFFICIAL_CATALOG_URL
+
+    def _request(self, url: str, *, method: str = "GET", data: bytes | None = None, limit: int = MAX_MARKET_BYTES) -> tuple[int, bytes]:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme == "file":
+            return 200, Path(urllib.request.url2pathname(parsed.path)).read_bytes()
+        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or not parsed.hostname:
+            raise PluginStoreError("PLUGIN_NETWORK: marketplace URL is not allowed")
+        request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", "User-Agent": "pi-desktop-python-host"})
+        try:
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=5) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {response.status}")
+                body = response.read(limit + 1)
+                if len(body) > limit:
+                    raise PluginStoreError("PLUGIN_MARKET_INVALID: marketplace response exceeds size limit")
+                return response.status, body
+        except urllib.error.HTTPError as error:
+            if 300 <= error.code < 400:
+                raise PluginStoreError("PLUGIN_NETWORK: marketplace redirects are not followed") from error
+            raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {error.code}") from error
+        except OSError as error:
+            raise PluginStoreError(f"PLUGIN_NETWORK: marketplace request failed: {error}") from error
+
+    def refresh_market(self, force: bool = True) -> dict[str, Any]:
+        source = self._catalog_url()
+        if not force and self.catalog_path.exists() and self.cache_meta_path.exists():
+            try:
+                meta = json.loads(self.cache_meta_path.read_text())
+                if meta.get("sourceUrl") == source:
+                    return meta
+            except (OSError, ValueError, json.JSONDecodeError):
+                pass
+        _, raw = self._request(source)
+        try:
+            catalog = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise PluginStoreError(f"PLUGIN_MARKET_INVALID: catalog is not JSON: {error}") from error
+        if not isinstance(catalog, dict) or not isinstance(catalog.get("plugins"), list) or not catalog["plugins"]:
+            raise PluginStoreError("PLUGIN_MARKET_INVALID: catalog has no plugins")
+        base = str(catalog.get("artifactBaseUrl") or "").strip()
+        catalog_url = source.rsplit("/", 1)[0] + "/" if "/" in source else source
+        for entry in catalog["plugins"]:
+            for version in entry.get("versions", []) if isinstance(entry, dict) else []:
+                if isinstance(version, dict) and isinstance(version.get("url"), str) and not urllib.parse.urlparse(version["url"]).scheme:
+                    version["url"] = urllib.parse.urljoin(base if base else catalog_url, version["url"])
+        self.catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
+        meta = {"sourceUrl": source, "providerId": catalog.get("providerId", "official"), "fetchedAt": _now(), "pluginCount": len(catalog["plugins"])}
+        self.cache_meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
+        return {**meta, "name": catalog.get("name"), "homepage": catalog.get("homepage"), "updatedAt": catalog.get("updatedAt"), "sourceUrl": source}
+
+    def _catalog(self, *, refresh: bool = False) -> dict[str, Any]:
+        if refresh:
+            try:
+                self.refresh_market(True)
+            except PluginStoreError:
+                if not self.catalog_path.exists():
+                    raise
+        try:
+            catalog = json.loads(self.catalog_path.read_text())
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            raise PluginStoreError(f"PLUGIN_MARKET_INVALID: cached catalog is not readable: {error}") from error
+        return catalog
+
+    def _market_summary(self, entry: dict[str, Any]) -> dict[str, Any]:
+        versions = [version for version in entry.get("versions", []) if isinstance(version, dict) and not version.get("yanked")]
+        latest = max(versions, key=lambda item: _version_key(str(item.get("version", "0"))), default={})
+        installed = self._find(str(entry.get("id", "")))
+        url = str(latest.get("url", ""))
+        parsed = urllib.parse.urlparse(url)
+        installable = bool(latest.get("shasum") and url and parsed.scheme in {"file", "http", "https"})
+        return {
+            "id": entry.get("id", ""), "name": _localized(entry.get("i18n"), self.locale, "name", entry.get("name", "")),
+            "description": _localized(entry.get("i18n"), self.locale, "description", entry.get("description", "")),
+            "author": entry.get("author", ""), "iconUrl": entry.get("iconUrl"), "latestVersion": latest.get("version", "0.0.0"),
+            "downloads": entry.get("downloads"), "updatedAt": latest.get("publishedAt", _now()), "categories": entry.get("categories", []),
+            "permissionSummary": latest.get("permissions", []), "verified": bool(entry.get("verified", False)), "trust": entry.get("trust", "unknown"),
+            "publisherId": entry.get("publisherId"), "installed": installed is not None, "installedVersion": installed.get("version") if installed else None,
+            "updateAvailable": bool(installed and _version_key(str(latest.get("version", "0"))) > _version_key(str(installed.get("version", "0")))),
+            "installable": installable, "yanked": bool(entry.get("versions")) and not versions,
+        }
+
+    def market_search(self, query: str = "", category: str = "") -> dict[str, Any]:
+        catalog = self._catalog()
+        needle = query.strip().lower()
+        results = []
+        for entry in catalog.get("plugins", []):
+            if category and category.lower() not in [str(item).lower() for item in entry.get("categories", [])]:
+                continue
+            haystack = " ".join(str(entry.get(key, "")) for key in ("id", "name", "description", "author")).lower()
+            if needle and needle not in haystack:
+                continue
+            results.append(self._market_summary(entry))
+        return {"plugins": results, "providerId": catalog.get("providerId", "official"), "sourceUrl": self._catalog_url()}
+
+    def market_detail(self, plugin_id: str) -> dict[str, Any]:
+        entry = next((item for item in self._catalog().get("plugins", []) if item.get("id") == plugin_id), None)
+        if entry is None:
+            raise KeyError(f"PLUGIN_NOT_FOUND: {plugin_id}")
+        versions = sorted(entry.get("versions", []), key=lambda item: _version_key(str(item.get("version", "0"))), reverse=True)
+        latest = next((item for item in versions if not item.get("yanked")), versions[0] if versions else {})
+        return {"plugin": {**self._market_summary(entry), "readmeMarkdown": entry.get("readmeMarkdown"), "versions": versions, "screenshots": entry.get("screenshots", []), "homepage": entry.get("homepage"), "repository": entry.get("repository"), "permissions": latest.get("permissions", []), "safetyNotes": _localized(entry.get("i18n"), self.locale, "safetyNotes", entry.get("safetyNotes"))}}
+
+    def _download_market(self, url: str, expected: str, cancel: threading.Event) -> Path:
+        parsed = urllib.parse.urlparse(url)
+        file_descriptor, stage_name = tempfile.mkstemp(
+            prefix="plugin-package-", dir=self.data_dir / "plugins" / "cache" / "download"
+        )
+        os.close(file_descriptor)
+        stage = Path(stage_name)
+        digest = hashlib.sha256()
+        try:
+            if parsed.scheme == "file":
+                source = Path(urllib.request.url2pathname(parsed.path))
+                with source.open("rb") as input_file, stage.open("wb") as output:
+                    while chunk := input_file.read(1024 * 1024):
+                        if cancel.is_set():
+                            raise PluginStoreError("PLUGIN_MARKET_CANCELLED: install cancelled")
+                        digest.update(chunk); output.write(chunk)
+            else:
+                _, body = self._request(url, limit=MAX_PACKAGE_BYTES)
+                if cancel.is_set():
+                    raise PluginStoreError("PLUGIN_MARKET_CANCELLED: install cancelled")
+                digest.update(body); stage.write_bytes(body)
+            if digest.hexdigest().lower() != expected.lower():
+                raise PluginStoreError("PLUGIN_INTEGRITY: checksum mismatch")
+            return stage
+        except Exception:
+            stage.unlink(missing_ok=True)
+            raise
+
+    def market_install(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("id") or "").strip()
+        catalog = self._catalog(refresh=True)
+        entry = next((item for item in catalog.get("plugins", []) if item.get("id") == plugin_id), None)
+        if entry is None:
+            raise KeyError(f"PLUGIN_NOT_FOUND: {plugin_id}")
+        requested = str(params.get("version") or "").strip()
+        versions = [item for item in entry.get("versions", []) if isinstance(item, dict)]
+        version = (
+            next((item for item in versions if item.get("version") == requested), None)
+            if requested
+            else max(
+                (item for item in versions if not item.get("yanked")),
+                key=lambda item: _version_key(str(item.get("version", "0"))),
+                default=None,
+            )
+        )
+        if version is None or version.get("yanked"):
+            raise PluginStoreError("PLUGIN_MARKET_YANKED: requested version was withdrawn")
+        url = str(version.get("url") or "")
+        shasum = str(version.get("shasum") or "")
+        if not url or len(shasum) != 64:
+            raise PluginStoreError("PLUGIN_MARKET_INVALID: package download metadata is missing")
+        cancel = threading.Event(); self._install_cancel = cancel
+        try:
+            package = self._download_market(url, shasum, cancel)
+            return self.install_from_path(str(package), enable=bool(params.get("enable", True)), source="marketplace", expected_shasum=shasum, auto_update=bool(params.get("autoUpdate", False)), granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None, marketplace={"providerId": catalog.get("providerId", "official"), "shasum": shasum, "publisherId": entry.get("publisherId"), "trust": entry.get("trust", "unknown"), "provenance": version.get("provenance")})
+        finally:
+            self._install_cancel = None
+
+    def cancel_install(self, plugin_id: str) -> dict[str, Any]:
+        cancelled = self._install_cancel is not None
+        if self._install_cancel:
+            self._install_cancel.set()
+        return {"cancelled": cancelled, "id": plugin_id}
+
+    def check_updates(self, refresh_remote: bool) -> dict[str, Any]:
+        catalog = self._catalog(refresh=refresh_remote)
+        updates = []
+        for row in self._rows:
+            entry = next((item for item in catalog.get("plugins", []) if item.get("id") == row.get("id")), None)
+            if not entry:
+                row["updateAvailable"] = None; row["yanked"] = None; continue
+            row["yanked"] = next(({"version": version.get("version"), "reason": version.get("yankedReason")} for version in entry.get("versions", []) if version.get("version") == row.get("version") and version.get("yanked")), None)
+            latest = max((version for version in entry.get("versions", []) if not version.get("yanked")), key=lambda item: _version_key(str(item.get("version", "0"))), default=None)
+            if latest and _version_key(str(latest.get("version", "0"))) > _version_key(str(row.get("version", "0"))):
+                row["updateAvailable"] = {"version": latest.get("version"), "changelog": latest.get("changelog"), "shasum": latest.get("shasum", ""), "url": latest.get("url", ""), "permissionDiff": _permission_diff(row.get("permissions", []), latest.get("permissions", []))}
+                updates.append(row["updateAvailable"])
+            else:
+                row["updateAvailable"] = None
+        self._save()
+        return {"updates": updates, "plugins": self.list()}
+
+    def apply_updates(self, only_auto: bool) -> dict[str, Any]:
+        pending = [(row, row.get("updateAvailable")) for row in self._rows if isinstance(row.get("updateAvailable"), dict) and (not only_auto or row.get("autoUpdate"))]
+        results = []
+        for row, update in pending:
+            if only_auto and update.get("permissionDiff"):
+                continue
+            granted = list(row.get("permissions", []))
+            for permission in update.get("permissionDiff", []):
+                if permission not in granted: granted.append(permission)
+            results.append(self.market_install({"id": row["id"], "version": update["version"], "enable": True, "autoUpdate": bool(row.get("autoUpdate")), "grantedPermissions": granted})["result"])
+        return {"results": results, "plugins": self.list()}
+
+    def _review_origin(self) -> str:
+        parsed = urllib.parse.urlparse(self._catalog_url())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            raise PluginStoreError("PLUGIN_NETWORK: plugin reviews need an http(s) plugin center")
+        return f"{parsed.scheme}://{parsed.netloc}"
+
+    def reviews(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "market.reviewSummaries":
+            ids = params.get("pluginIds")
+            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids): raise PluginStoreError("pluginIds must be an array of strings")
+            if not ids: return {"summaries": {}}
+            url = self._review_origin() + "/api/v1/review-summaries?pluginIds=" + urllib.parse.quote(",".join(dict.fromkeys(ids)), safe=",")
+            _, raw = self._request(url, limit=1024 * 1024)
+            payload = json.loads(raw)
+            return {"summaries": {key: value for key, value in payload.get("summaries", {}).items() if key in ids}}
+        if method == "market.reviewTickers":
+            ids = params.get("pluginIds")
+            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids): raise PluginStoreError("pluginIds must be an array of strings")
+            if not ids: return {"tickers": {}}
+            url = self._review_origin() + "/api/v1/review-tickers?pluginIds=" + urllib.parse.quote(",".join(dict.fromkeys(ids)), safe=",")
+            _, raw = self._request(url, limit=1024 * 1024)
+            payload = json.loads(raw)
+            return {"tickers": {key: value for key, value in payload.get("tickers", {}).items() if key in ids}}
+        plugin_id = str(params.get("pluginId") or "").strip()
+        if not plugin_id or len(plugin_id) > 128: raise PluginStoreError("pluginId is required")
+        limit = min(max(int(params.get("limit", 20)), 1), 100)
+        query = {"limit": limit, "sentiment": params.get("sentiment", "all"), "sort": params.get("sort", "newest")}
+        if params.get("cursor") is not None: query["cursor"] = str(params["cursor"])
+        url = self._review_origin() + f"/api/v1/plugins/{urllib.parse.quote(plugin_id, safe='')}/reviews?" + urllib.parse.urlencode(query)
+        _, raw = self._request(url, limit=1024 * 1024)
+        page = json.loads(raw)
+        page["reviewUrl"] = self._review_origin() + "/plugins/" + urllib.parse.quote(plugin_id, safe="") + "#reviews"
+        return page

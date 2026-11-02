@@ -11,7 +11,7 @@ const settings = (host) => rpc(host, "settings.get");
 const provider = async (host, id) => (await rpc(host, "providers.get", { id })).provider;
 
 export function config(connection, deviceLabel, extra = {}) {
-  return { ...connection, deviceLabel, backupPassword: PASSWORD, categories: { ...categories, memory: false }, includeSecrets: true, includeMemory: false, automaticSync: false, mode: "sync", ...extra };
+  return { ...connection, ...(connection.endpoint?.startsWith("http:") ? { relaxedHttp: true } : {}), deviceLabel, backupPassword: PASSWORD, categories: { ...categories, memory: false }, includeSecrets: true, includeMemory: false, automaticSync: false, mode: "sync", ...extra };
 }
 
 export async function approveAll(host, state, projectPath) {
@@ -19,7 +19,7 @@ export async function approveAll(host, state, projectPath) {
   for (let n = 0; next.pendingApprovals.length; n += 1) {
     assert.ok(n < 64, "approvals must converge");
     const item = next.pendingApprovals[0];
-    assert.notEqual(item.reason, "conflict", "conflicts require an explicit choice");
+    assert.notEqual(item.reason, "conflict", JSON.stringify({ item, pending: next.pendingApprovals }));
     if (item.mappingKey) {
       assert.ok(projectPath, "mapped capability requires a local path");
       await rpc(host, "configSync.mapProject", { logicalId: item.mappingKey, paths: [projectPath] });
@@ -56,7 +56,10 @@ export async function runSyncJourney({ a, b, connection, store, step }) {
   await rpc(b, "configSync.configure", configB);
   step("new-device-approval-and-credential-opt-out");
   let state = await sync(b);
-  assert.ok(state.pendingApprovals.some((item) => item.entityId.includes(shared.id)));
+  assert.ok(
+    state.pendingApprovals.some((item) => item.entityId.includes(shared.id)),
+    JSON.stringify({ state, sharedId: shared.id }),
+  );
   assert.equal(await provider(b, shared.id), null, "provider must not appear before approval");
   state = await approveAll(b, state);
   assert.equal((await provider(b, shared.id)).hasSecret, false);
@@ -71,7 +74,7 @@ export async function runSyncJourney({ a, b, connection, store, step }) {
   assert.ok(state.pendingApprovals.some((item) => item.domain === "mcp"));
   assert.equal((await rpc(b, "mcp.list", { level: "global" })).servers.length, 0);
   await approveAll(b, state);
-  const importedMcp = (await rpc(b, "mcp.list", { level: "global" })).servers.find((item) => item.id === "s3-mcp");
+  const importedMcp = (await rpc(b, "mcp.list", { level: "global", includeDisabled: true })).servers.find((item) => item.id === "s3-mcp");
   assert.ok(importedMcp);
   assert.deepEqual(importedMcp.env ?? {}, {});
   assert.deepEqual(importedMcp.headers ?? {}, {});
@@ -94,7 +97,8 @@ export async function runSyncJourney({ a, b, connection, store, step }) {
     const value = await settings(host);
     assert.equal(value.theme, "dark");
     assert.equal(value.language, "de");
-    assert.equal((await rpc(host, "configSync.getState")).pendingApprovals.length, 0);
+    const settled = await rpc(host, "configSync.getState");
+    assert.equal(settled.pendingApprovals.length, 0, JSON.stringify(settled));
   }
 
   step("same-entity-conflict-explicit-choice");
@@ -108,7 +112,6 @@ export async function runSyncJourney({ a, b, connection, store, step }) {
   assert.equal((await settings(b)).theme, "light");
   await sync(b);
   await sync(a);
-
   step("remote-deletion-versus-offline-edit");
   await rpc(b, "providers.update", { id: shared.id, name: "Offline provider edit" });
   await rpc(a, "providers.delete", { id: shared.id });

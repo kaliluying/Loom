@@ -46,9 +46,7 @@ test("project group timestamps survive the real protobuf boundary and desktop pr
     await client.connect();
     await client.importProjectGroups({ migrationId: "test", groups: [group], sessionRoots: [] });
     assert.deepEqual([imported.createdAtMs, imported.updatedAtMs, imported.lastOpenedAtMs], [10, 20, 30]);
-    const rust = { isAvailable: () => true, call: async (method) =>
-      method === "session.list" ? { sessions: [] } : { groups: [] } };
-    const router = new ProjectGroupHost(rust, client);
+    const router = new ProjectGroupHost(client);
     const listed = await router.call("project.groups.list");
     assert.deepEqual(
       [listed.groups[0].createdAt, listed.groups[0].updatedAt, listed.groups[0].lastOpenedAt],
@@ -68,28 +66,21 @@ test("project group timestamps survive the real protobuf boundary and desktop pr
 test("a cold Main restart fails closed after ownership was persisted", async () => {
   assert.equal(typeof groupsModule.initializeProjectGroups, "function");
   const directory = await mkdtemp(join(tmpdir(), "group-owner-"));
-  const calls = [];
-  const rust = { isAvailable: () => true, call: async (method) => {
-    calls.push(method);
-    return method === "session.list" ? { sessions: [] } : { groups: [] };
-  } };
   const python = {
     isAvailable: () => true,
     importProjectGroups: async () => ({ imported: 0, alreadyComplete: false }),
   };
   try {
     const first = { projectGroupHost: null };
-    await groupsModule.initializeProjectGroups(directory, rust, { start: async () => python }, first);
+    await groupsModule.initializeProjectGroups(directory, { start: async () => python }, first);
     const cold = { projectGroupHost: null };
-    calls.length = 0;
-    await assert.rejects(groupsModule.initializeProjectGroups(directory, rust, {
+    await assert.rejects(groupsModule.initializeProjectGroups(directory, {
       start: async () => { throw new Error("Python unavailable"); },
     }, cold), /Python unavailable/);
     assert.ok(cold.projectGroupHost);
     for (const method of ["project.groups.list", "project.group.context", "project.memory.get", "project.memory.set"]) {
       await assert.rejects(cold.projectGroupHost.call(method, { path: "/fixture" }), /unavailable/);
     }
-    assert.deepEqual(calls, []);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -102,7 +93,7 @@ test("pre-marker Python databases also prevent a cold fallback", async () => {
     await mkdir(join(directory, "python-host"));
     await writeFile(join(directory, "python-host/host.sqlite"), "");
     const state = { projectGroupHost: null };
-    await assert.rejects(groupsModule.initializeProjectGroups(directory, { isAvailable: () => true }, {
+    await assert.rejects(groupsModule.initializeProjectGroups(directory, {
       start: async () => { throw new Error("Python unavailable"); },
     }, state));
     assert.ok(state.projectGroupHost);

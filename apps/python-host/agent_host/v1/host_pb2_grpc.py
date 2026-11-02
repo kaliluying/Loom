@@ -59,6 +59,31 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.Sessions.FromString,
                 _registered_method=True)
+        self.GetSettings = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetSettings',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetSettingsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SettingsResponse.FromString,
+                _registered_method=True)
+        self.SetSettings = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetSettings',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetSettingsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SettingsResponse.FromString,
+                _registered_method=True)
+        self.GetState = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetState',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetStateRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.StateResponse.FromString,
+                _registered_method=True)
+        self.UpdateState = channel.unary_unary(
+                '/agent_host.v1.HostControl/UpdateState',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.UpdateStateRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.StateResponse.FromString,
+                _registered_method=True)
+        self.DeleteState = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteState',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteStateRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteStateResponse.FromString,
+                _registered_method=True)
         self.RenameSession = channel.unary_unary(
                 '/agent_host.v1.HostControl/RenameSession',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.RenameSessionRequest.SerializeToString,
@@ -139,6 +164,71 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.GetTurnRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.TurnResult.FromString,
                 _registered_method=True)
+        self.AppendMessage = channel.unary_unary(
+                '/agent_host.v1.HostControl/AppendMessage',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.AppendMessageRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.AppendMessageResponse.FromString,
+                _registered_method=True)
+        self.RecordUsage = channel.unary_unary(
+                '/agent_host.v1.HostControl/RecordUsage',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RecordUsageRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.RecordUsageResponse.FromString,
+                _registered_method=True)
+        self.SaveInflightMessage = channel.unary_unary(
+                '/agent_host.v1.HostControl/SaveInflightMessage',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SaveInflightMessageRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SaveInflightMessageResponse.FromString,
+                _registered_method=True)
+        self.RecoverInflightMessages = channel.unary_unary(
+                '/agent_host.v1.HostControl/RecoverInflightMessages',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.RecoverInflightMessagesRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.RecoverInflightMessagesResponse.FromString,
+                _registered_method=True)
+        self.QueuePush = channel.unary_unary(
+                '/agent_host.v1.HostControl/QueuePush',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.QueuePushRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.QueueEntry.FromString,
+                _registered_method=True)
+        self.QueueList = channel.unary_unary(
+                '/agent_host.v1.HostControl/QueueList',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.QueueListRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.QueueEntries.FromString,
+                _registered_method=True)
+        self.QueueRemove = channel.unary_unary(
+                '/agent_host.v1.HostControl/QueueRemove',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.QueueRemoveRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.QueueRemoveResponse.FromString,
+                _registered_method=True)
+        self.QueuePrioritize = channel.unary_unary(
+                '/agent_host.v1.HostControl/QueuePrioritize',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.QueueEntryRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.QueueEntry.FromString,
+                _registered_method=True)
+        self.QueueReorder = channel.unary_unary(
+                '/agent_host.v1.HostControl/QueueReorder',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.QueueReorderRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.QueueReorderResponse.FromString,
+                _registered_method=True)
+        self.ListNotifications = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListNotifications',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListNotificationsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.NotificationsResponse.FromString,
+                _registered_method=True)
+        self.MarkNotificationRead = channel.unary_unary(
+                '/agent_host.v1.HostControl/MarkNotificationRead',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.MarkNotificationReadRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.FromString,
+                _registered_method=True)
+        self.MarkAllNotificationsRead = channel.unary_unary(
+                '/agent_host.v1.HostControl/MarkAllNotificationsRead',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.MarkAllNotificationsReadRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.FromString,
+                _registered_method=True)
+        self.ClearNotifications = channel.unary_unary(
+                '/agent_host.v1.HostControl/ClearNotifications',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ClearNotificationsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.FromString,
+                _registered_method=True)
         self.BeginTask = channel.unary_unary(
                 '/agent_host.v1.HostControl/BeginTask',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.BeginTaskRequest.SerializeToString,
@@ -178,6 +268,11 @@ class HostControlStub:
                 '/agent_host.v1.HostControl/SubscribeEvents',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.SubscribeEventsRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.HostEvent.FromString,
+                _registered_method=True)
+        self.SubscribeNotifications = channel.unary_stream(
+                '/agent_host.v1.HostControl/SubscribeNotifications',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.HealthRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.HostNotification.FromString,
                 _registered_method=True)
         self.ListProjectGroups = channel.unary_unary(
                 '/agent_host.v1.HostControl/ListProjectGroups',
@@ -263,6 +358,41 @@ class HostControlStub:
                 '/agent_host.v1.HostControl/ResolveProviderSecret',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.FromString,
+                _registered_method=True)
+        self.ReorderProviders = channel.unary_unary(
+                '/agent_host.v1.HostControl/ReorderProviders',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersResponse.FromString,
+                _registered_method=True)
+        self.ListProviderModels = channel.unary_unary(
+                '/agent_host.v1.HostControl/ListProviderModels',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ListProviderModelsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProviderModelsResponse.FromString,
+                _registered_method=True)
+        self.CacheProviderModels = channel.unary_unary(
+                '/agent_host.v1.HostControl/CacheProviderModels',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.CacheProviderModelsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ProviderModelsResponse.FromString,
+                _registered_method=True)
+        self.SetSecret = channel.unary_unary(
+                '/agent_host.v1.HostControl/SetSecret',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SetSecretRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
+                _registered_method=True)
+        self.DeleteSecret = channel.unary_unary(
+                '/agent_host.v1.HostControl/DeleteSecret',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DeleteSecretRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
+                _registered_method=True)
+        self.HasSecret = channel.unary_unary(
+                '/agent_host.v1.HostControl/HasSecret',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.HasSecretRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
+                _registered_method=True)
+        self.GetSecret = channel.unary_unary(
+                '/agent_host.v1.HostControl/GetSecret',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.GetSecretRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
                 _registered_method=True)
         self.SetCredential = channel.unary_unary(
                 '/agent_host.v1.HostControl/SetCredential',
@@ -419,6 +549,76 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsResponse.FromString,
                 _registered_method=True)
+        self.ConfigSyncGetState = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncGetState',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncTest = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncTest',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncConfigure = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncConfigure',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncSyncNow = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncSyncNow',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncPause = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncPause',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncUnlock = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncUnlock',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncApprove = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncApprove',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncReject = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncReject',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncMapProject = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncMapProject',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncListHistory = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncListHistory',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncRestore = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncRestore',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncChangePassword = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncChangePassword',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ConfigSyncDisconnect = channel.unary_unary(
+                '/agent_host.v1.HostControl/ConfigSyncDisconnect',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+                _registered_method=True)
+        self.ExecuteDesktopRpc = channel.unary_unary(
+                '/agent_host.v1.HostControl/ExecuteDesktopRpc',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.DesktopRpcRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.DesktopRpcResponse.FromString,
+                _registered_method=True)
 
 
 class HostControlServicer:
@@ -449,6 +649,36 @@ class HostControlServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListSessions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetSettings(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetSettings(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetState(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpdateState(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteState(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -550,6 +780,84 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def AppendMessage(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RecordUsage(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SaveInflightMessage(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RecoverInflightMessages(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def QueuePush(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def QueueList(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def QueueRemove(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def QueuePrioritize(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def QueueReorder(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListNotifications(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MarkNotificationRead(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MarkAllNotificationsRead(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ClearNotifications(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def BeginTask(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -593,6 +901,12 @@ class HostControlServicer:
         raise NotImplementedError('Method not implemented!')
 
     def SubscribeEvents(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SubscribeNotifications(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -695,6 +1009,48 @@ class HostControlServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ResolveProviderSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReorderProviders(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListProviderModels(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CacheProviderModels(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def HasSecret(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetSecret(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -886,6 +1242,90 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ConfigSyncGetState(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncTest(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncConfigure(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncSyncNow(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncPause(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncUnlock(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncApprove(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncReject(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncMapProject(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncListHistory(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncRestore(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncChangePassword(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ConfigSyncDisconnect(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ExecuteDesktopRpc(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HostControlServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -913,6 +1353,31 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ListSessions,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.Sessions.SerializeToString,
+            ),
+            'GetSettings': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSettings,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetSettingsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SettingsResponse.SerializeToString,
+            ),
+            'SetSettings': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetSettings,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetSettingsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SettingsResponse.SerializeToString,
+            ),
+            'GetState': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetState,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetStateRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.StateResponse.SerializeToString,
+            ),
+            'UpdateState': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateState,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.UpdateStateRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.StateResponse.SerializeToString,
+            ),
+            'DeleteState': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteState,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteStateRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DeleteStateResponse.SerializeToString,
             ),
             'RenameSession': grpc.unary_unary_rpc_method_handler(
                     servicer.RenameSession,
@@ -994,6 +1459,71 @@ def add_HostControlServicer_to_server(servicer, server):
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.GetTurnRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.TurnResult.SerializeToString,
             ),
+            'AppendMessage': grpc.unary_unary_rpc_method_handler(
+                    servicer.AppendMessage,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.AppendMessageRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.AppendMessageResponse.SerializeToString,
+            ),
+            'RecordUsage': grpc.unary_unary_rpc_method_handler(
+                    servicer.RecordUsage,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RecordUsageRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.RecordUsageResponse.SerializeToString,
+            ),
+            'SaveInflightMessage': grpc.unary_unary_rpc_method_handler(
+                    servicer.SaveInflightMessage,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SaveInflightMessageRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SaveInflightMessageResponse.SerializeToString,
+            ),
+            'RecoverInflightMessages': grpc.unary_unary_rpc_method_handler(
+                    servicer.RecoverInflightMessages,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.RecoverInflightMessagesRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.RecoverInflightMessagesResponse.SerializeToString,
+            ),
+            'QueuePush': grpc.unary_unary_rpc_method_handler(
+                    servicer.QueuePush,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.QueuePushRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.QueueEntry.SerializeToString,
+            ),
+            'QueueList': grpc.unary_unary_rpc_method_handler(
+                    servicer.QueueList,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.QueueListRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.QueueEntries.SerializeToString,
+            ),
+            'QueueRemove': grpc.unary_unary_rpc_method_handler(
+                    servicer.QueueRemove,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.QueueRemoveRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.QueueRemoveResponse.SerializeToString,
+            ),
+            'QueuePrioritize': grpc.unary_unary_rpc_method_handler(
+                    servicer.QueuePrioritize,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.QueueEntryRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.QueueEntry.SerializeToString,
+            ),
+            'QueueReorder': grpc.unary_unary_rpc_method_handler(
+                    servicer.QueueReorder,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.QueueReorderRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.QueueReorderResponse.SerializeToString,
+            ),
+            'ListNotifications': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListNotifications,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListNotificationsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.NotificationsResponse.SerializeToString,
+            ),
+            'MarkNotificationRead': grpc.unary_unary_rpc_method_handler(
+                    servicer.MarkNotificationRead,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.MarkNotificationReadRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.SerializeToString,
+            ),
+            'MarkAllNotificationsRead': grpc.unary_unary_rpc_method_handler(
+                    servicer.MarkAllNotificationsRead,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.MarkAllNotificationsReadRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.SerializeToString,
+            ),
+            'ClearNotifications': grpc.unary_unary_rpc_method_handler(
+                    servicer.ClearNotifications,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ClearNotificationsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.SerializeToString,
+            ),
             'BeginTask': grpc.unary_unary_rpc_method_handler(
                     servicer.BeginTask,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.BeginTaskRequest.FromString,
@@ -1033,6 +1563,11 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.SubscribeEvents,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.SubscribeEventsRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.HostEvent.SerializeToString,
+            ),
+            'SubscribeNotifications': grpc.unary_stream_rpc_method_handler(
+                    servicer.SubscribeNotifications,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.HealthRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.HostNotification.SerializeToString,
             ),
             'ListProjectGroups': grpc.unary_unary_rpc_method_handler(
                     servicer.ListProjectGroups,
@@ -1118,6 +1653,41 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ResolveProviderSecret,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.SerializeToString,
+            ),
+            'ReorderProviders': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReorderProviders,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersResponse.SerializeToString,
+            ),
+            'ListProviderModels': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListProviderModels,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ListProviderModelsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProviderModelsResponse.SerializeToString,
+            ),
+            'CacheProviderModels': grpc.unary_unary_rpc_method_handler(
+                    servicer.CacheProviderModels,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.CacheProviderModelsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ProviderModelsResponse.SerializeToString,
+            ),
+            'SetSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetSecret,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SetSecretRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.SerializeToString,
+            ),
+            'DeleteSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteSecret,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DeleteSecretRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.SerializeToString,
+            ),
+            'HasSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.HasSecret,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.HasSecretRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.SerializeToString,
+            ),
+            'GetSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSecret,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.GetSecretRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SecretResponse.SerializeToString,
             ),
             'SetCredential': grpc.unary_unary_rpc_method_handler(
                     servicer.SetCredential,
@@ -1274,6 +1844,76 @@ def add_HostControlServicer_to_server(servicer, server):
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsResponse.SerializeToString,
             ),
+            'ConfigSyncGetState': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncGetState,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncTest': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncTest,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncConfigure': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncConfigure,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncSyncNow': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncSyncNow,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncPause': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncPause,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncUnlock': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncUnlock,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncApprove': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncApprove,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncReject': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncReject,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncMapProject': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncMapProject,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncListHistory': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncListHistory,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncRestore': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncRestore,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncChangePassword': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncChangePassword,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ConfigSyncDisconnect': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfigSyncDisconnect,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.SerializeToString,
+            ),
+            'ExecuteDesktopRpc': grpc.unary_unary_rpc_method_handler(
+                    servicer.ExecuteDesktopRpc,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.DesktopRpcRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.DesktopRpcResponse.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'agent_host.v1.HostControl', rpc_method_handlers)
@@ -1410,6 +2050,141 @@ class HostControl:
             '/agent_host.v1.HostControl/ListSessions',
             agent__host_dot_v1_dot_host__pb2.ListSessionsRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.Sessions.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSettings(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetSettings',
+            agent__host_dot_v1_dot_host__pb2.GetSettingsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SettingsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetSettings(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetSettings',
+            agent__host_dot_v1_dot_host__pb2.SetSettingsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SettingsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetState(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetState',
+            agent__host_dot_v1_dot_host__pb2.GetStateRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.StateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpdateState(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/UpdateState',
+            agent__host_dot_v1_dot_host__pb2.UpdateStateRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.StateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteState(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteState',
+            agent__host_dot_v1_dot_host__pb2.DeleteStateRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DeleteStateResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1853,6 +2628,357 @@ class HostControl:
             _registered_method=True)
 
     @staticmethod
+    def AppendMessage(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/AppendMessage',
+            agent__host_dot_v1_dot_host__pb2.AppendMessageRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.AppendMessageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RecordUsage(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RecordUsage',
+            agent__host_dot_v1_dot_host__pb2.RecordUsageRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.RecordUsageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SaveInflightMessage(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SaveInflightMessage',
+            agent__host_dot_v1_dot_host__pb2.SaveInflightMessageRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SaveInflightMessageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RecoverInflightMessages(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/RecoverInflightMessages',
+            agent__host_dot_v1_dot_host__pb2.RecoverInflightMessagesRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.RecoverInflightMessagesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def QueuePush(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/QueuePush',
+            agent__host_dot_v1_dot_host__pb2.QueuePushRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.QueueEntry.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def QueueList(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/QueueList',
+            agent__host_dot_v1_dot_host__pb2.QueueListRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.QueueEntries.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def QueueRemove(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/QueueRemove',
+            agent__host_dot_v1_dot_host__pb2.QueueRemoveRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.QueueRemoveResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def QueuePrioritize(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/QueuePrioritize',
+            agent__host_dot_v1_dot_host__pb2.QueueEntryRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.QueueEntry.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def QueueReorder(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/QueueReorder',
+            agent__host_dot_v1_dot_host__pb2.QueueReorderRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.QueueReorderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListNotifications(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListNotifications',
+            agent__host_dot_v1_dot_host__pb2.ListNotificationsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.NotificationsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MarkNotificationRead(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/MarkNotificationRead',
+            agent__host_dot_v1_dot_host__pb2.MarkNotificationReadRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MarkAllNotificationsRead(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/MarkAllNotificationsRead',
+            agent__host_dot_v1_dot_host__pb2.MarkAllNotificationsReadRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ClearNotifications(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ClearNotifications',
+            agent__host_dot_v1_dot_host__pb2.ClearNotificationsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.NotificationMutationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def BeginTask(request,
             target,
             options=(),
@@ -2058,6 +3184,33 @@ class HostControl:
             '/agent_host.v1.HostControl/SubscribeEvents',
             agent__host_dot_v1_dot_host__pb2.SubscribeEventsRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.HostEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SubscribeNotifications(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SubscribeNotifications',
+            agent__host_dot_v1_dot_host__pb2.HealthRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.HostNotification.FromString,
             options,
             channel_credentials,
             insecure,
@@ -2517,6 +3670,195 @@ class HostControl:
             '/agent_host.v1.HostControl/ResolveProviderSecret',
             agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ResolveProviderSecretResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReorderProviders(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ReorderProviders',
+            agent__host_dot_v1_dot_host__pb2.ReorderProvidersRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ReorderProvidersResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListProviderModels(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ListProviderModels',
+            agent__host_dot_v1_dot_host__pb2.ListProviderModelsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProviderModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CacheProviderModels(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/CacheProviderModels',
+            agent__host_dot_v1_dot_host__pb2.CacheProviderModelsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ProviderModelsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SetSecret',
+            agent__host_dot_v1_dot_host__pb2.SetSecretRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/DeleteSecret',
+            agent__host_dot_v1_dot_host__pb2.DeleteSecretRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def HasSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/HasSecret',
+            agent__host_dot_v1_dot_host__pb2.HasSecretRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/GetSecret',
+            agent__host_dot_v1_dot_host__pb2.GetSecretRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SecretResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -3354,6 +4696,384 @@ class HostControl:
             '/agent_host.v1.HostControl/ListScheduledTaskRuns',
             agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ListScheduledTaskRunsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncGetState(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncGetState',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncTest(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncTest',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncConfigure(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncConfigure',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncSyncNow(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncSyncNow',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncPause(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncPause',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncUnlock(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncUnlock',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncApprove(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncApprove',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncReject(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncReject',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncMapProject(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncMapProject',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncListHistory(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncListHistory',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncRestore(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncRestore',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncChangePassword(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncChangePassword',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ConfigSyncDisconnect(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ConfigSyncDisconnect',
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ConfigSyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ExecuteDesktopRpc(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/ExecuteDesktopRpc',
+            agent__host_dot_v1_dot_host__pb2.DesktopRpcRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.DesktopRpcResponse.FromString,
             options,
             channel_credentials,
             insecure,

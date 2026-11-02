@@ -1,7 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type {
   PythonHostClient,
   HostProviderRecord,
@@ -57,13 +55,47 @@ function toRuntimeProvider(p: HostProviderRecord) {
   };
 }
 
+function worktreeOf(session: { worktreeJson?: string }): unknown {
+  if (!session.worktreeJson) return undefined;
+  try {
+    return JSON.parse(session.worktreeJson);
+  } catch {
+    return undefined;
+  }
+}
+
+function toRuntimeSession(session: {
+  id: string; title: string; projectRoot: string; createdAtMs: number; updatedAtMs: number;
+  mode?: string; permissionMode?: string; messageCount: number; scheduledRun?: boolean;
+  messagesJson?: string[]; worktreeJson?: string;
+}, meta: Record<string, unknown> = {}) {
+  return {
+    id: session.id,
+    title: session.title,
+    projectPath: session.projectRoot,
+    createdAt: new Date(session.createdAtMs).toISOString(),
+    updatedAt: new Date(session.updatedAtMs).toISOString(),
+    mode: meta.mode ?? session.mode ?? "agent",
+    messageCount: session.messageCount,
+    scheduledRun: Boolean(session.scheduledRun),
+    ...(worktreeOf(session) ? { worktree: worktreeOf(session) } : {}),
+    ...(session.messagesJson ? { messages: session.messagesJson.map((j) => JSON.parse(j)) } : {}),
+    ...(Object.hasOwn(meta, "providerId") ? { providerId: meta.providerId ?? null } : {}),
+    ...(Object.hasOwn(meta, "modelId") ? { modelId: meta.modelId ?? null } : {}),
+    ...(Object.hasOwn(meta, "thinkingLevel") ? { thinkingLevel: meta.thinkingLevel ?? "off" } : {}),
+    permissionMode: meta.permissionMode ?? session.permissionMode ?? "inherit",
+    ...(Object.hasOwn(meta, "fastMode") ? { fastMode: Boolean(meta.fastMode) } : {}),
+  };
+}
+
 export class PythonHostBridge {
   readonly generation = randomUUID();
   readonly binaryPath = "python-host";
   private readonly dataDir: string;
   private readonly client: PythonHostClient;
   private readonly pythonProcess: PythonHostProcess;
-  private db: DatabaseSync | null = null;
+  private notificationStream: ReturnType<PythonHostClient["subscribeNotifications"]> | null = null;
+  private readonly notificationHandlers = new Set<HostNotificationHandler>();
 
   constructor(
     dataDir: string,
@@ -75,25 +107,6 @@ export class PythonHostBridge {
     this.pythonProcess = pythonProcess;
   }
 
-  private getDb(): DatabaseSync {
-    if (!this.db) {
-      const dir = join(this.dataDir, "python-host");
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const dbPath = join(dir, "host.sqlite");
-      this.db = new DatabaseSync(dbPath);
-      this.db.exec(
-        `CREATE TABLE IF NOT EXISTS kv (
-          ns TEXT NOT NULL,
-          key TEXT NOT NULL,
-          value_json TEXT NOT NULL,
-          updated_at INTEGER NOT NULL,
-          PRIMARY KEY (ns, key)
-        )`,
-      );
-    }
-    return this.db;
-  }
-
   isAvailable(): boolean {
     return this.client.isAvailable();
   }
@@ -103,16 +116,36 @@ export class PythonHostBridge {
   }
 
   async dispose(): Promise<void> {
-    if (this.db) {
-      try {
-        this.db.close();
-      } catch {}
-      this.db = null;
-    }
+    this.notificationStream?.cancel();
+    this.notificationStream = null;
+    this.notificationHandlers.clear();
   }
 
-  onNotification(_handler: HostNotificationHandler): () => void {
-    return () => {};
+  onNotification(handler: HostNotificationHandler): () => void {
+    this.notificationHandlers.add(handler);
+    if (!this.notificationStream) {
+      const stream = this.client.subscribeNotifications();
+      this.notificationStream = stream;
+      stream.on("data", (event) => {
+        let params: unknown = {};
+        try {
+          params = event.paramsJson ? JSON.parse(event.paramsJson) : {};
+        } catch {
+          return;
+        }
+        for (const listener of this.notificationHandlers) listener(event.method, params);
+      });
+      stream.once("close", () => {
+        if (this.notificationStream === stream) this.notificationStream = null;
+      });
+    }
+    return () => {
+      this.notificationHandlers.delete(handler);
+      if (!this.notificationHandlers.size) {
+        this.notificationStream?.cancel();
+        this.notificationStream = null;
+      }
+    };
   }
 
   onExit(handler: ProcessExitHandler): () => void {
@@ -122,27 +155,13 @@ export class PythonHostBridge {
   async call<T = unknown>(method: string, params: any = {}, _timeoutMs?: number): Promise<T> {
     switch (method) {
       case "settings.get": {
-        const row = this.getDb()
-          .prepare("SELECT value_json FROM kv WHERE ns = ? AND key = ?")
-          .get("app", "app") as { value_json: string } | undefined;
-        if (!row) return DEFAULT_SETTINGS as T;
-        try {
-          const parsed = JSON.parse(row.value_json);
-          return { ...DEFAULT_SETTINGS, ...parsed } as T;
-        } catch {
-          return DEFAULT_SETTINGS as T;
-        }
+        const settings = await this.client.getSettings();
+        return { ...DEFAULT_SETTINGS, ...settings } as T;
       }
 
       case "settings.set": {
-        const current = await this.call<Record<string, unknown>>("settings.get");
-        const merged = { ...current, ...(params || {}) };
-        this.getDb()
-          .prepare(
-            "INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
-          )
-          .run("app", "app", JSON.stringify(merged), Date.now());
-        return merged as T;
+        const settings = await this.client.setSettings(params || {});
+        return { ...DEFAULT_SETTINGS, ...settings } as T;
       }
 
       case "providers.list": {
@@ -232,9 +251,28 @@ export class PythonHostBridge {
         return res as T;
       }
 
-      case "providers.cacheModels":
+      case "providers.cacheModels": {
+        const result = await this.client.cacheProviderModels(
+          String(params.providerId ?? ""),
+          Array.isArray(params.models) ? params.models : [],
+          Boolean(params.complete),
+        );
+        return result as T;
+      }
+      case "providers.testConnection": {
+        const { provider, found } = await this.client.getProvider(String(params.id ?? ""));
+        if (!found || !provider) {
+          throw Object.assign(new Error("provider not found"), {
+            errorCode: "NOT_FOUND",
+          });
+        }
+        return {
+          ok: Boolean(provider.hasSecret || provider.authKind === "none"),
+          provider: toRuntimeProvider(provider),
+        } as T;
+      }
       case "providers.listModels":
-        return { models: [] } as T;
+        return await this.client.listProviderModels(params.providerId) as T;
 
       case "mcp.list":
       case "mcp.active": {
@@ -257,94 +295,60 @@ export class PythonHostBridge {
         return res as T;
       }
 
+      case "mcp.remove": {
+        const res = await this.client.deleteMcpServer(String(params.id ?? ""));
+        return res as T;
+      }
+
+      case "mcp.setEnabled":
+      case "mcp.setScope": {
+        const id = String(params.id ?? "");
+        const existing = await this.client.getMcpServer(id);
+        if (!existing.found || !existing.server) {
+          throw Object.assign(new Error(`MCP server not found: ${id}`), {
+            errorCode: "NOT_FOUND",
+          });
+        }
+        const server = existing.server;
+        const updated = await this.client.setMcpServer({
+          ...server,
+          ...(method === "mcp.setEnabled"
+            ? { enabled: Boolean(params.enabled) }
+            : {
+                level: params.scope === "project" ? "project" : "global",
+                projectPath: typeof params.projectPath === "string" ? params.projectPath : server.projectPath,
+              }),
+        });
+        return { server: updated.server } as T;
+      }
+
       case "session.list": {
         const res = await this.client.listSessions(params);
         return {
-          sessions: res.sessions.map((s) => ({
-            id: s.id,
-            title: s.title,
-            projectPath: s.projectRoot,
-            createdAt: new Date(s.createdAtMs).toISOString(),
-            updatedAt: new Date(s.updatedAtMs).toISOString(),
-            mode: s.mode || "agent",
-            messageCount: s.messageCount,
-            scheduledRun: Boolean(s.scheduledRun),
-          })),
+          sessions: res.sessions.map((s) => toRuntimeSession(s)),
         } as T;
       }
 
       case "session.get": {
         const s = await this.client.getSession(params.id);
-        const metaRow = this.getDb()
-          .prepare("SELECT value_json FROM kv WHERE ns = ? AND key = ?")
-          .get("session_meta", params.id) as { value_json: string } | undefined;
-        let meta: Record<string, unknown> = {};
-        if (metaRow) {
-          try { meta = JSON.parse(metaRow.value_json); } catch {}
-        }
+        const meta = (await this.client.getState("session_meta", params.id) ?? {}) as Record<string, unknown>;
         return {
-          session: {
-            id: s.id,
-            title: s.title,
-            projectPath: s.projectRoot,
-            createdAt: new Date(s.createdAtMs).toISOString(),
-            updatedAt: new Date(s.updatedAtMs).toISOString(),
-            mode: meta.mode ?? s.mode ?? "agent",
-            messageCount: s.messageCount,
-            scheduledRun: Boolean(s.scheduledRun),
-            messages: s.messagesJson
-              ? s.messagesJson.map((j) => JSON.parse(j))
-              : [],
-            providerId: meta.providerId ?? null,
-            modelId: meta.modelId ?? null,
-            thinkingLevel: meta.thinkingLevel ?? "off",
-            permissionMode: meta.permissionMode ?? s.permissionMode ?? "inherit",
-            fastMode: Boolean(meta.fastMode),
-          },
+          session: toRuntimeSession(s, meta),
         } as T;
       }
 
       case "session.configure": {
         const id = String(params?.id ?? "");
         const s = await this.client.getSession(id);
-        const metaRow = this.getDb()
-          .prepare("SELECT value_json FROM kv WHERE ns = ? AND key = ?")
-          .get("session_meta", id) as { value_json: string } | undefined;
-        let meta: Record<string, unknown> = {};
-        if (metaRow) {
-          try { meta = JSON.parse(metaRow.value_json); } catch {}
-        }
-        if (params.providerId !== undefined) meta.providerId = params.providerId;
-        if (params.modelId !== undefined) meta.modelId = params.modelId;
-        if (params.thinkingLevel !== undefined) meta.thinkingLevel = params.thinkingLevel;
-        if (params.mode !== undefined) meta.mode = params.mode;
-        if (params.permissionMode !== undefined) meta.permissionMode = params.permissionMode;
-        if (params.fastMode !== undefined) meta.fastMode = params.fastMode;
-        this.getDb()
-          .prepare(
-            "INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
-          )
-          .run("session_meta", id, JSON.stringify(meta), Date.now());
+        const patch = Object.fromEntries(
+          ["providerId", "modelId", "thinkingLevel", "mode", "permissionMode", "fastMode"]
+            .filter((key) => params[key] !== undefined)
+            .map((key) => [key, params[key]]),
+        );
+        const meta = (await this.client.updateState("session_meta", id, patch, true)) as Record<string, unknown>;
 
         return {
-          session: {
-            id: s.id,
-            title: s.title,
-            projectPath: s.projectRoot,
-            createdAt: new Date(s.createdAtMs).toISOString(),
-            updatedAt: new Date(s.updatedAtMs).toISOString(),
-            mode: meta.mode ?? s.mode ?? "agent",
-            messageCount: s.messageCount,
-            scheduledRun: Boolean(s.scheduledRun),
-            messages: s.messagesJson
-              ? s.messagesJson.map((j) => JSON.parse(j))
-              : [],
-            providerId: meta.providerId ?? null,
-            modelId: meta.modelId ?? null,
-            thinkingLevel: meta.thinkingLevel ?? "off",
-            permissionMode: meta.permissionMode ?? s.permissionMode ?? "inherit",
-            fastMode: Boolean(meta.fastMode),
-          },
+          session: toRuntimeSession(s, meta),
         } as T;
       }
 
@@ -352,8 +356,22 @@ export class PythonHostBridge {
         const s = await this.client.createSession(
           params.projectPath ?? "",
           params.title ?? "",
+          undefined,
+          params.isolated === true,
         );
-        return { session: s } as T;
+        return { session: toRuntimeSession(s) } as T;
+      }
+
+      case "session.beginTurn":
+      case "session.endTurn":
+        return await this.client.executeDesktopRpc<T>(method, params);
+
+      case "session.moveProject": {
+        const session = await this.client.moveSessionProject(
+          String(params.sessionId ?? ""),
+          String(params.projectPath ?? ""),
+        );
+        return { session: toRuntimeSession(session) } as T;
       }
 
       case "session.delete":
@@ -366,19 +384,134 @@ export class PythonHostBridge {
         return { path: join(this.dataDir, "scratch", params.id) } as T;
 
       case "session.queueList":
-        return { entries: [] } as T;
+        return await this.client.queueList(params.sessionId) as T;
+
+      case "session.queuePush": {
+        const content = String(params.content ?? "");
+        const inputHash = String(params.inputHash ?? createHash("sha256").update(content).digest("hex"));
+        return await this.client.queuePush({
+          id: typeof params.id === "string" ? params.id : undefined,
+          sessionId: String(params.sessionId ?? ""),
+          principal: String(params.principal ?? "user"),
+          idempotencyKey: typeof params.idempotencyKey === "string" ? params.idempotencyKey : undefined,
+          inputHash,
+          content,
+          attachments: params.attachments,
+          sessionMessageId: typeof params.sessionMessageId === "string" ? params.sessionMessageId : undefined,
+          userMessageId: typeof params.userMessageId === "string" ? params.userMessageId : undefined,
+          voiceOrigin: params.voiceOrigin,
+          permissionMode: String(params.permissionMode ?? "ask"),
+        }) as T;
+      }
 
       case "session.queueRemove":
-        return { ok: true } as T;
+        return await this.client.queueRemove(String(params.id ?? "")) as T;
+
+      case "session.queuePrioritize":
+        return await this.client.queuePrioritize(String(params.id ?? "")) as T;
+
+      case "session.queueReorder":
+        return await this.client.queueReorder(String(params.id ?? ""), params.direction === "down" ? "down" : "up") as T;
 
       case "session.saveActiveRevision":
-        return { saved: null } as T;
+      case "session.truncateFrom":
+      case "session.deriveTitle":
+      case "session.import":
+      case "session.replaceMessages":
+      case "session.deleteMessage":
+      case "session.retractPendingPrompt":
+      case "session.saveRevision":
+      case "session.listRevisions":
+      case "session.activateRevision":
+      case "session.fork":
+      case "search.context":
+      case "stats.getTokenUsageHistory":
+      case "todos.get":
+      case "permissions.resolve":
+      case "projects.remove":
+      case "worktree.probe":
+      case "worktree.preview":
+      case "worktree.merge":
+      case "worktree.behind":
+      case "worktree.behindAll":
+      case "worktree.sync":
+      case "worktree.pendingWork":
+      case "worktree.setupLog":
+      case "worktree.setupCommand.get":
+      case "worktree.setupCommand.set":
+      case "worktree.location":
+      case "session.collaboration.spawn":
+      case "session.collaboration.send":
+      case "session.collaboration.message":
+      case "session.collaboration.pending":
+      case "session.collaboration.cancel":
+      case "session.collaboration.fail":
+      case "session.collaboration.bind":
+      case "session.collaboration.settle":
+      case "session.collaboration.list":
+      case "session.collaboration.result":
+      case "session.collaboration.status":
+        return await this.client.executeDesktopRpc<T>(method, params);
+
+      case "session.appendMessage":
+        return await this.client.appendMessage({
+          sessionId: String(params.sessionId ?? ""),
+          turnId: typeof params.turnId === "string" ? params.turnId : undefined,
+          message: params.message,
+        }) as T;
+
+      case "session.recordUsage":
+        return await this.client.recordUsage({
+          sessionId: String(params.sessionId ?? ""),
+          turnId: String(params.turnId ?? ""),
+          usage: params.usage,
+        }) as T;
+
+      case "session.saveInflightMessage":
+        return await this.client.saveInflightMessage({
+          sessionId: String(params.sessionId ?? ""),
+          turnId: typeof params.turnId === "string" ? params.turnId : undefined,
+          message: params.message,
+        }) as T;
 
       case "session.recoverInflightMessages":
-      case "session.recordUsage":
-      case "session.appendMessage":
+        return await this.client.recoverInflightMessages() as T;
+
       case "network.configureSystemProxyRelay":
-        return { ok: true } as T;
+        return await this.client.executeDesktopRpc<T>(method, params);
+
+      case "visualizations.readFragment":
+      case "backgroundTasks.list":
+      case "backgroundTasks.output":
+      case "backgroundTasks.stop":
+        return await this.client.executeDesktopRpc<T>(method, params);
+
+      case "configSync.getState":
+        return await this.client.configSyncGetState<T>();
+      case "configSync.test":
+        return await this.client.configSyncTest<T>(params);
+      case "configSync.configure":
+        return await this.client.configSyncConfigure<T>(params);
+      case "configSync.syncNow":
+        return await this.client.configSyncSyncNow<T>();
+      case "configSync.pause":
+        return await this.client.configSyncPause<T>(params);
+      case "configSync.unlock":
+        return await this.client.configSyncUnlock<T>(params);
+      case "configSync.approve":
+        return await this.client.configSyncApprove<T>(params);
+      case "configSync.reject":
+        return await this.client.configSyncReject<T>(params);
+      case "configSync.mapProject":
+        return await this.client.configSyncMapProject<T>(params);
+      case "configSync.listHistory":
+        return await this.client.configSyncListHistory<T>();
+      case "configSync.restore":
+        return await this.client.configSyncRestore<T>(params);
+      case "configSync.changePassword":
+        return await this.client.configSyncChangePassword<T>(params);
+      case "configSync.disconnect":
+        return await this.client.configSyncDisconnect<T>();
 
       case "plans.enter":
         return this.client.enterPlan(params) as T;
@@ -403,6 +536,8 @@ export class PythonHostBridge {
 
       case "scheduled.list":
         return this.client.listScheduledTasks() as T;
+      case "scheduled.import":
+        return await this.client.executeDesktopRpc<T>(method, params);
       case "scheduled.create":
         return this.client.createScheduledTask(params) as T;
       case "scheduled.update":
@@ -443,36 +578,22 @@ export class PythonHostBridge {
         } as T;
 
       case "workspace.get":
-        const row = this.getDb()
-          .prepare("SELECT value_json FROM kv WHERE ns = ? AND key = ?")
-          .get("workspace", "current") as { value_json: string } | undefined;
-        if (!row) return { workspace: null } as T;
-        try {
-          return { workspace: JSON.parse(row.value_json) } as T;
-        } catch {
-          return { workspace: null } as T;
-        }
+        return { workspace: (await this.client.getState("workspace", "current")) ?? null } as T;
 
       case "workspace.set": {
         const path = String(params?.path ?? "");
         const name = path ? path.split(/[/\\]/).filter(Boolean).pop() || path : "";
         const workspace = path ? { path, name } : null;
-        this.getDb()
-          .prepare(
-            "INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
-          )
-          .run("workspace", "current", JSON.stringify(workspace), Date.now());
+        await this.client.updateState("workspace", "current", workspace);
         return { workspace } as T;
       }
 
       case "workspace.clear":
-        this.getDb()
-          .prepare("DELETE FROM kv WHERE ns = ? AND key = ?")
-          .run("workspace", "current");
+        await this.client.deleteState("workspace", "current");
         return { ok: true } as T;
 
       case "projects.list": {
-        const res = await this.client.listSessions().catch(() => ({ sessions: [] }));
+        const res = await this.client.listSessions();
         const paths = new Set<string>();
         for (const s of res.sessions) {
           if (s.projectRoot?.trim()) paths.add(s.projectRoot.trim());
@@ -487,20 +608,14 @@ export class PythonHostBridge {
         } as T;
       }
 
-      case "projects.remove":
-        return { removed: true, sessionsRemoved: 0 } as T;
-
-      case "worktree.location":
-        return { path: undefined } as T;
-
       case "app.health": {
-        const h = await this.client.health().catch(() => ({ status: "ok" }));
+        const h = await this.client.health();
         return { ok: true, status: (h as { status?: string }).status ?? "ok" } as T;
       }
 
       case "app.getVersion":
         return {
-          name: "pi-desktop-host-core",
+          name: "pi-desktop-python-host",
           version: "0.21.0",
           protocolVersion: 11,
         } as T;
@@ -509,7 +624,7 @@ export class PythonHostBridge {
         return { generation: this.generation, protocolVersion: 11 } as T;
 
       case "project.groups.list": {
-        const local = await this.client.listProjectGroups().catch(() => ({ groups: [] }));
+        const local = await this.client.listProjectGroups();
         return {
           groups: (local.groups ?? []).map((g) => ({
             id: g.id,
@@ -527,24 +642,30 @@ export class PythonHostBridge {
       }
 
       case "providers.reorder":
-        return { moved: true } as T;
+        return await this.client.reorderProviders({
+          id: String(params.id ?? ""),
+          targetId: String(params.targetId ?? ""),
+          placement: params.placement === "after" ? "after" : "before",
+        }) as T;
 
       case "secrets.set":
+        return await this.client.setSecret(String(params.secretRef ?? ""), String(params.value ?? "")) as T;
       case "secrets.delete":
+        return await this.client.deleteSecret(String(params.secretRef ?? "")) as T;
       case "secrets.has":
-        return { ok: true, has: true } as T;
+        return await this.client.hasSecret(String(params.secretRef ?? "")) as T;
 
       case "app.getOnboarding":
         return { completed: true } as T;
 
-      case "permissions.resolve":
-        return { ok: true } as T;
-
       case "notification.list":
+        return await this.client.listNotifications(params) as T;
       case "notification.markRead":
+        return await this.client.markNotificationRead(String(params.id ?? "")) as T;
       case "notification.markAllRead":
+        return await this.client.markAllNotificationsRead() as T;
       case "notification.clear":
-        return { ok: true, notifications: [] } as T;
+        return await this.client.clearNotifications() as T;
 
       case "plugins.list":
       case "plugins.enable":
@@ -552,11 +673,10 @@ export class PythonHostBridge {
       case "plugins.uninstall":
       case "plugins.setAutoUpdate":
       case "plugins.setLocale":
+      case "plugins.setScope":
       case "plugins.loadDev":
       case "plugins.installFromPackage":
       case "plugins.installFromPath":
-        return { plugins: [], plugin: null, result: { ok: true }, ok: true } as T;
-
       case "market.install":
       case "market.cancelInstall":
       case "market.applyUpdates":
@@ -567,19 +687,12 @@ export class PythonHostBridge {
       case "market.reviewSummaries":
       case "market.reviewTickers":
       case "market.reviews":
-        return {
-          result: { ok: true },
-          results: [],
-          plugins: [],
-          cancelled: true,
-          id: params?.id,
-          reviews: [],
-          summaries: {},
-          tickers: {},
-        } as T;
+      case "review.rollback":
+        return await this.client.executeDesktopRpc<T>(method, params);
 
       case "skills.list":
       case "skills.create":
+      case "skills.import":
       case "skills.update":
       case "skills.remove":
       case "skills.setEnabled":
@@ -599,22 +712,15 @@ export class PythonHostBridge {
       case "agents.disabledBuiltins":
       case "agents.active":
       case "agents.read":
-        return {
-          skills: [],
-          skill: null,
-          disabled: [],
-          subagents: [],
-          subagent: null,
-          agents: [],
-          result: { ok: true },
-          ok: true,
-        } as T;
+        return await this.client.executeDesktopRpc<T>(method, params);
 
       case "project.group.createRemote":
-        return { group: null } as T;
+        throw Object.assign(new Error("remote project groups are not available on Python Host"), {
+          errorCode: "CAPABILITY_UNAVAILABLE",
+        });
 
       case "secrets.getForRuntime":
-        return { value: null } as T;
+        return await this.client.getSecret(String(params.secretRef ?? "")) as T;
 
       case "search.sessions": {
         const res = await this.client.searchSessions(
@@ -628,69 +734,17 @@ export class PythonHostBridge {
 
       case "window.setNativeCornerPreference":
       case "keyboard.setGlobalShortcut":
-      case "visualizations.readFragment":
       case "tools.remoteComplete":
       case "tools.workspaceExecute":
       case "tools.workspaceAbort":
-      case "session.collaboration.fail":
-      case "session.collaboration.settle":
-      case "session.collaboration.list":
-      case "session.collaboration.result":
-      case "session.deriveTitle":
-      case "session.saveRevision":
-      case "session.listRevisions":
-      case "search.context":
-      case "review.rollback":
-      case "stats.getTokenUsageHistory":
-        return {
-          ok: true,
-          enabled: false,
-          fragment: null,
-          moved: true,
-          updated: true,
-          revision: null,
-          revisions: [],
-          todos: [],
-          matches: [],
-          results: [],
-          history: [],
-          records: [],
-        } as T;
-
-      case "session.fork":
-        throw Object.assign(new Error("session fork is not available on Python Host"), {
+        throw Object.assign(new Error(`desktop RPC is not implemented on Python Host: ${method}`), {
           errorCode: "CAPABILITY_UNAVAILABLE",
         });
 
-      case "todos.get":
-        return {
-          sessionId: String(params?.sessionId ?? ""),
-          todos: [],
-          revision: 0,
-          updatedAt: Date.now(),
-        } as T;
-
-      case "backgroundTasks.list":
-        return { tasks: [] } as T;
-
-      case "backgroundTasks.output":
-        return { output: "" } as T;
-
-      case "backgroundTasks.stop":
-        return { ok: true, found: false } as T;
-
-      case "session.collaboration.status":
-        return {
-          sessionId: String(params?.sessionId ?? ""),
-          title: "",
-          status: "idle",
-          observedAt: new Date().toISOString(),
-          recentExchanges: [],
-        } as T;
-
       default:
-        console.warn(`[PythonHostBridge] unhandled method: ${method}`);
-        return { ok: true } as T;
+        throw Object.assign(new Error(`desktop RPC is not implemented on Python Host: ${method}`), {
+          errorCode: "CAPABILITY_UNAVAILABLE",
+        });
     }
   }
 }

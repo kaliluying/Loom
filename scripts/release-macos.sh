@@ -70,9 +70,6 @@ if [[ "$APPLE_TEAM_ID" != "DUV63RKYTW" ]]; then
   exit 1
 fi
 
-echo "==> Building host-core (release)"
-cargo build -p host-core --release
-
 echo "==> Building workspace packages"
 pnpm -r --filter '!@pi-desktop/desktop' build
 

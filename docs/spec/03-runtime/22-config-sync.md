@@ -12,16 +12,16 @@ preview counts, conflicts, and activation summaries.
 The process path remains:
 
 ```text
-Renderer → Preload IPC → Electron Main → host-core → private S3-compatible bucket
+Renderer → Preload IPC → Electron Main → Python Host → private S3-compatible bucket
 ```
 
-Host-core owns the vault key, S3 transport, revision state, merge base,
+Python Host owns the vault key, S3 transport, revision state, merge base,
 pending approvals, local encrypted staging, and import application. Electron
 Main only registers the IPC handlers and forwards `configSync.changed`.
 Agent Runtime has no sync implementation.
 
 The export path is an explicit per-domain allowlist in
-`crates/host-core/src/config_sync/domains.rs`. It never serializes the
+`apps/python-host/pi_host/config_sync.py`. It never serializes the
 database, the secrets directory, or an arbitrary filesystem tree. Local paths,
 window state, readiness flags, OAuth sessions, plugin binaries, and device
 approvals are local overlays or excluded data.
@@ -61,7 +61,7 @@ devices register their own projects and groups when those features require a
 local workspace.
 
 Project and workspace bindings are represented by opaque logical identifiers.
-Host-core assigns a persistent logical identity to each registered standalone
+Python Host assigns a persistent logical identity to each registered standalone
 project; project-group roots derive identities from the group identity and
 ordered root position. A device mapping overlays the received logical ID onto
 its local folder, so different absolute paths do not create duplicate
@@ -244,11 +244,11 @@ supported, excluded, secret-bearing, mapping-required, and pending-activation
 counts. Raw exported secrets and vault keys are never returned to the renderer;
 new connection secrets and backup passwords cross IPC only as transient inputs.
 
-The host owns an immediate startup check, a 30-second local-change debounce,
+The Python Host owns an immediate startup check, a 30-second local-change debounce,
 and a bounded five-minute remote poll when automatic sync is enabled. Failed
 network attempts use bounded exponential retry with jitter; paused, locked,
 incompatible, authentication, and wrong-password states do not spin retry
-loops. The worker is cancelled with the host; there is no extra daemon after
+loops. The scheduler is cancelled with the Python Host; there is no extra daemon after
 the app exits.
 
 ## 6. Durability and compatibility

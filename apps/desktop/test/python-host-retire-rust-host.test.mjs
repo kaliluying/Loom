@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,8 +35,27 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
   const dir = mkdtempSync(join(tmpdir(), "python-host-bridge-test-"));
   try {
     const clientCalls = [];
+    let storedSettings = {};
+    const storedState = new Map();
     const mockClient = {
       isAvailable: () => true,
+      getSettings: async () => {
+        clientCalls.push({ method: "getSettings" });
+        return structuredClone(storedSettings);
+      },
+      setSettings: async (settings) => {
+        clientCalls.push({ method: "setSettings", settings });
+        storedSettings = { ...storedSettings, ...structuredClone(settings) };
+        return structuredClone(storedSettings);
+      },
+      getState: async (namespace, key) => structuredClone(storedState.get(`${namespace}:${key}`)),
+      updateState: async (namespace, key, value, mergeObject) => {
+        const stateKey = `${namespace}:${key}`;
+        const next = mergeObject ? { ...(storedState.get(stateKey) ?? {}), ...value } : value;
+        storedState.set(stateKey, structuredClone(next));
+        return structuredClone(next);
+      },
+      deleteState: async (namespace, key) => ({ deleted: storedState.delete(`${namespace}:${key}`) }),
       listProviders: async (includeDisabled) => {
         clientCalls.push({ method: "listProviders", includeDisabled });
         return { providers: [{ id: "mock-p1", name: "Mock Provider", enabled: true }] };
@@ -48,6 +68,16 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
         return { secretValue: "secret-key-123" };
       },
       health: async () => ({ status: "ok" }),
+      executeDesktopRpc: async (method, params) => {
+        clientCalls.push({ method: "executeDesktopRpc", rpc: method, params });
+        if (method === "plugins.list") return { plugins: [] };
+        if (method === "review.rollback") return { status: "alreadyRolledBack" };
+        if (method === "session.fork") return { session: { id: "forked-session" } };
+        if (method === "scheduled.import") return { imported: 1 };
+        if (method === "session.beginTurn") return { turnId: "compat-turn" };
+        if (method === "session.endTurn") return { ok: true };
+        throw new Error(`unexpected desktop RPC: ${method}`);
+      },
     };
     const mockPythonProcess = {
       onExit: () => () => {},
@@ -64,13 +94,31 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
     assert.equal(settings.defaultCommandShell, "bash");
 
     // settings.set persists and updates
+    const settingsReadsBeforeWrite = clientCalls.filter((call) => call.method === "getSettings").length;
     const updated = await bridge.call("settings.set", { theme: "light", customField: 42 });
+    assert.equal(updated.defaultMode, "agent");
     assert.equal(updated.theme, "light");
     assert.equal(updated.customField, 42);
+    assert.equal(
+      clientCalls.filter((call) => call.method === "getSettings").length,
+      settingsReadsBeforeWrite,
+    );
 
     const retrieved = await bridge.call("settings.get");
     assert.equal(retrieved.theme, "light");
     assert.equal(retrieved.customField, 42);
+    assert.ok(clientCalls.some((call) => call.method === "getSettings"));
+    assert.ok(clientCalls.some((call) => call.method === "setSettings"));
+
+    assert.deepEqual(await bridge.call("plugins.list"), { plugins: [] });
+    assert.deepEqual(
+      await bridge.call("review.rollback", { sessionId: "s1", snapshotId: "snap-1" }),
+      { status: "alreadyRolledBack" },
+    );
+    assert.deepEqual(
+      clientCalls.filter((call) => call.method === "executeDesktopRpc").map((call) => call.rpc),
+      ["plugins.list", "review.rollback"],
+    );
 
     // commandShells.list includes effective catalog
     const shells = await bridge.call("commandShells.list");
@@ -86,9 +134,25 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
     const projects = await bridge.call("projects.list");
     assert.ok(projects.projects.some((p) => p.path === "/my/repo" || p.path === "/test/project"));
 
-    await assert.rejects(
-      bridge.call("session.fork", { sessionId: "s1" }),
-      (error) => error?.errorCode === "CAPABILITY_UNAVAILABLE",
+    assert.deepEqual(
+      await bridge.call("session.fork", { sessionId: "s1" }),
+      { session: { id: "forked-session" } },
+    );
+    assert.deepEqual(
+      await bridge.call("scheduled.import", { tasks: [{ id: "legacy" }] }),
+      { imported: 1 },
+    );
+    assert.deepEqual(
+      await bridge.call("session.beginTurn", { sessionId: "s1" }),
+      { turnId: "compat-turn" },
+    );
+    assert.deepEqual(
+      await bridge.call("session.endTurn", { turnId: "compat-turn", status: "completed" }),
+      { ok: true },
+    );
+    assert.deepEqual(
+      clientCalls.filter((call) => call.method === "executeDesktopRpc").map((call) => call.rpc),
+      ["plugins.list", "review.rollback", "session.fork", "scheduled.import", "session.beginTurn", "session.endTurn"],
     );
 
     // providers.list delegates to pythonClient
@@ -101,7 +165,7 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
 
     // app.getVersion returns host version and protocol
     const ver = await bridge.call("app.getVersion");
-    assert.equal(ver.name, "pi-desktop-host-core");
+    assert.equal(ver.name, "pi-desktop-python-host");
     assert.equal(ver.protocolVersion, 11);
     assert.equal(typeof ver.version, "string");
 
@@ -111,7 +175,67 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
   }
 });
 
-test("createHostRuntime boots completely on Python Host when isPythonHostOptIn is true", async () => {
+test("PythonHostBridge covers the remaining macOS session, provider, and skill RPCs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "python-host-bridge-gap-test-"));
+  try {
+    const calls = [];
+    const session = {
+      id: "session-1",
+      title: "Moved",
+      projectRoot: "/tmp/project",
+      createdAtMs: 1,
+      updatedAtMs: 2,
+      messageCount: 0,
+      status: "active",
+      permissionMode: "inherit",
+    };
+    const client = {
+      isAvailable: () => true,
+      getProvider: async () => ({
+        found: true,
+        provider: {
+          id: "provider-1",
+          name: "Provider",
+          authKind: "api_key_and_base_url",
+          hasSecret: false,
+          enabled: true,
+          modelsJson: "[]",
+          configJson: "{}",
+        },
+      }),
+      moveSessionProject: async (...args) => {
+        calls.push({ method: "moveSessionProject", args });
+        return session;
+      },
+      executeDesktopRpc: async (method, params) => {
+        calls.push({ method, params });
+        return method === "skills.import" ? { skill: { id: "imported" } } : { ok: true };
+      },
+    };
+    const bridge = new PythonHostBridge(dir, client, { onExit: () => () => {} });
+
+    assert.equal((await bridge.call("providers.testConnection", { id: "provider-1" })).ok, false);
+    assert.equal((await bridge.call("session.moveProject", {
+      sessionId: "session-1",
+      projectPath: "/tmp/project",
+    })).session.projectPath, "/tmp/project");
+    assert.deepEqual(
+      await bridge.call("skills.import", { path: "/tmp/skill.md" }),
+      { skill: { id: "imported" } },
+    );
+    await bridge.call("session.truncateFrom", { sessionId: "session-1", truncateBefore: 1 });
+
+    assert.deepEqual(calls, [
+      { method: "moveSessionProject", args: ["session-1", "/tmp/project"] },
+      { method: "skills.import", params: { path: "/tmp/skill.md" } },
+      { method: "session.truncateFrom", params: { sessionId: "session-1", truncateBefore: 1 } },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("createHostRuntime boots completely on the Python Host", async () => {
   const dir = mkdtempSync(join(tmpdir(), "python-host-boot-test-"));
   try {
     const runtimeState = {
@@ -122,11 +246,18 @@ test("createHostRuntime boots completely on Python Host when isPythonHostOptIn i
 
     const mockClient = {
       isAvailable: () => true,
+      getSettings: async () => ({}),
+      setSettings: async (settings) => settings,
       listSessions: async () => ({ sessions: [] }),
       listProviders: async () => ({ providers: [] }),
       health: async () => ({ status: "ok" }),
       importProjectGroups: async () => ({ imported: 0, alreadyComplete: true }),
       listProjectGroups: async () => ({ groups: [] }),
+      subscribeNotifications: () => {
+        const stream = new EventEmitter();
+        stream.cancel = () => stream.emit("close");
+        return stream;
+      },
     };
 
     let pythonHostStarted = false;
@@ -165,7 +296,6 @@ test("createHostRuntime boots completely on Python Host when isPythonHostOptIn i
       isQuitting: () => false,
       ensureSystemProxyRelay: async () => "http://127.0.0.1:0",
       pythonHost: mockPythonHost,
-      isPythonHostOptIn: true,
     });
 
     await startHost();

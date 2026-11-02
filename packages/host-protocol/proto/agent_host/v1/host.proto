@@ -8,6 +8,11 @@ service HostControl {
   rpc CreateSession(CreateSessionRequest) returns (Session);
   rpc GetSession(GetSessionRequest) returns (Session);
   rpc ListSessions(ListSessionsRequest) returns (Sessions);
+  rpc GetSettings(GetSettingsRequest) returns (SettingsResponse);
+  rpc SetSettings(SetSettingsRequest) returns (SettingsResponse);
+  rpc GetState(GetStateRequest) returns (StateResponse);
+  rpc UpdateState(UpdateStateRequest) returns (StateResponse);
+  rpc DeleteState(DeleteStateRequest) returns (DeleteStateResponse);
   rpc RenameSession(RenameSessionRequest) returns (Session);
   rpc ArchiveSession(ArchiveSessionRequest) returns (Session);
   rpc RestoreSession(RestoreSessionRequest) returns (Session);
@@ -24,6 +29,19 @@ service HostControl {
   rpc CancelTurn(CancelTurnRequest) returns (TurnCancellation);
   rpc CommitTurnResult(CommitTurnResultRequest) returns (TurnResult);
   rpc GetTurn(GetTurnRequest) returns (TurnResult);
+  rpc AppendMessage(AppendMessageRequest) returns (AppendMessageResponse);
+  rpc RecordUsage(RecordUsageRequest) returns (RecordUsageResponse);
+  rpc SaveInflightMessage(SaveInflightMessageRequest) returns (SaveInflightMessageResponse);
+  rpc RecoverInflightMessages(RecoverInflightMessagesRequest) returns (RecoverInflightMessagesResponse);
+  rpc QueuePush(QueuePushRequest) returns (QueueEntry);
+  rpc QueueList(QueueListRequest) returns (QueueEntries);
+  rpc QueueRemove(QueueRemoveRequest) returns (QueueRemoveResponse);
+  rpc QueuePrioritize(QueueEntryRequest) returns (QueueEntry);
+  rpc QueueReorder(QueueReorderRequest) returns (QueueReorderResponse);
+  rpc ListNotifications(ListNotificationsRequest) returns (NotificationsResponse);
+  rpc MarkNotificationRead(MarkNotificationReadRequest) returns (NotificationMutationResponse);
+  rpc MarkAllNotificationsRead(MarkAllNotificationsReadRequest) returns (NotificationMutationResponse);
+  rpc ClearNotifications(ClearNotificationsRequest) returns (NotificationMutationResponse);
   rpc BeginTask(BeginTaskRequest) returns (ExecutionTask);
   rpc RenewTaskLease(TaskLeaseRequest) returns (ExecutionTask);
   rpc CommitTaskResult(CommitTaskResultRequest) returns (ExecutionTask);
@@ -32,6 +50,7 @@ service HostControl {
   rpc ReadArtifact(ReadArtifactRequest) returns (ArtifactChunk);
   rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream HostEvent);
+  rpc SubscribeNotifications(HealthRequest) returns (stream HostNotification);
   rpc ListProjectGroups(ListProjectGroupsRequest) returns (ProjectGroups);
   rpc CreateProjectGroup(CreateProjectGroupRequest) returns (ProjectGroupResponse);
   rpc UpdateProjectGroup(UpdateProjectGroupRequest) returns (ProjectGroupResponse);
@@ -49,6 +68,13 @@ service HostControl {
   rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
   rpc SetProviderSecret(SetProviderSecretRequest) returns (ProviderResponse);
   rpc ResolveProviderSecret(ResolveProviderSecretRequest) returns (ResolveProviderSecretResponse);
+  rpc ReorderProviders(ReorderProvidersRequest) returns (ReorderProvidersResponse);
+  rpc ListProviderModels(ListProviderModelsRequest) returns (ProviderModelsResponse);
+  rpc CacheProviderModels(CacheProviderModelsRequest) returns (ProviderModelsResponse);
+  rpc SetSecret(SetSecretRequest) returns (SecretResponse);
+  rpc DeleteSecret(DeleteSecretRequest) returns (SecretResponse);
+  rpc HasSecret(HasSecretRequest) returns (SecretResponse);
+  rpc GetSecret(GetSecretRequest) returns (SecretResponse);
   rpc SetCredential(SetCredentialRequest) returns (CredentialResponse);
   rpc GetCredential(GetCredentialRequest) returns (CredentialResponse);
   rpc DeleteCredential(DeleteCredentialRequest) returns (DeleteCredentialResponse);
@@ -80,9 +106,43 @@ service HostControl {
   rpc GetDueScheduledTasks(GetDueScheduledTasksRequest) returns (GetDueScheduledTasksResponse);
   rpc FinishScheduledTaskRun(FinishScheduledTaskRunRequest) returns (FinishScheduledTaskRunResponse);
   rpc ListScheduledTaskRuns(ListScheduledTaskRunsRequest) returns (ListScheduledTaskRunsResponse);
+  rpc ConfigSyncGetState(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncTest(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncConfigure(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncSyncNow(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncPause(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncUnlock(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncApprove(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncReject(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncMapProject(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncListHistory(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncRestore(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncChangePassword(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ConfigSyncDisconnect(ConfigSyncRequest) returns (ConfigSyncResponse);
+  rpc ExecuteDesktopRpc(DesktopRpcRequest) returns (DesktopRpcResponse);
 }
 
 message HealthRequest {}
+
+// Compatibility surface for desktop operations that are not yet worth a
+// dedicated protobuf message. The method name and payload are still validated
+// by the Python Host; this is not a generic unauthenticated escape hatch.
+message DesktopRpcRequest {
+  string method = 1;
+  string params_json = 2;
+}
+
+message DesktopRpcResponse {
+  string result_json = 1;
+}
+
+message ConfigSyncRequest {
+  string params_json = 1;
+}
+
+message ConfigSyncResponse {
+  string result_json = 1;
+}
 
 message HealthResponse {
   string status = 1;
@@ -109,6 +169,7 @@ message CreateSessionRequest {
   string title = 2;
   // Empty retains legacy non-idempotent creation.
   string idempotency_key = 3;
+  bool isolated = 4;
 }
 
 message GetSessionRequest {
@@ -125,6 +186,146 @@ message Sessions {
   repeated Session sessions = 1;
 }
 
+message GetSettingsRequest {}
+
+message SetSettingsRequest {
+  string settings_json = 1;
+}
+
+message SettingsResponse {
+  string settings_json = 1;
+}
+
+message GetStateRequest {
+  string namespace = 1;
+  string key = 2;
+}
+
+message UpdateStateRequest {
+  string namespace = 1;
+  string key = 2;
+  string value_json = 3;
+  bool merge_object = 4;
+}
+
+message DeleteStateRequest {
+  string namespace = 1;
+  string key = 2;
+}
+
+message StateResponse {
+  bool found = 1;
+  string value_json = 2;
+}
+
+message DeleteStateResponse {
+  bool deleted = 1;
+}
+
+message AppendMessageRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string message_json = 3;
+}
+
+message AppendMessageResponse {
+  bool ok = 1;
+  bool duplicate = 2;
+}
+
+message RecordUsageRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string usage_json = 3;
+}
+
+message RecordUsageResponse {
+  bool ok = 1;
+}
+
+message SaveInflightMessageRequest {
+  string session_id = 1;
+  string turn_id = 2;
+  string message_json = 3;
+}
+
+message SaveInflightMessageResponse {
+  bool ok = 1;
+  bool saved = 2;
+}
+
+message RecoverInflightMessagesRequest {}
+
+message RecoverInflightMessagesResponse {
+  bool ok = 1;
+  uint32 count = 2;
+}
+
+message QueuePushRequest {
+  string id = 1;
+  string session_id = 2;
+  string principal = 3;
+  string idempotency_key = 4;
+  string input_hash = 5;
+  string content = 6;
+  string attachments_json = 7;
+  string session_message_id = 8;
+  string user_message_id = 9;
+  string voice_origin_json = 10;
+  string permission_mode = 11;
+}
+
+message QueueEntry {
+  string id = 1;
+  string session_id = 2;
+  string principal = 3;
+  string idempotency_key = 4;
+  string input_hash = 5;
+  string content = 6;
+  string attachments_json = 7;
+  string session_message_id = 8;
+  string user_message_id = 9;
+  string voice_origin_json = 10;
+  string permission_mode = 11;
+  int64 position = 12;
+  int64 priority = 13;
+  string created_at = 14;
+}
+
+message QueueListRequest { string session_id = 1; }
+message QueueEntries { repeated QueueEntry entries = 1; }
+message QueueRemoveRequest { string id = 1; }
+message QueueRemoveResponse { bool removed = 1; }
+message QueueEntryRequest { string id = 1; }
+message QueueReorderRequest { string id = 1; string direction = 2; }
+message QueueReorderResponse { bool moved = 1; }
+
+message ListNotificationsRequest {
+  bool unread_only = 1;
+  uint32 limit = 2;
+}
+
+message NotificationRecord {
+  string id = 1;
+  string kind = 2;
+  string session_id = 3;
+  string session_title = 4;
+  string turn_id = 5;
+  string error_code = 6;
+  string created_at = 7;
+  string read_at = 8;
+}
+
+message NotificationsResponse {
+  repeated NotificationRecord notifications = 1;
+  uint32 unread_count = 2;
+}
+
+message MarkNotificationReadRequest { string id = 1; }
+message MarkAllNotificationsReadRequest {}
+message ClearNotificationsRequest {}
+message NotificationMutationResponse { bool ok = 1; }
+
 message Session {
   string id = 1;
   string project_root = 2;
@@ -139,6 +340,7 @@ message Session {
   string mode = 11;
   string permission_mode = 12;
   bool scheduled_run = 13;
+  string worktree_json = 14;
 }
 
 message RenameSessionRequest {
@@ -446,6 +648,11 @@ message HostEvent {
   bool terminal = 6;
 }
 
+message HostNotification {
+  string method = 1;
+  string params_json = 2;
+}
+
 message ListProjectGroupsRequest {}
 
 message ProjectGroupRoot {
@@ -684,6 +891,54 @@ message ResolveProviderSecretResponse {
   string auth_kind = 3;
   string base_url = 4;
   string api_style = 5;
+}
+
+message ReorderProvidersRequest {
+  string id = 1;
+  string target_id = 2;
+  string placement = 3;
+}
+
+message ReorderProvidersResponse {
+  bool moved = 1;
+}
+
+message ListProviderModelsRequest {
+  string provider_id = 1;
+}
+
+message CacheProviderModelsRequest {
+  string provider_id = 1;
+  string models_json = 2;
+  bool complete = 3;
+}
+
+message ProviderModelsResponse {
+  string models_json = 1;
+  uint32 cached = 2;
+}
+
+message SetSecretRequest {
+  string secret_ref = 1;
+  string value = 2;
+}
+
+message DeleteSecretRequest {
+  string secret_ref = 1;
+}
+
+message HasSecretRequest {
+  string secret_ref = 1;
+}
+
+message GetSecretRequest {
+  string secret_ref = 1;
+}
+
+message SecretResponse {
+  bool ok = 1;
+  bool has = 2;
+  string value = 3;
 }
 
 message SetCredentialRequest {

@@ -99,11 +99,10 @@ test("main process registers update handlers and the auto-check lifecycle", () =
 });
 
 test("updater gates delivery mode by platform and delivery policy", () => {
-  // The pure policy tests cover platform capability and portable defaults.
+  // The pure policy tests cover platform capability and package defaults.
   assert.match(updaterSource, /resolveUpdateModePolicy/);
   assert.match(updaterSource, /resolveDefaultUpdatePreference/);
   assert.match(updaterSource, /supportsAutomaticUpdates/);
-  assert.match(updaterSource, /piDistribution/);
   assert.match(updaterSource, /autoUpdater\.autoDownload = false/);
   assert.match(updaterSource, /autoUpdater\.autoInstallOnAppQuit = false/);
   assert.match(updaterSource, /autoUpdater\.autoDownload = mode === "in-app"/);
@@ -259,13 +258,6 @@ test("packaging publishes an electron-updater feed for GitHub Releases", async (
   assert.equal(pkg.build.publish[0].provider, "github");
   assert.equal(pkg.build.publish[0].owner, "vastsa");
   assert.equal(pkg.build.publish[0].repo, "PI-Desktop");
-  const windowsUpdateConfigResource = pkg.build.win.extraResources.find(
-    ({ from }) => from === "resources/app-update.yml",
-  );
-  assert.deepEqual(windowsUpdateConfigResource, {
-    from: "resources/app-update.yml",
-    to: "app-update.yml",
-  }, "Windows packages carry the updater config needed by manual ZIP checks");
   const updateConfig = Object.fromEntries(
     (await read("../resources/app-update.yml"))
       .trim()
@@ -288,7 +280,7 @@ test("packaging publishes an electron-updater feed for GitHub Releases", async (
   assert.ok(macTargets.includes("zip"), "mac zip target (Squirrel.Mac feed)");
   // electron-builder must never self-publish (implicit tag publishing would
   // fail on the missing token and race the softprops release step).
-  for (const script of ["dist:mac", "dist:win", "dist:linux"]) {
+  for (const script of ["dist:mac", "dist:linux"]) {
     assert.match(
       pkg.scripts[script],
       /--publish never|build-desktop-release\.mjs/,
@@ -317,29 +309,7 @@ test("packaging publishes an electron-updater feed for GitHub Releases", async (
     ["--rpm-rpmbuild-define", "_build_id_links none"],
     "rpm build-id configuration",
   );
-  // GitHub asset URLs mangle spaces; keep Windows artifact names space-free.
-  assert.equal(pkg.build.nsis.artifactName, "PI-Desktop-Setup-${version}.${ext}");
-  const winTargets = pkg.build.win.target.map((entry) => entry.target);
-  assert.deepEqual(winTargets, ["nsis", "zip", "portable"], "Windows release targets");
-  assert.equal(pkg.build.portable.artifactName, "PI-Desktop-Portable-${version}.${ext}", "portable artifact name");
-  assert.equal(
-    pkg.build.win.artifactName,
-    "PI-Desktop-Portable-${version}.${ext}",
-  );
-  assert.equal(pkg.build.extraMetadata.piDistribution, "installed");
-  assert.match(pkg.scripts["dist:win"], /build-desktop-release\.mjs win/);
-  assert.match(buildReleaseSource, /"--win",\s*"nsis"/);
-  assert.match(buildReleaseSource, /"--win",\s*"zip"/);
-  assert.match(buildReleaseSource, /"--win",\s*"portable"/);
-  assert.match(buildReleaseSource, /piDistribution=portable/);
   assert.match(buildReleaseSource, /"--publish",\s*"never"/);
-  assert.match(buildReleaseSource, /piDistribution=installed/);
-  assert.match(buildReleaseSource, /piDistribution=zip/);
-  assert.match(
-    buildReleaseSource,
-    /shell:\s*process\.platform === "win32"/,
-    "Windows must launch the pnpm.cmd shim through a shell",
-  );
   // The upload step must carry every updater feed, and the release publishes
   // all platforms unfiltered (D126/D285).
   assert.match(releaseWorkflowSource, /release\/\*\.zip/);
@@ -362,17 +332,4 @@ test("shared shipped-locale changelog is the in-app notes source of truth", () =
   assert.match(mainSource, /updater\.refreshReleaseNotes\(\)/);
   assert.match(stylesSource, /\.update-notice-notes/);
   assert.match(stylesSource, /\.update-settings-notes/);
-});
-
-test("update cache relocation and cleanup preserve the delta-update path", async () => {
-  const updateCacheSource = await read("../electron/main/update-cache.ts");
-  const maintenanceSource = await read("../electron/main/update-cache-maintenance.ts");
-  assert.match(updateCacheSource, /PI_DESKTOP_UPDATE_CACHE_DIR/);
-  assert.match(updaterSource, /new RelocatedNsisUpdater\(baseCachePath\)/);
-  assert.match(updaterSource, /relocateUpdateCacheBasePath\(this\.app, baseCachePath\)/);
-  assert.match(maintenanceSource, /readFileSync\([\s\S]*app-update\.yml/);
-  assert.match(mainSource, /reclaimRelocatedUpdateCache/);
-  assert.match(updateCacheSource, /UPDATE_INSTALLER_BASELINE_NAME/);
-  assert.match(updateCacheSource, /UPDATE_BLOCKMAP_BASELINE_NAME/);
-  assert.match(updateCacheSource, /UPDATE_DOWNLOAD_DIR_NAME/);
 });

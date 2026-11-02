@@ -1,10 +1,9 @@
 # Python Host
 
-This package is the first Python Host vertical slice. It owns its SQLite
+This package is the only local desktop Host on macOS/Linux. It owns its SQLite
 database and exposes the local Protobuf/gRPC control plane over a Unix domain
-socket on macOS/Linux. The existing Rust Host remains the default desktop Host
-for capabilities that have not migrated; Electron Main routes Project Groups
-to Python after startup import, while remote project groups remain Rust-owned.
+socket. The local Windows desktop path is not supported. Rust remains available
+for remote/headless Host bundles where that boundary is required.
 
 ## Development
 
@@ -58,8 +57,8 @@ capability, decision, safe argument hashes, and outcome; file contents, raw
 paths, credentials, full arguments, and error text are not retained.
 
 This is an incremental development entry, not an OS sandbox against arbitrary
-same-user native code. Named Pipe transport, untrusted extension identities,
-and full product migration remain future slices. Packaged builds still need a
+same-user native code. Untrusted extension identities and full product migration
+remain future slices. Packaged builds still need a
 supported Python runtime before enabling this capability outside development.
 
 Session creation and Read grants accept optional idempotency keys (up to 256
@@ -68,7 +67,7 @@ original result. These commands share a Host-wide key namespace: changing the
 operation, intended Session, canonical project, effective title, or capability
 returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
 legacy creation behavior. Command state, lifecycle event, and retry result
-commit together in the current schema version 9 database, which migrates existing
+commit together in the current schema version 17 database, which migrates existing
 version 1 databases without assuming an empty store. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
 
@@ -83,12 +82,12 @@ authorization stay unchanged when a group is edited, so changing group roots
 cannot widen an existing grant or move an active operation. The isolated
 Electron harness exercises the real ProjectsPage through preload and Main,
 with temporary roots, Host restart, and Main/Host connection markers.
-Non-legacy local project groups in the normal development desktop use the same
-Python route after migration; legacy local groups and remote groups continue to
-use Rust for compatibility. Main refreshes the Python Session-root snapshot
+Local project groups in the normal desktop use the Python route after database
+migration. Remote project groups continue to use Rust where the remote boundary
+requires it. Main refreshes the Python Session-root snapshot
 before each local group-root update, and migration payloads are bounded to 8 MiB.
 Main persists ownership intent before import; this marker or a preexisting
-Python database prevents stale Rust fallback across a cold Main restart.
+Python database prevents stale local state across a cold Main restart.
 Desktop timestamps are converted explicitly to and from protobuf millisecond
 fields for import and all project-group responses.
 

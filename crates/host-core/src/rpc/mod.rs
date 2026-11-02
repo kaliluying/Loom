@@ -1,4 +1,3 @@
-mod config_sync_rpc;
 mod gen_ui;
 mod plugin_reviews_rpc;
 mod remote_tools;
@@ -349,24 +348,6 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
             return Err(anyhow!("host stdin reader unavailable: {error}"));
         }
     };
-    let config_sync_scheduler = tokio::spawn({
-        let state = state.clone();
-        let tx = tx.clone();
-        async move {
-            // The host owns a short local debounce clock; remote polling is
-            // gated inside the engine to five minutes when no local change is
-            // pending. This lets a quiet app settle filesystem edits without
-            // turning every tick into a WebDAV request.
-            let mut interval = tokio::time::interval(Duration::from_secs(30));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                let _ =
-                    crate::config_sync::engine::sync_if_enabled(state.clone(), tx.clone()).await;
-            }
-        }
-    });
-
     let mut input_error = None;
     let mut writer_done = false;
     'serve: loop {
@@ -488,8 +469,6 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
         }
     }
 
-    config_sync_scheduler.abort();
-    let _ = config_sync_scheduler.await;
     background_change_task.abort();
     let _ = background_change_task.await;
     {
@@ -520,8 +499,7 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
         .unwrap_or(Ok(()))
 }
 
-/// Wall-clock budget for ordinary non-tool RPC requests. The long-running
-/// `configSync.syncNow` is explicitly exempt below; other handlers stuck on the
+/// Wall-clock budget for ordinary non-tool RPC requests. Handlers stuck on the
 /// global state lock must release their in-flight slot rather than accumulate.
 /// Keep this slightly beyond the shared 130s client deadline (issue #1071).
 const RPC_REQUEST_BUDGET_MS: u64 = 135_000;
@@ -540,16 +518,10 @@ const RPC_TOOL_BUDGET_GRACE_MS: u64 = 90_000;
 /// so the cap matches that order.
 const RPC_PERMISSION_WAIT_CAP_MS: u64 = 120_000;
 
-/// Budget for one request. `configSync.syncNow` has no aggregate wall-clock
-/// deadline because the Host owns a multi-step cloud operation. `tools.execute`
-/// follows its own effective tool timeout (plus permission cap and grace); all
-/// other methods use the fixed budget.
+/// Budget for one request. `tools.execute` follows its own effective tool
+/// timeout (plus permission cap and grace); all other methods use the fixed
+/// budget.
 fn request_budget_ms(method: &str, params: &Value) -> Option<u64> {
-    if method == "configSync.syncNow" {
-        // One sync may contain arbitrarily many individually bounded S3
-        // requests. Keep the Host-owned workflow alive across renderer routes.
-        return None;
-    }
     if !matches!(method, "tools.execute" | "tools.workspaceExecute") {
         return Some(RPC_REQUEST_BUDGET_MS);
     }
@@ -664,26 +636,6 @@ fn response_for(
         result: None,
         error: Some(error),
     }
-}
-
-fn config_sync_rpc_err(error: impl ToString) -> JsonRpcError {
-    let message = error.to_string();
-    let error_code = message
-        .split_once(':')
-        .map(|(code, _)| code.trim())
-        .unwrap_or("INTERNAL")
-        .to_string();
-    let code = match error_code.as_str() {
-        "CONFIG_SYNC_INVALID" | "CONFIG_SYNC_LIMIT_EXCEEDED" => 1002,
-        "CONFIG_SYNC_LOCKED" => 1001,
-        "CONFIG_SYNC_CONFLICT" => 1008,
-        "CONFIG_SYNC_UNSUPPORTED" => 1002,
-        "CONFIG_SYNC_SECURITY" => 1003,
-        "CONFIG_SYNC_CRYPTO" | "CONFIG_SYNC_MAPPING_REQUIRED" => 1002,
-        "CONFIG_SYNC_REMOTE" => 1000,
-        _ => 1000,
-    };
-    rpc_err(code, message, &error_code)
 }
 
 fn provider_rpc_err(error: impl ToString) -> JsonRpcError {
@@ -1927,12 +1879,6 @@ async fn handle_request(
         if st.shutting_down {
             return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
         }
-    }
-
-    if method.starts_with("configSync.") {
-        return config_sync_rpc::handle(state, method, params, tx)
-            .await
-            .map_err(config_sync_rpc_err);
     }
 
     match method {
@@ -5853,10 +5799,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn config_sync_request_has_no_wall_clock_budget() {
-        assert_eq!(request_budget_ms("configSync.syncNow", &json!({})), None);
-    }
     #[test]
     fn request_budget_for_tools_execute_follows_tool_timeout() {
         // The real wire shape: ToolsExecuteParams is serde-renamed to

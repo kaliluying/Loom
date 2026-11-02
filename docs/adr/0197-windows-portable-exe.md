@@ -1,6 +1,6 @@
 # ADR 0197: Publish a Windows Portable Package
 
-- Status: Accepted (amended by D603)
+- Status: Superseded: local Windows Desktop path retired by the Python Host migration (amended by D603)
 - Date: 2026-09-22
 - Deciders: PI-Desktop core
 - Related: D120, D126, D364, D603, ADR 0022, E2E-211
@@ -20,6 +20,9 @@ lane. A normal ZIP lets the user choose the extraction directory and launches
 the packaged `PI-Desktop.exe` directly.
 
 ## Decision
+
+> This historical Windows packaging decision is superseded. Local Windows Desktop packaging and its Rust Host/updater path are retired; remote/headless Rust `pi-host` remains supported.
+
 
 1. The Windows x64 release lane publishes both NSIS and ZIP targets.
 2. The no-install artifact name is space-free:

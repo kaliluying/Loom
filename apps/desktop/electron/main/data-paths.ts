@@ -9,10 +9,10 @@ import { APP_NAME } from "@pi-desktop/shared";
  * A packaged PI-Desktop and a `pnpm dev` host used to share both: the
  * name-derived `userData` — where Electron keeps the single-instance lock,
  * renderer `localStorage`, and the plugin panel partitions — and
- * `~/.pi-desktop`, where host-core keeps `pi.sqlite` beside the persistence
+ * `~/.pi-desktop`, where the local Python Host keeps its SQLite database beside the persistence
  * outbox and the log tree. Sharing them meant a shipped app that was already
  * running held the lock, so the development launch quit on arrival; a
- * development host that won the race instead put a second host-core over the
+ * development host that won the race instead put a second Host over the
  * same single-writer database, which is the divergence D236 exists to
  * prevent. Neither is workable while someone debugs against the app they use.
  *
@@ -46,7 +46,7 @@ export type DataDirInput = {
  * `PI_DESKTOP_DATA_DIR` stays the escape hatch it always was: an explicit
  * directory wins, which is how the E2E harnesses, the capture rig, and
  * side-by-side profiles keep choosing their own root. The result is absolute,
- * because it reaches host-core as a child-process environment variable from a
+ * because it reaches the local Host as a child-process environment variable from a
  * working directory that need not be this one, and because `homedir()` is the
  * only other input that could be relative. Without an override the profile
  * picks the name, and that name is the whole difference between the two

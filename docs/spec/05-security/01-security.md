@@ -264,13 +264,10 @@ whole-filesystem transaction.
   from the GitHub Releases feed. Linux deb/rpm and Windows ZIP detect a
   release and open the fixed releases page. Legacy Windows portable
   executables remain manual when `PORTABLE_EXECUTABLE_FILE` is present.
-- D126 tag releases publish Windows NSIS and Linux AppImage installers with
-  their update manifests, plus Linux deb/rpm packages and a Windows portable
-  ZIP. The NSIS and AppImage artifacts activate the existing in-app lanes.
-  The portable ZIP uses notify-and-link delivery and does not write
-  `latest.yml`. macOS tag artifacts are Developer ID-signed, notarized, and
-  stapled before upload; rollback and staged-rollout qualification remain
-  release follow-ups.
+- D126 tag releases publish macOS and Linux Desktop artifacts with their
+  update manifests, plus the remote/headless Rust `pi-host` bundles. macOS
+  tag artifacts are Developer ID-signed, notarized, and stapled before upload;
+  rollback and staged-rollout qualification remain release follow-ups.
 - The client carries no GitHub token. A private or otherwise unreachable feed
   fails closed; automatic failures stay ambient and explicit checks expose the
   error.

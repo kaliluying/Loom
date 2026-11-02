@@ -4,6 +4,8 @@
 
 
 
+> **当前桌面边界：** macOS/Linux Desktop 通过已认证的本地 gRPC 启动捆绑的 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 仅保留给 remote/headless `pi-host` 部署和对应协议测试，不是本地 Desktop fallback。
+
 ### Bounded existing-history operations (#1868)
 
 The Desktop uses additive Host methods for existing history: `session.deleteMessage`
@@ -36,7 +38,8 @@ restores a draft only after Host confirmation, and exposes failures.
 定义以下之间的本地协议：
 
 - Electron 主要（协调器）
-- Rust host-core（特权后端）
+- Python Host（本地 Desktop 特权后端）
+- Rust host-core（remote/headless 特权后端）
 - Node pi 代理 sidecar（通过主机的工具请求者/事件源使用者）
 
 MVP 传输决策 (**D001**)：
@@ -45,7 +48,7 @@ MVP 传输决策 (**D001**)：
 
 ## 2. 交通
 
-- 流程：Electron 主要生成 Rust host-core sidecar
+- 本地 Desktop：Electron Main 启动捆绑的 Python Host，并连接其已认证的 Unix-domain gRPC socket。remote/headless `pi-host` 可启动 Rust host-core 进程。
 - 通道：子进程 stdin/stdout
 - 成帧：每行一个以 LF 分隔的 JSON 对象（NDJSON）；接受 CRLF。
   JSON 字符串内的 U+2028 与 U+2029 属于载荷，不是帧分隔符。
@@ -155,7 +158,7 @@ type HandshakeParams = {
 ```ts
 type HandshakeResult = {
   protocolVersion: 11
-  host: "rust-host-core"
+  host: "rust-host-core" | "python-host"
   hostVersion: string
   features: string[]
 }

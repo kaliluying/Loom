@@ -1,13 +1,20 @@
 from __future__ import annotations
 from datetime import datetime, timezone, timedelta
 
+import base64
 import hashlib
 import json
+import math
 import os
+import re
+import signal
+import shutil
 import secrets
 import sqlite3
 import stat
+import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -22,6 +29,9 @@ from .workspace_hashline import normalize_text, section_header, split_lines, tag
 from .workspace_write import execute_write
 from .workspace_shell import execute_shell
 from .workspace_search import search as search_workspace
+from .review import rollback_change
+from .plugins import PluginStore
+from .config_sync import ConfigSync
 
 MAX_PENDING_EVENTS = 512
 MAX_EVENT_PAYLOAD_BYTES = 4_096
@@ -29,13 +39,149 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
 CADENCES = ("manual", "hourly", "interval", "daily", "weekly")
 TASK_PERMISSION_MODES = ("ask", "accept-edits", "auto", "inherit")
 TASK_SESSION_MODES = ("perRun", "reuse")
+WORKTREE_BRANCH_NAMESPACE = "pi-desktop"
+WORKTREE_SETUP_LOG_LIMIT = 16 * 1024
+MAX_SKILL_BYTES = 128 * 1024
+MAX_SUBAGENT_BYTES = 32 * 1024
+MAX_CAPABILITY_DESCRIPTION_CHARS = 400
+MAX_CAPABILITY_NAME_CHARS = 120
+MAX_SUBAGENTS = 64
+CAPABILITY_TOOLS = ("Read", "Glob", "Grep", "BrowserPreview", "Bash", "Edit", "Write")
+THINKING_LEVELS = {"off", "minimal", "low", "medium", "high", "xhigh", "max", "omit"}
+
+
+class WorktreeError(RuntimeError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _capability_path(value: str) -> str:
+    return os.path.abspath(os.path.expanduser(value.strip())).rstrip("/\\") or os.path.sep
+
+
+def _capability_root(level: str, project_path: str, leaf: str) -> Path:
+    if level == "global":
+        configured = os.environ.get("PI_DESKTOP_AGENTS_DIR", "").strip()
+        return (Path(configured).expanduser() if configured else Path.home() / ".agents") / leaf
+    if level != "project" or not project_path.strip():
+        raise ValueError("CAPABILITY_INVALID: projectPath is required for project capabilities")
+    return Path(_capability_path(project_path)) / ".agents" / leaf
+
+
+def _capability_state_path(kind: str) -> Path:
+    configured = os.environ.get("PI_DESKTOP_AGENTS_DIR", "").strip()
+    root = Path(configured).expanduser() if configured else Path.home() / ".agents"
+    return root.parent / "agent-capabilities" / f"{kind}.json"
+
+
+def _capability_key(kind: str, level: str, identifier: str, project_path: str | None = None) -> str:
+    return json.dumps(
+        {"kind": kind, "level": level, "id": identifier, "project_path": project_path},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _read_capability_state(kind: str) -> dict[str, bool]:
+    try:
+        raw = json.loads(_capability_state_path(kind).read_text())
+        values = raw.get("values", {}) if isinstance(raw, dict) else {}
+        return {key: value is True for key, value in values.items() if isinstance(key, str) and isinstance(value, bool)}
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def _write_capability_state(kind: str, values: dict[str, bool]) -> None:
+    path = _capability_state_path(kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".json.tmp")
+    temp.write_text(json.dumps({"values": values}, sort_keys=True, separators=(",", ":")))
+    os.replace(temp, path)
+
+
+def _capability_enabled(kind: str, level: str, identifier: str, project_path: str | None = None) -> bool:
+    values = _read_capability_state(kind)
+    if level == "global" and project_path:
+        override = values.get(_capability_key(kind, level, identifier, _capability_path(project_path)))
+        if override is not None:
+            return override
+    return values.get(_capability_key(kind, level, identifier, None if level == "global" else project_path), True)
+
+
+def _set_capability_enabled(kind: str, level: str, identifier: str, enabled: bool, project_path: str | None = None) -> None:
+    values = _read_capability_state(kind)
+    owner = _capability_path(project_path) if project_path else None
+    key = _capability_key(kind, level, identifier, owner if level == "project" else owner)
+    if enabled:
+        values.pop(key, None)
+    else:
+        values[key] = False
+    _write_capability_state(kind, values)
+
+
+def _parse_capability_document(raw: str) -> tuple[dict[str, str], str]:
+    text = raw.removeprefix("\ufeff")
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    end = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
+    if end is None:
+        return {}, text
+    front: dict[str, str] = {}
+    for line in lines[1:end]:
+        if not line or line[0].isspace() or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        front[key.strip().lower()] = value.strip()
+    return front, "".join(lines[end + 1:])
+
+
+def _capability_list_value(value: str | None) -> list[str]:
+    if not value:
+        return []
+    value = value.strip()
+    if value.lower() == "inherit":
+        return ["inherit"]
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    return [item.strip().strip("\"'") for item in value.split(",") if item.strip().strip("\"'")]
+
+
+def _slug(value: str, limit: int = 64) -> str:
+    result = ""
+    dash = False
+    for char in value.strip().lower():
+        if char.isascii() and char.isalnum():
+            result += char
+            dash = False
+        elif result and not dash:
+            result += "-"
+            dash = True
+    return result.rstrip("-")[:limit].rstrip("-")
+
+
+def _capability_id(name: str, path: Path) -> str:
+    value = _slug(name)
+    if value:
+        return value
+    fallback = path.parent.name if path.name.lower() == "skill.md" else path.stem
+    value = _slug(fallback)
+    if value and value != "skill":
+        return value
+    return f"skill-{hashlib.sha256(name.encode()).hexdigest()[:12]}"
+
+
+def _clip(value: str, limit: int) -> str:
+    return value.strip()[:limit]
 
 
 class HostStore:
@@ -55,12 +201,22 @@ class HostStore:
         self._connection.row_factory = sqlite3.Row
         database = db_path.resolve()
         self._database_path = database
+        self._data_dir = database.parent
+        plugin_data_dir = Path(os.environ.get("PI_DESKTOP_DATA_DIR", str(self._data_dir))).expanduser()
+        builtin_plugins_dir = os.environ.get("PI_DESKTOP_BUILTIN_PLUGINS_DIR", "").strip()
+        self._plugins = PluginStore(
+            plugin_data_dir,
+            Path(builtin_plugins_dir) if builtin_plugins_dir else None,
+        )
+        self.config_sync = ConfigSync(self)
         self.secrets = SecretStore(database.parent)
         self._protected_paths = (
             database, Path(f"{database}-wal"), Path(f"{database}-shm"), Path(f"{database}.lock"),
             Path(f"{database}.artifacts"), database.parent / "artifacts", database.parent / "secrets", *protected_paths,
         )
         self._edit_registers: dict[str, dict[str, list[str]]] = {}
+        self._background_tasks: dict[str, dict[str, Any]] = {}
+        self._background_lock = threading.RLock()
         self._lock = threading.RLock()
         self._clock = now_ms or self._now_ms
         if lease_duration_ms <= 0:
@@ -99,14 +255,17 @@ class HostStore:
             "host_migrations",
         }
         turn_tables = {"turns", "turn_messages", "turn_usage", "turn_notifications"}
-        allowed_tables = base_tables | project_tables | turn_tables | {
+        collaboration_tables = {"session_collaboration_links", "session_collaboration_messages"}
+        allowed_tables = base_tables | project_tables | turn_tables | collaboration_tables | {
             "tasks", "artifacts", "workspace_snapshots", "providers", "credentials",
-            "mcp_servers", "session_compactions", "plan_approvals", "scheduled_tasks", "task_runs", "migration_checkpoints", "kv"
+            "mcp_servers", "session_compactions", "plan_approvals", "scheduled_tasks", "task_runs", "migration_checkpoints", "kv", "turn_queue",
+            "message_revisions", "todo_snapshots",
         }
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION) or tables - allowed_tables:
+        allowed_tables |= {"worktrees", "worktree_setup_commands"}
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SCHEMA_VERSION) or tables - allowed_tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
-        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
+        if version in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SCHEMA_VERSION) and (project_tables - {"project_group_session_roots", "host_migrations"} | turn_tables) - tables:
             self._connection.close()
             raise ValueError("database is not a supported Python Host schema")
         self._connection.executescript(
@@ -132,6 +291,34 @@ class HostStore:
                 capability_class TEXT NOT NULL,
                 revoked INTEGER NOT NULL DEFAULT 0,
                 created_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS worktrees (
+                id TEXT PRIMARY KEY,
+                session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+                delegation_id TEXT,
+                path TEXT NOT NULL UNIQUE,
+                common_dir TEXT NOT NULL,
+                prefix TEXT NOT NULL DEFAULT '',
+                branch TEXT NOT NULL,
+                owner_branch TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('creating', 'active', 'conflict', 'merged', 'missing')),
+                setup_status TEXT CHECK (setup_status IS NULL OR setup_status IN ('none', 'running', 'ok', 'failed')),
+                setup_log TEXT,
+                port_base INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_worktrees_session_delegation
+                ON worktrees(session_id, IFNULL(delegation_id, ''))
+                WHERE session_id IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_worktrees_port_base
+                ON worktrees(port_base) WHERE port_base IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS idx_worktrees_orphans
+                ON worktrees(updated_at) WHERE session_id IS NULL;
+            CREATE TABLE IF NOT EXISTS worktree_setup_commands (
+                project_path TEXT PRIMARY KEY,
+                command TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS events (
                 revision INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -224,7 +411,8 @@ class HostStore:
             );
             CREATE TABLE IF NOT EXISTS turn_notifications (
                 turn_id TEXT PRIMARY KEY REFERENCES turns(id),
-                notification_json TEXT NOT NULL
+                notification_json TEXT NOT NULL,
+                read_at INTEGER
             );
             CREATE TABLE IF NOT EXISTS workspace_snapshots (
                 session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -284,6 +472,83 @@ class HostStore:
                 value_json TEXT NOT NULL,
                 updated_at INTEGER NOT NULL,
                 PRIMARY KEY (ns, key)
+            );
+            CREATE TABLE IF NOT EXISTS turn_queue (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                principal TEXT NOT NULL,
+                idempotency_key TEXT,
+                input_hash TEXT NOT NULL,
+                content TEXT NOT NULL,
+                attachments_json TEXT,
+                session_message_id TEXT,
+                user_message_id TEXT,
+                permission_mode TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                priority INTEGER,
+                voice_origin_json TEXT,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_turn_queue_session ON turn_queue(session_id, position);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_queue_idempotency
+                ON turn_queue(session_id, principal, idempotency_key)
+                WHERE idempotency_key IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS session_collaboration_links (
+                session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                created_by_session_id TEXT NOT NULL,
+                plugin_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_collaboration_creator
+                ON session_collaboration_links(created_by_session_id);
+            CREATE TABLE IF NOT EXISTS session_collaboration_messages (
+                id TEXT PRIMARY KEY,
+                plugin_id TEXT NOT NULL,
+                source_session_id TEXT NOT NULL,
+                source_title TEXT NOT NULL,
+                target_session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                target_title TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK(kind IN ('task', 'message', 'completion')),
+                content TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted')),
+                notify_on_completion INTEGER NOT NULL DEFAULT 0,
+                turn_id TEXT REFERENCES turns(id) ON DELETE SET NULL,
+                reply_to_message_id TEXT,
+                idempotency_key TEXT NOT NULL,
+                remaining_hops INTEGER NOT NULL,
+                permission_ceiling TEXT NOT NULL CHECK(permission_ceiling IN ('ask', 'accept-edits', 'auto')),
+                result TEXT,
+                error TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(plugin_id, source_session_id, idempotency_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_collaboration_target
+                ON session_collaboration_messages(target_session_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_session_collaboration_source
+                ON session_collaboration_messages(source_session_id, created_at DESC);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_session_collaboration_turn
+                ON session_collaboration_messages(turn_id) WHERE turn_id IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_session_collaboration_receipt
+                ON session_collaboration_messages(reply_to_message_id) WHERE kind = 'completion';
+            CREATE TABLE IF NOT EXISTS message_revisions (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                root_user_id TEXT NOT NULL,
+                revision_index INTEGER NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 0,
+                messages_json TEXT NOT NULL,
+                message_count INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                UNIQUE(session_id, root_user_id, revision_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_message_revisions_root
+                ON message_revisions(session_id, root_user_id, revision_index);
+            CREATE TABLE IF NOT EXISTS todo_snapshots (
+                session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                todos_json TEXT NOT NULL DEFAULT '[]'
             );
             CREATE TABLE IF NOT EXISTS session_compactions (
                 id TEXT PRIMARY KEY,
@@ -373,6 +638,11 @@ class HostStore:
             }
             if "task_id" not in columns:
                 self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
+        notification_columns = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(turn_notifications)")
+        }
+        if "read_at" not in notification_columns:
+            self._connection.execute("ALTER TABLE turn_notifications ADD COLUMN read_at INTEGER")
         # A root belongs to at most one Python project group, including when
         # two Main callers race to create groups in the same database.
         self._connection.execute(
@@ -403,10 +673,11 @@ class HostStore:
         self._connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status)"
         )
-        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+        if version in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._connection.commit()
         self._recover_running_turns()
+        self._recover_collaboration()
         self._recover_plan_approvals()
         self._recover_scheduled_runs()
 
@@ -415,6 +686,363 @@ class HostStore:
         import time
 
         return int(time.time() * 1000)
+
+    def _collaboration_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "pluginId": row["plugin_id"],
+            "sourceSessionId": row["source_session_id"],
+            "sourceTitle": row["source_title"],
+            "targetSessionId": row["target_session_id"],
+            "targetTitle": row["target_title"],
+            "kind": row["kind"],
+            "content": row["content"],
+            "status": row["status"],
+            "notifyOnCompletion": bool(row["notify_on_completion"]),
+            **({"turnId": row["turn_id"]} if row["turn_id"] else {}),
+            **({"replyToMessageId": row["reply_to_message_id"]} if row["reply_to_message_id"] else {}),
+            **({"result": row["result"]} if row["result"] is not None else {}),
+            **({"error": row["error"]} if row["error"] is not None else {}),
+            "createdAt": datetime.fromtimestamp(row["created_at"] / 1000, timezone.utc).isoformat(),
+            "updatedAt": datetime.fromtimestamp(row["updated_at"] / 1000, timezone.utc).isoformat(),
+        }
+
+    def _collaboration_message(self, message_id: str) -> dict[str, Any] | None:
+        row = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        return self._collaboration_row(row) if row else None
+
+    def _collaboration_title(self, session_id: str) -> str:
+        row = self._connection.execute(
+            "SELECT title FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"session not found: {session_id}")
+        return str(row["title"] or session_id)
+
+    def _collaboration_mode(self, session_id: str) -> str:
+        row = self._connection.execute(
+            "SELECT mode FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"session not found: {session_id}")
+        return str(row["mode"] or "agent")
+
+    def _collaboration_permission_mode(self, session_id: str) -> str:
+        row = self._connection.execute(
+            "SELECT permission_mode FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"session not found: {session_id}")
+        mode = str(row["permission_mode"] or "inherit")
+        if mode == "inherit":
+            settings = self.get_setting("app")
+            mode = str(settings.get("defaultPermissionMode") or "ask") if isinstance(settings, dict) else "ask"
+        return mode if mode in {"ask", "accept-edits", "auto"} else "ask"
+
+    @staticmethod
+    def _collaboration_rank(mode: str) -> int:
+        return {"ask": 0, "accept-edits": 1, "auto": 2}.get(mode, 0)
+
+    def _collaboration_check_target(self, session_id: str, ceiling: str) -> None:
+        if self._collaboration_mode(session_id) != "agent":
+            raise PermissionError("PERMISSION_DENIED: session communication requires Agent mode")
+        if self._collaboration_rank(self._collaboration_permission_mode(session_id)) > self._collaboration_rank(ceiling):
+            raise PermissionError("PERMISSION_DENIED: target permission mode exceeds the sending session's authorization")
+
+    def _collaboration_hops(self, source_session_id: str, source_turn_id: str | None) -> int:
+        if source_turn_id:
+            turn = self._connection.execute(
+                "SELECT status FROM turns WHERE id = ? AND session_id = ?",
+                (source_turn_id, source_session_id),
+            ).fetchone()
+            if turn is None or turn["status"] != "running":
+                raise PermissionError("PERMISSION_DENIED: sending turn is no longer active")
+            parent = self._connection.execute(
+                "SELECT remaining_hops FROM session_collaboration_messages WHERE turn_id = ?",
+                (source_turn_id,),
+            ).fetchone()
+            remaining = int(parent["remaining_hops"]) if parent else 9
+        else:
+            remaining = 9
+        if remaining - 1 < 1:
+            raise ValueError("LIMIT_EXCEEDED: autonomous communication limit reached; await user input")
+        return remaining - 1
+
+    def _collaboration_insert_callback(self, message: sqlite3.Row) -> dict[str, Any] | None:
+        if not message["notify_on_completion"] or message["kind"] == "completion":
+            return None
+        if self._connection.execute(
+            "SELECT 1 FROM session_collaboration_messages WHERE reply_to_message_id = ? AND kind = 'completion'",
+            (message["id"],),
+        ).fetchone():
+            row = self._connection.execute(
+                "SELECT * FROM session_collaboration_messages WHERE reply_to_message_id = ? AND kind = 'completion'",
+                (message["id"],),
+            ).fetchone()
+            return self._collaboration_row(row) if row else None
+        if self._connection.execute(
+            "SELECT 1 FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (message["source_session_id"],)
+        ).fetchone() is None:
+            return None
+        content = self._json({
+            "sessionId": message["target_session_id"], "messageId": message["id"],
+            "turnId": message["turn_id"], "status": message["status"],
+            "result": message["result"], "error": message["error"],
+        })
+        now = self._now_ms()
+        self._connection.execute(
+            """INSERT INTO session_collaboration_messages(
+                id, plugin_id, source_session_id, source_title, target_session_id, target_title,
+                kind, content, status, notify_on_completion, turn_id, reply_to_message_id,
+                idempotency_key, remaining_hops, permission_ceiling, result, error, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'completion', ?, 'queued', 0, NULL, ?, ?, ?, ?, NULL, NULL, ?, ?)""",
+            (
+                self._id("session_message"), message["plugin_id"], message["target_session_id"],
+                message["target_title"], message["source_session_id"], message["source_title"],
+                content, message["id"], f"completion:{message['id']}",
+                max(0, int(message["remaining_hops"]) - 1), message["permission_ceiling"], now, now,
+            ),
+        )
+        row = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE reply_to_message_id = ?",
+            (message["id"],),
+        ).fetchone()
+        return self._collaboration_row(row) if row else None
+
+    def _collaboration_send(self, params: dict[str, Any], target_session_id: str, kind: str) -> dict[str, Any]:
+        source = str(params.get("sourceSessionId") or "").strip()
+        plugin = str(params.get("pluginId") or "").strip()
+        content = str(params.get("content") or "")
+        key = str(params.get("idempotencyKey") or "").strip()
+        source_turn = str(params.get("sourceTurnId") or "").strip() or None
+        notify = params.get("notifyOnCompletion", True)
+        if not source or not plugin or not target_session_id or not key or not content:
+            raise ValueError("sourceSessionId, pluginId, content, idempotencyKey and target session are required")
+        if len(content) > 65_536 or len(key) > 256 or len(source) > 256 or len(plugin) > 256:
+            raise ValueError("session collaboration input exceeds its limit")
+        if not isinstance(notify, bool):
+            raise ValueError("notifyOnCompletion must be a boolean")
+        existing = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE plugin_id = ? AND source_session_id = ? AND idempotency_key = ?",
+            (plugin, source, key),
+        ).fetchone()
+        if existing:
+            if (existing["target_session_id"], existing["content"], existing["kind"], bool(existing["notify_on_completion"])) != (target_session_id, content, kind, notify):
+                raise RuntimeError("IDEMPOTENCY_CONFLICT: key was already used for another message")
+            return self._collaboration_row(existing)
+        if source == target_session_id:
+            raise ValueError("INVALID_ARGUMENT: cannot send a session message to itself")
+        if self._collaboration_mode(source) != "agent":
+            raise PermissionError("PERMISSION_DENIED: session communication requires Agent mode")
+        self._collaboration_check_target(target_session_id, self._collaboration_permission_mode(source))
+        pending = self._connection.execute(
+            "SELECT COUNT(*) FROM session_collaboration_messages WHERE target_session_id = ? AND status = 'queued'",
+            (target_session_id,),
+        ).fetchone()[0]
+        if pending >= 8:
+            raise RuntimeError("AGENT_BUSY: target session inbox is full")
+        now = self._now_ms()
+        source_title = self._collaboration_title(source)
+        target_title = self._collaboration_title(target_session_id)
+        self._connection.execute(
+            """INSERT INTO session_collaboration_messages(
+                id, plugin_id, source_session_id, source_title, target_session_id, target_title,
+                kind, content, status, notify_on_completion, turn_id, reply_to_message_id,
+                idempotency_key, remaining_hops, permission_ceiling, result, error, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, NULL, NULL, ?, ?, ?, NULL, NULL, ?, ?)""",
+            (
+                self._id("session_message"), plugin, source, source_title, target_session_id, target_title,
+                kind, content, int(notify), key, self._collaboration_hops(source, source_turn),
+                self._collaboration_permission_mode(source), now, now,
+            ),
+        )
+        row = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE plugin_id = ? AND source_session_id = ? AND idempotency_key = ?",
+            (plugin, source, key),
+        ).fetchone()
+        return self._collaboration_row(row)
+
+    def _collaboration_spawn(self, params: dict[str, Any]) -> dict[str, Any]:
+        source = str(params.get("sourceSessionId") or "").strip()
+        plugin = str(params.get("pluginId") or "").strip()
+        key = str(params.get("idempotencyKey") or "").strip()
+        content = str(params.get("content") or "")
+        if not source or not plugin or not key or not content:
+            raise ValueError("sourceSessionId, pluginId, content and idempotencyKey are required")
+        existing = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE plugin_id = ? AND source_session_id = ? AND idempotency_key = ?",
+            (plugin, source, key),
+        ).fetchone()
+        if existing:
+            if existing["kind"] != "task" or existing["content"] != content:
+                raise RuntimeError("IDEMPOTENCY_CONFLICT")
+            return {"sessionId": existing["target_session_id"], "message": self._collaboration_row(existing)}
+        if self._connection.execute(
+            "SELECT 1 FROM session_collaboration_links WHERE session_id = ?", (source,)
+        ).fetchone():
+            raise PermissionError("PERMISSION_DENIED: workers cannot create further workers")
+        active_parent = self._connection.execute(
+            """SELECT COUNT(*) FROM session_collaboration_links l
+               WHERE l.created_by_session_id = ? AND l.plugin_id = ?
+               AND (EXISTS(SELECT 1 FROM turns t WHERE t.session_id = l.session_id AND t.status = 'running')
+                    OR EXISTS(SELECT 1 FROM session_collaboration_messages m WHERE m.target_session_id = l.session_id AND m.status IN ('queued','running')))""",
+            (source, plugin),
+        ).fetchone()[0]
+        if active_parent >= 4:
+            raise ValueError("LIMIT_EXCEEDED: active worker limit reached")
+        parent = self._connection.execute(
+            "SELECT project_root, mode, permission_mode FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (source,)
+        ).fetchone()
+        if parent is None:
+            raise KeyError("NOT_FOUND: parent session")
+        title = str(params.get("title") or content[:80]).strip()[:80] or "Delegated task"
+        child = self.create_session(str(parent["project_root"]), title)
+        self._connection.execute(
+            "INSERT INTO session_collaboration_links(session_id, created_by_session_id, plugin_id, created_at) VALUES (?, ?, ?, ?)",
+            (child["id"], source, plugin, self._now_ms()),
+        )
+        message = self._collaboration_send({**params, "sourceSessionId": source}, child["id"], "task")
+        return {"sessionId": child["id"], "message": message}
+
+    def _collaboration_status(self, session_id: str) -> dict[str, Any]:
+        title = self._collaboration_title(session_id)
+        turn = self._connection.execute(
+            "SELECT id, status FROM turns WHERE session_id = ? ORDER BY created_at_ms DESC, rowid DESC LIMIT 1",
+            (session_id,),
+        ).fetchone()
+        current = self._connection.execute(
+            """SELECT * FROM session_collaboration_messages WHERE target_session_id = ?
+               ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, created_at DESC, rowid DESC LIMIT 1""",
+            (session_id,),
+        ).fetchone()
+        status = {"running": "running", "completed": "completed", "error": "failed", "aborted": "cancelled"}.get(turn["status"] if turn else "", "idle")
+        if current and (status != "running" or not turn or current["status"] in {"queued", "running"} or current["turn_id"] == turn["id"]):
+            status = current["status"]
+        result: dict[str, Any] = {
+            "sessionId": session_id, "title": title, "status": status,
+            "observedAt": datetime.fromtimestamp(self._now_ms() / 1000, timezone.utc).isoformat(),
+            "recentExchanges": [],
+        }
+        link = self._connection.execute(
+            "SELECT l.created_by_session_id, COALESCE(NULLIF(s.title, ''), l.created_by_session_id) AS title, s.id IS NOT NULL AND s.deleted_at_ms IS NULL AS available FROM session_collaboration_links l LEFT JOIN sessions s ON s.id = l.created_by_session_id WHERE l.session_id = ?",
+            (session_id,),
+        ).fetchone()
+        if link:
+            result["createdBySession"] = {"sessionId": link["created_by_session_id"], "title": link["title"], "available": bool(link["available"])}
+        created = self._connection.execute(
+            "SELECT s.id, COALESCE(NULLIF(s.title, ''), s.id) AS title FROM session_collaboration_links l JOIN sessions s ON s.id = l.session_id WHERE l.created_by_session_id = ? AND s.deleted_at_ms IS NULL ORDER BY l.created_at DESC, l.session_id DESC LIMIT 8",
+            (session_id,),
+        ).fetchall()
+        if created:
+            result["createdSessions"] = [{"sessionId": row["id"], "title": row["title"], "available": True} for row in created]
+        rows = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE source_session_id = ? OR target_session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 4",
+            (session_id, session_id),
+        ).fetchall()
+        peer_ids = {row["source_session_id"] if row["target_session_id"] == session_id else row["target_session_id"] for row in rows}
+        available = {row["id"] for row in self._connection.execute("SELECT id FROM sessions WHERE id IN (%s) AND deleted_at_ms IS NULL" % ",".join("?" for _ in peer_ids), tuple(peer_ids)).fetchall()} if peer_ids else set()
+        for row in rows:
+            incoming = row["target_session_id"] == session_id
+            peer = row["source_session_id"] if incoming else row["target_session_id"]
+            result["recentExchanges"].append({
+                "messageId": row["id"], "direction": "incoming" if incoming else "outgoing",
+                "peer": {"sessionId": peer, "title": row["source_title"] if incoming else row["target_title"], "available": peer in available},
+                "kind": row["kind"], "status": row["status"], "preview": row["content"][:240],
+                "createdAt": datetime.fromtimestamp(row["created_at"] / 1000, timezone.utc).isoformat(),
+            })
+        if current and (current["status"] in {"queued", "running"} or not turn or current["turn_id"] == (turn["id"] if turn else None)):
+            task: dict[str, Any] = {
+                "messageId": current["id"],
+                "senderSession": {"sessionId": current["source_session_id"], "title": current["source_title"], "available": current["source_session_id"] in available},
+                "text": current["content"][:512], "status": current["status"], "createdAt": datetime.fromtimestamp(current["created_at"] / 1000, timezone.utc).isoformat(),
+            }
+            if current["turn_id"]:
+                task["turnId"] = current["turn_id"]
+            result["currentTask"] = task
+            if current["status"] not in {"queued", "running"}:
+                result["result"] = {"messageId": current["id"], "turnId": current["turn_id"], "status": current["status"], "text": current["result"], "error": current["error"]}
+        return result
+
+    def _collaboration_settle_locked(self, turn_id: str) -> dict[str, Any] | None:
+        message = self._connection.execute(
+            "SELECT * FROM session_collaboration_messages WHERE turn_id = ?", (turn_id,)
+        ).fetchone()
+        if message is None:
+            return None
+        turn = self._connection.execute("SELECT status, error_code FROM turns WHERE id = ?", (turn_id,)).fetchone()
+        if turn is None or turn["status"] not in {"completed", "error", "cancelled"}:
+            return None
+        outcome = {"completed": "completed", "error": "failed", "cancelled": "cancelled"}[turn["status"]]
+        result = None
+        if outcome == "completed":
+            row = self._connection.execute(
+                "SELECT message_json FROM turn_messages WHERE turn_id = ? ORDER BY sequence DESC", (turn_id,)
+            ).fetchall()
+            for item in row:
+                value = json.loads(item["message_json"])
+                if value.get("role") == "assistant":
+                    result = str(value.get("content") or "")[:12_000]
+                    break
+        self._connection.execute(
+            "UPDATE session_collaboration_messages SET status = ?, result = ?, error = ?, updated_at = ? WHERE id = ?",
+            (outcome, result, turn["error_code"], self._now_ms(), message["id"]),
+        )
+        updated = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (message["id"],)).fetchone()
+        return self._collaboration_insert_callback(updated) if updated else None
+
+    def _recover_collaboration(self) -> None:
+        with self._lock, self._connection:
+            self._connection.execute(
+                """UPDATE session_collaboration_messages SET status = 'interrupted', error = 'Execution interrupted by application restart', updated_at = ?
+                   WHERE status = 'running' OR (status = 'queued' AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_message_id = session_collaboration_messages.id))""",
+                (self._now_ms(),),
+            )
+
+    def _collaboration_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        session_id = str(params.get("sessionId") or "").strip()
+        if not session_id:
+            raise ValueError("sessionId is required")
+        self._collaboration_title(session_id)
+        selected = str(params.get("messageId") or "").strip() or None
+        plugin = str(params.get("pluginId") or "").strip() or None
+        source = str(params.get("sourceSessionId") or "").strip() or None
+        if selected:
+            row = self._connection.execute(
+                "SELECT target_session_id FROM session_collaboration_messages WHERE id = ?", (selected,)
+            ).fetchone()
+            if row is None:
+                raise KeyError("session message not found")
+            if row["target_session_id"] != session_id:
+                raise PermissionError("PERMISSION_DENIED: message belongs to another session")
+        rows = self._connection.execute(
+            """SELECT * FROM session_collaboration_messages
+               WHERE target_session_id = ? AND status IN ('queued', 'running')
+               AND (? IS NULL OR id = ?)""",
+            (session_id, selected, selected),
+        ).fetchall()
+        message_ids: list[str] = []
+        running_turn_ids: list[str] = []
+        for row in rows:
+            if (plugin and plugin != row["plugin_id"]) or (source and source != row["source_session_id"]):
+                if selected:
+                    raise PermissionError("PERMISSION_DENIED: cannot cancel another sender's message")
+                continue
+            if row["status"] == "running":
+                if row["turn_id"]:
+                    running_turn_ids.append(row["turn_id"])
+                continue
+            self._connection.execute("DELETE FROM turn_queue WHERE session_message_id = ?", (row["id"],))
+            self._connection.execute(
+                "UPDATE session_collaboration_messages SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'queued'",
+                (self._now_ms(), row["id"]),
+            )
+            updated = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (row["id"],)).fetchone()
+            if updated:
+                self._collaboration_insert_callback(updated)
+            message_ids.append(row["id"])
+        return {"sessionId": session_id, "cancelled": True, "sessionRetained": True, "messageIds": message_ids, "runningTurnIds": running_turn_ids}
 
     @staticmethod
     def _json(value: object) -> str:
@@ -433,6 +1061,121 @@ class HostStore:
         ).fetchone()[0]
         # Keep FIFO deterministic when a controlled clock or system clock repeats.
         return max(now, (latest or 0) + 1)
+
+    def _queue_entry(self, row: sqlite3.Row) -> dict[str, Any]:
+        entry = dict(row)
+        for key in ("attachments_json", "voice_origin_json"):
+            json_key = key.removesuffix("_json")
+            raw = entry.pop(key, None)
+            if raw:
+                try:
+                    entry[json_key] = json.loads(raw)
+                except (TypeError, ValueError):
+                    entry[json_key] = None
+        entry["sessionId"] = entry.pop("session_id")
+        entry["idempotencyKey"] = entry.pop("idempotency_key")
+        entry["inputHash"] = entry.pop("input_hash")
+        entry["sessionMessageId"] = entry.pop("session_message_id")
+        entry["userMessageId"] = entry.pop("user_message_id")
+        entry["permissionMode"] = entry.pop("permission_mode")
+        entry["createdAt"] = datetime.fromtimestamp(entry.pop("created_at") / 1000, timezone.utc).isoformat()
+        return entry
+
+    def queue_push(self, input: dict[str, Any]) -> dict[str, Any]:
+        session_id = str(input.get("sessionId") or "")
+        content = str(input.get("content") or "")
+        if not session_id or not content:
+            raise ValueError("sessionId and content are required")
+        principal = str(input.get("principal") or "user")
+        idempotency_key = input.get("idempotencyKey")
+        input_hash = str(input.get("inputHash") or hashlib.sha256(content.encode()).hexdigest())
+        with self._lock, self._connection:
+            self.get_session(session_id)
+            if idempotency_key:
+                existing = self._connection.execute(
+                    "SELECT * FROM turn_queue WHERE session_id = ? AND principal = ? AND idempotency_key = ?",
+                    (session_id, principal, str(idempotency_key)),
+                ).fetchone()
+                if existing:
+                    if existing["input_hash"] != input_hash:
+                        raise RuntimeError("IDEMPOTENCY_CONFLICT")
+                    return self._queue_entry(existing)
+            count = self._connection.execute(
+                "SELECT COUNT(*) FROM turn_queue WHERE session_id = ?", (session_id,)
+            ).fetchone()[0]
+            if count >= MAX_QUEUED_TURNS_PER_SESSION:
+                raise RuntimeError("QUEUE_FULL")
+            position = self._connection.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM turn_queue WHERE session_id = ?", (session_id,)
+            ).fetchone()[0]
+            entry_id = str(input.get("id") or self._id("queue"))
+            attachments = input.get("attachments")
+            voice_origin = input.get("voiceOrigin")
+            self._connection.execute(
+                """INSERT INTO turn_queue(
+                    id, session_id, principal, idempotency_key, input_hash, content,
+                    attachments_json, session_message_id, user_message_id, permission_mode,
+                    position, priority, voice_origin_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)""",
+                (
+                    entry_id, session_id, principal, idempotency_key, input_hash, content,
+                    self._json(attachments) if attachments is not None else None,
+                    input.get("sessionMessageId"), input.get("userMessageId"),
+                    str(input.get("permissionMode") or "ask"), position,
+                    self._json(voice_origin) if voice_origin is not None else None, self._now_ms(),
+                ),
+            )
+            return self._queue_entry(self._connection.execute(
+                "SELECT * FROM turn_queue WHERE id = ?", (entry_id,)
+            ).fetchone())
+
+    def queue_list(self, session_id: str = "") -> list[dict[str, Any]]:
+        with self._lock:
+            if session_id:
+                rows = self._connection.execute(
+                    "SELECT * FROM turn_queue WHERE session_id = ? ORDER BY (priority IS NULL), priority, position",
+                    (session_id,),
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    "SELECT * FROM turn_queue ORDER BY session_id, (priority IS NULL), priority, position"
+                ).fetchall()
+            return [self._queue_entry(row) for row in rows]
+
+    def queue_remove(self, entry_id: str) -> bool:
+        with self._lock, self._connection:
+            return self._connection.execute("DELETE FROM turn_queue WHERE id = ?", (entry_id,)).rowcount > 0
+
+    def queue_prioritize(self, entry_id: str) -> dict[str, Any]:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone()
+            if row is None:
+                raise KeyError("queue entry not found")
+            if row["priority"] is None:
+                max_priority = self._connection.execute(
+                    "SELECT COALESCE(MAX(priority), -1) + 1 FROM turn_queue WHERE session_id = ?",
+                    (row["session_id"],),
+                ).fetchone()[0]
+                self._connection.execute("UPDATE turn_queue SET priority = ? WHERE id = ?", (max_priority, entry_id))
+            return self._queue_entry(self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone())
+
+    def queue_reorder(self, entry_id: str, direction: str) -> bool:
+        if direction not in {"up", "down"}:
+            raise ValueError("direction must be up or down")
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone()
+            if row is None:
+                raise KeyError("queue entry not found")
+            step = -1 if direction == "up" else 1
+            sibling = self._connection.execute(
+                "SELECT * FROM turn_queue WHERE session_id = ? AND position = ?",
+                (row["session_id"], row["position"] + step),
+            ).fetchone()
+            if sibling is None:
+                return False
+            self._connection.execute("UPDATE turn_queue SET position = ? WHERE id = ?", (sibling["position"], entry_id))
+            self._connection.execute("UPDATE turn_queue SET position = ? WHERE id = ?", (row["position"], sibling["id"]))
+            return True
 
     @staticmethod
     def canonical_project_root(raw: str) -> Path:
@@ -637,8 +1380,117 @@ class HostStore:
         )
 
     def close(self) -> None:
+        with self._background_lock:
+            for task in self._background_tasks.values():
+                process = task["process"]
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except (OSError, ProcessLookupError):
+                        process.kill()
         with self._lock:
             self._connection.close()
+
+    def start_background_task(self, session_id: str, command: str, shell_id: str) -> dict[str, Any]:
+        if shell_id != "bash":
+            raise ValueError(f"unknown command shell id '{shell_id}'")
+        session = self.get_session(session_id)
+        executable = shutil.which("bash") or "/bin/bash"
+        task_id = self._id("background")
+        process = subprocess.Popen(
+            [executable, "-lc", command],
+            cwd=session["project_root"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        task: dict[str, Any] = {
+            "id": task_id, "sessionId": session_id, "command": command,
+            "commandShellId": shell_id, "process": process,
+            "startedAt": time.monotonic(), "state": "running", "exitCode": None,
+            "stdout": [], "stderr": [], "stdoutBytes": 0, "stderrBytes": 0,
+            "truncated": False,
+        }
+        with self._background_lock:
+            self._background_tasks[task_id] = task
+
+        def drain(stream: Any, key: str, bytes_key: str) -> None:
+            try:
+                while True:
+                    chunk = stream.read(8192)
+                    if not chunk:
+                        break
+                    text = chunk.decode("utf-8", errors="replace")
+                    with self._background_lock:
+                        task[key].append(text)
+                        task[bytes_key] += len(chunk)
+                        while task[bytes_key] > 256 * 1024 and len(task[key]) > 1:
+                            task[bytes_key] -= len(task[key].pop(0).encode("utf-8"))
+                            task["truncated"] = True
+            finally:
+                stream.close()
+
+        def supervise() -> None:
+            readers = [
+                threading.Thread(target=drain, args=(process.stdout, "stdout", "stdoutBytes"), daemon=True),
+                threading.Thread(target=drain, args=(process.stderr, "stderr", "stderrBytes"), daemon=True),
+            ]
+            for reader in readers:
+                reader.start()
+            exit_code = process.wait()
+            for reader in readers:
+                reader.join(timeout=1)
+            with self._background_lock:
+                task["exitCode"] = exit_code
+                task["state"] = "stopped" if task.get("stopRequested") else ("exited" if exit_code == 0 else "failed")
+
+        threading.Thread(target=supervise, daemon=True).start()
+        return {
+            "backgroundTaskId": task_id,
+            "command": command,
+            "commandShellId": shell_id,
+        }
+
+    def list_background_tasks(self) -> dict[str, Any]:
+        with self._background_lock:
+            tasks = sorted(self._background_tasks.values(), key=lambda item: item["id"], reverse=True)
+            return {
+                "tasks": [{
+                    "id": task["id"], "sessionId": task["sessionId"],
+                    "command": task["command"], "commandShellId": task["commandShellId"],
+                    "state": task["state"],
+                    "elapsedMs": int((time.monotonic() - task["startedAt"]) * 1000),
+                    "exitCode": task["exitCode"],
+                } for task in tasks],
+                "version": int(time.monotonic() * 1000),
+            }
+
+    def background_task_output(self, task_id: str) -> dict[str, Any]:
+        with self._background_lock:
+            task = self._background_tasks.get(task_id)
+            if task is None:
+                raise KeyError("task not found")
+            return {
+                "id": task["id"], "state": task["state"], "exitCode": task["exitCode"],
+                "stdout": "".join(task["stdout"]), "stderr": "".join(task["stderr"]),
+                "truncated": task["truncated"],
+            }
+
+    def stop_background_task(self, task_id: str) -> dict[str, Any]:
+        with self._background_lock:
+            task = self._background_tasks.get(task_id)
+            if task is None:
+                return {"ok": True, "found": False}
+            process = task["process"]
+            if task["state"] != "running":
+                return {"ok": True, "found": False}
+            task["stopRequested"] = True
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except (OSError, ProcessLookupError):
+                process.kill()
+            return {"ok": True, "found": True}
 
     def _command_request_hash(self, idempotency_key: str, request: dict[str, Any]) -> str:
         if len(idempotency_key) > 256:
@@ -660,8 +1512,219 @@ class HostStore:
             raise RuntimeError("IDEMPOTENCY_CONFLICT")
         return json.loads(previous["result_json"])
 
+    @staticmethod
+    def _git(path: Path, args: list[str], *, timeout: float = 30.0) -> subprocess.CompletedProcess[str]:
+        try:
+            return subprocess.run(
+                ["git", *args], cwd=path, text=True, capture_output=True,
+                timeout=timeout, check=False,
+            )
+        except FileNotFoundError as error:
+            raise WorktreeError("WORKTREE_GIT_MISSING", "git was not found") from error
+        except subprocess.TimeoutExpired as error:
+            raise WorktreeError("WORKTREE_GIT_TIMEOUT", "git operation timed out") from error
+
+    @classmethod
+    def _git_required(cls, path: Path, args: list[str], *, timeout: float = 30.0) -> str:
+        result = cls._git(path, args, timeout=timeout)
+        if result.returncode:
+            detail = (result.stderr or result.stdout).strip()
+            raise WorktreeError("WORKTREE_GIT_FAILED", detail or "git operation failed")
+        return result.stdout.strip()
+
+    @classmethod
+    def _probe_worktree(cls, project_root: str) -> dict[str, str | bool]:
+        project = Path(project_root).expanduser().resolve(strict=True)
+        if not project.is_dir():
+            raise WorktreeError("WORKTREE_NOT_GIT", "the project is not a directory")
+        version = cls._git(project, ["--version"])
+        if version.returncode:
+            raise WorktreeError("WORKTREE_GIT_MISSING", "git was not found")
+        inside = cls._git(project, ["rev-parse", "--is-inside-work-tree"])
+        if inside.returncode or inside.stdout.strip() != "true":
+            raise WorktreeError("WORKTREE_NOT_GIT", "the project is not inside a git working tree")
+        if cls._git(project, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).returncode:
+            raise WorktreeError("WORKTREE_NO_COMMITS", "the repository has no commits yet")
+        head = cls._git(project, ["symbolic-ref", "--quiet", "HEAD"])
+        prefix = "refs/heads/"
+        if head.returncode or not head.stdout.strip().startswith(prefix):
+            raise WorktreeError("WORKTREE_DETACHED_HEAD", "the project is on a detached HEAD")
+        branch = head.stdout.strip()[len(prefix):]
+        if cls._git(project, ["show-ref", "--verify", "--quiet", f"refs/heads/{WORKTREE_BRANCH_NAMESPACE}"]).returncode == 0:
+            raise WorktreeError(
+                "WORKTREE_BRANCH_NAMESPACE_TAKEN",
+                f"a branch named `{WORKTREE_BRANCH_NAMESPACE}` already exists",
+            )
+        toplevel = Path(cls._git_required(project, ["rev-parse", "--show-toplevel"])).resolve()
+        raw_prefix = cls._git_required(project, ["rev-parse", "--show-prefix"])
+        raw_common = cls._git_required(project, ["rev-parse", "--git-common-dir"])
+        common = (project / raw_common).resolve() if not Path(raw_common).is_absolute() else Path(raw_common).resolve()
+        return {
+            "toplevel": str(toplevel),
+            "prefix": raw_prefix,
+            "commonDir": str(common),
+            "branch": branch,
+        }
+
+    @staticmethod
+    def _repo_key(toplevel: str) -> str:
+        name = Path(toplevel).name or "repo"
+        safe = "".join(char if char.isascii() and (char.isalnum() or char in "-_") else "-" for char in name)[:24]
+        digest = hashlib.sha256(toplevel.encode()).hexdigest()[:8]
+        return f"{safe or 'repo'}-{digest}"
+
+    def _worktree_row(self, session_id: str) -> sqlite3.Row | None:
+        return self._connection.execute(
+            "SELECT * FROM worktrees WHERE session_id = ? AND delegation_id IS NULL", (session_id,)
+        ).fetchone()
+
+    @staticmethod
+    def _worktree_summary(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "branch": row["branch"],
+            "status": row["status"],
+            "setupStatus": row["setup_status"] or "none",
+        }
+
+    def _worktree_for_session(self, session_id: str) -> dict[str, Any] | None:
+        row = self._worktree_row(session_id)
+        return self._worktree_summary(row) if row else None
+
+    def _copy_worktree_includes(self, source: Path, target: Path) -> None:
+        include_file = source / ".worktreeinclude"
+        if not include_file.is_file():
+            return
+        for raw in include_file.read_text(encoding="utf-8").splitlines():
+            relative = raw.strip()
+            if not relative or relative.startswith("#"):
+                continue
+            candidate = Path(relative)
+            if candidate.is_absolute() or ".." in candidate.parts:
+                raise WorktreeError("WORKTREE_INCLUDE_INVALID", f"invalid .worktreeinclude path: {relative}")
+            source_path = (source / candidate).resolve()
+            if source_path != source and source not in source_path.parents:
+                raise WorktreeError("WORKTREE_INCLUDE_INVALID", f"invalid .worktreeinclude path: {relative}")
+            if not source_path.exists():
+                continue
+            target_path = target / candidate
+            if source_path.is_dir():
+                shutil.copytree(source_path, target_path, symlinks=True, dirs_exist_ok=True)
+            else:
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source_path, target_path, follow_symlinks=False)
+
+    def _worktree_setup_command(self, project_root: str) -> str | None:
+        row = self._connection.execute(
+            "SELECT command FROM worktree_setup_commands WHERE project_path = ?", (project_root,)
+        ).fetchone()
+        return str(row["command"]) if row else None
+
+    def _run_worktree_setup(self, row_id: str, root: Path, project_root: str, command: str) -> None:
+        try:
+            result = subprocess.run(
+                ["/bin/sh", "-lc", command], cwd=root, text=True, capture_output=True,
+                timeout=30 * 60, check=False,
+                env={**os.environ, "PI_PROJECT_ROOT": project_root, "PI_WORKTREE_ROOT": str(root)},
+            )
+            log = ((result.stdout or "") + ("\n" if result.stderr else "") + (result.stderr or ""))[-WORKTREE_SETUP_LOG_LIMIT:]
+            status = "ok" if result.returncode == 0 else "failed"
+        except Exception as error:
+            log = str(error)[-WORKTREE_SETUP_LOG_LIMIT:]
+            status = "failed"
+        with self._lock, self._connection:
+            self._connection.execute(
+                "UPDATE worktrees SET setup_status = ?, setup_log = ?, updated_at = ? WHERE id = ?",
+                (status, log, self._now_ms(), row_id),
+            )
+
+    def _create_worktree(self, session_id: str, project_root: str) -> sqlite3.Row:
+        info = self._probe_worktree(project_root)
+        project = Path(project_root).resolve()
+        name = "".join(char for char in session_id if char.isascii() and char.isalnum())[:12]
+        root = self._data_dir / "worktrees" / self._repo_key(str(info["toplevel"])) / name
+        branch = f"{WORKTREE_BRANCH_NAMESPACE}/{name}"
+        if root.exists():
+            raise WorktreeError("WORKTREE_PATH_EXISTS", f"{root} already exists")
+        if self._git(project, ["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"]).returncode == 0:
+            raise WorktreeError("WORKTREE_PATH_EXISTS", f"branch `{branch}` already exists")
+        root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        port = self._connection.execute(
+            "SELECT COALESCE(MAX(port_base), 40990) + 10 FROM worktrees"
+        ).fetchone()[0]
+        now = self._now_ms()
+        row_id = self._id("worktree")
+        self._connection.execute(
+            """INSERT INTO worktrees(
+                id, session_id, delegation_id, path, common_dir, prefix, branch,
+                owner_branch, status, setup_status, port_base, created_at, updated_at
+            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'creating', 'none', ?, ?, ?)""",
+            (row_id, session_id, str(root), info["commonDir"], info["prefix"], branch, info["branch"], port, now, now),
+        )
+        try:
+            self._git_required(project, ["worktree", "add", "-q", "-b", branch, str(root), str(info["branch"])])
+            self._git_required(root, ["worktree", "lock", "--reason", f"PI-Desktop session {session_id}", str(root)])
+            self._copy_worktree_includes(Path(str(info["toplevel"])), root)
+            command = self._worktree_setup_command(str(project))
+            self._connection.execute(
+                "UPDATE worktrees SET status = 'active', setup_status = ?, updated_at = ? WHERE id = ?",
+                ("running" if command else "none", self._now_ms(), row_id),
+            )
+            row = self._connection.execute("SELECT * FROM worktrees WHERE id = ?", (row_id,)).fetchone()
+            if command:
+                threading.Thread(
+                    target=self._run_worktree_setup,
+                    args=(row_id, root, str(project), command),
+                    daemon=True,
+                ).start()
+            return row
+        except Exception:
+            try:
+                self._git(project, ["worktree", "remove", "--force", str(root)])
+            finally:
+                if root.is_dir() and not root.is_symlink():
+                    shutil.rmtree(root, ignore_errors=True)
+                if self._git(project, ["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"]).returncode == 0:
+                    self._git(project, ["branch", "-D", branch])
+                self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row_id,))
+            raise
+
+    def _remove_worktree(self, row: sqlite3.Row, session_id: str) -> None:
+        project = Path(self.get_session(session_id, include_deleted=True)["project_root"])
+        root = Path(row["path"])
+        pruned = False
+        if root.is_symlink() or (root.exists() and not root.is_dir()):
+            root.unlink()
+            pruned = True
+        elif root.is_dir():
+            self._git(project, ["worktree", "unlock", str(root)])
+            self._git_required(project, ["worktree", "remove", "--force", str(root)])
+        else:
+            pruned = True
+        if pruned:
+            self._git(project, ["worktree", "prune"])
+        if self._git(project, ["show-ref", "--verify", "--quiet", f"refs/heads/{row['branch']}"]).returncode == 0:
+            self._git_required(project, ["branch", "-D", row["branch"]])
+        self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row["id"],))
+
+    def _worktree_status(self, row: sqlite3.Row) -> str:
+        root = Path(row["path"])
+        if not root.is_dir() or root.is_symlink():
+            raise WorktreeError("WORKTREE_MISSING", "the isolated worktree folder no longer exists")
+        result = self._git(root, ["status", "--porcelain"])
+        if result.returncode:
+            detail = (result.stderr or result.stdout).strip()
+            raise WorktreeError("WORKTREE_GIT_FAILED", detail or "git status failed")
+        return result.stdout.rstrip("\n")
+
+    def _set_worktree_status(self, row_id: str, status: str) -> None:
+        with self._lock, self._connection:
+            self._connection.execute(
+                "UPDATE worktrees SET status = ?, updated_at = ? WHERE id = ?",
+                (status, self._now_ms(), row_id),
+            )
+
     def create_session(
-        self, project_root: str, title: str, idempotency_key: str = ""
+        self, project_root: str, title: str, idempotency_key: str = "", isolated: bool = False
     ) -> sqlite3.Row | dict[str, Any]:
         if len(title) > 256:
             raise ValueError("session title must not exceed 256 characters")
@@ -669,7 +1732,7 @@ class HostStore:
         title = title or "Untitled session"
         request_hash = self._command_request_hash(
             idempotency_key,
-            {"operation": "CreateSession", "projectRoot": str(root), "title": title},
+            {"operation": "CreateSession", "projectRoot": str(root), "title": title, "isolated": isolated},
         )
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -686,8 +1749,10 @@ class HostStore:
             self._append_event(
                 "session.created",
                 session_id,
-                {"projectRoot": str(root), "title": title},
+                {"projectRoot": str(root), "title": title, "isolated": isolated},
             )
+            if isolated:
+                self._create_worktree(session_id, str(root))
             result = self.get_session(session_id)
             if idempotency_key:
                 self._connection.execute(
@@ -991,7 +2056,10 @@ class HostStore:
     def get_session(self, session_id: str, *, include_deleted: bool = False) -> sqlite3.Row:
         with self._lock:
             row = self._connection.execute(
-                "SELECT s.*, EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run "
+                "SELECT s.*, EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run, "
+                "(SELECT branch FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_branch, "
+                "(SELECT status FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_status, "
+                "(SELECT setup_status FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_setup_status "
                 "FROM sessions s WHERE s.id = ?", (session_id,)
             ).fetchone()
         if row is None:
@@ -1270,7 +2338,11 @@ class HostStore:
             SELECT COUNT(*) FROM turn_messages JOIN turns ON turns.id = turn_messages.turn_id
             WHERE turns.session_id = sessions.id
         ) AS message_count,
-        EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = sessions.id) AS scheduled_run FROM sessions WHERE 1=1"""
+        EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = sessions.id) AS scheduled_run,
+        (SELECT branch FROM worktrees w WHERE w.session_id = sessions.id AND w.delegation_id IS NULL) AS worktree_branch,
+        (SELECT status FROM worktrees w WHERE w.session_id = sessions.id AND w.delegation_id IS NULL) AS worktree_status,
+        (SELECT setup_status FROM worktrees w WHERE w.session_id = sessions.id AND w.delegation_id IS NULL) AS worktree_setup_status
+        FROM sessions WHERE 1=1"""
         params: list[Any] = []
         session_cols = {
             col[1] for col in self._connection.execute("PRAGMA table_info(sessions)")
@@ -1408,6 +2480,9 @@ class HostStore:
             ).fetchone()
             if active_turn is not None:
                 raise RuntimeError("Cannot delete session with active turn")
+            worktree = self._worktree_row(session_id)
+            if worktree is not None:
+                self._remove_worktree(worktree, session_id)
             now = self._now_ms()
             if mode == "trash":
                 self._connection.execute(
@@ -1421,6 +2496,9 @@ class HostStore:
                 self._connection.execute(
                     "UPDATE sessions SET status = 'soft_deleted', deleted_at_ms = ?, updated_at_ms = ? WHERE id = ?",
                     (now, now, session_id),
+                )
+                self._connection.execute(
+                    "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
                 )
                 self._append_event(
                     "session.deleted",
@@ -1445,6 +2523,9 @@ class HostStore:
                 self._connection.execute("DELETE FROM turns WHERE session_id = ?", (session_id,))
                 self._connection.execute("DELETE FROM capability_grants WHERE session_id = ?", (session_id,))
                 self._connection.execute("DELETE FROM idempotency WHERE session_id = ?", (session_id,))
+                self._connection.execute(
+                    "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                )
                 self._connection.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
                 self._append_event(
                     "session.deleted",
@@ -1592,6 +2673,1200 @@ class HostStore:
             next_offset = (offset + limit) if (offset + limit < total_hits) else None
             return {"hits": paged_hits, "nextOffset": next_offset}
 
+    def _session_messages(self, session_id: str) -> list[dict[str, Any]]:
+        self.get_session(session_id)
+        rows = self._connection.execute(
+            """SELECT tm.message_json FROM turn_messages tm
+               JOIN turns t ON t.id = tm.turn_id
+               WHERE t.session_id = ?
+               ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
+            (session_id,),
+        ).fetchall()
+        messages: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                value = json.loads(row[0])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if isinstance(value, dict):
+                messages.append(value)
+        return messages
+
+    def _session_message_rows(self, session_id: str) -> list[tuple[dict[str, Any], str]]:
+        self.get_session(session_id)
+        rows = self._connection.execute(
+            """SELECT tm.message_json, tm.turn_id FROM turn_messages tm
+               JOIN turns t ON t.id = tm.turn_id
+               WHERE t.session_id = ?
+               ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
+            (session_id,),
+        ).fetchall()
+        messages: list[tuple[dict[str, Any], str]] = []
+        for row in rows:
+            try:
+                value = json.loads(row["message_json"])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if isinstance(value, dict):
+                messages.append((value, str(row["turn_id"])))
+        return messages
+
+    def _rewrite_session_messages(self, session_id: str, messages: list[dict[str, Any]]) -> None:
+        normalized = [self._validate_turn_message(message) for message in messages]
+        with self._lock, self._connection:
+            self.get_session(session_id)
+            turn = self._connection.execute(
+                "SELECT id FROM turns WHERE session_id = ? ORDER BY created_at_ms ASC, id ASC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if turn is None:
+                turn_id = self._id("rewrite")
+                now = self._now_ms()
+                self._connection.execute(
+                    """INSERT INTO turns(
+                       id, session_id, task_id, runtime_generation, owner, lease_token,
+                       lease_expires_at_ms, status, created_at_ms, updated_at_ms
+                    ) VALUES (?, ?, '', 1, 'electron-main', ?, 0, 'completed', ?, ?)""",
+                    (turn_id, session_id, f"migrated_{turn_id}", now, now),
+                )
+            else:
+                turn_id = turn["id"]
+            previous_turns = {
+                str(message.get("id")): message_turn_id
+                for message, message_turn_id in self._session_message_rows(session_id)
+                if message.get("id")
+            }
+            self._connection.execute(
+                "DELETE FROM turn_messages WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
+                (session_id,),
+            )
+            for message in normalized:
+                self._upsert_turn_message(previous_turns.get(message["id"], turn_id), message)
+            self._connection.execute(
+                "UPDATE sessions SET updated_at_ms = ? WHERE id = ?", (self._now_ms(), session_id)
+            )
+
+    def _truncate_session_from(
+        self,
+        session_id: str,
+        from_message_id: str = "",
+        truncate_before: int | None = None,
+    ) -> dict[str, Any]:
+        messages = self._session_messages(session_id)
+        message_id = from_message_id.strip()
+        if message_id:
+            cut = next(
+                (index for index, message in enumerate(messages) if message.get("id") == message_id),
+                None,
+            )
+            if cut is None:
+                raise KeyError("truncateFromMessageId is not in this session")
+        elif truncate_before is not None:
+            if truncate_before < 0:
+                raise ValueError("truncateBefore must be non-negative")
+            cut = min(truncate_before, len(messages))
+        else:
+            raise ValueError("fromMessageId or truncateBefore required")
+
+        discarded = messages[cut:]
+        if discarded and discarded[0].get("sessionMessage") is not None:
+            raise PermissionError("session messages cannot be edited or regenerated")
+
+        aborted_turn_id: str | None = None
+        with self._lock:
+            active = self._connection.execute(
+                "SELECT id FROM turns WHERE session_id = ? "
+                "AND status IN ('running', 'cancellation_requested') "
+                "ORDER BY created_at_ms ASC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if active is not None:
+                aborted_turn_id = str(active["id"])
+        if aborted_turn_id:
+            self.end_turn_compat(
+                aborted_turn_id,
+                status="aborted",
+                error_code="TURN_ABORTED",
+                create_notification=False,
+            )
+
+        revision: dict[str, Any] | None = None
+        root = next(
+            (
+                message for message in discarded
+                if message.get("role") == "user" and str(message.get("id") or "").strip()
+            ),
+            None,
+        )
+        if root is not None:
+            root_user_id = str(root.get("revisionRootId") or root["id"])
+            with self._lock, self._connection:
+                existing_rows = self._connection.execute(
+                    "SELECT revision_index, is_active FROM message_revisions "
+                    "WHERE session_id = ? AND root_user_id = ? ORDER BY revision_index ASC",
+                    (session_id, root_user_id),
+                ).fetchall()
+                stamped = int(root.get("activeRevision") or 0)
+                target = next(
+                    (row for row in existing_rows if stamped > 0 and row["revision_index"] == stamped),
+                    None,
+                )
+                if target is None and stamped <= 0:
+                    target = next((row for row in existing_rows if row["is_active"]), None)
+                if target is not None:
+                    self._connection.execute(
+                        """UPDATE message_revisions
+                           SET messages_json = ?, message_count = ?
+                           WHERE session_id = ? AND root_user_id = ? AND revision_index = ?""",
+                        (
+                            self._json(discarded),
+                            len(discarded),
+                            session_id,
+                            root_user_id,
+                            target["revision_index"],
+                        ),
+                    )
+                else:
+                    current = self._connection.execute(
+                        "SELECT COALESCE(MAX(revision_index), 0) + 1 "
+                        "FROM message_revisions WHERE session_id = ? AND root_user_id = ?",
+                        (session_id, root_user_id),
+                    ).fetchone()[0]
+                    self._connection.execute(
+                        """INSERT INTO message_revisions(
+                           id, session_id, root_user_id, revision_index, is_active,
+                           messages_json, message_count, created_at
+                        ) VALUES (?, ?, ?, ?, 0, ?, ?, ?)""",
+                        (
+                            self._id("revision"),
+                            session_id,
+                            root_user_id,
+                            current,
+                            self._json(discarded),
+                            len(discarded),
+                            self._now_ms(),
+                        ),
+                    )
+                revision_count = len(existing_rows) + (1 if target is not None else 2)
+                revision = {
+                    "rootUserId": root_user_id,
+                    "revisionCount": revision_count,
+                    "activeRevision": revision_count,
+                }
+
+        self._rewrite_session_messages(session_id, messages[:cut])
+        with self._lock, self._connection:
+            self._connection.execute(
+                "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?",
+                (session_id,),
+            )
+        return {
+            "ok": True,
+            "keptCount": cut,
+            "discardedCount": len(discarded),
+            "abortedTurnId": aborted_turn_id,
+            "revision": revision,
+        }
+
+    def _message_revision(self, session_id: str, root_user_id: str, index: int) -> sqlite3.Row:
+        row = self._connection.execute(
+            """SELECT * FROM message_revisions
+               WHERE session_id = ? AND root_user_id = ? AND revision_index = ?""",
+            (session_id, root_user_id, index),
+        ).fetchone()
+        if row is None:
+            raise KeyError("message revision not found")
+        return row
+
+    def _skill_records(self, level: str, project_path: str = "") -> list[dict[str, Any]]:
+        root = _capability_root(level, project_path, "skills")
+        records: list[dict[str, Any]] = []
+        paths = sorted(root.glob("*.md")) if root.is_dir() else []
+        if root.is_dir():
+            paths.extend(sorted(path / "SKILL.md" for path in root.iterdir() if path.is_dir() and (path / "SKILL.md").is_file()))
+        owner = _capability_path(project_path) if level == "project" else None
+        for path in paths:
+            try:
+                raw = path.read_text()
+            except OSError:
+                continue
+            if len(raw.encode()) > MAX_SKILL_BYTES:
+                continue
+            front, body = _parse_capability_document(raw)
+            if not body.strip():
+                continue
+            name = _clip(front.get("name") or (path.parent.name if path.name.lower() == "skill.md" else path.stem), MAX_CAPABILITY_NAME_CHARS)
+            if not name:
+                continue
+            identifier = _capability_id(name, path)
+            updated = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+            records.append({
+                "id": identifier,
+                "name": name,
+                "level": level,
+                "projectPath": owner,
+                "description": _clip(front.get("description", ""), MAX_CAPABILITY_DESCRIPTION_CHARS) or None,
+                "enabled": _capability_enabled("skills", level, identifier, project_path if level == "global" else owner),
+                "scope": {"mode": "global", "projects": []} if level == "global" else {"mode": "projects", "projects": [owner]},
+                "source": "imported",
+                "path": str(path),
+                "sizeBytes": len(raw.encode()),
+                "createdAt": updated,
+                "updatedAt": updated,
+            })
+        records.sort(key=lambda item: (item["name"].lower(), item["id"]))
+        return records
+
+    def _find_skill(self, identifier: str, level: str | None = None, project_path: str = "") -> dict[str, Any] | None:
+        levels = [level] if level else (["project", "global"] if project_path else ["global"])
+        for selected in levels:
+            for record in self._skill_records(selected, project_path if selected == "project" else ""):
+                if record["id"] == identifier:
+                    return record
+        return None
+
+    @staticmethod
+    def _skill_document(record: dict[str, Any], body: str) -> str:
+        output = f"---\nname: {str(record['name']).replace(chr(10), ' ')}\n"
+        if record.get("description"):
+            output += f"description: {str(record['description']).replace(chr(10), ' ')}\n"
+        return output + f"---\n\n{body.strip()}\n"
+
+    def _skill_mutation(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        payload = params.get("skill") if isinstance(params.get("skill"), dict) else params
+        if method == "skills.list":
+            level = str(params.get("level") or "global")
+            project = str(params.get("projectPath") or "")
+            return {"skills": self._skill_records(level, project)}
+        if method == "skills.active":
+            project = str(params.get("projectPath") or "")
+            global_records = self._skill_records("global", project)
+            project_records = self._skill_records("project", project) if project else []
+            merged = {record["name"].lower(): record for record in global_records}
+            for record in project_records:
+                merged[record["name"].lower()] = record
+            return {"skills": sorted((item for item in merged.values() if item["enabled"]), key=lambda item: item["name"].lower())}
+        if method == "skills.disabledBuiltins":
+            values = _read_capability_state("skill-builtins")
+            disabled = []
+            for raw_key, enabled in values.items():
+                if enabled:
+                    continue
+                try:
+                    key = json.loads(raw_key)
+                    if key.get("kind") == "skill-builtins" and key.get("level") == "global":
+                        disabled.append(key["id"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+            return {"disabled": sorted(disabled)}
+        if method == "skills.setBuiltinEnabled":
+            identifier = str(params.get("id") or "").strip()
+            if not identifier:
+                raise ValueError("SKILL_INVALID: invalid builtin skill id")
+            _set_capability_enabled("skill-builtins", "global", identifier, bool(params.get("enabled")), None)
+            return {"id": identifier, "enabled": bool(params.get("enabled"))}
+        if method == "skills.read":
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None, "body": None}
+            return {"skill": record, "body": _parse_capability_document(Path(record["path"]).read_text())[1]}
+        if method == "skills.remove":
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"ok": False}
+            path = Path(record["path"])
+            if path.name.lower() == "skill.md" and path.parent.name != "skills":
+                shutil.rmtree(path.parent)
+            else:
+                path.unlink(missing_ok=True)
+            return {"ok": True}
+        if method == "skills.setEnabled":
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None}
+            _set_capability_enabled("skills", record["level"], record["id"], bool(params.get("enabled")), record.get("projectPath"))
+            record["enabled"] = bool(params.get("enabled"))
+            return {"skill": record}
+        if method == "skills.setScope":
+            return {"skill": self._find_skill(str(params.get("id") or ""))}
+        if method == "skills.create":
+            level = str(payload.get("level") or "global")
+            project = str(payload.get("projectPath") or "")
+            name = _clip(str(payload.get("name") or ""), MAX_CAPABILITY_NAME_CHARS)
+            if not name:
+                raise ValueError("SKILL_INVALID: name is required")
+            identifier = str(payload.get("id") or _slug(name)).strip()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", identifier):
+                raise ValueError("SKILL_INVALID: invalid id")
+            root = _capability_root(level, project, "skills")
+            if any(item["id"] == identifier or item["name"].lower() == name.lower() for item in self._skill_records(level, project)):
+                raise ValueError("SKILL_INVALID: a skill with this name already exists at this level")
+            body = str(payload.get("body") or "Describe the steps the agent should follow when this skill applies.")
+            record = {"name": name, "description": _clip(str(payload.get("description") or ""), MAX_CAPABILITY_DESCRIPTION_CHARS)}
+            document = self._skill_document(record, body)
+            if len(document.encode()) > MAX_SKILL_BYTES:
+                raise ValueError("SKILL_INVALID: document exceeds size limit")
+            root.mkdir(parents=True, exist_ok=True)
+            path = root / identifier / "SKILL.md" if str(payload.get("shape") or "") in {"dir", "directory"} else root / f"{identifier}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(document)
+            if payload.get("enabled") is False:
+                _set_capability_enabled("skills", level, identifier, False, project or None)
+            created = self._find_skill(identifier, level, project)
+            if created is None:
+                raise ValueError("SKILL_INVALID: created skill was not found")
+            return {"skill": created}
+        if method == "skills.import":
+            source = Path(str(params.get("path") or "")).expanduser()
+            if not source.is_file() and not source.is_dir():
+                raise ValueError("SKILL_INVALID: import source does not exist")
+            level = str(payload.get("level") or "global")
+            project = str(payload.get("projectPath") or "")
+            source_file = source / "SKILL.md" if source.is_dir() else source
+            raw = source_file.read_text()
+            front, body = _parse_capability_document(raw)
+            if front.get("name"):
+                imported_name = front["name"]
+            elif source.is_dir():
+                imported_name = source.name
+            else:
+                imported_name = source.stem
+            name = _clip(str(imported_name), MAX_CAPABILITY_NAME_CHARS)
+            identifier = str(payload.get("id") or _capability_id(name, source_file))
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", identifier):
+                raise ValueError("SKILL_INVALID: invalid id")
+            root = _capability_root(level, project, "skills")
+            root.mkdir(parents=True, exist_ok=True)
+            target = root / identifier if source.is_dir() else root / f"{identifier}.md"
+            if target.exists():
+                raise ValueError("SKILL_INVALID: destination already exists")
+            if str(payload.get("mode") or "copy") in {"link", "symlink"}:
+                os.symlink(source, target, target_is_directory=source.is_dir())
+            elif source.is_dir():
+                shutil.copytree(source, target)
+            else:
+                shutil.copy2(source, target)
+            imported = self._find_skill(identifier, level, project)
+            if imported is None:
+                raise ValueError("SKILL_INVALID: imported skill was not found")
+            if payload.get("enabled") is False:
+                _set_capability_enabled("skills", level, imported["id"], False, project or None)
+                imported["enabled"] = False
+            return {"skill": imported}
+        if method == "skills.update":
+            identifier = str(params.get("id") or payload.get("id") or "")
+            record = self._find_skill(identifier, payload.get("level"), str(payload.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None}
+            raw = Path(record["path"]).read_text()
+            _, old_body = _parse_capability_document(raw)
+            if "body" in payload:
+                old_body = str(payload.get("body") or "")
+            if not old_body.strip():
+                raise ValueError("SKILL_INVALID: document is empty")
+            next_record = {**record, "name": _clip(str(payload.get("name") or record["name"]), MAX_CAPABILITY_NAME_CHARS), "description": _clip(str(payload.get("description") if payload.get("description") is not None else record.get("description") or ""), MAX_CAPABILITY_DESCRIPTION_CHARS)}
+            document = self._skill_document(next_record, old_body)
+            if len(document.encode()) > MAX_SKILL_BYTES:
+                raise ValueError("SKILL_INVALID: document exceeds size limit")
+            Path(record["path"]).write_text(document)
+            if "enabled" in payload:
+                _set_capability_enabled("skills", record["level"], record["id"], bool(payload["enabled"]), record.get("projectPath"))
+            return {"skill": self._find_skill(identifier, record["level"], str(record.get("projectPath") or ""))}
+        if method == "skills.transfer":
+            identifier = str(params.get("id") or "")
+            source = params.get("from") or {}
+            target = params.get("to") or {}
+            record = self._find_skill(identifier, source.get("level"), str(source.get("projectPath") or ""))
+            if record is None:
+                raise ValueError("SKILL_INVALID: unknown skill")
+            destination_root = _capability_root(str(target.get("level") or "global"), str(target.get("projectPath") or ""), "skills")
+            destination_root.mkdir(parents=True, exist_ok=True)
+            old = Path(record["path"])
+            destination = destination_root / (old.parent.name if old.name.lower() == "skill.md" and old.parent.name != "skills" else old.name)
+            if destination.exists():
+                raise ValueError("SKILL_INVALID: destination already exists")
+            shutil.move(str(old.parent if old.name.lower() == "skill.md" and old.parent.name != "skills" else old), destination)
+            moved = self._find_skill(identifier, target.get("level"), str(target.get("projectPath") or ""))
+            return {"skill": moved}
+        raise NotImplementedError(f"skills RPC is not implemented: {method}")
+
+    def _subagent_records(self) -> list[dict[str, Any]]:
+        root = _capability_root("global", "", "subagents")
+        records: list[dict[str, Any]] = []
+        for path in sorted(root.glob("*.md")) if root.is_dir() else []:
+            try:
+                raw = path.read_text()
+            except OSError:
+                continue
+            if len(raw.encode()) > MAX_SUBAGENT_BYTES:
+                continue
+            front, body = _parse_capability_document(raw)
+            if not body.strip():
+                continue
+            name = _slug(front.get("name") or path.stem, 40)
+            description = _clip(front.get("description", ""), MAX_CAPABILITY_DESCRIPTION_CHARS)
+            tools = _capability_list_value(front.get("tools")) or ["Read", "Glob", "Grep"]
+            tools = [tool if tool.lower() == "inherit" else next((known for known in CAPABILITY_TOOLS if known.lower() == tool.lower()), "") for tool in tools]
+            tools = list(dict.fromkeys(tool for tool in tools if tool))
+            if not name or not description or not tools:
+                continue
+            updated = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+            records.append({
+                "id": name, "name": name, "level": "global", "description": description,
+                "enabled": _capability_enabled("subagents", "global", name),
+                "scope": {"mode": "global", "projects": []}, "tools": tools,
+                "model": front.get("model") or None,
+                "fallbackModels": _capability_list_value(front.get("fallbackmodels")),
+                "thinkingLevel": (front.get("thinkinglevel") or "").lower() or None,
+                "maxTokens": int(front["maxtokens"]) if front.get("maxtokens", "").isdigit() and int(front["maxtokens"]) > 0 else None,
+                "path": str(path), "sizeBytes": len(raw.encode()), "createdAt": updated, "updatedAt": updated,
+            })
+        return sorted(records, key=lambda item: item["name"])
+
+    def _agent_mutation(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        payload = params.get("subagent") if isinstance(params.get("subagent"), dict) else params
+        if method in {"agents.list", "agents.active"}:
+            records = self._subagent_records()
+            if method == "agents.active":
+                records = [record for record in records if record["enabled"]]
+            return {"subagents": records}
+        if method == "agents.disabledBuiltins":
+            values = _read_capability_state("subagent-builtins")
+            disabled = []
+            for raw_key, enabled in values.items():
+                if not enabled:
+                    try:
+                        key = json.loads(raw_key)
+                        if key.get("kind") == "subagent-builtins":
+                            disabled.append(key["id"])
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        pass
+            return {"disabled": sorted(disabled)}
+        if method == "agents.setBuiltinEnabled":
+            identifier = _slug(str(params.get("id") or ""), 40)
+            if not identifier:
+                raise ValueError("SUBAGENT_INVALID: a builtin handle is required")
+            _set_capability_enabled("subagent-builtins", "global", identifier, bool(params.get("enabled")), None)
+            return {"id": identifier, "enabled": bool(params.get("enabled"))}
+        identifier = _slug(str(params.get("id") or payload.get("id") or payload.get("name") or ""), 40)
+        record = next((item for item in self._subagent_records() if item["id"] == identifier), None)
+        if method == "agents.read":
+            return {"subagent": record, "body": _parse_capability_document(Path(record["path"]).read_text())[1] if record else None}
+        if method == "agents.remove":
+            if not record:
+                return {"ok": False}
+            Path(record["path"]).unlink(missing_ok=True)
+            return {"ok": True}
+        if method == "agents.setEnabled":
+            if not record:
+                return {"subagent": None}
+            _set_capability_enabled("subagents", "global", identifier, bool(params.get("enabled")), None)
+            record["enabled"] = bool(params.get("enabled"))
+            return {"subagent": record}
+        if method == "agents.setScope":
+            return {"subagent": record}
+        if method in {"agents.create", "agents.update"}:
+            if method == "agents.create" and record:
+                raise ValueError("SUBAGENT_INVALID: a subagent with this name already exists")
+            if method == "agents.update" and not record:
+                return {"subagent": None}
+            name = identifier
+            description = _clip(str(payload.get("description") or (record or {}).get("description") or ""), MAX_CAPABILITY_DESCRIPTION_CHARS)
+            if not name or not description:
+                raise ValueError("SUBAGENT_INVALID: name and description are required")
+            tools = payload.get("tools") if "tools" in payload else (record or {}).get("tools")
+            tools = _capability_list_value(tools) if isinstance(tools, str) else list(tools or ["Read", "Glob", "Grep"])
+            tools = [tool if str(tool).lower() == "inherit" else next((known for known in CAPABILITY_TOOLS if known.lower() == str(tool).lower()), "") for tool in tools]
+            tools = list(dict.fromkeys(tool for tool in tools if tool))
+            if not tools:
+                raise ValueError("SUBAGENT_INVALID: grant at least one known tool")
+            body = str(payload.get("body") or (_parse_capability_document(Path(record["path"]).read_text())[1] if record else f"Do the work the task names and report only what the parent needs."))
+            front = {"name": name, "description": description, "tools": "inherit" if tools == ["inherit"] else "[" + ", ".join(tools) + "]"}
+            model = payload.get("model", (record or {}).get("model"))
+            if model:
+                front["model"] = str(model)
+            fallback_models = payload.get("fallbackModels", (record or {}).get("fallbackModels"))
+            if isinstance(fallback_models, str):
+                fallback_models = _capability_list_value(fallback_models)
+            if fallback_models:
+                front["fallbackModels"] = "[" + ", ".join(str(value) for value in fallback_models) + "]"
+            if payload.get("thinkingLevel", (record or {}).get("thinkingLevel")):
+                level = str(payload.get("thinkingLevel", (record or {}).get("thinkingLevel"))).lower()
+                if level not in THINKING_LEVELS:
+                    raise ValueError("SUBAGENT_INVALID: invalid thinking level")
+                front["thinkingLevel"] = level
+            max_tokens = payload.get("maxTokens", (record or {}).get("maxTokens"))
+            if max_tokens:
+                front["maxTokens"] = str(min(int(max_tokens), 200000))
+            document = "---\n" + "".join(f"{key}: {value}\n" for key, value in front.items()) + f"---\n\n{body.strip()}\n"
+            if len(document.encode()) > MAX_SUBAGENT_BYTES:
+                raise ValueError("SUBAGENT_INVALID: document exceeds size limit")
+            root = _capability_root("global", "", "subagents")
+            root.mkdir(parents=True, exist_ok=True)
+            path = root / f"{name}.md"
+            path.write_text(document)
+            if record and record["id"] != name:
+                Path(record["path"]).unlink(missing_ok=True)
+            if payload.get("enabled") is False:
+                _set_capability_enabled("subagents", "global", name, False, None)
+            created = next((item for item in self._subagent_records() if item["id"] == name), None)
+            return {"subagent": created}
+        raise NotImplementedError(f"agents RPC is not implemented: {method}")
+
+    def _desktop_rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Handle the remaining macOS desktop calls while Rust is retired."""
+        if method.startswith("skills."):
+            return self._skill_mutation(method, params)
+        if method.startswith("agents."):
+            return self._agent_mutation(method, params)
+
+        if method == "session.beginTurn":
+            session_id = str(params.get("sessionId") or "").strip()
+            if not session_id:
+                raise ValueError("sessionId is required")
+            turn = self.begin_turn(
+                session_id,
+                runtime_generation=1,
+                owner="electron-main",
+            )
+            message_id = str(params.get("sessionMessageId") or "").strip()
+            if message_id:
+                try:
+                    self._desktop_rpc("session.collaboration.bind", {
+                        "messageId": message_id,
+                        "turnId": turn["id"],
+                    })
+                except Exception:
+                    self.end_turn_compat(turn["id"], status="aborted")
+                    raise
+            return {"turnId": turn["id"]}
+
+        if method == "session.endTurn":
+            return self.end_turn_compat(
+                str(params.get("turnId") or ""),
+                status=str(params.get("status") or "completed"),
+                error_code=str(params["errorCode"]) if params.get("errorCode") is not None else None,
+                usage=params.get("usage"),
+                create_notification=bool(params.get("createNotification", True)),
+                recover_inflight=bool(params.get("recoverInflight", False)),
+            )
+
+        if method.startswith("session.collaboration."):
+            with self._lock, self._connection:
+                if method == "session.collaboration.spawn":
+                    return self._collaboration_spawn(params)
+                if method == "session.collaboration.send":
+                    target = str(params.get("sessionId") or "").strip()
+                    kind = str(params.get("kind") or "message")
+                    if kind not in {"task", "message"}:
+                        raise ValueError("invalid message kind")
+                    return {"message": self._collaboration_send(params, target, kind)}
+                if method == "session.collaboration.message":
+                    message_id = str(params.get("messageId") or "").strip()
+                    if not message_id:
+                        raise ValueError("messageId is required")
+                    message = self._collaboration_message(message_id)
+                    if message is None:
+                        raise KeyError("session message not found")
+                    return {"message": message}
+                if method == "session.collaboration.status":
+                    return self._collaboration_status(str(params.get("sessionId") or "").strip())
+                if method == "session.collaboration.list":
+                    rows = self._connection.execute(
+                        "SELECT id, title, updated_at_ms FROM sessions WHERE deleted_at_ms IS NULL AND mode = 'agent' ORDER BY updated_at_ms DESC, id DESC LIMIT 100"
+                    ).fetchall()
+                    return {"sessions": [
+                        {"sessionId": row["id"], "title": row["title"], "status": self._collaboration_status(row["id"])["status"], "updatedAt": datetime.fromtimestamp(row["updated_at_ms"] / 1000, timezone.utc).isoformat()}
+                        for row in rows
+                    ]}
+                if method == "session.collaboration.result":
+                    session_id = str(params.get("sessionId") or "").strip()
+                    self._collaboration_title(session_id)
+                    message_id = str(params.get("messageId") or "").strip()
+                    if message_id:
+                        row = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (message_id,)).fetchone()
+                    else:
+                        turn_id = str(params.get("turnId") or "").strip()
+                        row = self._connection.execute(
+                            "SELECT * FROM session_collaboration_messages WHERE target_session_id = ? AND (? = '' OR turn_id = ?) ORDER BY created_at DESC LIMIT 1",
+                            (session_id, turn_id, turn_id),
+                        ).fetchone()
+                    if row is not None and row["target_session_id"] != session_id:
+                        raise KeyError("message for session not found")
+                    message = self._collaboration_row(row) if row else None
+                    return {"ready": bool(message and message["status"] not in {"queued", "running"}), "message": message}
+                if method == "session.collaboration.pending":
+                    session_id = str(params.get("sessionId") or "").strip() or None
+                    rows = self._connection.execute(
+                        "SELECT * FROM session_collaboration_messages WHERE kind = 'completion' AND status = 'queued' AND (? IS NULL OR target_session_id = ?) ORDER BY created_at LIMIT 64",
+                        (session_id, session_id),
+                    ).fetchall()
+                    return {"messages": [self._collaboration_row(row) for row in rows]}
+                if method == "session.collaboration.fail":
+                    message_id = str(params.get("messageId") or "").strip()
+                    error = str(params.get("error") or "FAILED")[:2000]
+                    self._connection.execute(
+                        "UPDATE session_collaboration_messages SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+                        (error, self._now_ms(), message_id),
+                    )
+                    row = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (message_id,)).fetchone()
+                    if row is None:
+                        raise KeyError("session message not found")
+                    self._collaboration_insert_callback(row)
+                    return {"ok": True}
+                if method == "session.collaboration.bind":
+                    message_id = str(params.get("messageId") or "").strip()
+                    turn_id = str(params.get("turnId") or "").strip()
+                    turn = self._connection.execute("SELECT id, session_id, status FROM turns WHERE id = ?", (turn_id,)).fetchone()
+                    message = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (message_id,)).fetchone()
+                    if turn is None or message is None:
+                        raise KeyError("session collaboration turn or message not found")
+                    if turn["status"] != "running" or message["status"] != "queued" or message["target_session_id"] != turn["session_id"]:
+                        raise RuntimeError("CONFLICT: session message already claimed or settled")
+                    self._connection.execute(
+                        "UPDATE session_collaboration_messages SET status = 'running', turn_id = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+                        (turn_id, self._now_ms(), message_id),
+                    )
+                    return {"message": self._collaboration_message(message_id)}
+                if method == "session.collaboration.settle":
+                    return {"callback": self._collaboration_settle_locked(str(params.get("turnId") or "").strip())}
+                if method == "session.collaboration.cancel":
+                    return self._collaboration_cancel(params)
+            raise NotImplementedError(f"collaboration RPC is not implemented: {method}")
+
+        if method == "review.rollback":
+            session_id = str(params.get("sessionId") or "")
+            snapshot_id = str(params.get("snapshotId") or "")
+            if not session_id or not snapshot_id:
+                raise ValueError("sessionId and snapshotId are required")
+            session = self.get_session(session_id)
+            result = rollback_change(
+                self._data_dir, session_id, snapshot_id, Path(session["project_root"]),
+            )
+            if result["status"] in {"rolledBack", "alreadyRolledBack"}:
+                self._mark_review_rolled_back(session_id, result["messageId"])
+            return result
+
+        if method == "plugins.setLocale":
+            return self._plugins.set_locale(str(params.get("locale") or ""))
+        if method == "plugins.list":
+            return {"plugins": self._plugins.list()}
+        if method == "plugins.loadDev":
+            return self._plugins.load_dev(str(params.get("path") or ""))
+        if method == "plugins.enable":
+            return self._plugins.set_enabled(str(params.get("id") or ""), True) or {"plugin": None}
+        if method == "plugins.disable":
+            return self._plugins.set_enabled(str(params.get("id") or ""), False) or {"plugin": None}
+        if method == "plugins.uninstall":
+            return self._plugins.uninstall(str(params.get("id") or ""))
+        if method == "plugins.setAutoUpdate":
+            return self._plugins.set_auto_update(str(params.get("id") or ""), bool(params.get("enabled", False))) or {"plugin": None}
+        if method == "plugins.setScope":
+            return self._plugins.set_scope(str(params.get("id") or ""), params.get("scope") if isinstance(params.get("scope"), dict) else {}) or {"plugin": None}
+        if method == "plugins.installFromPath":
+            return self._plugins.install_from_path(
+                str(params.get("path") or ""),
+                enable=bool(params.get("enable", True)),
+                granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None,
+            )
+        if method == "plugins.installFromPackage":
+            return self._plugins.install_from_path(
+                str(params.get("path") or ""),
+                enable=bool(params.get("enable", True)),
+                expected_shasum=str(params.get("expectedShasum")) if params.get("expectedShasum") else None,
+                granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None,
+            )
+        if method == "market.refresh":
+            return self._plugins.refresh_market(bool(params.get("force", True)))
+        if method == "market.search":
+            return self._plugins.market_search(str(params.get("query") or ""), str(params.get("category") or ""))
+        if method == "market.getDetail":
+            return self._plugins.market_detail(str(params.get("id") or ""))
+        if method == "market.install":
+            return self._plugins.market_install(params)
+        if method == "market.cancelInstall":
+            return self._plugins.cancel_install(str(params.get("id") or ""))
+        if method == "market.checkUpdates":
+            return self._plugins.check_updates(bool(params.get("refreshRemote", True)))
+        if method == "market.applyUpdates":
+            return self._plugins.apply_updates(bool(params.get("onlyAuto", True)))
+        if method in {"market.reviewSummaries", "market.reviewTickers", "market.reviews"}:
+            return self._plugins.reviews(method, params)
+
+        if method == "backgroundTasks.list":
+            return self.list_background_tasks()
+        if method == "backgroundTasks.output":
+            return self.background_task_output(str(params.get("id") or ""))
+        if method == "backgroundTasks.stop":
+            return self.stop_background_task(str(params.get("id") or ""))
+
+        if method == "session.import":
+            summary = params.get("session")
+            messages = params.get("messages")
+            if not isinstance(summary, dict) or not isinstance(messages, list):
+                raise ValueError("session and messages are required")
+            session_id = str(summary.get("id") or "")
+            title = str(summary.get("title") or "Untitled session")
+            if not session_id or len(session_id) > 256 or len(title) > 256:
+                raise ValueError("invalid imported session identity")
+            normalized = [self._validate_turn_message(message) for message in messages]
+            mode = str(summary.get("mode") or "agent")
+            if mode not in {"agent", "plan", "goal"}:
+                mode = "agent"
+            permission_mode = str(summary.get("permissionMode") or "inherit")
+            if permission_mode not in TASK_PERMISSION_MODES:
+                permission_mode = "inherit"
+
+            def timestamp(value: Any, fallback: int) -> int:
+                if not isinstance(value, str) or not value.strip():
+                    return fallback
+                try:
+                    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    if parsed.tzinfo is None:
+                        parsed = parsed.replace(tzinfo=timezone.utc)
+                    return int(parsed.timestamp() * 1000)
+                except ValueError as error:
+                    raise ValueError("invalid imported session timestamp") from error
+
+            created_at = timestamp(summary.get("createdAt"), self._now_ms())
+            updated_at = timestamp(summary.get("updatedAt"), created_at)
+            project_path = str(summary.get("projectPath") or "").strip()
+            with self._lock, self._connection:
+                if self._connection.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone():
+                    return {"ok": True, "imported": False, "skipped": True}
+                self._connection.execute(
+                    """INSERT INTO sessions(
+                       id, project_root, title, status, mode, permission_mode,
+                       created_at_ms, updated_at_ms
+                    ) VALUES (?, ?, ?, 'active', ?, ?, ?, ?)""",
+                    (session_id, project_path, title, mode, permission_mode, created_at, updated_at),
+                )
+                if normalized:
+                    turn_id = self._id("import")
+                    self._connection.execute(
+                        """INSERT INTO turns(
+                           id, session_id, task_id, runtime_generation, owner,
+                           lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms
+                        ) VALUES (?, ?, NULL, 1, 'import', ?, 0, 'completed', ?, ?)""",
+                        (turn_id, session_id, self._id("lease"), created_at, updated_at),
+                    )
+                    for sequence, message in enumerate(normalized):
+                        self._connection.execute(
+                            "INSERT INTO turn_messages(turn_id, sequence, message_json) VALUES (?, ?, ?)",
+                            (turn_id, sequence, self._json(message)),
+                        )
+                self._append_event("session.imported", session_id, {
+                    "sessionId": session_id, "messageCount": len(normalized),
+                })
+            return {"ok": True, "imported": True, "skipped": False}
+
+        if method == "visualizations.readFragment":
+            session_id = str(params.get("sessionId") or "")
+            file_name = str(params.get("fileName") or "")
+            if (not session_id or len(session_id) > 256 or
+                    any(not (char.isalnum() or char in "-_") for char in session_id) or
+                    not file_name or len(file_name) > 256 or
+                    Path(file_name).name != file_name or file_name in {".", ".."}):
+                raise ValueError("invalid visualization read parameters")
+            fragment = self._data_dir / "visualizations" / session_id / file_name
+            try:
+                with fragment.open("rb") as handle:
+                    data = handle.read(512 * 1024 + 1)
+            except FileNotFoundError:
+                return {"ok": False, "code": "not-found"}
+            if len(data) > 512 * 1024:
+                return {"ok": False, "code": "too-large"}
+            return {"ok": True, "base64": base64.b64encode(data).decode("ascii")}
+
+        if method == "session.deriveTitle":
+            session_id = str(params.get("id") or "")
+            title = str(params.get("title") or "").strip()
+            if not session_id or not title or len(title) > 256:
+                raise ValueError("id and title are required")
+            with self._lock, self._connection:
+                row = self.get_session(session_id)
+                if row["title"] not in {"Untitled session", "New session", "新建会话"}:
+                    return {"updated": False}
+                self._connection.execute(
+                    "UPDATE sessions SET title = ?, updated_at_ms = ? WHERE id = ?",
+                    (title, self._now_ms(), session_id),
+                )
+                return {"updated": True}
+
+        if method in {"session.replaceMessages", "session.deleteMessage", "session.retractPendingPrompt"}:
+            session_id = str(params.get("sessionId") or "")
+            if not session_id:
+                raise ValueError("sessionId is required")
+            if method == "session.replaceMessages":
+                messages = params.get("messages")
+                if not isinstance(messages, list):
+                    raise ValueError("messages must be an array")
+                self._rewrite_session_messages(session_id, messages)
+                return {"ok": True}
+            target_id = str(params.get("messageId" if method == "session.deleteMessage" else "userMessageId") or "")
+            if not target_id:
+                raise ValueError("message id is required")
+            with self._lock, self._connection:
+                row = self._message_row(session_id, target_id)
+                if row is None:
+                    return {"deleted": False} if method == "session.deleteMessage" else {"retracted": False}
+                self._connection.execute(
+                    "DELETE FROM turn_messages WHERE turn_id = ? AND sequence = ?",
+                    (row["turn_id"], row["sequence"]),
+                )
+                return {"deleted": True} if method == "session.deleteMessage" else {"retracted": True}
+
+        if method == "session.truncateFrom":
+            session_id = str(params.get("sessionId") or "")
+            if not session_id:
+                raise ValueError("sessionId is required")
+            raw_before = params.get("truncateBefore")
+            truncate_before = int(raw_before) if raw_before is not None else None
+            return self._truncate_session_from(
+                session_id,
+                str(params.get("fromMessageId") or ""),
+                truncate_before,
+            )
+
+        if method == "todos.get":
+            session_id = str(params.get("sessionId") or "")
+            with self._lock:
+                self.get_session(session_id)
+                row = self._connection.execute(
+                    "SELECT revision, updated_at, todos_json FROM todo_snapshots WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+                if row is None:
+                    return {"sessionId": session_id, "todos": [], "revision": 0, "updatedAt": 0}
+                return {
+                    "sessionId": session_id,
+                    "todos": json.loads(row["todos_json"]),
+                    "revision": row["revision"],
+                    "updatedAt": row["updated_at"],
+                }
+
+        if method in {"session.saveRevision", "session.listRevisions", "session.activateRevision", "session.saveActiveRevision"}:
+            session_id = str(params.get("sessionId") or "")
+            root_user_id = str(params.get("rootUserId") or "")
+            if not session_id or (method != "session.saveActiveRevision" and not root_user_id):
+                raise ValueError("sessionId and rootUserId are required")
+            with self._lock, self._connection:
+                self.get_session(session_id)
+                if method == "session.listRevisions":
+                    rows = self._connection.execute(
+                        """SELECT revision_index, is_active, message_count, created_at
+                           FROM message_revisions WHERE session_id = ? AND root_user_id = ?
+                           ORDER BY revision_index ASC""",
+                        (session_id, root_user_id),
+                    ).fetchall()
+                    return {"revisions": [dict(row) for row in rows]}
+                if method == "session.saveActiveRevision":
+                    current = self._session_messages(session_id)
+                    root = next((m.get("id") for m in current if m.get("role") == "user"), "")
+                    if not root:
+                        return {"saved": None}
+                    params = {**params, "messages": current, "rootUserId": root}
+                    root_user_id = root
+                if method in {"session.saveRevision", "session.saveActiveRevision"}:
+                    messages = params.get("messages")
+                    if not isinstance(messages, list):
+                        raise ValueError("messages must be an array")
+                    messages = [self._validate_turn_message(message) for message in messages]
+                    current = self._connection.execute(
+                        """SELECT COALESCE(MAX(revision_index), 0) + 1
+                           FROM message_revisions WHERE session_id = ? AND root_user_id = ?""",
+                        (session_id, root_user_id),
+                    ).fetchone()[0]
+                    if params.get("makeActive"):
+                        self._connection.execute(
+                            "UPDATE message_revisions SET is_active = 0 WHERE session_id = ? AND root_user_id = ?",
+                            (session_id, root_user_id),
+                        )
+                    revision_id = self._id("revision")
+                    self._connection.execute(
+                        """INSERT INTO message_revisions(
+                           id, session_id, root_user_id, revision_index, is_active,
+                           messages_json, message_count, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (revision_id, session_id, root_user_id, current, int(bool(params.get("makeActive"))),
+                         self._json(messages), len(messages), self._now_ms()),
+                    )
+                    return {"revision": {"id": revision_id, "revisionIndex": current, "messageCount": len(messages)}}
+                index = int(params.get("revisionIndex", 1))
+                row = self._message_revision(session_id, root_user_id, index)
+                messages = json.loads(row["messages_json"])
+            self._rewrite_session_messages(session_id, messages)
+            return {"messages": messages}
+
+        if method == "scheduled.import":
+            tasks = params.get("tasks")
+            if not isinstance(tasks, list):
+                tasks = []
+            return {"imported": self.import_scheduled_tasks(tasks)}
+
+        if method == "search.context":
+            session_id = str(params.get("sessionId") or "")
+            message_id = str(params.get("messageId") or "")
+            query = str(params.get("query") or "")
+            direction = str(params.get("direction") or "around")
+            if direction not in {"around", "before", "after"} or len(query) > 500:
+                raise ValueError("invalid search context")
+            messages = self._session_messages(session_id)
+            index = next((i for i, message in enumerate(messages) if message.get("id") == message_id), -1)
+            if index < 0:
+                raise KeyError("message not found")
+            start = 0 if direction == "after" else max(0, index - 10)
+            end = len(messages) if direction == "before" else min(len(messages), index + 11)
+            selected = messages[start:end]
+            matching = [i for i, message in enumerate(messages) if query.lower() in str(message.get("content") or "").lower()]
+            previous = [messages[i].get("id") for i in matching if i < index]
+            following = [messages[i].get("id") for i in matching if i > index]
+            return {
+                "messages": selected,
+                "hasMoreBefore": start > 0,
+                "hasMoreAfter": end < len(messages),
+                "previousMatchId": previous[-1] if previous else None,
+                "nextMatchId": following[0] if following else None,
+            }
+
+        if method == "stats.getTokenUsageHistory":
+            return self._usage_history(params)
+
+        if method == "worktree.probe":
+            project_path = str(params.get("projectPath") or "")
+            try:
+                info = self._probe_worktree(project_path)
+                dirty = bool(self._git(Path(project_path).expanduser().resolve(), ["status", "--porcelain"]).stdout.strip())
+                return {"available": True, "uncommittedChanges": dirty, "branch": info["branch"]}
+            except WorktreeError as error:
+                return {"available": False, "errorCode": error.code, "message": error.message}
+
+        if method in {"worktree.preview", "worktree.merge", "worktree.behind", "worktree.sync", "worktree.pendingWork", "worktree.setupLog", "worktree.location"}:
+            session_id = str(params.get("sessionId") or "")
+            if not session_id:
+                raise ValueError("sessionId is required")
+            row = self._worktree_row(session_id)
+            if row is None:
+                raise WorktreeError("WORKTREE_NOT_ISOLATED", "the session has no isolated worktree")
+            project = Path(self.get_session(session_id)["project_root"])
+            root = Path(row["path"])
+            if method == "worktree.location":
+                if not root.is_dir() or root.is_symlink():
+                    raise WorktreeError("WORKTREE_MISSING", "the isolated worktree folder no longer exists")
+                prefix = str(row["prefix"]).strip("/")
+                return {"path": str(root / prefix) if prefix else str(root)}
+            if method == "worktree.setupLog":
+                return {"setupStatus": row["setup_status"] or "none", "log": row["setup_log"]}
+            if method == "worktree.pendingWork":
+                branch = row["branch"]
+                owner = row["owner_branch"]
+                commits = self._git_required(project, ["rev-list", "--count", f"{owner}..{branch}"])
+                dirty = bool(self._worktree_status(row).strip()) if root.is_dir() and not root.is_symlink() else False
+                return {"unmergedCommits": int(commits or 0), "uncommittedChanges": dirty}
+            if method == "worktree.behind":
+                count = self._git_required(project, ["rev-list", "--count", f"{row['branch']}..{row['owner_branch']}"])
+                return {"commits": int(count or 0)}
+            if method == "worktree.preview":
+                status = self._worktree_status(row)
+                commits_raw = self._git_required(root, ["log", "-z", "--format=%H%x1f%s", f"{row['owner_branch']}..{row['branch']}"])
+                commits = []
+                for item in commits_raw.split("\0"):
+                    if "\x1f" in item:
+                        sha, subject = item.strip().split("\x1f", 1)
+                        commits.append({"sha": sha, "subject": subject})
+                files = []
+                diff = self._git_required(root, ["diff", "--no-renames", "--name-status", f"{row['owner_branch']}...{row['branch']}"])
+                for line in diff.splitlines():
+                    parts = line.split("\t", 1)
+                    if len(parts) == 2:
+                        files.append({"status": parts[0][:1], "path": parts[1], "uncommitted": False})
+                for line in status.splitlines():
+                    if len(line) >= 4:
+                        path = line[3:]
+                        files = [item for item in files if item["path"] != path]
+                        files.append({"status": line[:2].strip() or "?", "path": path, "uncommitted": True})
+                files.sort(key=lambda item: item["path"])
+                conflict = (root / ".git" / "MERGE_HEAD").exists() if (root / ".git").is_dir() else False
+                head = self._git_required(root, ["rev-parse", "HEAD"])
+                owner_tip = self._git_required(project, ["rev-parse", row["owner_branch"]])
+                fingerprint = [head, owner_tip, str(conflict), status, self._git_required(root, ["diff", "--binary"])]
+                untracked = self._git_required(root, ["ls-files", "--others", "--exclude-standard", "-z"])
+                for relative in untracked.split("\0"):
+                    if relative:
+                        candidate = root / relative
+                        if candidate.is_file() and not candidate.is_symlink():
+                            fingerprint.append(relative)
+                            fingerprint.append(candidate.read_bytes().hex())
+                token = hashlib.sha256("\n".join(fingerprint).encode()).hexdigest()[:16]
+                return {"preview": {
+                    "branch": row["branch"], "ownerBranch": row["owner_branch"],
+                    "commits": commits, "files": files, "conflict": conflict,
+                    "previewToken": token,
+                }}
+            if method == "worktree.sync":
+                if not root.is_dir() or root.is_symlink():
+                    raise WorktreeError("WORKTREE_MISSING", "the isolated worktree folder no longer exists")
+                result = self._git(root, ["merge", "--no-edit", row["owner_branch"]])
+                if result.returncode:
+                    self._set_worktree_status(row["id"], "conflict")
+                    raise WorktreeError("WORKTREE_CONFLICT", (result.stderr or result.stdout).strip() or "merge conflict")
+                self._set_worktree_status(row["id"], "active")
+                return {"outcome": {"result": "synced"}}
+            if method == "worktree.merge":
+                requested = str(params.get("previewToken") or "")
+                preview = self._desktop_rpc("worktree.preview", {"sessionId": session_id})["preview"]
+                if preview["previewToken"] != requested:
+                    raise WorktreeError("WORKTREE_CHANGED_SINCE_PREVIEW", "the session or project changed after the preview")
+                if not preview["commits"] and not preview["files"] and not preview["conflict"]:
+                    return {"outcome": {"result": "nothingToMerge"}}
+                if self._git(root, ["branch", "--show-current"]).stdout.strip() != row["branch"]:
+                    raise WorktreeError("WORKTREE_SESSION_BRANCH_CHANGED", "the worktree is no longer on its own branch")
+                if self._worktree_status(row).strip():
+                    self._git_required(root, ["add", "-A"])
+                    title = str(self.get_session(session_id)["title"] or "session")
+                    self._git_required(root, ["commit", "-q", "-m", f"{title} (PI-Desktop session)"])
+                merged = self._git(root, ["merge", "--no-edit", row["owner_branch"]])
+                if merged.returncode:
+                    self._set_worktree_status(row["id"], "conflict")
+                    raise WorktreeError("WORKTREE_CONFLICT", (merged.stderr or merged.stdout).strip() or "merge conflict")
+                if self._git(project, ["status", "--porcelain"]).stdout.strip():
+                    raise WorktreeError("WORKTREE_PROJECT_DIRTY", "uncommitted changes in the project would be overwritten")
+                landing = self._git_required(root, ["rev-parse", row["branch"]])
+                self._git_required(project, ["merge", "--ff-only", "--no-edit", landing])
+                self._set_worktree_status(row["id"], "merged")
+                return {"outcome": {"result": "merged", "commits": len(preview["commits"]), "files": len(preview["files"])}}
+
+        if method == "worktree.behindAll":
+            counts: dict[str, int] = {}
+            with self._lock:
+                rows = self._connection.execute("SELECT * FROM worktrees WHERE session_id IS NOT NULL AND delegation_id IS NULL").fetchall()
+            for row in rows:
+                try:
+                    project = Path(self.get_session(row["session_id"])["project_root"])
+                    counts[row["session_id"]] = int(self._git_required(project, ["rev-list", "--count", f"{row['branch']}..{row['owner_branch']}"]) or 0)
+                except (KeyError, WorktreeError, ValueError):
+                    continue
+            return {"counts": counts, "statusesChanged": False}
+
+        if method in {"worktree.setupCommand.get", "worktree.setupCommand.set"}:
+            project_path = str(params.get("projectPath") or "")
+            project = str(self.canonical_project_root(project_path))
+            if method.endswith("get"):
+                return {"command": self._worktree_setup_command(project)}
+            command = params.get("command")
+            with self._lock, self._connection:
+                if command is None or not str(command).strip():
+                    self._connection.execute("DELETE FROM worktree_setup_commands WHERE project_path = ?", (project,))
+                else:
+                    self._connection.execute(
+                        "INSERT OR REPLACE INTO worktree_setup_commands(project_path, command, updated_at_ms) VALUES (?, ?, ?)",
+                        (project, str(command).strip(), self._now_ms()),
+                    )
+            return {"ok": True}
+
+        if method == "projects.remove":
+            path = str(params.get("path") or "").strip()
+            if not path:
+                raise ValueError("path is required")
+            with self._lock, self._connection:
+                sessions = self._connection.execute(
+                    "SELECT id FROM sessions WHERE project_root = ? AND status != 'soft_deleted'", (path,)
+                ).fetchall()
+            for row in sessions:
+                self.delete_session(row["id"], "permanent")
+            return {"removed": bool(sessions), "sessionsRemoved": len(sessions)}
+
+        if method == "permissions.resolve":
+            request_id = str(params.get("requestId") or "")
+            decision = str(params.get("decision") or "deny")
+            if not request_id or decision not in {"allow-once", "allow-session", "deny"}:
+                raise ValueError("invalid permission resolution")
+            self.set_setting(request_id, {"decision": decision, "resolvedAt": self._now_ms()}, "permissions")
+            return {"ok": True}
+
+        if method == "session.fork":
+            source_id = str(params.get("id") or params.get("sessionId") or "")
+            source = self.get_session(source_id)
+            fork = self.create_session(source["project_root"], str(params.get("title") or f"Fork of {source['title']}"))
+            messages = self._session_messages(source_id)
+            through = str(params.get("throughMessageId") or "")
+            if through:
+                index = next((i for i, message in enumerate(messages) if message.get("id") == through), -1)
+                if index < 0:
+                    raise KeyError("message not found")
+                messages = messages[: index + 1]
+            self._rewrite_session_messages(fork["id"], messages)
+            created = self.get_session(fork["id"])
+            return {"session": {
+                "id": created["id"],
+                "title": created["title"],
+                "messageCount": len(messages),
+                "projectPath": created["project_root"],
+                "mode": created["mode"],
+                "permissionMode": created["permission_mode"],
+                "createdAt": datetime.fromtimestamp(created["created_at_ms"] / 1000, timezone.utc).isoformat(),
+                "updatedAt": datetime.fromtimestamp(created["updated_at_ms"] / 1000, timezone.utc).isoformat(),
+                "messages": messages,
+            }}
+
+        raise NotImplementedError(f"desktop RPC is not implemented: {method}")
+
+    def _mark_review_rolled_back(self, session_id: str, message_id: str) -> None:
+        with self._lock, self._connection:
+            rows = self._connection.execute(
+                "SELECT tm.turn_id, tm.sequence, tm.message_json FROM turn_messages tm "
+                "JOIN turns t ON t.id = tm.turn_id WHERE t.session_id = ?",
+                (session_id,),
+            ).fetchall()
+            for row in rows:
+                try:
+                    message = json.loads(row["message_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if not isinstance(message, dict) or message.get("id") != message_id:
+                    continue
+                tool_result = message.get("toolResult")
+                details = tool_result.get("details") if isinstance(tool_result, dict) else None
+                review = details.get("review") if isinstance(details, dict) else None
+                if not isinstance(review, dict):
+                    continue
+                review["state"] = "rolledBack"
+                self._connection.execute(
+                    "UPDATE turn_messages SET message_json = ? WHERE turn_id = ? AND sequence = ?",
+                    (self._json(message), row["turn_id"], row["sequence"]),
+                )
+
+    def _usage_history(self, params: dict[str, Any]) -> dict[str, Any]:
+        bucket = str(params.get("bucket") or "day")
+        if bucket not in {"day", "week", "month"}:
+            bucket = "day"
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT updated_at_ms, usage_json FROM turns WHERE status = 'completed' ORDER BY updated_at_ms ASC"
+            ).fetchall()
+        totals = {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": 0, "turnCount": 0}
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            try:
+                usage = json.loads(row["usage_json"] or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                usage = {}
+            if not isinstance(usage, dict):
+                usage = {}
+            if isinstance(usage.get("operations"), list):
+                merged = {key: sum(int(item.get(key) or 0) for item in usage["operations"] if isinstance(item, dict)) for key in ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens")}
+            else:
+                merged = {key: int(usage.get(key) or 0) for key in ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens")}
+            dt = datetime.fromtimestamp(row["updated_at_ms"] / 1000, timezone.utc)
+            key = dt.strftime("%Y-%m") if bucket == "month" else (f"{dt.isocalendar().year}-W{dt.isocalendar().week:02d}" if bucket == "week" else dt.strftime("%Y-%m-%d"))
+            item = grouped.setdefault(key, {"date": key, "timestamp": row["updated_at_ms"], **{name: 0 for name in merged}, "turnCount": 0})
+            for name, value in merged.items():
+                item[name] += value
+                totals[name] += value
+            item["turnCount"] += 1
+            totals["turnCount"] += 1
+        return {"bucket": bucket, "items": list(grouped.values()), "totals": totals}
+
     def _provider_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
         data["enabled"] = bool(data.get("enabled", 1))
@@ -1608,13 +3883,17 @@ class HostStore:
 
     def list_providers(self, include_disabled: bool = False) -> list[dict[str, Any]]:
         with self._lock:
-            query = (
-                "SELECT * FROM providers ORDER BY created_at_ms ASC"
-                if include_disabled
-                else "SELECT * FROM providers WHERE enabled = 1 ORDER BY created_at_ms ASC"
-            )
+            query = "SELECT * FROM providers" if include_disabled else "SELECT * FROM providers WHERE enabled = 1"
             rows = self._connection.execute(query).fetchall()
-            return [self._provider_from_row(r) for r in rows]
+            providers = [self._provider_from_row(r) for r in rows]
+            saved_order = self.get_setting("providers.order", "app")
+            ranks = {
+                provider_id: index
+                for index, provider_id in enumerate(saved_order or [])
+                if isinstance(provider_id, str)
+            }
+            providers.sort(key=lambda provider: ranks.get(provider["id"], len(ranks) + provider["created_at_ms"]))
+            return providers
 
     def get_provider(self, id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -1746,6 +4025,91 @@ class HostStore:
             self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
             return True
 
+    def reorder_providers(self, *, id: str, target_id: str, placement: str) -> bool:
+        if placement not in {"before", "after"}:
+            raise ValueError("placement must be before or after")
+        with self._lock, self._connection:
+            ids = [row["id"] for row in self._connection.execute(
+                "SELECT id FROM providers ORDER BY created_at_ms ASC, id ASC"
+            )]
+            saved = self.get_setting("providers.order", "app")
+            if isinstance(saved, list):
+                known = set(ids)
+                ids = [value for value in saved if value in known] + [value for value in ids if value not in saved]
+            try:
+                source = ids.index(id)
+                target = ids.index(target_id)
+            except ValueError:
+                return False
+            if source == target:
+                return True
+            moved = ids.pop(source)
+            destination = target + (1 if placement == "after" else 0)
+            if source < destination:
+                destination -= 1
+            ids.insert(destination, moved)
+            self.set_setting("providers.order", ids, "app")
+            return True
+
+    def list_provider_models(self, provider_id: str = "") -> list[dict[str, Any]]:
+        providers = self.list_providers(include_disabled=True)
+        selected = [p for p in providers if not provider_id or p["id"] == provider_id]
+        result: list[dict[str, Any]] = []
+        for provider in selected:
+            try:
+                configured = json.loads(provider.get("models_json") or "[]")
+            except (TypeError, ValueError):
+                configured = []
+            if isinstance(configured, list):
+                for model in configured:
+                    if not isinstance(model, dict) or not str(model.get("id", "")).strip():
+                        continue
+                    result.append({
+                        "providerId": provider["id"],
+                        "modelId": str(model["id"]),
+                        "displayName": str(model.get("name") or model.get("displayName") or model["id"]),
+                        "source": "user",
+                        "capabilities": model.get("capabilities", []),
+                        "contextWindow": model.get("contextWindow"),
+                        "discoveryState": None,
+                    })
+            cached = self.get_setting(f"models:{provider['id']}", "provider_models")
+            if isinstance(cached, list):
+                result.extend(model for model in cached if isinstance(model, dict))
+        return result
+
+    def cache_provider_models(
+        self, provider_id: str, models: list[dict[str, Any]], complete: bool
+    ) -> tuple[int, list[dict[str, Any]]]:
+        if not self.get_provider(provider_id):
+            raise KeyError("provider not found")
+        normalized: list[dict[str, Any]] = []
+        for model in models:
+            if not isinstance(model, dict) or not str(model.get("modelId") or model.get("id") or "").strip():
+                continue
+            model_id = str(model.get("modelId") or model.get("id")).strip()
+            normalized.append({
+                "providerId": provider_id,
+                "modelId": model_id,
+                "displayName": str(model.get("displayName") or model.get("name") or model_id).strip() or model_id,
+                "source": "discovered",
+                "capabilities": model.get("capabilities", []),
+                "contextWindow": model.get("contextWindow"),
+                "discoveryState": "published",
+            })
+        current = self.get_setting(f"models:{provider_id}", "provider_models")
+        current = [model for model in current if isinstance(model, dict)] if isinstance(current, list) else []
+        by_id = {str(model.get("modelId", "")).lower(): model for model in current}
+        if complete and normalized:
+            for model in current:
+                if str(model.get("modelId", "")).lower() not in {item["modelId"].lower() for item in normalized}:
+                    model["discoveryState"] = "unlisted"
+        for model in normalized:
+            by_id[model["modelId"].lower()] = model
+        merged = list(by_id.values())
+        self.update_setting(f"models:{provider_id}", merged, "provider_models")
+        return len(normalized), self.list_provider_models(provider_id)
+
     def get_setting(self, key: str, ns: str = "app") -> Any:
         with self._lock:
             row = self._connection.execute(
@@ -1758,6 +4122,26 @@ class HostStore:
                     return None
             return None
 
+    def set_secret(self, secret_ref: str, value: str) -> None:
+        if not secret_ref:
+            raise ValueError("secret_ref required")
+        self.secrets.set(secret_ref, value)
+
+    def get_secret(self, secret_ref: str) -> str | None:
+        if not secret_ref:
+            raise ValueError("secret_ref required")
+        return self.secrets.get(secret_ref)
+
+    def has_secret(self, secret_ref: str) -> bool:
+        if not secret_ref:
+            raise ValueError("secret_ref required")
+        return self.secrets.has(secret_ref)
+
+    def delete_secret(self, secret_ref: str) -> None:
+        if not secret_ref:
+            raise ValueError("secret_ref required")
+        self.secrets.delete(secret_ref)
+
     def set_setting(self, key: str, value: Any, ns: str = "app") -> None:
         with self._lock, self._connection:
             now = self._clock()
@@ -1766,8 +4150,61 @@ class HostStore:
                 INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at)
                 VALUES (?, ?, ?, ?)
                 """,
-                (ns, key, json.dumps(value, separators=(",", ":")), now),
+                (ns, key, json.dumps(value, separators=(",", ":"), allow_nan=False), now),
             )
+
+    def update_setting(self, key: str, patch: dict[str, Any], ns: str = "app") -> dict[str, Any]:
+        with self._lock, self._connection:
+            row = self._connection.execute(
+                "SELECT value_json FROM kv WHERE ns = ? AND key = ?", (ns, key)
+            ).fetchone()
+            try:
+                current = json.loads(row[0]) if row else {}
+            except (TypeError, ValueError):
+                current = {}
+            if not isinstance(current, dict):
+                current = {}
+            current.update(patch)
+            self._connection.execute(
+                """
+                INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (ns, key, json.dumps(current, separators=(",", ":"), allow_nan=False), self._clock()),
+            )
+            return current
+
+    def get_state(self, namespace: str, key: str) -> Any:
+        return self.get_setting(key, namespace)
+
+    def get_state_entry(self, namespace: str, key: str) -> tuple[bool, Any]:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT value_json FROM kv WHERE ns = ? AND key = ?", (namespace, key)
+            ).fetchone()
+            if row is None:
+                return False, None
+            try:
+                return True, json.loads(row[0])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return False, None
+
+    def update_state(
+        self, namespace: str, key: str, value: Any, *, merge_object: bool = False
+    ) -> Any:
+        if merge_object:
+            if not isinstance(value, dict):
+                raise ValueError("merged state must be an object")
+            return self.update_setting(key, value, namespace)
+        self.set_setting(key, value, namespace)
+        return value
+
+    def delete_state(self, namespace: str, key: str) -> bool:
+        with self._lock, self._connection:
+            cursor = self._connection.execute(
+                "DELETE FROM kv WHERE ns = ? AND key = ?", (namespace, key)
+            )
+            return cursor.rowcount > 0
 
     def set_provider_secret(self, id: str, secret_value: str) -> dict[str, Any]:
         with self._lock, self._connection:
@@ -3101,6 +5538,10 @@ class HostStore:
             "compaction": compactions[-1] if compactions else None,
         }
 
+    def worktree_summary(self, session_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            return self._worktree_for_session(session_id)
+
     def _task_event(self, row, status: str) -> None:
         self._append_event(
             {"error": "task.failed"}.get(status, "task." + status), row["session_id"],
@@ -3496,6 +5937,330 @@ class HostStore:
             raise ValueError("tool call fields require a tool message")
         return message
 
+    def _message_row(self, session_id: str, message_id: str) -> sqlite3.Row | None:
+        rows = self._connection.execute(
+            """SELECT tm.* FROM turn_messages tm
+               JOIN turns t ON t.id = tm.turn_id
+               WHERE t.session_id = ? ORDER BY t.created_at_ms, t.rowid, tm.sequence""",
+            (session_id,),
+        ).fetchall()
+        for row in rows:
+            try:
+                if json.loads(row["message_json"]).get("id") == message_id:
+                    return row
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+        return None
+
+    def _upsert_turn_message(self, turn_id: str, message: dict[str, Any]) -> bool:
+        encoded = self._json(message)
+        existing = self._connection.execute(
+            "SELECT turn_id, sequence, message_json FROM turn_messages WHERE turn_id = ?",
+            (turn_id,),
+        ).fetchall()
+        message_id = message["id"]
+        for row in existing:
+            try:
+                previous = json.loads(row["message_json"])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if previous.get("id") != message_id:
+                continue
+            if previous.get("status") == "streaming" and message.get("status") != "streaming":
+                self._connection.execute(
+                    "UPDATE turn_messages SET message_json = ? WHERE turn_id = ? AND sequence = ?",
+                    (encoded, turn_id, row["sequence"]),
+                )
+            return False
+        sequence = self._connection.execute(
+            "SELECT COALESCE(MAX(sequence), -1) + 1 FROM turn_messages WHERE turn_id = ?",
+            (turn_id,),
+        ).fetchone()[0]
+        self._connection.execute(
+            "INSERT INTO turn_messages(turn_id, sequence, message_json) VALUES (?, ?, ?)",
+            (turn_id, sequence, encoded),
+        )
+        return True
+
+    def _clear_inflight_if_message(self, session_id: str, message_id: str) -> None:
+        row = self._connection.execute(
+            "SELECT value_json FROM kv WHERE ns = 'session_inflight' AND key = ?",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return
+        try:
+            checkpoint = json.loads(row["value_json"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return
+        if isinstance(checkpoint, dict) and isinstance(checkpoint.get("message"), dict) and checkpoint["message"].get("id") == message_id:
+            self._connection.execute(
+                "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+            )
+
+    def append_message(
+        self, session_id: str, message: dict[str, Any], turn_id: str = ""
+    ) -> dict[str, Any]:
+        message = self._validate_turn_message(message)
+        if not session_id or not message["id"]:
+            raise ValueError("session_id and message id are required")
+        with self._lock, self._connection:
+            self.get_session(session_id)
+            resolved_turn_id = turn_id.strip()
+            if not resolved_turn_id:
+                raise ValueError("turn_id is required for transcript messages")
+            turn = self._connection.execute(
+                "SELECT id FROM turns WHERE id = ? AND session_id = ?",
+                (resolved_turn_id, session_id),
+            ).fetchone()
+            if turn is None:
+                raise KeyError("turn not found")
+            existing = self._message_row(session_id, message["id"])
+            if existing is not None and existing["turn_id"] != resolved_turn_id:
+                return {"ok": True, "duplicate": True}
+            inserted = self._upsert_turn_message(resolved_turn_id, message)
+            if message["role"] == "assistant" and message.get("status") != "streaming":
+                self._clear_inflight_if_message(session_id, message["id"])
+            return {"ok": True, "duplicate": not inserted}
+
+    @staticmethod
+    def _usage_operations(usage: Any) -> list[dict[str, Any]]:
+        if not isinstance(usage, dict):
+            return []
+        records = usage.get("operations")
+        if isinstance(records, list) and records:
+            return [record for record in records if isinstance(record, dict)]
+        if isinstance(usage.get("operationId"), str) and usage["operationId"]:
+            return [{key: value for key, value in usage.items() if key not in {"operations", "aggregation"}}]
+        return []
+
+    @classmethod
+    def _validate_usage(cls, usage: Any) -> None:
+        records = cls._usage_operations(usage)
+        if not records:
+            raise ValueError("usage requires a physical operation identity")
+        token_fields = ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens")
+        for record in records:
+            if not isinstance(record.get("operationId"), str) or not record["operationId"]:
+                raise ValueError("usage operationId required")
+            for field in token_fields:
+                if field in record and (type(record[field]) is not int or record[field] < 0):
+                    raise ValueError("invalid usage token count")
+
+    @classmethod
+    def _merge_usage(cls, existing: Any, incoming: Any) -> Any:
+        left = cls._usage_operations(existing)
+        right = cls._usage_operations(incoming)
+        if not left and not right:
+            return incoming
+        records: list[dict[str, Any]] = []
+        for record in [*left, *right]:
+            operation_id = record.get("operationId")
+            if not isinstance(operation_id, str):
+                continue
+            previous = next((item for item in records if item.get("operationId") == operation_id), None)
+            if previous is None:
+                records.append(record)
+                continue
+            current_total = int(record.get("totalTokens") or 0)
+            previous_total = int(previous.get("totalTokens") or 0)
+            current_cost = record.get("cost") if isinstance(record.get("cost"), dict) else None
+            previous_cost = previous.get("cost") if isinstance(previous.get("cost"), dict) else None
+            current_known = isinstance(current_cost, dict) and all(
+                isinstance(current_cost.get(key), (int, float)) and math.isfinite(current_cost[key]) and current_cost[key] >= 0
+                for key in ("input", "output", "cacheRead", "cacheWrite", "total")
+            ) and record.get("costStatus") != "unknown"
+            previous_known = isinstance(previous_cost, dict) and all(
+                isinstance(previous_cost.get(key), (int, float)) and math.isfinite(previous_cost[key]) and previous_cost[key] >= 0
+                for key in ("input", "output", "cacheRead", "cacheWrite", "total")
+            ) and previous.get("costStatus") != "unknown"
+            if current_total > previous_total or (current_total == previous_total and (not previous_known or (current_known and record.get("costStatus") == "reported"))):
+                records[records.index(previous)] = record
+        if not records:
+            return incoming
+        token_fields = ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens")
+        merged: dict[str, Any] = {}
+        for field in token_fields:
+            left_total = sum(int(record.get(field) or 0) for record in left)
+            right_total = sum(int(record.get(field) or 0) for record in right)
+            existing_total = int(existing.get(field) or 0) if isinstance(existing, dict) else 0
+            incoming_total = int(incoming.get(field) or 0) if isinstance(incoming, dict) else 0
+            residual = max(existing_total - left_total, incoming_total - right_total, 0)
+            total = sum(int(record.get(field) or 0) for record in records) + residual
+            if total or field in {"inputTokens", "outputTokens", "totalTokens"} or (isinstance(existing, dict) and field in existing) or (isinstance(incoming, dict) and field in incoming):
+                merged[field] = total
+        costs = [record.get("cost") for record in records]
+        has_legacy = any(
+            (isinstance(existing, dict) and int(existing.get(field) or 0) > sum(int(record.get(field) or 0) for record in left))
+            or (isinstance(incoming, dict) and int(incoming.get(field) or 0) > sum(int(record.get(field) or 0) for record in right))
+            for field in token_fields
+        )
+        if not has_legacy and all(isinstance(cost, dict) and all(isinstance(cost.get(key), (int, float)) and math.isfinite(cost[key]) and cost[key] >= 0 for key in ("input", "output", "cacheRead", "cacheWrite", "total")) for cost in costs):
+            merged["cost"] = {key: sum(float(cost[key]) for cost in costs) for key in ("input", "output", "cacheRead", "cacheWrite", "total")}
+            merged["costStatus"] = "reported" if all(record.get("costStatus") == "reported" for record in records) else "estimated"
+        else:
+            merged["costStatus"] = "unknown"
+        merged["aggregation"] = "aggregate"
+        merged["operations"] = records
+        return merged
+
+    def record_usage(self, session_id: str, turn_id: str, usage: Any) -> bool:
+        self._validate_usage(usage)
+        with self._lock, self._connection:
+            row = self._connection.execute(
+                "SELECT usage_json, result_json FROM turns WHERE id = ? AND session_id = ?",
+                (turn_id, session_id),
+            ).fetchone()
+            if row is None:
+                return False
+            existing = json.loads(row["usage_json"]) if row["usage_json"] else None
+            merged = self._merge_usage(existing, usage)
+            encoded = self._json(merged)
+            self._connection.execute(
+                "UPDATE turns SET usage_json = ? WHERE id = ? AND session_id = ?",
+                (encoded, turn_id, session_id),
+            )
+            if row["result_json"]:
+                result = json.loads(row["result_json"])
+                result["usage"] = merged
+                self._connection.execute(
+                    "UPDATE turns SET result_json = ? WHERE id = ?", (self._json(result), turn_id)
+                )
+            return True
+
+    def list_notifications(self, *, unread_only: bool = False, limit: int = 50) -> dict[str, Any]:
+        limit = max(1, min(int(limit or 50), 512))
+        with self._lock:
+            where = "WHERE tn.read_at IS NULL" if unread_only else ""
+            rows = self._connection.execute(
+                f"""SELECT tn.turn_id, tn.notification_json, tn.read_at, t.session_id,
+                           t.status, t.error_code, t.updated_at_ms, s.title
+                    FROM turn_notifications tn
+                    JOIN turns t ON t.id = tn.turn_id
+                    JOIN sessions s ON s.id = t.session_id
+                    {where}
+                    ORDER BY t.updated_at_ms DESC, tn.turn_id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+            notifications = []
+            for row in rows:
+                try:
+                    raw = json.loads(row["notification_json"])
+                except (TypeError, ValueError):
+                    raw = {}
+                status = str(raw.get("status") or row["status"] or "")
+                notifications.append({
+                    "id": f"turn:{row['turn_id']}",
+                    "kind": "task.failed" if status == "error" else "task.completed",
+                    "sessionId": row["session_id"],
+                    "sessionTitle": row["title"],
+                    "turnId": row["turn_id"],
+                    "errorCode": raw.get("errorCode") or row["error_code"],
+                    "createdAt": datetime.fromtimestamp(row["updated_at_ms"] / 1000, timezone.utc).isoformat(),
+                    "readAt": datetime.fromtimestamp(row["read_at"] / 1000, timezone.utc).isoformat() if row["read_at"] else None,
+                })
+            unread = self._connection.execute(
+                "SELECT COUNT(*) FROM turn_notifications WHERE read_at IS NULL"
+            ).fetchone()[0]
+            return {"notifications": notifications, "unreadCount": unread}
+
+    def mark_notification_read(self, notification_id: str) -> bool:
+        if not notification_id.startswith("turn:"):
+            return False
+        turn_id = notification_id.removeprefix("turn:")
+        with self._lock, self._connection:
+            return self._connection.execute(
+                "UPDATE turn_notifications SET read_at = COALESCE(read_at, ?) WHERE turn_id = ?",
+                (self._now_ms(), turn_id),
+            ).rowcount > 0
+
+    def mark_all_notifications_read(self) -> None:
+        with self._lock, self._connection:
+            self._connection.execute(
+                "UPDATE turn_notifications SET read_at = COALESCE(read_at, ?)", (self._now_ms(),)
+            )
+
+    def clear_notifications(self) -> None:
+        with self._lock, self._connection:
+            self._connection.execute("DELETE FROM turn_notifications")
+
+    def save_inflight_message(
+        self, session_id: str, turn_id: str, message: dict[str, Any]
+    ) -> bool:
+        message = self._validate_turn_message(message)
+        if message["role"] != "assistant":
+            raise ValueError("in-flight checkpoint must be an assistant message")
+        if not str(message.get("content") or "").strip() and not str(message.get("thinking") or "").strip():
+            return False
+        with self._lock, self._connection:
+            self.get_session(session_id)
+            if turn_id:
+                turn = self._connection.execute(
+                    "SELECT 1 FROM turns WHERE id = ? AND session_id = ?", (turn_id, session_id)
+                ).fetchone()
+                if turn is None:
+                    raise KeyError("turn not found")
+            existing = self._message_row(session_id, message["id"])
+            if existing is not None:
+                previous = json.loads(existing["message_json"])
+                if previous.get("status") != "streaming":
+                    self._clear_inflight_if_message(session_id, message["id"])
+                    return False
+            self.set_setting(
+                session_id,
+                {"turnId": turn_id, "message": message, "savedAt": self._clock()},
+                "session_inflight",
+            )
+            return True
+
+    def recover_inflight_messages(self, *, session_id: str | None = None) -> int:
+        recovered = 0
+        with self._lock, self._connection:
+            if session_id:
+                rows = self._connection.execute(
+                    "SELECT key, value_json FROM kv WHERE ns = 'session_inflight' AND key = ?",
+                    (session_id,),
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    "SELECT key, value_json FROM kv WHERE ns = 'session_inflight'"
+                ).fetchall()
+            for row in rows:
+                session_id = row["key"]
+                try:
+                    checkpoint = json.loads(row["value_json"])
+                    message = self._validate_turn_message(checkpoint["message"])
+                    turn_id = str(checkpoint.get("turnId") or "")
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    self._connection.execute(
+                        "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                    )
+                    continue
+                session = self._connection.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone()
+                turn = self._connection.execute(
+                    "SELECT status FROM turns WHERE id = ? AND session_id = ?", (turn_id, session_id)
+                ).fetchone() if turn_id else None
+                if session is None or turn is None:
+                    self._connection.execute(
+                        "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                    )
+                    continue
+                existing = self._message_row(session_id, message["id"])
+                if existing is not None:
+                    previous = json.loads(existing["message_json"])
+                    if previous.get("status") != "streaming":
+                        self._connection.execute(
+                            "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                        )
+                        continue
+                message = {**message, "status": "complete" if turn["status"] == "completed" else "aborted"}
+                self._upsert_turn_message(turn_id, message)
+                self._connection.execute(
+                    "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                )
+                recovered += 1
+        return recovered
+
     def commit_turn_result(self, proposal: dict[str, Any]) -> dict[str, Any]:
         required = ("turnId", "sessionId", "runtimeGeneration", "owner", "leaseToken", "status", "messages")
         if any(key not in proposal for key in required):
@@ -3549,21 +6314,34 @@ class HostStore:
                 raise PermissionError("TASKS_ACTIVE")
             usage = proposal.get("usage")
             notification = proposal.get("notification")
+            if usage is None and row["usage_json"]:
+                usage = json.loads(row["usage_json"])
+            if usage is not None:
+                if self._usage_operations(usage):
+                    self._validate_usage(usage)
+                usage = self._merge_usage(
+                    json.loads(row["usage_json"]) if row["usage_json"] else None,
+                    usage,
+                )
             usage_json = self._json(usage) if usage is not None else None
             notification_json = self._json(notification) if notification is not None else None
             now = self._clock()
-            for sequence, message in enumerate(messages):
-                self._connection.execute(
-                    "INSERT INTO turn_messages(turn_id, sequence, message_json) VALUES (?, ?, ?)",
-                    (turn_id, sequence, self._json(message)),
-                )
+            for message in messages:
+                self._upsert_turn_message(turn_id, message)
             if usage_json is not None:
                 self._connection.execute(
-                    "INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)", (turn_id, usage_json)
+                    """
+                    INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+                    ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json
+                    """,
+                    (turn_id, usage_json),
                 )
             if notification_json is not None:
                 self._connection.execute(
-                    "INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)",
+                    """
+                    INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
+                    ON CONFLICT(turn_id) DO UPDATE SET notification_json = excluded.notification_json
+                    """,
                     (turn_id, notification_json),
                 )
             error_code = proposal.get("errorCode")
@@ -3609,7 +6387,148 @@ class HostStore:
                 "UPDATE turns SET result_json = ? WHERE id = ?",
                 (self._json(result), turn_id),
             )
+            for message in messages:
+                if message["role"] == "assistant" and message.get("status") != "streaming":
+                    self._clear_inflight_if_message(session_id, message["id"])
+            self._collaboration_settle_locked(turn_id)
             return result
+
+    def end_turn_compat(
+        self,
+        turn_id: str,
+        *,
+        status: str = "completed",
+        error_code: str | None = None,
+        usage: Any = None,
+        create_notification: bool = True,
+        recover_inflight: bool = False,
+    ) -> dict[str, Any]:
+        """Close a legacy desktop turn that has no transcript proposal."""
+        if not turn_id or len(turn_id) > 256:
+            raise ValueError("turn_id must contain 1 to 256 characters")
+        status = {
+            "cancelled": "aborted",
+            "canceled": "aborted",
+            "interrupted": "aborted",
+        }.get(status, status)
+        if status not in {"completed", "error", "aborted"}:
+            raise ValueError("turn status must be completed, error, or aborted")
+        if error_code is not None and len(error_code) > 256:
+            raise ValueError("error_code must not exceed 256 characters")
+        if usage is not None and not isinstance(usage, dict):
+            raise ValueError("usage must be a JSON object")
+        recovered: dict[str, Any] | None = None
+        notification: dict[str, Any] | None = None
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError("turn not found")
+            existing_usage = json.loads(row["usage_json"]) if row["usage_json"] else None
+            merged_usage = self._merge_usage(existing_usage, usage) if usage is not None else existing_usage
+            if self._usage_operations(merged_usage):
+                self._validate_usage(merged_usage)
+            updated = row["status"] in {"running", "cancellation_requested"}
+            if updated:
+                now = self._clock()
+                result = {
+                    "turnId": turn_id,
+                    "sessionId": row["session_id"],
+                    "taskId": row["task_id"] or "",
+                    "status": status,
+                    "runtimeGeneration": row["runtime_generation"],
+                    "messages": [],
+                    "usage": merged_usage,
+                    "notification": None,
+                    "errorCode": error_code,
+                    "resultHash": hashlib.sha256(
+                        self._json([turn_id, status, error_code, merged_usage]).encode("utf-8")
+                    ).hexdigest(),
+                }
+                usage_json = self._json(merged_usage) if merged_usage is not None else None
+                self._connection.execute(
+                    """UPDATE turns SET status = ?, result_json = ?, usage_json = ?,
+                       error_code = ?, updated_at_ms = ? WHERE id = ?""",
+                    (status, self._json(result), usage_json, error_code, now, turn_id),
+                )
+                if usage_json is not None:
+                    self._connection.execute(
+                        """INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+                           ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json""",
+                        (turn_id, usage_json),
+                    )
+                self._append_event(
+                    {"completed": "turn.completed", "error": "turn.failed", "aborted": "turn.cancelled"}[status],
+                    row["session_id"],
+                    {
+                        "turnId": turn_id,
+                        "status": status,
+                        **({"errorCode": error_code} if error_code else {}),
+                    },
+                )
+                if create_notification and status in {"completed", "error"}:
+                    notification_json = self._json({"status": status, "errorCode": error_code})
+                    inserted = self._connection.execute(
+                        """INSERT INTO turn_notifications(turn_id, notification_json)
+                           VALUES (?, ?)
+                           ON CONFLICT(turn_id) DO NOTHING""",
+                        (turn_id, notification_json),
+                    ).rowcount
+                    if inserted:
+                        session = self._connection.execute(
+                            "SELECT title FROM sessions WHERE id = ?", (row["session_id"],)
+                        ).fetchone()
+                        notification = {
+                            "id": f"turn:{turn_id}",
+                            "kind": "task.failed" if status == "error" else "task.completed",
+                            "sessionId": row["session_id"],
+                            "sessionTitle": session["title"] if session else "",
+                            "turnId": turn_id,
+                            "createdAt": datetime.fromtimestamp(now / 1000, timezone.utc).isoformat(),
+                            "readAt": None,
+                            **({"errorCode": error_code} if error_code else {}),
+                        }
+                self._collaboration_settle_locked(turn_id)
+            elif usage is not None and merged_usage != existing_usage:
+                usage_json = self._json(merged_usage)
+                self._connection.execute(
+                    "UPDATE turns SET usage_json = ?, updated_at_ms = ? WHERE id = ?",
+                    (usage_json, self._clock(), turn_id),
+                )
+                self._connection.execute(
+                    """INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+                       ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json""",
+                    (turn_id, usage_json),
+                )
+
+        if recover_inflight:
+            recovered = self._recover_inflight_for_turn(row["session_id"], turn_id)
+        return {"ok": updated, **({"notification": notification} if notification else {}),
+                **({"recovered": recovered} if recovered else {})}
+
+    def _recover_inflight_for_turn(self, session_id: str, turn_id: str) -> dict[str, Any] | None:
+        found, checkpoint = self.get_state_entry("session_inflight", session_id)
+        if not found or not isinstance(checkpoint, dict):
+            return None
+        message = checkpoint.get("message")
+        if not isinstance(message, dict) or str(checkpoint.get("turnId") or "") != turn_id:
+            return None
+        message_id = str(message.get("id") or "")
+        if not message_id or self.recover_inflight_messages(session_id=session_id) != 1:
+            return None
+        for row in self._connection.execute(
+            "SELECT message_json FROM turn_messages WHERE turn_id = ? ORDER BY sequence",
+            (turn_id,),
+        ).fetchall():
+            try:
+                value = json.loads(row["message_json"])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if value.get("id") == message_id:
+                return value
+        return None
 
     def get_turn(self, turn_id: str) -> sqlite3.Row:
         with self._lock:
@@ -4741,6 +7660,73 @@ class HostStore:
             ).fetchall()
             return [_task_dict_from_row(row) for row in rows]
 
+    def import_scheduled_tasks(self, tasks: list[Any]) -> int:
+        imported = 0
+        now = self._now_ms()
+
+        def timestamp(value: Any, fallback: int) -> int:
+            if not isinstance(value, str) or not value.strip():
+                return fallback
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return int(parsed.timestamp() * 1000)
+
+        with self._lock, self._connection:
+            for task in tasks:
+                if not isinstance(task, dict):
+                    continue
+                task_id = task.get("id")
+                prompt = task.get("prompt")
+                if not isinstance(task_id, str) or not task_id:
+                    continue
+                if not isinstance(prompt, str):
+                    continue
+                title = task.get("title") if isinstance(task.get("title"), str) else "Scheduled task"
+                cadence = _normalize_cadence(task.get("cadence") if isinstance(task.get("cadence"), str) else None)
+                created_at = timestamp(task.get("createdAt"), now)
+                updated_at = timestamp(task.get("updatedAt"), created_at)
+                last_run_at = timestamp(task.get("lastRunAt"), 0) if task.get("lastRunAt") else None
+                raw_config = task.get("configJson", task.get("config_json", task.get("config")))
+                if isinstance(raw_config, dict):
+                    config = dict(raw_config)
+                elif isinstance(raw_config, str):
+                    try:
+                        parsed = json.loads(raw_config)
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        parsed = {}
+                    config = dict(parsed) if isinstance(parsed, dict) else {}
+                else:
+                    config = {}
+                if _validate_import_execution_input(task):
+                    for key in ("thinkingLevel", "permissionMode", "providerId", "modelId", "sessionMode"):
+                        if key in task:
+                            if task[key] is None:
+                                config.pop(key, None)
+                            else:
+                                config[key] = task[key]
+                explicit_mode = task.get("mode", task.get("operatingMode"))
+                mode = explicit_mode if isinstance(explicit_mode, str) and explicit_mode in {"agent", "plan", "goal"} else config.get("mode", "agent")
+                config["mode"] = mode if isinstance(mode, str) and mode in {"agent", "plan", "goal"} else "agent"
+                cursor = self._connection.execute(
+                    "INSERT OR IGNORE INTO scheduled_tasks "
+                    "(id, title, prompt, cadence, enabled, config_json, last_run_at, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        task_id,
+                        title,
+                        prompt,
+                        cadence,
+                        int(task.get("enabled", True) is not False),
+                        self._json(config),
+                        last_run_at,
+                        created_at,
+                        updated_at,
+                    ),
+                )
+                imported += max(cursor.rowcount, 0)
+        return imported
+
     def update_scheduled_task(self, params: dict[str, Any], now_ms: int | None = None) -> dict[str, Any] | None:
         task_id = str(params.get("id") or "").strip()
         if not task_id:
@@ -5242,6 +8228,14 @@ def _validate_execution_input(params: dict[str, Any]) -> None:
     session_mode = params.get("sessionMode") or params.get("session_mode")
     if session_mode is not None and session_mode not in ("perRun", "reuse"):
         raise ValueError("sessionMode must be perRun, reuse, or null")
+
+
+def _validate_import_execution_input(params: dict[str, Any]) -> bool:
+    try:
+        _validate_execution_input(params)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _next_schedule_occurrence(
