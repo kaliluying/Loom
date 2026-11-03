@@ -76,6 +76,94 @@ def test_failed_session_delete_preserves_the_worktree(
     assert store.worktree_summary(session_id)["status"] == "active"
 
 
+def test_permanent_delete_defers_failed_worktree_cleanup_and_retries_on_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = repository(tmp_path / "project")
+    store = HostStore(tmp_path / "host.sqlite")
+    session_id = store.create_session(str(project), "isolated", isolated=True)["id"]
+    worktree = Path(store._desktop_rpc("worktree.location", {"sessionId": session_id})["path"])
+
+    def fail_cleanup(*_args: object, **_kwargs: object) -> None:
+        raise WorktreeError("WORKTREE_GIT_FAILED", "forced cleanup failure")
+
+    monkeypatch.setattr(store, "_remove_worktree", fail_cleanup)
+    outcome = store.delete_session(session_id, mode="permanent")
+
+    assert outcome["ok"] is True
+    with pytest.raises(KeyError):
+        store.get_session(session_id, include_deleted=True)
+    assert worktree.is_dir()
+    assert store._connection.execute(
+        "SELECT COUNT(*) FROM worktrees WHERE session_id IS NULL"
+    ).fetchone()[0] == 1
+
+    store.close()
+    reopened = HostStore(tmp_path / "host.sqlite")
+    try:
+        assert not worktree.exists()
+        assert reopened._connection.execute("SELECT COUNT(*) FROM worktrees").fetchone()[0] == 0
+        assert "pi-desktop/" not in git(project, "branch", "--list")
+    finally:
+        reopened.close()
+
+
+def test_permanent_delete_retries_cleanup_when_the_project_returns(tmp_path: Path) -> None:
+    project = repository(tmp_path / "project")
+    store = HostStore(tmp_path / "host.sqlite")
+    session_id = store.create_session(str(project), "isolated", isolated=True)["id"]
+    worktree = Path(store._desktop_rpc("worktree.location", {"sessionId": session_id})["path"])
+    moved = tmp_path / "project-moved"
+    project.rename(moved)
+
+    assert store.delete_session(session_id, mode="permanent")["ok"] is True
+
+    assert not worktree.exists()
+    assert tuple(
+        store._connection.execute("SELECT COUNT(*), MAX(port_base) FROM worktrees").fetchone()
+    ) == (1, None)
+
+    store.close()
+    moved.rename(project)
+    reopened = HostStore(tmp_path / "host.sqlite")
+    try:
+        assert reopened._connection.execute("SELECT COUNT(*) FROM worktrees").fetchone()[0] == 0
+        assert "pi-desktop/" not in git(project, "branch", "--list")
+        assert str(worktree) not in git(project, "worktree", "list")
+    finally:
+        reopened.close()
+
+
+def test_worktree_cleanup_refuses_paths_outside_the_managed_directory(tmp_path: Path) -> None:
+    store = HostStore(tmp_path / "host.sqlite")
+    managed = store._data_dir / "worktrees"
+    managed.mkdir(exist_ok=True)
+    (managed / "sub").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sentinel = store._data_dir / "sentinel"
+    sentinel.write_text("keep", encoding="utf-8")
+
+    for candidate in (
+        outside,
+        managed,
+        tmp_path / "worktrees" / ".." / "outside",
+        tmp_path / "worktrees" / "..",
+        tmp_path / "worktrees" / "sub" / "..",
+    ):
+        with pytest.raises(WorktreeError) as error:
+            store._remove_worktree(
+                {"id": "worktree_outside", "path": str(candidate), "branch": "pi-desktop/outside", "common_dir": ""},
+                "",
+                str(tmp_path / "missing-project"),
+            )
+        assert error.value.code == "WORKTREE_PATH_INVALID"
+
+    assert outside.is_dir()
+    assert managed.is_dir()
+    assert sentinel.exists()
+
+
 def test_worktree_probe_rejects_non_git_projects_without_creating_session(tmp_path: Path) -> None:
     project = tmp_path / "plain"
     project.mkdir()

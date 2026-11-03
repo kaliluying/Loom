@@ -13,6 +13,7 @@ import secrets
 import sqlite3
 import stat
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -662,6 +663,7 @@ class HostStore:
         self._recover_collaboration()
         self._recover_plan_approvals()
         self._recover_scheduled_runs()
+        self._recover_orphaned_worktrees()
 
     @staticmethod
     def _now_ms() -> int:
@@ -1554,27 +1556,73 @@ class HostStore:
 
     def _remove_worktree(
         self, row: sqlite3.Row, session_id: str, project_root: str | None = None
-    ) -> None:
+    ) -> bool:
         project = Path(
             project_root
             if project_root is not None
             else self.get_session(session_id, include_deleted=True)["project_root"]
         )
         root = Path(row["path"])
+        managed_root = (self._data_dir / "worktrees").resolve()
+        candidate = root.parent.resolve() / root.name if root.is_symlink() else root.resolve()
+        if managed_root not in candidate.parents:
+            raise WorktreeError("WORKTREE_PATH_INVALID", f"refusing to remove unmanaged path: {root}")
+        git_ready = (
+            project.is_absolute()
+            and project.is_dir()
+            and self._git(project, ["rev-parse", "--git-dir"]).returncode == 0
+        )
         pruned = False
         if root.is_symlink() or (root.exists() and not root.is_dir()):
             root.unlink()
             pruned = True
         elif root.is_dir():
-            self._git(project, ["worktree", "unlock", str(root)])
-            self._git_required(project, ["worktree", "remove", "--force", str(root)])
+            if git_ready:
+                self._git(project, ["worktree", "unlock", str(root)])
+                self._git_required(project, ["worktree", "remove", "--force", str(root)])
+            else:
+                shutil.rmtree(root)
+                pruned = True
         else:
             pruned = True
-        if pruned:
-            self._git(project, ["worktree", "prune"])
-        if self._git(project, ["show-ref", "--verify", "--quiet", f"refs/heads/{row['branch']}"]).returncode == 0:
-            self._git_required(project, ["branch", "-D", row["branch"]])
-        self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row["id"],))
+        if git_ready:
+            if not root.is_dir():
+                self._git(project, ["worktree", "unlock", str(root)])
+            if pruned:
+                self._git(project, ["worktree", "prune"])
+            branch = self._git(project, ["show-ref", "--verify", "--quiet", f"refs/heads/{row['branch']}"])
+            if branch.returncode == 0:
+                self._git_required(project, ["branch", "-D", row["branch"]])
+            elif branch.returncode != 1:
+                raise WorktreeError(
+                    "WORKTREE_GIT_FAILED",
+                    (branch.stderr or branch.stdout).strip() or "git show-ref failed",
+                )
+            self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row["id"],))
+            return True
+        self._connection.execute("UPDATE worktrees SET port_base = NULL WHERE id = ?", (row["id"],))
+        return False
+
+    @staticmethod
+    def _worktree_project_path(row: sqlite3.Row) -> Path:
+        common = Path(row["common_dir"])
+        return common.parent if common.name == ".git" else common
+
+    def _recover_orphaned_worktrees(self) -> None:
+        rows = self._connection.execute(
+            "SELECT * FROM worktrees WHERE session_id IS NULL AND delegation_id IS NULL"
+        ).fetchall()
+        for row in rows:
+            root_existed = Path(row["path"]).exists()
+            try:
+                with self._connection:
+                    cleaned = self._remove_worktree(row, "", self._worktree_project_path(row))
+            except Exception as error:
+                if root_existed:
+                    print(f"worktree cleanup deferred for {row['id']}: {error}", file=sys.stderr)
+            else:
+                if not cleaned and root_existed:
+                    print(f"worktree cleanup deferred for {row['id']}: git repository is unavailable", file=sys.stderr)
 
     def _worktree_status(self, row: sqlite3.Row) -> str:
         root = Path(row["path"])
@@ -2415,8 +2463,18 @@ class HostStore:
                     (session_id, idempotency_key, request_hash, json.dumps(outcome, sort_keys=True)),
                 )
         if worktree is not None:
-            with self._connection:
-                self._remove_worktree(worktree, session_id, project_root)
+            try:
+                with self._connection:
+                    cleaned = self._remove_worktree(worktree, session_id, project_root)
+                if not cleaned:
+                    print(
+                        f"worktree cleanup deferred for session {session_id}: git repository is unavailable",
+                        file=sys.stderr,
+                    )
+            except Exception as error:
+                # The session deletion is committed; a cleanup failure must not
+                # turn it into an error. The orphaned row is retried at startup.
+                print(f"worktree cleanup deferred for session {session_id}: {error}", file=sys.stderr)
         for path in artifact_paths:
             try:
                 path.unlink()

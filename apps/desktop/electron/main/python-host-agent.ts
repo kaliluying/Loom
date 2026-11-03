@@ -1078,11 +1078,12 @@ export class PythonHostAgent {
       activeTurn.abort.abort();
     });
     let renewal: ReturnType<typeof setTimeout> | undefined;
+    let renewalOperation: Promise<void> | undefined;
     let renewing = true;
     const scheduleRenewal = () => {
       if (!renewing) return;
       renewal = setTimeout(() => {
-        void (async () => {
+        renewalOperation = (async () => {
           // The lease must be renewed independently of tool admission: a long
           // Bash call cannot share the serialized lease-operation chain.
           const renewed = await this.options.client.renewTurnLease(admission);
@@ -1198,6 +1199,12 @@ export class PythonHostAgent {
           failureCode ??= "RUNTIME_DISCONNECTED";
         }
       }
+      // Stop renewal before committing terminal state: a renewal rotates the
+      // lease tokens and must not race with task or turn commits.
+      renewing = false;
+      clearTimeout(renewal);
+      await renewalOperation?.catch(() => undefined);
+      await leaseOperation;
       await sidecar.dispose();
       for (const task of activeTurn.tasks.values()) {
         if (task.status !== "running") continue;
@@ -1205,9 +1212,6 @@ export class PythonHostAgent {
         await activeTurn.withLease(() => this.options.client.commitTaskResult(task, status, "", failureCode ?? "RUNTIME_DISCONNECTED"));
         task.status = status;
       }
-      renewing = false;
-      clearTimeout(renewal);
-      await leaseOperation;
       const messages: unknown[] = [];
       appendUnique(messages, userMessage);
       const terminalErrorCode = activeTurn.cancellationRequested ? "USER_CANCELLED" : failureCode;
@@ -1276,6 +1280,7 @@ export class PythonHostAgent {
     } finally {
       renewing = false;
       clearTimeout(renewal);
+      await renewalOperation?.catch(() => undefined);
       activeTurn.abort.abort();
       unsubscribeExit();
       unsubscribe();
