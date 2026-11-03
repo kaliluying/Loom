@@ -147,7 +147,7 @@ describe("NativePiSessionService", () => {
     writeFileSync(join(customDir, "relative.jsonl"), sessionText("relative-id", f.project, "relative global session"));
     const service = new NativePiSessionService({ agentDir: f.agentDir, sessionRoot: f.sessionRoot });
     expect((await service.list()).map((session) => session.title)).not.toContain("relative global session");
-    const sessions = await service.list({ projectPaths: [f.project, "remote-project:host/path"] });
+    const sessions = await service.list({ projectPaths: [f.project] });
     expect(sessions.map((session) => session.title)).toContain("relative global session");
   });
 

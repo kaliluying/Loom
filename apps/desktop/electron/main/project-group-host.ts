@@ -112,8 +112,6 @@ export class ProjectGroupHost implements GroupCall {
         const entries = Array.isArray(input.entries) ? input.entries : typeof input.content === "string" && input.content.trim() ? [{ id: "legacy", title: "", content: input.content }] : [];
         return this.call<T>("project.group.memory.set", { groupId, entries }, timeoutMs);
       }
-      case "project.group.createRemote":
-        throw new Error("remote project groups are not supported by the local Python Host");
       default:
         throw new Error(`Project Group Host does not expose ${method}`);
     }

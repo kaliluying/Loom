@@ -46,7 +46,7 @@ fn redirected_visualization_roots_never_skip_authorization() {
     for redirect_base in [false, true] {
         let f = fixture();
         // Keep the root list across replacement: it is not a cached grant.
-        let roots = local_contained_roots(&f.data_dir, "s1", false);
+        let roots = local_contained_roots(&f.data_dir, "s1");
         let link = if redirect_base {
             visualizations::base_dir(&f.data_dir)
         } else {
@@ -57,7 +57,7 @@ fn redirected_visualization_roots_never_skip_authorization() {
         let args = json!({ "path": f.visualization.join("index.html"), "content": "overwrite" });
         for ws in [&f.workspace, &f.data_dir] {
             assert!(!contained_write_auto_allowed(
-                false, "agent", &roots, "Write", &args
+                "agent", &roots, "Write", &args
             ));
             assert!(requires_external_path_permission(
                 Some(&ws.to_string_lossy()),
@@ -77,7 +77,6 @@ fn redirected_visualization_roots_never_skip_authorization() {
             "ops": format!("MV {}", f.visualization.join("index.html").display()),
         });
         assert!(!contained_write_auto_allowed(
-            false,
             "agent",
             &roots,
             "Edit",
@@ -91,7 +90,7 @@ async fn execution_rejects_redirected_roots_and_does_not_create_external_directo
     for redirect_base in [false, true] {
         for contains_data in [false, true] {
             let f = fixture();
-            let roots = local_contained_roots(&f.data_dir, "s1", false);
+            let roots = local_contained_roots(&f.data_dir, "s1");
             fs::create_dir_all(&f.visualization).unwrap();
             let link = if redirect_base {
                 visualizations::base_dir(&f.data_dir)
@@ -393,31 +392,25 @@ async fn rejects_dotdot_and_symlink_escapes_from_the_visualization_root() {
 }
 
 #[test]
-fn visualization_writes_skip_prompts_except_remote_and_contract_modes() {
+fn visualization_writes_skip_prompts_except_contract_modes() {
     let f = fixture();
-    let roots = local_contained_roots(&f.data_dir, "s1", false);
+    let roots = local_contained_roots(&f.data_dir, "s1");
     let args = json!({ "path": f.visualization.join("a.html").to_string_lossy() });
     assert!(contained_write_auto_allowed(
-        false, "agent", &roots, "Write", &args
+        "agent", &roots, "Write", &args
     ));
-    assert!(contained_write_auto_allowed(
-        false, "agent", &roots, "Edit", &args
+    assert!(contained_write_auto_allowed("agent", &roots, "Edit", &args));
+    assert!(!contained_write_auto_allowed(
+        "plan", &roots, "Write", &args
     ));
     assert!(!contained_write_auto_allowed(
-        false, "plan", &roots, "Write", &args
+        "goal", &roots, "Write", &args
     ));
     assert!(!contained_write_auto_allowed(
-        false, "goal", &roots, "Write", &args
-    ));
-    assert!(!contained_write_auto_allowed(
-        true, "agent", &roots, "Write", &args
-    ));
-    assert!(!contained_write_auto_allowed(
-        false, "agent", &roots, "Bash", &args
+        "agent", &roots, "Bash", &args
     ));
     let workspace_args = json!({ "path": "notes.txt" });
     assert!(!contained_write_auto_allowed(
-        false,
         "agent",
         &roots,
         "Write",
@@ -426,24 +419,9 @@ fn visualization_writes_skip_prompts_except_remote_and_contract_modes() {
 }
 
 #[test]
-fn remote_sessions_get_no_visualization_root() {
-    let f = fixture();
-    let remote = local_contained_roots(&f.data_dir, "s1", true);
-    let path = f.visualization.join("a.html");
-    assert!(remote.lexical_root(&path.to_string_lossy()).is_none());
-    let local = local_contained_roots(&f.data_dir, "s1", false);
-    assert_eq!(
-        local
-            .lexical_root(&path.to_string_lossy())
-            .map(|root| root.kind),
-        Some(ToolRoot::Visualization)
-    );
-}
-
-#[test]
 fn visualization_paths_do_not_require_external_path_permission() {
     let f = fixture();
-    let roots = local_contained_roots(&f.data_dir, "s1", false);
+    let roots = local_contained_roots(&f.data_dir, "s1");
     let workspace = f.workspace.to_string_lossy().to_string();
     let inside = json!({ "path": f.visualization.join("a.html").to_string_lossy() });
     assert!(!requires_external_path_permission(
@@ -471,7 +449,7 @@ fn visualization_paths_do_not_require_external_path_permission() {
 #[test]
 fn visualization_writes_are_not_review_snapshotted() {
     let f = fixture();
-    let roots = local_contained_roots(&f.data_dir, "s1", false);
+    let roots = local_contained_roots(&f.data_dir, "s1");
     let pending = review::prepare_change(
         &f.data_dir,
         "s1",
@@ -502,12 +480,11 @@ fn deleting_session_side_data_removes_its_visualizations() {
 #[test]
 fn moving_a_fragment_out_of_contained_roots_needs_a_prompt() {
     let f = fixture();
-    let roots = local_contained_roots(&f.data_dir, "s1", false);
+    let roots = local_contained_roots(&f.data_dir, "s1");
     let path = f.visualization.join("a.html");
     let ops_for = |dest: &str| format!("[{}#AAAA]\nMV {dest}\n", path.display());
     let to_workspace = json!({ "path": path.to_string_lossy(), "ops": ops_for("src/main.rs") });
     assert!(!contained_write_auto_allowed(
-        false,
         "agent",
         &roots,
         "Edit",
@@ -519,14 +496,14 @@ fn moving_a_fragment_out_of_contained_roots_needs_a_prompt() {
         "ops": ops_for(&inside.to_string_lossy()),
     });
     assert!(contained_write_auto_allowed(
-        false, "agent", &roots, "Edit", &within
+        "agent", &roots, "Edit", &within
     ));
 }
 
 #[tokio::test]
 async fn visualization_rules_apply_when_the_workspace_contains_the_data_dir() {
     let f = fixture();
-    let roots = local_contained_roots(&f.data_dir, "s1", false);
+    let roots = local_contained_roots(&f.data_dir, "s1");
     let nested = f.visualization.join("nested").join("x.html");
     let resolved = workspace::resolve_tool_path(&f.data_dir, &roots, &nested.to_string_lossy());
     assert!(
@@ -598,7 +575,7 @@ async fn visualization_alias_spelling_preserves_root_identity_even_inside_the_wo
     let alias = f.workspace.join("profile-alias");
     crate::session_worktrees::test_support::link_dir(&f.data_dir, &alias);
     let root = visualizations::session_dir(&alias, "s1").unwrap();
-    let roots = local_contained_roots(&alias, "s1", false);
+    let roots = local_contained_roots(&alias, "s1");
     let path = f.visualization.join("chart.html");
     let written = tools::execute_tool_with_path_access(
         Some(&f.data_dir),
@@ -615,7 +592,7 @@ async fn visualization_alias_spelling_preserves_root_identity_even_inside_the_wo
     for path in [root.join("chart.html"), f.visualization.join("chart.html")] {
         let args = json!({"path": path});
         assert!(!contained_write_auto_allowed(
-            false, "agent", &roots, "Write", &args
+            "agent", &roots, "Write", &args
         ));
         assert!(requires_external_path_permission(
             Some(&f.data_dir.to_string_lossy()),

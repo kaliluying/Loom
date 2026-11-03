@@ -805,7 +805,7 @@
   verify the two operations remain associated with their respective sessions.
   Deliver each receipt, route through the classifier, and inspect backend
   admission and `voiceOrigin`. Exercise backend-specific queue/steer/stop
-  capabilities, approval denial, stale turn, offline Remote Host, and a
+  capabilities, approval denial, stale turn, and a
   terminal event arriving before submit resolves. Query an exact terminal
   result without creating another Host turn. Request project/session lists,
   verify labels and opaque call-scoped references, then test opening and
@@ -1474,7 +1474,6 @@ identify the platform validation still needed.
   published Release assets for `PI-Desktop-X.Y.Z-linux-arm64.AppImage`,
   `pi-desktop_X.Y.Z_arm64.deb`, `pi-desktop-X.Y.Z-aarch64.rpm`,
   `PI-Desktop-X.Y.Z-linux-arm64.asar`, and
-  `pi-host-X.Y.Z-linux-arm64.tar.gz` with its `.sha256`. 4) Confirm
   `latest-linux.yml` still lists the x64 AppImage while
   `latest-linux-arm64.yml` lists the arm64 one. 5) Install the arm64 AppImage,
   deb, or rpm on an arm64 Linux machine and launch it.
@@ -3419,13 +3418,11 @@ identify the platform validation still needed.
   title, a filled name field without duplicate placeholder copy, a compact
   local source chip, and a softly filled Add folder action. It does not add
   explanatory memory or multi-selection copy. The workspace section keeps the
-  current local folder selection behavior while staying neutral about future
-  remote sources. No outer stroke, section rules,
+  current local folder selection behavior. No outer stroke, section rules,
   footer divider, or dashed picker border appears. Spacing provides the section
   hierarchy; long names and paths remain contained, and scrolling content never
   hides the fixed action row. Both themes keep text readable and keyboard focus
-  visible; reduced motion suppresses the control transitions. The source chip
-  is the extension point for a future remote project source; the current flow
+  visible; reduced motion suppresses the control transitions. Project creation
   remains local-only.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md` (§9),
   `04-ux/06-settings-ia.md` (Project archive),
@@ -3758,7 +3755,7 @@ identify the platform validation still needed.
   Escape closes the root. Child actions remain keyboard reachable and execute
   once. The ID equals the session id, the path equals the Host-resolved scratch
   path for local sessions, and the link is the canonical conversation link.
-  Remote sessions omit Copy session path. The system file manager opens
+  The system file manager opens
   `<data_dir>/scratch/<sessionId>/` when the developer-only Open session path
   action is chosen. The renderer never sends a filesystem path to Main.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
@@ -3830,9 +3827,9 @@ identify the platform validation still needed.
   14. Restore the archived project, then activate it.
   15. Archive one project session, open it from Projects, and return to Projects.
   16. Return to the app shell and open Plugins.
-- **Expected**: The rail contains exactly General, AI, Shortcuts, Instructions, Models, Skills, MCP, Subagents, Projects, Cloud sync, Remote Hosts, and Info in that order, each with its semantic Lucide icon (Sliders / Sparkles / Keyboard / FileText / Bot / BookOpen / Server / Bot / Archive / CloudDownload / Globe / Info). The flat directory is visually grouped under four muted, non-interactive headings — Preferences / 偏好 for General, AI, and Shortcuts; Agent / 智能体 for Instructions and Models; Workspace / 工作区 for Projects; About / 关于 for Info — with whitespace and no divider lines between groups; searching keeps the destination results flat and hides empty groups together with their headings. Appearance remains in General, while Permissions, Defaults, and the Command shell row live under 全局 AI; an available selected shell is represented by the selector without a duplicate Configured status, while default, fallback, and no-effective-shell states remain explicit; Context management has no settings card; Keyboard shortcuts and global instructions have their own destinations; Developer lives under Info; Projects shows active, closed, and archived durable rows without a visibility toggle, grouping them under the always-visible Pinned / All projects / Archived strips (D168/D267/D455) with per-section counts in a one-column workbench. The destination renders no hero block and no page-level counter run: the intro is one quiet description line, and each group strip's count agrees with its rendered rows; a click selects a row without leaving Settings; sorting by Name reorders rows inside every section without hiding any; search matches project fields and session titles and reports a match count, a session-title result selects its owning project, lists sessions in the inspector by latest activity with relative update times, and reveals history in batches of eight; clearing the search restores the complete index. The inspector menu closes on Escape and on an outside press. Bootstrap completion and background refreshes do not return Settings or Extensions to the chat home; the destination changes only after an explicit navigation action. Restore keeps the archive open and activation returns to chat with the restored project retained in the sidebar. Opening an archived session succeeds before clearing its archived state, returns to chat with that session selected, and makes it visible in the project sidebar; returning to Project archive no longer shows that session as archived. The home sidebar and global page results have no standalone Projects destination; Settings search finds Projects; Plugins remains an independent app-shell destination.
-  Cloud sync and Remote Hosts appear in packaged Settings with Experimental
-  badges on their navigation rows and page titles; see `04-ux/06-settings-ia.md`.
+- **Expected**: The rail contains exactly General, AI, Shortcuts, Instructions, Models, Skills, MCP, Subagents, Projects, Cloud sync, and Info in that order, each with its semantic Lucide icon (Sliders / Sparkles / Keyboard / FileText / Bot / BookOpen / Server / Bot / Archive / CloudDownload / Globe / Info). The flat directory is visually grouped under four muted, non-interactive headings — Preferences / 偏好 for General, AI, and Shortcuts; Agent / 智能体 for Instructions and Models; Workspace / 工作区 for Projects; About / 关于 for Info — with whitespace and no divider lines between groups; searching keeps the destination results flat and hides empty groups together with their headings. Appearance remains in General, while Permissions, Defaults, and the Command shell row live under 全局 AI; an available selected shell is represented by the selector without a duplicate Configured status, while default, fallback, and no-effective-shell states remain explicit; Context management has no settings card; Keyboard shortcuts and global instructions have their own destinations; Developer lives under Info; Projects shows active, closed, and archived durable rows without a visibility toggle, grouping them under the always-visible Pinned / All projects / Archived strips (D168/D267/D455) with per-section counts in a one-column workbench. The destination renders no hero block and no page-level counter run: the intro is one quiet description line, and each group strip's count agrees with its rendered rows; a click selects a row without leaving Settings; sorting by Name reorders rows inside every section without hiding any; search matches project fields and session titles and reports a match count, a session-title result selects its owning project, lists sessions in the inspector by latest activity with relative update times, and reveals history in batches of eight; clearing the search restores the complete index. The inspector menu closes on Escape and on an outside press. Bootstrap completion and background refreshes do not return Settings or Extensions to the chat home; the destination changes only after an explicit navigation action. Restore keeps the archive open and activation returns to chat with the restored project retained in the sidebar. Opening an archived session succeeds before clearing its archived state, returns to chat with that session selected, and makes it visible in the project sidebar; returning to Project archive no longer shows that session as archived. The home sidebar and global page results have no standalone Projects destination; Settings search finds Projects; Plugins remains an independent app-shell destination.
+  Cloud sync appears in packaged Settings with an Experimental badge on its
+  navigation row and page title; see `04-ux/06-settings-ia.md`.
 - **Specs linked**: `04-ux/06-settings-ia.md`, `04-ux/01-ui-ia.md`, `03-runtime/11-provider-model-system.md`
 - **Acceptance**: B (model configuration), F (project persistence)
 - **Milestone**: M4
@@ -4934,8 +4931,7 @@ window; opening a normal panel afterward must still work.
   Primary folder as the first row, and updates the root count without removing
   another row. Promoting a member folder makes it the first row and the stored
   primary root, so the project opens there afterwards; a folder outside the
-  saved roots is never accepted as primary, and a remote project keeps its
-  host-owned binding unchanged. Saving persists one logical group with the
+  saved roots is never accepted as primary. Saving persists one logical group with the
   adjusted roots; the name and the promoted primary folder survive restart,
   while the group's sessions, transcripts, and on-disk folders remain
   unchanged.
@@ -9566,8 +9562,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   Run once with the workspace under git and once without.
 - **Steps**: 1) Type `@` and inspect the footnote. 2) Type the script's name
   and pause. 3) Accept the script's row with Enter. 4) Edit the query quickly
-  through several prefixes. 5) Repeat in a small workspace and in a remote
-  session.
+  through several prefixes. 5) Repeat in a small workspace.
 - **Expected**:
   - The bare `@` lists the index and shows the truncation footnote.
   - After the pause the deep script appears as a row, ranked like any other
@@ -9576,8 +9571,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   - Accepting it inserts the same file chip as any other reference.
   - Rows never belong to an earlier query. The menu keeps the local matches
     while a search is pending.
-  - A small workspace issues no search request; a remote session keeps its
-    snapshot and footnote.
+  - A small workspace issues no search request.
 - **Specs linked**: `04-ux/08-component-spec.md` §11.8,
   `03-runtime/01-ipc-protocol.md` §13c, `08-meta/decisions-log.md` (D124,
   D669), ADR 0024
@@ -10968,8 +10962,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   resets expansion on session changes,
   lists every ordered row with the dock's
   own list as the scrollport, and keeps a collapsed dock to its header height,
-  rejects stale events, and skips local recovery for `remote:` sessions because
-  RACP v1 has no Todo snapshot operation.
+  and rejects stale events.
 - **Specs**: `03-runtime/03-tools-and-permissions.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/06-host-rpc-protocol.md`,
   `04-ux/08-component-spec.md`, ADR 0312.
@@ -11080,7 +11073,6 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | Security (plugin real-time capabilities) | E2E-PLUGIN-global-shortcut-owns-only-its-own-command, E2E-PLUGIN-permission-gate-for-real-time-capabilities, E2E-PLUGIN-background-audio-and-realtime-connection |
 | C — Conversation & stream (disclosure reading position) | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | E — Tools & permissions (disclosure reading position) | E2E-CHAT-disclosure-toggle-keeps-reading-position |
-| D (surfaces) / Quality — Remote-host Add and Pair form disclosure | E2E-REMOTE-HOST-settings-compact-inventory |
 | E — Tools & permissions (capability level move) | E2E-CAPABILITY-move-across-levels |
 | F — Persistence (capability level move) | E2E-CAPABILITY-move-across-levels |
 | Quality (capability level move) | E2E-CAPABILITY-move-across-levels |
@@ -11113,7 +11105,6 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | Post-MVP | E2E-022A, E2E-022B, E2E-022C, E2E-024I, E2E-024J, E2E-024K, E2E-024L, E2E-024M (plugin roadmap R2/R3/R6) |
 | Post-baseline local automation | E2E-220 |
 | Post-baseline local automation (MCP `pi_session_get` large compaction) | E2E-MCP-session-get-projects-large-compaction |
-| Post-MVP remote control | E2E-221, E2E-222, E2E-223, E2E-224, E2E-225, E2E-226, E2E-227, E2E-228, E2E-229, E2E-230, E2E-231, E2E-232, E2E-REMOTE-HOST-settings-compact-inventory |
 | Trusted extensions (R7 v1) | E2E-DIALOG-long-text-boundaries, E2E-241, E2E-242, E2E-HOOKS-prompt-chain, E2E-HOOKS-context-every-request, E2E-HOOKS-cancel-and-dispose, E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding, E2E-243, E2E-TRUSTED-EXTENSION-temporary-session-cwd-is-scratch, E2E-244, E2E-245, E2E-PLUGIN-imported-pi-package-skills, E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency, E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list, E2E-PLUGIN-provider-catalog-add-service |
 | Trusted extensions (R7 v1 npm recovery) | E2E-PLUGIN-import-extension-recovers-missing-npm |
 | Post-MVP regression coverage (plugin tool dispatch) | E2E-PLUGIN-slow-tool-is-not-cut-off-by-host-dispatch |
@@ -11405,8 +11396,8 @@ This test plan spec is accepted when:
 - Open Settings (footer profile → Settings).
 - Expect **full-page** Codex settings (no app sidebar/nav). Left rail has Back
   to app, search, and exactly General / AI / Shortcuts / Instructions / Models /
-  Skills / MCP / Subagents / Projects, Cloud sync / Remote Hosts / Info in that
-  order; packaged builds show both Cloud sync and Remote Hosts with Experimental
+  Skills / MCP / Subagents / Projects, Cloud sync / Info in that
+  order; packaged builds show Cloud sync with an Experimental
   badges. The content pane shows the selected destination.
 - Return to the app shell and expect Plugins to remain an independent
   sidebar-footer destination.
@@ -11618,8 +11609,7 @@ This test plan spec is accepted when:
 - Expect the working theme selector without inert toggle or open-target rows.
 - Expect Appearance in General and Permissions + Defaults in AI. The rail
   contains General, AI, Shortcuts, Instructions, Models, Skills, MCP,
-  Subagents, Projects, Cloud sync and Remote Hosts (both Experimental in all
-  builds), and Info. Voice may appear between AI and
+  Subagents, Projects, and Cloud sync (Experimental in all builds), and Info. Voice may appear between AI and
   builds with developer mode on; plugin-contributed destinations follow the
   core groups. There is no Import destination.
 - Resize between 800px, 1200px, and 1600px widths; the content cards fill the
@@ -15644,522 +15634,6 @@ are withdrawn with ADR 0165.
 - **Status**: source-contract covered by
   `apps/desktop/test/host-boot-diagnostics.test.mjs`
 
-## Remote Agent Control target scenarios (post-MVP)
-
-The following scenarios require the approved remote harness. They are
-documented now so the protocol and security work has an explicit acceptance
-target. Do not run them against a local desktop or a production Gateway unless
-the request explicitly authorizes that environment. D374 amended every
-scenario in this section to the revised contract: `{ epoch, sequence }`
-cursors, ephemeral deltas, the Host-owned turn queue, the full local approval
-vocabulary, the remote permission ceiling, the Host link relay, and the
-browser cookie profile. D375 re-sequenced the milestones: E2E-231 and
-E2E-232 are the acceptance targets of the scheduled SSH-tunnel and
-integration milestones, while E2E-227 and E2E-228 run when the Gateway and
-browser milestones are scheduled.
-
-#### E2E-221: RACP initialization negotiates capabilities and policy
-
-- **Preconditions**: A test Agent Host and an authenticated client support
-  `RACP-WS` v1. The Host has one visible idle Session and a configured
-  `remoteMaxPermissionMode` and `approvalLifetimeMs`.
-- **Steps**: 1) Connect without initialization and send a request. 2) Send
-  `connection/initialize` with supported bindings and the `turnQueue`,
-  `hostEvents`, and `history` capabilities. 3) Send
-  `notifications/initialized`. 4) Repeat with an unsupported major version.
-  5) Call `host/list` on the direct Host connection.
-- **Expected**: Pre-initialization requests are rejected; the valid handshake
-  returns the negotiated protocol, connection id, principal roles, limits
-  including `maxQueuedTurnsPerSession` and `replayWindowEvents`, the
-  advertised capabilities, and the informational `policy` block; the
-  unsupported major version returns `PROTOCOL_MISMATCH`; `host/list` returns
-  `METHOD_NOT_FOUND` because no Gateway is present.
-- **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §3 and
-  §7.7, `05-security/02-remote-control-security.md` §3
-- **Acceptance**: Security, Quality
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-222: Remote turn streams ordered durable events and live deltas
-
-- **Preconditions**: An authenticated controller is attached to an idle
-  Session with a deterministic fixture Agent whose turn has two model rounds,
-  one tool call, and one compaction.
-- **Steps**: 1) Attach and subscribe from the current cursor. 2) Call
-  `turn/start`. 3) Collect every event envelope until the terminal event,
-  separating durable events (with `sequence`) from ephemeral events (with
-  `afterSequence`). 4) Compare the final snapshot with the state rebuilt from
-  durable events alone. 5) Compare each `payload.event` with the local
-  `AgentEvent` recorded by the desktop for the same turn.
-- **Expected**: `turn/start` returns quickly with a `turnId`; durable
-  sequences are strictly increasing inside one epoch; `item.delta`,
-  `tool.progress`, and `turn.activity` carry `afterSequence` and never a
-  `sequence`; exactly one `turn.completed` is emitted, at the local
-  `agent_end`, and none at the intermediate `turn_end`; the compaction appears
-  as an `item` with `itemType: "compaction"`; the terminal state is immutable;
-  and the final snapshot equals the state reconstructed from durable events
-  plus the content of `item.completed` payloads.
-- **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§5–8,
-  `03-runtime/10-session-state-machine.md`,
-  `02-architecture/05-remote-agent-control.md` §8
-- **Acceptance**: C (conversation & stream), Quality
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-223: Reconnect replays durable events or resynchronizes by epoch
-
-- **Preconditions**: A turn is producing at least five durable events and a
-  long streaming assistant message; the harness can close and reopen the
-  client connection and restart the Host.
-- **Steps**: 1) Record the last applied cursor. 2) Disconnect in the middle
-  of a streaming message. 3) Reconnect and subscribe with `after`. 4) Repeat
-  after evicting the cursor from the bounded replay window. 5) Restart the
-  Host during an idle period and reconnect with the old cursor. 6) Repeat
-  step 3 over `RACP-HTTP` using `Last-Event-ID` in the `epoch:sequence` form.
-- **Expected**: A retained cursor replays every later durable event exactly
-  once and no delta; the snapshot's `activeItems` carry the text streamed
-  before the disconnect; an evicted cursor returns `resync.required` with a
-  complete snapshot; a cursor from the previous epoch returns
-  `CURSOR_EXPIRED` and a snapshot with a new epoch; a durable gap never causes
-  the client to guess or apply out-of-order state; and the SSE path behaves
-  identically.
-- **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§5.3,
-  5.4, 7.2, and 8, `02-architecture/05-remote-agent-control.md` §8
-- **Acceptance**: Recovery, Quality
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-224: Remote approvals carry the local vocabulary and stay host-owned
-
-- **Preconditions**: A Session policy requires a tool approval; the fixture
-  Agent submits a Plan and asks one multi-select asktool question in the
-  same run; Host policy allows remote session grants; a second Session is
-  configured with `permissionMode: "auto"` and the Host ceiling is `ask`.
-- **Steps**: 1) Start the turn from a controller. 2) Observe the tool
-  approval request. 3) Attempt a decision from a viewer, then with a stale
-  revision. 4) Resolve from an authorized approver with `allow-session`.
-  5) Attach a third client after the Plan approval is raised and read its
-  snapshot. 6) Resolve the Plan with `approve` and no `permissionMode`, then
-  with `permissionMode: "accept-edits"`. 7) Answer the input request with one
-  multi-select answer and one `null`. 8) Repeat step 4 after expiry.
-  9) Start a turn on the `auto` Session from a controller without `approver`.
-- **Expected**: The viewer and stale responses fail closed with `FORBIDDEN`
-  and `APPROVAL_STALE`; `allow-session` resumes the turn and a later call of
-  the same tool in that Session needs no approval; the late client's snapshot
-  lists the pending Plan approval; the mode-less approve is rejected and the
-  explicit one queues execution in Agent mode with `accept-edits`; the
-  desktop's own approval card closes when the remote decision lands; the
-  asktool answers reach the Agent as the local `AskToolResolution`; expiry
-  returns `APPROVAL_EXPIRED` and never executes the tool; and the `auto`
-  Session turn reports `effectivePermissionMode: "ask"` and raises an approval
-  while the durable session mode stays `auto`.
-- **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§5.5,
-  7.3, 7.5, and 9, `05-security/02-remote-control-security.md` §§4 and 7,
-  `03-runtime/10-session-state-machine.md`
-- **Acceptance**: E (tools & permissions), Security, Recovery
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-225: A turn continues when its client disconnects and the queue is host-owned
-
-- **Preconditions**: Two authenticated controllers can access the same
-  Session; the fixture Agent has a delayed deterministic turn; the local
-  desktop renderer is open on the same Session.
-- **Steps**: 1) Client A starts the turn. 2) Disconnect A while it is
-  running. 3) Observe the Session from client B. 4) Reconnect A as a viewer.
-  5) From B, call `turn/start` with `admission: "reject_if_busy"`, then with
-  `admission: "queue"` twice. 6) Cancel the second queued turn from B.
-  7) Call `turn/stop` from B. 8) Fill the queue to `maxQueuedTurnsPerSession`
-  and start once more.
-- **Expected**: The turn continues after A disconnects; B observes the same
-  turn and durable sequence; A catches up by cursor; the first start returns
-  `AGENT_BUSY`; the queued starts return `turn.queued` with positions and the
-  desktop renderer shows the same queued prompts; the cancel emits
-  `turn.canceled`; `turn/stop` ends the active turn as `completed` at the
-  next boundary and the remaining queued turn starts; the overflowing start
-  returns `AGENT_BUSY` with `details.queueFull`.
-- **Specs linked**: `02-architecture/05-remote-agent-control.md` §§6, 9,
-  and 10, `03-runtime/19-remote-agent-control-protocol.md` §§7.3–7.4 and 8
-- **Acceptance**: C (conversation & stream), Recovery
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-226: Roles, scopes, and revocation are enforced
-
-- **Preconditions**: One tenant, two Hosts, two Sessions, and principals with
-  viewer, controller, approver, and owner roles exist. A multi-tenant harness
-  profile, when available, adds a second tenant.
-- **Steps**: 1) Try every catalog operation, including `session/history`,
-  `turn/cancel`, and host-scope `events/subscribe`, with each role.
-  2) Substitute a Session, Host, and approval id from the other Host, and
-  from the other tenant when the multi-tenant profile is active. 3) Queue a
-  turn as a controller, then revoke that principal and retry its existing
-  connection.
-- **Expected**: The role matrix is enforced, including the `allow-session`
-  policy row; foreign identifiers return `FORBIDDEN` or `NOT_FOUND` without
-  existence leakage; revocation closes the connection, blocks new mutations,
-  and cancels the revoked principal's queued turn; and audit records identify
-  the denied principal without recording prompt or secret content. The
-  cross-tenant cases are required only under the multi-tenant profile.
-- **Specs linked**: `05-security/02-remote-control-security.md` §§3–9 and
-  §11, `03-runtime/19-remote-agent-control-protocol.md` §§6 and 13
-- **Acceptance**: Security, Quality
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-227: The Host link relays clients behind inbound firewall/NAT
-
-- **Preconditions**: The Agent Host runs behind a test firewall that rejects
-  inbound connections. The Gateway is publicly reachable by two test clients.
-- **Steps**: 1) Enroll the Host with a one-time credential. 2) Establish the
-  outbound mTLS Host link. 3) Attach both clients and run a turn that raises
-  a tool approval. 4) Answer the relayed server request from the client that
-  received it, then attempt to answer it again from the other client.
-  5) Upload an attachment through the Gateway upload target and reference it
-  from a turn. 6) Drop the link and allow it to reconnect. 7) Revoke the Host
-  and attempt re-enrollment with the old credential.
-- **Expected**: No inbound desktop port is opened; the Gateway routes only to
-  the authenticated Host; the approval request is delivered on exactly one
-  logical connection and the second answer returns the stored result with
-  `alreadyResolved`; attachment bytes cross the link in bounded chunks, the
-  Host verifies the hash, and the Gateway's copy is gone after
-  `attachment/complete`; local execution continues across the link
-  interruption and both clients resume from resumable cursors; reconnect does
-  not duplicate the turn; and the revoked credential cannot re-enroll.
-- **Specs linked**: `02-architecture/05-remote-agent-control.md` §5.3,
-  `03-runtime/19-remote-agent-control-protocol.md` §§10 and 11.4,
-  `05-security/02-remote-control-security.md` §§3.2 and 6,
-  `06-delivery/07-remote-control-rollout.md` §2
-- **Acceptance**: Security, Recovery, Quality
-- **Milestone**: Post-MVP
-- **Status**: Draft; unscheduled until the Gateway milestone is scheduled (D375)
-
-#### E2E-228: Shipped bindings and browser profiles preserve semantic behavior
-
-- **Preconditions**: The same deterministic command/event fixture is
-  available through `RACP-WS` and `RACP-HTTP`, and through `RACP-GRPC` only
-  if that reserved binding has shipped. A browser harness can hold a Gateway
-  session cookie.
-- **Steps**: 1) Run the fixture through each shipped binding on the header
-  profile. 2) Disconnect during the event stream. 3) Retry a mutation with
-  the same idempotency key. 4) Compare normalized responses, errors, durable
-  sequences, and final snapshots. 5) From the browser harness, open the
-  WebSocket and the SSE stream on the cookie profile with an allowed Origin,
-  then with a disallowed Origin, then with a token in the URL, then send a
-  mutation without a CSRF token.
-- **Expected**: All shipped bindings accept and reject the same operations,
-  preserve durable event order and terminal state, return the same semantic
-  error codes, and produce one mutation result despite retries; the cookie
-  profile succeeds only with an allowed Origin; the disallowed Origin, the
-  URL token, and the CSRF-less mutation are rejected.
-- **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§11
-  and 14, `05-security/02-remote-control-security.md` §§3.1 and 5,
-  `06-delivery/07-remote-control-rollout.md` §§3–4
-- **Acceptance**: Quality, Recovery, Security
-- **Milestone**: Post-MVP
-- **Status**: Draft; the browser-profile steps are unscheduled until the browser milestone is scheduled (D375); the parity steps run when a second binding ships
-
-#### E2E-229: Attachment and workspace boundaries are enforced remotely
-
-- **Preconditions**: A Session has a project root and private scratch root. A
-  controller can upload one valid fixture and one invalid fixture, directly
-  and through a Gateway relay.
-- **Steps**: 1) Upload bytes with a correct hash and reference the attachment
-  from a turn. 2) Repeat with a wrong hash, oversized body, local absolute
-  path, `file://` URL, and an expired upload target. 3) Repeat step 2 through
-  the Gateway relay. 4) Attempt a tool path outside the Session root.
-  5) Call `project/list` and `session/create` without a path.
-- **Expected**: Only the verified attachment is accepted; invalid uploads
-  fail before turn admission on both paths; no local client path reaches the
-  Host; `project/list` returns labels and ids without absolute paths;
-  `session/create` binds the project by id; and the existing
-  `PATH_OUTSIDE_WORKSPACE` boundary remains authoritative.
-- **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§5.7,
-  7.7, and 10, `05-security/02-remote-control-security.md` §6,
-  `03-runtime/03-tools-and-permissions.md`
-- **Acceptance**: E (tools & permissions), Security
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-230: Failure recovery does not replay admitted work
-
-- **Preconditions**: A deterministic Host, Gateway, and client can inject
-  process, link, and response-loss failures; one turn is running and two are
-  queued.
-- **Steps**: 1) Drop the response after `turn/start` is admitted. 2) Retry
-  with the same idempotency key. 3) Crash the Host during the running turn.
-  4) Restart the Host and reconnect from the last cursor. 5) Drop an approval
-  response after it is accepted and retry it.
-- **Expected**: The first retry returns the original turn; execution occurs
-  once; Host recovery marks the interrupted turn according to the local
-  recovery policy; the reconnect receives a new epoch and a snapshot whose
-  queue is empty, and neither queued turn is started or replayed; no
-  completed item is replayed as a new turn; and the retried approval returns
-  the stored decision with `alreadyResolved` without executing twice.
-- **Specs linked**: `02-architecture/05-remote-agent-control.md` §10,
-  `03-runtime/19-remote-agent-control-protocol.md` §§7–8 and 9.3,
-  `06-delivery/07-remote-control-rollout.md` §4
-- **Acceptance**: Recovery, Security, Quality
-- **Milestone**: Post-MVP
-- **Status**: Draft; remote harness required
-
-#### E2E-REMOTE-MVP: Legacy remote Agent compatibility
-
-- **Preconditions**: Current Desktop and complete same-platform Host bundle,
-  isolated data/profile, and a loopback mock model. No production credentials.
-- **Steps**: Copy an explicitly selected eligible provider and repeat the copy;
-  pair, register a project, create/open an Agent/Ask session and send text. Drop
-  the client connection while a real Bash approval is pending, reconnect and
-  approve once. Read the resulting transcript/file/diff, reject a path outside
-  the project, remove the host and attempt another prompt.
-- **Expected**: Import preserves the default and is idempotent. The command and
-  turn execute once, in the Host project only; stale routing never falls back
-  locally. Snapshot recovery restores pending requests and clears peer-resolved
-  cards. Local workspace/model state is unchanged.
-- **Compatibility coverage**: Existing remote Agent session routing remains
-  covered by `remote-mvp-renderer.test.mjs`; the Settings inventory exposes no
-  session-list or new-session controls. New projects follow E2E-REMOTE-HOME.
-- **Automation**: `scripts/e2e-remote-mvp.mjs` (packaged Host, real Rust/Agent
-  runtime and Desktop main routing, mocked model); `scripts/e2e-remote-mvp-ui.mjs`
-  (real components, mocked IPC). Neither is a full SSH/Desktop acceptance result.
-- **Status**: Automated narrow-MVP scenario. Linux `sshd`, release download,
-  password authentication and full R2 remain separately gated by E2E-231.
-
-#### E2E-REMOTE-HOME: Create and continue a remote workspace as a local project
-
-- **Preconditions**: Isolated Desktop profile, connected Host directory fixtures,
-  a local provider fixture, and local/remote directories with the same basename.
-  No user profile, production host, credentials or paid model calls.
-- **Steps**: Open Settings → Remote Hosts and click **New project** on the
-  intended host. Confirm the shared Create project dialog has Remote selected
-  and that host preselected. Browse through a separate folder dialog,
-  cancel/reopen, navigate parent/child and confirm a directory. Enter a custom
-  name, create, rename and reopen the project. Start a normal local chat, choose
-  a local model and send a request that invokes Read and Bash remotely. Approve
-  locally, cancel a command, disconnect/reconnect and retry explicitly.
-- **Expected**: Focus and drafts survive picker cancellation. Late host responses
-  cannot replace the current host selection. Project metadata and sessions are
-  local and stable after reload, including name/memory/instructions and ordinary
-  sidebar/archive operations. Model requests and provider secrets never appear
-  in remote transport. Only locally admitted workspace tools execute on Host.
-  Equal paths on two hosts or on Desktop never collide. Failed calls never
-  execute locally or replay automatically. Existing remote histories remain readable.
-- **Specs**: `02-architecture/05-remote-agent-control.md`, `04-ux/01-ui-ia.md`,
-  ADR `local-agent-remote-workspace-tools`.
-- **Acceptance / milestone**: Local Agent remote-workspace execution; additive
-  project KV metadata and authenticated workspace-tool endpoints.
-- **Automation**: `remote-project-dialog-user-path.test.mjs`,
-  `remote-workspace-tools.test.mjs`, host-core remote project/relay tests,
-  pi-host workspace-tool tests and Agent runtime remote-workspace tests;
-  `PI_HOST_CORE_BINARY=<candidate binary> node scripts/e2e-local-agent-remote-tools.mjs`
-  runs a local model fixture through production Desktop relay, WebSocket RACP
-  and real Rust Read/Bash execution, asserting zero remote providers, projects
-  and sessions. Both local and remote Rust Hosts are real; the model service
-  and the fixture's user approval action are controlled test boundaries.
-- **Status**: Candidate implementation; real SSH release validation remains the
-  separately provisioned E2E-231 scenario.
-
-#### E2E-231: The desktop drives a remote Host over an SSH tunnel
-
-- **Preconditions**: A Linux test machine runs `sshd` and holds a project
-  the desktop can reach with the user's SSH key. A GitHub Releases fixture
-  serves the `pi-host` bundle for that platform at the desktop's version, a
-  bundle at another version, and a tampered bundle with a wrong checksum.
-  The desktop has one local session open, one user MCP server configured,
-  and one installed plugin whose tool requires workspace access.
-- **Steps**: 1) Add the remote machine from the desktop and let the uploaded
-  bootstrap script download, verify, and start `pi-host` over SSH.
-  2) Observe the pairing exchange and the resulting device token. 3) Create a
-  session under a remote project through `project/list` and
-  `session/create`. 4) Start a turn whose fixture reads, edits, and runs a
-  command in the remote project, and approve the command from the desktop
-  card. 5) Switch the session to Plan mode and back with `session/configure`
-  while idle, then attempt it while a turn runs. 6) Open the files tab and the
-  diff tab for the remote session. 7) Advertise relay from the desktop, run a
-  turn that calls the desktop MCP tool, then close the desktop during a
-  second call. 8) Kill the SSH session mid-turn, restore it, and let the desktop
-  reconnect. 9) Inspect the remote tool catalog. 10) Attempt to connect from a
-  non-loopback address on the remote machine, then with a reused pairing token.
-  11) Point the bootstrap at the tampered bundle, then at the other version,
-  and reconnect.
-- **Expected**: Files change only on the remote machine and the command runs
-  there; the approval card appears in the desktop with the local vocabulary;
-  the remote host-core binds loopback only; `session/configure` succeeds while
-  idle and returns `CONFLICT` while running; files and diff come from the
-  remote session root and a path outside it returns
-  `PATH_OUTSIDE_WORKSPACE`; the desktop MCP tool executes on the desktop and
-  its result reaches the remote transcript, while the second call fails with
-  `TOOL_FAILED` and the turn continues; reconnect resumes by cursor without a
-  duplicate. The remote catalog lists the relayed MCP tool but not the
-  workspace-requiring plugin tool. Non-loopback peers and reused pairing tokens
-  are rejected. Tampered bundles are refused before start; SSH login failures
-  are surfaced safely; version mismatch offers a matching-release recovery.
-  The local session is untouched throughout.
-- **Specs linked**: `02-architecture/05-remote-agent-control.md` §§5.2 and
-  6.3, `03-runtime/19-remote-agent-control-protocol.md` §§6.2, 9.4, and
-  11.1, `05-security/02-remote-control-security.md` §§3.4, 4.3, 5.1, and 7,
-  `06-delivery/07-remote-control-rollout.md` §2
-- **Acceptance**: E (tools & permissions), Security, Recovery, Quality
-- **Milestone**: Post-MVP (rollout R2)
-- **Status**: Draft; remote harness with a Linux SSH target required
-
-#### E2E-REMOTE-SSH-OPTIMIZATION: Verified deployment, local Agent and recovery
-
-- **Preconditions**: Isolated Desktop profile and a Linux x64/arm64 SSH target
-  with `sshd`, POSIX shell, archive/hash tools and kernel `flock`; no system Node,
-  systemd, public listener, production credential or paid model. A controlled
-  release fixture serves a matching Host archive and digest.
-- **Steps**: Install through SSH with remote download; repeat bootstrap and verify
-  immutable installed files are reused. In a separate isolated account, block
-  remote release access and verify one bounded Desktop-download/SSH-upload path.
-  Corrupt the archive and alter an installed file; verify integrity failures do
-  not fall back or replace a working install. Reboot/kill the Host and repeat
-  readiness; rotate Host identity and revoke a device token. Create a local
-  project bound to the remote workspace, use local model credentials and remote
-  `AGENTS.md` with local global instructions, then run Read and permissioned Bash.
-  Drop SSH during Write and inspect the remote file before any manual retry.
-  Exercise offline project browsing and the Settings connection status labels.
-  Repoint the fixture release so the paired Host no longer matches the desktop,
-  then select a remote folder and verify the Host is realigned over the same
-  verified install, re-paired in place and connected without removing it.
-- **Expected**: Bundled Node starts the Host without a system Node or remote
-  release access. Reuse validates the external release receipt and installed
-  manifest; failed staging leaves the previous `current` intact. Daily readiness
-  starts/reuses the same Host without re-pairing, resetting credentials, killing
-  another client’s Host or replaying tools. Identity/authentication failures stop
-  automatic retry. Local model requests, API keys, sessions and permissions stay
-  local; workspace tools/files and root-only repository instructions come from
-  the remote canonical root. A lost mutation reply reports
-  `REMOTE_MUTATION_OUTCOME_UNKNOWN` and is not replayed or executed locally. A
-  Host that falls behind the desktop release is realigned over the same verified
-  install and re-paired in place — once per release per host, and again on an
-  explicit user reconnect — while a Host that still cannot serve this desktop
-  keeps the upgrade message instead of looping or dropping the pairing.
-- **Automation**: `remote-host-realign.test.mjs`,
-  `remote-host-supervisor.test.mjs`, SSH bootstrap shell,
-  packaging, artifact transfer, concurrent readiness/auth lifecycle and UI
-  contract suites; `PI_HOST_CORE_BINARY=<candidate binary> node
-  scripts/e2e-local-agent-remote-tools.mjs` covers local model/instructions
-  through real loopback RACP and Rust Read/Bash, but is not SSH qualification.
-- **Acceptance**: Security, Recovery, Quality; release remains gated on the
-  real Linux SSH run and a new matching Desktop/Host release. This scenario does
-  not claim reverse-relay, interactive-terminal or complete R2 acceptance.
-- **Status**: Candidate implementation; Linux SSH and release qualification
-  pending.
-
-#### E2E-REMOTE-HOST-ssh-password-authentication
-
-- **Preconditions**: Settings → Remote Hosts is available with its Experimental
-  badge, independently of developer mode. A Linux test machine runs `sshd` with
-  `PasswordAuthentication yes` and `PubkeyAuthentication no`, so the login is
-  only reachable with a password; the user's local SSH agent holds no usable key
-  for it. A GitHub Releases fixture serves the `pi-host` bundle for that platform
-  at the desktop's version. A second machine accepts the user's key only.
-- **Steps**: 1) In Settings → Remote Hosts, open the Add form's SSH tab, choose
-  a local private-key file in key mode, and confirm its path is displayed. Cancel
-  a second file selection and confirm the existing choice remains; select the
-  same file again and confirm it can be reselected. Clear the selection once to
-  confirm the SSH agent/config fallback is available, then choose the key again.
-  2) Switch the authentication mode to password, confirm the identity-file
-  picker is replaced by a masked password field, and reveal it once.
-  3) Try to submit an empty password. 4) Point the form at the
-  password-only machine, enter the password, and bootstrap it.
-  5) Quit the desktop, relaunch it, and let the host reconnect.
-  6) Change the saved password to a wrong value through a re-pair, then force a
-  reconnect. 7) Bootstrap the key-only machine with a password supplied.
-  8) Inspect the desktop's process arguments and `remote-hosts.json` while a
-  password-authenticated host is connected. 9) Attempt to submit a password
-  containing a newline through the IPC channel directly.
-- **Expected**: Key mode lets the user choose a local identity file; its path
-  is read-only in the form and is passed to the existing `ssh -i` flow. The app
-  never reads or uploads the key contents. Cancel preserves the prior choice, the
-  same file can be selected again, and Clear returns to SSH agent/config lookup.
-  The key-authenticated SSH behavior remains unchanged: `BatchMode=yes` and no
-  credential file anywhere. In password mode the picker is replaced by a masked
-  password field, the reveal toggle shows and re-hides the value, and an
-  empty password keeps the submit disabled. The password-only machine installs
-  and pairs. After the relaunch the host reconnects with no prompt, proving the
-  saved credential is used. The wrong password yields exactly one failed attempt
-  per connect (no helper-driven retry storm) and the host shows as offline rather
-  than crashing the app or showing a rejected-login dialog. The Settings toast
-  carries ssh's last stderr line (for example `Permission denied`), not a bare
-  exit code 255. The key-only machine fails under password mode because that
-  mode sets `PubkeyAuthentication=no`; a user with a key picks key mode. No
-  `ssh` argument contains the password, no askpass file or directory remains
-  after the connect completes, and the on-disk record stores the password only
-  as keychain ciphertext — never in cleartext. A password containing a newline
-  is refused with `INVALID_ARGUMENT` before any remote command runs.
-- **Specs linked**: `05-security/02-remote-control-security.md` §§3.4 and 13
-  (gate 21), `02-architecture/05-remote-agent-control.md` §5.2,
-  `06-delivery/07-remote-control-rollout.md` §2
-- **Acceptance**: Security, D (surfaces), Quality
-- **Milestone**: Post-MVP (rollout R2b)
-- **Status**: Draft; remote harness with a password-only Linux SSH target
-  required. The chooser control is covered by
-  `apps/desktop/test/settings-remote-hosts.test.mjs`; the SSH credential seam is
-  covered offline by `apps/desktop/test/remote-host-ssh-password.test.mjs`.
-
-
-#### E2E-REMOTE-HOST-settings-compact-inventory
-
-- **Preconditions**: The desktop Settings window can open. No paired remote
-  host is required. Developer mode is off in persisted settings. The isolated
-  renderer harness can return a successful pair result without network access.
-- **Steps**: 1) Open Settings with developer mode off and confirm Remote Hosts
-  and its search hits are available. 2) Open the page and confirm the rail and
-  title carry the Experimental badge. 3) Confirm the SSH and Pair action row is
-  above the inventory and neither dialog is open. Open SSH; verify the dialog is
-  named, modal, and focuses its first field. Cancel and confirm focus returns to
-  SSH. Open Pair, submit the fixture pairing form, and confirm success closes
-  the dialog and clears the draft. Change language and confirm action labels
-  update. Reopen Pair, enter a draft, cancel, and confirm the dialog closes and
-  the draft clears. Open SSH password mode, enter a fixture password, cancel,
-  reopen, and confirm the password is empty. Press Escape and verify the dialog
-  closes and focus returns to SSH. 4) Toggle developer mode and confirm the
-  destination stays selected and available. 5) On a paired SSH host, open the
-  historical sessions browser and verify model-copy and remote-create controls
-  are absent. New workspace creation stays on Home.
-- **Expected**: Experimental availability is consistent across packaged and
-  development builds. Add actions precede inventory; the forms open in the
-  shared modal surface, one at a time. Cancel, Escape, backdrop dismissal, and
-  successful submission close the dialog and clear drafts; focus returns to the
-  initiating action. Existing pairing toasts remain. The inline browser
-  preserves existing remote histories; new SSH workspace projects use the
-  local model and project controls from Home.
-- **Specs linked**: `04-ux/06-settings-ia.md` §1, §3,
-  `06-delivery/07-remote-control-rollout.md` §2 R2,
-  `02-architecture/05-remote-agent-control.md` §5.2
-- **Acceptance**: D (surfaces), Quality
-- **Milestone**: Post-MVP (rollout R2b)
-- **Status**: Offline coverage in `settings-remote-hosts.test.mjs` and
-  `remote-mvp-renderer.test.mjs`; isolated Electron/Chromium interaction coverage
-  in `scripts/e2e-remote-mvp-ui.mjs`, including disclosure, success and cancel
-  paths. Real SSH acceptance is separate.
-
-#### E2E-232: The outbound messaging integration relays events and commands
-
-- **Preconditions**: A Host runs with the integration adapter configured
-  against a webhook sink and a long-polling bot fixture, with one linked chat
-  and one unlinked chat. No inbound port is open on the Host machine.
-- **Steps**: 1) Run a turn to completion. 2) Start a turn that raises a tool
-  approval and leave it pending. 3) Send the stop command from the linked
-  chat during a running turn. 4) Send the same command from the unlinked
-  chat. 5) Make the webhook sink return errors for one minute, then recover.
-  6) Inspect every payload delivered.
-- **Expected**: The sink and the bot receive redacted summaries of
-  `turn.completed` and `approval.requested` with ids and bounded summary
-  text only; the linked chat's stop maps to `turn/stop` under the linked
-  principal's roles and the turn ends at the next boundary; the unlinked
-  chat's command has no effect and is audited; delivery failures are retried
-  within the bound and never delay or block the turn; and the Host opens no
-  listener.
-- **Specs linked**: `02-architecture/05-remote-agent-control.md` §4,
-  `06-delivery/07-remote-control-rollout.md` §2 (R3),
-  `05-security/02-remote-control-security.md` §10
-- **Acceptance**: Security, Quality
-- **Milestone**: Post-MVP (rollout R3)
-- **Status**: Draft; integration fixture required
-
 ## Trusted extension scenarios (R7 v1)
 
 The following scenarios are the acceptance targets of D387 / ADR 0214 and
@@ -17636,13 +17110,13 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Steps:** Refresh the session list, open the project-local session, and fork
   it. Repeat list and open for the absolute global directory. Refresh the
   relative global fixture once with no known project and once after that
-  project is known, including a remote project id in the known set.
+  project is known.
 - **Expected:** The project-local session and the default-root session both
   appear. The nested file and the escaping symlink do not. Opening the
   project-local session returns its transcript. Fork publishes one new JSONL
   beside the parent and does not rewrite the parent. The absolute global
   directory is listed without a project path. The relative global directory is
-  listed only for the known local project. Remote project ids are ignored.
+  listed only for the known local project.
   Untrusted project resources stay browseable and read-only.
 - **Specs:** runtime §12; storage §12; security §12; ADR 0254.
 - **Status:** Source-regression covered by
@@ -19180,13 +18654,11 @@ host-created files. The full app's file-preview viewer is covered separately.
 
 - **Preconditions**: At least two local project groups with sessions, one of
   them with a running turn (and optionally a session waiting for a
-  permission prompt), plus a connected remote host group with a running
-  session. Settings → General → Sidebar switches are at their defaults.
+  permission prompt). Settings → General → Sidebar switches are at their defaults.
 - **Steps**:
   1. Start a turn in one project and collapse that project group.
   2. Inspect the collapsed header, then expand it again.
-  3. Start a second concurrent turn in a different project and a turn in the
-     remote host's project.
+  3. Start a second concurrent turn in a different project.
   4. Open Settings → General → Sidebar and turn off **Show running activity
      on projects**, then re-check the sidebar.
   5. Turn the master switch back on and turn on **Activity rail**.
@@ -19196,7 +18668,7 @@ host-created files. The full app's file-preview viewer is covered separately.
 - **Expected**: A project with live work marks its header — the collapsed
   header shows only the count badge by default; the activity rail is off.
   Running and permission-waiting counts are separate figures and never merge
-  into one number. The remote host group shows the same default. Turning on the
+  into one number. Turning on the
   activity rail displays it alongside the badge. The master switch removes
   both affordances at once and leaves the two sub-switches disabled while
   retaining their stored value, so
@@ -19272,8 +18744,7 @@ host-created files. The full app's file-preview viewer is covered separately.
   price toast instead. Step 3 clears the mark and the field. Step 4 refuses
   with the model-settings hint and stores nothing. Step 5 keeps the switch on
   the fork and across restart. Subagent and compaction requests never carry
-  the field. Remote sessions refuse `/fast`. A trusted extension that switches
-  the session to its own Responses model sends its next request without the
+  the field. A trusted extension that switches the session to its own Responses model sends its next request without the
   field.
 - **Specs linked**: `03-runtime/11-provider-model-system.md`,
   `03-runtime/04-data-storage.md` (v27), `04-ux/04-builtin-commands.md`,
@@ -19341,44 +18812,11 @@ host-created files. The full app's file-preview viewer is covered separately.
   and `plugin-composer-suggestion.test.mjs`; the rendered journey remains a
   manual/Electron check when this surface changes.
 
-### E2E-REMOTE-FILE-MANAGER: Scoped remote plugin reads
-
-Run `node scripts/e2e-remote-file-manager.mjs` to validate the shipped copy in
-`apps/desktop/resources/plugins/pi.file-manager`. This is the release acceptance
-path: passing against a separate development plugin does not prove the bundled
-user path is repaired. The runner records the loaded directory in its output.
-An optional `<built-file-manager-directory>` argument selects the companion
-plugin's rebuilt `views/` or unpacked official PluginPack artifact for development
-validation only. Before accepting #1711, update the bundled release, its upstream
-tag/commit and per-file checksums, then rerun the default path on the updated PR
-integration candidate.
-
-A development integration may exercise a Desktop hotfix in that actual bundled
-directory, with its immutable source commit, local patch and artifact checksums
-recorded honestly in `UPSTREAM.md`. A passing hotfix journey does not claim that
-the companion upstream release or the maintainer's final acceptance is complete.
-`PI_FILE_MANAGER_QA_DIR` may point to an existing plugin `tests/electron`
-installation providing Playwright; `PI_ELECTRON_BINARY` selects an existing
-compatible Electron runtime. `PI_E2E_ARTIFACTS` optionally preserves screenshots.
-
-The isolated production plugin process and `file://` view use Desktop's actual
-SDK broker, durable-binding reader, loopback RACP transport and Host filesystem
-service. Only the fixture's project-record lookup and authentication bootstrap
-are supplied by the harness. The remote fixture root is registered explicitly
-outside the Host folder picker's browse root. Verify nested listings,
-text/image bytes, hidden credentials, read-only editor/save/menu controls,
-visible disconnect errors and refresh recovery, rejected late previews and
-ancestor opens after a project switch, and restored local
-editing/Browser/editor detection. No model, user profile or external SSH server
-participates. Real SSH transport and native Windows/Linux behavior require
-their separate platform acceptance.
-
 ### E2E-GENUI-inline-visualization-card: a visualization renders inline and stays sandboxed
 
 - **Preconditions**: The app is running with a local Agent session, Settings →
   AI → Inline visualizations switched on, and the builtin
-  `pi-desktop/visualize` skill enabled. A second session uses a remote
-  workspace.
+  `pi-desktop/visualize` skill enabled.
 - **Steps**: 0) With the switch off (the default), ask for a chart and confirm
   no directory, skill, or card appears; then switch it on. 1) Ask for an
   interactive chart (for example "show a slider that
@@ -19387,7 +18825,7 @@ their separate platform acceptance.
   card's expand button, then Esc. 5) Ask the model to write a non-`.html` file
   into the visualization directory, and to write a fragment that calls
   `fetch("https://example.com")`. 6) Fork the session, then delete the source
-  session. 7) Repeat step 1 in the remote session. 8) Relocate the data directory,
+  session. 7) Relocate the data directory,
   then fork a transcript that still names its old visualization path. 9) Try
   redirected visualization roots and a `.html` FIFO, and open two document
   URLs from callers that omit the iframe sandbox. 10) Expand a card while
@@ -19410,7 +18848,7 @@ their separate platform acceptance.
     iframe sandbox cannot read another session's DOM.
   - Expanded and inline frames share the eight-frame quota, and the expanded
     card's original inline control state remains unchanged.
-  - The remote session gets no visualization directory or skill.
+
 - **Coverage**: `pnpm test:e2e:gen-ui` runs the offline Electron card journey,
   including real protocol responses, bundled assets, the preloaded `viz`
   helpers (`viz.chart` sizing, `viz.render` charts and their date, year,

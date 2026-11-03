@@ -32,7 +32,6 @@ const { registerSessionIpc } = load("../../electron/main/ipc/session-ipc.ts", {
   "@pi-desktop/shared": shared,
   "../importers": {},
   "../services/session-collaboration": {},
-  "../bootstrap/remote-hosts.js": {},
   "../services/session-search": {},
 });
 

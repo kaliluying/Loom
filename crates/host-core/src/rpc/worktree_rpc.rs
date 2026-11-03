@@ -30,28 +30,6 @@ pub(super) fn to_rpc(error: WorktreeError) -> JsonRpcError {
     }
 }
 
-/// Code of a refusal to isolate a remote-host project: its path names a
-/// workspace on another machine, not a local git checkout.
-const REMOTE_UNSUPPORTED: &str = "WORKTREE_REMOTE_UNSUPPORTED";
-
-/// Isolated sessions need a local checkout; remote-host projects run their
-/// tools on the remote machine and are refused before anything is created.
-pub(super) fn ensure_local_project(
-    db: &crate::db::Database,
-    project_path: &str,
-) -> Result<(), JsonRpcError> {
-    let remote = db
-        .remote_workspace_for_path(project_path)
-        .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-    match remote {
-        Some(_) => Err(to_rpc(WorktreeError::new(
-            REMOTE_UNSUPPORTED,
-            "isolated sessions are not available for remote projects",
-        ))),
-        None => Ok(()),
-    }
-}
-
 fn str_param<'a>(params: &'a Value, name: &str) -> Result<&'a str, JsonRpcError> {
     params
         .get(name)
@@ -72,14 +50,6 @@ pub(super) async fn handle(
         // (PRD R6) and the "uncommitted changes are not included" notice (R2b).
         "worktree.probe" => {
             let project = str_param(&params, "projectPath")?;
-            if let Err(error) = ensure_local_project(&state.lock().await.db, project) {
-                let data = error.data.unwrap_or_default();
-                return Ok(json!({
-                    "available": false,
-                    "errorCode": data["errorCode"],
-                    "message": error.message,
-                }));
-            }
             match probe::probe(&git, Path::new(project)).await {
                 Ok(_) => {
                     let dirty = !merge::worktree_status(&git, Path::new(project))

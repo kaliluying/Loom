@@ -49,7 +49,6 @@ test("session Copy menu exposes id, scratch path, and link", () => {
   assert.match(sidebarSource, /id: "copy-conversation-id"/);
   assert.match(sidebarSource, /id: "copy-session-path"/);
   assert.match(sidebarSource, /api\.getSessionScratchPath\(session\.id\)/);
-  assert.match(sidebarSource, /if \(isRemoteSession\(session\)\) return/);
   assert.match(sidebarSource, /id: "copy-session-link"/);
   assert.match(sidebarSource, /formatSessionLink\(session\.id\)/);
   assert.match(sidebarSource, /navigator\.clipboard\.writeText\(value\)/);

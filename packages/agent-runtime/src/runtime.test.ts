@@ -177,7 +177,6 @@ function createRuntime(
     compactionSettings: ContextCompactionSettings;
     compactionStrategy: CompactionStrategy;
     projectPath: string;
-    remoteWorkspace: { hostKey: string; path: string };
     workspaceRoot: string;
     scratchDir: string;
     visualizationsDir: string;
@@ -211,7 +210,6 @@ function createRuntime(
     compactionSettings: overrides.compactionSettings,
     compactionStrategy: overrides.compactionStrategy,
     projectPath: overrides.projectPath,
-    remoteWorkspace: overrides.remoteWorkspace,
     workspaceRoot: overrides.workspaceRoot,
     scratchDir: overrides.scratchDir,
     visualizationsDir: overrides.visualizationsDir,
@@ -13233,24 +13231,6 @@ describe("inline image placement", () => {
 });
 
 
-describe("local runtime with a remote tool workspace", () => {
-  it("keeps the local model and dispatches workspace tools through the Host without local instruction probes", async () => {
-    const call = vi.fn(async (method: string) => {
-      if (method === "tools.execute") return { ok: true, content: "remote contents" };
-      throw new Error(`Unexpected local workspace access: ${method}`);
-    });
-    const runtime = createRuntime({ host: { call }, remoteWorkspace: { hostKey: "ssh", path: "/remote/project" }, scratchDir: "/local/scratch" });
-    const result = await runtimeTool(runtime, "Read").execute("remote-read", { path: "README.md" }, undefined, undefined);
-    expect(result.content).toContainEqual({ type: "text", text: "remote contents" });
-    expect(call.mock.calls.map(([method]) => method)).toEqual(["tools.execute"]);
-    const internals = runtime as unknown as { projectPath: string; provider: RuntimeProviderConfig; agent: Agent };
-    expect(internals.projectPath).toBe("/remote/project");
-    expect(internals.provider.id).toBe(provider.id);
-    expect(internals.agent.state.systemPrompt).not.toContain("/local/scratch");
-    await runtime.dispose();
-  });
-});
-
 describe("inline visualization directory (ADR gen-ui-inline-visualization)", () => {
   const systemPrompt = (runtime: DesktopAgentRuntime): string =>
     (runtime as unknown as { agent: { state: { systemPrompt: string } } }).agent.state
@@ -13265,17 +13245,11 @@ describe("inline visualization directory (ADR gen-ui-inline-visualization)", () 
     await runtime.dispose();
   });
 
-  it("omits the directory when none is provisioned or the workspace is remote", async () => {
+  it("omits the directory when none is provisioned", async () => {
     const none = createRuntime({});
-    const remote = createRuntime({
-      remoteWorkspace: { hostKey: "ssh", path: "/remote/project" },
-      visualizationsDir: "/data/visualizations/session-1",
-    });
-    for (const runtime of [none, remote]) {
-      expect(systemPrompt(runtime)).not.toContain("Visualization directory");
-      expect(systemPrompt(runtime)).not.toContain("/data/visualizations");
-      await runtime.dispose();
-    }
+    expect(systemPrompt(none)).not.toContain("Visualization directory");
+    expect(systemPrompt(none)).not.toContain("/data/visualizations");
+    await none.dispose();
   });
 });
 

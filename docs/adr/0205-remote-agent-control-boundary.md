@@ -1,6 +1,7 @@
 # ADR 0205: Remote Agent Control Uses a Dedicated Host Boundary
 
-- Status: Accepted for implementation (post-MVP); amended by D374 and D375
+- Status: Retired; remote Host/headless product chain removed
+- Retired by: removal of the remote Host/headless product chain
 - Date: 2026-09-09
 - Decision: D373 (amended by D374 and D375)
 - Related: ADR 0004, ADR 0011, ADR 0203, ADR 0165,

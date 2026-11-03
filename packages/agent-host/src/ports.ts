@@ -8,14 +8,10 @@ import type {
   RacpRole,
 } from "@pi-desktop/shared";
 
-/** Who is calling. The local desktop uses an `owner` principal with `pairedDevice`. */
+/** Who is calling inside the local Agent Host. */
 export type Principal = {
   subject: string;
   roles: RacpRole[];
-  /** The SSH-paired desktop device, exempt from the remote ceiling by default. */
-  pairedDevice?: boolean;
-  /** Set when Host policy lets approvers use the session's own mode. */
-  approverOverride?: boolean;
   connectionId?: string;
 };
 

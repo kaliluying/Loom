@@ -300,7 +300,7 @@ test("project rows expose folder actions and full-path hover", () => {
   assert.match(globalStyles, /\.ui-tooltip-path\s*\{[^}]*width:\s*max-content/);
   assert.match(globalStyles, /\.ui-tooltip-path\s*\{[^}]*max-width:\s*min\(420px,\s*calc\(100vw - 16px\)\)/);
   // The hover text and its accessible description name the path the project
-  // really lives at: the remote workspace path for a remote project.
+  // really lives at.
   assert.match(sidebarSource, /className="sr-only">\s*\{entry\.displayPath \?\? entry\.path\}/);
 });
 

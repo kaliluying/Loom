@@ -31,10 +31,7 @@ export type ComposerIpcDependencies = {
   }>>;
 };
 
-export type ComposerCommandOptions = {
-  /** The session runs on a remote host, so local-only builtin skills are left out. */
-  remote?: boolean;
-};
+export type ComposerCommandOptions = Record<never, never>;
 
 export type ComposerCommandService = {
   buildComposerCommands: (
@@ -55,11 +52,9 @@ export function createComposerCommandService({
 }: Omit<ComposerIpcDependencies, "registrar" | "optionalWorkspaceRoot">): ComposerCommandService {
   const loadComposerSkillCommands = async (
     root: string | null,
-    remote: boolean,
   ): Promise<ComposerCommand[]> => {
     const builtins = builtinSkills({
       workspacePath: root,
-      remote,
       pluginPaths: plugins.listLoaded().map((loaded) => loaded.path),
       disabledIds: await disabledBuiltinSkills(),
     });
@@ -124,7 +119,7 @@ export function createComposerCommandService({
       description: command.description ?? command.extensionLabel,
       id: trustedExtensionCommandId(command.name),
     }));
-    const skillCommands = await loadComposerSkillCommands(root, options.remote === true).catch(() => []);
+    const skillCommands = await loadComposerSkillCommands(root).catch(() => []);
     const statuses = userMcp?.listStatuses() ?? [];
     const ready = new Set(statuses
       .filter((status) => status.state === "ready" && status.toolCount > 0)

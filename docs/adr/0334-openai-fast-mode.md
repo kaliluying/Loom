@@ -35,7 +35,7 @@ in model settings.
    additive, v25 backup). `session.create` and `session.configure` accept an
    optional boolean `fastMode`; omission keeps the stored value. Forks copy it;
    scheduled runs and delegated workers start off. A draft carries it into the
-   session its first prompt creates. Remote sessions refuse it.
+   session its first prompt creates.
 3. **`/fast` only works on a configured model.** When the selected model's
    wire cannot carry the tier or the model is not allowed, `/fast` stores
    nothing and points to Settings → Models → Advanced, in either direction. A

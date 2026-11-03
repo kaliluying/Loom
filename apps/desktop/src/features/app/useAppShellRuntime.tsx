@@ -16,7 +16,6 @@ import { installRendererApi } from "../../capture/renderer-api";
 import { StartupSplash } from "../../components/StartupSplash";
 import { api } from "../../lib/api";
 import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
-import { subscribeRemoteInteractions } from "../../lib/remote-interactions";
 import { playNotificationChime } from "../../lib/notification-sound";
 import {
   clampSidebarWidth,
@@ -87,7 +86,7 @@ export function useAppShellRuntime() {
   const workPanelVisible = workPanelOpen;
 
   useEffect(() => {
-    if (!ready || !activeSessionId || activeSessionId.startsWith("remote:")) return;
+    if (!ready || !activeSessionId) return;
     const state = useAppStore.getState();
     const tabs = state.workPanelContexts[activeSessionId]?.tabs ?? state.workPanelTabs;
     let current = true;
@@ -788,7 +787,6 @@ export function useAppShellRuntime() {
         })
         .catch(() => undefined);
     });
-    const offRemoteInteractions = subscribeRemoteInteractions();
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();
       const revealImportedProjects =
@@ -953,7 +951,6 @@ export function useAppShellRuntime() {
       offNotificationChanged();
       offComposerSuggestion();
       offSessionsChanged();
-      offRemoteInteractions();
       offNotificationActivated();
       window.removeEventListener("keydown", onKey);
     };

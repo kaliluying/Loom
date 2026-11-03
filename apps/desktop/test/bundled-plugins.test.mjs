@@ -23,7 +23,7 @@ const view = read(`${FILE_MANAGER}/views/index.html`);
 const viewBundle = read(`${FILE_MANAGER}/views/assets/index.js`);
 const upstream = read(`${FILE_MANAGER}/UPSTREAM.md`);
 const panelSource = read("src/components/workpanel/WorkPanel.tsx");
-const hostProcessSource = read("electron/main/host-process.ts");
+const hostProcessSource = read("electron/main/python-host-process.ts");
 const packageJson = JSON.parse(read("package.json"));
 
 test("the file view ships as an ordinary plugin, not a privileged one", () => {
@@ -87,7 +87,6 @@ test("the vendored copy stays traceable to its upstream release", () => {
   // silent edit cannot pass as the released artifact or documented patch.
   for (const file of [
     "main.js",
-    "remote-workspace.js",
     "README.md",
     "CHANGELOG.md",
     "views/index.html",
@@ -188,5 +187,5 @@ test("bundled plugins are packaged and located at runtime", () => {
   // Electron resolves the directory and hands it over.
   assert.match(hostProcessSource, /function resolveBuiltinPluginsDir\(\)/);
   assert.match(hostProcessSource, /PI_DESKTOP_BUILTIN_PLUGINS_DIR/);
-  assert.match(hostProcessSource, /join\(process\.resourcesPath \|\| "", "plugins"\)/);
+  assert.match(hostProcessSource, /join\(process\.resourcesPath, "plugins"\)/);
 });

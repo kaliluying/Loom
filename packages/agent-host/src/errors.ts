@@ -1,4 +1,3 @@
-import type { RacpRemoteError } from "@pi-desktop/shared";
 import { RACP_ERROR_CODES, type RacpErrorCode } from "@pi-desktop/shared";
 
 /**
@@ -20,15 +19,6 @@ export class RacpError extends Error {
     this.details = options.details;
   }
 
-  toRemoteError(traceId: string): RacpRemoteError {
-    return {
-      code: this.code,
-      message: this.message,
-      retriable: this.retriable,
-      traceId,
-      ...(this.details === undefined ? {} : { details: this.details }),
-    };
-  }
 }
 
 export function racpError(

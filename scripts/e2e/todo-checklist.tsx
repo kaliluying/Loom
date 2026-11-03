@@ -180,11 +180,6 @@ window.todoChecklistProbe = async () => {
   assert((await action("readCount") as number) > readsBefore, "Recovery must use the real todos.get transport");
   checks.push("initial-read-failure-ready-recovery");
 
-  const reads = await action("readCount") as number;
-  await mount("remote:fixture");
-  await frame();
-  assert(!dock(), "Remote session must not show local checklist");
-  assert(await action("readCount") === reads, "Remote session must skip local SQLite recovery");
   unsubscribe();
   flushSync(() => root.unmount());
   return { ok: true, checks, normalization: { unicodeScalars: [...normalized.todos[0].content].length,

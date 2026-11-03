@@ -1,6 +1,6 @@
 # ADR: Local Agent and model requests for remote workspaces
 
-- Status: Accepted for implementation
+- Status: Retired with the remote Host/headless product chain
 - Date: 2026-10-11
 - Supersedes the new-project execution choice in [Remote home workflow](remote-project-home-workflow.md)
 - Related: [Logical project groups](0249-chatgpt-style-logical-project-groups.md)

@@ -1,6 +1,7 @@
 # ADR 0293: SSH password authentication for the remote-host bootstrap
 
-- Status: Accepted
+- Status: Retired; remote Host/headless product chain removed
+- Retired by: removal of the remote Host/headless product chain
 - Date: 2026-09-19
 - Decision: D454
 - Amends: [ADR 0292](0292-ssh-remote-host-bootstrap.md) — its "no SSH secret is

@@ -1,7 +1,6 @@
 # Python Host capability migration slice
 
-- Status: macOS/Linux desktop uses Python Host for migrated local capabilities;
-  Rust remains for remote/headless-only boundaries
+- Status: macOS/Linux desktop uses Python Host for migrated local capabilities
 - Date: 2026-10-29
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
   through [0346](../../adr/0346-python-project-group-capability-migration.md)
@@ -10,8 +9,8 @@
 ## Ownership and compatibility
 
 The macOS/Linux desktop starts the Python Host and Node Agent Runtime. The local
-Windows desktop path is unsupported. Rust remains available for remote/headless
-Host boundaries. All thirteen `configSync.*` RPCs are served by the Python Host
+Windows desktop path is unsupported. All thirteen `configSync.*` RPCs are
+served by the Python Host
 through the current Python Host Bridge.
 The Python Host owns the migrated SQLite database (schema version 17); it
 upgrades an isolated copy of the shipped Rust database before serving requests
@@ -55,8 +54,7 @@ move an active operation to another project. Host archive/restore is not
 introduced: the existing renderer-local archive/restore presentation remains
 unchanged. Electron Main now routes local project-group CRUD, memory,
 instructions, and context through the Python Host after Python Host startup.
-Remote project groups remain Rust-owned where the remote boundary
-requires it. Main persists ownership intent at
+Main persists ownership intent at
 `python-host/project-groups-owner-v1` before importing. The marker, or an
 existing `python-host/host.sqlite` from a pre-marker development build, prevents
 local fallback even if a cold Main restart cannot start Python or import groups.
@@ -346,7 +344,7 @@ flag injects one Host commit failure so the exact proposal can be retried
 without a model-controlled fault trigger or a real Provider call.
 
 Lease renewal, Runtime generation restart fencing and reconnect adoption remain
-Ticket 05 scope. Remote/headless Rust startup remains unchanged.
+Ticket 05 scope. Local Rust startup remains unchanged.
 
 ## Ticket 05: lease renewal and restart fencing
 
@@ -414,7 +412,7 @@ Runtime-consumable tool errors without opening a second filesystem path in
 Electron Main or the Runtime. Approved reads return bounded text, truncation,
 and the content digest. The deterministic SSE fixture covers denied Read,
 grant, successful Read, revocation, stale-owner rejection, and terminal Turn
-completion. Remote/headless Rust startup remains unchanged.
+completion. Local Rust startup remains unchanged.
 
 ## Acceptance
 

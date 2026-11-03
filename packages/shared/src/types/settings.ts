@@ -198,8 +198,7 @@ export type AppSettings = {
    * system prompt carries no visualization directory, the
    * `pi-desktop/visualize` skill is withheld from the catalog and the `/` menu,
    * and an existing `::visualize` reference line is hidden without loading a
-   * card. `true` opts in for local sessions; remote-host sessions stay without
-   * it because their tools write on the remote machine.
+   * card. `true` opts in for local sessions.
    */
   inlineVisualizations?: boolean;
   /**

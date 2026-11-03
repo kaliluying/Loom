@@ -111,16 +111,6 @@ test("/fast points to model settings instead of toggling a stale switch on an un
   assert.deepEqual(toasts, [{ message: en.chat.fastModeNotAllowed, variant: "warning" }]);
 });
 
-test("/fast refuses remote sessions", async (t) => {
-  const { configures, toasts } = setup(t, {
-    sessions: [session(codex, "gpt-codex", { id: "remote:host:s1", source: "remote" })],
-    activeSessionId: "remote:host:s1",
-  });
-  await runPaletteCommand("builtin.session.fast");
-  assert.equal(configures.length, 0);
-  assert.equal(toasts[0].message, en.chat.fastModeRemote);
-});
-
 test("/fast on the new-task draft carries the switch into the created session", async (t) => {
   const { configures, creates } = setup(t, {});
   await runPaletteCommand("builtin.session.fast");

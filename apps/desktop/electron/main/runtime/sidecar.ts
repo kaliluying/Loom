@@ -381,8 +381,7 @@ export function createSidecarRuntime({
   s.setProjectInstructionResolver(async ({ sessionId, projectPath, path }) => {
     // The root is registered by Electron main from the host-owned session
     // record. The sidecar can provide a target path, never an arbitrary root.
-    const instructions = projectPath?.startsWith("remote-project:")
-      ? await loadInstructionChain(undefined) : await loadInstructionChain(projectPath, path);
+    const instructions = await loadInstructionChain(projectPath, path);
     const projectGroupHost = runtimeState.projectGroupHost ?? runtimeState.host;
     if (!projectPath || !projectGroupHost) return instructions;
     // An isolated session registers its worktree as the root (ADR 0329); the

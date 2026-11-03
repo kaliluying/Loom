@@ -35,8 +35,8 @@ describe("session links", () => {
   it("ignores prose, other schemes and remote ids", () => {
     expect(parseSessionLinks("")).toEqual([]);
     expect(parseSessionLinks("no links here")).toEqual([]);
-    // A remote session id carries a colon, so it never parses as a local link.
-    expect(parseSessionLinks("pi-desktop://session/remote:abc")).toEqual([]);
+    // Session link ids cannot contain separators or deeper paths.
+    expect(parseSessionLinks("pi-desktop://session/session:abc")).toEqual([]);
     expect(parseSessionLinks("https://example.com/session/abc")).toEqual([]);
     expect(parseSessionLinks("pi-desktop://session/")).toEqual([]);
   });

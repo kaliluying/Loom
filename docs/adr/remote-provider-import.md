@@ -1,6 +1,6 @@
 # ADR: Explicit provider import into a running remote Host
 
-- Status: Accepted for the experimental SSH MVP
+- Status: Retired with the remote Host/headless product chain
 - Refines: ADR 0292, ADR 0293; remote architecture §5.2 and security §3.5
 
 ## Context

@@ -18,8 +18,9 @@
 - [02-tech-stack.md](02-architecture/02-tech-stack.md)
 - [04-documentation-site.md](02-architecture/04-documentation-site.md)
 - [03-repo-structure.md](02-architecture/03-repo-structure.md)
-- [05-remote-agent-control.md](02-architecture/05-remote-agent-control.md)
 - [06-pi-runtime-dependency-boundary.md](02-architecture/06-pi-runtime-dependency-boundary.md)
+- [07-python-host-vertical-slice.md](02-architecture/07-python-host-vertical-slice.md)
+- [05-remote-agent-control.md](02-architecture/05-remote-agent-control.md) (retired)
 
 ## 3. Runtime
 - [README.md](03-runtime/README.md)
@@ -41,7 +42,7 @@
 - [16-tool-result-limits.md](03-runtime/16-tool-result-limits.md)
 - [17-asktool-questions.md](03-runtime/17-asktool-questions.md)
 - [18-line-anchored-edit-contract.md](03-runtime/18-line-anchored-edit-contract.md)
-- [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md)
+- [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md) (retired)
 - [20-speech.md](03-runtime/20-speech.md)
 - [live-voice.md](03-runtime/live-voice.md)
 - [live-work-session.md](03-runtime/live-work-session.md)
@@ -67,7 +68,7 @@
 ## 5. Security
 - [README.md](05-security/README.md)
 - [01-security.md](05-security/01-security.md)
-- [02-remote-control-security.md](05-security/02-remote-control-security.md)
+- [02-remote-control-security.md](05-security/02-remote-control-security.md) (retired)
 
 ## 6. Delivery
 - [README.md](06-delivery/README.md)
@@ -78,7 +79,7 @@
 - [05-change-checklist.md](06-delivery/05-change-checklist.md)
 - [06-release-runbook.md](06-delivery/06-release-runbook.md)
 - [plugin-reviews-test-plan.md](06-delivery/plugin-reviews-test-plan.md)
-- [07-remote-control-rollout.md](06-delivery/07-remote-control-rollout.md)
+- [07-remote-control-rollout.md](06-delivery/07-remote-control-rollout.md) (retired)
 
 ## 7. Plugins
 - [README.md](07-plugins/README.md)

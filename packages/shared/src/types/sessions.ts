@@ -1,5 +1,4 @@
 /** Shared public types grouped by the owning application domain. */
-import type { RemoteWorkspace } from "./workspace.js";
 import type { Mode } from "./common.js";
 import type { SessionThinkingLevel, ThinkingLevel } from "./models.js";
 import type { PermissionMode } from "./permissions.js";
@@ -13,11 +12,8 @@ import type { SessionWorktreeSummary } from "./worktree.js";
  * - `desktop`: this desktop's own host-core (the default; older hosts omit the
  *   field and it is normalized to `desktop`).
  * - `pi-native`: an imported Pi CLI session, read-mostly.
- * - `remote`: a session that lives on a paired remote `pi-host` and is driven
- *   over RACP-WS. The renderer treats it exactly like a `desktop` session apart
- *   from a display badge; the local/remote split is resolved in Electron main.
  */
-export type SessionSource = "desktop" | "pi-native" | "remote";
+export type SessionSource = "desktop" | "pi-native";
 
 export type SessionCapabilities = {
   canPrompt: boolean;
@@ -34,15 +30,9 @@ export type SessionCapabilities = {
 };
 
 export type SessionSummary = {
-  remoteWorkspace?: RemoteWorkspace;
   id: string;
   /** Transcript authority. Omitted by older hosts and normalized to `desktop`. */
   source?: SessionSource;
-  /** Display-only remote identity; never a local project path. */
-  remoteHostKey?: string;
-  remoteHostLabel?: string;
-  remoteProjectId?: string;
-  remoteWorkspaceLabel?: string;
   /** Native sessions expose only safe actions in the first continuation slice. */
   capabilities?: SessionCapabilities;
   /** Stable machine-readable reason why a native session cannot be continued. */
@@ -59,7 +49,7 @@ export type SessionSummary = {
   permissionMode: PermissionMode;
   /**
    * Session `/fast` switch (ADR 0334). Requests use the priority tier only
-   * when the selected model also allows it. Older hosts and remote sessions
+   * when the selected model also allows it. Older hosts omit it, meaning off.
    * omit it, meaning off.
    */
   fastMode?: boolean;

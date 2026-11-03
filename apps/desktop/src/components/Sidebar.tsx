@@ -1,7 +1,5 @@
 import { IconClock } from "./icons";
-import { RemoteProjectGroups } from "./remote/RemoteProjectGroups";
-import { groupRemoteProjectSessions } from "../lib/remote-project-catalog";
-import { isRemoteSession, sessionAllows } from "../lib/remote-session-safety";
+import { sessionAllows } from "../lib/session-capabilities";
 import {
   useCallback,
   useEffect,
@@ -763,8 +761,7 @@ export function Sidebar({
       const meta = projectMetaFor(rawPath, projectMeta);
       byPath.set(normalized, {
         path: rawPath,
-        displayPath: openProjects.find((project) => normalizeProjectPath(project.path) === normalized)?.remote?.path
-          ?? (normalizeProjectPath(workspace?.path) === normalized ? workspace?.remote?.path : undefined),
+        displayPath: undefined,
         key: normalized,
         name: projectName(rawPath, meta.name ?? name),
         sessions: [],
@@ -1028,16 +1025,14 @@ export function Sidebar({
       session: { ...session, title: taskTitle(session.title) },
       target,
       temporary,
-      space: isRemoteSession(session)
-        ? `${session.remoteWorkspaceLabel ?? t("remote:workspace")} · ${session.remoteHostLabel ?? t("remote:remote")}`
-        : temporary ? t("nav.hoverCardTemporarySpace") : entry?.name ?? projectName(projectPath),
+      space: temporary ? t("nav.hoverCardTemporarySpace") : entry?.name ?? projectName(projectPath),
       branch: entry?.branch,
     });
   }, [projectEntriesByPath, revealSessionHoverCard, t, taskTitle]);
 
   const temporarySessions = useMemo(
     () => filtered
-      .filter((session) => !normalizeProjectPath(session.projectPath) && !(isRemoteSession(session) && session.remoteProjectId))
+      .filter((session) => !normalizeProjectPath(session.projectPath))
       .sort(compareSessions),
     [filtered, compareSessions],
   );
@@ -1045,9 +1040,6 @@ export function Sidebar({
     () => temporarySessions.filter((session) => !pinnedSessionIds.has(session.id)),
     [temporarySessions, pinnedSessionIds],
   );
-  const remoteProjectGroups = useMemo(() => groupRemoteProjectSessions(
-    filtered.filter((session) => isRemoteSession(session) && !pinnedSessionIds.has(session.id)), compareSessions,
-  ), [filtered, pinnedSessionIds, compareSessions]);
   // Flat ordered list of every visible session id — used for Shift+click range selection.
   const flatSessionOrder = useMemo(() => {
     const ids: string[] = [];
@@ -1059,11 +1051,10 @@ export function Sidebar({
         if (!pinnedSessionIds.has(s.id)) ids.push(s.id);
       }
     }
-    for (const group of remoteProjectGroups) for (const session of group.sessions) ids.push(session.id);
     // Then temporary (standalone) sessions
     for (const s of temporarySessionHistory) ids.push(s.id);
     return ids;
-  }, [pinnedSessions, projectEntries, pinnedSessionIds, temporarySessionHistory, remoteProjectGroups]);
+  }, [pinnedSessions, projectEntries, pinnedSessionIds, temporarySessionHistory]);
 
   /** Handle multi-select click on a session row. Returns true if the click was consumed by multi-select. */
   const handleMultiSelectClick = (event: React.MouseEvent, sessionId: string): boolean => {
@@ -1512,7 +1503,7 @@ export function Sidebar({
   };
 
   const copySessionPath = async (session: SessionSummary) => {
-    if (isRemoteSession(session)) return;
+    if (false) return;
     try {
       const { path } = await api.getSessionScratchPath(session.id);
       await copyTextToClipboard(path);
@@ -1523,7 +1514,7 @@ export function Sidebar({
   };
 
   const openSessionPath = async (session: SessionSummary) => {
-    if (isRemoteSession(session)) return;
+    if (false) return;
     closeMenus(false);
     try {
       await api.openSessionScratchPath(session.id);
@@ -1590,7 +1581,6 @@ export function Sidebar({
 
   const moveSessionToProject = useCallback(
     async (sessionId: string, projectPath: string, projectName: string) => {
-      if (sessionId.startsWith("remote:")) return;
       // A running turn owns the current project's instructions, tools, and
       // working directory; the host rejects the move as well.
       if (runningSessions[sessionId]) {
@@ -1752,7 +1742,7 @@ export function Sidebar({
                 icon: <IconCopy size={14} />,
                 onSelect: () => void copyConversationId(session),
               }),
-              ...(!isRemoteSession(session)
+              ...(!false
                 ? [
                     sidebarMenuAction({
                       id: "copy-session-path",
@@ -1770,7 +1760,7 @@ export function Sidebar({
               }),
             ],
           }),
-          ...(settings?.developerMode === true && !isRemoteSession(session)
+          ...(settings?.developerMode === true && !false
             ? [
                 sidebarMenuAction({
                   id: "open-session-path",
@@ -2149,9 +2139,9 @@ export function Sidebar({
         key={session.id}
         className={`thread-item ${active ? "active" : ""} ${archived ? "archived" : ""} ${draggingSessionId === session.id ? "is-dragging" : ""} ${selectedIds.has(session.id) ? "selected" : ""}`}
         data-sidebar-session-row={session.id}
-        draggable={!running && !isRemoteSession(session)}
+        draggable={!running && !false}
         onDragStart={(event) => {
-          if (running || isRemoteSession(session)) {
+          if (running || false) {
             event.preventDefault();
             return;
           }
@@ -2217,7 +2207,6 @@ export function Sidebar({
           {session.source === "pi-native" ? (
             <span className="thread-item-source" title="Native Pi session">Pi</span>
           ) : null}
-          {isRemoteSession(session) && <span className="thread-item-source" title={session.remoteHostLabel}>{t("remote:remote")}</span>}
           <WorktreeBadge worktree={session.worktree} sessionId={session.id} />
           <span className="thread-item-title">{taskTitle(session.title)}</span>
           {options?.global ? (
@@ -2742,11 +2731,6 @@ export function Sidebar({
               </div>
             </section>
           )}
-          <RemoteProjectGroups groups={remoteProjectGroups}
-            renderSessions={(sessions) => renderSessionRows(sessions, {
-              temporary: false,
-              showLastReplyDate: settings?.sidebarSessionTime === true,
-            })} />
         </div>
 
         <div className="sidebar-footer no-drag">

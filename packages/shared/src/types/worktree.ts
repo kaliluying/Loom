@@ -38,8 +38,6 @@ export const WorktreeErrorCodes = {
   COMMIT_FAILED: "WORKTREE_COMMIT_FAILED",
   MOVE_UNSUPPORTED: "WORKTREE_MOVE_UNSUPPORTED",
   PATH_EXISTS: "WORKTREE_PATH_EXISTS",
-  /** The project lives on a remote host; isolation needs a local checkout. */
-  REMOTE_UNSUPPORTED: "WORKTREE_REMOTE_UNSUPPORTED",
 } as const;
 
 export type WorktreeErrorCode = (typeof WorktreeErrorCodes)[keyof typeof WorktreeErrorCodes];

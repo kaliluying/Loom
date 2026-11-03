@@ -4,7 +4,6 @@ import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } fro
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
-import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
 import { registerAgentIpc } from "./agent-ipc";
@@ -27,7 +26,6 @@ import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
-import { registerRemoteHostIpc } from "./remote-host-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
 import { registerWindowIpc } from "./window-ipc";
 import { registerWorktreeIpc } from "./worktree-ipc";
@@ -54,13 +52,6 @@ export type RegisterIpcDependencies = {
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
-  /**
-   * Resolves the remote backend router once it exists. Renderer IPC calls whose
-   * session is owned by a paired remote host are forwarded through it; every
-   * other call — including all internal invokes — runs the local handler
-   * unchanged. Null until the router is wired (and in tests).
-   */
-  getBackendRouter?: () => BackendRouter | null;
   getNotificationViewingSessionId: () => string | null;
   setNotificationViewingSessionId: (sessionId: string | null) => void;
   /** The session on screen, as the shell reported it (plugin `session:activated`). */
@@ -106,7 +97,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getPythonReadTurn,
     getSidecar,
     getAgentHostBridge,
-    getBackendRouter,
     getNotificationViewingSessionId,
     setNotificationViewingSessionId,
     setActivePluginSession,
@@ -212,20 +202,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       return result;
     };
     ipcHandlers.set(channel, handler);
-    // The interception seam for remote-host routing: a renderer call whose
-    // session is owned by a paired remote host is served over RACP-WS; every
-    // other call (and every internal invoke, which never reaches this wrapper)
-    // runs the existing local handler byte-for-byte unchanged.
-    ipcMain.handle(channel, async (_event, ...args) =>
-      wrap(async () => {
-        const router = getBackendRouter?.();
-        if (router) {
-          const outcome = await router.route(channel, args);
-          if (outcome !== ROUTE_LOCAL) return outcome.value;
-        }
-        return handler(...args);
-      }),
-    );
+    ipcMain.handle(channel, async (_event, ...args) => wrap(() => handler(...args)));
   };
   const handleWithEvent = (
     channel: string,
@@ -544,8 +521,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   if (liveCallService && liveVoiceWidget) {
     registerLiveVoiceIpc({ registrar, service: liveCallService, getMainWindow, widget: liveVoiceWidget });
   }
-
-  registerRemoteHostIpc({ registrar });
 
   registerMarketIpc({
     registrar,

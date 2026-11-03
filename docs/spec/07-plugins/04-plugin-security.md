@@ -442,8 +442,8 @@ it the same way, D372). After it, the host shows a native dialog that names
 the catalog operation id, the catalog description, and a bounded argument
 preview, and it deliberately shows no text the plugin or a model behind it
 authored, so a prompt-injected transcript cannot relabel `session/delete` as
-something benign. Escape and dismissal are refusals. A headless host with no
-dialog service refuses every dangerous operation outright.
+something benign. Escape and dismissal are refusals. If the host cannot show
+the confirmation dialog, the operation is refused.
 
 `ui.microphone` allows only the `media` permission, for audio, inside the
 plugin's isolated panel session. Camera and every other device permission stay

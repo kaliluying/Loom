@@ -1,176 +1,4 @@
 {
-  "WorkspacePluginFilesRequest": {
-    "type": "object",
-    "required": [
-      "path",
-      "ref",
-      "operation",
-      "scope"
-    ],
-    "properties": {
-      "path": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
-      },
-      "ref": {
-        "type": "string",
-        "maxLength": 4096
-      },
-      "operation": {
-        "anyOf": [
-          {
-            "type": "string",
-            "const": "list"
-          },
-          {
-            "type": "string",
-            "const": "preview"
-          }
-        ]
-      },
-      "scope": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      }
-    },
-    "additionalProperties": false
-  },
-  "WorkspacePluginFilesResult": {
-    "anyOf": [
-      {
-        "type": "object",
-        "required": [
-          "kind",
-          "entries"
-        ],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "list"
-          },
-          "entries": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "path",
-                "isDirectory"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "isDirectory": {
-                  "type": "boolean"
-                },
-                "size": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "mtimeMs": {
-                  "type": "number"
-                }
-              },
-              "additionalProperties": false
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      {
-        "type": "object",
-        "required": [
-          "kind",
-          "content",
-          "size",
-          "mtimeMs"
-        ],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "text"
-          },
-          "content": {
-            "type": "string"
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "mtimeMs": {
-            "type": "number"
-          }
-        },
-        "additionalProperties": false
-      },
-      {
-        "type": "object",
-        "required": [
-          "kind",
-          "dataUrl",
-          "size",
-          "mtimeMs"
-        ],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "image"
-          },
-          "dataUrl": {
-            "type": "string",
-            "pattern": "^data:image/[a-zA-Z0-9.+-]+;base64,"
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "mtimeMs": {
-            "type": "number"
-          }
-        },
-        "additionalProperties": false
-      },
-      {
-        "type": "object",
-        "required": [
-          "kind",
-          "size",
-          "mtimeMs"
-        ],
-        "properties": {
-          "kind": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "binary"
-              },
-              {
-                "type": "string",
-                "const": "tooLarge"
-              }
-            ]
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "mtimeMs": {
-            "type": "number"
-          }
-        },
-        "additionalProperties": false
-      }
-    ]
-  },
   "RequestContext": {
     "type": "object",
     "required": [
@@ -1944,69 +1772,11 @@
       }
     }
   },
-  "HostSummary": {
-    "type": "object",
-    "required": [
-      "id",
-      "label",
-      "status",
-      "lastSeenAt",
-      "protocolVersion"
-    ],
-    "properties": {
-      "id": {
-        "type": "string",
-        "minLength": 1
-      },
-      "label": {
-        "type": "string"
-      },
-      "status": {
-        "anyOf": [
-          {
-            "type": "string",
-            "const": "online"
-          },
-          {
-            "type": "string",
-            "const": "offline"
-          }
-        ]
-      },
-      "lastSeenAt": {
-        "type": "string"
-      },
-      "protocolVersion": {
-        "type": "string"
-      }
-    }
-  },
-  "ProjectSummary": {
-    "type": "object",
-    "required": [
-      "id",
-      "label",
-      "archived"
-    ],
-    "properties": {
-      "id": {
-        "type": "string",
-        "minLength": 1
-      },
-      "label": {
-        "type": "string"
-      },
-      "archived": {
-        "type": "boolean"
-      }
-    }
-  },
   "InitializeParams": {
     "type": "object",
     "required": [
       "protocolVersion",
       "client",
-      "bindings",
       "capabilities"
     ],
     "properties": {
@@ -2027,25 +1797,6 @@
           "version": {
             "type": "string"
           }
-        }
-      },
-      "bindings": {
-        "type": "array",
-        "items": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "RACP-WS"
-            },
-            {
-              "type": "string",
-              "const": "RACP-HTTP"
-            },
-            {
-              "type": "string",
-              "const": "RACP-GRPC"
-            }
-          ]
         }
       },
       "capabilities": {
@@ -2173,11 +1924,9 @@
           "turnQueue",
           "hostEvents",
           "history",
-          "remoteHostProfile",
           "toolRelay",
           "terminal",
-          "notifications",
-          "bindings"
+          "notifications"
         ],
         "properties": {
           "eventReplay": {
@@ -2207,45 +1956,14 @@
           "history": {
             "type": "boolean"
           },
-          "remoteHostProfile": {
-            "type": "boolean"
-          },
           "toolRelay": {
             "type": "boolean"
           },
           "terminal": {
             "type": "boolean"
           },
-          "workspaceTools": {
-            "type": "boolean"
-          },
-          "workspaceFiles": {
-            "type": "boolean"
-          },
-          "workspacePluginFiles": {
-            "type": "boolean"
-          },
           "notifications": {
             "type": "boolean"
-          },
-          "bindings": {
-            "type": "array",
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "const": "RACP-WS"
-                },
-                {
-                  "type": "string",
-                  "const": "RACP-HTTP"
-                },
-                {
-                  "type": "string",
-                  "const": "RACP-GRPC"
-                }
-              ]
-            }
           }
         }
       },
@@ -2309,30 +2027,9 @@
       "policy": {
         "type": "object",
         "required": [
-          "remoteMaxPermissionMode",
-          "applyCeilingToPairedDevices",
           "approvalLifetimeMs"
         ],
         "properties": {
-          "remoteMaxPermissionMode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "ask"
-              },
-              {
-                "type": "string",
-                "const": "accept-edits"
-              },
-              {
-                "type": "string",
-                "const": "auto"
-              }
-            ]
-          },
-          "applyCeilingToPairedDevices": {
-            "type": "boolean"
-          },
           "approvalLifetimeMs": {
             "type": "integer",
             "minimum": 1
@@ -2341,7 +2038,7 @@
       }
     }
   },
-  "RemoteError": {
+  "Error": {
     "type": "object",
     "required": [
       "code",
@@ -2426,30 +2123,9 @@
   "Policy": {
     "type": "object",
     "required": [
-      "remoteMaxPermissionMode",
-      "applyCeilingToPairedDevices",
       "approvalLifetimeMs"
     ],
     "properties": {
-      "remoteMaxPermissionMode": {
-        "anyOf": [
-          {
-            "type": "string",
-            "const": "ask"
-          },
-          {
-            "type": "string",
-            "const": "accept-edits"
-          },
-          {
-            "type": "string",
-            "const": "auto"
-          }
-        ]
-      },
-      "applyCeilingToPairedDevices": {
-        "type": "boolean"
-      },
       "approvalLifetimeMs": {
         "type": "integer",
         "minimum": 1

@@ -8,7 +8,6 @@ import { ErrorCodes } from "../../../packages/shared/src/errors.ts";
 import { IPC, IPC_WHITELIST } from "../../../packages/shared/src/protocol.ts";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const transcript = await import("../src/lib/session-transcript.ts");
-const safety = await import("../src/lib/remote-session-safety.ts");
 const permissions = await import("../src/lib/pending-permissions.ts");
 const smartStop = await import("../src/lib/composer-smart-stop.ts");
 function load(relative, imports, globals = {}) {
@@ -35,7 +34,7 @@ function harness(overrides = {}) {
   const runtime = { loadFullSessionMessages: async () => previous, cacheSessionTranscript() {}, sessionTranscriptCache: new Map(), submittedComposerDrafts: new Map(), ...overrides.runtime };
   const { createTranscriptSlice } = load("../src/stores/slices/transcript-slice.ts", {
     i18next: { default: { t: (key) => key } }, "../../lib/api": { api },
-    "../../lib/remote-session-safety": safety, "@pi-desktop/shared": {},
+    "../../lib/session-capabilities": { sessionAllows: () => true }, "@pi-desktop/shared": {},
     "../../lib/composer-smart-stop": smartStop, "../../lib/pending-permissions": permissions,
     "../../lib/session-transcript": transcript, "../../lib/workspace-review": {},
     "../../lib/context-usage": { settleStoppedAssistantMetrics: (message) => message }, "../runtime/transcript-action": {},
@@ -73,7 +72,7 @@ for (const outcome of ["success", "exception", "reply_started"]) {
   });
 }
 const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
-  electron: { shell: {} }, "node:fs": fs, "node:path": path, "@pi-desktop/shared": { ErrorCodes, IPC }, "../importers": {}, "../services/session-collaboration": {}, "../bootstrap/remote-hosts.js": {}, "../services/session-search": {},
+  electron: { shell: {} }, "node:fs": fs, "node:path": path, "@pi-desktop/shared": { ErrorCodes, IPC }, "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {},
 });
 function ipcHarness(pending = false, result = { ok: true }) {
   const handlers = new Map(); const events = [];
@@ -148,16 +147,6 @@ test("refused conditional retraction rolls back its fence so late old-turn callb
   assert.deepEqual(h.events.slice(-2), [["rollback"], ["release"]]);
 });
 
-test("new ID mutations preserve the existing remote read-only capability boundary", () => {
-  const { guardRemoteInvocation } = load("../src/lib/remote-ipc-safety.ts", {
-    "@pi-desktop/shared": { IPC }, i18next: { default: { t: () => "Remote history is read-only" } },
-  });
-  for (const channel of [IPC.invoke.sessionDeleteMessage, IPC.invoke.sessionRetractPendingPrompt]) {
-    assert.throws(() => guardRemoteInvocation(channel, { sessionId: "remote:host:session", messageId: "m" }), { code: "CAPABILITY_UNAVAILABLE" });
-    assert.doesNotThrow(() => guardRemoteInvocation(channel, { sessionId: "local-session", messageId: "m" }));
-  }
-});
-
 test("the real store/API/preload/IPC path uploads bounded ids with more than 64 MiB retained history", async () => {
   const huge = [...previous];
   huge[1] = { ...huge[1], content: "A".repeat(65 * 1024 * 1024) };
@@ -176,8 +165,7 @@ test("the real store/API/preload/IPC path uploads bounded ids with more than 64 
     } } }, "@pi-desktop/shared": shared, "@pi-desktop/shared/protocol": shared,
   });
   const { api } = load("../src/lib/api.ts", {
-    "@pi-desktop/shared": shared, "./plan-history": {}, "./remote-session-safety": safety,
-    "./remote-ipc-safety": { guardRemoteInvocation() {} },
+    "@pi-desktop/shared": shared, "./plan-history": {},
   }, { window: { piDesktop: bridge } });
   const h = harness({ state: { messages: huge }, runtime: { loadFullSessionMessages: async () => huge }, api });
   await h.actions.deleteMessage("u2");

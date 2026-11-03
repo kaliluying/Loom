@@ -7,9 +7,9 @@
 ## Context
 
 Project groups are a capability slice shared by workspace IPC, session launch,
-sidecar context assembly, and remote-project handling. Moving only the local
-group records while leaving the rest of the Host on Rust requires one routing
-boundary; otherwise callers can read and write two stores without knowing it.
+sidecar context assembly. Moving the local group records to the Python Host
+requires one routing boundary; otherwise callers can read and write two stores
+without knowing it.
 The migration also has to preserve existing group identities, settings, root
 order, and Session root references.
 
@@ -17,9 +17,8 @@ order, and Session root references.
 
 1. Electron Main owns the `ProjectGroupHost` routing boundary. On the
    macOS/Linux primary path, local project groups and their memory, instructions,
-   and context are served by the Python Host after database migration. Remote
-   project groups remain Rust-owned; the local desktop uses Python exclusively; Rust remains available only for
-   remote/headless Host boundaries.
+   and context are served by the Python Host after database migration. The
+   removed remote/headless Host boundary is not part of this product surface.
 2. Startup starts the Python Host and exposes the capability only after its
    private database is ready. Database upgrade and any Rust-schema import are
    performed by the Python Host startup path; Electron Main does not read or
@@ -40,16 +39,14 @@ order, and Session root references.
 ### Positive
 
 - Local project-group state has one authoritative store after migration.
-- Rust continues to serve remote/headless groups and other remote Host
-  boundaries.
+- The local desktop has one project-group authority after migration.
 - Local desktop startup fails closed instead of presenting stale local project
   metadata when Python is unavailable.
 - Existing renderer IPC and project-group shapes remain unchanged.
 
 ### Negative
 
-- Electron Main must maintain a mixed local/remote route until all relevant
-  capabilities migrate.
+- The product no longer maintains a mixed local/remote project-group route.
 - A Python Host failure temporarily disables local project-group operations and
   requires the normal Host restart/recovery path.
 - Packaged distribution must provide a supported Python runtime before this
@@ -61,5 +58,5 @@ order, and Session root references.
   because writes would create divergent authority.
 - Falling back to Rust after a successful migration was rejected because the
   Rust projection can be stale and would make the visible state non-durable.
-- Moving remote groups to Python in this slice was rejected because remote
-  ownership and transport remain Rust Host responsibilities.
+- Remote groups were not migrated because the remote Host/product boundary was
+  removed from PI-Desktop.

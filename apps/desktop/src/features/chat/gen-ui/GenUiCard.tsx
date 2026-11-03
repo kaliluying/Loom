@@ -147,14 +147,13 @@ function PooledGenUiCard({
 export function GenUiCards({
   references,
   sessionId,
-  remote,
 }: { references: readonly GenUiReference[] } & GenUiOwner) {
   if (references.length === 0) return null;
   return (
     <div className="gen-ui-cards">
       {references.map((reference, index) => (
         // References are positional within an immutable completed message.
-        <GenUiCard key={`${index}-${reference.path}`} reference={reference} sessionId={sessionId} remote={remote} />
+        <GenUiCard key={`${index}-${reference.path}`} reference={reference} sessionId={sessionId} />
       ))}
     </div>
   );

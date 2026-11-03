@@ -1,4 +1,4 @@
-import { isRemoteSession, sessionAllows } from "../lib/remote-session-safety";
+import { sessionAllows } from "../lib/session-capabilities";
 import { inheritedSessionModelBinding } from "../lib/session-model";
 import {
   useEffect,
@@ -98,7 +98,7 @@ export function Composer({
   const activeSessionSummary = sessions.find(
     (session) => session.id === activeSessionId,
   );
-  const capabilitySession = activeSessionSummary ?? (activeSessionId?.startsWith("remote:") ? { id: activeSessionId } : undefined);
+  const capabilitySession = activeSessionSummary;
   const composerTransforms = useMemo(
     () =>
       (sessionAllows(capabilitySession, "canUseLocalTools") ? plugins : [])
@@ -106,16 +106,15 @@ export function Composer({
         .flatMap((plugin) => plugin.composerTransforms ?? []),
     [plugins, activeSessionSummary, activeSessionId],
   );
-  const remoteSession = isRemoteSession(capabilitySession);
   const localToolsAllowed = sessionAllows(capabilitySession, "canUseLocalTools");
   const attachmentsAllowed = sessionAllows(capabilitySession, "canAttach");
   const promptAllowed = sessionAllows(capabilitySession, "canPrompt");
   const nativeSession = activeSessionSummary?.source === "pi-native";
   const nativeReadOnly =
     nativeSession && activeSessionSummary.capabilities?.canPrompt !== true;
-  const nativeInputBlocked = nativeReadOnly || !promptAllowed || ((nativeSession || remoteSession) && isRunning);
+  const nativeInputBlocked = nativeReadOnly || !promptAllowed || (nativeSession && isRunning);
   const localWorkspacePath = useAppStore((s) => s.workspace?.path ?? "");
-  const workspacePath = remoteSession ? "" : localWorkspacePath;
+  const workspacePath = localWorkspacePath;
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const liveMessages = useAppStore((s) => s.messages);
@@ -343,7 +342,7 @@ export function Composer({
   const composerPermissionMode: Exclude<PermissionMode, "inherit"> =
     mode === "goal" ? "auto" : effectivePermissionMode;
   const recentModels = useAppStore((s) => s.recentModels);
-  const selectedModel = remoteSession ? { providerId: activeSession?.providerId, modelId: activeSession?.modelId } : inheritedSessionModelBinding({
+  const selectedModel = inheritedSessionModelBinding({
     draft: activeSession ?? draftConfiguration,
     settings,
     providers,
@@ -405,7 +404,7 @@ export function Composer({
     thinkingLevel,
     controlsBlocked,
   });
-  const modelReady = remoteSession ? promptAllowed : nativeSession
+  const modelReady = nativeSession
     ? activeSessionSummary.capabilities?.canPrompt === true
     : !!provider &&
       provider.enabled &&

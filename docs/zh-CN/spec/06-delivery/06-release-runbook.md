@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/06-release-runbook) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包捆绑 Python Host；Rust 仅用于 remote/headless `pi-host`。
+> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包捆绑 Python Host；Rust 负责保留的本地特权能力。
 
 > 范围：macOS arm64、Intel x64 和 Linux x64 及 arm64 的 D126/D285/D603 标记工件，
 > 包括 Linux 系统 Electron ASAR 资产；
@@ -512,7 +512,7 @@ electron PI-Desktop-<version>-linux-<arch>.asar
 
 - Linux deb/rpm 仍保持通知和链接更新模式。打包的 macOS 和 Linux AppImage 使用应用内 `electron-updater`。
 - Linux x64 和 arm64 包在 Ubuntu 22.04 上构建（本机 `ubuntu-22.04` 和
-  `ubuntu-22.04-arm` 运行器），remote/headless Rust `pi-host` 需要 glibc 2.35 或更高版本
+  `ubuntu-22.04-arm` 运行器），Rust host-core 需要 glibc 2.35 或更高版本
   （Ubuntu 22.04、Debian 12、Fedora 36+）。每个标签作业都会运行
   `scripts/check-linux-host-glibc.mjs`，拒绝需要更新 glibc 的二进制文件。
 - Linux arm64 的麦克风采集仅在 Raspberry Pi 板卡上可用：

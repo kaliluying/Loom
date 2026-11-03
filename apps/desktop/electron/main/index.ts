@@ -56,7 +56,6 @@ import { createVoiceService } from "./voice-service";
 import { MicrophoneLeaseRegistry } from "./live-voice/microphone-lease";
 import { createLiveCallService } from "./live-voice/runtime";
 import { createLiveVoiceWidget } from "./live-voice/widget-window";
-import { getActiveRemoteHostsBoot } from "./bootstrap/remote-hosts";
 import { installLiveMicrophonePermissionHandlers } from "./live-voice/microphone-permissions";
 import { MainProcessState } from "./bootstrap/main-state";
 import { registerApplicationActivation } from "./bootstrap/app-activation";
@@ -892,8 +891,6 @@ const liveCallService = createLiveCallService({
   getMainWindow,
   getAgentHostBridge: () => mainState.agentHostBridge,
   getSidecar,
-  getBackendRouter: () => startupState.backendRouter,
-  getRemoteHosts: () => getActiveRemoteHostsBoot(),
   vendorOAuth,
   microphoneLeases,
   resolveAgentRuntimeLaunch: (sessionId, session, settings, overrides) => {
@@ -923,7 +920,6 @@ function registerIpc() {
     getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
-    getBackendRouter: () => startupState.backendRouter,
     getNotificationViewingSessionId: () => mainState.notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
       mainState.notificationViewingSessionId = sessionId;

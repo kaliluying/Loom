@@ -55,7 +55,6 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   8. **Subagents / 子智能体** — Lucide `Bot` (built-in and personal parallel agents)
   9. **Projects / 项目** — Lucide `Archive` (durable project index)
   10. **Cloud sync / 云同步** — Lucide `CloudDownload` (encrypted portable configuration backup and bidirectional sync; Experimental, all builds)
-  11. **Remote Hosts / 远程主机** — Lucide `Globe` (experimental SSH hosts, sessions, and explicit model copy)
   12. **Info / 信息** — Lucide `Info` (versions, logs, updates, developer)
   Icons are decorative (`aria-hidden` via the SVG default) and stay monochrome
   with the rail label; do not reuse refresh/rotate glyphs here.
@@ -63,8 +62,7 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   scanability, the destinations are shown in four titled visual clusters:
   `Preferences` / `偏好` (General, AI, Shortcuts), `Agent` / `智能体`
   (Instructions, Models, Skills, MCP, Subagents), `Workspace` / `工作区`
-  (Projects), and `System` / `系统` (Cloud sync, Remote Hosts, Info; Cloud sync
-  and Remote Hosts are Experimental destinations available in all builds). Headings are
+  (Projects), and `System` / `系统` (Cloud sync and Info). Headings are
   muted, non-interactive labels and use whitespace for separation; no divider
   lines are rendered. These are visual landmarks only, not a second navigation
   level.
@@ -79,21 +77,6 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   settings-search hits are available in every build, and both the row and page
   title carry `settings.configSync.experimental`. Developer mode does not gate
   it; sync behavior itself is unchanged.
-- **Remote Hosts / 远程主机** is an Experimental destination in all builds,
-  independent of developer mode. The rail, page and search hits remain available.
-  The row and title carry `settings.remoteHosts.experimental`. After pairing,
-  each host offers **New project**, reconnect, and remove. New project opens the
-  unified Create project dialog with Remote selected and that host preselected;
-  selecting an absolute directory creates a locally managed project bound to
-  the remote workspace. The inventory does not list or create conversations.
-  The Add action row precedes the inventory; SSH installation and existing-host
-  pairing open an accessible dialog. Cancel, Escape, backdrop dismissal, and
-  successful submission close it and clear the draft, returning focus to its
-  trigger. SSH hosts offer eligible-provider
-  copy with empty selection and explicit credential-copy consent. Remote chat
-  uses Host defaults and never activates local workspaces.
-  The narrow MVP supports text, tool/input responses and read-only files/diffs;
-  terminal, attachments, local model controls and local plugin/MCP actions are absent.
 - Loaded plugin Settings entries may appear only in a final **Extensions** group
   after all core groups. The host owns their ordering, search result, titlebar
   and fallback to General. The rail icon is the destination's host token
@@ -927,7 +910,7 @@ system while preserving their different data ownership:
   - the developer mode switch unlocks the Open console button, F12 on every
     platform, Ctrl+Shift+I on Windows/Linux, the macOS View-menu developer
     tools item, Copy conversation ID / Open session path on the conversation
-    overflow menu. Remote Hosts remains available independently.
+    overflow menu.
   - disabling developer mode closes an open console and disables or removes
     every entry point; Settings search indexes the card, switch, and console
     action
@@ -957,9 +940,8 @@ system while preserving their different data ownership:
   sidebar destination or standalone global-search page
 - Back to app returns to chat shell from the rail's pinned footer action
 - Developer-only destinations, where declared, join and leave the rail, page,
-  and search as one unit. Cloud sync and Remote Hosts are Experimental but not
-  developer-only, so both remain available in packaged builds and are not
-  hidden when developer mode changes.
+  and search as one unit. Cloud sync is Experimental but not developer-only, so
+  it remains available in packaged builds and is not hidden when developer mode changes.
 
 ## 4. Acceptance
 
@@ -967,8 +949,8 @@ system while preserving their different data ownership:
 2. Rail shows the search pill at the top, the back-to-app action pinned at the
    foot on the main sidebar's footer icon line, and exactly General / 常规, AI,
    Shortcuts / 快捷键, Instructions / 指令, Models / 模型, Skills / 技能, MCP,
-   Subagents / 子智能体, Projects / 项目, Cloud sync / 云同步 and Remote Hosts /
-   远程主机 (both Experimental, all builds), and Info / 信息 in that order. Voice
+   Subagents / 子智能体, Projects / 项目, Cloud sync / 云同步, and Info / 信息 in that
+   order. Voice
    appears between AI and Shortcuts only in development builds with developer
    mode on. The rows are grouped under Preferences / 偏好,
    Agent / 智能体, Workspace / 工作区, and System / 系统. There is no

@@ -1,6 +1,7 @@
 # ADR 0292: SSH bootstrap for remote hosts
 
-- Status: Accepted for implementation
+- Status: Retired; remote Host/headless product chain removed
+- Retired by: removal of the remote Host/headless product chain
 - Date: 2026-09-19
 - Decision: D453
 - Related: ADR 0205 (D373 / D374 / D375), ADR 0285 (D448), ADR 0286 (D449),

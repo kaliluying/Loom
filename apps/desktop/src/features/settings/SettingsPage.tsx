@@ -21,7 +21,6 @@ import {
   IconBot,
   IconChevronLeft,
   IconFileText,
-  IconGlobe,
   IconInfo,
   IconKeyboard,
   IconPalette,
@@ -49,7 +48,6 @@ import { ProjectsPage } from "../../pages/ProjectsPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
-import { RemoteHostsPage } from "../../components/settings/RemoteHostsPage";
 import { VoiceSettingsSection } from "./voice/VoiceSettingsSection";
 import {
   CommandShellRow,
@@ -147,8 +145,8 @@ export function SettingsPage() {
   }, [activeExtension, extensions, setSettingsTab]);
 
   // A hidden destination must not keep rendering: leave the page the rail no
-  // longer offers (for example Cloud sync or Remote Hosts after developer mode
-  // is switched off) and fall back to General.
+  // longer offers (for example Cloud sync after developer mode is switched
+  // off) and fall back to General.
   useEffect(() => {
     if (!settings || !tabHidden) return;
     setSettingsTab("general");
@@ -243,7 +241,6 @@ export function SettingsPage() {
       subagents: <IconBot size={14} />,
       projects: <IconArchive size={14} />,
       sync: <IconCloudDown size={14} />,
-      remoteHosts: <IconGlobe size={14} />,
       voice: <IconMic size={14} />,
       about: <IconInfo size={14} />,
     };
@@ -643,8 +640,6 @@ export function SettingsPage() {
           {tab === "projects" && <ProjectsPage />}
 
           {tab === "sync" && !tabHidden && <ConfigSyncPage />}
-
-          {tab === "remoteHosts" && !tabHidden && <RemoteHostsPage />}
 
           {tab === "about" && (
             <div className="settings-stack">

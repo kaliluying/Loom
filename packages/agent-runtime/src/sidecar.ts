@@ -129,11 +129,10 @@ type RuntimeParams = {
   /** Opted-in override keys, separate from definition-only pinned bindings. */
   subagentModelKeys?: string[];
   scratchDir?: string;
-  /** Per-session visualization directory; omitted for remote sessions. */
+  /** Per-session visualization directory. */
   visualizationsDir?: string;
   /** Session-bound workspace root supplied by Electron main. */
   projectPath?: string;
-  remoteWorkspace?: { hostKey: string; path: string };
   /** An isolated session's worktree root, supplied by Electron main (ADR 0329). */
   workspaceRoot?: string;
   customSystemPrompt?: CustomSystemPrompt;
@@ -250,7 +249,6 @@ async function runtimeFor(
     customSystemPrompt: params.customSystemPrompt,
     projectMemory: params.projectMemory,
     projectPath: params.projectPath,
-    remoteWorkspace: params.remoteWorkspace,
     workspaceRoot: params.workspaceRoot,
     commandShell: params.commandShell,
   })
@@ -291,7 +289,7 @@ async function runtimeFor(
   const supportsVision = visionFromModelConfig(params.provider.modelConfig);
   let history = await hydrateAttachmentHistory(restoredMessages, {
     scratchDir: params.scratchDir,
-    projectPath: params.remoteWorkspace ? undefined : params.projectPath,
+    projectPath: params.projectPath,
     attachmentsDir: params.attachmentsDir,
     supportsVision,
   });
@@ -325,7 +323,6 @@ async function runtimeFor(
     subagentProviders,
     subagentModelKeys,
     projectPath: params.projectPath,
-    remoteWorkspace: params.remoteWorkspace,
     workspaceRoot: params.workspaceRoot,
     customSystemPrompt: params.customSystemPrompt,
     projectInstructions: params.projectInstructions,
@@ -468,17 +465,6 @@ async function handle(method: string, params: any): Promise<unknown> {
         typeof params.userMessageId === "string" && params.userMessageId
           ? params.userMessageId
           : undefined;
-      // A `permissionMode` override on `agent.prompt` is the per-turn ceiling
-      // from spec §7.3 (R1 leftover). The sidecar accepts it so callers do not
-      // have to guard the field, but tool-approval enforcement still consults
-      // the session's stored mode inside host-core. Once host-core
-      // `session.beginTurn` accepts a per-turn override, this record will drive
-      // the enforcement gate; until then it stays a documented stub.
-      if (typeof params.permissionMode === "string" && params.permissionMode) {
-        // Log-only stub: observable in the sidecar log without affecting
-        // execution. Deliberately omitted from user-visible events.
-        void params.permissionMode;
-      }
       const prompt: RuntimePrompt = {
         text: content,
         mcpServerIds: parseMcpServerIds(params.mcpServerIds),

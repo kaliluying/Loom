@@ -36,7 +36,7 @@ export function useSlotEntries(
     slotRegistry.getSnapshot,
   );
   return useMemo(
-    () => sessionId.startsWith("remote:") ? [] : (side ? slotRegistry.entriesForSide(slot, side) : slotRegistry.entriesFor(slot)),
+    () => side ? slotRegistry.entriesForSide(slot, side) : slotRegistry.entriesFor(slot),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot.version is the change signal
     [snapshot.version, slot, side, sessionId],
   );
@@ -53,7 +53,7 @@ export function useSlotEntryForKey(
     slotRegistry.getSnapshot,
   );
   return useMemo(
-    () => (!sessionId.startsWith("remote:") && key ? slotRegistry.entryForKey(slot, key) : undefined),
+    () => (key ? slotRegistry.entryForKey(slot, key) : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot.version is the change signal
     [snapshot.version, slot, key, sessionId],
   );

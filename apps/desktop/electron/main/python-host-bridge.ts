@@ -714,11 +714,6 @@ export class PythonHostBridge {
       case "agents.read":
         return await this.client.executeDesktopRpc<T>(method, params);
 
-      case "project.group.createRemote":
-        throw Object.assign(new Error("remote project groups are not available on Python Host"), {
-          errorCode: "CAPABILITY_UNAVAILABLE",
-        });
-
       case "secrets.getForRuntime":
         return await this.client.getSecret(String(params.secretRef ?? "")) as T;
 
@@ -734,9 +729,6 @@ export class PythonHostBridge {
 
       case "window.setNativeCornerPreference":
       case "keyboard.setGlobalShortcut":
-      case "tools.remoteComplete":
-      case "tools.workspaceExecute":
-      case "tools.workspaceAbort":
         throw Object.assign(new Error(`desktop RPC is not implemented on Python Host: ${method}`), {
           errorCode: "CAPABILITY_UNAVAILABLE",
         });

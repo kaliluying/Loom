@@ -27,7 +27,6 @@ import {
   ErrorCodes,
   IPC,
   OAUTH_AUTH_KIND,
-  type RacpItemSummary,
   type LiveWorkBinding,
   type LiveWorkCancelQueuedOperationResult,
   type LiveWorkSelectionOption,
@@ -36,8 +35,6 @@ import {
   type ThinkingLevel,
 } from "@pi-desktop/shared";
 import type { AgentSidecar } from "../agent-sidecar";
-import type { BackendRouter } from "../remote/backend-router";
-import type { RemoteHostsBoot } from "../bootstrap/remote-hosts";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { DESKTOP_PRINCIPAL } from "../agent-host-bridge";
 import type { VendorOAuth } from "../oauth";
@@ -64,7 +61,6 @@ type HostRpc = {
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
 };
 
-type ResultHistoryPage = { items: RacpItemSummary[]; hasMore: boolean };
 
 const RESULT_READ_DEADLINE_MS = 8_000;
 const RESULT_HISTORY_READ_TIMEOUT_MS = 2_000;
@@ -115,8 +111,6 @@ export function createLiveWorkBridge(input: {
   getHost: () => HostRpc | null;
   getAgentHostBridge: () => AgentHostBridge | null;
   getSidecar?: () => AgentSidecar | null;
-  getBackendRouter?: () => BackendRouter | null;
-  getRemoteHosts?: () => RemoteHostsBoot | null;
   vendorOAuth: Pick<VendorOAuth, "resolveAuth">;
   navigateSession: (callId: string, sessionId: string) => Promise<void>;
   resolveAgentRuntimeLaunch: (
@@ -146,7 +140,6 @@ export function createLiveWorkBridge(input: {
   const listWorkSessions = async (): Promise<LiveWorkSessionRecord[]> => listLiveWorkSessions({
     getHost: input.getHost,
     getSidecar: input.getSidecar ?? (() => null),
-    getRemoteHosts: input.getRemoteHosts ?? (() => null),
   });
   const rememberAuthorizedTarget = (
     callId: string,
@@ -275,8 +268,6 @@ export function createLiveWorkBridge(input: {
     getHost: input.getHost,
     getSidecar: input.getSidecar ?? (() => null),
     getAgentHostBridge: input.getAgentHostBridge,
-    getBackendRouter: input.getBackendRouter ?? (() => null),
-    getRemoteHosts: input.getRemoteHosts ?? (() => null),
     requireSelectedSession: requireSupportedSession,
     requireCallScope,
     observeTurnTarget: (sessionId) => selectedTurnIds.get(sessionId) ?? null,
@@ -467,24 +458,6 @@ export function createLiveWorkBridge(input: {
             2_000,
           );
           recentMessages = detail.session?.messages ?? [];
-        } else {
-          const remoteHosts = input.getRemoteHosts?.();
-          if (!remoteHosts) throw Object.assign(new Error("Remote Host is unavailable"), { errorCode: "LIVE_WORK_NOT_READY" });
-          const items = await raceWithSignal(remoteHosts.readHistory(binding.workSessionId, 24), signal, 2_000);
-          recentMessages = items.flatMap((item): LiveWorkContextMessage[] => {
-            const message = item.content && typeof item.content === "object" && !Array.isArray(item.content)
-              ? item.content as Record<string, unknown>
-              : {};
-            if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string") return [];
-            return [{
-              role: message.role,
-              content: message.content,
-              ...(typeof message.voiceOrigin === "object" && message.voiceOrigin !== null ? { voiceOrigin: message.voiceOrigin as LiveWorkContextMessage["voiceOrigin"] } : {}),
-              ...(typeof message.toolName === "string" ? { toolName: message.toolName } : {}),
-              ...(typeof message.parentToolCallId === "string" ? { parentToolCallId: message.parentToolCallId } : {}),
-              ...(Array.isArray(message.attachments) ? { attachments: message.attachments as LiveWorkContextMessage["attachments"] } : {}),
-            }];
-          });
         }
         signal.throwIfAborted();
       }
@@ -588,7 +561,7 @@ export function createLiveWorkBridge(input: {
         while (pagesThisAttempt < RESULT_HISTORY_PAGE_LIMIT && pagesRead < RESULT_HISTORY_PAGE_LIMIT) {
           const remaining = deadline - Date.now();
           if (remaining <= 0) throw new Error("Turn result read deadline exceeded");
-          let page: ResultHistoryPage;
+          let page: Awaited<ReturnType<AgentHostBridge["agentHost"]["history"]>>;
           try {
             page = await raceWithSignal(
               bridge.agentHost.history(DESKTOP_PRINCIPAL, {
@@ -724,7 +697,6 @@ export function createLiveWorkBridge(input: {
       sessionId: callBinding.workSessionId,
       source,
       sidecar: input.getSidecar?.() ?? null,
-      remoteHosts: input.getRemoteHosts?.() ?? null,
       isInterrupted: (sessionId, turnId) => interruptedNativeTurns.has(`${sessionId}:${turnId}`),
       onEvent: (event) => reportBackendEvent(callBinding.callId, event),
     });
@@ -794,10 +766,6 @@ function sessionSelectionLabel(session: LiveWorkSessionRecord): string {
   if (session.source === "pi-native") {
     const project = session.projectPath?.split(/[\\/]/).filter(Boolean).at(-1);
     return `Native Pi · ${project ? `${project} / ` : ""}${title}`.slice(0, 180);
-  }
-  if (session.source === "remote") {
-    const workspace = session.workspaceLabel?.trim();
-    return `Remote ${session.hostLabel ? `${session.hostLabel} · ` : ""}${workspace ? `${workspace} / ` : ""}${title}`.slice(0, 180);
   }
   const project = session.projectPath?.split(/[\\/]/).filter(Boolean).at(-1);
   return `${project ? `${project} / ` : ""}${title}`.slice(0, 180);

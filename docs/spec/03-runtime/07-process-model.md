@@ -12,8 +12,8 @@ PI-Desktop.app
 │   └── Node pi agent sidecar
 ```
 
-The local Windows Desktop path is unsupported. Rust host-core is not a local
-Desktop fallback; it remains available for remote/headless `pi-host` bundles.
+The local Windows Desktop path is unsupported. Rust host-core remains the local
+privileged host implementation for retained native capabilities.
 
 ## 2. Ownership
 
@@ -142,7 +142,7 @@ appears on Windows behind a system proxy or gateway that injects Unicode
 header values. The next `net.fetch` or updater request must not re-open that
 native dialog.
 
-Remote/headless Rust `pi-host` is built on Ubuntu 22.04 and needs glibc 2.35 or newer
+The Rust host-core binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer
 (Ubuntu 22.04, Debian 12, Fedora 36+). A lower glibc is a fatal host status,
 not a restart loop: the UI names those releases instead of "Can't reach the
 local service". The Linux tag job must not use a newer runner that would raise
@@ -165,8 +165,7 @@ Two more boot outcomes are named rather than left as a generic outage (D380):
   download. An arm64 build on an Intel Mac never launches, so only the
   Intel-on-Apple-Silicon direction is detectable.
 
-There is no local Windows Desktop package or Windows Rust host build. Remote
-Rust `pi-host` bundles remain Linux-only in the published topology.
+There is no local Windows Desktop package or Windows Rust host build.
 
 Supervision parameters (the transports, restart policy, and turn lifecycle are
 `packages/host-runtime`, ADR 0284; Electron main adapts them and owns the
@@ -197,7 +196,7 @@ renderer-facing status):
   before the fence are discarded, including callbacks delivered while the
   rewrite was running. If the rewrite fails, callbacks buffered by the fence
   are replayed against the unchanged transcript.
-- Remote Rust host-core's stdin/stdout control path uses one dedicated OS thread per
+- Rust host-core's stdin/stdout control path uses one dedicated OS thread per
   direction rather than Tokio's dynamic blocking pool. Transient pipe resource
   errors are retried; control-thread creation failures are surfaced as a boot
   error, so OS thread pressure cannot become an unhandled host panic. The
@@ -325,24 +324,6 @@ the product topology.
   Preference and last-reminded version use the
   existing host-owned app settings JSON; neither is included in portable
   configuration sync.
-
-## 7. Remote target topology (post-MVP)
-
-Remote control does not add a public listener to Rust host-core or the current
-renderer IPC surface. The target Agent Host is a headless module
-(`packages/agent-host`) that owns session and turn admission, the turn queue,
-the approval broker, and the event log, supervised beside the Node pi sidecar
-and Rust host-core, with an authenticated RACP server above it (D374). The
-first remote deployment (D375) runs that module as a headless `pi-host` on a
-remote machine, bound to loopback and reached from the desktop through an SSH
-port forward. The unscheduled Gateway topology would add an outbound Host
-link; the Gateway routes authenticated clients and never owns workspace
-state.
-
-The detailed topology, ownership, and migration boundary are specified in
-[`02-architecture/05-remote-agent-control.md`](../02-architecture/05-remote-agent-control.md).
-The current four-process local topology and shutdown order remain unchanged
-until a post-MVP implementation milestone explicitly amends this section.
 
 ## 8. Acceptance
 

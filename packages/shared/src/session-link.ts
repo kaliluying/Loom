@@ -16,11 +16,11 @@ export const SESSION_LINK_SCHEME = "pi-desktop";
 export const SESSION_LINK_HOST = "session";
 /** References one message may carry; the rest stay plain text in the draft. */
 export const MAX_SESSION_LINKS_PER_MESSAGE = 4;
-/** Session ids are UUIDs; remote ids use `remote:` and never match. */
+/** Session ids are opaque safe tokens. */
 const SESSION_LINK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /**
- * The id must end the token: a trailing `:` or `/` means this is a remote id
- * (`remote:…`) or a deeper path, so nothing is referenced at all.
+ * The id must end the token: a trailing `:` or `/` means the token is not a
+ * valid session link id or is a deeper path, so nothing is referenced.
  */
 const SESSION_LINK_PATTERN =
   /pi-desktop:\/\/session\/([A-Za-z0-9_-]{1,64})(?![A-Za-z0-9_:/-])/g;

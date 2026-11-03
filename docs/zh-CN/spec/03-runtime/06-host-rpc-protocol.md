@@ -4,7 +4,7 @@
 
 
 
-> **当前桌面边界：** macOS/Linux Desktop 通过已认证的本地 gRPC 启动捆绑的 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 仅保留给 remote/headless `pi-host` 部署和对应协议测试，不是本地 Desktop fallback。
+> **当前桌面边界：** macOS/Linux Desktop 通过已认证的本地 gRPC 启动捆绑的 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 负责保留的本地特权能力，不提供远程服务。
 
 ### Bounded existing-history operations (#1868)
 
@@ -39,7 +39,7 @@ restores a draft only after Host confirmation, and exposes failures.
 
 - Electron 主要（协调器）
 - Python Host（本地 Desktop 特权后端）
-- Rust host-core（remote/headless 特权后端）
+- Rust host-core（本地特权后端）
 - Node pi 代理 sidecar（通过主机的工具请求者/事件源使用者）
 
 MVP 传输决策 (**D001**)：
@@ -48,7 +48,7 @@ MVP 传输决策 (**D001**)：
 
 ## 2. 交通
 
-- 本地 Desktop：Electron Main 启动捆绑的 Python Host，并连接其已认证的 Unix-domain gRPC socket。remote/headless `pi-host` 可启动 Rust host-core 进程。
+- 本地 Desktop：Electron Main 启动捆绑的 Python Host，并连接其已认证的 Unix-domain gRPC socket。需要时由桌面主机生命周期启动本地 Rust host-core 进程。
 - 通道：子进程 stdin/stdout
 - 成帧：每行一个以 LF 分隔的 JSON 对象（NDJSON）；接受 CRLF。
   JSON 字符串内的 U+2028 与 U+2029 属于载荷，不是帧分隔符。
@@ -391,7 +391,7 @@ ids 和非负 `tokensBefore`；它不会插入 message/search 行
   不会修改存储。成功替换即使 `todos` 为空也会推进 revision，并且只在事务提交后发出
   `todos.changed`；事件负载与 `todos.get` 返回的完整快照一致。
 - SQLite 只由 host-core 拥有。渲染器通过 Electron Main IPC 接收快照，按 session id 保存并忽略
-  更旧或相同 revision。远程 RACP 会话在这条垂直切片中保持 local-only，因为 RACP v1 尚无 Todo 快照操作。
+  更旧或相同 revision。本地 Agent Host 契约不会通过这条 RPC 表面暴露 Todo 快照。
 
 ### Plan 和 Goal 状态和批准
 
@@ -449,10 +449,8 @@ off | minimal | low | medium | high | xhigh | max
 字符串代码。
 
 - `worktree.probe({ projectPath })` → `{ available, uncommittedChanges }`；项目无法承载
-  隔离会话时（非 git、无提交、分离 `HEAD`、缺少 git 或低于 2.29、远程主机项目——
-  `WORKTREE_REMOTE_UNSUPPORTED` 等）返回
-  `{ available: false, errorCode, message }`。`session.create` 对远程主机项目的 `isolated: true` 以同一代码拒绝，
-  不会创建任何会话。
+  隔离会话时（非 git、无提交、分离 `HEAD`、缺少 git 或低于 2.29）返回
+  `{ available: false, errorCode, message }`。
 - `worktree.preview({ sessionId })` → `{ preview }`，包含将要合入的提交、文件及
   `previewToken`。令牌覆盖会话 `HEAD`、项目分支最新提交、冲突状态，以及所有未提交和未跟踪文件的完整内容。
 - `worktree.merge({ sessionId, previewToken })` → `{ outcome }`。令牌不再匹配（会话或项目分支有变化）为

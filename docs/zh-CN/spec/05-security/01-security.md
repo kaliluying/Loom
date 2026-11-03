@@ -56,10 +56,6 @@
 - 封装时 Electron 熔断器（`runAsNode`、`nodeCliInspect` 关闭）
 - 自动安全 e2e 中的 `webSecurity` 断言
 
-远程控制的安全边界是独立的 MVP 后规格：见
-[远程控制安全](/zh-CN/spec/05-security/02-remote-control-security) 和
-[远程 Agent Control 架构](/zh-CN/spec/02-architecture/05-remote-agent-control)。
-本地安全基线不会因为远程目标规格而开放新的监听器或权限通道。
 
 ### 内置浏览器访问本地文件
 
@@ -165,7 +161,7 @@ MCP 市场只接受无凭据的公网 HTTPS 源和目录端点。Main 在每一�
 - Feed 清单将工件与电子构建器哈希绑定。一个错误，
   无法安装提要、哈希不匹配或无效的更新程序状态。
 - 打包的 macOS 和 Linux AppImage 从 GitHub Releases 源应用内下载并安装。Linux deb/rpm 只检测新版本并打开固定发布页。本地 Windows Desktop 打包不支持。
-- D126 标签版本发布 macOS 和 Linux Desktop 工件及其更新清单，并发布 remote/headless Rust `pi-host` 包。macOS 标签工件在上传前完成 Developer ID 签名、公证和装订；回滚和分阶段推出仍是发布后续工作。
+- D126 标签版本发布 macOS 和 Linux Desktop 工件及其更新清单，。macOS 标签工件在上传前完成 Developer ID 签名、公证和装订；回滚和分阶段推出仍是发布后续工作。
 - 客户端不携带 GitHub 令牌。私人或其他无法访问的提要
   关闭失败；自动故障保持在环境状态，显式检查会暴露
   错误。

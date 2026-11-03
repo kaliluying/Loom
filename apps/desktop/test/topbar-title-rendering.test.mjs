@@ -28,11 +28,10 @@ async function withTopbar(work) {
       "/src/components/ConversationTopbar.tsx",
     );
     const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
-    const { remoteEn } = await server.ssrLoadModule("/src/locales/remote.ts");
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
-      resources: { en: { translation: catalogs.en, remote: remoteEn } },
+      resources: { en: { translation: catalogs.en } },
     });
 
     const render = (state, sidebarCollapsed = false) => {
@@ -135,36 +134,6 @@ test("an empty chat names the active workspace and stays read-only", async () =>
     assert.match(html, /<h1 class="ct-title">New task<\/h1>/);
     assert.ok(html.includes('title="Workspace · New task"'));
     assert.ok(!html.includes("ct-title-trigger"), "there is no session to rename yet");
-  });
-});
-
-test("a remote session shows its remote workspace label and keeps the title read-only", async () => {
-  await withTopbar(async ({ render }) => {
-    const html = render({
-      activeSessionId: "remote:42",
-      sessions: [
-        {
-          id: "remote:42",
-          source: "remote",
-          title: "Remote build",
-          /* A remote summary's path is display data, never a local project. */
-          projectPath: "/local-ignored",
-          remoteWorkspaceLabel: "Remote workspace",
-          remoteHostLabel: "builder",
-        },
-      ],
-      projectMeta: { "/local-ignored": { name: "Local project" } },
-    });
-
-    assert.ok(
-      html.includes('class="ct-project-name">Remote workspace</span>'),
-      "the remote label replaces the local project name",
-    );
-    assert.ok(!html.includes("Local project"));
-    assert.ok(!html.includes("ct-title-trigger"), "host-owned titles are not editable here");
-    assert.match(html, /<h1 class="ct-title">Remote build<\/h1>/);
-    assert.ok(html.includes("Remote · builder"));
-    assert.ok(html.includes('title="Remote workspace · Remote build"'));
   });
 });
 

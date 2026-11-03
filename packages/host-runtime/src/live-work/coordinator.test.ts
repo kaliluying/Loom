@@ -9,7 +9,7 @@ describe("LiveWorkCoordinator", () => {
       kind: "select-session",
       selectionRef: "short-lived-ref",
     });
-    expect(parseLiveWorkIntent({ kind: "select-session", selectionRef: "short-lived-ref", sessionId: "remote:host:raw-id" })).toBeNull();
+    expect(parseLiveWorkIntent({ kind: "select-session", selectionRef: "short-lived-ref", sessionId: "host:raw-id" })).toBeNull();
   });
   it("delivers a received receipt before classifying and submits the original text once", async () => {
     const subject = build({ intent: { kind: "new-task", relationToActive: "unspecified", explicitRepeat: false } });
@@ -31,7 +31,7 @@ describe("LiveWorkCoordinator", () => {
         return { kind: "new-task", relationToActive: "unspecified", explicitRepeat: false };
       },
       selectSession: async ({ selectionRef }) => selectionRef === "session-ref"
-        ? { status: "selected", sessionId: "session-b", label: "Remote / Refactor" }
+        ? { status: "selected", sessionId: "session-b", label: "Desktop / Refactor" }
         : { status: "expired" },
     });
     await subject.coordinator.receiveCandidate(candidate, async () => ({ status: "sent", deliveryId: "receipt-a" }));
@@ -57,7 +57,7 @@ describe("LiveWorkCoordinator", () => {
           ? { kind: "select-session", selectionRef: "session-ref" }
           : { kind: "new-task", relationToActive: "independent", explicitRepeat: false },
       snapshot: { state: "running", activeTurnId: "turn-a" },
-      selectSession: async () => ({ status: "selected", sessionId: "session-b", label: "Remote / Refactor", source: "remote" }),
+      selectSession: async () => ({ status: "selected", sessionId: "session-b", label: "Desktop / Refactor", source: "desktop" }),
     });
     await subject.coordinator.receiveCandidate(candidate, async () => ({ status: "sent", deliveryId: "queue-receipt" }));
     const queued = subject.coordinator.listOperations("call-1")[0]!;
@@ -89,7 +89,7 @@ describe("LiveWorkCoordinator", () => {
             ? { kind: "cancel-queued", operationRef: queuedOperationId }
             : { kind: "new-task", relationToActive: "independent", explicitRepeat: false },
       snapshot: { state: "running", activeTurnId: "turn-a" },
-      selectSession: async () => ({ status: "selected", sessionId: "session-b", label: "Remote / Refactor", source: "remote" }),
+      selectSession: async () => ({ status: "selected", sessionId: "session-b", label: "Desktop / Refactor", source: "desktop" }),
     });
     await subject.coordinator.receiveCandidate(candidate, async () => ({ status: "sent", deliveryId: "queue-receipt" }));
     const queued = subject.coordinator.listOperations("call-1")[0]!;
@@ -123,7 +123,7 @@ describe("LiveWorkCoordinator", () => {
         : providerRequestId === "provider-select"
           ? { kind: "select-session", selectionRef: "session-ref" }
           : { kind: "new-task", relationToActive: "unspecified", explicitRepeat: false },
-      selectSession: async () => ({ status: "selected", sessionId: "session-b", label: "Remote / Refactor", source: "remote" }),
+      selectSession: async () => ({ status: "selected", sessionId: "session-b", label: "Desktop / Refactor", source: "desktop" }),
     });
     await subject.coordinator.receiveCandidate(candidate, async () => ({ status: "sent", deliveryId: "task-receipt" }));
     const running = subject.coordinator.listOperations("call-1")[0]!;

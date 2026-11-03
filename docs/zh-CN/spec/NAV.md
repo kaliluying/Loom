@@ -21,8 +21,9 @@
 - [02-tech-stack.md](/zh-CN/spec/02-architecture/02-tech-stack)
 - [04-documentation-site.md](/zh-CN/spec/02-architecture/04-documentation-site)
 - [03-repo-structure.md](/zh-CN/spec/02-architecture/03-repo-structure)
-- [05-remote-agent-control.md](/zh-CN/spec/02-architecture/05-remote-agent-control)
 - [06-pi-runtime-dependency-boundary.md](/zh-CN/spec/02-architecture/06-pi-runtime-dependency-boundary)
+- [07-python-host-vertical-slice.md](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)
+- [05-remote-agent-control.md](/zh-CN/spec/02-architecture/05-remote-agent-control)（已退役）
 
 ## 3. 运行时
 - [README.md](/zh-CN/spec/03-runtime/README)
@@ -44,7 +45,7 @@
 - [16-tool-result-limits.md](/zh-CN/spec/03-runtime/16-tool-result-limits)
 - [17-asktool-questions.md](/zh-CN/spec/03-runtime/17-asktool-questions)
 - [18-line-anchored-edit-contract.md](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract)
-- [19-remote-agent-control-protocol.md](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol)
+- [19-remote-agent-control-protocol.md](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol)（已退役）
 - [20-speech.md](/zh-CN/spec/03-runtime/20-speech)
 - [live-voice.md](/zh-CN/spec/03-runtime/live-voice)
 - [live-work-session.md](/zh-CN/spec/03-runtime/live-work-session)
@@ -70,7 +71,7 @@
 ## 5. 安全性
 - [README.md](/zh-CN/spec/05-security/README)
 - [01-security.md](/zh-CN/spec/05-security/01-security)
-- [02-remote-control-security.md](/zh-CN/spec/05-security/02-remote-control-security)
+- [02-remote-control-security.md](/zh-CN/spec/05-security/02-remote-control-security)（已退役）
 
 ## 6. 交付
 - [README.md](/zh-CN/spec/06-delivery/README)
@@ -81,7 +82,7 @@
 - [05-change-checklist.md](/zh-CN/spec/06-delivery/05-change-checklist)
 - [06-release-runbook.md](/zh-CN/spec/06-delivery/06-release-runbook)
 - [plugin-reviews-test-plan.md](/zh-CN/spec/06-delivery/plugin-reviews-test-plan)
-- [07-remote-control-rollout.md](/zh-CN/spec/06-delivery/07-remote-control-rollout)
+- [07-remote-control-rollout.md](/zh-CN/spec/06-delivery/07-remote-control-rollout)（已退役）
 
 ## 7. 插件
 - [README.md](/zh-CN/spec/07-plugins/README)

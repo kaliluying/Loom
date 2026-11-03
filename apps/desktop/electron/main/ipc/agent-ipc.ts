@@ -139,16 +139,14 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.TURN_NOT_FOUND,
       });
     }
-    const context = await sidecar.call<{ projectPath?: string; remoteWorkspace?: unknown; supportsVision: boolean }>(
+    const context = await sidecar.call<{ projectPath?: string; supportsVision: boolean }>(
       "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId },
     );
-    const localProjectPath = context.remoteWorkspace ? undefined : context.projectPath;
+    const localProjectPath = context.projectPath;
     const mcpExpansion = /^\/mcp:\S/.test(req.content)
       ? expandMcpInvocation(
           req.content,
-          await composerCommandService.buildComposerCommands(localProjectPath ?? null, {
-            remote: Boolean(context.remoteWorkspace),
-          }),
+          await composerCommandService.buildComposerCommands(localProjectPath ?? null),
           Boolean(req.attachments?.length),
         )
       : null;
@@ -243,8 +241,7 @@ export function registerAgentIpc({
       ? expandMcpInvocation(
           req.content,
           await composerCommandService.buildComposerCommands(
-            !session.remoteWorkspace && typeof session.projectPath === "string" ? session.projectPath.trim() || null : null,
-            { remote: Boolean(session.remoteWorkspace) },
+            typeof session.projectPath === "string" ? session.projectPath.trim() || null : null,
           ),
           Boolean(req.attachments?.length),
         )
@@ -368,8 +365,7 @@ export function registerAgentIpc({
           ? req.content.slice(1, commandEnd === -1 ? undefined : commandEnd)
           : "";
         const commands = await composerCommandService.buildComposerCommands(
-          session.remoteWorkspace ? null : launch.projectPath ?? root,
-          { remote: Boolean(session.remoteWorkspace) },
+          launch.projectPath ?? root,
         );
         const command = commands.find((item) => item.name === commandName);
         const activeSkills = new Map(
@@ -421,7 +417,7 @@ export function registerAgentIpc({
       preparedAttachments = await preparePromptAttachments(
         dataDir,
         req.sessionId,
-        !session.remoteWorkspace && typeof session.projectPath === "string" && session.projectPath.trim()
+        typeof session.projectPath === "string" && session.projectPath.trim()
           ? session.projectPath.trim()
           : undefined,
         req.attachments ?? [],
@@ -570,11 +566,6 @@ export function registerAgentIpc({
             })),
           ],
           userMessageId: userMessage.id,
-          // Per-turn permission ceiling override (R1 leftover; spec §7.3). The
-          // sidecar records it on the turn context; enforcement of a NARROWER
-          // ceiling still routes through the session's stored mode until
-          // host-core `session.beginTurn` accepts the scoped param.
-          ...(req.permissionMode ? { permissionMode: req.permissionMode } : {}),
         },
       );
     } catch (e) {
@@ -734,7 +725,7 @@ export function registerAgentIpc({
   });
 
   // The Host-owned turn queue (D375 / D386). The renderer mirrors it; the
-  // headless module admits, orders, and drains it.
+  // local Agent Host admits, orders, and drains it.
   handle(IPC.invoke.agentQueuePush, async (req: AgentQueuePushRequest) => {
     rejectNativeAgentOperation(req.sessionId);
     if (!agentHostBridge) throw new Error("agent host unavailable");

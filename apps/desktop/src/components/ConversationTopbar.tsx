@@ -4,7 +4,6 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { isRemoteSession } from "../lib/remote-session-safety";
 import { normalizeProjectPath } from "../lib/sidebar-session-groups";
 import {
   KEYBOARD_SHORTCUTS,
@@ -115,11 +114,9 @@ export function ConversationTopbar({
      same commit, not a second one. */
   const renameSettledRef = useRef(false);
 
-  const remoteSession = isRemoteSession(activeSession);
-  /* Scheduled runs and remote transcripts are host-owned: their titles are not
-     editable from this desktop. */
+  /* Scheduled runs are host-owned: their titles are not editable here. */
   const canRename = Boolean(
-    activeSession && !isRemoteSession(activeSession) && !activeSession.scheduledRun,
+    activeSession && !activeSession.scheduledRun,
   );
   const editing = editingId !== null && editingId === activeSession?.id;
 
@@ -204,22 +201,20 @@ export function ConversationTopbar({
   /*
    * The crumb names the project the conversation lives in, not the workspace
    * the app happens to show: a task can be opened from a project other than
-   * the active one. A remote session carries its display-only label; a local
-   * one resolves its project path through the sidebar's naming preferences,
-   * and a temporary session keeps the plain title. Before the first prompt
+   * the active one. A local session resolves its project path through the
+   * sidebar's naming preferences, and a temporary session keeps the plain title.
+   * Before the first prompt
    * there is no session yet, so the active workspace names the draft.
    */
-  const sessionProjectPath = remoteSession ? null : activeSession?.projectPath;
+  const sessionProjectPath = activeSession?.projectPath;
   const projectKey = sessionProjectPath
     ? normalizeProjectPath(sessionProjectPath)
     : null;
-  const project = remoteSession
-    ? activeSession?.remoteWorkspaceLabel?.trim() || null
-    : projectKey
-      ? projectMeta[projectKey]?.name?.trim() || projectName(sessionProjectPath)
-      : activeSession
-        ? null
-        : projectName(workspace?.path, workspace?.name);
+  const project = projectKey
+    ? projectMeta[projectKey]?.name?.trim() || projectName(sessionProjectPath)
+    : activeSession
+      ? null
+      : projectName(workspace?.path, workspace?.name);
   const breadcrumbTitle = project
     ? `${project} · ${fullTaskTitle}`
     : fullTaskTitle;
@@ -316,7 +311,6 @@ export function ConversationTopbar({
               )}
             </h1>
           )}
-          {remoteSession && <span className="thread-item-source">{t("remote:remote")} · {activeSession?.remoteHostLabel}</span>}
         </div>
       </div>
 

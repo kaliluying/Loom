@@ -4,8 +4,6 @@ import type { VendorOAuth } from "../oauth";
 import type { HostProcess } from "../host-process";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
-import type { BackendRouter } from "../remote/backend-router";
-import type { RemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { LiveCallService } from "./call-service";
 import { LiveAuthResolver } from "./auth-resolver";
 import { createLivePcmBridge } from "./audio-port";
@@ -28,8 +26,6 @@ export function createLiveCallService(input: {
   getMainWindow: () => BrowserWindow | null;
   getAgentHostBridge: () => AgentHostBridge | null;
   getSidecar?: () => AgentSidecar | null;
-  getBackendRouter?: () => BackendRouter | null;
-  getRemoteHosts?: () => RemoteHostsBoot | null;
   vendorOAuth: Pick<VendorOAuth, "resolveAuth">;
   /**
    * Every published call view, for chrome outside the owner frame — the docked
@@ -66,8 +62,6 @@ export function createLiveCallService(input: {
     getHost: input.getHost,
     getAgentHostBridge: input.getAgentHostBridge,
     getSidecar: input.getSidecar ?? (() => null),
-    getBackendRouter: input.getBackendRouter ?? (() => null),
-    getRemoteHosts: input.getRemoteHosts ?? (() => null),
     vendorOAuth: input.vendorOAuth,
     navigateSession: (callId, sessionId) => {
       if (!liveCallService) return Promise.reject(Object.assign(new Error("Live call service is unavailable"), { errorCode: "LIVE_WORK_NOT_READY" }));
@@ -110,8 +104,7 @@ export function createLiveCallService(input: {
       const sessions = await listLiveWorkSessions({
         getHost: input.getHost,
         getSidecar: input.getSidecar ?? (() => null),
-        getRemoteHosts: input.getRemoteHosts ?? (() => null),
-      });
+          });
       const session = requireLiveWorkSession(sessions, target.workSessionId);
       const binding = {
         workSessionId: session.id,
@@ -179,10 +172,8 @@ function formatWorkSessionLabel(session: LiveWorkSessionRecord): string {
   const project = session.projectPath?.split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 60);
   const source = session.source === "pi-native"
     ? "Native Pi"
-    : session.source === "remote"
-      ? `Remote${session.hostLabel ? ` · ${session.hostLabel}` : ""}`
-      : "";
-  const workspace = session.source === "remote" ? session.workspaceLabel : project;
+    : "";
+  const workspace = project;
   return [source, workspace, title].filter(Boolean).join(" / ").slice(0, 180);
 }
 

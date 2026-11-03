@@ -1,16 +1,4 @@
-/**
- * PI Remote Agent Control Protocol (RACP) contract.
- *
- * Normative source: `docs/spec/03-runtime/19-remote-agent-control-protocol.md`
- * (D373, amended by D374 and D375). These typebox schemas are the single
- * source of the contract (frozen decision 28): the JSON Schema fixtures,
- * documentation tables, and any future Protobuf file are generated from
- * them, never hand-maintained beside them.
- *
- * The module is transport-neutral. `RACP-WS` is the normative v1 binding,
- * first deployed over an SSH tunnel; `RACP-HTTP` is the browser profile and
- * unscheduled; `RACP-GRPC` is reserved.
- */
+/** Shared local Agent Host contract. */
 import Type from "typebox";
 
 import { ErrorCodes } from "./errors.js";
@@ -19,19 +7,10 @@ import type { AgentEvent } from "./types.js";
 type Static<T extends Type.TSchema> = Type.Static<T>;
 
 // ---------------------------------------------------------------------------
-// Versions, bindings, roles
+// Versions and roles
 // ---------------------------------------------------------------------------
 
 export const RACP_PROTOCOL_VERSION = "1.0" as const;
-
-export const RACP_BINDINGS = ["RACP-WS", "RACP-HTTP", "RACP-GRPC"] as const;
-export type RacpBinding = (typeof RACP_BINDINGS)[number];
-
-/** Bindings a v1 Host may advertise. HTTP and gRPC stay in the enum so the
- * contract does not drift while their milestones are unscheduled. */
-export const RACP_SHIPPED_BINDINGS: readonly RacpBinding[] = ["RACP-WS"];
-
-export const RACP_WS_SUBPROTOCOL = "pi-racp.v1.jsonrpc" as const;
 
 export const RACP_ROLES = ["viewer", "controller", "approver", "owner"] as const;
 export type RacpRole = (typeof RACP_ROLES)[number];
@@ -103,39 +82,6 @@ export const RacpRequestContextSchema = Type.Object({
 });
 export type RacpRequestContext = Static<typeof RacpRequestContextSchema>;
 
-export const WorkspaceFilesRequestSchema = Type.Object({
-  path: Type.String({ minLength: 1, maxLength: 4096 }),
-  operation: Type.Union([Type.Literal("list"), Type.Literal("read"), Type.Literal("index"), Type.Literal("resolve"), Type.Literal("image"), Type.Literal("diff"), Type.Literal("instructions")]),
-  ref: Type.Optional(Type.String({ maxLength: 4096 })),
-  mimeType: Type.Optional(Type.String({ maxLength: 256 })),
-}, { additionalProperties: false });
-export type WorkspaceFilesRequest = Static<typeof WorkspaceFilesRequestSchema>;
-
-/** Plugin reads carry the admitted read scope; no remote write operation exists. */
-export const WorkspacePluginFilesRequestSchema = Type.Object({
-  path: Type.String({ minLength: 1, maxLength: 4096 }),
-  ref: Type.String({ maxLength: 4096 }),
-  operation: Type.Union([Type.Literal("list"), Type.Literal("preview")]),
-  scope: Type.Array(Type.String()),
-}, { additionalProperties: false });
-export type WorkspacePluginFilesRequest = Static<typeof WorkspacePluginFilesRequestSchema>;
-
-const PluginFileEntrySchema = Type.Object({
-  name: Type.String({ minLength: 1 }),
-  path: Type.String({ minLength: 1 }),
-  isDirectory: Type.Boolean(),
-  size: Type.Optional(Type.Integer({ minimum: 0 })),
-  mtimeMs: Type.Optional(Type.Number()),
-}, { additionalProperties: false });
-const PluginPreviewMetadata = { size: Type.Integer({ minimum: 0 }), mtimeMs: Type.Number() };
-export const WorkspacePluginFilesResultSchema = Type.Union([
-  Type.Object({ kind: Type.Literal("list"), entries: Type.Array(PluginFileEntrySchema) }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Literal("text"), content: Type.String(), ...PluginPreviewMetadata }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Literal("image"), dataUrl: Type.String({ pattern: "^data:image/[a-zA-Z0-9.+-]+;base64," }), ...PluginPreviewMetadata }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Union([Type.Literal("binary"), Type.Literal("tooLarge")]), ...PluginPreviewMetadata }, { additionalProperties: false }),
-]);
-export type WorkspacePluginFilesResult = Static<typeof WorkspacePluginFilesResultSchema>;
-
 /** Narrow owner-only tool service; model configuration and credentials never cross it. */
 export const WorkspaceToolExecuteSchema = Type.Object({
   path: Type.String({ minLength: 1, maxLength: 4096 }),
@@ -177,14 +123,14 @@ export const RacpSessionSchema = Type.Object({
 });
 export type RacpSession = Static<typeof RacpSessionSchema>;
 
-export const RacpRemoteErrorSchema = Type.Object({
+export const RacpErrorSchema = Type.Object({
   code: Type.String({ minLength: 1 }),
   message: Type.String(),
   retriable: Type.Boolean(),
   traceId: Type.String(),
   details: Type.Optional(Type.Unknown()),
 });
-export type RacpRemoteError = Static<typeof RacpRemoteErrorSchema>;
+export type RacpError = Static<typeof RacpErrorSchema>;
 
 export const RacpTurnSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
@@ -196,7 +142,7 @@ export const RacpTurnSchema = Type.Object({
   idempotencyKey: Type.Optional(Type.String()),
   startedAt: Type.Optional(Type.String()),
   endedAt: Type.Optional(Type.String()),
-  error: Type.Optional(RacpRemoteErrorSchema),
+  error: Type.Optional(RacpErrorSchema),
 });
 export type RacpTurn = Static<typeof RacpTurnSchema>;
 
@@ -415,22 +361,6 @@ export const RacpAttachmentSchema = Type.Object({
 });
 export type RacpAttachment = Static<typeof RacpAttachmentSchema>;
 
-export const RacpHostSummarySchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  label: Type.String(),
-  status: Type.Union([Type.Literal("online"), Type.Literal("offline")]),
-  lastSeenAt: Type.String(),
-  protocolVersion: Type.String(),
-});
-export type RacpHostSummary = Static<typeof RacpHostSummarySchema>;
-
-export const RacpProjectSummarySchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  label: Type.String(),
-  archived: Type.Boolean(),
-});
-export type RacpProjectSummary = Static<typeof RacpProjectSummarySchema>;
-
 export const RacpSessionSnapshotSchema = Type.Object({
   session: RacpSessionSchema,
   activeTurn: Type.Optional(RacpTurnSchema),
@@ -472,14 +402,9 @@ export const RacpServerCapabilitiesSchema = Type.Object({
   turnQueue: Type.Boolean(),
   hostEvents: Type.Boolean(),
   history: Type.Boolean(),
-  remoteHostProfile: Type.Boolean(),
   toolRelay: Type.Boolean(),
   terminal: Type.Boolean(),
-  workspaceTools: Type.Optional(Type.Boolean()),
-  workspaceFiles: Type.Optional(Type.Boolean()),
-  workspacePluginFiles: Type.Optional(Type.Boolean()),
   notifications: Type.Boolean(),
-  bindings: Type.Array(Type.Union([Type.Literal("RACP-WS"), Type.Literal("RACP-HTTP"), Type.Literal("RACP-GRPC")])),
 });
 export type RacpServerCapabilities = Static<typeof RacpServerCapabilitiesSchema>;
 
@@ -512,27 +437,19 @@ export const RACP_DEFAULT_LIMITS: RacpLimits = {
 };
 
 export const RacpPolicySchema = Type.Object({
-  remoteMaxPermissionMode: RacpPermissionModeSchema,
-  applyCeilingToPairedDevices: Type.Boolean(),
   approvalLifetimeMs: Type.Integer({ minimum: 1 }),
 });
 export type RacpPolicy = Static<typeof RacpPolicySchema>;
 
 /** Local approval lifetime: frozen decision 17, 120 seconds then deny. */
 export const RACP_LOCAL_APPROVAL_LIFETIME_MS = 120_000;
-/** Default lifetime while a remote subscriber is attached (D375). */
-export const RACP_REMOTE_APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
-
 export const RACP_DEFAULT_POLICY: RacpPolicy = {
-  remoteMaxPermissionMode: "ask",
-  applyCeilingToPairedDevices: false,
-  approvalLifetimeMs: RACP_REMOTE_APPROVAL_LIFETIME_MS,
+  approvalLifetimeMs: RACP_LOCAL_APPROVAL_LIFETIME_MS,
 };
 
 export const RacpInitializeParamsSchema = Type.Object({
   protocolVersion: Type.String({ minLength: 1 }),
   client: Type.Object({ name: Type.String(), version: Type.String() }),
-  bindings: Type.Array(Type.Union([Type.Literal("RACP-WS"), Type.Literal("RACP-HTTP"), Type.Literal("RACP-GRPC")])),
   capabilities: RacpClientCapabilitiesSchema,
   maxReceiveBytes: Type.Optional(Type.Integer({ minimum: 1 })),
 });
@@ -574,16 +491,13 @@ export type RacpOperationRole = RacpRole | "authenticated";
 
 export type RacpOperationSpec = {
   role: RacpOperationRole;
-  /** `v1` ships first; `remote-host` is the v1.1 profile required by rollout R2. */
-  profile: "v1" | "remote-host";
+  profile: "v1";
   mutation: boolean;
 };
 
 export const RACP_OPERATIONS = {
   "connection/initialize": { role: "authenticated", profile: "v1", mutation: false },
   "connection/ping": { role: "authenticated", profile: "v1", mutation: false },
-  "host/list": { role: "authenticated", profile: "v1", mutation: false },
-  "project/list": { role: "viewer", profile: "v1", mutation: false },
   "session/list": { role: "viewer", profile: "v1", mutation: false },
   "session/get": { role: "viewer", profile: "v1", mutation: false },
   "session/create": { role: "controller", profile: "v1", mutation: true },
@@ -605,31 +519,8 @@ export const RACP_OPERATIONS = {
   "tools/advertise": { role: "owner", profile: "v1", mutation: true },
   "session/revoke": { role: "owner", profile: "v1", mutation: true },
   "session/archive": { role: "owner", profile: "v1", mutation: true },
-  "session/configure": { role: "controller", profile: "remote-host", mutation: true },
-  "session/fork": { role: "controller", profile: "remote-host", mutation: true },
-  "session/rename": { role: "controller", profile: "remote-host", mutation: true },
   /** The Host's own deterministic first-prompt title; never a controller choice. */
-  "session/deriveTitle": { role: "controller", profile: "remote-host", mutation: true },
-  "session/delete": { role: "owner", profile: "remote-host", mutation: true },
-  "session/compact": { role: "controller", profile: "remote-host", mutation: true },
-  "workspace/list": { role: "viewer", profile: "remote-host", mutation: false },
-  "workspace/read": { role: "viewer", profile: "remote-host", mutation: false },
-  "workspace/diff": { role: "viewer", profile: "remote-host", mutation: false },
-  "workspace/toolExecute": { role: "owner", profile: "remote-host", mutation: true },
-  "workspace/toolAbort": { role: "owner", profile: "remote-host", mutation: true },
-  "workspace/toolShell": { role: "owner", profile: "remote-host", mutation: false },
-  "workspace/files": { role: "owner", profile: "remote-host", mutation: false },
-  "workspace/pluginFiles": { role: "owner", profile: "remote-host", mutation: false },
-  "terminal/open": { role: "controller", profile: "remote-host", mutation: true },
-  "terminal/input": { role: "controller", profile: "remote-host", mutation: true },
-  "terminal/resize": { role: "controller", profile: "remote-host", mutation: true },
-  "terminal/close": { role: "controller", profile: "remote-host", mutation: true },
-  /** Exchange a single-use pairing token for a device credential (security §3.4). */
-  "connection/pair": { role: "authenticated", profile: "remote-host", mutation: true },
-  /** Register a Host directory as a project; the Host canonicalizes and validates the path. */
-  "project/register": { role: "owner", profile: "remote-host", mutation: true },
-  /** List directories under a Host path, for the remote folder picker; bounded and owner-only. */
-  "project/browse": { role: "owner", profile: "remote-host", mutation: false },
+  "session/deriveTitle": { role: "controller", profile: "v1", mutation: true },
 } as const satisfies Record<string, RacpOperationSpec>;
 export type RacpOperation = keyof typeof RACP_OPERATIONS;
 
@@ -645,8 +536,6 @@ export const RACP_SUBSCRIPTION_CLOSED_NOTIFICATION = "events/closed" as const;
 export const RACP_INITIALIZED_NOTIFICATION = "notifications/initialized" as const;
 
 /** Bearer scheme prefixes on the upgrade request (security §3.4). */
-export const RACP_DEVICE_TOKEN_PREFIX = "pdt1." as const;
-export const RACP_PAIRING_TOKEN_PREFIX = "ppt1." as const;
 
 /** Operations the desktop offers locally that RACP reserves but does not expose. */
 export const RACP_DEFERRED_OPERATIONS = [
@@ -672,32 +561,6 @@ export function rolesAllowOperation(roles: readonly RacpRole[], operation: RacpO
 }
 
 export { ROLE_RANK as RACP_ROLE_RANK };
-
-// ---------------------------------------------------------------------------
-// HTTP mapping (spec §11.2; browser profile, unscheduled)
-// ---------------------------------------------------------------------------
-
-export const RACP_HTTP_ROUTES: Partial<Record<RacpOperation, { method: "GET" | "POST"; path: string }>> = {
-  "host/list": { method: "GET", path: "/v1/hosts" },
-  "project/list": { method: "GET", path: "/v1/projects" },
-  "session/list": { method: "GET", path: "/v1/sessions" },
-  "session/create": { method: "POST", path: "/v1/sessions" },
-  "session/get": { method: "GET", path: "/v1/sessions/{sessionId}" },
-  "session/attach": { method: "POST", path: "/v1/sessions/{sessionId}:attach" },
-  "session/history": { method: "GET", path: "/v1/sessions/{sessionId}/history" },
-  "turn/start": { method: "POST", path: "/v1/sessions/{sessionId}/turns" },
-  "turn/get": { method: "GET", path: "/v1/turns/{turnId}" },
-  "turn/stop": { method: "POST", path: "/v1/turns/{turnId}:stop" },
-  "turn/interrupt": { method: "POST", path: "/v1/turns/{turnId}:interrupt" },
-  "turn/cancel": { method: "POST", path: "/v1/turns/{turnId}:cancel" },
-  "turn/prioritize": { method: "POST", path: "/v1/turns/{turnId}:prioritize" },
-  "events/subscribe": { method: "GET", path: "/v1/sessions/{sessionId}/events" },
-  "approval/respond": { method: "POST", path: "/v1/approvals/{approvalId}:respond" },
-  "input/respond": { method: "POST", path: "/v1/inputs/{inputId}:respond" },
-};
-
-export const RACP_HTTP_HOST_EVENTS_PATH = "/v1/events" as const;
-export const RACP_WS_PATH = "/v1/racp/ws" as const;
 
 // ---------------------------------------------------------------------------
 // Cursors (spec §7.2, §11.2)
@@ -806,52 +669,17 @@ export const LOCAL_AGENT_EVENT_TYPES: readonly AgentEvent["type"][] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Remote permission ceiling (spec §7.3, security §4.3)
+// Permission modes
 // ---------------------------------------------------------------------------
 
-const PERMISSION_MODE_RANK: Record<RacpPermissionMode, number> = {
-  ask: 0,
-  "accept-edits": 1,
-  auto: 2,
-};
-
-export type RacpCeilingInput = {
-  sessionMode: RacpPermissionMode;
-  policy: Pick<RacpPolicy, "remoteMaxPermissionMode" | "applyCeilingToPairedDevices">;
-  /** True for the SSH-paired desktop device that owns the Host. */
-  pairedDevice: boolean;
-  /** True when the principal holds `approver` and Host policy lets approvers
-   * use the session's own mode. */
-  approverOverride: boolean;
-};
-
-/**
- * The mode a remote-initiated turn actually runs under: the lower of the
- * session mode and the ceiling, unless the principal is exempt.
- */
-export function effectiveRemotePermissionMode(input: RacpCeilingInput): RacpPermissionMode {
-  const exempt =
-    (input.pairedDevice && !input.policy.applyCeilingToPairedDevices) || input.approverOverride;
-  if (exempt) return input.sessionMode;
-  const ceiling = input.policy.remoteMaxPermissionMode;
-  return PERMISSION_MODE_RANK[input.sessionMode] <= PERMISSION_MODE_RANK[ceiling]
-    ? input.sessionMode
-    : ceiling;
-}
-
 // ---------------------------------------------------------------------------
-// Errors (spec §13)
+// Errors
 // ---------------------------------------------------------------------------
 
 export type RacpErrorSpec = { retriable: boolean | "maybe" };
 
 export const RACP_ERROR_CODES = {
   UNAUTHORIZED: { retriable: false },
-  PAIRING_FAILED: { retriable: false },
-  PAIRING_TOKEN_EXPIRED: { retriable: false },
-  CAPABILITY_UNAVAILABLE: { retriable: false },
-  REMOTE_PATH_NOT_FOUND: { retriable: false },
-  REMOTE_PATH_FORBIDDEN: { retriable: false },
   FORBIDDEN: { retriable: false },
   PROTOCOL_MISMATCH: { retriable: false },
   METHOD_NOT_FOUND: { retriable: false },
@@ -898,8 +726,6 @@ export function racpErrorIsRegistered(code: RacpErrorCode): boolean {
 // ---------------------------------------------------------------------------
 
 export const RACP_SCHEMAS = {
-  WorkspacePluginFilesRequest: WorkspacePluginFilesRequestSchema,
-  WorkspacePluginFilesResult: WorkspacePluginFilesResultSchema,
   RequestContext: RacpRequestContextSchema,
   Session: RacpSessionSchema,
   Turn: RacpTurnSchema,
@@ -913,11 +739,9 @@ export const RACP_SCHEMAS = {
   InputRequest: RacpInputRequestSchema,
   InputResponse: RacpInputResponseSchema,
   Attachment: RacpAttachmentSchema,
-  HostSummary: RacpHostSummarySchema,
-  ProjectSummary: RacpProjectSummarySchema,
   InitializeParams: RacpInitializeParamsSchema,
   InitializeResult: RacpInitializeResultSchema,
-  RemoteError: RacpRemoteErrorSchema,
+  Error: RacpErrorSchema,
   Limits: RacpLimitsSchema,
   Policy: RacpPolicySchema,
 } as const;

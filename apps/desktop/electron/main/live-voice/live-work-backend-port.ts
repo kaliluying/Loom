@@ -1,15 +1,10 @@
 import {
-  IPC,
-  type AgentPromptRequest,
-  type AgentQueuePushRequest,
   type AgentStatus,
   type SessionSource,
 } from "@pi-desktop/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { DESKTOP_PRINCIPAL } from "../agent-host-bridge";
-import type { BackendRouter, RemoteBackend } from "../remote/backend-router";
-import type { RemoteHostsBoot } from "../bootstrap/remote-hosts";
 import type { LiveWorkAdmission, LiveWorkPort, WorkSnapshot } from "@pi-desktop/host-runtime";
 import { localNativeProjectPaths } from "../services/session-search";
 
@@ -34,14 +29,11 @@ export type LiveWorkSessionRecord = {
 
 type HostRpc = { call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> };
 type SidecarRpc = Pick<AgentSidecar, "call" | "onNotification">;
-type LiveVoiceRemoteHosts = Pick<RemoteHostsBoot, "listSessions" | "subscribeSession">;
 
 export type LiveWorkBackendPortOptions = {
   getHost: () => HostRpc | null;
   getSidecar: () => SidecarRpc | null;
   getAgentHostBridge: () => AgentHostBridge | null;
-  getBackendRouter: () => BackendRouter | null;
-  getRemoteHosts: () => LiveVoiceRemoteHosts | null;
   requireSelectedSession: (sessionId: string, callId?: string) => Promise<LiveWorkSessionRecord>;
   requireCallScope: (callId: string, sessionId: string) => { workspaceIdentity: string | null };
   observeTurnTarget: (sessionId: string) => string | null;
@@ -50,16 +42,13 @@ export type LiveWorkBackendPortOptions = {
 export async function listLiveWorkSessions(input: {
   getHost: () => HostRpc | null;
   getSidecar: () => SidecarRpc | null;
-  getRemoteHosts: () => LiveVoiceRemoteHosts | null;
 }): Promise<LiveWorkSessionRecord[]> {
   const host = input.getHost();
   if (!host) throw Object.assign(new Error("Local Host is unavailable"), { errorCode: "LIVE_WORK_NOT_READY" });
   const sidecar = input.getSidecar();
-  const remoteHosts = input.getRemoteHosts();
-  const [projectPaths, desktopResult, remoteResult] = await Promise.all([
+  const [projectPaths, desktopResult] = await Promise.all([
     localNativeProjectPaths(host),
     host.call<{ sessions?: Array<Record<string, unknown>> }>("session.list"),
-    remoteHosts ? remoteHosts.listSessions() : Promise.resolve([]),
   ]);
   const nativeResult = sidecar
     ? await sidecar.call<{ sessions?: Array<Record<string, unknown>> }>("native.session.list", { projectPaths })
@@ -97,18 +86,7 @@ export async function listLiveWorkSessions(input: {
       ...(typeof session.readOnlyReason === "string" ? { readOnlyReason: session.readOnlyReason } : {}),
     }];
   });
-  const remote: LiveWorkSessionRecord[] = remoteResult.map((session) => ({
-    id: session.id,
-    source: "remote",
-    title: session.title,
-    ...(session.workspaceLabel ? { workspaceLabel: session.workspaceLabel } : {}),
-    ...(session.hostLabel ? { hostLabel: session.hostLabel } : {}),
-    mode: session.mode,
-    permissionMode: session.permissionMode,
-    activeTurnId: session.activeTurnId,
-    status: session.status,
-  }));
-  return [...desktop, ...native, ...remote].sort((a, b) => b.id.localeCompare(a.id));
+  return [...desktop, ...native].sort((a, b) => b.id.localeCompare(a.id));
 }
 
 export function requireLiveWorkSession(sessions: LiveWorkSessionRecord[], sessionId: string): LiveWorkSessionRecord {
@@ -119,16 +97,6 @@ export function requireLiveWorkSession(sessions: LiveWorkSessionRecord[], sessio
 
 function workError(code: string, message: string): Error {
   return Object.assign(new Error(message), { errorCode: code });
-}
-
-function remoteBackend(router: BackendRouter | null, channel: string, args: readonly unknown[]): RemoteBackend {
-  const backend = router?.resolveBackend(channel, args);
-  if (!backend) throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected Remote session is offline or unavailable.");
-  return backend;
-}
-
-function remoteCall(router: BackendRouter | null, channel: string, args: readonly unknown[]): Promise<unknown> {
-  return remoteBackend(router, channel, args).invoke(channel, args);
 }
 
 function sessionStatus(status: AgentStatus, record: LiveWorkSessionRecord): WorkSnapshot["state"] {
@@ -182,25 +150,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
           capabilities: { steer: false, queue: false, cancelQueued: false },
         };
       }
-      const router = input.getBackendRouter();
-      const statusResult = await remoteCall(router, IPC.invoke.agentGetStatus, [sessionId]) as { status?: AgentStatus };
-      const status = statusResult.status;
-      if (!status) throw workError("LIVE_WORK_STATUS_UNKNOWN", "Remote Host status is unavailable.");
-      const queueResult = await remoteCall(router, IPC.invoke.agentQueueList, [{ sessionId }]) as { entries?: Array<{ id?: unknown; position?: unknown }> };
-      return {
-        sessionId,
-        mode: record.mode,
-        state: sessionStatus(status, record),
-        ...(status.currentTurnId ? { activeTurnId: status.currentTurnId } : {}),
-        queue: (queueResult.entries ?? []).flatMap((entry, index) =>
-          typeof entry.id === "string"
-            ? [{ queueEntryId: entry.id, position: typeof entry.position === "number" ? entry.position : index + 1, summary: "" }]
-            : [],
-        ),
-        observedAt: Date.now(),
-        source: "remote",
-        capabilities: { steer: false, queue: true, cancelQueued: true },
-      };
+      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     observeTurnTarget(sessionId) {
@@ -262,18 +212,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
         }
         return { status: "started", turnId: result.turnId };
       }
-      const remoteRequest = {
-        sessionId: request.sessionId,
-        content: request.text,
-        messageId: request.userMessageId,
-        idempotencyKey: request.idempotencyKey,
-        voiceOrigin: request.voiceOrigin,
-      } satisfies AgentPromptRequest & { idempotencyKey: string };
-      const result = await remoteCall(input.getBackendRouter(), IPC.invoke.agentPrompt, [remoteRequest]) as { accepted?: unknown; turnId?: unknown };
-      if (result.accepted !== true || typeof result.turnId !== "string" || !result.turnId) {
-        throw workError("LIVE_WORK_ADMISSION_UNKNOWN", "Remote Host did not confirm the work admission.");
-      }
-      return { status: "started", turnId: result.turnId };
+      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     async steer(request) {
@@ -308,16 +247,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
         });
         return { queueEntryId: result.turn.id };
       }
-      const remoteRequest: AgentQueuePushRequest = {
-        sessionId: request.sessionId,
-        content: request.text,
-        userMessageId: request.userMessageId,
-        voiceOrigin: request.voiceOrigin,
-        idempotencyKey: request.idempotencyKey,
-      };
-      const result = await remoteCall(input.getBackendRouter(), IPC.invoke.agentQueuePush, [remoteRequest]) as { id?: unknown };
-      if (typeof result.id !== "string" || !result.id) throw workError("LIVE_WORK_ADMISSION_UNKNOWN", "Remote Host did not confirm its queued item.");
-      return { queueEntryId: result.id };
+      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     async stop(request) {
@@ -335,10 +265,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
         if (!bridge) return { status: "stale-target" };
         return bridge.stopWorkSession({ sessionId: request.sessionId, expectedTurnId: request.expectedTurnId, urgency: request.urgency });
       }
-      const channel = request.urgency === "graceful" ? IPC.invoke.agentStop : IPC.invoke.agentAbort;
-      const result = await remoteCall(input.getBackendRouter(), channel, [{ sessionId: request.sessionId, turnId: request.expectedTurnId }]) as { requested?: unknown; aborted?: unknown };
-      const accepted = request.urgency === "graceful" ? result.requested === true : result.aborted === true;
-      return accepted ? { status: "requested" } : { status: "stale-target" };
+      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     async cancelQueued(request) {
@@ -353,8 +280,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
           return { status: "canceled" };
         } catch { return { status: "unknown" }; }
       }
-      const result = await remoteCall(input.getBackendRouter(), IPC.invoke.agentQueueRemove, [{ sessionId: request.sessionId, turnId: request.queueEntryId }]) as { ok?: unknown };
-      return result.ok === true ? { status: "canceled" } : { status: "unknown" };
+      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
   };
 }

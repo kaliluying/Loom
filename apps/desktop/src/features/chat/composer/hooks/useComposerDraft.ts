@@ -13,7 +13,7 @@ import {
   rewriteIdeographicCommaTrigger,
 } from "@pi-desktop/shared";
 import { useAppStore } from "../../../../stores/app-store";
-import { sessionAllows } from "../../../../lib/remote-session-safety";
+import { sessionAllows } from "../../../../lib/session-capabilities";
 import { api } from "../../../../lib/api";
 import type { ComposerDraftSnapshot } from "../../../../lib/composer-smart-stop";
 import {

@@ -624,10 +624,10 @@ Shell smoke on each native runner:
 - Linux deb/rpm remain notify-and-link update modes. Packaged macOS and Linux
   AppImage use in-app `electron-updater`.
 - Linux x64 and arm64 packages are built on Ubuntu 22.04 (native `ubuntu-22.04`
-  and `ubuntu-22.04-arm` runners). Remote/headless Rust `pi-host` bundles need
-  glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36+). Each tag job runs
-  `scripts/check-linux-host-glibc.mjs` and refuses a binary that needs a
-  newer glibc.
+  and `ubuntu-22.04-arm` runners). Rust host-core binaries need glibc 2.35 or
+  newer (Ubuntu 22.04, Debian 12, Fedora 36+). Each tag job runs
+  `scripts/check-linux-host-glibc.mjs` and refuses a binary that needs a newer
+  glibc.
 - Linux arm64 microphone capture works on Raspberry Pi boards only:
   `@picovoice/pvrecorder-node` classifies Linux arm64 by `/proc/cpuinfo` CPU
   part. Speech-to-text (`transcribe-cpp` ships a `linux-arm64-cpu-vulkan`

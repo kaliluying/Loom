@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/07-process-model) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前桌面边界：** macOS/Linux Desktop 只使用 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 不是本地 Desktop fallback，仅保留给 remote/headless `pi-host`。
+> **当前桌面边界：** macOS/Linux Desktop 只使用 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 负责保留的本地特权能力，不提供远程服务。
 
 ## 1. 流程
 
@@ -114,8 +114,7 @@ Linux 打包的 host-core 在 Ubuntu 22.04 上构建，需要 glibc 2.35 或更�
   Apple Silicon）并指向对应下载。arm64 构建在 Intel Mac 上根本无法启动，因此
   只能检测 Intel 构建跑在 Apple Silicon 上这一方向。
 
-不存在本地 Windows Desktop 软件包或 Windows Rust Host 构建。发布拓扑中的远程
-Rust `pi-host` bundle 仍仅面向 Linux。
+不存在本地 Windows Desktop 软件包或 Windows Rust Host 构建。
 
 监管参数（传输、重启策略与回合生命周期位于 `packages/host-runtime`，ADR 0284；Electron main 适配它们并负责面向渲染层的状态）：
 
@@ -219,19 +218,6 @@ sidecar/host 关闭序列在更新程序替换应用程序之前运行。
   已打包 macOS 和 Linux AppImage 默认自动；不支持自动安装的包默认手动。偏好和最近提醒
   版本保存在 Host 所有的应用设置 JSON 中，且不会
   进入便携配置同步。
-
-## 7. 远程目标拓扑（MVP 后）
-
-远程控制不会给 Rust host-core 或当前 renderer IPC 表面增加公共监听器。目标 Agent
-Host 是无头模块（`packages/agent-host`），拥有会话与回合准入、回合队列、审批代理和
-事件日志，与 Node pi sidecar、Rust host-core 一起受监督，其上是已认证的 RACP 服务
-（D374）。首个远程部署（D375）把该模块作为无头 `pi-host` 运行在远端机器上，只绑定
-loopback，桌面经 SSH 端口转发连接。未排期的 Gateway 拓扑会增加出站 Host link；
-Gateway 负责路由已认证客户，但不拥有工作区状态。
-
-详细拓扑、所有权和迁移边界见
-[`02-architecture/05-remote-agent-control.md`](/zh-CN/spec/02-architecture/05-remote-agent-control)。
-在 MVP 后的实现里程碑明确修订本节之前，当前四进程本地拓扑和关闭顺序保持不变。
 
 ## 8. 验收
 

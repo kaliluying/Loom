@@ -278,8 +278,7 @@ localized action label.
 The conversation top bar renders for the chat route only; Scheduled, Plugins,
 and Settings keep the frameless drag band. It owns the project breadcrumb, the
 task title, and window actions only. The crumb resolves from the active
-session's project — a remote session's workspace label, a local session's
-project path and naming preference — and is omitted for a temporary chat with
+session's local project path and naming preference — and is omitted for a temporary chat with
 no project. Before the first prompt there is no session yet, so the active
 workspace names the draft. The title follows the crumb after a `/` separator.
 Its full text remains in the native tooltip as `Project · Task title`. The
@@ -290,8 +289,8 @@ The local task title is a rename trigger. Activating it swaps the heading for a
 boxless inline editor seeded with the stored title; Enter or blur commits the
 trimmed value through the existing session-rename path, Escape cancels, and an
 in-flight IME composition owns both keys. Empty and unchanged drafts are
-no-ops. Remote and scheduled-run transcripts render a plain title because their
-titles are host-owned. The editor closes if the active session changes.
+no-ops. Scheduled-run transcripts render a plain title because their titles are
+host-owned. The editor closes if the active session changes.
 
 ### 2.3 Layout
 
@@ -594,7 +593,7 @@ visually distinct from list content.
   removal of a folder that still owns chats. Every other folder row carries a
   Set as Primary action that promotes it: the row moves to the top, the Primary
   tag moves with it, and the host stores the promoted folder as the group's
-  primary root on save. A remote project keeps its host-owned binding and shows
+  primary root on save. A project keeps its host-owned binding and shows
   no promotion action. Background session or run-status updates
   must preserve unsaved name, folder, and primary edits in the open editor.
   Git repository as equal filled tiles without strokes (D297); the active source
@@ -3129,9 +3128,8 @@ reasoning-level control.
   older or equal revision is ignored. Session activation and host recovery
   re-read the authoritative snapshot, including already cached checklists; a
   failed initial read cannot permanently hide the dock after host recovery.
-  Recovery is skipped for `remote:` and `native-pi:` sessions, which do not own
-  a local Desktop checklist. Remote Todo parity requires an additive RACP
-  contract.
+  Recovery is skipped for `native-pi:` sessions, which do not own
+  a local Desktop checklist.
 
 ### 11.4 States
 
@@ -3600,8 +3598,8 @@ Anatomy:
   listing through `fs/search` once typing pauses, and the found rows merge
   with the local matches (D669). A truncation footnote appears while the list
   may be incomplete — the bare `@`, until the first search for the token
-  answers, and when a search is itself capped or unavailable, as in remote
-  sessions; without a workspace the menu shows an "open a project" empty state.
+  answers, and when a search is itself capped or unavailable. Without a
+  workspace the menu shows an "open a project" empty state.
 - Accepting commands and directories inserts text (`/name ` / `@dir/`);
   accepting a completed file inserts the inline chip rather than deleting the
   trigger. Immediately

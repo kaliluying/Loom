@@ -84,7 +84,7 @@ test("release preparation overlaps independent work and avoids duplicate builds"
   // builds the desktop app's workspace dependencies.
   const buildJob = releaseWorkflowSource.match(/^  build:\n[\s\S]*?(?=^  publish:)/m)?.[0];
   assert.ok(buildJob, "release build job is missing");
-  const desktopBuild = buildJob.split("\n  pi-host-bundle:", 1)[0];
+  const desktopBuild = buildJob;
   assert.doesNotMatch(desktopBuild, /(?:^|\n)\s*(?:cargo build|run: node scripts\/check-linux-host-glibc)/);
   assert.doesNotMatch(buildJob, /run: pnpm build:js/);
 });
@@ -184,12 +184,6 @@ test("the release matrix ships native Linux x64 and arm64 lanes", () => {
   );
   assert.match(releaseWorkflowSource, /feed: latest-linux\.yml/);
   assert.match(releaseWorkflowSource, /feed: latest-linux-arm64\.yml/);
-  // The pi-host bundles the SSH bootstrap installs track the desktop's Linux
-  // lanes one for one.
-  assert.match(
-    releaseWorkflowSource,
-    /pi-host-bundle:[\s\S]*?- arch: x64[\s\S]*?os: ubuntu-22\.04[\s\S]*?- arch: arm64[\s\S]*?os: ubuntu-22\.04-arm/,
-  );
 });
 
 test("the Linux package config lets the workflow choose the architecture", () => {

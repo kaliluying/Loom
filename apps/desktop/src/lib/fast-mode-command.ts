@@ -2,7 +2,6 @@ import i18n from "i18next";
 import { fastModeBillingOn, type ProviderPublic } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
 import { sameComposerModelId } from "./composer-models";
-import { isRemoteSession } from "./remote-session-safety";
 import { inheritedSessionModelBinding } from "./session-model";
 
 /**
@@ -32,10 +31,6 @@ export async function toggleSessionFastMode(): Promise<void> {
   const store = useAppStore.getState();
   const activeSession = store.sessions.find((session) => session.id === store.activeSessionId);
   if (store.activeSessionId && !activeSession) return;
-  if (activeSession && isRemoteSession(activeSession)) {
-    store.showToast(i18n.t("chat.fastModeRemote"), { variant: "warning" });
-    return;
-  }
   const target = activeSession ?? store.draftConfiguration;
   const enabled = target?.fastMode !== true;
   const selected = inheritedSessionModelBinding({

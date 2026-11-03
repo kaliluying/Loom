@@ -66,7 +66,6 @@ test("project edit dialog promotes another folder to primary", () => {
   assert.match(dialogSource, /\{orderedFolders\.map\(\(path\) => \{/);
   assert.match(dialogSource, /project\.editSetPrimary/);
   assert.match(dialogSource, /className="project-create-folder-primary"/);
-  // A remote project keeps its host-owned binding and never promotes.
   assert.match(dialogSource, /\{primary \|\| group\?\.remote \? null : \(/);
 });
 

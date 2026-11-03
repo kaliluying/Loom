@@ -890,7 +890,7 @@ pub struct ToolExecutionOptions<'a> {
     pub allow_external_paths: bool,
     pub hashline: Option<HashlineContext<'a>>,
     /// Session visualization directory: a contained root for Read and for
-    /// `.html`-only Write/Edit (D671). `None` for remote sessions (contract modes still deny writes).
+    /// `.html`-only Write/Edit (D671). `None` for contract modes, which still deny writes.
     pub visualization_root: Option<&'a Path>,
 }
 

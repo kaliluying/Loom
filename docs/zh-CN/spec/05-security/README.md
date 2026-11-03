@@ -4,7 +4,7 @@
 
 > 目录：`docs/spec/05-security`
 
-| 医生 | 描述 |
+| 文档 | 描述 |
 |---|---|
 | [01-security.md](/zh-CN/spec/05-security/01-security) | 安全基线 |
-| [02-remote-control-security.md](/zh-CN/spec/05-security/02-remote-control-security) | 远程 Agent 控制安全 |
+| [02-remote-control-security.md](/zh-CN/spec/05-security/02-remote-control-security) | 已退役的远程 Agent 控制安全规格 |

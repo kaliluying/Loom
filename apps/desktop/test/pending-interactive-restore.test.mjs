@@ -245,11 +245,10 @@ test("a rejected read leaves the queues exactly as the live stream left them", a
   }
 });
 
-test("native, remote, and unknown sessions never read the desktop queue", async (t) => {
+test("native and unknown sessions never read the desktop queue", async (t) => {
   const h = harness({
     sessions: [
       { id: "native-pi:abc", source: "pi-native" },
-      { id: "remote-9", source: "remote" },
       { id: "session-a", source: "desktop" },
     ],
   });
@@ -260,7 +259,6 @@ test("native, remote, and unknown sessions never read the desktop queue", async 
   });
 
   await h.slice.restorePendingInteractive("native-pi:abc");
-  await h.slice.restorePendingInteractive("remote-9");
   await h.slice.restorePendingInteractive("missing-session");
   await h.slice.restorePendingInteractive("");
 

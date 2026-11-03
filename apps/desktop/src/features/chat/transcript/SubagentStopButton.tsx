@@ -29,7 +29,7 @@ export function SubagentStopButton({
   const paneSessionId = useSlotSessionId();
   const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
   const sessionId = useAppStore(state => paneSessionId || state.activeSessionId);
-  const source = useAppStore(state => state.sessions.find(session => session.id === state.activeSessionId)?.source);
+  const source = useAppStore(state => state.sessions.find(session => session.id === sessionId)?.source);
   const busy = useStops(state => sessionId ? state.busy[sessionId] : undefined);
   const pending = useStops(state => sessionId ? state.pending[sessionId] : undefined);
   const stopping = delegationId ? pending?.includes(delegationId) : false;
@@ -41,7 +41,7 @@ export function SubagentStopButton({
       [sessionId]: (state.pending[sessionId] ?? []).filter(id => id !== delegationId),
     } }));
   }, [running, sessionId, delegationId, stopping]);
-  if (!running || !localToolsAllowed || !sessionId || source === "remote" || source === "pi-native") return null;
+  if (!running || !localToolsAllowed || !sessionId || source === "pi-native") return null;
 
   const stop = async () => {
     if (useStops.getState().busy[sessionId]) return;

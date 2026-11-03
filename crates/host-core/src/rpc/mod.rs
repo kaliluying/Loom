@@ -1,6 +1,5 @@
 mod gen_ui;
 mod plugin_reviews_rpc;
-mod remote_tools;
 mod scheduled_rpc;
 mod scheduled_tools;
 mod todos;
@@ -517,12 +516,13 @@ const RPC_TOOL_BUDGET_GRACE_MS: u64 = 90_000;
 /// mid-execution. Unattended callers reject at their own ask budget (~120s),
 /// so the cap matches that order.
 const RPC_PERMISSION_WAIT_CAP_MS: u64 = 120_000;
+const LEGACY_REMOTE_PROJECT_PREFIX: &str = "remote-project:";
 
 /// Budget for one request. `tools.execute` follows its own effective tool
 /// timeout (plus permission cap and grace); all other methods use the fixed
 /// budget.
 fn request_budget_ms(method: &str, params: &Value) -> Option<u64> {
-    if !matches!(method, "tools.execute" | "tools.workspaceExecute") {
+    if method != "tools.execute" {
         return Some(RPC_REQUEST_BUDGET_MS);
     }
     // A background Bash call returns as soon as the process is spawned; the
@@ -1277,23 +1277,7 @@ fn resolve_persisted_project_workspace(
     session_id: &str,
 ) -> Result<Option<String>, JsonRpcError> {
     match sessions::session_summary(&state.db, session_id) {
-        Ok(Some(summary)) => {
-            if let Some(path) = summary.project_path.as_deref() {
-                if state
-                    .db
-                    .remote_workspace_for_path(path)
-                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
-                    .is_some()
-                {
-                    let scratch = scratch::session_dir(&state.data_dir, session_id)
-                        .ok_or_else(|| rpc_err(1002, "invalid session id", "INVALID_PARAMS"))?;
-                    std::fs::create_dir_all(&scratch)
-                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-                    return Ok(Some(scratch.to_string_lossy().into_owned()));
-                }
-            }
-            Ok(summary.project_path)
-        }
+        Ok(Some(summary)) => Ok(summary.project_path),
         // A tool request must name a persisted session: an unknown id never
         // inherits the mutable global workspace.
         Ok(None) => Err(rpc_err(1007, "session not found", "SESSION_NOT_FOUND")),
@@ -1345,14 +1329,6 @@ fn resolve_tool_workspace_for_call(
     let Some(primary_path) = primary.as_deref() else {
         return Ok(primary);
     };
-    if primary_path.starts_with(crate::db::REMOTE_PROJECT_PREFIX) {
-        let remote = state
-            .db
-            .remote_workspace_for_path(primary_path)
-            .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
-            .ok_or_else(|| rpc_err(1002, "remote workspace binding missing", "INVALID_PARAMS"))?;
-        return Ok(Some(remote.path));
-    }
     let Some(raw_path) = args.get("path").and_then(Value::as_str) else {
         return Ok(primary);
     };
@@ -1409,29 +1385,23 @@ fn requires_external_path_permission(
 }
 
 /// Contained roots of a local session: scratch (D114) then visualization
-/// (D671). Remote-workspace sessions get no visualization root.
-fn local_contained_roots(data_dir: &Path, session_id: &str, remote: bool) -> ContainedRoots {
-    let visualization = if remote {
-        None
-    } else {
-        visualizations::session_dir(data_dir, session_id)
-    };
+/// (D671).
+fn local_contained_roots(data_dir: &Path, session_id: &str) -> ContainedRoots {
+    let visualization = visualizations::session_dir(data_dir, session_id);
     ContainedRoots::scratch_only(scratch::session_dir(data_dir, session_id).as_deref())
         .with(ToolRoot::Visualization, visualization)
 }
 
 /// Whether a Write/Edit lexically targets one of the session's contained roots
-/// and may skip the permission prompt. Never for remote workspaces or contract
-/// modes (their hard deny is not bypassed).
+/// and may skip the permission prompt. Never for contract modes (their hard
+/// deny is not bypassed).
 fn contained_write_auto_allowed(
-    remote: bool,
     durable_mode: &str,
     roots: &ContainedRoots,
     tool_name: &str,
     args: &Value,
 ) -> bool {
-    !remote
-        && !sessions::is_contract_mode(durable_mode)
+    !sessions::is_contract_mode(durable_mode)
         && matches!(tool_name, "Write" | "Edit")
         && args
             .get("path")
@@ -1883,9 +1853,6 @@ async fn handle_request(
 
     match method {
         "visualizations.readFragment" => gen_ui::read_fragment(state, params).await,
-        "tools.remoteComplete" | "tools.workspaceExecute" | "tools.workspaceAbort" => {
-            remote_tools::handle(state, method, params, tx).await
-        }
         method if method.starts_with("session.collaboration.") => {
             let st = state.lock().await;
             crate::session_collaboration::handle(&st.db, method, &params)
@@ -1913,11 +1880,7 @@ async fn handle_request(
                 if let Some(pid) = pid {
                     if let Ok(Some(path)) = st.db.project_path(pid) {
                         if !path.is_empty() {
-                            if path.starts_with(crate::db::REMOTE_PROJECT_PREFIX) {
-                                if let Ok(Some(group)) = st.db.project_group_for_path(&path) {
-                                    st.workspace.set_remote(&group);
-                                }
-                            } else {
+                            if !path.starts_with(LEGACY_REMOTE_PROJECT_PREFIX) {
                                 st.workspace.set(PathBuf::from(path));
                             }
                         }
@@ -1987,21 +1950,6 @@ async fn handle_request(
                 .list_project_groups()
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "groups": groups }))
-        }
-        "project.group.createRemote" => {
-            let name = params
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "name required", "INVALID_PARAMS"))?;
-            let remote: crate::db::RemoteWorkspace =
-                serde_json::from_value(params.get("remote").cloned().unwrap_or(Value::Null))
-                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            let group = st
-                .db
-                .create_remote_project_group(name, remote)
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            Ok(json!({ "group": group }))
         }
         "project.group.create" => {
             let name = params
@@ -2265,17 +2213,10 @@ async fn handle_request(
                 .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
             let mut st = state.lock().await;
             st.hashline.drop_all();
-            let ws = if path.starts_with(crate::db::REMOTE_PROJECT_PREFIX) {
-                let group = st
-                    .db
-                    .project_group_for_path(path)
-                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
-                    .filter(|group| group.remote.is_some())
-                    .ok_or_else(|| rpc_err(1007, "remote project not found", "NOT_FOUND"))?;
-                st.workspace.set_remote(&group)
-            } else {
-                st.workspace.set(PathBuf::from(path))
-            };
+            if path.starts_with(LEGACY_REMOTE_PROJECT_PREFIX) {
+                return Err(rpc_err(1007, "remote project not found", "NOT_FOUND"));
+            }
+            let ws = st.workspace.set(PathBuf::from(path));
             let pid = st
                 .db
                 .ensure_project(&ws.path, true)
@@ -2304,13 +2245,6 @@ async fn handle_request(
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| rpc_err(1002, "snapshotId required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
-            if remote_tools::session_remote_workspace(&st, session_id)?.is_some() {
-                return Err(rpc_err(
-                    1002,
-                    "remote workspace rollback is unavailable",
-                    "CAPABILITY_UNAVAILABLE",
-                ));
-            }
             let workspace_root = resolve_tool_workspace(&st, session_id)?;
             let outcome = review::rollback_change(
                 &st.data_dir,
@@ -2595,7 +2529,10 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let sessions = sessions
                 .into_iter()
-                .map(|summary| remote_tools::session_value(&st.db, summary))
+                .map(|summary| {
+                    serde_json::to_value(summary)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(json!({ "sessions": sessions }))
         }
@@ -2626,9 +2563,6 @@ async fn handle_request(
                 None
             };
             let st = state.lock().await;
-            if let Some(project) = isolated_project.as_deref() {
-                worktree_rpc::ensure_local_project(&st.db, project)?;
-            }
             let permission_mode = if let Some(parent_id) = permission_parent {
                 Some(
                     sessions::session_permission_mode(&st.db, &parent_id)
@@ -2668,11 +2602,8 @@ async fn handle_request(
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let Some(project) = isolated_project else {
-                let session = remote_tools::decorate_session(
-                    &st.db,
-                    serde_json::to_value(session)
-                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-                )?;
+                let session = serde_json::to_value(session)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
                 return Ok(json!({ "session": session }));
             };
             drop(st);
@@ -2681,7 +2612,8 @@ async fn handle_request(
             let session = sessions::session_summary(&st.db, &session.id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
                 .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
-            let session = remote_tools::session_value(&st.db, session)?;
+            let session = serde_json::to_value(session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session, "worktree": created }))
         }
         "session.fork" => {
@@ -2704,11 +2636,8 @@ async fn handle_request(
                         return Err(rpc_err(1008, "session is running", "CONFLICT"))
                     }
                 };
-            let session = remote_tools::decorate_session(
-                &st.db,
-                serde_json::to_value(session)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-            )?;
+            let session = serde_json::to_value(session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
         }
         "session.moveProject" => {
@@ -2748,11 +2677,8 @@ async fn handle_request(
                     return Err(rpc_err(1008, "session is running", "CONFLICT"))
                 }
             };
-            let session = remote_tools::decorate_session(
-                &st.db,
-                serde_json::to_value(session)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-            )?;
+            let session = serde_json::to_value(session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
         }
         "session.get" => {
@@ -2804,11 +2730,8 @@ async fn handle_request(
                 },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            let session = remote_tools::decorate_session(
-                &st.db,
-                serde_json::to_value(session)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-            )?;
+            let session = serde_json::to_value(session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
         }
         "todos.get" => {
@@ -2851,11 +2774,8 @@ async fn handle_request(
                 }
             })?
             .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
-            let session = remote_tools::decorate_session(
-                &st.db,
-                serde_json::to_value(session)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-            )?;
+            let session = serde_json::to_value(session)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
         }
         "session.delete" => {
@@ -3992,13 +3912,7 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let execution_timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms);
 
-            let remote_workspace = {
-                let st = state.lock().await;
-                // A session the store does not have keeps the local tool path
-                // and its tool-level failure instead of becoming an RPC error.
-                remote_tools::session_remote_workspace_optional(&st, &p.session_id)?
-            };
-            let command_shell_id = if p.tool_name == "Bash" && remote_workspace.is_none() {
+            let command_shell_id = if p.tool_name == "Bash" {
                 let catalog = {
                     let st = state.lock().await;
                     command_shell_catalog(&st)?
@@ -4066,7 +3980,7 @@ async fn handle_request(
             {
                 // Background Bash tasks are detached from the turn and must
                 // outlive a later Stop request.
-                if remote_workspace.is_none() && p.tool_name == "Bash" && p.run_in_background {
+                if p.tool_name == "Bash" && p.run_in_background {
                     None
                 } else {
                     let mut st = state.lock().await;
@@ -4157,25 +4071,13 @@ async fn handle_request(
                         None => resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?,
                     };
                     let scratch = scratch::session_dir(&st.data_dir, &p.session_id);
-                    let contained_roots = local_contained_roots(
-                        &st.data_dir,
-                        &p.session_id,
-                        remote_workspace.is_some(),
+                    let contained_roots = local_contained_roots(&st.data_dir, &p.session_id);
+                    let external_path_permission = requires_external_path_permission(
+                        ws.as_deref(),
+                        &contained_roots,
+                        &p.tool_name,
+                        &p.args,
                     );
-                    let external_path_permission = if remote_workspace.is_some() {
-                        remote_tools::requires_external_permission(
-                            ws.as_deref(),
-                            &p.tool_name,
-                            &p.args,
-                        )
-                    } else {
-                        requires_external_path_permission(
-                            ws.as_deref(),
-                            &contained_roots,
-                            &p.tool_name,
-                            &p.args,
-                        )
-                    };
                     let mut auto = st
                         .permissions
                         .evaluate_auto_with_permission_mode_and_risk_and_path(
@@ -4198,7 +4100,6 @@ async fn handle_request(
                     // A contract mode's hard deny is never bypassed.
                     if auto.is_none()
                         && contained_write_auto_allowed(
-                            remote_workspace.is_some(),
                             &durable_mode,
                             &contained_roots,
                             &p.tool_name,
@@ -4467,34 +4368,25 @@ async fn handle_request(
                     session_id: p.session_id.as_str(),
                     store: &hashline_store,
                 };
-                // Remote-workspace sessions get no visualization root (D671).
-                let visualization_path = if remote_workspace.is_some() {
+                let visualization_path = visualizations::session_dir(&data_dir, &p.session_id);
+                let pending_review = review::prepare_change(
+                    &data_dir,
+                    &p.session_id,
+                    &p.tool_call_id,
+                    ws_path.as_deref(),
+                    &local_contained_roots(&data_dir, &p.session_id),
+                    &p.tool_name,
+                    &p.args,
+                )
+                .unwrap_or_else(|error| {
+                    tracing::warn!(
+                        session_id = %p.session_id,
+                        tool_call_id = %p.tool_call_id,
+                        error = %error,
+                        "review snapshot preparation failed"
+                    );
                     None
-                } else {
-                    visualizations::session_dir(&data_dir, &p.session_id)
-                };
-                let pending_review = if remote_workspace.is_some() {
-                    None
-                } else {
-                    review::prepare_change(
-                        &data_dir,
-                        &p.session_id,
-                        &p.tool_call_id,
-                        ws_path.as_deref(),
-                        &local_contained_roots(&data_dir, &p.session_id, false),
-                        &p.tool_name,
-                        &p.args,
-                    )
-                    .unwrap_or_else(|error| {
-                        tracing::warn!(
-                            session_id = %p.session_id,
-                            tool_call_id = %p.tool_call_id,
-                            error = %error,
-                            "review snapshot preparation failed"
-                        );
-                        None
-                    })
-                };
+                });
                 if tool_cancellation_requested(&cancellation_receiver) {
                     if let Some(pending) = pending_review {
                         review::discard_change(pending);
@@ -4503,7 +4395,7 @@ async fn handle_request(
                         .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"));
                 }
                 let mut bash_options = None;
-                if p.tool_name == "Bash" && remote_workspace.is_none() {
+                if p.tool_name == "Bash" {
                     let (shell_id, cancellation) = {
                         let st = state.lock().await;
                         let catalog = command_shell_catalog(&st)?;
@@ -4578,15 +4470,6 @@ async fn handle_request(
                 } else if scheduled_tools::recognizes(&p.tool_name) {
                     let st = state.lock().await;
                     scheduled_tools::execute(&st, &p)
-                } else if let Some(remote) = remote_workspace.clone() {
-                    remote_tools::execute_remote_tool(
-                        &state,
-                        &tx,
-                        &p,
-                        remote,
-                        cancellation_receiver.clone(),
-                    )
-                    .await
                 } else {
                     let execute = tools::execute_tool_with_path_access(
                         ws_path.as_deref(),
@@ -4662,8 +4545,7 @@ async fn handle_request(
                 // artifacts table so the work panel file list only shows
                 // workspace deliverables (D114).
                 let result_root = result.content.get("root").and_then(|v| v.as_str());
-                if remote_workspace.is_none()
-                    && result.ok
+                if result.ok
                     && result_root == Some("workspace")
                     && matches!(p.tool_name.as_str(), "Write" | "Edit")
                 {
@@ -4742,19 +4624,6 @@ async fn handle_request(
                     }
                 }
             };
-            let remote = match sessions::session_summary(&st.db, session_id)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
-            {
-                Some(_) => remote_tools::session_remote_workspace(&st, session_id)?.is_some(),
-                None => false,
-            };
-            if remote {
-                send_notification(
-                    &tx,
-                    "tools.remoteAbort",
-                    json!({ "sessionId": session_id, "toolCallId": tool_call_id }),
-                );
-            }
             let found = cancellation_found || permission_found;
             Ok(json!({
                 "ok": true,
@@ -4812,21 +4681,12 @@ async fn handle_request(
                 .unwrap_or_else(|| "ask".into());
             let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
             let workspace_path = resolve_tool_workspace_for_call(&st, session_id, &args)?;
-            let external_path_permission =
-                if remote_tools::session_remote_workspace(&st, session_id)?.is_some() {
-                    remote_tools::requires_external_permission(
-                        workspace_path.as_deref(),
-                        tool_name,
-                        &args,
-                    )
-                } else {
-                    requires_external_path_permission(
-                        workspace_path.as_deref(),
-                        &local_contained_roots(&st.data_dir, session_id, false),
-                        tool_name,
-                        &args,
-                    )
-                };
+            let external_path_permission = requires_external_path_permission(
+                workspace_path.as_deref(),
+                &local_contained_roots(&st.data_dir, session_id),
+                tool_name,
+                &args,
+            );
             let decision = st
                 .permissions
                 .evaluate_auto_with_permission_mode_and_risk_and_path(PermissionEvaluationParams {

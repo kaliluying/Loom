@@ -2,8 +2,7 @@
 
 This package is the only local desktop Host on macOS/Linux. It owns its SQLite
 database and exposes the local Protobuf/gRPC control plane over a Unix domain
-socket. The local Windows desktop path is not supported. Rust remains available
-for remote/headless Host bundles where that boundary is required.
+socket. The local Windows desktop path is not supported.
 
 ## Development
 
@@ -83,8 +82,7 @@ cannot widen an existing grant or move an active operation. The isolated
 Electron harness exercises the real ProjectsPage through preload and Main,
 with temporary roots, Host restart, and Main/Host connection markers.
 Local project groups in the normal desktop use the Python route after database
-migration. Remote project groups continue to use Rust where the remote boundary
-requires it. Main refreshes the Python Session-root snapshot
+migration. Main refreshes the Python Session-root snapshot
 before each local group-root update, and migration payloads are bounded to 8 MiB.
 Main persists ownership intent before import; this marker or a preexisting
 Python database prevents stale local state across a cold Main restart.

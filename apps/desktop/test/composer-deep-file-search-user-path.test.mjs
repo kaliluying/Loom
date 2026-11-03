@@ -18,7 +18,7 @@ import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot
 const root = repositoryRoot();
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
 
-test("the search channel runs main's listing search and leaves remote sessions on their snapshot", async () => {
+test("the search channel runs main's listing search", async () => {
   const [protocol, api, workspaceIpc] = await Promise.all([
     readFile(join(root, "packages/shared/src/protocol.ts"), "utf8"),
     readFile(join(root, "apps/desktop/src/lib/api.ts"), "utf8"),
@@ -28,7 +28,6 @@ test("the search channel runs main's listing search and leaves remote sessions o
   assert.match(api, /invoke<FsIndexResult>\(IPC\.invoke\.fsSearch, \{ \.\.\.\(sessionId \? \{ sessionId \} : \{\}\), query \}\)/);
   const handler = workspaceIpc.match(/handle\(IPC\.invoke\.fsSearch,[\s\S]*?\n {2}\}\);/)?.[0];
   assert.ok(handler, "main must register the search channel");
-  assert.match(handler, /remoteFileWorkspace\(input\.sessionId\)\) return \{ entries: \[\], truncated: true \}/);
   assert.match(handler, /return searchWorkspaceFiles\(root, String\(input\.query \?\? ""\)\)/);
 });
 

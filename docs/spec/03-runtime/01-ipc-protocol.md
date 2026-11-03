@@ -318,7 +318,7 @@ returns `{ pending: string[] }`. Omitting IDs selects all currently running
 delegates in that session; an explicitly empty or malformed selection is
 rejected. The local Desktop route forwards to `agent.stopSubagents` on the
 existing sidecar runtime and never starts a runtime or prompts the model.
-Native/remote session controls are not exposed by this local route.
+Native session controls are not exposed by this local route.
 
 It reuses `TaskStop` cancellation, waiting up to five seconds for termination.
 Unconfirmed IDs are returned in `pending`; their durable status stays running
@@ -2267,10 +2267,7 @@ listing is the `git ls-files` list behind the index, or — when the index came
 from the walk — a deeper ignore-set walk of at most 200,000 entries or two
 seconds. It shares the index's TTL cache and is released when that expires.
 `truncated: true` means the search itself was capped. The query is trimmed and
-bounded to 256 characters; an empty query returns no entries. A remote session
-returns `{ entries: [], truncated: true }` without contacting its host — the
-remote file protocol has no search operation — so the menu keeps filtering
-the remote snapshot alone.
+bounded to 256 characters; an empty query returns no entries.
 
 ### composer/pickFiles and composer/pickPhotos
 

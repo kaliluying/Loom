@@ -105,7 +105,7 @@ class FakeApprovals implements ApprovalPort {
   }
 }
 
-const owner: Principal = { subject: "desktop", roles: ["owner"], pairedDevice: true };
+const owner: Principal = { subject: "desktop", roles: ["owner"] };
 const controller: Principal = { subject: "phone", roles: ["controller"] };
 const approver: Principal = { subject: "reviewer", roles: ["approver"] };
 const viewer: Principal = { subject: "watcher", roles: ["viewer"] };
@@ -130,7 +130,7 @@ function envelope(sessionId: string, turnId: string | undefined, event: AgentEve
   return { sessionId, ...(turnId ? { turnId } : {}), ts: Date.parse("2026-09-10T00:00:01.000Z"), event };
 }
 
-function build(options: { permissionMode?: SessionSummary["permissionMode"]; queueStore?: MemoryQueueStore; allowRemoteSessionGrants?: boolean } = {}) {
+function build(options: { permissionMode?: SessionSummary["permissionMode"]; queueStore?: MemoryQueueStore } = {}) {
   const runtime = new FakeRuntime();
   const sessions = new FakeSessions();
   sessions.summaries.set("s1", summary("s1", options.permissionMode));
@@ -144,7 +144,6 @@ function build(options: { permissionMode?: SessionSummary["permissionMode"]; que
     ids: new SeqIds(),
     queueStore: options.queueStore,
     limits: { maxQueuedTurnsPerSession: 2 },
-    allowRemoteSessionGrants: options.allowRemoteSessionGrants,
   });
   const received: RacpEventEnvelope[] = [];
   const sub = host.subscribe(viewer, { scope: "session", sessionId: "s1" }, { deliver: (event) => received.push(event), close: () => {} });
@@ -579,7 +578,7 @@ describe("AgentHost turns", () => {
     const { host, runtime } = build({ permissionMode: "auto" });
     const first = await host.startTurn(owner, { sessionId: "s1", input: { text: "owner task" }, context: { requestId: "owner" } });
     const queued = await host.startTurn(controller, {
-      sessionId: "s1", admission: "queue", input: { text: "remote input" }, context: { requestId: "remote" },
+      sessionId: "s1", admission: "queue", input: { text: "queued input" }, context: { requestId: "queued" },
     });
     expect(first.turn.effectivePermissionMode).toBe("auto");
     expect(queued.turn.effectivePermissionMode).toBe("ask");
@@ -604,25 +603,25 @@ describe("AgentHost turns", () => {
     expect(runtime.stops).toEqual([]);
   });
 
-  it.each([controller, owner])("keeps remote input queued when promoting into an externally started Desktop turn ($subject)", async (promoter) => {
+  it.each([controller, owner])("keeps queued input when promoting into an externally started Desktop turn ($subject)", async (promoter) => {
     const { host, runtime } = build();
     host.ingest(envelope("s1", "desktop-turn", { type: "agent_start" }));
-    const queued = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "remote input" }, context: { requestId: "remote" } });
+    const queued = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "queued input" }, context: { requestId: "queued" } });
     await host.prioritizeTurn(promoter, queued.turn.id);
     expect(runtime.steers).toEqual([]);
     expect(host.queueEntries("s1").map((entry) => entry.turn.id)).toEqual([queued.turn.id]);
     expect(runtime.stops).toEqual([]);
   });
 
-  it("preserves boundary delivery for an unpaired controller's Send now", async () => {
+  it("preserves boundary delivery for a controller's Send now", async () => {
     const { host, runtime } = build();
-    const first = await host.startTurn(controller, { sessionId: "s1", input: { text: "remote task" }, context: { requestId: "first" } });
-    const queued = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "remote follow-up" }, context: { requestId: "second" } });
+    const first = await host.startTurn(controller, { sessionId: "s1", input: { text: "first task" }, context: { requestId: "first" } });
+    const queued = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "queued follow-up" }, context: { requestId: "second" } });
     await host.prioritizeTurn(controller, queued.turn.id);
     expect(runtime.steers).toEqual([]);
     expect(host.queueEntries("s1")).toHaveLength(1);
     host.endTurn("s1", first.turn.id, "completed");
-    await vi.waitFor(() => expect(runtime.prompts.map((entry) => entry.content)).toEqual(["remote task", "remote follow-up"]));
+    await vi.waitFor(() => expect(runtime.prompts.map((entry) => entry.content)).toEqual(["first task", "queued follow-up"]));
   });
 
   it("serializes concurrent Send now deliveries without stopping or duplicating input", async () => {
@@ -832,7 +831,7 @@ describe("AgentHost approvals and inputs", () => {
     expect(approvals.tool).toHaveLength(1);
   });
 
-  it("lets the desktop card settle an approval so a later remote answer is a no-op", async () => {
+  it("lets the desktop card settle an approval so a later answer is a no-op", async () => {
     const { host, approvals, received } = build();
     host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
     host.ingest(envelope("s1", "rt_1", permission()));
@@ -844,7 +843,7 @@ describe("AgentHost approvals and inputs", () => {
     expect(approvals.tool).toEqual([]);
   });
 
-  it("shows host-pending approvals to a late attach and uses the remote lifetime", async () => {
+  it("shows host-pending approvals to a late attach and uses the local policy lifetime", async () => {
     const { host, approvals } = build();
     approvals.pending = [
       { ...permission("req_late").request, createdAt: "2026-09-10T00:00:00.000Z", expiresAt: "2026-09-10T00:02:00.000Z" },
@@ -854,11 +853,11 @@ describe("AgentHost approvals and inputs", () => {
     expect(attached.snapshot?.pendingApprovals[0]!.expiresAt).toBe("2026-09-10T00:02:00.000Z");
     host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
     host.ingest(envelope("s1", "rt_1", permission("req_remote")));
-    const remote = host.pendingApprovals("s1").find((approval) => approval.id === "req_remote")!;
-    expect(remote.expiresAt).toBe("2026-09-10T00:30:00.000Z");
+    const current = host.pendingApprovals("s1").find((approval) => approval.id === "req_remote")!;
+    expect(current.expiresAt).toBe("2026-09-10T00:02:00.000Z");
   });
 
-  it("falls back to the local lifetime with no remote subscriber attached", () => {
+  it("uses the local policy lifetime", () => {
     const runtime = new FakeRuntime();
     const sessions = new FakeSessions();
     sessions.summaries.set("s1", summary("s1"));

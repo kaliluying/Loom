@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -48,7 +47,6 @@ pub struct AppState {
     pub session_grants: HashMap<String, Vec<String>>,
     /// executionId -> responder for plugin tool dispatches awaiting the
     /// desktop runner (Electron main executes the plugin JS and resolves).
-    pub remote_execs: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
     pub plugin_execs: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
     /// Rolling plugin session API brakes. These are intentionally process-local;
     /// a restart is already a natural rate-window boundary.
@@ -63,8 +61,7 @@ pub struct AppState {
     /// process. The signal is removed by the execution owner in all outcomes.
     pub active_bash_cancellations: HashMap<(String, String), tokio::sync::watch::Sender<bool>>,
     /// (session_id, tool_call_id, tool_name) -> cancellation signal for
-    /// in-flight non-process tools, including permission waits and remote
-    /// workspace calls.
+    /// in-flight non-process tools, including permission waits.
     pub(crate) active_tool_cancellations:
         HashMap<(String, String, String), tokio::sync::watch::Sender<bool>>,
     /// request_id -> (session_id, tool_call_id) for permission requests that
@@ -150,7 +147,6 @@ impl AppState {
             shutting_down: false,
             session_grants: HashMap::new(),
             plugin_execs: HashMap::new(),
-            remote_execs: HashMap::new(),
             plugin_import_rates: HashMap::new(),
             plugin_batch_import_rates: HashMap::new(),
             plugin_delete_rates: HashMap::new(),
@@ -411,7 +407,6 @@ impl AppState {
 
         self.pending_bash_aborts.clear();
         self.plugin_execs.clear();
-        self.remote_execs.clear();
     }
 
     pub fn uptime_ms(&self) -> u64 {

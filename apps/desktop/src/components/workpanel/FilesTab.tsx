@@ -158,7 +158,6 @@ export function FilesTab() {
   const fileRequest = useAppStore((s) => s.workPanelFileRequest);
   const showToast = useAppStore((s) => s.showToast);
   const sessionId = useAppStore((state) => state.activeSessionId);
-  const remote = workspace?.remote;
   const root = workspace?.path ?? null;
   const scopeRef = useRef({ root, sessionId });
   scopeRef.current = { root, sessionId };
@@ -257,7 +256,7 @@ export function FilesTab() {
   }, [file, selectedLine]);
 
   const openMp4 = useCallback(async () => {
-    if (!selected || remote) return;
+    if (!selected) return;
     try {
       await api.fsOpen(selected, selectedMimeType, sessionId);
     } catch {
@@ -379,7 +378,7 @@ export function FilesTab() {
             {selected}
           </span>
           {file && <span className="file-viewer-size">{formatSize(file.size)}</span>}
-          {!remote ? <TooltipButton
+          <TooltipButton
             type="button"
             className="icon-btn icon-btn-square"
             tooltip={t("panel.files.reveal")}
@@ -387,7 +386,7 @@ export function FilesTab() {
             onClick={() => void api.fsReveal(selected, sessionId)}
           >
             <IconExternal size={14} />
-          </TooltipButton> : null}
+          </TooltipButton>
         </div>
         <div className="file-viewer-body" ref={viewerBodyRef}>
           {fileError ? (
@@ -416,7 +415,7 @@ export function FilesTab() {
                   : t("panel.files.binary")
               }
             >
-              {!remote && isMp4(selected, selectedMimeType) && (
+              {isMp4(selected, selectedMimeType) && (
                 <Button type="button" onClick={() => void openMp4()}>
                   {t("chat.openFile")}
                 </Button>

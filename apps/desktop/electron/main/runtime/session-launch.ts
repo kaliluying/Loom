@@ -42,8 +42,6 @@ import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { RuntimeProvider } from "./provider-catalog";
 import type { LoadedSkillDocument } from "../skill-document";
-import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
-import { loadRemoteWorkspaceInstructions } from "../remote/remote-workspace-instructions.js";
 
 const ErrorCodes = {
   ...SharedErrorCodes,
@@ -334,12 +332,7 @@ export function createSessionLaunchRuntime({
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
     await modelsDevCatalog.ensureLoaded();
-    const remoteWorkspace = session.remoteWorkspace as { hostKey: string; path: string } | undefined;
-    const remoteBoot = remoteWorkspace ? getActiveRemoteHostsBoot() : null;
-    if (remoteWorkspace && !remoteBoot) throw new Error("remote host unavailable");
-    const commandShell = remoteWorkspace
-      ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
-      : (await resolveEffectiveCommandShell()).effective!;
+    const commandShell = (await resolveEffectiveCommandShell()).effective!;
     const providers = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
       "providers.list",
       { includeDisabled: false },
@@ -448,25 +441,14 @@ export function createSessionLaunchRuntime({
       typeof session.projectPath === "string" && session.projectPath.trim()
         ? session.projectPath.trim()
         : undefined;
-    const localInstructionRoot = remoteWorkspace ? undefined : projectPath;
     // ADR 0329: an isolated session reads and writes files in its worktree.
-    // `projectPath` stays the project identity (memory, skills, plugins, MCP,
-    // subagents, group context); only files follow `workspaceRoot`. Remote
-    // workspaces are never isolated.
-    const workspaceRoot = remoteWorkspace
-      ? undefined
-      : await isolatedWorkspaceRoot(sessionId, session);
-    let projectInstructions = await loadInstructionChain(
-      remoteWorkspace ? undefined : (workspaceRoot ?? projectPath),
-    );
-    if (remoteWorkspace) {
-      projectInstructions = await loadRemoteWorkspaceInstructions(
-        remoteBoot!.workspaceFiles, remoteWorkspace, projectInstructions,
-      );
-    }
+    // Project identity remains the project-group root; files follow its local
+    // worktree when the session is isolated.
+    const workspaceRoot = await isolatedWorkspaceRoot(sessionId, session);
+    let projectInstructions = await loadInstructionChain(workspaceRoot ?? projectPath);
     // pi-compatible SYSTEM.md / APPEND_SYSTEM.md (issue #542): resolved once
     // per launch; a change retires the runtime through the reuse match.
-    const customSystemPrompt = await loadCustomSystemPrompt(localInstructionRoot);
+    const customSystemPrompt = await loadCustomSystemPrompt(projectPath);
     let projectMemory: string | undefined;
     if (projectPath) {
       try {
@@ -547,10 +529,9 @@ export function createSessionLaunchRuntime({
     );
     const pluginSkills = [
       ...builtinSkills({
-        workspacePath: projectPath,
+      workspacePath: projectPath,
         pluginPaths: plugins.listLoaded().map((loaded) => loaded.path),
         disabledIds: disabledSkillIds,
-        remote: Boolean(remoteWorkspace),
       }),
       ...plugins
         .getSkills()
@@ -571,7 +552,7 @@ export function createSessionLaunchRuntime({
     // pinned model is resolved here because credentials and the models.dev catalog
     // live on this side. The user's own definitions (D202) are scope-filtered like the
     // skills above; a delegate the model can see is one it will try to call.
-    const subagentCatalog = await loadSubagentDefinitions(localInstructionRoot, {
+    const subagentCatalog = await loadSubagentDefinitions(projectPath, {
       userDocuments: await activeUserSubagentDocuments(projectPath),
       // A switched-off builtin is dropped from what this prompt may delegate to.
       disabledBuiltins: await disabledBuiltinSubagents(),
@@ -750,16 +731,13 @@ export function createSessionLaunchRuntime({
         ...(jevApiKey ? { jevApiKey } : {}),
         commandShell,
         scratchDir: join(dataDir, "scratch", sessionId),
-        // Remote-host tools write on that host; Main can only serve local files.
-        // The feature switch and a disabled visualize skill both withhold the
-        // directory, so the prompt never points the model at a skill it cannot
-        // load or at a card this build will not render.
-        ...(remoteWorkspace || disabledSkillIds.includes(VISUALIZE_SKILL_ID)
+        // A disabled visualize skill must not point the model at a card this
+        // build will not render.
+        ...(disabledSkillIds.includes(VISUALIZE_SKILL_ID)
           ? {}
           : { visualizationsDir: join(dataDir, GEN_UI_DIRECTORY_NAME, sessionId) }),
         attachmentsDir: join(dataDir, "attachments"),
         projectPath,
-        ...(remoteWorkspace ? { remoteWorkspace } : {}),
         ...(workspaceRoot ? { workspaceRoot } : {}),
         customSystemPrompt,
         projectInstructions,

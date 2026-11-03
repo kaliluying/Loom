@@ -1,6 +1,7 @@
 # ADR 0326: Verified SSH Host installation and daily startup
 
-- Status: Accepted for experimental implementation; Linux SSH qualification and release publication pending
+- Status: Retired; remote Host/headless product chain removed
+- Retired by: removal of the remote Host/headless product chain
 - Date: 2026-10-11
 - Deciders: PI-Desktop maintainers (user-authorized Remote SSH optimization plan)
 - Amends: [ADR 0292](0292-ssh-remote-host-bootstrap.md), specifically the executable-upload prohibition and remote GitHub-access prerequisite; the corresponding D375 deployment choice

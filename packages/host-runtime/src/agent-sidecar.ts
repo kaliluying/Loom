@@ -98,8 +98,8 @@ export interface SidecarHostLink {
 
 /**
  * How to start the sidecar process. Electron runs its own executable as Node
- * (`ELECTRON_RUN_AS_NODE=1`); the headless host runs a plain Node binary. The
- * transport does not care which, so the choice is made by the caller.
+ * (`ELECTRON_RUN_AS_NODE=1`); other embedding hosts can provide a plain Node
+ * binary. The transport does not care which, so the choice is made by the caller.
  */
 export type SidecarLaunch = {
   command: string;

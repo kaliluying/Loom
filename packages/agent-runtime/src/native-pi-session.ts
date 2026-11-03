@@ -130,7 +130,7 @@ function normalizeProjectPaths(paths: readonly string[] | undefined): string[] {
   for (const value of paths) {
     if (typeof value !== "string") continue;
     const path = value.trim();
-    if (!path || path.startsWith("remote-project:") || seen.has(path)) continue;
+    if (!path || seen.has(path)) continue;
     seen.add(path);
     normalized.push(path);
     if (normalized.length >= MAX_NATIVE_PROJECT_PATHS) break;

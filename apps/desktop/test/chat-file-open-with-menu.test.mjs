@@ -104,7 +104,7 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
   "@pi-desktop/shared": sharedPackage,
   "../stores/app-store": { useAppStore },
   "./use-chat-session-capability": { useChatSessionCapability: () => true },
-  "../lib/remote-session-safety": loadModule("../src/lib/remote-session-safety.ts", {}),
+  "../lib/session-capabilities": { sessionAllows: () => true },
   "../plugins/renderer-slots/use-slots": { useSlotSessionId: () => "" },
   "../lib/api": {
     api: {
@@ -129,7 +129,7 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
 });
 
 const nativeCapability = loadModule("../src/hooks/use-chat-session-capability.ts", {
-  "../lib/remote-session-safety": loadModule("../src/lib/remote-session-safety.ts", {}),
+  "../lib/session-capabilities": { sessionAllows: () => true },
   "../plugins/renderer-slots/use-slots": { useSlotSessionId: () => "" },
   "../stores/app-store": { useAppStore },
 });
@@ -431,14 +431,4 @@ test("the reference labels ship in the catalogs the menu reads", () => {
   assert.match(zhCN, /defaultBrowserOpenFailed:/);
   assert.match(zhCN, /copyFullPath: "复制完整地址"/);
   assert.match(zhCN, /copyRelativePath: "复制相对地址"/);
-});
-
-test("remote workspace references retain copy actions but never offer local open actions", () => {
-  const before = state.sessions;
-  state.sessions = [{ id: state.activeSessionId, remoteWorkspace: { hostKey: "ssh", path: "/work/app" } }];
-  let items;
-  function Harness() { items = useChatFileMenuItems()({ path: "index.html" }); return null; }
-  renderToStaticMarkup(React.createElement(Harness));
-  assert.deepEqual(items.map(item => item.id), ["copy-full-path", "copy-relative-path"]);
-  state.sessions = before;
 });

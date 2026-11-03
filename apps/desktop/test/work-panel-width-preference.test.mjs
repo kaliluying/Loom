@@ -20,7 +20,6 @@ function loadSlice() {
   });
   const imports = {
     "../../lib/api": { api: {} },
-    "../../lib/remote-session-safety": { isRemoteSession: () => false },
     "../../lib/work-panel-tabs": workPanelTabs,
     "../../lib/work-panel-resize": workPanelResize,
   };

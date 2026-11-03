@@ -8,7 +8,7 @@ import type {
   QueuedTurnSummary,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
-import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
+import { sessionAllows } from "../../lib/session-capabilities";
 import {
   enqueueQueuedPrompt,
   isPendingQueuedPrompt,
@@ -144,7 +144,6 @@ export function createQueueSlice({
     enqueuePrompt: async (content, draft, requestedSessionId) => {
       const sessionId = requestedSessionId ?? get().activeSessionId;
       if (!sessionId) return false;
-      if (isRemoteSession(get().sessions.find((session) => session.id === sessionId)) || sessionId.startsWith("remote:")) return false;
       const queuedDraft: ComposerDraftSnapshot = draft
         ? {
             text: draft.text,
@@ -361,7 +360,6 @@ export function createQueueSlice({
       const target = get().sessions.find((session) => session.id === sessionId) ?? (sessionId ? { id: sessionId } : undefined);
       if (!sessionAllows(target, "canPrompt")) return false;
       if (draft?.fileReferences.length && !sessionAllows(target, "canAttach")) return false;
-      if (isRemoteSession(target) && sessionId && get().runningSessions[sessionId]) return false;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
       if (pendingSubmissions.has(submissionKey)) return false;
       pendingSubmissions.add(submissionKey);
@@ -433,11 +431,8 @@ export function createQueueSlice({
         // Keeps the session readable without any plugin: the owning host derives
         // a short title from this prompt but leaves it replaceable, so an
         // installed title plugin can still upgrade it after the first turn. A
-        // remote session derives on its own host: the backend router forwards
-        // this same call to the owning `pi-host`, whose `session/deriveTitle`
-        // refuses the write once the session was renamed, so a remote session
-        // must not be excluded here. A native Pi session owns its title outside
-        // this host, so it keeps whatever that surface shows.
+        // native Pi session owns its title outside this host, so it keeps
+        // whatever that surface shows.
         if (
           isDefaultSessionTitle(current?.title) &&
           current?.source !== "pi-native"
@@ -472,14 +467,14 @@ export function createQueueSlice({
             sessionId,
             content,
             messageId: optimisticMessage.id,
-            viewingSessionId: isRemoteSession(current) ? null : viewingSessionIdForPrompt(get(), sessionId),
+            viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
             attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
           });
           const submitted = runtime.submittedComposerDrafts.get(startedIn);
           if (submitted?.abortResolution && (await submitted.abortResolution)) {
             return false;
           }
-          if (current?.source !== "pi-native" && current?.source !== "remote") {
+          if (current?.source !== "pi-native") {
             get().rememberModel(current ?? {});
           }
           onAccepted?.(startedIn);

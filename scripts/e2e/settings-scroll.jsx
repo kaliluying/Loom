@@ -141,7 +141,7 @@ async function checkCloudSyncVisibility() {
   );
   await setSettingsSearch("");
 
-  // Developer mode does not gate Cloud sync or Remote Hosts.
+  // Developer mode does not gate Cloud sync.
   settings = { ...settings, developerMode: true };
   flushSync(() => useAppStore.setState({ settings }));
   await settle();
@@ -152,29 +152,6 @@ async function checkCloudSyncVisibility() {
   assert(useAppStore.getState().settingsTab === "sync", "Cloud sync must stay selected");
   assert(navButton("Cloud sync"), "Cloud sync must stay in the rail without developer mode");
 
-  await setSettingsSearch("Remote hosts");
-  const remoteButton = navButton("Remote hosts");
-  assert(remoteButton, "Remote hosts must appear in Settings search");
-  assert(
-    remoteButton.querySelector(".settings-nav-experimental")?.textContent?.trim() === "Experimental",
-    "Remote hosts must carry the Experimental badge",
-  );
-  flushSync(() => remoteButton.click());
-  await settle();
-  assert(useAppStore.getState().settingsTab === "remoteHosts", "Remote hosts must open");
-  assert(
-    document.querySelector(".settings-section-title")?.textContent?.includes("Experimental"),
-    "Remote hosts page title must carry the Experimental badge",
-  );
-  await setSettingsSearch("");
-
-  for (const developerMode of [true, false]) {
-    settings = { ...settings, developerMode };
-    flushSync(() => useAppStore.setState({ settings }));
-    await settle();
-    assert(useAppStore.getState().settingsTab === "remoteHosts");
-    assert(navButton("Remote hosts"), "Remote hosts must stay visible in every developer mode");
-  }
 }
 async function scroll() {
   pane().scrollTop = 220;

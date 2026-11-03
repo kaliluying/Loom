@@ -1931,8 +1931,8 @@ an absolute or `~` value from global settings, and the merged global-plus-projec
 setting for each known local project. Session files in a subdirectory of a
 configured `sessionDir` are ignored by that scan. A relative path resolves
 from that project's working directory, not from the Desktop process cwd.
-Remote project ids are skipped, and at most 500 local project paths are
-considered. A configured directory whose real path is the default root, or
+At most 500 local project paths are considered. A configured directory whose
+real path is the default root, or
 is inside it, is not scanned again. A file is listed only when its real
 path stays inside the default root or one of those directories. A symlink
 that escapes is omitted, and an in-directory symlink alias of a session

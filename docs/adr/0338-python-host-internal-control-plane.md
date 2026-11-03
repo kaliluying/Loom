@@ -3,13 +3,13 @@
 - Status: Accepted for design
 - Date: 2026-10-29
 
-The Python Host will expose a typed Protobuf/gRPC Internal Control Plane instead of using stdio NDJSON JSON-RPC as its long-term internal protocol. Electron Main is the only Trusted Host Client; it connects over Unix Domain Sockets on macOS/Linux and Named Pipes on Windows. The Host remains the sole writer of durable state, including SQLite. Node Agent Runtime and Renderer access Host capabilities through Electron Main, while plugins and external tools use the Extension Plane through MCP or the Plugin SDK. Remote Host access is a separate future control surface and is not part of the Local Host trust boundary.
+The Python Host will expose a typed Protobuf/gRPC Internal Control Plane instead of using stdio NDJSON JSON-RPC as its long-term internal protocol. Electron Main is the only Trusted Host Client; it connects over Unix Domain Sockets on macOS/Linux and Named Pipes on Windows. The Host remains the sole writer of durable state, including SQLite. Node Agent Runtime and Renderer access Host capabilities through Electron Main, while plugins and external tools use the Extension Plane through MCP or the Plugin SDK. Remote Host access is outside this product scope and the Local Host trust boundary.
 
 ## Considered Options
 
 - **stdio NDJSON JSON-RPC**: retained only as a compatibility or migration adapter; rejected as the target because core contracts, streaming, cancellation, backpressure, and schema evolution would remain dynamically typed.
 - **MCP**: retained for the Extension Plane; rejected as the Host control protocol because its tools/resources/prompts model does not express Host lifecycle, durable sessions, permissions, recovery, or persistence ownership.
-- **WebSocket JSON-RPC**: reserved for a future remote control surface; rejected for the local privileged boundary because it would combine network and local trust assumptions.
+- **WebSocket JSON-RPC**: not used; it would combine network and local trust assumptions at the privileged boundary.
 
 ## Consequences
 

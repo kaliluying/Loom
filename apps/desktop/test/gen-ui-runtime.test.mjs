@@ -224,51 +224,35 @@ test("a card releases its frame off-screen and reloads on re-entry", async (t) =
   assert.equal(step({ type: "near", value: true }), true, "re-entry reloads without a click");
 });
 
-test("cards load the owning session's copy and refuse remote sessions", async (t) => {
+test("cards load the owning session's copy and refuse invalid session references", async (t) => {
   const ssr = await slotSsr(t);
   const { genUiCardSource } = await ssr.load("/src/features/chat/gen-ui/gen-ui-source.ts");
   const reference = { path: VIS_PATH, title: "Growth", location: { sessionId: FORKED_FROM, fileName: "chart.html" } };
-  assert.deepEqual(genUiCardSource(reference, { sessionId: SESSION, remote: false }), {
+  assert.deepEqual(genUiCardSource(reference, { sessionId: SESSION }), {
     kind: "live",
     url: `pi-genui://session/${SESSION}/chart.html`,
   });
-  assert.deepEqual(genUiCardSource(reference, { sessionId: SESSION, remote: true }), {
-    kind: "unavailable",
-    reason: "remote",
-  });
-  assert.deepEqual(genUiCardSource({ path: "/tmp/x.html", location: null }, { sessionId: SESSION, remote: false }), {
+  assert.deepEqual(genUiCardSource({ path: "/tmp/x.html", location: null }, { sessionId: SESSION }), {
     kind: "unavailable",
     reason: "outside",
   });
-  assert.deepEqual(genUiCardSource(reference, { sessionId: "", remote: false }), {
+  assert.deepEqual(genUiCardSource(reference, { sessionId: "" }), {
     kind: "unavailable",
     reason: "outside",
   });
-  assert.deepEqual(genUiCardSource(reference, { sessionId: "native-pi:abc", remote: false }), {
+  assert.deepEqual(genUiCardSource(reference, { sessionId: "native-pi:abc" }), {
     kind: "unavailable",
     reason: "outside",
   });
 });
 
-test("a remote session renders the localized unavailable card without a frame", async (t) => {
+test("a valid session renders a live card", async (t) => {
   const ssr = await slotSsr(t);
   const { GenUiCards } = await ssr.load("/src/features/chat/gen-ui/GenUiCard.tsx");
-  const html = ssr.render(
-    createElement(GenUiCards, {
-      references: [{ path: VIS_PATH, title: "Growth", location: { sessionId: FORKED_FROM, fileName: "chart.html" } }],
-      sessionId: SESSION,
-      remote: true,
-    }),
-  );
-  assert.match(html, /gen-ui-card is-unavailable/);
-  assert.match(html, new RegExp(catalogs.en.chat.genUi.unavailableRemote.replace("'", "&#x27;")));
-  assert.doesNotMatch(html, /<iframe|data-gen-ui-url/);
-
   const live = ssr.render(
     createElement(GenUiCards, {
       references: [{ path: VIS_PATH, title: "Growth", location: { sessionId: FORKED_FROM, fileName: "chart.html" } }],
       sessionId: SESSION,
-      remote: false,
     }),
   );
   assert.match(live, new RegExp(`data-gen-ui-url="pi-genui://session/${SESSION}/chart\\.html"`));
@@ -276,7 +260,6 @@ test("a remote session renders the localized unavailable card without a frame", 
 
 test("every locale has a reason for each unavailable state", () => {
   const keys = [
-    "unavailableRemote",
     "unavailableNotFound",
     "unavailableTooLarge",
     "unavailableNotFragment",

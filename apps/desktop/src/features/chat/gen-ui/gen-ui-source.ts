@@ -7,40 +7,24 @@ import {
   isGenUiSessionId,
   type GenUiErrorCode,
   type GenUiReference,
-  type SessionSummary,
 } from "@pi-desktop/shared";
-import { isRemoteSession } from "../../../lib/remote-session-safety";
 
-export type GenUiUnavailableReason = "outside" | "remote" | GenUiErrorCode;
+export type GenUiUnavailableReason = "outside" | GenUiErrorCode;
 
 export type GenUiCardSource =
   | { kind: "live"; url: string }
   | { kind: "unavailable"; reason: GenUiUnavailableReason };
 
 /** The session that renders the message; see `genUiCardSource`. */
-export type GenUiOwner = { sessionId: string; remote: boolean };
-
-/**
- * Whether a session's tools write somewhere Main cannot serve: a RACP remote
- * session, or a local session bound to a remote host workspace (whose runtime
- * gets no visualization directory).
- */
-export function isGenUiRemoteOwner(
-  sessionId: string,
-  session: Pick<SessionSummary, "source" | "remoteWorkspace"> | undefined,
-): boolean {
-  return isRemoteSession({ id: sessionId, source: session?.source }) || Boolean(session?.remoteWorkspace);
-}
+export type GenUiOwner = { sessionId: string };
 
 /**
  * The reference path must still name a file under a visualization directory,
  * but the card always loads the owning session's copy: a forked session gets
  * its own copies (with rewritten paths), and a path naming another session
- * must never reach that session's files. Remote sessions write on their host,
- * which Main cannot serve.
+ * must never reach another session's files.
  */
 export function genUiCardSource(reference: GenUiReference, owner: GenUiOwner): GenUiCardSource {
-  if (owner.remote) return { kind: "unavailable", reason: "remote" };
   if (!reference.location || !isGenUiSessionId(owner.sessionId)) {
     return { kind: "unavailable", reason: "outside" };
   }
@@ -49,7 +33,6 @@ export function genUiCardSource(reference: GenUiReference, owner: GenUiOwner): G
 
 const REASON_KEYS = {
   outside: "chat.genUi.unavailableOutside",
-  remote: "chat.genUi.unavailableRemote",
   "not-found": "chat.genUi.unavailableNotFound",
   "too-large": "chat.genUi.unavailableTooLarge",
   "not-fragment": "chat.genUi.unavailableNotFragment",

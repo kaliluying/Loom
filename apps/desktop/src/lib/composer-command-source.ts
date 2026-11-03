@@ -8,23 +8,16 @@
  * MCP/skill read, so paying for it on the keystroke is what made the menu feel
  * absent on a fresh launch.
  */
-import { GEN_UI_SKILL_ID, type ComposerCommand } from "@pi-desktop/shared";
+import type { ComposerCommand } from "@pi-desktop/shared";
 import { api } from "./api";
 
 /**
  * The menu's view of the workspace list for one session. The source is keyed
- * by workspace only, so session-specific omissions happen here: a remote
- * session cannot render inline visualizations, so its runtime never receives
- * the visualize skill and the menu must not offer it either.
+ * by workspace only; callers can apply any session-specific filtering after
+ * this shared list is resolved.
  */
-export function commandsForSession(
-  commands: ComposerCommand[],
-  { remote }: { remote: boolean },
-): ComposerCommand[] {
-  if (!remote) return commands;
-  return commands.filter(
-    (command) => !(command.kind === "skill" && command.skillId === GEN_UI_SKILL_ID),
-  );
+export function commandsForSession(commands: ComposerCommand[]): ComposerCommand[] {
+  return commands;
 }
 
 /** Menu and resolver share one window; both re-read after it lapses. */

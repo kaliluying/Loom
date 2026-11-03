@@ -1,8 +1,4 @@
-/**
- * The send-time slash resolver must agree with the menu: a remote session's
- * runtime never receives the local-only visualize skill, so `/skill:...` for
- * it must not resolve there either.
- */
+/** The send-time slash resolver must agree with the command menu. */
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
@@ -29,18 +25,6 @@ async function withCommands(body) {
     api.composerCommands = original;
   }
 }
-
-test("a remote session does not resolve the visualize skill at send time", async () => {
-  useAppStore.setState({
-    workspace: { path: "/gen-ui-remote-resolve" },
-    activeSessionId: "s-remote",
-    sessions: [{ id: "s-remote", remoteWorkspace: { hostId: "h", path: "/srv" } }],
-  });
-  await withCommands(async () => {
-    assert.equal((await resolveComposerCommand(VISUALIZE.name)).status, "unknown");
-    assert.equal((await resolveComposerCommand(MINE.name)).status, "resolved");
-  });
-});
 
 test("a local session still resolves the visualize skill", async () => {
   useAppStore.setState({

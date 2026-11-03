@@ -44,7 +44,6 @@ import {
 } from "./TranscriptMenu";
 import { conversationMenuItems, hasConversationToCopy } from "./menu-items";
 import { browserPluginTab } from "../../../lib/work-panel-tabs";
-import { isRemoteSession } from "../../../lib/remote-session-safety";
 import {
   RADIAL_MENU_ACTION_LABEL_KEYS,
   RADIAL_MENU_DIRECTIONS,
@@ -353,7 +352,7 @@ function TranscriptBody({
             id,
             label,
             icon: <IconBrowser size={16} />,
-            disabled: !sessionId || isRemoteSession(sessionSummary),
+            disabled: !sessionId,
             onSelect: () => openWorkPanelTab(browserPluginTab()),
           };
         case "open-work-panel":
@@ -365,7 +364,7 @@ function TranscriptBody({
               ? t("chat.radialMenuCloseWorkPanel")
               : label,
             icon: <IconPanel size={16} />,
-            disabled: !sessionId || isRemoteSession(sessionSummary),
+            disabled: !sessionId,
             onSelect: () => (workPanelOpen ? collapseWorkPanel() : openWorkPanel()),
           };
         case "open-project-folder": {
@@ -374,7 +373,7 @@ function TranscriptBody({
             id,
             label,
             icon: <IconFolder size={16} />,
-            disabled: !path || isRemoteSession(sessionSummary),
+            disabled: !path,
             onSelect: () => {
               if (!path) return;
               void api.openProjectFolder(path).catch((error: unknown) => {

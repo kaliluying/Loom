@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
+import { sessionAllows } from "../../lib/session-capabilities";
 import type {
   UiMessage,
 } from "@pi-desktop/shared";
@@ -485,7 +485,7 @@ export function createTranscriptSlice({
       if (!sessionId) return;
       const target = stateBeforeAbort.sessions.find((session) => session.id === sessionId);
       if (!sessionAllows(target, "canStop")) return;
-      if (target?.source === "pi-native" || isRemoteSession(target)) {
+      if (target?.source === "pi-native") {
         await api.abort(sessionId);
         runtime.submittedComposerDrafts.delete(sessionId);
         // Bypass in-flight pre-abort detail reads; request settled source state.

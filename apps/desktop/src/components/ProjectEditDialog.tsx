@@ -145,7 +145,6 @@ export function ProjectEditDialog({
   }, [onClose]);
 
   const addFolders = async () => {
-    if (group?.remote) return;
     if (busyRef.current || folderPickerInFlightRef.current) return;
     folderPickerInFlightRef.current = true;
     setFolderPickerBusy(true);
@@ -169,7 +168,7 @@ export function ProjectEditDialog({
   // Promoting a folder only changes which selected root is primary; the host
   // stores the primary root first, and the rows below follow that order.
   const promoteFolder = (path: string) => {
-    if (loading || busy || group?.remote) return;
+    if (loading || busy) return;
     setPrimaryPath(path);
   };
 
@@ -180,9 +179,7 @@ export function ProjectEditDialog({
     busyRef.current = true;
     setBusy(true);
     try {
-      const result = group.remote
-        ? await api.renameProjectGroup(group.id, trimmedName)
-        : await api.updateProjectGroup(group.id, trimmedName, folders, primaryPath);
+      const result = await api.updateProjectGroup(group.id, trimmedName, folders, primaryPath);
       onSaved(result.group);
       onClose();
     } catch (error) {
@@ -283,9 +280,9 @@ export function ProjectEditDialog({
                     <span className="project-create-dialog-count">{folders.length}</span>
                   ) : null}
                 </h3>
-                <span className="project-create-dialog-source" data-project-source={group?.remote ? "remote" : "local"}>
+                <span className="project-create-dialog-source" data-project-source="local">
                   <IconMonitor size={15} aria-hidden />
-                  {group?.remote ? t("remote:remote") : t("project.createComputer")}
+                  {t("project.createComputer")}
                 </span>
               </div>
 
@@ -293,7 +290,7 @@ export function ProjectEditDialog({
                 <div className="project-create-dialog-folder-list" role="list">
                   {orderedFolders.map((path) => {
                     const primary = samePath(path, primaryPath);
-                    const displayPath = group?.remote?.path ?? path;
+                    const displayPath = path;
                     return (
                       <div
                         className={`project-create-folder-row${primary ? " is-primary" : ""}`}
@@ -305,7 +302,7 @@ export function ProjectEditDialog({
                         </span>
                         <span className="project-create-folder-copy" title={displayPath}>
                           <span className="project-create-folder-name">{folderName(displayPath)}</span>
-                          <span className="project-create-folder-path">{group?.remote ? displayPath : folderParent(displayPath)}</span>
+                          <span className="project-create-folder-path">{folderParent(displayPath)}</span>
                         </span>
                         {primary ? (
                           <span className="project-create-primary-tag">
@@ -313,7 +310,7 @@ export function ProjectEditDialog({
                             {t("project.createPrimary")}
                           </span>
                         ) : null}
-                        {primary || group?.remote ? null : (
+                        {primary ? null : (
                           <TooltipButton
                             type="button"
                             className="project-create-folder-primary"
@@ -353,7 +350,7 @@ export function ProjectEditDialog({
                 </div>
               ) : null}
 
-              {!group?.remote ? <Button
+              <Button
                 type="button"
                 aria-label={t("project.createAddFolder")}
                 className={`project-create-add-folder${folders.length === 0 ? " is-empty" : ""}`}
@@ -368,7 +365,7 @@ export function ProjectEditDialog({
                     {t("project.createAddFolder")}
                   </span>
                 </span>
-              </Button> : null}
+              </Button>
             </section>
           </div>
 

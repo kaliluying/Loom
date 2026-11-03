@@ -21,7 +21,6 @@ import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
 import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
-import { remoteMutationIdentity } from "./remote-workspace.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import {
@@ -1005,8 +1004,6 @@ export type AgentRuntimeOptions = {
   customSystemPrompt?: CustomSystemPrompt;
   /** Session-bound workspace root used for path-scoped instruction requests. */
   projectPath?: string;
-  /** Remote tool root. Model requests and runtime state remain on this machine. */
-  remoteWorkspace?: { hostKey: string; path: string };
   /**
    * An isolated session's git worktree (ADR 0329). Files, the extension cwd,
    * and edit bookkeeping use it; `projectPath` stays the project identity.
@@ -1042,7 +1039,7 @@ export type AgentRuntimeOptions = {
   scratchDir?: string;
   /** Absolute per-session directory for inline visualization fragments
    * (ADR gen-ui-inline-visualization). Advertised in the system prompt;
-   * host-core enforces it as a containment root. Ignored for remote sessions. */
+   * host-core enforces it as a containment root. */
   visualizationsDir?: string;
   onEvent: (envelope: AgentEventEnvelope) => void;
   /** Bounded diagnostics routed to the Electron logger, never the transcript. */
@@ -1086,7 +1083,6 @@ export type RuntimeMatchConfig = {
   projectMemory?: string;
   projectPath?: string;
   /** Remote tool root. Model requests and runtime state remain on this machine. */
-  remoteWorkspace?: { hostKey: string; path: string };
   workspaceRoot?: string;
   commandShell: CommandShellOption;
   subagents?: SubagentDefinition[];
@@ -1937,7 +1933,6 @@ export class DesktopAgentRuntime {
   private scratchDir?: string;
   private visualizationsDir?: string;
   private projectPath?: string;
-  private remoteWorkspace?: { hostKey: string; path: string };
   /** Set only for an isolated session; see `RuntimeConfig.workspaceRoot`. */
   private workspaceRoot?: string;
   private commandShell: CommandShellOption;
@@ -2135,12 +2130,10 @@ export class DesktopAgentRuntime {
       });
     }
     this.commandShell = opts.commandShell;
-    this.remoteWorkspace = opts.remoteWorkspace;
-    this.scratchDir = opts.remoteWorkspace ? undefined : opts.scratchDir;
-    this.visualizationsDir = opts.remoteWorkspace ? undefined : opts.visualizationsDir;
-    this.projectPath = opts.remoteWorkspace?.path ?? (opts.projectPath?.trim() || undefined);
-    // Remote workspaces are never isolated (ADR 0329).
-    this.workspaceRoot = opts.remoteWorkspace ? undefined : opts.workspaceRoot?.trim() || undefined;
+    this.scratchDir = opts.scratchDir;
+    this.visualizationsDir = opts.visualizationsDir;
+    this.projectPath = opts.projectPath?.trim() || undefined;
+    this.workspaceRoot = opts.workspaceRoot?.trim() || undefined;
     this.customSystemPrompt = opts.customSystemPrompt;
     this.baseProjectInstructions = opts.projectInstructions;
     this.projectInstructions = opts.projectInstructions;
@@ -2812,8 +2805,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       safeJson(this.customSystemPrompt ?? null) ===
         safeJson(config.customSystemPrompt ?? null) &&
       (this.projectMemory ?? "") === (config.projectMemory?.trim() ?? "") &&
-      (this.projectPath ?? "") === (config.remoteWorkspace?.path ?? config.projectPath?.trim() ?? "") &&
-      safeJson(this.remoteWorkspace ?? null) === safeJson(config.remoteWorkspace ?? null) &&
+      (this.projectPath ?? "") === (config.projectPath?.trim() ?? "") &&
       (this.workspaceRoot ?? "") === (config.workspaceRoot?.trim() ?? "") &&
       // Editing `~/.agents/subagents/*.md` must reach the next prompt. Definition
       // bodies are part of the `Task` tool's behavior, so unlike skills they
@@ -2991,7 +2983,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return {
       sessionId: this.sessionId,
       cwd: this.extensionCwd(),
-      remoteWorkspace: Boolean(this.remoteWorkspace),
       getModel: () => runtime.model,
       setModel: (model, signal) => runtime.setExtensionModel(model, signal),
       modelRegistry: runtime.extensionModelRegistry(),
@@ -3519,12 +3510,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ? this.mutationOwners.get(toolCallId)
           : undefined;
         const mutationPath = PATH_MUTATING_TOOLS.has(toolName) && isRecord(params) && typeof params.path === "string"
-          ? this.remoteWorkspace
-            ? remoteMutationIdentity(this.remoteWorkspace, params.path)
-            : await mutationFailureKey(
-                params.path,
-                this.workspaceRoot ?? this.projectPath ?? this.scratchDir,
-              )
+          ? await mutationFailureKey(
+              params.path,
+              this.workspaceRoot ?? this.projectPath ?? this.scratchDir,
+            )
           : undefined;
         const isBash = toolName === "Bash";
         const timeoutMs = isBash ? commandTimeoutMs(params) : undefined;
@@ -6445,7 +6434,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     params: unknown,
     apply?: (instructions: ProjectInstructions | undefined) => void,
   ): Promise<void> {
-    if (this.remoteWorkspace || !PATH_SCOPED_INSTRUCTION_TOOLS.has(toolName)) {
+    if (!PATH_SCOPED_INSTRUCTION_TOOLS.has(toolName)) {
       return undefined;
     }
     const path = isRecord(params) && typeof params.path === "string"
@@ -9342,7 +9331,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   /** Resolve attachments against the configuration of the running turn. */
-  steeringContext(expectedTurnId: string): { projectPath?: string; remoteWorkspace?: { hostKey: string; path: string }; supportsVision: boolean } {
+  steeringContext(expectedTurnId: string): { projectPath?: string; supportsVision: boolean } {
     if (
       this.disposed || !this.acceptingSteering || this.runCancelled ||
       this.turnHadError || !this.getStatus().isRunning ||
@@ -9353,7 +9342,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         errorCode: "TURN_NOT_FOUND",
       });
     }
-    return { projectPath: this.projectPath, ...(this.remoteWorkspace ? { remoteWorkspace: this.remoteWorkspace } : {}), supportsVision: this.model.input.includes("image") };
+    return { projectPath: this.projectPath, supportsVision: this.model.input.includes("image") };
   }
 
   steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string } {

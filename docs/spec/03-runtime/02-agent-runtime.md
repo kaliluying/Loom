@@ -1907,8 +1907,8 @@ build applies that flag by replacing the bundled roots instead of adding them
 and its system enumeration misses public anchors (issue #1187), so the
 launcher omits the flag and the sidecar merges the three sets into the default
 CA set itself at startup (`agent-runtime system-ca`). Restart after updating
-local trust or the extra-CA startup environment. Headless pi-host launch
-behavior and System/Direct/Custom proxy routing are unchanged.
+local trust or the extra-CA startup environment. System/Direct/Custom proxy
+routing is unchanged.
 
 Explicit certificate verification errors are terminal for both setup and
 stream recovery in main sessions and built-in delegates. Their structured

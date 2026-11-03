@@ -12,7 +12,7 @@ export function startSessionTodosRecovery(
   sessionId: string,
   { getTodos, onHostStatus, applySnapshot, reportError }: RecoveryDependencies,
 ): () => void {
-  if (sessionId.startsWith("remote:") || sessionId.startsWith("native-pi:")) {
+  if (sessionId.startsWith("native-pi:")) {
     return () => undefined;
   }
 

@@ -471,7 +471,7 @@ type AgentStatus = {
 ### 5.6 回合队列（D375 / D386）
 
 Host 拥有每会话的 prompt 队列，renderer 只做镜像。运行中发送经
-`pi-desktop/agent/queue/push` 推入，无头 Agent Host 模块负责准入、排序并释放持久
+`pi-desktop/agent/queue/push` 推入，本地 Agent Host 运行时负责准入、排序并释放持久
 条目（`turn_queue`，架构 v18）。每次变化都以 `pi-desktop/agent/event/queueChanged`
 扇出。
 
@@ -1705,9 +1705,7 @@ fs/search({ sessionId?, query }) -> { entries: FsIndexEntry[]; truncated: boolea
 完整清单上排序，返回最好的 50 个条目。清单就是索引背后的 `git ls-files` 列表；
 若索引来自目录遍历，则改为一次更深的遍历（遵守同一忽略集，最多 200,000 个条目或
 2 秒）。清单与索引共用 TTL 缓存，过期即释放。`truncated: true` 表示搜索本身被截断。
-查询会去掉首尾空白并限制在 256 个字符内；空查询不返回条目。远程会话直接返回
-`{ entries: [], truncated: true }`，不联系远程主机——远程文件协议没有搜索操作——
-菜单继续只在远程快照里过滤。
+查询会去掉首尾空白并限制在 256 个字符内；空查询不返回条目。
 
 ### composer/pickFiles 和 composer/pickPhotos
 

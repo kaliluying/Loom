@@ -265,7 +265,7 @@ whole-filesystem transaction.
   release and open the fixed releases page. Legacy Windows portable
   executables remain manual when `PORTABLE_EXECUTABLE_FILE` is present.
 - D126 tag releases publish macOS and Linux Desktop artifacts with their
-  update manifests, plus the remote/headless Rust `pi-host` bundles. macOS
+  update manifests. macOS
   tag artifacts are Developer ID-signed, notarized, and stapled before upload;
   rollback and staged-rollout qualification remain release follow-ups.
 - The client carries no GitHub token. A private or otherwise unreachable feed
@@ -317,13 +317,6 @@ desktop for the operations it invokes. Users must protect the user-data
 directory and token; the endpoint is not intended for untrusted local users or
 remote clients. `confirm: true` does not ask the visible desktop for approval.
 
-The post-MVP remote control target is a separate security boundary. It is
-specified in
-[`02-remote-control-security.md`](02-remote-control-security.md) and
-[`02-architecture/05-remote-agent-control.md`](../02-architecture/05-remote-agent-control.md).
-Those specifications require an authenticated Gateway/Agent Host link,
-session-scoped authorization, event replay controls, and no network access to
-host-core. They do not change the loopback-only rule above.
 
 ## 9. Host process attack surface
 

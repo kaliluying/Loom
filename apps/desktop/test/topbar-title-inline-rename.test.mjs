@@ -73,23 +73,8 @@ test("an editable session renders the title as a real rename trigger", async () 
   });
 });
 
-test("remote, scheduled and empty sessions render a plain title", async () => {
+test("scheduled and empty sessions render a plain title", async () => {
   await withTopbar(async ({ render }) => {
-    const remote = render({
-      activeSessionId: "remote:7",
-      sessions: [
-        {
-          id: "remote:7",
-          source: "remote",
-          title: "Remote build",
-          remoteWorkspaceLabel: "Remote workspace",
-          remoteHostLabel: "builder",
-        },
-      ],
-    });
-    assert.match(remote, /<h1 class="ct-title">Remote build<\/h1>/);
-    assert.ok(!remote.includes("ct-title-trigger"));
-
     const scheduled = render({
       activeSessionId: "session-scheduled",
       sessions: [{ id: "session-scheduled", title: "Nightly check", scheduledRun: true }],
@@ -131,7 +116,7 @@ test("inline rename wires the edit lifecycle through the store", async () => {
   );
 
   // The editor only exists for an editable session and cannot outlive it.
-  assert.match(source, /activeSession && !isRemoteSession\(activeSession\) && !activeSession\.scheduledRun/);
+  assert.match(source, /activeSession && !activeSession\.scheduledRun/);
   assert.match(source, /canRename \? \([\s\S]*?className="ct-title-trigger"/);
   assert.match(source, /useEffect\(\(\) => \{\s*setEditingId\(null\);\s*\}, \[activeSessionId\]\)/);
   assert.match(source, /title=\{editing \? undefined : breadcrumbTitle\}/);

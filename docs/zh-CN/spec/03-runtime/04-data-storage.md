@@ -624,7 +624,7 @@ CREATE UNIQUE INDEX idx_turn_queue_idempotency
   WHERE idempotency_key IS NOT NULL;
 ```
 
-- 每条在活动回合之后准入的 prompt 一行（D375 / ADR 0213）。无头 Agent Host 模块是唯一
+- 每条在活动回合之后准入的 prompt 一行（D375 / ADR 0213）。Host runtime 是唯一
   写入方，经 `session.queuePush`、`session.queueList`、`session.queueRemove`、
   `session.queuePrioritize`、`session.queueReorder` 操作；存储本身绝不启动回合。
 - `position` 按会话只增不减，删除一条不会重排其余条目。`principal` 加 `idempotency_key`

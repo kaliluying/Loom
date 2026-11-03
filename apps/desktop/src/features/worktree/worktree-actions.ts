@@ -26,7 +26,6 @@ const ERROR_KEYS: Record<string, string> = {
   [WorktreeErrorCodes.NOT_ISOLATED]: "worktree.errors.notIsolated",
   [WorktreeErrorCodes.GIT_FAILED]: "worktree.errors.gitFailed",
   [WorktreeErrorCodes.GIT_TIMEOUT]: "worktree.errors.gitTimeout",
-  [WorktreeErrorCodes.REMOTE_UNSUPPORTED]: "worktree.errors.remoteUnsupported",
 };
 
 /** The `WORKTREE_*` code of an API error; `invoke` stores it as `code`. */

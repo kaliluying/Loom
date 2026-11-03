@@ -65,12 +65,6 @@ test("the skill only names tokens, classes, and libraries the bundled kit provid
   assert.doesNotMatch(body, /window\.zcode|widgetState|sendFollowUpMessage|openExternal|Tweak|lucide|viz-carousel|render\.py/);
 });
 
-test("remote-host sessions do not get the visualize skill", () => {
-  const remote = builtinSkills({ workspacePath: "/remote/project", remote: true });
-  assert.ok(!remote.some((skill) => skill.id === VISUALIZE));
-  assert.ok(remote.some((skill) => skill.id === "pi-desktop/imagegen"));
-});
-
 test("users can disable the visualize skill like other built-ins", async () => {
   const skills = builtinSkills({ disabledIds: [VISUALIZE] });
   assert.ok(!skills.some((skill) => skill.id === VISUALIZE));

@@ -57,14 +57,7 @@ registered; reserved codes in §3.7 remain intentionally absent from
 | `SESSION_NOT_FOUND` | no | a session-scoped RPC (including `tools.execute`) named a session the host does not have; an unknown id never inherits the global workspace |
 | `CONFLICT` | maybe | state conflict / busy resource |
 | `UNSUPPORTED` | no | the operation has no implementation on this surface, e.g. a trusted-extension prompt while no desktop window can show it (spec 16 §9) |
-| `FORBIDDEN` | no | RACP: the principal's roles do not admit the method (spec 19 §13) |
-| `METHOD_NOT_FOUND` | no | RACP: unknown method on this Host, e.g. `host/list` without a Gateway |
 | `IDEMPOTENCY_CONFLICT` | no | a queue or turn idempotency key was reused with different input (D386) |
-| `CURSOR_EXPIRED` | no | RACP: the replay cursor is older than the retained window; resubscribe from a snapshot |
-| `CLIENT_TOO_SLOW` | yes | RACP: the client fell behind the event stream and was disconnected |
-| `APPROVAL_EXPIRED` | no | RACP: the approval deadline passed before an answer arrived |
-| `APPROVAL_STALE` | no | RACP: the approval was already settled or belongs to an older turn |
-| `PAYLOAD_TOO_LARGE` | no | RACP: a frame exceeded the negotiated size bound |
 | `TIMEOUT` | yes | generic timeout |
 | `NETWORK_POLICY_BLOCKED` | no | the main-process public-network guard refused a fetch because it *judged* the target: the URL failed the syntactic public-HTTPS check, or the local DNS lookup returned an address the policy classifies as non-public — including a fake-IP placeholder a local proxy invented (ADR 0243). A desktop-only code; a refusal is a verdict, so retrying cannot succeed until the address changes. A resolver that returned no answer at all is `NETWORK_RESOLVE_FAILED` instead (issue #419). Since ADR 0304 an endpoint the user typed themselves may resolve to their own loopback or LAN, so this code now reports a first hop only for the classes that name no service at all (cloud metadata, unspecified, multicast, reserved) or for a third-party hop — a redirect target, a catalog body, a registry record. |
 | `NETWORK_RESOLVE_FAILED` | yes | the main-process public-network guard could not classify the target host: the local DNS lookup returned no answer, or threw before returning one. The request is refused exactly as a policy refusal is, but no address was judged, so no page or log may report it as an address-check decision. Distinct from `NETWORK_ERROR`, which is a failure of the request itself. Retriable: a resolver or proxy that starts answering the same host makes the same request succeed (ADR 0243, issue #419). |
@@ -290,29 +283,6 @@ Historical aliases (never use in new code): `PROVIDER_AUTH_FAILED` →
 carries a marker naming which end survived and where the rest is, or reports
 the bounded window in sibling result fields
 (see [16-tool-result-limits](16-tool-result-limits.md)).
-
-### 3.8 Remote control (RACP-WS / SSH bootstrap)
-
-Emitted by the desktop's remote-host client and the `pi-host` server when a
-session lives on a paired remote machine driven over `RACP-WS`
-(see [19-remote-agent-control-protocol](19-remote-agent-control-protocol.md),
-[../05-security/02-remote-control-security](../05-security/02-remote-control-security.md),
-ADR 0285). The renderer never sees the local/remote split beyond a badge; these
-codes surface through the same error object as any other call.
-
-| code | retriable | meaning |
-|---|---|---|
-| `HOST_DISCONNECTED` | yes | the remote host connection dropped; in-flight calls are rejected and the client reconnects and resubscribes by cursor |
-| `HOST_BOOTSTRAP_FAILED` | no | provisioning the remote `pi-host` over SSH failed (download, checksum mismatch, or `install.sh`); `details.reason` names the stage |
-| `HOST_VERSION_MISMATCH` | no | the remote `pi-host` version does not match the desktop; the desktop refuses to drive an incompatible host |
-| `REMOTE_AUTH_FAILED` | no | the device or pairing token was rejected on the RACP-WS upgrade |
-| `REMOTE_CONNECTION_FAILED` | yes | the RACP-WS transport could not connect (non-loopback URL, refused socket) |
-| `REMOTE_FORWARD_FAILED` | yes | the SSH loopback port forward could not be established |
-| `REMOTE_PATH_NOT_FOUND` | no | a remote project/workspace path does not exist on the host |
-| `REMOTE_PATH_FORBIDDEN` | no | a remote path is outside the host's permitted roots |
-| `PAIRING_FAILED` | no | `connection/pair` could not mint a device credential |
-| `PAIRING_TOKEN_EXPIRED` | no | the single-use pairing token expired before pairing completed |
-| `CAPABILITY_UNAVAILABLE` | no | an operation was requested for a capability the host advertised as unavailable (e.g. attachments, tool relay) |
 
 ### 3.9 Live Voice
 

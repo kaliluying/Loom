@@ -1,6 +1,7 @@
 # ADR 0284: Headless runtime boundary in `packages/host-runtime`
 
-- Status: Accepted for implementation
+- Status: Retired; remote Host/headless product chain removed
+- Retired by: removal of the remote Host/headless product chain
 - Date: 2026-09-18
 - Decision: D447
 - Related: ADR 0205 (D373 / D374 / D375), ADR 0213 (D386),

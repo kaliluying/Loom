@@ -16,7 +16,6 @@ export type SettingsTabId =
   | "subagents"
   | "projects"
   | "sync"
-  | "remoteHosts"
   | "voice"
   | "about";
 
@@ -297,28 +296,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.configSync.categoriesTitle",
       "settings.configSync.approvalsTitle",
       "settings.configSync.syncNow",
-    ],
-  },
-  {
-    id: "remoteHosts",
-    labelKey: "settings.nav.remoteHosts",
-    titleKey: "settings.remoteHosts.title",
-    group: "system",
-    experimentalBadgeKey: "settings.remoteHosts.experimental",
-    keywordKeys: [
-      "settings.remoteHosts.title",
-      "settings.remoteHosts.addTitle",
-      "settings.remoteHosts.addSsh",
-      "settings.remoteHosts.addPair",
-      "settings.remoteHosts.pair",
-      "settings.remoteHosts.fieldUrl",
-      "settings.remoteHosts.fieldPairingToken",
-      "settings.remoteHosts.sshHost",
-      "settings.remoteHosts.sshAuthMode",
-      "settings.remoteHosts.sshPassword",
-      "settings.remoteHosts.statusOnline",
-      "settings.remoteHosts.statusOffline",
-      "settings.remoteHosts.experimental",
     ],
   },
   {

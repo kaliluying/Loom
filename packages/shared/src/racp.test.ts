@@ -9,18 +9,12 @@ import {
   RACP_EPHEMERAL_EVENT_KINDS,
   RACP_ERROR_CODES,
   RACP_EVENT_KINDS,
-  RACP_HTTP_ROUTES,
   RACP_OPERATIONS,
   RACP_SCHEMAS,
-  RACP_SHIPPED_BINDINGS,
   RacpEventEnvelopeSchema,
   RacpInitializeResultSchema,
   RacpSessionSnapshotSchema,
-  WorkspaceFilesRequestSchema,
-  WorkspacePluginFilesRequestSchema,
-  WorkspacePluginFilesResultSchema,
   allowedDecisionsAreCoherent,
-  effectiveRemotePermissionMode,
   eventEnvelopeSequencingIsValid,
   formatRacpCursor,
   isDurableEventKind,
@@ -65,11 +59,9 @@ const initializeResult: RacpInitializeResult = {
     turnQueue: true,
     hostEvents: true,
     history: true,
-    remoteHostProfile: true,
     toolRelay: true,
     terminal: true,
     notifications: false,
-    bindings: ["RACP-WS"],
   },
   limits: RACP_DEFAULT_LIMITS,
   policy: RACP_DEFAULT_POLICY,
@@ -78,14 +70,6 @@ const initializeResult: RacpInitializeResult = {
 describe("RACP schemas", () => {
   it("accepts the spec initialization result", () => {
     expect(Value.Check(RacpInitializeResultSchema, initializeResult)).toBe(true);
-  });
-
-  it("rejects an initialization result that advertises an unknown binding", () => {
-    const broken = {
-      ...initializeResult,
-      capabilities: { ...initializeResult.capabilities, bindings: ["RACP-FTP"] },
-    };
-    expect(Value.Check(RacpInitializeResultSchema, broken)).toBe(false);
   });
 
   it("accepts a snapshot with pending requests and queued turns", () => {
@@ -256,56 +240,6 @@ describe("approvals", () => {
   });
 });
 
-describe("remote permission ceiling", () => {
-  const policy = { remoteMaxPermissionMode: "ask", applyCeilingToPairedDevices: false } as const;
-
-  it("caps gateway-routed principals at the ceiling", () => {
-    expect(
-      effectiveRemotePermissionMode({
-        sessionMode: "auto",
-        policy,
-        pairedDevice: false,
-        approverOverride: false,
-      }),
-    ).toBe("ask");
-    expect(
-      effectiveRemotePermissionMode({
-        sessionMode: "accept-edits",
-        policy: { ...policy, remoteMaxPermissionMode: "auto" },
-        pairedDevice: false,
-        approverOverride: false,
-      }),
-    ).toBe("accept-edits");
-  });
-
-  it("exempts paired devices unless the host policy re-applies the ceiling", () => {
-    expect(
-      effectiveRemotePermissionMode({
-        sessionMode: "auto",
-        policy,
-        pairedDevice: true,
-        approverOverride: false,
-      }),
-    ).toBe("auto");
-    expect(
-      effectiveRemotePermissionMode({
-        sessionMode: "auto",
-        policy: { ...policy, applyCeilingToPairedDevices: true },
-        pairedDevice: true,
-        approverOverride: false,
-      }),
-    ).toBe("ask");
-    expect(
-      effectiveRemotePermissionMode({
-        sessionMode: "auto",
-        policy: { ...policy, applyCeilingToPairedDevices: true },
-        pairedDevice: true,
-        approverOverride: true,
-      }),
-    ).toBe("auto");
-  });
-});
-
 describe("catalog and roles", () => {
   it("lets owners do everything and keeps approver and controller separate", () => {
     expect(rolesAllowOperation(["owner"], "session/archive")).toBe(true);
@@ -319,16 +253,9 @@ describe("catalog and roles", () => {
     expect(rolesAllowOperation([], "session/get")).toBe(false);
   });
 
-  it("maps every HTTP route to a catalog operation", () => {
-    for (const operation of Object.keys(RACP_HTTP_ROUTES)) {
-      expect(RACP_OPERATIONS).toHaveProperty(operation);
-    }
-    expect(RACP_SHIPPED_BINDINGS).toEqual(["RACP-WS"]);
-  });
-
   it("marks every operation with a profile", () => {
     for (const spec of Object.values(RACP_OPERATIONS)) {
-      expect(["v1", "remote-host"]).toContain(spec.profile);
+      expect(spec.profile).toBe("v1");
     }
   });
 });
@@ -361,35 +288,7 @@ describe("versions and errors", () => {
     expect(RACP_DEFAULT_LIMITS.replayWindowEvents).toBe(10000);
     expect(RACP_DEFAULT_LIMITS.maxQueuedTurnsPerSession).toBe(8);
     expect(RACP_DEFAULT_POLICY).toEqual({
-      remoteMaxPermissionMode: "ask",
-      applyCeilingToPairedDevices: false,
-      approvalLifetimeMs: 1800000,
+      approvalLifetimeMs: 120000,
     });
   });
-});
-
-describe("SSH repository instruction file contract", () => {
-  it("accepts the additive operation and preserves existing file operations", () => {
-    for (const operation of ["instructions", "list", "read", "index", "resolve", "image", "diff"]) {
-      expect(Value.Check(WorkspaceFilesRequestSchema, { path: "/repo", operation })).toBe(true);
-    }
-    expect(Value.Check(WorkspaceFilesRequestSchema, { path: "/repo", operation: "instructions", globalHome: true })).toBe(false);
-    expect(Value.Check(WorkspaceFilesRequestSchema, { path: "/repo", operation: "unknown" })).toBe(false);
-  });
-});
-
-it("declares plugin file browsing as an owner-only read without changing workspace tools", () => {
-  expect(RACP_OPERATIONS["workspace/pluginFiles"]).toEqual({ role: "owner", profile: "remote-host", mutation: false });
-  expect(RACP_OPERATIONS["workspace/files"]).toEqual({ role: "owner", profile: "remote-host", mutation: false });
-});
-
-it("keeps the plugin file contract closed and requires real preview metadata", () => {
-  const input = { path: "/repo", ref: "docs/a.md", operation: "preview", scope: ["docs/**"] };
-  expect(Value.Check(WorkspacePluginFilesRequestSchema, input)).toBe(true);
-  for (const invalid of [{ ...input, operation: "write" }, { ...input, scope: undefined }, { ...input, hostKey: "other" }]) {
-    expect(Value.Check(WorkspacePluginFilesRequestSchema, invalid)).toBe(false);
-  }
-  expect(Value.Check(WorkspacePluginFilesResultSchema, { kind: "text", content: "ok", size: 2, mtimeMs: 123 })).toBe(true);
-  expect(Value.Check(WorkspacePluginFilesResultSchema, { kind: "text", size: 2, mtimeMs: 123 })).toBe(false);
-  expect(Value.Check(WorkspacePluginFilesResultSchema, { kind: "image", dataUrl: "https://untrusted/image", size: 2, mtimeMs: 123 })).toBe(false);
 });

@@ -31,7 +31,7 @@ disagrees, so a green `check:release-docs` is a precondition, not a substitute.
 | `macos-codesign-shim.sh` | used by `macos-signing-watchdog.mjs` | PATH shim that timestamps every `codesign` invocation and then executes the real `codesign`; inert unless `PI_CODESIGN_LOG` is set |
 | `export-linux-asar.mjs` | `node scripts/export-linux-asar.mjs` | Copy the Linux `linux-unpacked/resources/app.asar` into the versioned release asset used for system-Electron repackaging |
 | `build-desktop-release.mjs` | called by the desktop `dist` script | Build the macOS or Linux Desktop package without publishing; the package contains the bundled Python Host |
-| `check-linux-host-glibc.mjs` | `node scripts/check-linux-host-glibc.mjs [bin]` | Fail a remote/headless Rust `pi-host` binary whose needed glibc is above 2.35 |
+| `check-linux-host-glibc.mjs` | `node scripts/check-linux-host-glibc.mjs [bin]` | Fail a Rust host-core binary whose needed glibc is above 2.35 |
 | `make-icon.py` | `python3 scripts/make-icon.py` | Derive the package PNG, the macOS tray template, and the iconset/ICNS from the canonical PNG |
 | `publish-screenshots.py` | `python3 scripts/publish-screenshots.py` | Publish documentation screenshots |
 
@@ -72,7 +72,7 @@ The scenarios are specified in
 
 ### Configuration-sync live S3 opt-in
 
-Build the task's remote/headless Rust Host binary and shared package first, reusing the existing
+Build the task's Rust host-core binary and shared package first, reusing the existing
 development toolchain. Set `PI_DESKTOP_HOST_BIN` if the binary is outside the
 worktree. The default command uses only local S3 and temporary Host profiles.
 With explicit authorization, run:

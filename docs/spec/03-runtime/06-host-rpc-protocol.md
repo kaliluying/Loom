@@ -2,9 +2,8 @@
 
 > Current desktop boundary: macOS/Linux Desktop starts the bundled Python Host
 > over authenticated local gRPC. The local Windows Desktop path is unsupported.
-> Rust host-core remains for remote/headless `pi-host` deployments and the
-> protocol-level tests that target that boundary; it is not a local Desktop
-> fallback.
+> Rust host-core remains the local privileged host implementation for retained
+> native capabilities and is not a remote service.
 
 ### Bounded existing-history operations (#1868)
 
@@ -39,7 +38,7 @@ Define the local protocol between:
 
 - Electron main (orchestrator)
 - Python Host (local Desktop privileged backend)
-- Rust host-core (remote/headless privileged backend)
+- Rust host-core (local privileged backend)
 - Node pi agent sidecar (tool requester / event source consumer via host)
 
 MVP transport decision (**D001**):
@@ -49,8 +48,8 @@ MVP transport decision (**D001**):
 ## 2. Transport
 
 - Local Desktop: Electron Main starts the bundled Python Host and connects to
-  its authenticated Unix-domain gRPC socket. Remote/headless `pi-host` may
-  start the Rust host-core process.
+  its authenticated Unix-domain gRPC socket. The local Rust host-core process
+  is started through the desktop host lifecycle when required.
 - Channel: child process stdin/stdout
 - Framing: one JSON object per LF-delimited line (NDJSON); CRLF is accepted.
   U+2028 and U+2029 inside JSON strings are payload, never frame delimiters.
@@ -592,8 +591,8 @@ deletes per 60 seconds. P2/P3 methods are not present in protocol v11.
   The event payload is the same complete snapshot returned by `todos.get`.
 - SQLite ownership is host-core only. The renderer receives snapshots through
   Electron Main IPC, keeps them by session id, and ignores revisions older than
-  or equal to the cached revision. Remote RACP sessions are local-only for this
-  vertical slice because RACP v1 has no Todo snapshot operation.
+  or equal to the cached revision. The local Agent Host contract does not expose
+  Todo snapshots through this RPC surface.
 
 ### Stats
 
@@ -665,9 +664,7 @@ Additive `worktree.*` methods; no protocol version bump. Failures use code
 - `worktree.probe({ projectPath })` → `{ available, uncommittedChanges }`, or
   `{ available: false, errorCode, message }` when the project cannot host
   isolated sessions (not git, no commits, detached `HEAD`, git missing or
-  older than 2.29, a remote-host project — `WORKTREE_REMOTE_UNSUPPORTED`, …).
-  `session.create` refuses `isolated: true` for a remote-host project with the
-  same code before any session is created.
+  older than 2.29 — `WORKTREE_UNSUPPORTED`, …).
 - `worktree.preview({ sessionId })` → `{ preview }` with the commits and files
   that would land and a `previewToken`. The token covers the session `HEAD`,
   the project branch tip, the conflict state, and the full content of every

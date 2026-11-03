@@ -108,22 +108,12 @@
 > cancellation, or process shutdown; per-tool execution timeouts remain.
 
 > The current post-baseline amendments add the P0/P1 host-owned plugin session
-> API through ADR 0200 / D367, explicit project ids plus host-owned session
-> refresh through ADR 0201 / D368, and the opt-in local MCP control plane
-> through ADR 0203 / D370 (catalog and bind tightened by D372). Protocol v11 remains unchanged; schema v16 adds the host-owned session collaboration ledger
-> (D409 / ADR 0239) on top of schema v15. Schema v15 adds the Host-owned turn queue
-> (D386 / ADR 0213) on top of schema v14, which added the
-> plugin origin sidecar and soft-delete marker. Session mutation, arbitrary
-> re-binding, provider/model binding, batch-delete, and tag operations remain
-> deferred; an explicit `projectId` is the limited project-binding exception
-> for imported sessions. The local control plane is loopback-only and does not
-> reopen the deferred remote Gateway / WebUI scope. ADR 0205 / D373 defines the
-> remote Agent Host, Gateway, and multi-binding control-plane target for a
-> future post-MVP milestone; D374 amends that target to one normative
-> WebSocket binding, a headless Agent Host module, and the full local
-> approval vocabulary, and D375 schedules the SSH-tunnel remote Host first
-> while Gateway and browser access stay unscheduled. None of them changes the
-> current exclusion.
+> API, explicit project ids, host-owned session refresh, and the opt-in local MCP
+> control plane. Protocol v11 and schema v16 remain authoritative. The local
+> control plane is loopback-only and does not expose a network listener. Remote
+> Host, headless Host, SSH pairing, tunneling, and remote project/session
+> control are retired product scope.
+
 
 ## Frozen Decisions
 
@@ -174,7 +164,7 @@
 37. Secrets backend: **safeStorage primary + encrypted file fallback**
 38. Workspace ignore: **denylist + defaults + `.pi-desktopignore`**
 39. Tool result limits: **per-tool budgets (128KB / 4000 lines search, 96KB / 4000 lines shell); `truncated` only when a result is cut short**
-40. Settings directory: **General / AI / Shortcuts / Instructions / Models / Skills / MCP / Subagents / Project archive / Cloud sync / Remote Hosts / Info**;
+40. Settings directory: **General / AI / Shortcuts / Instructions / Models / Skills / MCP / Subagents / Project archive / Cloud sync / Info**;
     external model, skill, and MCP scans live in their owning pages; session
     import is plugin-owned;
     the project archive owns durable project discovery, archive, restore, and

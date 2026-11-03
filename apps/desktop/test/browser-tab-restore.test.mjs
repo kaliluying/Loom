@@ -17,7 +17,6 @@ const imports = {
       },
     },
   },
-  "../../lib/remote-session-safety": { isRemoteSession: () => false },
   "../../lib/work-panel-tabs": workPanelTabs,
   "../../lib/work-panel-resize": workPanelResize,
 };

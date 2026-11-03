@@ -162,10 +162,10 @@ test("Bash execution remains bounded while permission transport has no deadline"
   assert.match(runtimeSource, /\btimeoutMs,/);
   assert.doesNotMatch(rpcTimeoutSource, /DEFAULT_BASH_RPC_TIMEOUT_MS/);
   // A tool relay carries its own budget; the transport must not cut it with the
-  // flat default. The same holds for the remote workspace counterpart.
+  // flat default.
   assert.match(
     rpcTimeoutSource,
-    /if \(method === "tools\.execute" \|\| method === "tools\.workspaceExecute"\) return undefined/,
+    /if \(method === "tools\.execute"\) return undefined/,
   );
 });
 
@@ -248,7 +248,7 @@ test("app quit waits for one idempotent teardown before allowing the follow-up q
   assert.match(shutdownSource, /await hostShutdown/);
   assert.match(
     shutdownSource,
-    /await Promise\.allSettled\(\[\s*pluginShutdown,\s*sidecarShutdown,\s*mcpShutdown,\s*remoteHostsShutdown,\s*\]\)/,
+    /await Promise\.allSettled\(\[\s*pluginShutdown,\s*sidecarShutdown,\s*mcpShutdown,\s*\]\)/,
   );
   const releaseQuit = shutdownSource.match(
     /const releaseQuit = \(\) => \{[\s\S]*?shutdownComplete = true;[\s\S]*?app\.quit\(\);[\s\S]*?\};/,

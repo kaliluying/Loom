@@ -59,14 +59,7 @@ type AppError = {
 | `SESSION_NOT_FOUND` | 不 | 会话作用域的 RPC（包括 `tools.execute`）点名了主机没有的会话；未知 id 永远不会继承全局工作区 |
 | `CONFLICT` | 也许 | 状态冲突/资源繁忙 |
 | `UNSUPPORTED` | 不 | 该操作在此界面上没有实现，例如没有桌面窗口时的受信任扩展提示（规格 16 §9） |
-| `FORBIDDEN` | 不 | RACP：主体的角色不允许该方法（规格 19 §13） |
-| `METHOD_NOT_FOUND` | 不 | RACP：此 Host 上未知的方法，例如没有 Gateway 时的 `host/list` |
 | `IDEMPOTENCY_CONFLICT` | 不 | 队列或回合的幂等 key 以不同输入被重用（D386） |
-| `CURSOR_EXPIRED` | 不 | RACP：回放游标早于保留窗口；从快照重新订阅 |
-| `CLIENT_TOO_SLOW` | 是的 | RACP：客户端落后于事件流并被断开 |
-| `APPROVAL_EXPIRED` | 不 | RACP：审批期限在回答到达前已过 |
-| `APPROVAL_STALE` | 不 | RACP：审批已被处理或属于更早的回合 |
-| `PAYLOAD_TOO_LARGE` | 不 | RACP：帧超过协商的大小上限 |
 | `TIMEOUT` | 是的 | 通用超时 |
 | `NETWORK_POLICY_BLOCKED` | 不 | 主进程公网策略守卫拒绝了一次抓取,因为它**判定了**目标：URL 未通过公网 HTTPS 语法检查,或本地 DNS 解析返回了策略判定为非公网的地址——其中包括本地代理生成的 fake-IP 占位地址（ADR 0243）。仅桌面端使用；拒绝即判定,因此在地址改变前重试不会成功。本地解析完全没有返回答案时改用 `NETWORK_RESOLVE_FAILED`（issue #419）。自 ADR 0304 起,用户自己填写的端点可以解析到本机回环或局域网地址,因此该错误码现在只针对两类首跳：命中完全无服务语义的地址类别（云元数据、unspecified、multicast、reserved）,或第三方跳——重定向目标、目录正文、registry 记录。 |
 | `NETWORK_RESOLVE_FAILED` | 是的 | 主进程公网策略守卫无法判定目标主机：本地 DNS 解析没有返回答案,或在返回前抛错。请求仍与策略拒绝一样被拒,但没有判定任何地址,因此任何界面或日志都不得把它描述成地址校验的判定结果。与 `NETWORK_ERROR` 不同,后者是请求本身的失败。可重试：当解析器或代理开始应答同一主机时,同一请求即可成功（ADR 0243,issue #419）。 |
@@ -286,29 +279,6 @@ reveal 不并入任何行，必须重新读取。
 带有一个标记，命名哪一端幸存以及其余部分在哪里，或者报告
 同级结果字段中的有界窗口
 （请参阅 [16-工具-结果-限制](/zh-CN/spec/03-runtime/16-tool-result-limits)）。
-
-### 3.8 远程控制（RACP-WS / SSH 引导）
-
-当会话位于经 `RACP-WS` 驱动的已配对远程主机上时，由桌面端的远程主机客户端与
-`pi-host` 服务端发出（参见
-[19-远程代理控制协议](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol)、
-[../05-security/02-remote-control-security](/zh-CN/spec/05-security/02-remote-control-security)、
-ADR 0285）。渲染进程除了一个标识徽章外看不到本地/远程之分；这些码通过与其他调用
-相同的错误对象浮现。
-
-| 码 | 可重试 | 含义 |
-|---|---|---|
-| `HOST_DISCONNECTED` | 是 | 远程主机连接断开；进行中的调用被拒绝，客户端按游标重连并重新订阅 |
-| `HOST_BOOTSTRAP_FAILED` | 否 | 经 SSH 配置远程 `pi-host` 失败（下载、校验和不匹配或 `install.sh`）；`details.reason` 指明阶段 |
-| `HOST_VERSION_MISMATCH` | 否 | 远程 `pi-host` 版本与桌面不匹配；桌面拒绝驱动不兼容的主机 |
-| `REMOTE_AUTH_FAILED` | 否 | 设备或配对令牌在 RACP-WS 升级时被拒 |
-| `REMOTE_CONNECTION_FAILED` | 是 | RACP-WS 传输无法连接（非回环 URL、套接字被拒） |
-| `REMOTE_FORWARD_FAILED` | 是 | 无法建立 SSH 回环端口转发 |
-| `REMOTE_PATH_NOT_FOUND` | 否 | 远程项目/工作区路径在主机上不存在 |
-| `REMOTE_PATH_FORBIDDEN` | 否 | 远程路径在主机允许的根之外 |
-| `PAIRING_FAILED` | 否 | `connection/pair` 无法铸造设备凭据 |
-| `PAIRING_TOKEN_EXPIRED` | 否 | 一次性配对令牌在配对完成前已过期 |
-| `CAPABILITY_UNAVAILABLE` | 否 | 请求的操作对应主机声明为不可用的能力（如附件、工具中继） |
 
 ### 3.9 实时语音
 

@@ -70,10 +70,6 @@ test("unpinned desktop sessions need a durable model pin", () => {
     sessionNeedsModelPin({ source: "pi-native", providerId: "openai" }),
     false,
   );
-  assert.equal(
-    sessionNeedsModelPin({ source: "remote", modelId: "gpt-4.1" }),
-    false,
-  );
 });
 
 test("legacy unpinned sessions pin the last used turn before the live default", () => {

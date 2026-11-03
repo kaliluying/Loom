@@ -76,7 +76,6 @@ test("Linux default desktop routes agent, session, and scheduled IPC to PythonRe
     getHost: () => null,
     getSidecar: () => null,
     getAgentHostBridge: () => null,
-    getBackendRouter: () => null,
     activeTurns: new Map(),
     dataDir: "/tmp",
     mcpOAuth: {},

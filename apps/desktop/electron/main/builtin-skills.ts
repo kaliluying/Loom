@@ -89,11 +89,6 @@ export type BuiltinSkillInput = {
   pluginPaths?: string[];
   /** User-disabled ids are withheld from the agent and composer catalog. */
   disabledIds?: readonly string[];
-  /**
-   * The session runs on a remote host. Its tools write on that machine, which
-   * Electron Main cannot serve, so visualizations are not offered.
-   */
-  remote?: boolean;
 };
 
 const BUILTIN_SKILL_FILES = [
@@ -122,7 +117,7 @@ export function builtinSkillCatalog(): PluginSkillDef[] {
  */
 export function builtinSkills(input: BuiltinSkillInput): PluginSkillDef[] {
   const ids: string[] = [IMAGE_GENERATION_SKILL_ID];
-  if (!input.remote) ids.push(VISUALIZE_SKILL_ID);
+  ids.push(VISUALIZE_SKILL_ID);
   if (isPluginWorkspace(input.workspacePath, input.pluginPaths)) ids.push(PLUGIN_DEV_SKILL_ID);
   const activeIds = new Set(ids);
   const disabled = new Set(input.disabledIds ?? []);

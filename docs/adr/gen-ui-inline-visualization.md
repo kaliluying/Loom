@@ -85,10 +85,7 @@ on-demand `Skill` tool, and the renderer hides existing reference lines without
 loading a card. With the switch on, the directory is advertised beside the
 scratch directory and the skill is active unless the user disables it like other
 built-in skills; a disabled skill also withholds the directory from the prompt.
-Remote-host sessions get neither the directory nor the skill (neither in the
-runtime nor in the `/` menu or a send-time `/skill:` mention): their tools write
-on the remote machine, which Electron Main cannot read. The card's "unavailable"
-state is only a fallback for older messages.
+The card's "unavailable" state is only a fallback for older messages.
 
 ### Serving (Electron Main)
 

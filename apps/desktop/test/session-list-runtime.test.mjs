@@ -18,7 +18,6 @@ const imports = {
   "../importers": {},
   "../services/session-collaboration": {},
   "../services/session-search": { localNativeProjectPaths },
-  "../bootstrap/remote-hosts.js": { getActiveRemoteHostsBoot: () => null },
 };
 const loaded = { exports: {} };
 new Function("require", "exports", "module", outputText)((id) => {

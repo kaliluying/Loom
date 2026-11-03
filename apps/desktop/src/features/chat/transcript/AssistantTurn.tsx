@@ -23,7 +23,7 @@ import {
   segmentTurnProcess,
   type TurnProcessRunSegment,
 } from "../../../lib/turn-process";
-import { sessionAllows } from "../../../lib/remote-session-safety";
+import { sessionAllows } from "../../../lib/session-capabilities";
 import { resolveShowThinking } from "../../../lib/thinking-visibility";
 import { resolveTranscriptDisplayMode } from "../../../lib/transcript-display-mode";
 import { reviewChangeFromMessage } from "../../../lib/workspace-review";
@@ -278,7 +278,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
   const paneSessionId = useSlotSessionId();
   const session = useAppStore((s) => s.sessions.find((item) => item.id === paneSessionId));
-  const canEditMessages = sessionAllows(session ?? (paneSessionId.startsWith("remote:") ? { id: paneSessionId } : undefined), "canEditMessages");
+  const canEditMessages = sessionAllows(session, "canEditMessages");
   const summary = getAssistantTurnSummary(entry);
   const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, responseOutputTokens } = summary;
   const modelId = metaMessage?.modelId ?? latestUsageMessage?.modelId;

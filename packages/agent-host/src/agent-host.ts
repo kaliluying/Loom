@@ -35,7 +35,6 @@ import {
   applyMessageUpdate,
   askToolOptionLabel,
   deltaStreamPayloadFits,
-  effectiveRemotePermissionMode,
   racpKindForAgentEvent,
   rolesAllowOperation,
 } from "@pi-desktop/shared";
@@ -68,10 +67,6 @@ export type AgentHostOptions = {
   ids?: IdSource;
   limits?: Partial<RacpLimits>;
   policy?: Partial<RacpPolicy>;
-  /** Lifetime for approvals raised while no remote subscriber is attached. */
-  localApprovalLifetimeMs?: number;
-  /** Whether Host policy lets remote approvers grant `allow-session`. */
-  allowRemoteSessionGrants?: boolean;
   /** Bound on the transcript page in a snapshot. */
   snapshotItems?: number;
   /** Called after any change to a session's queue, with the new entries. */
@@ -154,8 +149,6 @@ type SessionState = {
   turns: Map<string, TurnRecord>;
   activeItems: Map<string, RacpItemSummary>;
   pendingInputs: Map<string, { request: RacpInputRequest; original: AskToolRequest }>;
-  /** True while at least one remote subscriber is attached. */
-  remoteSubscribers: number;
 };
 
 type IdempotencyEntry = {
@@ -170,7 +163,7 @@ const MAX_IDEMPOTENCY_ENTRIES = 2000;
 const MAX_TURNS_PER_SESSION = 200;
 
 /**
- * The headless Agent Host module (rollout R1, D374/D375). It owns session
+ * The local Agent Host module. It owns session
  * and turn admission, the per-session turn queue, the approval broker, the
  * in-memory event log with epochs, and the snapshot builder, and it has no
  * Electron dependency. Desktop IPC, the local MCP control plane, RACP, and
@@ -187,8 +180,6 @@ export class AgentHost {
   private readonly sessions: SessionPort;
   private readonly clock: Clock;
   private readonly ids: IdSource;
-  private readonly localApprovalLifetimeMs: number;
-  private readonly allowRemoteSessionGrants: boolean;
   private readonly snapshotItems: number;
   private readonly onQueueChange?: (sessionId: string, entries: QueueEntryView[]) => void;
   private readonly states = new Map<string, SessionState>();
@@ -209,8 +200,6 @@ export class AgentHost {
     this.ids = options.ids ?? new RandomIds();
     this.limits = { ...RACP_DEFAULT_LIMITS, ...options.limits };
     this.policy = { ...RACP_DEFAULT_POLICY, ...options.policy };
-    this.localApprovalLifetimeMs = options.localApprovalLifetimeMs ?? 120_000;
-    this.allowRemoteSessionGrants = options.allowRemoteSessionGrants ?? false;
     this.snapshotItems = options.snapshotItems ?? 50;
     this.onQueueChange = options.onQueueChange;
     this.hub = new EventHub({ clock: this.clock, ids: this.ids, limits: this.limits });
@@ -328,7 +317,7 @@ export class AgentHost {
           turnId: turn?.id ?? turnId ?? "",
           revision: state.revision + 1,
           lifetimeMs: this.approvalLifetime(state),
-          allowSession: this.allowRemoteSessionGrants,
+          allowSession: true,
         });
         this.emit(state, "approval.requested", approval, meta2);
         return;
@@ -432,28 +421,11 @@ export class AgentHost {
 
   subscribe(principal: Principal, params: SubscribeParams, sink: SubscriptionSink): SubscribeResult {
     this.requireRole(principal, "events/subscribe");
-    if (params.scope === "session") {
-      const state = this.state(requireSessionId(params.sessionId));
-      state.remoteSubscribers += 1;
-      const wrapped: SubscriptionSink = {
-        deliver: (envelope) => sink.deliver(envelope),
-        close: (error, cursor) => {
-          state.remoteSubscribers = Math.max(0, state.remoteSubscribers - 1);
-          sink.close(error, cursor);
-        },
-      };
-      return this.hub.subscribe(params, wrapped);
-    }
     return this.hub.subscribe(params, sink);
   }
 
-  unsubscribe(subscriptionId: string, sessionId?: string): boolean {
-    const removed = this.hub.unsubscribe(subscriptionId);
-    if (removed && sessionId) {
-      const state = this.state(sessionId);
-      state.remoteSubscribers = Math.max(0, state.remoteSubscribers - 1);
-    }
-    return removed;
+  unsubscribe(subscriptionId: string): boolean {
+    return this.hub.unsubscribe(subscriptionId);
   }
 
   ack(subscriptionId: string, sequence: number): void {
@@ -509,12 +481,7 @@ export class AgentHost {
         details: { expectedRevision: expected, revision: state.revision },
       });
     }
-    const effectivePermissionMode = effectiveRemotePermissionMode({
-      sessionMode: summary.permissionMode,
-      policy: this.policy,
-      pairedDevice: principal.pairedDevice ?? false,
-      approverOverride: principal.approverOverride ?? false,
-    });
+    const effectivePermissionMode = summary.permissionMode;
     const admission: RacpTurnAdmission = forceQueue ? "queue" : params.admission ?? "reject_if_busy";
     const busy = this.isBusy(state);
     let turn: TurnRecord;
@@ -767,9 +734,6 @@ export class AgentHost {
     const remembered = this.approvals.result(response.approvalId);
     if (!request && !remembered) throw racpError("NOT_FOUND", `approval ${response.approvalId} is not open`);
     const state = this.state((request ?? { sessionId: this.sessionOfResult(response.approvalId) }).sessionId);
-    if (response.decision === "allow-session" && !this.allowRemoteSessionGrants && !principal.pairedDevice) {
-      throw racpError("FORBIDDEN", "remote session grants are not allowed by Host policy");
-    }
     const result = await this.approvals.resolve(response, principal, state.revision + 1);
     if (!result.alreadyResolved) {
       this.afterApproval(state, request?.turnId);
@@ -1062,15 +1026,9 @@ export class AgentHost {
         if (this.activeRuntimeTurnId(state) !== runtimeTurnId) return undefined;
         const active = state.turns.get(state.activeTurnId!);
         const externalDesktopTurn = active?.principalSubject === undefined && active?.runtimeTurnId === undefined;
-        // Immediate delivery accepts only the paired caller's own input.
-        if (principal && (!principal.pairedDevice || record.principalSubject !== principal.subject)) return undefined;
-        // Desktop turns require a caller because they have no module admission ceiling.
+        if (principal && record.principalSubject !== principal.subject) return undefined;
         if (externalDesktopTurn && !principal) return undefined;
-        // Steering preserves grants: Desktop turns use the session mode;
-        // module-admitted turns use their principal-specific ceiling.
-        const activePermissionMode = externalDesktopTurn
-          ? state.permissionMode
-          : active?.effectivePermissionMode;
+        const activePermissionMode = state.permissionMode;
         if (activePermissionMode !== record.effectivePermissionMode) return undefined;
         const turn = this.ensureTurn(state, record.id);
         if (turn.deliveryPending || turn.deliveredIntoTurnId) return undefined;
@@ -1201,12 +1159,12 @@ export class AgentHost {
       turnId: state.activeTurnId ?? "",
       revision: state.revision,
       lifetimeMs: this.approvalLifetime(state),
-      allowSession: this.allowRemoteSessionGrants,
+      allowSession: true,
     });
   }
 
   private approvalLifetime(state: SessionState): number {
-    return state.remoteSubscribers > 0 ? this.policy.approvalLifetimeMs : this.localApprovalLifetimeMs;
+    return this.policy.approvalLifetimeMs;
   }
 
   private applyStatus(state: SessionState, status: AgentStatus): void {
@@ -1475,7 +1433,6 @@ export class AgentHost {
         turns: new Map(),
         activeItems: new Map(),
         pendingInputs: new Map(),
-        remoteSubscribers: 0,
       };
       this.states.set(sessionId, state);
     }

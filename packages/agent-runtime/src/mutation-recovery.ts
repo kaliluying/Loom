@@ -44,7 +44,7 @@ export function mutationTerminationAdvice(
 export async function mutationFailureKey(path: string, projectPath?: string): Promise<string> {
   const absolute = resolve(projectPath ?? process.cwd(), path);
   try {
-    // The runtime and Host run on the same machine, including headless hosts.
+    // The runtime and Host run on the same machine.
     // Keep the filesystem's canonical spelling: lowercasing would merge distinct
     // files on POSIX and on case-sensitive Windows directories.
     return await realpath(absolute);

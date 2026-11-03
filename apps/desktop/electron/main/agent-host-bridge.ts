@@ -20,30 +20,14 @@ import type {
   AgentQueuePushRequest,
   AskToolResolution,
   PendingInteractiveRequests,
+  RacpPermissionMode,
   QueuedTurnSummary,
   RacpApprovalResult,
   RacpEventEnvelope,
-  RacpPermissionMode,
 } from "@pi-desktop/shared";
 import { IPC, isGlobalPermissionMode } from "@pi-desktop/shared";
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
-
-/**
- * Rank the three permission modes on a permissive scale so a "narrower"
- * per-turn ceiling can be recognised. `ask` (0) is most restrictive; `auto`
- * (2) is most permissive. A ceiling that lowers rank narrows; one that
- * raises rank widens (an escalation the runtime must refuse).
- */
-const PERMISSION_MODE_RANK: Record<RacpPermissionMode, number> = {
-  ask: 0,
-  "accept-edits": 1,
-  auto: 2,
-};
-
-function isWidening(session: RacpPermissionMode, effective: RacpPermissionMode): boolean {
-  return PERMISSION_MODE_RANK[effective] > PERMISSION_MODE_RANK[session];
-}
 
 type HostLike = {
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
@@ -64,15 +48,14 @@ export type AgentHostBridgeOptions = {
   log: (level: "info" | "warn", message: string, data?: Record<string, unknown>) => void;
 };
 
-/** The local desktop: the SSH-paired owner device of its own Host. */
+/** The local desktop owner of its own Host. */
 export const DESKTOP_PRINCIPAL: Principal = {
   subject: "desktop",
   roles: ["owner"],
-  pairedDevice: true,
 };
 
 /**
- * Electron Main's adapter around the headless Agent Host module (rollout R1,
+ * Electron Main's adapter around the local Agent Host module (rollout R1,
  * D374/D375). The module wraps the existing registered IPC handlers through
  * `invokeIpc` rather than the renderer, `host.proxy`, or host-core RPC, so the
  * local permission and persistence behavior is reused unchanged. Later steps
@@ -104,39 +87,6 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
   const runtime: RuntimePort = {
     async prompt(request: TurnStartRequest) {
       try {
-        const summary = await sessions.get(request.sessionId);
-        // A per-turn ceiling that would WIDEN the session's stored mode is a
-        // real escalation attempt — e.g. a remote viewer whose principal is
-        // subject to `remoteMaxPermissionMode: "ask"` should never be able to
-        // run a turn at `auto`. Refuse before the sidecar sees the request.
-        //
-        // A NARROWER ceiling (or the same mode) is safe to accept: it can only
-        // reduce what the turn is allowed to do. The runtime still uses the
-        // session's stored mode when it enforces tool decisions, so a narrower
-        // request is not yet honoured turn-locally — that is the R1 leftover
-        // waiting on host-core to accept a `permissionMode` override on
-        // `session.beginTurn`. We plumb the parameter end-to-end anyway so the
-        // enforcement gate can flip on without another wire change.
-        if (
-          summary &&
-          summary.permissionMode !== request.effectivePermissionMode &&
-          isWidening(summary.permissionMode, request.effectivePermissionMode)
-        ) {
-          throw new RacpError(
-            "FORBIDDEN",
-            "the local runtime cannot widen the per-turn permission ceiling",
-            {
-              details: {
-                sessionPermissionMode: summary.permissionMode,
-                effectivePermissionMode: request.effectivePermissionMode,
-              },
-            },
-          );
-        }
-        const permissionModeOverride =
-          summary && summary.permissionMode !== request.effectivePermissionMode
-            ? request.effectivePermissionMode
-            : undefined;
         const result = (await options.invoke(options.channels.agentPrompt, [
           {
             sessionId: request.sessionId,
@@ -145,7 +95,6 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
             ...(request.userMessageId ? { messageId: request.userMessageId } : {}),
             ...(request.voiceOrigin ? { voiceOrigin: request.voiceOrigin } : {}),
             ...(request.attachments ? { attachments: request.attachments } : {}),
-            ...(permissionModeOverride ? { permissionMode: permissionModeOverride } : {}),
           },
         ])) as { accepted?: boolean; turnId: string };
         return { turnId: result.turnId };
@@ -259,7 +208,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
   };
 
   // Session reads and the persisted turn queue (schema v15, ADR 0213) go
-  // straight to host-core; the same ports serve the headless Host.
+  // straight to host-core.
   const sessions = createHostSessionPort(options.getHost);
   const queueStore = createHostQueueStore(options.getHost);
 
@@ -533,7 +482,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
       }, sink);
       subscriptionId = subscription.subscriptionId;
       return () => {
-        if (subscriptionId) agentHost.unsubscribe(subscriptionId, sessionId);
+        if (subscriptionId) agentHost.unsubscribe(subscriptionId);
         subscriptionId = null;
       };
     },
