@@ -212,6 +212,7 @@ export function createTranscriptSlice({
             sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
             error: error instanceof Error ? error.message : String(error),
             errorCode: (error as { code?: string })?.code ?? null,
+            errorRetriable: true,
           }));
         } catch {
           set((current) => ({
@@ -230,6 +231,7 @@ export function createTranscriptSlice({
             sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
             error: error instanceof Error ? error.message : String(error),
             errorCode: (error as { code?: string })?.code ?? null,
+            errorRetriable: true,
           }));
         }
         return false;
@@ -259,6 +261,7 @@ export function createTranscriptSlice({
       const promptAttachments = promptAttachmentsFromMessage(
         state.messages[userIndex].attachments,
       );
+      const previousMessages = state.messages;
       const kept = state.messages.slice(0, userIndex);
       const truncateFromMessageId = state.messages[userIndex].id;
       set((current) => ({
@@ -281,6 +284,7 @@ export function createTranscriptSlice({
         });
       } catch (error) {
         set((current) => ({
+          messages: current.messages === kept ? previousMessages : current.messages,
           isRunning:
             current.activeSessionId === sessionId ? false : current.isRunning,
           runningSessions: { ...current.runningSessions, [sessionId]: false },
@@ -296,7 +300,7 @@ export function createTranscriptSlice({
           sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
           error: error instanceof Error ? error.message : String(error),
           errorCode: (error as { code?: string })?.code ?? null,
-          errorRetriable: false,
+          errorRetriable: true,
         }));
       }
     },

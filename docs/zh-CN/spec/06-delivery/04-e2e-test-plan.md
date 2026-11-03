@@ -5911,6 +5911,12 @@ eleven-tool-round desktop paths are verified by
 ## 8. 可追溯性矩阵
 | 验收 | 应用场景 |
 |---|---|
+| Python 迁移 / 安全 / 恢复 —— 隔离的授权 Read | E2E-PYTHON-HOST-permissioned-read-recovery |
+| Python 迁移 / 可靠性 / 恢复 —— 持久队列与取消栅栏 | E2E-PYTHON-HOST-queued-turn-cancellation |
+| C / F / 安全 / 品质 —— Python 项目组持久化与工作区范围 | E2E-PYTHON-HOST-project-group-scope |
+| C / 安全 / 可靠性 —— Python Host 委托 Task 归属与取消 | E2E-PYTHON-HOST-delegated-task |
+| C / 安全 / 品质 —— Python Host 不可变 Artifact 读取 | E2E-PYTHON-HOST-artifact-read |
+| C / 安全 / 恢复 —— 渲染器 Read Turn 生命周期与 Snapshot 恢复 | E2E-PYTHON-HOST-renderer-read-turn |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |

@@ -1028,7 +1028,12 @@ export class AgentHost {
         const externalDesktopTurn = active?.principalSubject === undefined && active?.runtimeTurnId === undefined;
         if (principal && record.principalSubject !== principal.subject) return undefined;
         if (externalDesktopTurn && !principal) return undefined;
-        const activePermissionMode = state.permissionMode;
+        // A mode change applies to the next turn; the active turn keeps running
+        // under the mode it was admitted with. Externally started turns carry
+        // no mode of their own, so the stored session mode stands in.
+        const activePermissionMode = externalDesktopTurn
+          ? state.permissionMode
+          : active?.effectivePermissionMode ?? state.permissionMode;
         if (activePermissionMode !== record.effectivePermissionMode) return undefined;
         const turn = this.ensureTurn(state, record.id);
         if (turn.deliveryPending || turn.deliveredIntoTurnId) return undefined;

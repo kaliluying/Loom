@@ -318,6 +318,7 @@ export const es = {
   },
   "chat": {
     promptRetractionFailed: "No se pudo restaurar el borrador de forma segura. Se ha conservado la conversación.",
+    "loadRemoteImage": "Cargar imagen remota",
     "tableActions": "Acciones de tabla",
     "markdownPlainTextFallback": "La respuesta extensa se muestra como texto sin formato para mantener la fluidez.",
     "largeTextPageControls": "Páginas de la salida extensa",

@@ -1552,8 +1552,14 @@ class HostStore:
                 self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row_id,))
             raise
 
-    def _remove_worktree(self, row: sqlite3.Row, session_id: str) -> None:
-        project = Path(self.get_session(session_id, include_deleted=True)["project_root"])
+    def _remove_worktree(
+        self, row: sqlite3.Row, session_id: str, project_root: str | None = None
+    ) -> None:
+        project = Path(
+            project_root
+            if project_root is not None
+            else self.get_session(session_id, include_deleted=True)["project_root"]
+        )
         root = Path(row["path"])
         pruned = False
         if root.is_symlink() or (root.exists() and not root.is_dir()):
@@ -2332,12 +2338,16 @@ class HostStore:
             idempotency_key,
             {"operation": "DeleteSession", "sessionId": session_id, "mode": mode},
         )
+        worktree: sqlite3.Row | None = None
+        project_root = ""
+        artifact_paths: list[Path] = []
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             previous = self._command_result(idempotency_key, request_hash, session_id=session_id)
             if previous is not None:
                 return previous
             session = self.get_session(session_id, include_deleted=True)
+            project_root = session["project_root"]
             active_turn = self._connection.execute(
                 "SELECT id FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested')",
                 (session_id,),
@@ -2346,8 +2356,6 @@ class HostStore:
                 raise RuntimeError("Cannot delete session with active turn")
             self.stop_session_background_tasks(session_id)
             worktree = self._worktree_row(session_id)
-            if worktree is not None:
-                self._remove_worktree(worktree, session_id)
             now = self._now_ms()
             if mode == "trash":
                 self._connection.execute(
@@ -2371,7 +2379,10 @@ class HostStore:
                     {"sessionId": session_id, "mode": "trash"},
                 )
             else:
-                self._artifacts.drop_session_artifacts(session_id)
+                artifact_paths = self._artifacts.detach_session_artifacts(session_id)
+                self._connection.execute(
+                    "DELETE FROM tasks WHERE session_id = ?", (session_id,)
+                )
                 self._connection.execute(
                     "DELETE FROM turn_messages WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
                     (session_id,),
@@ -2403,7 +2414,15 @@ class HostStore:
                     "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
                     (session_id, idempotency_key, request_hash, json.dumps(outcome, sort_keys=True)),
                 )
-            return outcome
+        if worktree is not None:
+            with self._connection:
+                self._remove_worktree(worktree, session_id, project_root)
+        for path in artifact_paths:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        return outcome
 
     def move_session_project(
         self, session_id: str, new_project_root: str, idempotency_key: str = ""

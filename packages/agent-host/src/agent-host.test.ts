@@ -431,8 +431,8 @@ describe("AgentHost turns", () => {
       context: { requestId: "r1" },
     });
     expect(started.turn.status).toBe("running");
-    expect(started.turn.effectivePermissionMode).toBe("ask");
-    expect(runtime.prompts[0]!.effectivePermissionMode).toBe("ask");
+    expect(started.turn.effectivePermissionMode).toBe("auto");
+    expect(runtime.prompts[0]!.effectivePermissionMode).toBe("auto");
     const again = await host.startTurn(controller, {
       sessionId: "s1",
       idempotencyKey: "k1",
@@ -575,8 +575,9 @@ describe("AgentHost turns", () => {
   });
 
   it("retains queued input whose permission mode differs from the active turn", async () => {
-    const { host, runtime } = build({ permissionMode: "auto" });
+    const { host, runtime, sessions } = build({ permissionMode: "auto" });
     const first = await host.startTurn(owner, { sessionId: "s1", input: { text: "owner task" }, context: { requestId: "owner" } });
+    sessions.summaries.set("s1", summary("s1", "ask"));
     const queued = await host.startTurn(controller, {
       sessionId: "s1", admission: "queue", input: { text: "queued input" }, context: { requestId: "queued" },
     });
@@ -608,20 +609,26 @@ describe("AgentHost turns", () => {
     host.ingest(envelope("s1", "desktop-turn", { type: "agent_start" }));
     const queued = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "queued input" }, context: { requestId: "queued" } });
     await host.prioritizeTurn(promoter, queued.turn.id);
-    expect(runtime.steers).toEqual([]);
-    expect(host.queueEntries("s1").map((entry) => entry.turn.id)).toEqual([queued.turn.id]);
+    if (promoter.subject === controller.subject) {
+      expect(runtime.steers).toEqual([expect.objectContaining({ turnId: "desktop-turn", content: "queued input" })]);
+      expect(host.queueEntries("s1")).toEqual([]);
+    } else {
+      // Another principal's queued input is never steered into the turn.
+      expect(runtime.steers).toEqual([]);
+      expect(host.queueEntries("s1").map((entry) => entry.turn.id)).toEqual([queued.turn.id]);
+    }
     expect(runtime.stops).toEqual([]);
   });
 
-  it("preserves boundary delivery for a controller's Send now", async () => {
+  it("delivers a controller's Send now by steering into the active turn", async () => {
     const { host, runtime } = build();
     const first = await host.startTurn(controller, { sessionId: "s1", input: { text: "first task" }, context: { requestId: "first" } });
     const queued = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "queued follow-up" }, context: { requestId: "second" } });
     await host.prioritizeTurn(controller, queued.turn.id);
-    expect(runtime.steers).toEqual([]);
-    expect(host.queueEntries("s1")).toHaveLength(1);
+    expect(runtime.steers).toEqual([expect.objectContaining({ turnId: first.turn.id, content: "queued follow-up" })]);
+    expect(host.queueEntries("s1")).toHaveLength(0);
     host.endTurn("s1", first.turn.id, "completed");
-    await vi.waitFor(() => expect(runtime.prompts.map((entry) => entry.content)).toEqual(["first task", "queued follow-up"]));
+    await vi.waitFor(() => expect(runtime.prompts.map((entry) => entry.content)).toEqual(["first task"]));
   });
 
   it("serializes concurrent Send now deliveries without stopping or duplicating input", async () => {
@@ -811,15 +818,12 @@ describe("AgentHost approvals and inputs", () => {
     host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
     host.ingest(envelope("s1", "rt_1", permission()));
     const raised = received.find((event) => event.kind === "approval.requested")!;
-    expect((raised.payload as { allowedDecisions: string[] }).allowedDecisions).toEqual(["allow-once", "deny"]);
+    expect((raised.payload as { allowedDecisions: string[] }).allowedDecisions).toEqual(["allow-once", "allow-session", "deny"]);
     expect(host.getTurn("rt_1").status).toBe("waiting_approval");
     expect((await host.snapshot("s1")).session.status).toBe("waiting_permission");
 
     await expect(
       host.respondApproval(viewer, { approvalId: "req_1", decision: "deny", context: { requestId: "r" } }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(
-      host.respondApproval(approver, { approvalId: "req_1", decision: "allow-session", context: { requestId: "r" } }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     const result = await host.respondApproval(approver, { approvalId: "req_1", decision: "allow-once", context: { requestId: "r" } });
     expect(result).toMatchObject({ status: "resolved", decision: "allow-once", alreadyResolved: false });

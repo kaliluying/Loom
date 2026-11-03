@@ -23,7 +23,7 @@ function load(relative, imports, globals = {}) {
 const row = (id, role) => ({ id, role, content: id, status: "complete" });
 const previous = [row("u1", "user"), row("t1", "tool"), row("a1", "assistant"), row("u2", "user"), row("a2", "assistant")];
 function harness(overrides = {}) {
-  let state = { activeSessionId: "s", isRunning: false, messages: [...previous], sessions: [{ id: "s", source: "desktop" }], sessionHistory: {}, retainedTranscripts: {}, pendingPermissions: {}, runningSessions: {}, ...overrides.state };
+  let state = { activeSessionId: "s", isRunning: false, messages: [...previous], sessions: [{ id: "s", source: "desktop" }], sessionHistory: {}, retainedTranscripts: {}, pendingPermissions: {}, pendingPlans: {}, runningSessions: {}, latestTurnResults: {}, sessionOutcomes: {}, ...overrides.state };
   const calls = [];
   const api = {
     deleteSessionMessage: async (input) => { calls.push(["delete", input]); return { ok: true, deleted: true, deletedCount: 3 }; },
@@ -39,7 +39,7 @@ function harness(overrides = {}) {
     "../../lib/session-transcript": transcript, "../../lib/workspace-review": {},
     "../../lib/context-usage": { settleStoppedAssistantMetrics: (message) => message }, "../runtime/transcript-action": {},
   });
-  const actions = createTranscriptSlice({ get: () => state, set: (update) => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; }, runtime, flushPendingSessionConfiguration: async () => {} });
+  const actions = createTranscriptSlice({ get: () => state, set: (update) => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; }, runtime, promptAttachmentsFromMessage: () => [], viewingSessionIdForPrompt: () => null, flushPendingSessionConfiguration: async () => {} });
   return { actions, calls, runtime, state: () => state, update: (next) => { state = { ...state, ...next }; } };
 }
 test("delete uses only the durable id and removes the entire user turn", async () => {
@@ -112,6 +112,15 @@ test("failed optimistic delete preserves unrelated callbacks received while awai
   h = harness({ api: { deleteSessionMessage: async () => { h.update({ messages: [...h.state().messages, late] }); throw new Error("delete failed"); } } });
   await h.actions.deleteMessage("u1");
   assert.deepEqual(h.state().messages.map((message) => message.id), [...previous.map((message) => message.id), "a3"]);
+});
+
+test("failed retry restores the truncated turn and stays retriable", async () => {
+  const h = harness({ api: { prompt: async () => { throw new Error("retry failed"); } } });
+  await h.actions.retryLastPrompt();
+  assert.deepEqual(h.state().messages, previous);
+  assert.equal(h.state().error, "retry failed");
+  assert.equal(h.state().errorRetriable, true);
+  assert.equal(h.state().runningSessions.s, false);
 });
 
 test("activation does not overwrite a prompt admitted while its response is pending", async () => {

@@ -278,6 +278,9 @@ test("packaging keeps voice native payloads unpacked and excludes removed PTY pa
   assert.deepEqual(packageJson.build.asarUnpack, [
     "node_modules/transcribe-cpp/**/*.node",
     "node_modules/transcribe-cpp/**/bin/**",
+    "node_modules/@transcribe-cpp/**",
+    "node_modules/koffi/**",
+    "node_modules/@koromix/**",
     "node_modules/@picovoice/pvrecorder-node/**/*.node",
     "node_modules/@picovoice/pvrecorder-node/**/lib/**",
   ]);

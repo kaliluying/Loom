@@ -392,6 +392,13 @@ Each ADR includes:
 | 0332 | [macOS keeps its translucent window surface with an opaque opt-out](0332-macos-opaque-window-surface.md) | Accepted (D665, amended by D666 and D667; supersedes the macOS vibrancy window backing from D348; issue #1064) |
 | gen-ui-inline-visualization | [Inline generative UI visualizations](gen-ui-inline-visualization.md) | Accepted (D671) |
 | 0337 | [Keep the request prefix stable across delegation settlements](0337-stable-prompt-prefix-across-delegation.md) | Accepted (supersedes ADR 0279 §9) |
+| 0338 | [Protobuf and gRPC for the Python Host control plane](0338-python-host-internal-control-plane.md) | Accepted for design |
+| 0339 | [Session-owned Agent execution hierarchy and recoverable state](0339-agent-execution-hierarchy-and-recovery.md) | Accepted for design |
+| 0340 | [Session-scoped capability grants](0340-session-scoped-capability-grants.md) | Accepted for design |
+| 0341 | [Separate Host capabilities from Agent Runtime orchestration](0341-host-and-agent-runtime-responsibility-boundary.md) | Accepted for design |
+| 0342 | [Host-authoritative Turn and ToolCall commit](0342-host-authoritative-turn-and-tool-commit.md) | Accepted for design |
+| 0343 | [Leases, idempotency, Artifacts, and bounded Host events](0343-leases-idempotency-artifacts-and-bounded-events.md) | Accepted for design |
+| 0344 | [Capability, Principal, and audit boundaries](0344-capability-principal-and-audit-boundaries.md) | Accepted for design |
 | 0345 | [Durable Python Host turn queue and cancellation](0345-python-host-durable-turn-queue-and-cancellation.md) | Accepted for implementation |
 | 0346 | [Migrate project groups to Python Host authority](0346-python-project-group-capability-migration.md) | Accepted |
 | 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Superseded in part by ADR 0348 |

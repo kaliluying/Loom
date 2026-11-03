@@ -756,7 +756,7 @@ export function useAppShellRuntime() {
           schema: status.schema,
         });
         // A dead sidecar cannot finish the turn; unstick the composer.
-        useAppStore.setState({ isRunning: false });
+        useAppStore.setState({ isRunning: false, runningSessions: {} });
       }
     });
     const offNotificationChanged = api.onNotificationChanged((notification) => {

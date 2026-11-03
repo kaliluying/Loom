@@ -27,6 +27,7 @@ export type PythonHostClientOptions = {
   authToken: string;
   protoPath?: string;
   connectTimeoutMs?: number;
+  callTimeoutMs?: number;
 };
 
 export type HostHealth = {
@@ -631,6 +632,7 @@ function deadline(timeoutMs: number): Date {
 export class PythonHostClient {
   private readonly client: HostStub;
   private readonly connectTimeoutMs: number;
+  private readonly callTimeoutMs: number;
   private readonly metadata = new grpc.Metadata();
   private readonly streams = new Set<grpc.ClientReadableStream<HostEvent | HostTransportNotification>>();
   private connected = false;
@@ -655,6 +657,7 @@ export class PythonHostClient {
       grpc.credentials.createInsecure(),
     ) as unknown as HostStub;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 5_000;
+    this.callTimeoutMs = options.callTimeoutMs ?? 60_000;
   }
 
   async connect(): Promise<void> {
@@ -1053,7 +1056,7 @@ export class PythonHostClient {
         leaseToken: lease.leaseToken,
         principal: "agent-runtime",
       } : {}),
-    }, signal);
+    }, signal, 0);
   }
 
   readArtifact(input: ToolArtifactReadInput, signal?: AbortSignal): Promise<{
@@ -1070,7 +1073,7 @@ export class PythonHostClient {
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Write", argsJson: JSON.stringify({ path, content }),
       idempotencyKey, ...lease, principal: "agent-runtime",
-    });
+    }, undefined, 0);
   }
 
   executeEdit(
@@ -1081,7 +1084,7 @@ export class PythonHostClient {
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Edit", argsJson: JSON.stringify(args),
       idempotencyKey, ...lease, principal: "agent-runtime",
-    });
+    }, undefined, 0);
   }
 
   executeGlob(
@@ -1092,7 +1095,7 @@ export class PythonHostClient {
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Glob", argsJson: JSON.stringify(args),
       idempotencyKey, ...lease, principal: "agent-runtime",
-    }, signal);
+    }, signal, 0);
   }
 
   executeGrep(
@@ -1103,7 +1106,7 @@ export class PythonHostClient {
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Grep", argsJson: JSON.stringify(args),
       idempotencyKey, ...lease, principal: "agent-runtime",
-    }, signal);
+    }, signal, 0);
   }
 
   executeBash(
@@ -1114,7 +1117,7 @@ export class PythonHostClient {
     return this.call("executeTool", {
       sessionId, toolCallId, toolName: "Bash", argsJson: JSON.stringify(args),
       idempotencyKey, ...lease, principal: "agent-runtime",
-    }, signal);
+    }, signal, 0);
   }
 
   getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {
@@ -1646,7 +1649,7 @@ export class PythonHostClient {
     const response = await this.call<{ resultJson: string }>("executeDesktopRpc", {
       method,
       paramsJson: JSON.stringify(params),
-    });
+    }, undefined, 0);
     return JSON.parse(response.resultJson) as T;
   }
 
@@ -1660,7 +1663,7 @@ export class PythonHostClient {
   ): Promise<T> {
     const response = await this.call<{ resultJson: string }>(method, {
       paramsJson: JSON.stringify(params),
-    });
+    }, undefined, 0);
     return JSON.parse(response.resultJson) as T;
   }
 
@@ -1687,9 +1690,10 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "configSyncGetState" | "configSyncTest" | "configSyncConfigure" | "configSyncSyncNow" | "configSyncPause" | "configSyncUnlock" | "configSyncApprove" | "configSyncReject" | "configSyncMapProject" | "configSyncListHistory" | "configSyncRestore" | "configSyncChangePassword" | "configSyncDisconnect" | "executeDesktopRpc">, request: Request, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "configSyncGetState" | "configSyncTest" | "configSyncConfigure" | "configSyncSyncNow" | "configSyncPause" | "configSyncUnlock" | "configSyncApprove" | "configSyncReject" | "configSyncMapProject" | "configSyncListHistory" | "configSyncRestore" | "configSyncChangePassword" | "configSyncDisconnect" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutMs): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const call = this.client[method](request, this.metadata, { deadline: deadline(this.connectTimeoutMs) }, (error, response) => {
+      const options = timeoutMs > 0 ? { deadline: deadline(timeoutMs) } : {};
+      const call = this.client[method](request, this.metadata, options, (error, response) => {
         signal?.removeEventListener("abort", abort);
         if (error) {
           const details = (error as any).details;

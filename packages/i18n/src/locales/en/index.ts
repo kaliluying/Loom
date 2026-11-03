@@ -454,6 +454,7 @@ export const en = {
     errorProvider: "AI provider",
     errorModel: "Model",
     previewFile: "Preview in the side panel",
+    loadRemoteImage: "Load remote image",
     fileRefMissing: "No file matches {{name}}",
     fileRefRestricted: "{{name}} is outside the locations this app can access",
     fileRefLookupFailed: "Could not check this file reference.",

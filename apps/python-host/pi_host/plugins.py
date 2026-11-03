@@ -411,6 +411,16 @@ class PluginStore:
                 if permission not in granted:
                     raise PluginStoreError(f"PLUGIN_PERMISSION_DENIED: missing grant for {permission}")
             target = self.data_dir / "plugins" / "installed" / _sanitize_id(manifest["id"])
+            clash = next(
+                (
+                    row
+                    for row in self._rows
+                    if row.get("id") != manifest["id"] and _sanitize_id(str(row.get("id"))) == target.name
+                ),
+                None,
+            )
+            if clash is not None:
+                raise PluginStoreError(f"PLUGIN_INVALID: plugin id collides with installed plugin {clash['id']!r}")
             backup = stage / "backup"
             if target.exists():
                 shutil.move(str(target), backup)

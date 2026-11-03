@@ -1082,17 +1082,23 @@ export class PythonHostAgent {
     const scheduleRenewal = () => {
       if (!renewing) return;
       renewal = setTimeout(() => {
-        void activeTurn.withLease(async () => {
+        void (async () => {
+          // The lease must be renewed independently of tool admission: a long
+          // Bash call cannot share the serialized lease-operation chain.
           const renewed = await this.options.client.renewTurnLease(admission);
           Object.assign(admission, renewed);
-          for (const task of activeTurn.tasks.values()) {
-            if (task.status === "running") Object.assign(task, await this.options.client.renewTaskLease(task));
-          }
-        }).then(scheduleRenewal, (error: unknown) => {
+          await Promise.all(
+            [...activeTurn.tasks.values()]
+              .filter((task) => task.status === "running")
+              .map(async (task) => {
+                Object.assign(task, await this.options.client.renewTaskLease(task));
+              }),
+          );
+        })().then(scheduleRenewal, (error: unknown) => {
           terminalReject?.(error instanceof Error ? error : new Error(String(error)));
           activeTurn.abort.abort();
         });
-      }, Math.max(1, Math.floor((admission.leaseExpiresAtMs - Date.now()) / 2)));
+      }, Math.max(1, Math.floor((admission.leaseExpiresAtMs - Date.now()) / 3)));
     };
     scheduleRenewal();
     try {

@@ -54,25 +54,22 @@ class ArtifactStore:
             if (incomplete or orphan) and stat.S_ISREG(path.lstat().st_mode):
                 path.unlink()
 
-    def drop_session_artifacts(self, session_id: str) -> None:
+    def detach_session_artifacts(self, session_id: str) -> list[Path]:
+        """Delete artifact rows and return the files to unlink after commit."""
         rows = self.connection.execute(
             "SELECT id FROM artifacts WHERE session_id = ?", (session_id,)
         ).fetchall()
+        paths: list[Path] = []
         for row in rows:
             path = self.directory / row[0]
             if path.exists():
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
+                paths.append(path)
             if self.legacy_directory:
                 legacy_path = self.legacy_directory / row[0]
                 if legacy_path.exists():
-                    try:
-                        legacy_path.unlink()
-                    except OSError:
-                        pass
+                    paths.append(legacy_path)
         self.connection.execute("DELETE FROM artifacts WHERE session_id = ?", (session_id,))
+        return paths
 
     def put(
         self,

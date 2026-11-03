@@ -1082,6 +1082,13 @@
             "toolName": {
               "type": "string"
             },
+            "toolCallId": {
+              "type": "string"
+            },
+            "argsPreview": {},
+            "reason": {
+              "type": "string"
+            },
             "risk": {
               "anyOf": [
                 {
@@ -1334,6 +1341,13 @@
         "minimum": 0
       },
       "toolName": {
+        "type": "string"
+      },
+      "toolCallId": {
+        "type": "string"
+      },
+      "argsPreview": {},
+      "reason": {
         "type": "string"
       },
       "risk": {

@@ -71,6 +71,16 @@ def test_directory_install_rejects_symlinked_directories(tmp_path):
         store.install_from_path(str(source), granted_permissions=["ui.view"])
 
 
+def test_install_rejects_ids_that_share_an_install_directory(tmp_path):
+    store = PluginStore(tmp_path / "data")
+    store.install_from_path(str(write_plugin(tmp_path / "first", plugin_id="a:b")), granted_permissions=["ui.view"])
+
+    with pytest.raises(PluginStoreError, match="PLUGIN_INVALID: plugin id collides"):
+        store.install_from_path(str(write_plugin(tmp_path / "second", plugin_id="a_b")), granted_permissions=["ui.view"])
+
+    assert [row["id"] for row in store.list()] == ["a:b"]
+
+
 def test_market_file_catalog_search_and_install(tmp_path, monkeypatch):
     package_source = write_plugin(tmp_path / "source", version="2.0.0")
     package = tmp_path / "demo.piplug"

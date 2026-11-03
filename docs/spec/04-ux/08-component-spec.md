@@ -1932,12 +1932,14 @@ Single message render — either user (plaintext) or assistant (markdown streami
   the URL in prose stays outside the link. Sentence punctuation immediately
   after a closing URL parenthesis stays outside as well; suffixes such as
   `(draft).html` remain part of the URL. Plain clicks — including markdown
-  links, autolinked URLs, inline-code URLs, and remote images — follow the
-  persisted Link open destination setting (Work panel browser by default, or
-  the system default browser). Right-clicking a link opens a body-level
-  context menu with Open in default browser, Open in work panel, and Copy
-  link address. Modifier clicks (Ctrl/Cmd/Shift/Alt) continue to open
-  externally. Long URL links wrap
+  links, autolinked URLs, and inline-code URLs — follow the persisted Link
+  open destination setting (Work panel browser by default, or the system
+  default browser). A remote image renders as a chip until the user clicks it;
+  that click loads the image without contacting the browser, and later clicks
+  on the displayed image follow the Link open destination setting.
+  Right-clicking a link opens a body-level context menu with Open in default browser,
+  Open in work panel, and Copy link address. Modifier clicks
+  (Ctrl/Cmd/Shift/Alt) continue to open externally. Long URL links wrap
   within the plate and keep logical-start alignment instead of inheriting the
   browser's centered button text. They stay part of the selectable message
   text: a drag across the plate selects the URL with its surrounding prose,

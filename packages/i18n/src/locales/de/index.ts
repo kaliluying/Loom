@@ -318,6 +318,7 @@ export const de = {
   },
   "chat": {
     promptRetractionFailed: "Der Entwurf konnte nicht sicher wiederhergestellt werden. Der Gesprächsverlauf bleibt erhalten.",
+    "loadRemoteImage": "Externes Bild laden",
     "tableActions": "Tabellenaktionen",
     "markdownPlainTextFallback": "Große Antworten werden zur besseren Reaktionsfähigkeit als Klartext angezeigt.",
     "largeTextPageControls": "Seiten der großen Ausgabe",

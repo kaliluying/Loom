@@ -317,6 +317,7 @@ export const ptBR = {
   },
   chat: {
     promptRetractionFailed: "Não foi possível restaurar o rascunho com segurança. A conversa foi preservada.",
+    loadRemoteImage: "Carregar imagem remota",
     tableActions: "Ações da tabela",
     markdownPlainTextFallback: "Respostas extensas são exibidas como texto simples para manter a interface responsiva.",
     largeTextPageControls: "Páginas da saída extensa",

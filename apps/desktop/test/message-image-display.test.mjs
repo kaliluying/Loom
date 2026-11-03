@@ -62,3 +62,10 @@ test("local markdown images render inline with a chip fallback", () => {
   assert.match(markdown, /className="chat-image-chip"/);
   assert.match(markdown, /attachmentRef/);
 });
+
+test("remote markdown images load only after an explicit click", () => {
+  assert.match(markdown, /if \(loadedSource !== source\)/);
+  assert.match(markdown, /setLoadedSource\(source\)/);
+  assert.match(markdown, /loading="lazy"/);
+  assert.match(markdown, /referrerPolicy="no-referrer"/);
+});

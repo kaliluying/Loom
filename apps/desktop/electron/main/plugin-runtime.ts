@@ -5546,7 +5546,19 @@ export class PluginRuntime {
         setSettings: async (partial: Record<string, unknown>) => {
           const current = await this.hostApi(loaded).plugin.getSettings();
           const next = { ...current, ...partial };
-          writeFileSync(join(dataPath(), "settings.json"), JSON.stringify(next, null, 2), "utf8");
+          delete next[THEME_VARIABLES_SETTINGS_KEY];
+          const file = join(dataPath(), "settings.json");
+          try {
+            // Settings writes are whole-file; keep host-owned theme variables
+            // that getSettings deliberately hides from the plugin.
+            const stored = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+            if (stored && typeof stored === "object" && stored[THEME_VARIABLES_SETTINGS_KEY] !== undefined) {
+              next[THEME_VARIABLES_SETTINGS_KEY] = stored[THEME_VARIABLES_SETTINGS_KEY];
+            }
+          } catch {
+            // An unreadable file was already treated as empty by getSettings.
+          }
+          writeFileSync(file, JSON.stringify(next, null, 2), "utf8");
         },
         getDataPath: async () => dataPath(),
       },

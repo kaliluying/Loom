@@ -139,6 +139,70 @@ def test_session_delete_rejects_active_turn(tmp_path: Path) -> None:
         store.delete_session(sid, mode="permanent")
 
 
+def test_permanent_delete_removes_tasks_before_artifacts(tmp_path: Path) -> None:
+    store = HostStore(tmp_path / "host.sqlite")
+    root = tmp_path / "repo"
+    root.mkdir()
+    session = store.create_session(str(root), "Session with task")
+    sid = session["id"]
+    admission = store.begin_turn(sid, runtime_generation=1, owner="agent-1")
+    turn_id = admission["id"]
+    store.begin_task(
+        turn_id,
+        sid,
+        "task-1",
+        "call-1",
+        1,
+        "agent-1",
+        admission["lease_token"],
+    )
+    with store._connection:
+        store._connection.execute(
+            "UPDATE tasks SET status = 'completed' WHERE id = 'task-1'"
+        )
+        store._connection.execute(
+            "UPDATE turns SET status = 'completed' WHERE id = ?", (turn_id,)
+        )
+        artifact = store._artifacts.put(sid, "call-1", b"artifact payload")
+    artifact_path = store._artifacts.directory / artifact["id"]
+    assert artifact_path.exists()
+
+    assert store.delete_session(sid, mode="permanent")["ok"] is True
+
+    assert not artifact_path.exists()
+    assert store._connection.execute(
+        "SELECT COUNT(*) FROM tasks WHERE session_id = ?", (sid,)
+    ).fetchone()[0] == 0
+    with pytest.raises(KeyError):
+        store.get_session(sid, include_deleted=True)
+
+
+def test_failed_permanent_delete_keeps_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = HostStore(tmp_path / "host.sqlite")
+    root = tmp_path / "repo"
+    root.mkdir()
+    sid = store.create_session(str(root), "Session with artifact")["id"]
+    with store._connection:
+        artifact = store._artifacts.put(sid, "call-1", b"artifact payload")
+    artifact_path = store._artifacts.directory / artifact["id"]
+    assert artifact_path.exists()
+
+    def fail_event(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("event append failed")
+
+    monkeypatch.setattr(store, "_append_event", fail_event)
+    with pytest.raises(RuntimeError, match="event append failed"):
+        store.delete_session(sid, mode="permanent")
+
+    assert artifact_path.exists()
+    assert store.get_session(sid, include_deleted=True)["id"] == sid
+    assert store._connection.execute(
+        "SELECT COUNT(*) FROM artifacts WHERE session_id = ?", (sid,)
+    ).fetchone()[0] == 1
+
+
 def test_move_session_project(tmp_path: Path) -> None:
     store = HostStore(tmp_path / "host.sqlite")
     root1 = tmp_path / "repo1"

@@ -115,11 +115,14 @@ export function useCopy() {
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const copy = useCallback((text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 1500);
-    });
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopied(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => undefined);
   }, []);
   return { copied, copy };
 }
@@ -699,8 +702,8 @@ function Anchor({
 /**
  * Local image references can't load over the renderer origin; the host
  * resolves them into a bounded data URL so they render inline. Missing,
- * escaped, or oversized files fall back to a chip. Remote images render
- * inline and click through to the browser tab.
+ * escaped, or oversized files fall back to a chip. Remote images wait for a
+ * click before the renderer fetches them; once shown they open the browser tab.
  */
 function MarkdownImage({
   node: _node,
@@ -715,6 +718,8 @@ function MarkdownImage({
   const openFileMenu = useContext(MarkdownFileMenuContext);
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
+  const { t } = useTranslation();
+  const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const source = typeof src === "string" ? src : "";
   const isRemote = /^https?:/i.test(source);
   const decoded = safeDecodeUri(source);
@@ -738,6 +743,22 @@ function MarkdownImage({
           openFileMenu(event, { path: localRef, baseDir })
       : undefined;
   if (isRemote) {
+    // A remote image is a network request a transcript can trigger; require a
+    // click before the renderer fetches it.
+    if (loadedSource !== source) {
+      return (
+        <button
+          type="button"
+          className="chat-image-chip"
+          {...sourcePositionProps(rest)}
+          title={urlTitle}
+          onClick={() => setLoadedSource(source)}
+        >
+          <IconImage size={14} aria-hidden />
+          <span>{alt || t("chat.loadRemoteImage")}</span>
+        </button>
+      );
+    }
     return (
       <img
         {...rest}
@@ -745,6 +766,8 @@ function MarkdownImage({
         alt={alt ?? ""}
         className="chat-image-remote"
         title={urlTitle}
+        loading="lazy"
+        referrerPolicy="no-referrer"
         onClick={localToolsAllowed ? () => openHttpUrl(source) : undefined}
       />
     );

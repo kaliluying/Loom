@@ -343,7 +343,7 @@ Passing the first Read scenario alone is not completion.
 ## Further Notes
 
 - This is a synthesis of the decisions already accepted in the conversation
-  and ADRs 0338-0344, not a replacement for the executable contract or proof
+  and ADRs 0338, 0339, 0340, 0341, 0342, 0343, 0344, not a replacement for the executable contract or proof
   that the target architecture has shipped.
 - At the time of this plan, normal startup still used the Rust Host. Current
   supported macOS/Linux startup uses Python Host only.

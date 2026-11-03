@@ -73,6 +73,36 @@ describe("ApprovalBroker", () => {
     expect(broker.list()).toEqual([]);
   });
 
+  it("lets only the first concurrent response reach the Host", async () => {
+    const port = new FakeApprovalPort();
+    let release!: () => void;
+    port.resolveTool = async (requestId, decision) => {
+      port.tool.push({ requestId, decision });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    const broker = new ApprovalBroker(port, new FixedClock());
+    broker.fromToolPermission(toolRequest, { turnId: "t1", revision: 3, lifetimeMs: 1_000, allowSession: false });
+
+    const first = broker.resolve(
+      { approvalId: "req_1", decision: "allow-once", context: { requestId: "r1" } },
+      principal,
+      4,
+    );
+    const second = broker.resolve(
+      { approvalId: "req_1", decision: "deny", context: { requestId: "r2" } },
+      principal,
+      4,
+    );
+    release();
+    const [primary, late] = await Promise.all([first, second]);
+
+    expect(port.tool).toEqual([{ requestId: "req_1", decision: "allow-once" }]);
+    expect(primary).toMatchObject({ decision: "allow-once", alreadyResolved: false });
+    expect(late).toMatchObject({ decision: "allow-once", alreadyResolved: true });
+  });
+
   it("fails closed on expiry, stale revision, and unoffered decisions", async () => {
     const port = new FakeApprovalPort();
     const clock = new FixedClock();

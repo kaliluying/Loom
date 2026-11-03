@@ -56,6 +56,26 @@ def test_isolated_session_creates_and_merges_a_python_owned_worktree(tmp_path: P
     assert f"pi-desktop/" not in git(project, "branch", "--list")
 
 
+def test_failed_session_delete_preserves_the_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = repository(tmp_path / "project")
+    store = HostStore(tmp_path / "host.sqlite")
+    session = store.create_session(str(project), "isolated", isolated=True)
+    session_id = session["id"]
+    worktree = Path(store._desktop_rpc("worktree.location", {"sessionId": session_id})["path"])
+
+    def fail_event(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("event append failed")
+
+    monkeypatch.setattr(store, "_append_event", fail_event)
+    with pytest.raises(RuntimeError, match="event append failed"):
+        store.delete_session(session_id, mode="permanent")
+
+    assert worktree.is_dir()
+    assert store.worktree_summary(session_id)["status"] == "active"
+
+
 def test_worktree_probe_rejects_non_git_projects_without_creating_session(tmp_path: Path) -> None:
     project = tmp_path / "plain"
     project.mkdir()

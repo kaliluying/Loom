@@ -3,6 +3,14 @@
 - Status: Accepted for design
 - Date: 2026-10-29
 
+## Context
+
+Processes with different trust levels call Host capabilities, so one broad
+grant covering files, network, and credentials would let one capability stand
+in for another. Audit data must explain decisions without retaining secrets.
+
+## Decision
+
 The Python Host will authorize every system-affecting action through a
 Capability model. File, Shell, MCP, plugin, browser, network, Provider Secret,
 user credential, and MCP credential access are distinct capabilities even when

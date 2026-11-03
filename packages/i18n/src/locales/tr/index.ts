@@ -327,6 +327,7 @@ export const tr = {
   },
   chat: {
     promptRetractionFailed: "Taslak güvenli biçimde geri yüklenemedi. Konuşmanız korundu.",
+    loadRemoteImage: "Uzak görseli yükle",
     tableActions: "Tablo işlemleri",
     markdownPlainTextFallback: "Büyük yanıtlar arayüzün duyarlı kalması için düz metin olarak gösterilir.",
     largeTextPageControls: "Büyük çıktı sayfaları",

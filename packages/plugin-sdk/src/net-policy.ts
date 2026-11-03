@@ -151,7 +151,21 @@ export function isNetSocketUrlAllowed(url: string, domains: readonly string[]): 
  * entry keeps today's behavior — tooling warns about it, it stays valid.
  */
 export function isMetadataNetHost(host: string): boolean {
-  return CLOUD_METADATA_HOSTS.has(host.trim().toLowerCase().replace(/\.$/, ""));
+  return CLOUD_METADATA_HOSTS.has(canonicalNetHost(host));
+}
+
+/** URL hostnames keep IPv6 brackets; metadata entries are bare. */
+function canonicalNetHost(host: string): string {
+  let value = host.trim().toLowerCase().replace(/\.$/, "");
+  if (value.startsWith("[") && value.endsWith("]")) value = value.slice(1, -1);
+  const mapped = value.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mapped) {
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+  }
+  const dotted = value.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  return dotted ? dotted[1] : value;
 }
 
 /** What a plugin's egress decision needs: its allowlist plus the anyHost grant. */

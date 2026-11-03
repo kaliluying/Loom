@@ -444,6 +444,7 @@ export const zhCN = {
     errorProvider: "AI 服务",
     errorModel: "模型",
     previewFile: "在侧边面板预览",
+    loadRemoteImage: "加载远程图片",
     fileRefMissing: "没有匹配 {{name}} 的文件",
     fileRefRestricted: "{{name}} 不在应用允许访问的范围内",
     fileRefLookupFailed: "无法检查此文件引用。",

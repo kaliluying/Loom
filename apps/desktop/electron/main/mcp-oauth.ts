@@ -77,6 +77,21 @@ export function parseExpiresIn(val: unknown): number | undefined {
   return undefined;
 }
 
+/** RFC 6749 error fields only: a response body may echo a client secret. */
+function oauthErrorSummary(body: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown>;
+    return {
+      ...(typeof parsed.error === "string" ? { error: parsed.error } : {}),
+      ...(typeof parsed.error_description === "string"
+        ? { description: parsed.error_description.slice(0, 300) }
+        : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** RFC 8252 loopback redirect without a port, so the AS may accept any ephemeral port. */
 export const LOOPBACK_REDIRECT_PORTLESS = "http://127.0.0.1/callback";
 
@@ -361,7 +376,7 @@ export class McpOAuthManager {
       const text = await res.text().catch(() => "");
       this.deps.log?.("warn", "mcp oauth DCR failed", {
         status: res.status,
-        body: text.slice(0, 300),
+        ...oauthErrorSummary(text),
       });
       throw new Error(`Dynamic client registration failed (HTTP ${res.status})`);
     }
@@ -585,7 +600,7 @@ export class McpOAuthManager {
               const errText = await tokenRes.text().catch(() => "");
               this.deps.log?.("warn", "mcp oauth token exchange failed", {
                 status: tokenRes.status,
-                body: errText.slice(0, 300),
+                ...oauthErrorSummary(errText),
               });
               res.writeHead(500, { "content-type": "text/html; charset=utf-8" });
               res.end(this.renderHtml(false, `Token exchange failed (${tokenRes.status})`));
@@ -722,7 +737,7 @@ export class McpOAuthManager {
 
             this.deps.log?.("info", "opening browser for mcp oauth", {
               serverId: session.serverId,
-              authUrl: authUrl.toString(),
+              authUrl: `${authUrl.origin}${authUrl.pathname}`,
             });
 
             const opened = await this.deps.openExternal(authUrl.toString()).then(
@@ -945,7 +960,7 @@ export class McpOAuthManager {
       this.deps.log?.("warn", "mcp oauth token refresh failed", {
         serverId,
         status: res.status,
-        body: text.slice(0, 300),
+        ...oauthErrorSummary(text),
       });
       if (res.status === 400 || res.status === 401) {
         await this.clearStoredToken(serverId);

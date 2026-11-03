@@ -3,6 +3,15 @@
 - Status: Accepted for design
 - Date: 2026-10-29
 
+## Context
+
+The Python Host's internal protocol was stdio NDJSON JSON-RPC. Its dynamically
+typed contracts make streaming, cancellation, backpressure, and schema
+evolution hard to guarantee, while the Host must remain the sole writer of
+durable state and stay reachable only by Electron Main.
+
+## Decision
+
 The Python Host will expose a typed Protobuf/gRPC Internal Control Plane instead of using stdio NDJSON JSON-RPC as its long-term internal protocol. Electron Main is the only Trusted Host Client; it connects over Unix Domain Sockets on macOS/Linux and Named Pipes on Windows. The Host remains the sole writer of durable state, including SQLite. Node Agent Runtime and Renderer access Host capabilities through Electron Main, while plugins and external tools use the Extension Plane through MCP or the Plugin SDK. Remote Host access is outside this product scope and the Local Host trust boundary.
 
 ## Considered Options

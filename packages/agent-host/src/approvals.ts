@@ -51,6 +51,7 @@ const MAX_REMEMBERED_RESULTS = 1000;
 export class ApprovalBroker {
   private readonly pending = new Map<string, PendingApproval>();
   private readonly results = new Map<string, RacpApprovalResult>();
+  private readonly resolving = new Map<string, Promise<RacpApprovalResult>>();
 
   constructor(
     private readonly port: ApprovalPort,
@@ -155,6 +156,8 @@ export class ApprovalBroker {
   ): Promise<RacpApprovalResult> {
     const remembered = this.results.get(response.approvalId);
     if (remembered) return { ...remembered, alreadyResolved: true };
+    const inFlight = this.resolving.get(response.approvalId);
+    if (inFlight) return { ...(await inFlight), alreadyResolved: true };
     const entry = this.pending.get(response.approvalId);
     if (!entry) throw racpError("NOT_FOUND", `approval ${response.approvalId} is not open`);
     if (entry.expiresAtMs <= this.clock.now()) {
@@ -171,34 +174,42 @@ export class ApprovalBroker {
     if (!decisions.includes(response.decision)) {
       throw racpError("INVALID_ARGUMENT", `decision ${response.decision} is not offered by this approval`);
     }
-    if (entry.request.kind === "tool") {
-      await this.port.resolveTool(
-        entry.request.id,
-        response.decision as "allow-once" | "allow-session" | "deny",
-      );
-    } else {
-      const action = response.decision as "approve" | "reject";
-      if (action === "approve") {
-        const modes: readonly string[] = entry.request.allowedPermissionModes ?? [];
-        if (!response.permissionMode || !modes.includes(response.permissionMode)) {
-          throw racpError("INVALID_ARGUMENT", "a contract approval requires a permissionMode from allowedPermissionModes");
-        }
+    const action = response.decision as "approve" | "reject";
+    if (entry.request.kind !== "tool" && action === "approve") {
+      const modes: readonly string[] = entry.request.allowedPermissionModes ?? [];
+      if (!response.permissionMode || !modes.includes(response.permissionMode)) {
+        throw racpError("INVALID_ARGUMENT", "a contract approval requires a permissionMode from allowedPermissionModes");
       }
-      await this.port.resolveContract({
-        proposalId: entry.request.id,
-        sessionId: entry.request.sessionId,
-        action,
-        ...(response.permissionMode ? { permissionMode: response.permissionMode } : {}),
-        ...(entry.version !== undefined ? { version: entry.version } : {}),
-      });
     }
-    return this.settle(response.approvalId, {
-      status: "resolved",
-      decision: response.decision,
-      ...(response.permissionMode ? { permissionMode: response.permissionMode } : {}),
-      revision: currentRevision,
-      by: principal.subject,
-    });
+    const promise = (async () => {
+      try {
+        if (entry.request.kind === "tool") {
+          await this.port.resolveTool(
+            entry.request.id,
+            response.decision as "allow-once" | "allow-session" | "deny",
+          );
+        } else {
+          await this.port.resolveContract({
+            proposalId: entry.request.id,
+            sessionId: entry.request.sessionId,
+            action,
+            ...(response.permissionMode ? { permissionMode: response.permissionMode } : {}),
+            ...(entry.version !== undefined ? { version: entry.version } : {}),
+          });
+        }
+        return this.settle(response.approvalId, {
+          status: "resolved",
+          decision: response.decision,
+          ...(response.permissionMode ? { permissionMode: response.permissionMode } : {}),
+          revision: currentRevision,
+          by: principal.subject,
+        });
+      } finally {
+        this.resolving.delete(response.approvalId);
+      }
+    })();
+    this.resolving.set(response.approvalId, promise);
+    return promise;
   }
 
   /**
