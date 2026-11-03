@@ -445,7 +445,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
             return;
           }
           const currentHost = getHost();
-          if (!currentHost || currentHost === initialHost) return;
+          if (!currentHost || currentHost === host) return;
           try {
             const health = await currentHost.call<{ ok: boolean }>("app.health");
             clearInterval(poll);
