@@ -3,16 +3,16 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/README) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> 冻结基线：`0.4.16` · 当前应用版本线：`0.13.3`
-> 更新：`2026-09-05`
+> 冻结基线：`0.4.22` · 当前应用版本线：`0.21.x`
+> 更新：`2026-11-03`
 > 语言： **英语优先**
 > 堆栈：Electron + **Python Host** + pi Agent 线束 + 用户可安装的插件
 
 基线是一个冻结的决策工件，而不是每个的完整列表
 当前应用程序中的功能。当前的实现添加了 Goal 合约，
 独立 MCP/Skills/Subagents、插件市场和启动器流程、会话
-导入、计划任务和下一轮输入框配置。主机线材
-协议为 v11；存储架构为 v15（见 `00-baseline.md`）。
+导入、计划任务和下一轮输入框配置。主机使用认证的本地 gRPC；
+存储架构为 v18（见 `00-baseline.md`）。
 
 ## 快速进入
 
@@ -91,9 +91,9 @@ docs/spec/
    `.pi/plan/*.md`神器； title/question 保持结构化
    `plan_approvals`，批准打开工件，仅限 approve/reject，并且
    `PLAN_APPROVAL_TIMEOUT` 在 30 绝对分钟后过期
-9. 协议 v11 和存储架构 v15 对 Plan/Goal 检查点、
-   `plan_approvals` 执行字段、启动中断和外壳身份具有权威性。
-   v11 撤回 v10 添加的 A2A 方法域。
+9. Python Host RPC 和存储架构 v18 对 Plan/Goal 检查点、
+   `plan_approvals` 执行字段、启动中断、外壳身份和 Python Host
+   会话协作具有权威性。
 10、本地权限确认无自动截止时间；Bash 超时默认 60 秒
 11.本地用户可安装的插件（稍后上市）
 12. 标签版本 = macOS arm64、Intel x64、Windows x64 和 Linux x64 及 arm64 (D126/D285、D638/ADR 0318)

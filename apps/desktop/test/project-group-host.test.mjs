@@ -48,6 +48,13 @@ function fixture({ local = [], remote = [] } = {}) {
       pythonCalls.push({ method: "createProjectGroup", name, folders });
       return { group: pythonGroup("new", folders[0]) };
     },
+    async listSessions(options) {
+      pythonCalls.push({ method: "listSessions", options });
+      return { sessions: [{ projectRoot: "/active/session" }] };
+    },
+    async syncProjectGroupSessionRoots(sessionRoots) {
+      pythonCalls.push({ method: "syncProjectGroupSessionRoots", sessionRoots });
+    },
     async updateProjectGroup(...args) {
       pythonCalls.push({ method: "updateProjectGroup", args });
       return { group: pythonGroup(args[0], args[2][0]) };
@@ -111,8 +118,9 @@ test("updates local groups through Python Host", async () => {
   });
   assert.deepEqual(
     fixtureState.pythonCalls.map((call) => call.method),
-    ["listProjectGroups", "updateProjectGroup"],
+    ["listProjectGroups", "listSessions", "syncProjectGroupSessionRoots", "updateProjectGroup"],
   );
+  assert.deepEqual(fixtureState.pythonCalls[2].sessionRoots, ["/active/session"]);
 });
 
 test("routes every local group through Python", async () => {

@@ -281,7 +281,6 @@ test("createHostRuntime boots completely on the Python Host", async () => {
       listSessions: async () => ({ sessions: [] }),
       listProviders: async () => ({ providers: [] }),
       health: async () => ({ status: "ok" }),
-      importProjectGroups: async () => ({ imported: 0, alreadyComplete: true }),
       listProjectGroups: async () => ({ groups: [] }),
       subscribeNotifications: () => {
         const stream = new EventEmitter();

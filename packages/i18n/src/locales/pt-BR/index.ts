@@ -827,7 +827,7 @@ export const ptBR = {
       recoverySelectExisting: "Usar um local de armazenamento existente do PI-Desktop",
       recoveryQuit: "Sair",
       recoveryPickerTitle: "Selecionar um local de armazenamento existente do PI-Desktop",
-      recoveryInvalid: "Essa pasta não contém um perfil de dados existente do PI-Desktop. Selecione uma raiz com data/pi.sqlite ou a pasta de dados com pi.sqlite.",
+      recoveryInvalid: "Essa pasta não contém um perfil de dados existente do PI-Desktop. Selecione uma raiz com data/python-host/host.sqlite ou a pasta de dados com python-host/host.sqlite.",
       recoveryPickAgain: "Escolher outra pasta",
       stages: {
         scanning: "Verificando arquivos",

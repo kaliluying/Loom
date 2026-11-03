@@ -159,9 +159,10 @@ async function startHost(seed=false){
   console.log('PYTHON_PROJECT_MAIN_HOST_CONNECTED');
   if(seed){
     const project=await host.createProjectGroup('Python project',[projectRoot,memberRoot,removableRoot]);
+    require('node:fs').writeFileSync(path.join(__dirname,'config.js'),'window.__pythonProjectConfig='+JSON.stringify({groupId:project.group.id,primaryPath:projectRoot,memberPath:memberRoot,removablePath:removableRoot,createdPath:createdRoot,missingPath:path.join(__dirname,'missing-created-root')})+';');
     await host.setProjectGroupMemory(project.group.id,[{id:'legacy',title:'',content:'Imported project memory'}]);
     await host.setProjectGroupInstructions(project.group.id,'Imported project instructions');
-    await host.createProjectGroup('Active operation',[activeRoot,activeMemberRoot]);
+    const activeProject=await host.createProjectGroup('Active operation',[activeRoot,activeMemberRoot]);
     await expectRpcFailure('invalid root',()=>host.createProjectGroup('Invalid project',[path.join(root,'missing-root')]),grpc.status.INVALID_ARGUMENT);
     scopeSession=await host.createSession(projectRoot,'scope check');
     await host.grantCapability(scopeSession.id,projectRoot);
@@ -169,7 +170,7 @@ async function startHost(seed=false){
     await expectRpcFailure('same-group Read scope',()=>host.executeRead(scopeSession.id,'same-group','${memberRoot}/private.txt','same-group'),grpc.status.PERMISSION_DENIED);
     await expectRpcFailure('cross-project Read scope',()=>host.executeRead(scopeSession.id,'cross-project','${foreignRoot}/private.txt','cross-project'),grpc.status.PERMISSION_DENIED);
     activeSession=await host.createSession(activeRoot,'active root');
-    await expectRpcFailure('active root detach',()=>projectGroupHost.call('project.group.update',{groupId:'active-project',name:'Active operation',folders:[activeMemberRoot],primary:activeMemberRoot}),grpc.status.FAILED_PRECONDITION);
+    await expectRpcFailure('active root detach',()=>projectGroupHost.call('project.group.update',{groupId:activeProject.group.id,name:'Active operation',folders:[activeMemberRoot],primary:activeMemberRoot}),grpc.status.FAILED_PRECONDITION);
     console.log('PYTHON_PROJECT_HOST_RPC '+JSON.stringify({method:'project.groups.list',groupId:project.group.id}));
   }
 }

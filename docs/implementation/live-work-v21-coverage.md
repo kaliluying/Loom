@@ -69,8 +69,8 @@ case has run for this acceptance row.
 | LV21-046 | PARTIAL | Existing `apps/desktop/test/live-voice-controller.test.mjs` control lifecycle tests; `agent-host-bridge-work-ack.test.mjs` strict response mapping | Duplicate/delayed Codex control ACK delivery is not tested end to end. |
 | LV21-047 | PARTIAL | `coordinator.test.ts` — “does not dispatch if the local provider receipt was not sent” | Coordinator has no-side-effect behavior; concrete adapter send failure is not instantiated. |
 | LV21-048 | NOT RUN | No 20-cycle repeated start/end/failure cleanup test was run. | Adapter, media lease, and pending-ACK leak audit remains open. |
-| LV21-049 | PARTIAL | `live-work-production-composition.test.mjs` — production registered `agentPrompt` handler persists the original `messageId` and `voiceOrigin` | Registered handler and Host mock are real; Rust durable persistence is not reached. |
-| LV21-050 | NOT RUN | No Rust queue restart/migration test was run in this v2.1 candidate. | Existing v2 migration tests are historical evidence only. |
+| LV21-049 | PARTIAL | `live-work-production-composition.test.mjs` — production registered `agentPrompt` handler persists the original `messageId` and `voiceOrigin` | Registered handler and Host mock are real; Python Host durable persistence is not reached. |
+| LV21-050 | NOT RUN | No Python Host queue restart/migration test was run in this v2.1 candidate. | Existing v2 migration tests are historical evidence only. |
 | LV21-051 | NOT RUN | No authorized MCP tool through the production Agent tool/permission gateway was exercised. | Local MCP HTTP disablement was not tested. |
 | LV21-052 | NOT RUN | No plugin tool removal/permission-denial integration was run. | Existing plugin permission gateway is unchanged. |
 | LV21-053 | NOT RUN | No voice “approve” candidate with forbidden Plan/Goal/AskTool operation spies was run. | Permission non-escalation remains an acceptance gap. |
@@ -90,9 +90,9 @@ case has run for this acceptance row.
 
 The strongest v2.1 integration test instantiates production
 `createLiveWorkBridge`, `createAgentHostBridge`, the registered `agentPrompt`
-handler, and the real `AgentHost`. It uses a fake host-core RPC, sidecar
+handler, and the real `AgentHost`. It uses a fake Host RPC, sidecar
 runtime prompt, classifier completion, and provider wire input/output. It does
-not establish real Rust persistence, MCP/plugin permission behavior, concrete
+not establish real Python Host persistence, MCP/plugin permission behavior, concrete
 Gemini/Realtime transports, Codex DataChannel transport, real accounts, or
 human audibility. Those gaps remain `PARTIAL`, `NOT RUN`, or device-matrix
 pending as listed above.

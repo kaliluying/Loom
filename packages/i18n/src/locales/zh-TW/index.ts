@@ -833,7 +833,7 @@ export const zhTW = {
       recoverySelectExisting: "使用現有的 PI-Desktop 儲存位置",
       recoveryQuit: "結束",
       recoveryPickerTitle: "選擇現有的 PI-Desktop 儲存位置",
-      recoveryInvalid: "所選目錄不包含現有的 PI-Desktop 資料。請選擇包含 data/pi.sqlite 的儲存根目錄，或直接選擇包含 pi.sqlite 的資料目錄。",
+      recoveryInvalid: "所選目錄不包含現有的 PI-Desktop 資料。請選擇包含 data/python-host/host.sqlite 的儲存根目錄，或直接選擇包含 python-host/host.sqlite 的資料目錄。",
       recoveryPickAgain: "重新選擇目錄",
       stages: {
         scanning: "掃描檔案",

@@ -8,10 +8,12 @@
 
 ## 当前边界
 
-桌面启动 Python Host 和 Node Agent Runtime。Python Host 是迁移后本地
-SQLite 数据的权威持有者；Electron Main 通过现有 Python Host Bridge 路由
-本地能力，Renderer 继续只使用 IPC。旧 Rust 数据库和转录仅保留为只读
-兼容迁移输入；当前运行时不存在 Rust Host，也没有远程或无头 Host 产品功能。
+桌面启动 Python Host 和 Node Agent Runtime。Python Host 是本地 SQLite
+数据的权威持有者，并且只打开 `python-host/host.sqlite`。已有 Python schema
+原地升级到 v18；数据根目录下的旧 Rust `pi.sqlite`、旧转录和密钥文件会被忽略并
+保持不变。Electron Main 通过现有 Python Host Bridge 路由本地能力，Renderer
+继续只使用 IPC。当前运行时不存在 Rust Host、Rust 数据导入或本地回退路径，
+也没有远程或无头 Host 产品功能。
 
 | RPC 组 | 方法 | 当前状态 |
 | --- | --- | --- |

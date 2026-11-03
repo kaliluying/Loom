@@ -37,7 +37,7 @@ test("Python Host's downgrade refusal is parsed from stderr", () => {
     parseSchemaTooNew(`2026-09-10T03:46:01Z ERROR ${HOST_SCHEMA_LINE}\n`),
     { found: 14, supported: 13 },
   );
-  assert.equal(parseSchemaTooNew("host-core exited"), null);
+  assert.equal(parseSchemaTooNew("child exited"), null);
   assert.equal(parseSchemaTooNew(undefined), null);
 });
 
@@ -52,7 +52,7 @@ test("the schema error keeps both numbers and is recognised in every shape", () 
     { found: 9, supported: 8 },
   );
   assert.deepEqual(schemaTooNewOf(new Error(HOST_SCHEMA_LINE)), { found: 14, supported: 13 });
-  assert.equal(isDbSchemaTooNewError(new Error("host-core exited")), false);
+  assert.equal(isDbSchemaTooNewError(new Error("child exited")), false);
   assert.equal(isDbSchemaTooNewError(null), false);
 });
 

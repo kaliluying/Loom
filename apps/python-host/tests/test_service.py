@@ -396,6 +396,8 @@ def test_provider_rpcs_and_secret_resolution():
             )
             assert "providers" in hs.capabilities
             assert "credentials.provider" in hs.capabilities
+            assert "project.groups" in hs.capabilities
+            assert "project.groups.import" not in hs.capabilities
 
             created = await client.CreateProvider(
                 pb.CreateProviderRequest(
@@ -527,53 +529,49 @@ def test_project_group_rpc_roundtrip_and_context_survives_host_restart():
         asyncio.run(run(Path(folder)))
 
 
-def test_project_group_import_rpc_preserves_identity_and_is_idempotent():
+def test_project_group_session_root_rpc_replaces_snapshot():
     async def run(root):
         primary = root / "primary"
         member = root / "member"
         primary.mkdir()
         member.mkdir()
         async with running_host(root) as client:
-            request = pb.ImportProjectGroupsRequest(
-                migration_id="rust-project-groups-v1",
-                groups=[pb.ProjectGroupImport(
-                    group=pb.ProjectGroup(
-                        id="group_stable",
-                        name="Imported",
-                        primary_path=str(primary),
-                        roots=[
-                            pb.ProjectGroupRoot(path=str(primary), name="primary", position=0),
-                            pb.ProjectGroupRoot(path=str(member), name="member", position=1),
-                        ],
-                        created_at_ms=10,
-                        updated_at_ms=20,
-                    ),
-                    memory_json='{"content":"Remember","entries":[],"updatedAt":20}',
-                    instructions="Use both roots.",
-                )],
-                session_roots=[str(member)],
+            created = await client.CreateProjectGroup(
+                pb.CreateProjectGroupRequest(
+                    name="Workspace", folders=[str(primary), str(member)]
+                ),
+                metadata=AUTH,
             )
-            imported = await client.ImportProjectGroups(request, metadata=AUTH)
-            assert imported.imported == 1
-            assert not imported.already_complete
-            listed = await client.ListProjectGroups(pb.ListProjectGroupsRequest(), metadata=AUTH)
-            assert listed.groups[0].id == "group_stable"
+            group_id = created.group.id
+
+            replaced = await client.ReplaceProjectGroupSessionRoots(
+                pb.ReplaceProjectGroupSessionRootsRequest(session_roots=[str(member)]),
+                metadata=AUTH,
+            )
+            assert replaced.replaced
             with pytest.raises(grpc.aio.AioRpcError) as failure:
                 await client.UpdateProjectGroup(
                     pb.UpdateProjectGroupRequest(
-                        group_id="group_stable", name="Imported", folders=[str(primary)]
+                        group_id=group_id, name="Workspace", folders=[str(primary)]
                     ),
                     metadata=AUTH,
                 )
             assert failure.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-            repeated = await client.ImportProjectGroups(
-                pb.ImportProjectGroupsRequest(migration_id="rust-project-groups-v1"),
+
+            replaced = await client.ReplaceProjectGroupSessionRoots(
+                pb.ReplaceProjectGroupSessionRootsRequest(),
                 metadata=AUTH,
             )
-            assert repeated.imported == 0
-            assert repeated.already_complete
+            assert replaced.replaced
+            updated = await client.UpdateProjectGroup(
+                pb.UpdateProjectGroupRequest(
+                    group_id=group_id, name="Workspace", folders=[str(primary)]
+                ),
+                metadata=AUTH,
+            )
+            assert updated.group.detached_paths == [str(member.resolve())]
 
-    with TemporaryDirectory(prefix="ph-project-group-import-", dir="/tmp") as folder:
+    with TemporaryDirectory(prefix="ph-project-group-roots-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))
 
 

@@ -1,6 +1,4 @@
 import type { ProjectGroupRecord } from "@pi-desktop/shared";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { PythonHostProcess } from "./python-host-process";
 import { PythonHostClient, type HostProjectGroup, type HostProjectMemory } from "./python-host-client";
 
@@ -24,20 +22,12 @@ function localGroup(group: HostProjectGroup): ProjectGroupRecord {
   };
 }
 
-/** Persist ownership before startup completes so a restart cannot reintroduce a legacy host. */
 export async function initializeProjectGroups(
-  dataDir: string,
   pythonHost: Pick<PythonHostProcess, "start">,
   state: { projectGroupHost?: ProjectGroupHost | null },
-): Promise<{ imported: number; alreadyComplete: boolean }> {
-  const directory = join(dataDir, "python-host");
-  const marker = join(directory, "project-groups-owner-v1");
+): Promise<void> {
   const client = await pythonHost.start();
-  const route = new ProjectGroupHost(client);
-  state.projectGroupHost = route;
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if (!existsSync(marker)) writeFileSync(marker, "python-v1\n", { mode: 0o600, flush: true });
-  return { imported: 0, alreadyComplete: true };
+  state.projectGroupHost = new ProjectGroupHost(client);
 }
 
 /** Local project-group state is owned exclusively by Python Host. */
@@ -57,6 +47,18 @@ export class ProjectGroupHost implements GroupCall {
     return this.client?.isAvailable() === true;
   }
 
+  private async syncSessionRoots(): Promise<void> {
+    const { sessions } = await this.python.listSessions({ includeArchived: true });
+    const roots = [
+      ...new Set(
+        sessions
+          .map((session) => session.projectRoot.trim())
+          .filter((path) => path.length > 0 && !path.startsWith("remote-project:")),
+      ),
+    ];
+    await this.python.syncProjectGroupSessionRoots(roots);
+  }
+
   async call<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> {
     if (!this.isAvailable()) throw new Error("project group host unavailable");
     const input = (params ?? {}) as Record<string, unknown>;
@@ -73,6 +75,7 @@ export class ProjectGroupHost implements GroupCall {
         return { group: localGroup(result.group) } as T;
       }
       case "project.group.update": {
+        await this.syncSessionRoots();
         const result = await this.python.updateProjectGroup(
           String(input.groupId ?? ""),
           String(input.name ?? ""),

@@ -129,13 +129,11 @@ how `pnpm dev` runs beside the packaged app (D599).
 
 ```text
 ~/.pi-desktop/
- ├── python-host/host.sqlite # Python Host database
- ├── pi.sqlite               # retained legacy Rust database, read-only migration source
- ├── sessions/               # per-session transcript files (D119)
- ├── artifacts/              # plan and goal checkpoint artifacts
+ ├── python-host/
+ │   ├── host.sqlite         # Python Host database, including transcript rows
+ │   └── secrets/            # encrypted credential blobs and machine key
  ├── attachments/            # content-addressed prompt attachment blobs (main)
  ├── scratch/<sessionId>/    # session-scoped temporary files
- ├── secrets/
  ├── logs/
  │    ├── app/<category>.log
  │    ├── host/<category>.log

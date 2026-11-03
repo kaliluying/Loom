@@ -288,7 +288,7 @@ test("model ids are copyable and a configured model can carry an alias", () => {
   // The alias is edited in the Advanced body and shown beside the id.
   assert.match(pickerSource, /settings\.modelAlias/);
   assert.match(pickerSource, /updateBinding\(binding\.id, \{/);
-  // The 60-character cap counts Unicode scalars, matching host-core.
+  // The 60-character cap counts Unicode scalars.
   assert.match(pickerSource, /\[\.\.\.event\.target\.value\]\.slice\(0, 60\)/);
   assert.match(pickerSource, /provider-chosen-row-alias/);
   assert.match(styles, /\.provider-chosen-row-alias\s*\{/);

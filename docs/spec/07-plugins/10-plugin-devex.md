@@ -114,7 +114,8 @@ See [15-plugin-center.md](15-plugin-center.md).
 `check` runs authoring and package-safety checks before packing. Passing is
 necessary preparation, not proof that loading, host-version compatibility,
 permission grants, provider access, or plugin-center review will succeed. The
-Rust installer and runtime remain independent enforcement layers. It reports errors — a missing or unparseable `manifest.json`,
+Electron installer and plugin runtime remain independent enforcement layers.
+It reports errors — a missing or unparseable `manifest.json`,
 missing `main` / `ui.panel` / `manifest.renderer` / skill files, a skill path escaping the plugin
 directory, an unknown permission, a symlink, more than 2000 files, more than
 50 MB — and warnings, which do not block: high-risk permissions (every

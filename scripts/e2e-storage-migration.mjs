@@ -45,7 +45,7 @@ async function fingerprint(directory) {
   return entries;
 }
 async function closeGracefully(host) {
-  host.child.stdin.end();
+  host.child.kill("SIGTERM");
   const result = await Promise.race([
     host.exitPromise,
     new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error("host EOF timeout")), 10_000); timer.unref(); }),
@@ -59,25 +59,38 @@ try {
   await build({ entryPoints: [join(root, "apps/desktop/electron/main/storage/files.ts")],
     outfile: storageBundle, bundle: true, platform: "node", format: "esm", alias: { "original-fs": "node:fs" } });
   const storage = await import(pathToFileURL(storageBundle).href);
+  const insideProject = join(source.data, "projects", "local-project");
+  await mkdir(insideProject, { recursive: true });
   await sourceHost.start();
-  const { session } = await sourceHost.call("session.create", { title: "Migration survives restart" });
+  const { session } = await sourceHost.call("session.create", {
+    title: "Migration survives restart",
+    projectPath: insideProject,
+  });
+  const { turnId } = await sourceHost.call("session.beginTurn", {
+    sessionId: session.id,
+    owner: "storage-migration-e2e",
+  });
   const { path: sessionScratch } = await sourceHost.call("session.getScratchPath", { sessionId: session.id });
   const pasted = join(sessionScratch, "pasted", "input.txt");
   await put(pasted, "preserved user document");
-  const insideProject = join(source.data, "projects", "local-project");
   const externalProject = join(scratch, "external-project");
-  await Promise.all([mkdir(insideProject, { recursive: true }), mkdir(externalProject)]);
+  await mkdir(externalProject);
   await sourceHost.call("workspace.set", { path: insideProject });
   await sourceHost.call("project.memory.set", { path: insideProject, content: "Durable project memory" });
   const { session: projectSession } = await sourceHost.call("session.create", { title: "Project binding", projectPath: insideProject });
   await sourceHost.call("workspace.set", { path: externalProject });
-  await sourceHost.call("session.appendMessage", { sessionId: session.id, message: {
+  await sourceHost.call("session.appendMessage", { sessionId: session.id, turnId, message: {
     id: randomUUID(), role: "user", content: `Historical path: ${pasted}`, createdAt: new Date().toISOString(),
     attachments: [{ kind: "file", name: "input.txt", ref: pasted, mimeType: "text/plain" }],
   } });
   await sourceHost.call("session.queuePush", { id: randomUUID(), sessionId: session.id, principal: "user",
     inputHash: "fixture-queued-input", content: "Queued request", permissionMode: "ask",
     attachments: [{ kind: "file", name: "input.txt", ref: pasted }] });
+  await sourceHost.call("session.endTurn", {
+    turnId,
+    status: "completed",
+    createNotification: false,
+  });
   await sourceHost.call("settings.set", { language: "zh-CN", theme: "light", enterToSend: false });
   await sourceHost.call("secrets.set", { secretRef: "secret:e2e-storage-fixture", value: "temporary-fixture-credential" });
   await put(join(pluginSource, "manifest.json"), JSON.stringify({ schemaVersion: 1, id: "storage-e2e", name: "Storage fixture", version: "1.0.0", main: "main.js", permissions: [] }));
@@ -88,12 +101,17 @@ try {
   await put(join(source.data, "cache/disposable.bin"), "disposable host cache");
   await put(join(source.data, "attachments/blob"), "durable attachment bytes");
   await put(join(source.data, "logs/keep.log"), "historical diagnostic log");
+  await put(join(source.data, "sessions/legacy-rust.jsonl"), '{"type":"legacy","content":"preserved"}\n');
+  await put(join(source.data, "secrets/legacy-blob"), "retired secret bytes");
+  await put(join(source.data, "python-host/project-groups-owner-v1"), "retired ownership marker");
+  const retiredDatabases = ["pi.sqlite", "pi.sqlite-wal", "pi.sqlite-shm", "pi.sqlite.v6.bak", "pi.sqlite.rust-v27.bak"];
+  for (const name of retiredDatabases) await put(join(source.data, name), `retired ${name}`);
   await put(join(source.browser, "Local Storage/leveldb/000003.log"), "persisted renderer preferences fixture");
   await put(join(source.browser, "Partitions/plugin-fixture/Cookies"), "persisted cookie fixture");
   await put(join(source.browser, "Cache/disposable"), "disposable browser cache");
   if (process.platform !== "win32") {
     await symlink(pasted, join(sessionScratch, "absolute-link"));
-    await chmod(join(source.data, "secrets/.machine-key"), 0o600);
+    await chmod(join(source.data, "python-host/secrets/.machine-key"), 0o600);
   }
   const beforeData = await fingerprint(source.data);
   const beforeBrowser = await fingerprint(source.browser);
@@ -113,11 +131,14 @@ try {
   for (const stage of ["scanning", "copying", "verifying", "relocating", "complete"]) assert(stages.includes(stage), stage);
   assert.deepEqual(await fingerprint(source.data), beforeData, "old data profile stays byte-identical");
   assert.deepEqual(await fingerprint(source.browser), beforeBrowser, "old browser profile stays byte-identical");
+  for (const path of ["sessions", "secrets", ...retiredDatabases, "python-host/project-groups-owner-v1"]) {
+    await assert.rejects(lstat(join(next.data, path)), { code: "ENOENT" }, path);
+  }
   const movedPasted = join(next.data, "scratch", session.id, "pasted/input.txt");
   assert.equal(await readFile(movedPasted, "utf8"), "preserved user document");
   if (process.platform !== "win32") {
     assert.equal(await readlink(join(next.data, "scratch", session.id, "absolute-link")), movedPasted);
-    assert.equal((await lstat(join(next.data, "secrets/.machine-key"))).mode & 0o777, 0o600);
+    assert.equal((await lstat(join(next.data, "python-host/secrets/.machine-key"))).mode & 0o777, 0o600);
   }
   destinationHost = new PythonHost(binary, next.data);
   await destinationHost.start();
@@ -129,7 +150,7 @@ try {
   const { session: rebound } = await destinationHost.call("session.get", { id: projectSession.id });
   assert.equal(rebound.projectPath, join(next.data, "projects/local-project"));
   const { memory } = await destinationHost.call("project.memory.get", { path: join(next.data, "projects/local-project") });
-  assert.equal(memory.content, "Durable project memory");
+  assert.match(memory.content, /Durable project memory/);
   const settings = await destinationHost.call("settings.get");
   assert.equal(settings.language, "zh-CN"); assert.equal(settings.theme, "light"); assert.equal(settings.enterToSend, false);
   const { value: credential } = await destinationHost.call("secrets.getForRuntime", { secretRef: "secret:e2e-storage-fixture" });
@@ -137,7 +158,10 @@ try {
   const { plugins } = await destinationHost.call("plugins.list");
   assert.equal(plugins.find((plugin) => plugin.id === "storage-e2e").path, join(next.data, "plugins/installed/storage-e2e"));
   await closeGracefully(destinationHost);
-  const critical = ["pi.sqlite", "sessions", "secrets", "scratch", "attachments", "plugins/data", "logs"];
+  const critical = [
+    "python-host/host.sqlite", "python-host/secrets", "scratch",
+    "attachments", "plugins/data", "logs",
+  ];
   const preserved = await Promise.all(critical.map((name) => fingerprint(join(next.data, name))));
   await storage.clearCaches(next);
   assert.deepEqual(await Promise.all(critical.map((name) => fingerprint(join(next.data, name)))), preserved);

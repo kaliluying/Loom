@@ -186,7 +186,7 @@ test("main registers the three plugin dev tools as local tools", () => {
   for (const name of ["PluginScaffold", "PluginCheck", "PluginPack"]) {
     assert.ok(
       devToolsSrc.includes(`setLocalTool("${name}"`),
-      `${name} must be served by main, not host-core`,
+      `${name} must be served by main, not the Python Host`,
     );
   }
 });

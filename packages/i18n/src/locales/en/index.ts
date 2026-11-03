@@ -840,7 +840,7 @@ export const en = {
       recoverySelectExisting: "Use an existing PI-Desktop storage location",
       recoveryQuit: "Quit",
       recoveryPickerTitle: "Select an existing PI-Desktop storage location",
-      recoveryInvalid: "That folder does not contain an existing PI-Desktop data profile. Select a storage root with data/pi.sqlite or the data folder with pi.sqlite.",
+      recoveryInvalid: "That folder does not contain an existing PI-Desktop data profile. Select a storage root with data/python-host/host.sqlite or the data folder with python-host/host.sqlite.",
       recoveryPickAgain: "Choose another folder",
       stages: {
         scanning: "Scanning files",

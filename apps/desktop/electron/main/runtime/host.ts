@@ -377,8 +377,8 @@ export function createHostRuntime({
       wireHost(bridge as unknown as HostProcess);
       runtimeState.host = bridge as unknown as HostProcess;
       try {
-        const migration = await initializeProjectGroups(dataDir, pythonHost, runtimeState);
-        logger.app("runtime", "info", "project groups initialized on Python Host", { data: migration });
+        await initializeProjectGroups(pythonHost, runtimeState);
+        logger.app("runtime", "info", "project groups initialized on Python Host");
       } catch (error) {
         logger.app("runtime", "error", "Python project group initialization failed", { data: String(error) });
       }

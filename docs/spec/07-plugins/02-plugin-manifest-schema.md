@@ -74,12 +74,12 @@ type PluginManifestV1 = {
 };
 ```
 
-The SDK author type accepts a string or contact object, but the current Rust
-installer deserializes `author` as a string. Use a display string for installable
-packages. SDK validation is not an exact mirror of host installation: `main`
-is mandatory in both, while schema-version/metadata checks differ. Write
-`schemaVersion: 1` and use `check` plus actual artifact installation; do not
-interpret a permissive low-level parser as a supported compatibility contract.
+The SDK author type and current Electron Host validator both accept a display
+string or `{ name, email?, url? }` contact object. The development `check`
+command adds file and package-safety validation around the same manifest
+validator. Write `schemaVersion: 1` and use `check` plus actual artifact
+installation as the authoring workflow; the Host remains the final authority
+for loading and permissions.
 
 ## 3. UI config
 

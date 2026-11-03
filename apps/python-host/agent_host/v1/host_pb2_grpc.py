@@ -319,10 +319,10 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.FromString,
                 _registered_method=True)
-        self.ImportProjectGroups = channel.unary_unary(
-                '/agent_host.v1.HostControl/ImportProjectGroups',
-                request_serializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.SerializeToString,
-                response_deserializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.FromString,
+        self.ReplaceProjectGroupSessionRoots = channel.unary_unary(
+                '/agent_host.v1.HostControl/ReplaceProjectGroupSessionRoots',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.ReplaceProjectGroupSessionRootsRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.ReplaceProjectGroupSessionRootsResponse.FromString,
                 _registered_method=True)
         self.ListProviders = channel.unary_unary(
                 '/agent_host.v1.HostControl/ListProviders',
@@ -966,7 +966,7 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ImportProjectGroups(self, request, context):
+    def ReplaceProjectGroupSessionRoots(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -1614,10 +1614,10 @@ def add_HostControlServicer_to_server(servicer, server):
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ProjectGroupContextResponse.SerializeToString,
             ),
-            'ImportProjectGroups': grpc.unary_unary_rpc_method_handler(
-                    servicer.ImportProjectGroups,
-                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.FromString,
-                    response_serializer=agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.SerializeToString,
+            'ReplaceProjectGroupSessionRoots': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReplaceProjectGroupSessionRoots,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.ReplaceProjectGroupSessionRootsRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.ReplaceProjectGroupSessionRootsResponse.SerializeToString,
             ),
             'ListProviders': grpc.unary_unary_rpc_method_handler(
                     servicer.ListProviders,
@@ -3465,7 +3465,7 @@ class HostControl:
             _registered_method=True)
 
     @staticmethod
-    def ImportProjectGroups(request,
+    def ReplaceProjectGroupSessionRoots(request,
             target,
             options=(),
             channel_credentials=None,
@@ -3478,9 +3478,9 @@ class HostControl:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/agent_host.v1.HostControl/ImportProjectGroups',
-            agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsRequest.SerializeToString,
-            agent__host_dot_v1_dot_host__pb2.ImportProjectGroupsResponse.FromString,
+            '/agent_host.v1.HostControl/ReplaceProjectGroupSessionRoots',
+            agent__host_dot_v1_dot_host__pb2.ReplaceProjectGroupSessionRootsRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.ReplaceProjectGroupSessionRootsResponse.FromString,
             options,
             channel_credentials,
             insecure,

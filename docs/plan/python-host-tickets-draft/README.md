@@ -2,6 +2,10 @@
 
 Status: Archived planning draft; implementation authorized on 2026-10-29.
 
+> Historical planning record. Tickets 26-28 and 38 are superseded by ADR 0347
+> and ADR 0348: the current application does not support Rust Host startup or
+> import Rust Host data. Do not implement the retired migration tickets.
+
 Working tracker: [tickets](../../../.scratch/python-host-agent-foundation/README.md).
 Date: 2026-10-29
 Intended publication status after approval: `ready-for-agent`.
@@ -92,9 +96,9 @@ Intended publication status after approval: `ready-for-agent`.
 | 23 | [Continue a persisted conversation and recover its model context](23-continue-context.md) | 08, 22 |
 | 24 | [Approve a durable Plan checkpoint and execute it once](24-plan-approval.md) | 12, 14 |
 | 25 | [Trigger a scheduled request through normal Turn admission](25-scheduled-turn.md) | 06, 15 |
-| 26 | [Upgrade an existing project and conversation without losing data](26-upgrade-project-history.md) | 21, 23 |
-| 27 | [Upgrade settings and Provider secret references safely](27-upgrade-provider-settings.md) | 15, 26 |
-| 28 | [Upgrade MCP and plugin configuration and private storage](28-upgrade-extension-state.md) | 18, 20, 26 |
+| 26 | Superseded: upgrade an existing Rust project and conversation | 21, 23 |
+| 27 | Superseded: upgrade Rust settings and Provider secrets | 15, 26 |
+| 28 | Superseded: upgrade Rust MCP and plugin configuration | 18, 20, 26 |
 | 29 | [Launch the normal desktop on Python behind an explicit development choice](29-opt-in-normal-desktop.md) | 09, 13, 17, 24, 25, 27, 28 |
 | 30 | [Launch a macOS package without a developer Python installation](30-package-macos.md) | 08 |
 | 31 | [Launch a Linux package with private local Host state](31-package-linux.md) | 08 |
@@ -104,7 +108,7 @@ Intended publication status after approval: `ready-for-agent`.
 | 35 | [Make Python the default Host on accepted macOS releases](35-default-macos.md) | 29, 30 |
 | 36 | [Make Python the default Host on accepted Linux releases](36-default-linux.md) | 29, 31 |
 | 37 | [Make Python the default Host on accepted Windows releases](37-default-windows.md) | 29, 34 |
-| 38 | [Remove the replaced Rust Host path without orphaning consumers](38-retire-rust-host.md) | 35, 36, 37 |
+| 38 | [Retire the Rust Host path](38-retire-rust-host.md) (completed) | 35, 36, 37 |
 
 
 ## Initial frontier and review
@@ -122,12 +126,10 @@ Publication waits for that approval and tracker configuration. The main
 real-process seam proposed in the source specification remains the default
 recommendation; this document does not invent an earlier confirmation.
 
-macOS, Linux, and Windows default cutovers are independent tickets. Windows
-transport/Read/package work does not gate the macOS or Linux default selection.
-Rust retirement waits for every retained platform to have an accepted replacement.
-Deferring or dropping a previously supported platform requires an explicit release
-scope decision. Package smoke checks do not replace full platform capability
-parity before that platform's cutover.
+At the time of this draft, macOS, Linux, and Windows default cutovers were
+independent tickets. The supported release scope subsequently retired the
+local Windows Desktop path. Rust Host retirement is complete; current Rust data
+import is intentionally unsupported.
 
 
 ## Source user-story coverage
@@ -138,8 +140,8 @@ This is a planning map, not proof that any ticket has passed acceptance.
 |---|---|
 | 01 | 35, 36, 37, 38 |
 | 02 | 08, 29 |
-| 03 | 26, 27, 28 |
-| 04 | 26, 27, 28 |
+| 03 | Superseded by ADR 0348 |
+| 04 | Superseded by ADR 0348 |
 | 05 | 01, 21 |
 | 06 | 04, 06 |
 | 07 | 09 |

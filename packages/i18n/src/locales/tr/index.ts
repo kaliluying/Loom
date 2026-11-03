@@ -837,7 +837,7 @@ export const tr = {
       recoverySelectExisting: "Mevcut PI-Desktop depolama konumunu kullan",
       recoveryQuit: "Çıkış",
       recoveryPickerTitle: "Mevcut PI-Desktop depolama konumunu seçin",
-      recoveryInvalid: "Bu klasörde mevcut bir PI-Desktop veri profili yok. data/pi.sqlite içeren bir depolama kökü veya pi.sqlite içeren veri klasörünü seçin.",
+      recoveryInvalid: "Bu klasörde mevcut bir PI-Desktop veri profili yok. data/python-host/host.sqlite içeren bir depolama kökü veya python-host/host.sqlite içeren veri klasörünü seçin.",
       recoveryPickAgain: "Başka bir klasör seç",
       stages: {
         scanning: "Dosyalar taranıyor",

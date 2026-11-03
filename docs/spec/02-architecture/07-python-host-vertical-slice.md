@@ -1,9 +1,9 @@
 # Python Host capability migration slice
 
 - Status: Python Host is the only local Host on supported macOS/Linux desktop
-- Date: 2026-10-29
+- Date: 2026-11-03
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
-  through [0346](../../adr/0346-python-project-group-capability-migration.md)
+  through [0348](../../adr/0348-stop-rust-host-data-import.md)
 - Contract: `packages/host-protocol/proto/agent_host/v1/host.proto`
 
 ## Ownership and compatibility
@@ -13,11 +13,13 @@ Windows desktop path is unsupported; the Python Host is shipped only for the
 supported macOS/Linux Desktop path. All thirteen `configSync.*` RPCs are
 served by the Python Host
 through the current Python Host Bridge.
-The Python Host owns its SQLite database (schema version 17); it upgrades an
-isolated copy of a supported legacy Rust database before serving requests
-and never writes the original Rust database. Unknown schema
-versions and databases with unrelated tables are rejected before schema writes.
-No renderer entry or existing IPC contract changes.
+The Python Host owns its SQLite database (schema version 18) and opens only
+`python-host/host.sqlite`. Existing Python schemas upgrade in place; v18
+preserves current Python data and removes retired import bookkeeping. A
+data-root `pi.sqlite`, its transcripts, and legacy secret files are ignored and
+left untouched. Unknown schema versions, databases with unrelated tables, and
+v18 databases with residual retired migration metadata are rejected before
+schema writes. No renderer entry or existing renderer IPC contract changes.
 
 Electron Main is the sole direct production client in the target architecture.
 The development Node runner uses the same client and scenario for diagnostics;
@@ -32,15 +34,16 @@ Schema version 2 adds `project_groups`, `project_group_roots`, and
 `project_group_settings` to the Python database. Opening an existing version 1
 database creates one stable single-root group per distinct Session
 `project_root`, preserving the canonical path and Session rows; the migration
-does not touch the Rust database or require an empty store. Group ids remain
+does not import retired Rust data or require an empty store. Group ids remain
 stable across Host restart. Root rows are ordered, position zero is always the
 primary root, and settings preserve the supported shared instructions and
 structured memory contract.
 
 The Python control plane exposes the corresponding `ListProjectGroups`,
 `CreateProjectGroup`, `UpdateProjectGroup`, `RenameProjectGroup`, memory,
-instructions, and context RPCs. The trusted Electron Main client maps these
-messages to the existing project-group shape. Creation accepts only existing
+instructions, context, and `ReplaceProjectGroupSessionRoots` RPCs. The trusted
+Electron Main client maps these messages to the existing project-group shape.
+Creation accepts only existing
 directories. Updating may retain an already-owned missing root so an unmounted
 project can be repaired, but a new root must exist and a root cannot belong to
 another group. Removing the primary requires an explicit retained primary;
@@ -55,13 +58,11 @@ move an active operation to another project. Host archive/restore is not
 introduced: the existing renderer-local archive/restore presentation remains
 unchanged. Electron Main now routes local project-group CRUD, memory,
 instructions, and context through the Python Host after Python Host startup.
-Main persists ownership intent at
-`python-host/project-groups-owner-v1` before importing. The marker, or an
-existing `python-host/host.sqlite` from a pre-marker development build, prevents
-local fallback even if a cold Main restart cannot start Python or import groups.
-Once ownership intent exists, the project-group capability is unavailable on
-Python failure and the workspace snapshot is cleared until the Host lifecycle
-recovers it. The Python runtime is the only local macOS/Linux desktop entry.
+Main installs the project-group route only after Python Host starts. A startup
+failure leaves the capability unavailable and clears the workspace snapshot
+until the Host lifecycle recovers it. There is no Rust import, ownership marker,
+or local fallback path. The Python runtime is the only local macOS/Linux desktop
+entry.
 
 The current macOS/Linux migration inventory records the Config Sync Host RPC
 group as Python-owned:
@@ -79,12 +80,12 @@ The gRPC boundary explicitly maps desktop `createdAt`, `updatedAt` and
 `lastOpenedAtMs`. List/create/update/rename responses map them back before
 reaching the existing desktop IPC contract.
 
-The Python project-group Session-root marker is a replaceable snapshot. Main
+The Python project-group Session-root table is a replaceable snapshot. Main
 refreshes it through the Python Host before each local group-root update, so
 Sessions created, moved, or deleted after startup cannot bypass or permanently
-block detach protection. Import payloads are bounded to 8 MiB and the gRPC
-receive limit is larger than that bound to allow the Store to reject oversized
-snapshots.
+block detach protection. `ReplaceProjectGroupSessionRoots` atomically replaces
+the snapshot; its payload is bounded to 8 MiB and the gRPC receive limit is
+larger than that bound so the Store can reject oversized snapshots.
 
 ## Local trust and lifecycle
 
@@ -138,7 +139,7 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The schema version 17 `idempotency`
+there is no successful partial command. The schema version 18 `idempotency`
 table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.

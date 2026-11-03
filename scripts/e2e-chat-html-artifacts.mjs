@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real transcript clicks, Rust storage, preload IPC and native HTML guests.
+// Real transcript clicks, Python Host storage, preload IPC and native HTML guests.
 // Only the loopback model fixture receives requests; all session data is synthetic.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";

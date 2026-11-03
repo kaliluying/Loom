@@ -163,100 +163,89 @@ def test_project_group_retains_detached_root_history_and_clears_it_when_readded(
         store.close()
 
 
-def test_import_project_groups_is_idempotent_and_protects_rust_session_roots(tmp_path: Path) -> None:
+def test_project_group_session_root_snapshot_can_be_replaced(tmp_path: Path) -> None:
     primary = tmp_path / "primary"
     member = tmp_path / "member"
     primary.mkdir()
     member.mkdir()
     store = HostStore(tmp_path / "host.sqlite")
-    payload = {
-        "id": "group_stable",
-        "name": "Imported",
-        "primaryPath": str(primary),
-        "roots": [
-            {"path": str(primary), "name": "primary", "position": 0},
-            {"path": str(member), "name": "member", "position": 1},
-        ],
-        "createdAt": 10,
-        "updatedAt": 20,
-        "pinned": True,
-        "lastOpenedAt": 20,
-        "detachedPaths": [],
-        "memory": {"content": "Remember", "entries": [], "updatedAt": 20},
-        "instructions": "Use both roots.",
-    }
     try:
-        first = store.import_project_groups("rust-project-groups-v1", [payload], [str(member)])
-        assert first == {"imported": 1, "alreadyComplete": False}
-        assert store.list_project_groups()[0]["id"] == "group_stable"
-        assert store.get_project_group_instructions("group_stable") == "Use both roots."
+        group = store.create_project_group("Workspace", [str(primary), str(member)])
+        store.replace_project_group_session_roots([str(member)])
         with pytest.raises(PermissionError, match="still used"):
-            store.update_project_group("group_stable", "Imported", [str(primary)])
-        assert store.import_project_groups("rust-project-groups-v1", [], []) == {
-            "imported": 0,
-            "alreadyComplete": True,
-        }
+            store.update_project_group(group["id"], "Workspace", [str(primary)])
+
+        store.replace_project_group_session_roots([])
+        updated = store.update_project_group(group["id"], "Workspace", [str(primary)])
+        assert updated["detachedPaths"] == [str(member.resolve())]
     finally:
         store.close()
 
 
-def test_import_project_groups_rejects_conflicting_existing_id(tmp_path: Path) -> None:
-    root = tmp_path / "root"
+def test_schema_v18_drops_retired_import_metadata_without_losing_python_data(tmp_path: Path) -> None:
+    root = tmp_path / "project"
     root.mkdir()
-    store = HostStore(tmp_path / "host.sqlite")
+    db = tmp_path / "host.sqlite"
+    store = HostStore(db)
+    group = store.create_project_group("Workspace", [str(root)])
+    store.close()
+
+    with sqlite3.connect(db) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE host_migrations (
+                migration_id TEXT PRIMARY KEY, completed_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE migration_checkpoints (
+                migration_id TEXT PRIMARY KEY, completed INTEGER NOT NULL
+            );
+            PRAGMA user_version = 17;
+            """
+        )
+
+    reopened = HostStore(db)
     try:
-        existing = store.create_project_group("Existing", [str(root)])
-        conflicting = {
-            "id": existing["id"],
-            "name": "Imported",
-            "primaryPath": str(root),
-            "roots": [{"path": str(root), "name": "root", "position": 0}],
-            "createdAt": existing["createdAt"],
-            "updatedAt": existing["updatedAt"],
-            "pinned": False,
-            "lastOpenedAt": existing["lastOpenedAt"],
-            "detachedPaths": [],
-            "memory": {"content": "", "entries": [], "updatedAt": 0},
-            "instructions": "",
+        assert reopened.list_project_groups()[0]["id"] == group["id"]
+        tables = {
+            row[0]
+            for row in reopened._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
         }
-        with pytest.raises(ValueError, match="conflicts with existing id"):
-            store.import_project_groups("rust-project-groups-v1", [conflicting], [])
+        assert "host_migrations" not in tables
+        assert "migration_checkpoints" not in tables
+        assert reopened._connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     finally:
-        store.close()
+        reopened.close()
 
 
-def test_completed_import_replaces_session_root_snapshot(tmp_path: Path) -> None:
-    primary = tmp_path / "primary"
-    member = tmp_path / "member"
-    primary.mkdir()
-    member.mkdir()
-    store = HostStore(tmp_path / "host.sqlite")
-    payload = {
-        "id": "group_stable",
-        "name": "Imported",
-        "primaryPath": str(primary),
-        "roots": [
-            {"path": str(primary), "name": "primary", "position": 0},
-            {"path": str(member), "name": "member", "position": 1},
-        ],
-        "createdAt": 10,
-        "updatedAt": 20,
-        "pinned": False,
-        "lastOpenedAt": 20,
-        "detachedPaths": [],
-        "memory": {"content": "", "entries": [], "updatedAt": 0},
-        "instructions": "",
-    }
-    try:
-        store.import_project_groups("rust-project-groups-v1", [payload], [str(member)])
-        with pytest.raises(PermissionError, match="still used"):
-            store.update_project_group("group_stable", "Imported", [str(primary)])
-        assert store.import_project_groups("rust-project-groups-v1", [], []) == {
-            "imported": 0,
-            "alreadyComplete": True,
-        }
-        assert store.update_project_group("group_stable", "Imported", [str(primary)])["detachedPaths"] == [
-            str(member.resolve())
-        ]
-    finally:
-        store.close()
+def test_schema_v18_rejects_residual_retired_import_metadata(tmp_path: Path) -> None:
+    db = tmp_path / "host.sqlite"
+    HostStore(db).close()
+
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "CREATE TABLE host_migrations (migration_id TEXT PRIMARY KEY)"
+        )
+
+    with pytest.raises(ValueError, match="supported Python Host schema"):
+        HostStore(db)
+
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 18
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'host_migrations'"
+        ).fetchone()
+
+
+def test_retired_rust_database_is_rejected_without_modification(tmp_path: Path) -> None:
+    db = tmp_path / "pi.sqlite"
+    with sqlite3.connect(db) as connection:
+        connection.executescript("CREATE TABLE projects (id TEXT PRIMARY KEY); PRAGMA user_version = 27;")
+
+    with pytest.raises(ValueError, match="supported Python Host schema"):
+        HostStore(db)
+
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert connection.execute("SELECT name FROM sqlite_master WHERE name = 'projects'").fetchone()

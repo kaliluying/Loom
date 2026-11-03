@@ -837,7 +837,7 @@ export const ko = {
       recoverySelectExisting: "기존 PI-Desktop 저장 위치 사용",
       recoveryQuit: "종료",
       recoveryPickerTitle: "기존 PI-Desktop 저장 위치 선택",
-      recoveryInvalid: "이 폴더에 기존 PI-Desktop 데이터 프로필이 없습니다. data/pi.sqlite가 있는 저장소 루트 또는 pi.sqlite가 있는 데이터 폴더를 선택하세요.",
+      recoveryInvalid: "이 폴더에 기존 PI-Desktop 데이터 프로필이 없습니다. data/python-host/host.sqlite가 있는 저장소 루트 또는 python-host/host.sqlite가 있는 데이터 폴더를 선택하세요.",
       recoveryPickAgain: "다른 폴더 선택",
       stages: {
         scanning: "파일 검색 중",

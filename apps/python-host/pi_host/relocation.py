@@ -338,32 +338,6 @@ def _replace_json(path: Path, roots: Roots, record: Callable[[Any], bool] | None
     ))
 
 
-def _rewrite_transcript(path: Path, roots: Roots) -> None:
-    if not path.exists():
-        return
-    if path.is_symlink() or not path.is_file():
-        raise RelocationError(f"relocation metadata is not a regular file: {path}")
-    lines = path.read_bytes().splitlines(keepends=True)
-    output: list[bytes] = []
-    changed = False
-    for line in lines:
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            if not line.endswith(b"\n"):
-                output.append(line)
-                break
-            raise RelocationError(f"parse relocation transcript: {path}")
-        if roots.stored_record(value):
-            ending = b"\r\n" if line.endswith(b"\r\n") else b"\n"
-            output.append(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode() + ending)
-            changed = True
-        else:
-            output.append(line)
-    if changed:
-        _replace_file(path, lambda temporary: temporary.write_bytes(b"".join(output)))
-
-
 def _rewrite_queue(value: Any, roots: Roots) -> bool:
     if not isinstance(value, list):
         raise RelocationError("invalid relocation persistence queue")
@@ -474,6 +448,7 @@ def _rewrite_database(path: Path, roots: Roots) -> None:
         for table, column in (
             ("turn_queue", "attachments_json"), ("scheduled_tasks", "config_json"),
             ("project_groups", "detached_paths_json"), ("project_group_settings", "memory_json"),
+            ("turn_messages", "message_json"),
         ):
             _rewrite_database_json_column(connection, tables, roots, table, column)
         if "kv" in tables and {"ns", "key", "value_json"} <= _table_columns(connection, "kv"):
@@ -564,13 +539,6 @@ def relocate(source: Path, destination: Path) -> None:
     if canonical_source == canonical_destination or canonical_source in canonical_destination.parents or canonical_destination in canonical_source.parents:
         raise RelocationError("relocation roots must be disjoint")
     roots = Roots(source, destination)
-    sessions = destination / "sessions"
-    if sessions.is_dir() and not sessions.is_symlink():
-        for path in sessions.iterdir():
-            if path.suffix == ".jsonl":
-                _rewrite_transcript(path, roots)
-            elif path.name.endswith(".inflight.json"):
-                _replace_json(path, roots, roots.stored_record)
     for name in ("session-message-outbox.json", "session-message-outbox.dead-letter.json"):
         _replace_json(destination / name, roots, lambda value: _rewrite_queue(value, roots))
     capabilities = destination / "agent-capabilities"
@@ -578,10 +546,7 @@ def relocate(source: Path, destination: Path) -> None:
         for name in ("mcp", "skills", "subagents", "subagent-builtins"):
             _rewrite_capability_state(capabilities / f"{name}.json", roots)
     _rewrite_plugin_registry(destination / "plugins" / "registry.json", roots)
-    # New local profiles use Python Host's private database; keep the legacy
-    # root database path for profiles that have not crossed the migration yet.
-    for database in (destination / "python-host" / "host.sqlite", destination / "pi.sqlite"):
-        _rewrite_database(database, roots)
+    _rewrite_database(destination / "python-host" / "host.sqlite", roots)
 
 
 def main() -> int:

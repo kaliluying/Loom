@@ -1,6 +1,6 @@
-# 04. 数据存储（旧 Rust schema v27 导入格式）
+# 04. 数据存储（历史 Rust schema v27）
 
-> 历史契约：下文描述已退役 Rust Host 的数据库与文件格式，仅用于安全、只读导入；它不是当前 Python Host schema 或实现契约。当前所有权与迁移行为见 [Python Host 文档](../../../../apps/python-host/README.md) 和 [Python Host 迁移规格](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)。
+> 历史参考：下文仅用于追溯已退役 Rust Host 的数据库与文件格式。当前应用不读取、复制、升级、导入或改写该数据库；它不是当前 Python Host schema 或实现契约。当前所有权与迁移行为见 [Python Host 文档](../../../../apps/python-host/README.md) 和 [Python Host 迁移规格](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)。
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/04-data-storage) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
@@ -35,11 +35,11 @@ blob directory, new file cleanup lifecycle or lossy image transform is added.
 
 ## 0. 所有权决定
 
-**Python Host 独家拥有其 SQLite、转录文件、Plan/Goal 工件、队列记录与 shell 设置。
-旧 Rust Host 数据库 `pi.sqlite` 仅作为只读迁移来源。**
+**Python Host 独家拥有其 SQLite（含转录行）、Plan/Goal 工件、队列记录与 shell 设置。
+旧 Rust Host 数据库、转录与密钥会被忽略并保持原样。**
 
-- Node pi sidecar 不直接打开数据库或转录文件
-- Electron main 不直接写入 DB 或转录文件
+- Node pi sidecar 不直接打开数据库
+- Electron main 不直接写入 DB
 - 所有持久应用程序数据 - 会话、设置、提供程序、计划任务、
   工件、通知、审核 — 通过主机 RPC。 （v1 违规
   已修复：以前位于 Electron 拥有的计划任务
@@ -74,17 +74,11 @@ Python Host 之前被解析为绝对路径。
 
 ```text
 ~/.pi-desktop/
- ├── python-host/host.sqlite # Python Host database
- ├── pi.sqlite            # retained legacy Rust database, read-only migration source
- ├── pi.sqlite.v6.bak     # archived pre-v7 database (D119 breaking reset)
- ├── pi.sqlite.v8.bak     # exact readable backup before v8→v15 destructive work
- ├── pi.sqlite.v9.bak     # exact readable backup before v9→v15 destructive work
- ├── pi.sqlite.v10.bak    # exact readable backup before v10→v15 destructive work
- ├── sessions/            # transcript file store (D119) — Python Host only
- │    ├── <sessionId>.jsonl           # live transcript (header + messages)
- │    ├── <sessionId>.revisions.jsonl # regenerate branches, append-only
- │    └── <sessionId>.inflight.json   # streaming reply checkpoint (D299), transient
- ├── secrets/             # encrypted secret blobs + .machine-key (unchanged)
+ ├── python-host/
+ │   ├── host.sqlite      # 当前数据库（WAL：+ -wal/-shm）— 仅由 Python Host 写入
+ │   └── secrets/         # 加密密钥数据与 .machine-key
+ ├── session-message-outbox.json        # 当前持久追加队列
+ ├── session-message-outbox.dead-letter.json
  ├── attachments/         # content-addressed blobs (sha256 name), refs from messages
  ├── plugins/             # code + data + registry.json (unchanged, spec 07-11)
  ├── logs/                # NDJSON app/<category>, host/<category>, agent/<category> logs
@@ -105,11 +99,15 @@ Python Host 之前被解析为绝对路径。
                           # orphans only, never by age
 ```
 
-一个数据库文件保持跨实体写入事务性（例如会话+
-一次提交中的转+工件）。数据库存储**没有大的有效负载**：消息
-内容存在于 `sessions/` 中，附件和工具输出超出限制
+一个数据库文件保持跨实体写入事务性（例如会话、回合与工件在同一提交中）。
+消息行保存在 Python Host 数据库中；附件和工具输出超出限制
 [16-tool-result-limits](/zh-CN/spec/03-runtime/16-tool-result-limits) 存在于磁盘上，已引用
 由 path/hash 提供。
+
+升级后的 profile 仍可能保留旧的根 `sessions/`、根 `secrets/`、
+`python-host/project-groups-owner-v1`，以及已知的根 `pi.sqlite`
+数据库/WAL/锁/备份文件。它们可供旧版本或人工恢复使用，但当前启动不会读取或改写它们，
+存储迁移也不会复制它们。
 
 ### 2.0 消息拥有的评论快照 (ADR 0043)
 

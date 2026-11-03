@@ -21,8 +21,8 @@ register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta
 const { createAgentHostBridge } = await import("../apps/desktop/electron/main/agent-host-bridge.ts");
 const { registerAgentIpc } = await import("../apps/desktop/electron/main/ipc/agent-ipc.ts");
 const { createSessionCoordination } = await import("../apps/desktop/electron/main/runtime/session-coordination.ts");
-// Rust's Windows known-folder lookup ignores HOME/USERPROFILE. Refuse before
-// Host startup rather than risk touching real global agent documents.
+// The local Python Host supports macOS and Linux only. Refuse before Host
+// startup rather than risk touching real global agent documents.
 if (process.platform === "win32") throw new Error("Send now E2E requires Linux/macOS HOME isolation; no Host or registry writes were attempted.");
 const root = mkdtempSync(join(tmpdir(), "pi-send-now-e2e-"));
 const dataDir = join(root, "data");

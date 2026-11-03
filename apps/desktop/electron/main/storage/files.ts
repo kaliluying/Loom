@@ -22,6 +22,14 @@ const BROWSER_CACHE_PATHS = ["Cache", "Code Cache", "GPUCache", "DawnCache", "Sh
 // skips the same names: the lock belongs to the installation anchor, not to the
 // copied `browser/` root.
 const excluded = (name: string) => name === STORAGE_PREFERENCE_FILE || name.startsWith("Singleton") || name === "lockfile" || /^\.storage-.*\.tmp$/.test(name);
+const retiredRustDatabase = (name: string) =>
+  /^pi\.sqlite(?:-(?:wal|shm|journal|lock)|\.(?:v\d+|rust-v\d+)\.bak)?$/.test(name);
+const retiredRustData = (root: string, directory: string, name: string) => {
+  const path = relative(root, join(directory, name));
+  return path === "sessions" || path === "secrets"
+    || path === join("python-host", "project-groups-owner-v1")
+    || retiredRustDatabase(path);
+};
 export function contains(parent: string, child: string): boolean {
   const part = relative(parent, child);
   return !part || (!part.startsWith(`..${sep}`) && part !== ".." && !isAbsolute(part));
@@ -52,16 +60,22 @@ export async function validateTarget(path: string, source: StorageRoots, anchor:
 }
 
 type Entry = { from: string; to: string; kind: "file" | "directory" | "link"; bytes: number; mode: number; link?: string };
-async function inventory(from: string, to: string, entries: Entry[], browser = false): Promise<void> {
+async function inventory(
+  from: string,
+  to: string,
+  entries: Entry[],
+  browserRoot?: string,
+  skip?: (directory: string, name: string) => boolean,
+): Promise<void> {
   const info = await lstat(from);
   if (info.isSymbolicLink()) {
     entries.push({ from, to, kind: "link", bytes: 0, mode: info.mode, link: await readlink(from) });
   } else if (info.isDirectory()) {
     entries.push({ from, to, kind: "directory", bytes: 0, mode: info.mode });
     for (const name of await readdir(from)) {
-      if (browser && excluded(name)) continue;
+      if ((from === browserRoot && excluded(name)) || skip?.(from, name)) continue;
       // Installation metadata is excluded only at the browser root.
-      await inventory(join(from, name), join(to, name), entries);
+      await inventory(join(from, name), join(to, name), entries, browserRoot, skip);
     }
   } else if (info.isFile()) {
     entries.push({ from, to, kind: "file", bytes: info.size, mode: info.mode });
@@ -126,9 +140,13 @@ export async function migrateFiles(input: {
   const entries: Entry[] = [];
   const state: StorageProgress = { stage: "scanning", completedBytes: 0, totalBytes: 0, completedFiles: 0, totalFiles: 0 };
   progress({ ...state });
-  if (await optionalStat(source.data)) await inventory(await realpath(source.data), next.data, entries);
+  if (await optionalStat(source.data)) {
+    const data = await realpath(source.data);
+    await inventory(data, next.data, entries, undefined, (directory, name) => retiredRustData(data, directory, name));
+  }
   else entries.push({ from: source.data, to: next.data, kind: "directory", bytes: 0, mode: 0o700 });
-  await inventory(await realpath(source.browser), next.browser, entries, true);
+  const browser = await realpath(source.browser);
+  await inventory(browser, next.browser, entries, browser);
   state.totalBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
   state.totalFiles = entries.filter((entry) => entry.kind !== "directory").length;
   const links = entries.filter((entry) => entry.kind === "link");

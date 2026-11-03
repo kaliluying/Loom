@@ -69,20 +69,24 @@ test("first-install validation handles several missing source ancestors", async 
   await assert.rejects(stat(join(value.directory, "not initialized")), { code: "ENOENT" });
 });
 
-test("existing conversations migrate to a newly selected destination without changing originals", async () => {
+test("current Python Host data migrates to a newly selected destination without changing originals", async () => {
   const { source, target } = await fixture();
-  await mkdir(join(source.data, "sessions"), { recursive: true });
-  await writeFile(join(source.data, "sessions", "conversation.jsonl"), "existing conversation\n");
+  await mkdir(join(source.data, "python-host", "secrets"), { recursive: true });
+  await writeFile(join(source.data, "python-host", "host.sqlite"), "existing database");
+  await writeFile(join(source.data, "python-host", "secrets", ".machine-key"), "current key");
+  await writeFile(join(source.data, "session-message-outbox.json"), "[]");
   await writeFile(join(source.browser, "Preferences"), '{"fixture":true}');
   const selected = await storage.validateTarget(target, source, source.browser);
   let relocated = false;
   const next = await storage.migrateFiles({ source, target: selected, anchor: source.browser, id: randomUUID(), progress: () => {}, relocate: async (from, to) => {
     assert.equal(from, source.data);
-    assert.equal(await readFile(join(to, "sessions", "conversation.jsonl"), "utf8"), "existing conversation\n");
+    assert.equal(await readFile(join(to, "python-host", "host.sqlite"), "utf8"), "existing database");
+    assert.equal(await readFile(join(to, "python-host", "secrets", ".machine-key"), "utf8"), "current key");
+    assert.equal(await readFile(join(to, "session-message-outbox.json"), "utf8"), "[]");
     relocated = true;
   } });
   assert.equal(relocated, true);
-  assert.equal(await readFile(join(source.data, "sessions", "conversation.jsonl"), "utf8"), "existing conversation\n");
+  assert.equal(await readFile(join(source.data, "python-host", "host.sqlite"), "utf8"), "existing database");
   assert.equal(await readFile(join(next.browser, "Preferences"), "utf8"), '{"fixture":true}');
 });
 

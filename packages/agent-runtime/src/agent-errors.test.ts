@@ -759,5 +759,9 @@ describe("classifyAgentError", () => {
       retriable: true,
       details: { origin: "host" },
     });
+
+    expect(classifyAgentError(new Error("host-core is unavailable")).code).toBe(
+      "PROVIDER_ERROR",
+    );
   });
 });

@@ -3374,7 +3374,7 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
 
 - **前提条件**：已构建的 Electron 桌面应用、随应用提供的 models.dev 目录，以及未配置
   提供商的全新临时 profile。探针仅使用合成的 `authKind: none` 提供商，不启动 Agent 回合。
-- **步骤**：1）通过 Rust Host API 创建 800 个空的持久化会话，分配到最多十三个已知模型 ID。
+- **步骤**：1）通过 Python Host API 创建 800 个空的持久化会话，分配到最多十三个已知模型 ID。
   2）夹具创建完成后，通过渲染器 preload 桥并发请求八次会话列表。
   3）读取期间测量 Electron Main 定时器间隔，以及渲染器到 Main 的版本 IPC 延迟。
   4）比较所有返回的会话 ID 和能力字段。
@@ -6898,7 +6898,7 @@ eleven-tool-round desktop paths are verified by
   `PI_DESKTOP_DATA_DIR`）。6）退出应用，确认没有残留进程，然后再启动一次。
 - **预期**：步骤 1–3 不会创建第二个窗口、托盘图标、Python Host、agent sidecar 或
   日志文件：已有窗口被恢复并聚焦，重复的进程退出，运行中实例的会话列表、进行中
-  的轮次和 `pi.sqlite` 都不受影响。步骤 4 作为面向自有数据目录的独立实例正常
+  的轮次和 `python-host/host.sqlite` 都不受影响。步骤 4 作为面向自有数据目录的独立实例正常
   启动。步骤 5 同样正常启动：开发构建使用自己的 `userData` 与
   `~/.pi-desktop-dev`，既不等待也不打扰正在运行的正式版。步骤 6 干净地启动单个
   实例，证明锁在退出时释放，不会留下过期阻塞。
@@ -9089,7 +9089,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - Reopen the Composer model menu: groups follow the provider order. Restart the
   host and renderer and verify persistence. Check English and Chinese labels.
 - Automated: `pnpm test:e2e:provider-order` runs the real settings component,
-  sandboxed preload, provider IPC registrar, and an isolated Rust host. It uses
+  sandboxed preload, provider IPC registrar, and an isolated Python Host. It uses
   synthetic Chromium pointer/key events and test providers without credentials;
   model-catalog/OAuth discovery is stubbed and no provider requests are sent.
 - Host unit tests cover no metadata, disabled/plugin rows, new/deleted IDs,
@@ -9504,7 +9504,7 @@ Follow the [current S3 acceptance scenario](/spec/06-delivery/04-e2e-test-plan#e
 - **Acceptance:** Configured image generation/editing, safe cancellation and persistence.
 - **Milestone:** Post-MVP.
 - **Status:** Automated by `scripts/e2e-image-generation.mjs` and
-  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Rust/stdio/HTTP/files,
+  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Python Host/stdio/HTTP/files,
   UI test uses real Chromium and production components with API-boundary fixtures.
 
 | Scenario | Acceptance | Specification | Automation |
@@ -9546,7 +9546,7 @@ Follow the [current S3 acceptance scenario](/spec/06-delivery/04-e2e-test-plan#e
 - **Acceptance:** C / F — task configuration and persistence.
 - **Milestone:** Maintenance.
 - **Status:** `node scripts/e2e-scheduled-hourly-update.mjs` exercises the real
-  Rust host, permission path, stdio and SQLite; no model inference or desktop UI.
+  Python Host, permission path, stdio and SQLite; no model inference or desktop UI.
 
 ### E2E-SCHEDULED-manual-workspace-binding
 
@@ -9563,7 +9563,7 @@ Follow the [current S3 acceptance scenario](/spec/06-delivery/04-e2e-test-plan#e
 - **Milestone:** Maintenance.
 - **Status:** Automated by `node --experimental-strip-types
   scripts/e2e-scheduled-workspace.mjs`, using production Electron dispatch and
-  real Rust/stdio/SQLite. Only external inference is replaced with an observer.
+  real Python Host/stdio/SQLite. Only external inference is replaced with an observer.
 
 #### E2E-PROVIDER-stored-binding-array-reads-entry-by-entry：存储的模型绑定数组逐条读取
 

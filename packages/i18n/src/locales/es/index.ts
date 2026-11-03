@@ -828,7 +828,7 @@ export const es = {
       recoverySelectExisting: "Usar una ubicación de almacenamiento de PI-Desktop existente",
       recoveryQuit: "Salir",
       recoveryPickerTitle: "Seleccionar una ubicación de almacenamiento de PI-Desktop existente",
-      recoveryInvalid: "Esa carpeta no contiene un perfil de datos de PI-Desktop. Selecciona una raíz con data/pi.sqlite o la carpeta de datos con pi.sqlite.",
+      recoveryInvalid: "Esa carpeta no contiene un perfil de datos de PI-Desktop. Selecciona una raíz con data/python-host/host.sqlite o la carpeta de datos con python-host/host.sqlite.",
       recoveryPickAgain: "Elegir otra carpeta",
       stages: {
         scanning: "Analizando archivos",

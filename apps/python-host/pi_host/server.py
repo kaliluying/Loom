@@ -304,7 +304,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             server_principal="python-host",
             capabilities=[
                 "sessions", "workspace.read", "workspace.search", "workspace.write", "workspace.edit", "workspace.shell", "capabilities.revoke", "events.snapshot",
-                "events.subscribe", "project.groups", "project.groups.import", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
+                "events.subscribe", "project.groups", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
                 "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
                 "browser", "mcp", "mcp.servers", "mcp.call", "plugin", "plugin.call", "credentials.plugin",
                 "config-sync",
@@ -464,39 +464,12 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except (ValueError, OSError) as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
-    async def ImportProjectGroups(self, request, context):
+    async def ReplaceProjectGroupSessionRoots(self, request, context):
         await self._authorize(context)
         try:
-            groups = []
-            for entry in request.groups:
-                if not entry.HasField("group"):
-                    raise ValueError("project group import is missing a group")
-                group = entry.group
-                groups.append({
-                    "id": group.id,
-                    "name": group.name,
-                    "primaryPath": group.primary_path,
-                    "roots": [
-                        {"path": root.path, "name": root.name, "position": root.position}
-                        for root in group.roots
-                    ],
-                    "createdAt": group.created_at_ms,
-                    "updatedAt": group.updated_at_ms,
-                    "pinned": group.pinned,
-                    "lastOpenedAt": group.last_opened_at_ms,
-                    "legacy": group.legacy,
-                    "detachedPaths": list(group.detached_paths),
-                    "memory": json.loads(entry.memory_json) if entry.memory_json else {},
-                    "instructions": entry.instructions,
-                })
-            result = self._store.import_project_groups(
-                request.migration_id, groups, list(request.session_roots)
-            )
-            return host_pb2.ImportProjectGroupsResponse(
-                imported=result["imported"],
-                already_complete=result["alreadyComplete"],
-            )
-        except (TypeError, json.JSONDecodeError, ValueError, OSError) as error:
+            self._store.replace_project_group_session_roots(list(request.session_roots))
+            return host_pb2.ReplaceProjectGroupSessionRootsResponse(replaced=True)
+        except (TypeError, ValueError, OSError) as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
     async def CreateSession(self, request, context):
@@ -2370,9 +2343,9 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
                     socket.unlink()
                 else:
                     raise RuntimeError("Python Host is already running at the socket")
-        store = HostStore(database, database_locked=True, protected_paths=(socket, Path(f"{socket}.lock")))
-        # Group migration is bounded by the Store, but must be large enough to
-        # carry a realistic multi-project snapshot before that validation runs.
+        store = HostStore(database, protected_paths=(socket, Path(f"{socket}.lock")))
+        # The Store bounds the Session-root snapshot, but the transport must
+        # admit a realistic multi-project snapshot before that validation runs.
         server = grpc.aio.server(options=[("grpc.max_receive_message_length", 16 * 1024 * 1024)])
         servicer = HostControlServicer(
             store,

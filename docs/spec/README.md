@@ -10,7 +10,7 @@ feature in the current app. The current implementation adds Goal contracts,
 standalone MCP/Skills/Subagents, plugin marketplace and launcher flows, session
 import, scheduled tasks, next-turn composer configuration, and host-owned
 session collaboration messages. The Python Host uses authenticated local gRPC
-and storage schema v17 (see `00-baseline.md` and the Python Host slice).
+and storage schema v18 (see `00-baseline.md` and the Python Host slice).
 
 ## Quick entry
 
@@ -89,7 +89,7 @@ docs/spec/
    `.pi/plan/*.md` artifact; title/question stay structured in
    `plan_approvals`, approval opens the artifact, is approve/reject only, and
    expires after 30 absolute minutes with `PLAN_APPROVAL_TIMEOUT`
-9. Python Host RPC and storage schema v17 are authoritative for Plan/Goal
+9. Python Host RPC and storage schema v18 are authoritative for Plan/Goal
    checkpoints, `plan_approvals` execution fields, startup interruption, shell
    identity, and host-owned session collaboration. v11 withdraws the A2A method
    domain added in v10.

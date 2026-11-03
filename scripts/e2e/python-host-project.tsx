@@ -177,7 +177,7 @@ globalThis.projectEditProbe = async () => {
     savedGroup?.roots.length === 2 &&
     savedGroup?.roots[0]?.path === config.memberPath &&
     savedGroup?.roots[1]?.path === config.primaryPath;
-  const importedSettings = memory.memory.content === "Imported project memory" &&
+  const importedSettings = memory.memory.entries?.[0]?.content === "Imported project memory" &&
     instructions.content === "Imported project instructions";
   await api.saveProjectGroupInstructions(config.groupId, "Updated project instructions");
   await api.saveProjectGroupMemory(config.groupId, [

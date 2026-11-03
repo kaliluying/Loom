@@ -394,6 +394,7 @@ Each ADR includes:
 | 0337 | [Keep the request prefix stable across delegation settlements](0337-stable-prompt-prefix-across-delegation.md) | Accepted (supersedes ADR 0279 §9) |
 | 0345 | [Durable Python Host turn queue and cancellation](0345-python-host-durable-turn-queue-and-cancellation.md) | Accepted for implementation |
 | 0346 | [Migrate project groups to Python Host authority](0346-python-project-group-capability-migration.md) | Accepted |
-| 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Accepted |
+| 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Superseded in part by ADR 0348 |
+| 0348 | [Stop importing retired Rust Host data](0348-stop-rust-host-data-import.md) | Accepted for implementation |
 
 | model-reasoning-effort-override | [Model reasoning effort override](model-reasoning-effort-override.md) | Proposed |

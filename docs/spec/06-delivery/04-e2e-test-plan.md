@@ -555,8 +555,10 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
 - **Steps:** Through the production Settings page, choose/cancel a destination,
   confirm/retry migration, and confirm cache/backup cleanup. Seed a real host with
   sessions, queued attachments, project metadata, credentials and a local installed
-  plugin. Stop it, copy with the production migration service, invoke the real Rust
-  offline relocation process, and reopen the host. Seed default/persistent Chromium
+  plugin. Add retired root `sessions/`, root `secrets/`, the project-group ownership
+  marker, and representative `pi.sqlite*` files. Stop it, copy with the production
+  migration service, invoke the production Python Host offline relocation, and
+  reopen the host. Seed default/persistent Chromium
   localStorage, execute the production cold bootstrap in real Electron, restart with
   its pointer, clear caches, and then separately remove old backups.
 - **Expected:** Data and browser source paths are visible, confirmation receives
@@ -564,14 +566,15 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   failures allow recovery. Copy/verification/path-relocation progress is localized
   and uses a sandboxed nonpersistent window. Host data, credential decryption,
   installed plugin locations, main localStorage and plugin persistent storage
-  survive migration/restart. Cache cleanup preserves durable state; backup cleanup
-  retains active data and the stable bootstrap pointer. Filesystem regression tests
+  survive migration/restart. Retired Rust paths remain byte-identical in the source
+  and are absent from the destination. Cache cleanup preserves durable state; backup
+  cleanup retains active data and the stable bootstrap pointer. Filesystem regression tests
   reject unsafe targets, redirecting links, wrong ownership and active-root overlap.
 - **Missing default root recovery:** Run `node scripts/e2e-storage-bootstrap.mjs`
   with the managed default data root absent. Stub the native choice and folder
   dialogs at the Electron API boundary, then exercise both decisions in isolated
   launches: creating a fresh default profile, and selecting an existing storage
-  root containing `data/pi.sqlite`. Confirm the pointer is normalized only after
+  root containing `data/python-host/host.sqlite`. Confirm the pointer is normalized only after
   the selected action succeeds, the selected database remains byte-for-byte
   intact, and dismissing the choice leaves the pointer unchanged. Also compare
   Windows path variants with slash and case differences in the offline regression
@@ -1334,8 +1337,8 @@ Each scenario is documented in this format:
 Every code-bearing change must pass the E2E suites relevant to its regression
 surface on a candidate that already contains the latest `origin/main`, before
 the request branch is pushed and the pull request is opened. Code-bearing
-changes include Renderer, Electron Main, Preload, Agent Runtime, Rust
-host-core, sessions, transcripts, plans, plugins, MCP, permissions,
+changes include Renderer, Electron Main, Preload, Agent Runtime, Python
+Host, sessions, transcripts, plans, plugins, MCP, permissions,
 provider/model runtime, persistence, process lifecycle, packaging/runtime
 startup, and build or CI behavior that affects application execution.
 Documentation-only changes are exempt when they do not alter executable
@@ -1350,8 +1353,8 @@ the candidate.
 
 Task-candidate E2E runs from the request worktree after the candidate is
 prepared, but uses the host development environment already provisioned in the
-primary checkout. Reuse the compatible Node/pnpm toolchain, `node_modules`,
-Electron, Rust/Cargo targets, package-manager stores, build caches, and ignored
+primary checkout. Reuse the compatible Node/pnpm and Python Host toolchains,
+`node_modules`, Electron, package-manager stores, build caches, and ignored
 configuration by reference or link when needed.
 
 Do not run `pnpm install`, `npm install`, or create a second dependency/runtime
@@ -3254,7 +3257,7 @@ identify the platform validation still needed.
   `node scripts/e2e-composer-ime-stack.mjs` exercises the real React editor,
   completion controller and keyboard/mouse acceptance in isolated Electron.
   `node scripts/e2e-composer-mcp.mjs` uses production sidecar transport, an
-  isolated Rust Host, a real stdio MCP child and a local SSE model fixture.
+  isolated Python Host, a real stdio MCP child and a local SSE model fixture.
   It verifies the sixth tool executes without ToolSearch and its server-only
   nonce reaches the next model request. These fixtures do not prove a real
   provider's tool choice or remote MCP health.
@@ -6681,7 +6684,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Preconditions**: A built Electron desktop, the bundled models.dev catalog,
   and a fresh temporary profile with no configured providers. The probe uses
   only a synthetic `authKind: none` provider and never starts an Agent turn.
-- **Steps**: 1) Create 800 empty durable sessions through the Rust Host API,
+- **Steps**: 1) Create 800 empty durable sessions through the Python Host API,
   distributed over up to thirteen known model IDs. 2) After fixture creation,
   request eight session lists concurrently through the renderer preload bridge.
   3) Measure Electron Main timer gaps and renderer-to-Main version IPC latency
@@ -7980,7 +7983,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      assistant output stays readable through the system CJK fallback tier, and
      the sidebar plus startup-splash logos render crisply on a HiDPI display.
 - **Expected**: Each macOS package contains exactly one bundled agent sidecar,
-  one Rust host matching its declared architecture, and only configured
+  one Python Host bundle matching its declared architecture, and only configured
   Chromium locale packs. The release output contains both native macOS
   architectures, DMG/ZIP artifacts, and one merged updater feed. Each macOS
   DMG and ZIP carries its standard `-arm64` or `-x64` architecture marker, and
@@ -12239,11 +12242,11 @@ This test plan spec is accepted when:
   app is running, start a development build (the `dev` script, with no
   `PI_DESKTOP_DATA_DIR`). 6) Quit the app, confirm no process remains, and
   launch once more.
-- **Expected**: Steps 1–3 never create a second window, tray icon, host-core,
+- **Expected**: Steps 1–3 never create a second window, tray icon, Python Host,
   agent sidecar, or log file: the existing window is restored and focused, the
   duplicate process exits, and the running instance's session list, in-flight
-  turn, and `pi.sqlite` are untouched. Step 4 starts normally as an independent
-  instance against its own data directory. Step 5 also starts normally: the
+  turn, and `python-host/host.sqlite` are untouched. Step 4 starts normally as
+  an independent instance against its own data directory. Step 5 also starts normally: the
   development build takes its own `userData` and `~/.pi-desktop-dev`, so it
   neither waits for nor disturbs the running packaged app. Step 6 starts a clean
   single instance, proving the lock is released on exit and never leaves a stale
@@ -17631,7 +17634,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - Reopen the Composer model menu: groups follow the provider order. Restart the
   host and renderer and verify persistence. Check English and Chinese labels.
 - Automated: `pnpm test:e2e:provider-order` runs the real settings component,
-  sandboxed preload, provider IPC registrar, and an isolated Rust host. It uses
+  sandboxed preload, provider IPC registrar, and an isolated Python Host. It uses
   synthetic Chromium pointer/key events and test providers without credentials;
   model-catalog/OAuth discovery is stubbed and no provider requests are sent.
 - Host unit tests cover no metadata, disabled/plugin rows, new/deleted IDs,
@@ -18016,7 +18019,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** Configured image generation/editing, safe cancellation and persistence.
 - **Milestone:** Post-MVP.
 - **Status:** Automated by `scripts/e2e-image-generation.mjs` and
-  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Rust/stdio/HTTP/files,
+  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Python Host/stdio/HTTP/files,
   UI test uses real Chromium and production components with API-boundary fixtures.
 
 | Scenario | Acceptance | Specification | Automation |
@@ -18067,7 +18070,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** C / F — task configuration and persistence.
 - **Milestone:** Maintenance.
 - **Status:** `node scripts/e2e-scheduled-hourly-update.mjs` exercises the real
-  Rust host, permission path, stdio and SQLite; no model inference or desktop UI.
+  Python Host, permission path, stdio and SQLite; no model inference or desktop UI.
 
 ### E2E-SCHEDULED-manual-workspace-binding
 
@@ -18084,7 +18087,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Milestone:** Maintenance.
 - **Status:** Automated by `node --experimental-strip-types
   scripts/e2e-scheduled-workspace.mjs`, using production Electron dispatch and
-  real Rust/stdio/SQLite. Only external inference is replaced with an observer.
+  real Python Host/stdio/SQLite. Only external inference is replaced with an observer.
 
 ### E2E-SESSION-temporary-attachment-fork: Preview and independent branch inputs
 

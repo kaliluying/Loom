@@ -10,4 +10,5 @@
 - [ ] Use existing project UI through Main and Host persistence, including existing archive/restore and supported root-edit workflows.
 - [ ] Scope changes cannot silently widen old grants, move an active operation to another project, or detach roots still owned by Sessions.
 - [ ] Exercise create/edit/reopen, invalid roots, restart, and an attempted cross-project Read using real temporary directories.
-- [ ] Only Python owns the new project domain; shipped Rust data is unchanged until the explicit upgrade tickets run.
+- [ ] Only Python owns the project domain; retired Rust data is never read,
+  imported, or modified.

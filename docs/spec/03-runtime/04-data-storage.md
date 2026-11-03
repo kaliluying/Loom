@@ -1,9 +1,9 @@
-# 04. Data Storage (legacy Rust schema v27 import format)
+# 04. Data Storage (historical Rust schema v27)
 
-> Historical contract: sections below describe the retired Rust Host database
-> and filesystem format retained for safe, read-only import. They are not the
-> current Python Host schema or implementation contract. Current ownership and
-> migration behavior is documented in [the Python Host package](../../../apps/python-host/README.md)
+> Historical reference: sections below describe the retired Rust Host database
+> and filesystem format for version archaeology only. The current application
+> does not read, copy, upgrade, import, or modify that database. Current ownership
+> and migration behavior is documented in [the Python Host package](../../../apps/python-host/README.md)
 > and [the Python Host migration slice](../02-architecture/07-python-host-vertical-slice.md).
 
 
@@ -36,12 +36,13 @@ blob directory, new file cleanup lifecycle or lossy image transform is added.
 
 ## 0. Ownership decision
 
-**Python Host owns `python-host/host.sqlite` exclusively, together with the
-transcript file store, Plan/Goal artifacts, queue records, and shell settings.
-The former Rust Host database at `pi.sqlite` is a read-only migration source.**
+**Python Host owns `python-host/host.sqlite` exclusively, together with its
+SQLite transcript rows, Plan/Goal artifacts, queue records, and shell settings.
+The former Rust Host database, transcripts, and secrets are ignored and left
+untouched.**
 
-- Node pi sidecar does not open the DB or transcript files directly
-- Electron main does not write DB or transcript files directly
+- Node pi sidecar does not open the DB directly
+- Electron main does not write the DB directly
 - All persistent app data — sessions, settings, providers, scheduled tasks,
   artifacts, notifications, audit — goes through Python Host RPC. (v1 violation
   fixed: scheduled tasks previously lived in an Electron-owned
@@ -144,12 +145,15 @@ resolves the nearest existing ancestor without creating an unused old profile.
 This does not recreate an unavailable custom storage volume during startup.
 
 The retired Rust Host's offline `--relocate-data` command is not part of the
-current storage migration. The Python Host imports a consistent SQLite snapshot
-from `pi.sqlite` into `python-host/host.sqlite`, upgrades only that copy, and
-reads legacy Session transcripts from the original `sessions/` directory. The
-source database and transcript files remain untouched as recovery data. An
-incomplete or unrecognized migration fails closed without replacing either
-copy. The Python Host is the sole SQLite writer after migration.
+current storage migration. Storage relocation cold-copies the current application
+profile and rewrites absolute paths only in `python-host/host.sqlite`, current
+outbox state, and other supported profile metadata. Root `sessions/`, root
+`secrets/`, the retired project-group ownership marker, and a data-root
+`pi.sqlite` with its known WAL/lock/backup names are excluded: they remain
+untouched in the source and are absent from the destination. Nested files with
+lookalike names are not excluded. The Python Host opens and upgrades only its own
+database; incomplete validation fails closed without publishing the destination.
+The Python Host remains the sole current SQLite writer after relocation.
 
 Only after validation/relocation succeeds is the flushed bootstrap pointer
 atomically replaced. Errors keep the old profile active and visible in settings;
@@ -159,8 +163,9 @@ selected volume refuses startup rather than creating a blank profile elsewhere.
 If the managed installation's default data root is missing, startup pauses before
 loading app services and offers two recovery choices: create a fresh default data
 root or select an existing PI-Desktop storage root. The selected location must
-contain `data/pi.sqlite` or be the data directory containing `pi.sqlite`; its
-pointer is written only after validation. A sibling `browser/` directory is used
+contain `data/python-host/host.sqlite` or be the data directory containing
+`python-host/host.sqlite`; its pointer is written only after validation. A
+sibling `browser/` directory is used
 when present, otherwise the installation's current browser root is retained.
 Dismissal exits without changing the pointer or creating a profile. Missing custom
 roots and pending cache/backup maintenance continue to refuse startup. A queued
@@ -198,18 +203,10 @@ to an absolute path before it reaches Python Host as a child-process variable.
 ```text
 ~/.pi-desktop/
  ├── python-host/
- │   └── host.sqlite      # current index database (WAL: + -wal/-shm) — Python Host only
- ├── pi.sqlite            # optional legacy Rust migration source; preserved
- ├── pi.sqlite.v6.bak     # archived pre-v7 database (D119 breaking reset)
- ├── pi.sqlite.v8.bak     # exact readable backup before v8→v15 destructive work
- ├── pi.sqlite.v9.bak     # exact readable backup before v9→v15 destructive work
- ├── pi.sqlite.v10.bak    # exact readable backup before v10→v15 destructive work
- ├── sessions/            # transcript file store (D119); legacy files are read during import
-│    ├── <sessionId>.jsonl           # live transcript (header + messages)
-│    ├── <sessionId>.jsonl.layout    # disposable, versioned byte-offset cache
-│    ├── <sessionId>.revisions.jsonl # regenerate branches, append-only
- │    └── <sessionId>.inflight.json   # streaming reply checkpoint (D299), transient
- ├── secrets/             # encrypted secret blobs + .machine-key (unchanged)
+ │   ├── host.sqlite      # current database (WAL: + -wal/-shm) — Python Host only
+ │   └── secrets/         # encrypted secret blobs + .machine-key
+ ├── session-message-outbox.json        # current durable append queue
+ ├── session-message-outbox.dead-letter.json
  ├── config-sync/         # encrypted sync base/pending bundles
  ├── attachments/         # content-addressed blobs (sha256 name), refs from messages
  ├── plugins/             # code + data + registry.json (unchanged, spec 07-11)
@@ -230,13 +227,17 @@ to an absolute path before it reaches Python Host as a child-process variable.
                           # orphans only, never by age
 ```
 
-One database file keeps cross-entity writes transactional (e.g. session +
-turn + artifact in one commit). The DB stores **no large payloads**: message
+One database file keeps cross-entity writes transactional (e.g. session, turn
+and artifact in one commit). Message rows live in the Python Host database;
+attachments and tool outputs beyond the limits of
+[16-tool-result-limits](16-tool-result-limits.md) live on disk, referenced by
+path/hash.
 
-turn + artifact in one commit). The DB stores **no large payloads**: message
-content lives in `sessions/`, attachments and tool outputs beyond the limits
-of [16-tool-result-limits](16-tool-result-limits.md) live on disk, referenced
-by path/hash.
+An upgraded profile may still contain the retired root `sessions/`, root
+`secrets/`, `python-host/project-groups-owner-v1`, and known root `pi.sqlite`
+database/WAL/lock/backup names. They remain available to an older release or
+manual recovery, but no current startup reads or rewrites them and storage
+relocation does not copy them.
 
 ### 1.3 Portable configuration sync
 

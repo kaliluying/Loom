@@ -1,6 +1,6 @@
 # ADR 0347: Retire Rust Host in favor of Python Host
 
-- Status: Accepted
+- Status: Superseded in part by ADR 0348
 - Date: 2026-11-03
 
 ## Context
@@ -24,6 +24,10 @@ transcripts are not modified or deleted. Incomplete or unrecognized migration
 state fails closed and preserves both copies. This decision does not add local
 Windows Host support or change the Python Host gRPC contract.
 
+> Superseded by ADR 0348: the current application no longer imports Rust Host
+> data. A data-root `pi.sqlite` and its legacy transcripts are ignored and left
+> untouched; only `python-host/host.sqlite` is opened.
+
 ## Consequences
 
 - Rust sources, Cargo manifests, Rust CI, and Rust release steps are removed.
@@ -31,8 +35,7 @@ Windows Host support or change the Python Host gRPC contract.
 - Existing Rust data remains recoverable in its original location after migration.
 - A Python Host regression can affect all local host responsibilities; Python
   unit and desktop integration coverage are release gates.
-- The legacy Rust schema importer remains compatibility code, not an active
-  Rust runtime.
+- The legacy Rust schema importer was later removed by ADR 0348.
 
 ## Supersedes
 

@@ -4,7 +4,7 @@
 - Date: `2026-10-08`
 - Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + protocol v11 + schema v16 + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + app update delivery + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
-- Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347)
+- Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
 > (D001–D033). `0.4.0` absorbs the Codex visual-parity decision series
@@ -108,10 +108,12 @@
 > cancellation, or process shutdown; per-tool execution timeouts remain.
 
 > ADR 0347 retires the frozen Rust Host implementation. Supported macOS/Linux
-> Desktop builds use Python Host as the sole local Host and SQLite owner; the
-> legacy `pi.sqlite` database and JSONL transcripts are migrated from a
-> consistent copy without modifying or deleting the originals. Local Windows
-> Host support remains unsupported.
+> Desktop builds use Python Host as the sole local Host and SQLite owner.
+> ADR 0348 stops Rust Host data import: the current application ignores a
+> data-root `pi.sqlite` and legacy transcripts, opens only
+> `python-host/host.sqlite`, and upgrades existing Python schemas in place to
+> v18. Retired Rust files remain untouched for an older release or manual
+> recovery. Local Windows Host support remains unsupported.
 >
 > The current post-baseline amendments add the P0/P1 host-owned plugin session
 > API, explicit project ids, host-owned session refresh, and the opt-in local MCP
@@ -130,7 +132,7 @@
 5. Docs / issues / commits language: **English primary**
 6. Agent engine: **pi (`pi-ai` + `pi-agent-core`)**
 7. Backend Host: **Python Host**; the original Rust Host decision is retired
-   by ADR 0347
+   by ADR 0347 and its data importer is retired by ADR 0348
 8. Agent loop location: **Node/TypeScript pi sidecar** (not renderer)
 9. Electron main role: **thin orchestrator**
 10. Bridge: **preload IPC only for renderer**
@@ -230,7 +232,7 @@ details:
 1. shared Plan/session/shell contracts and protocol v10
 2. schema v10 migration, immutable plan artifacts, and the `plan_approvals`
    execution fields/startup fence
-3. Rust-authoritative Plan policy, shell identity, and process cancellation
+3. Historical Rust Host Plan policy, shell identity, and process cancellation
 4. one-Agent SubmitPlan/approval/execution state transitions
 5. renderer artifact approval, shell selection, and EN/zh-CN UX
 6. focused migration, policy, streaming, timeout, recovery, and rendered

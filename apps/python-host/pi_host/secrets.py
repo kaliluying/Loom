@@ -25,7 +25,7 @@ def secret_ref_for_credential(credential_type: str, credential_id: str, purpose:
 
 
 class SecretStore:
-    """Encrypted file-based secret store compatible with Rust Host blobs."""
+    """Encrypted file-based secret store owned by the Python Host."""
 
     def __init__(self, data_dir: Path) -> None:
         self.dir = Path(data_dir) / "secrets"

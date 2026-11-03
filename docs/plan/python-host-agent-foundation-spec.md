@@ -1,6 +1,14 @@
 # Python Host migration for a general Agent foundation
 
-Status: Archived planning draft; implementation authorized on 2026-10-29.
+Status: Archived historical planning draft. Superseded by ADR 0347 and ADR
+0348 after Python Host became the only supported Host and Rust data import was
+retired.
+
+> This document records the migration plan as it existed on 2026-10-29.
+> Statements below that Rust Host is the current default, that Rust data must
+> be migrated, or that Windows Host support remains a target of the current
+> delivery do not describe the current product. Current behavior is defined by
+> the baseline, Python Host specs, and ADR 0348.
 
 Working tracker: [spec](../../.scratch/python-host-agent-foundation/spec.md).
 Date: 2026-10-29
@@ -337,9 +345,8 @@ Passing the first Read scenario alone is not completion.
 - This is a synthesis of the decisions already accepted in the conversation
   and ADRs 0338-0344, not a replacement for the executable contract or proof
   that the target architecture has shipped.
-- Current normal startup still uses the Rust Host. Its frozen architecture
-  remains the shipped baseline; the Python design and isolated implementation
-  are the explicitly scoped migration track.
+- At the time of this plan, normal startup still used the Rust Host. Current
+  supported macOS/Linux startup uses Python Host only.
 - The first slice uses Python schema version 1 and a separate database. Its
   Snapshot currently returns at most 256 events; event subscription pages
   contain at most 128 events. It retains history and is not yet a complete
@@ -347,7 +354,7 @@ Passing the first Read scenario alone is not completion.
 - Session creation and grant creation are not yet idempotent. The existing
   `tool.succeeded` lifecycle event is not a complete security Audit Event.
   No installer, Windows transport, normal Renderer workflow, or Rust data
-  migration has been accepted by the existing slice tests.
+  migration had been accepted by the existing slice tests.
 - The reviewed slice remains uncommitted in its dedicated request worktree.
   The local repository has no configured remote or project skill tracker/
   triage configuration. This document is an unpublished review draft; its

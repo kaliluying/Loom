@@ -4,7 +4,7 @@ from pi_host.store import HostStore
 
 
 def test_collaboration_delivery_and_completion_are_durable(tmp_path):
-    store = HostStore(tmp_path / "pi.sqlite")
+    store = HostStore(tmp_path / "host.sqlite")
     parent = store.create_session(str(tmp_path), "Parent")
     child = store.create_session(str(tmp_path), "Child")
 

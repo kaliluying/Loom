@@ -1,11 +1,10 @@
-import { createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
 import { assertLinuxGlibcSupported } from "./linux-glibc.ts";
-import { prepareLegacyHostDatabase } from "./legacy-host-database.ts";
 import { PythonHostClient } from "./python-host-client.ts";
 import { getModuleDirectory } from "./module-path.ts";
 
@@ -125,17 +124,12 @@ export class PythonHostProcess {
     const socketPath = join(runtimeDir, "host.sock");
     const dbPath = join(runtimeDir, "host.sqlite");
 
-    const legacyDatabasePath = join(this.options.dataDir, "pi.sqlite");
-    prepareLegacyHostDatabase(legacyDatabasePath, dbPath);
     const authToken = randomBytes(32).toString("hex");
     const pythonBin = resolvePythonBinary(root);
     const builtinPlugins = resolveBuiltinPluginsDir();
     const pythonEnv: NodeJS.ProcessEnv = {
       ...process.env,
       PYTHONPATH: root,
-      ...(existsSync(legacyDatabasePath)
-        ? { PI_DESKTOP_LEGACY_SESSIONS_DIR: join(this.options.dataDir, "sessions") }
-        : {}),
       ...(builtinPlugins ? { PI_DESKTOP_BUILTIN_PLUGINS_DIR: builtinPlugins } : {}),
     };
     delete pythonEnv.PYTHONHOME;
@@ -175,45 +169,12 @@ export class PythonHostProcess {
       await client.connect();
       await client.handshake("electron-main", "pi-desktop-python-host");
       this.client = client;
-      await this.migrateLegacySecrets(client);
       return client;
     } catch (error) {
       client.close();
       await this.dispose();
       throw error;
     }
-  }
-
-  private async migrateLegacySecrets(client: PythonHostClient): Promise<void> {
-    try {
-      const secretsDir = join(this.options.dataDir, "secrets");
-      const machineKeyPath = join(secretsDir, ".machine-key");
-      if (!existsSync(machineKeyPath)) return;
-      const machineKey = readFileSync(machineKeyPath);
-      if (machineKey.length !== 32) return;
-
-      const { providers } = await client.listProviders(true).catch(() => ({ providers: [] }));
-      for (const provider of providers) {
-        const secretRef = `secret:provider:${provider.id}:api_key`;
-        const hash = createHash("sha256").update(secretRef).digest("hex");
-        const secretFile = join(secretsDir, `${hash}.bin`);
-        if (!existsSync(secretFile)) continue;
-        try {
-          const raw = readFileSync(secretFile, "utf8").trim();
-          const blob = Buffer.from(raw, "base64");
-          if (blob.length < 28) continue;
-          const nonce = blob.subarray(0, 12);
-          const tag = blob.subarray(blob.length - 16);
-          const ciphertext = blob.subarray(12, blob.length - 16);
-          const decipher = createDecipheriv("aes-256-gcm", machineKey, nonce);
-          decipher.setAuthTag(tag);
-          const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-          if (plain) {
-            await client.setProviderSecret(provider.id, plain).catch(() => {});
-          }
-        } catch {}
-      }
-    } catch {}
   }
 
   async dispose(): Promise<void> {

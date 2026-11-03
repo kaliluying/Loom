@@ -318,7 +318,8 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 | 0312 | [会话级 Todo 清单](/adr/0312-session-scoped-todo-checklist) | 已接受实施 |
 | registry-header-variable-spelling | [Remote header variables accept the registry's `{name}` spelling](/adr/registry-header-variable-spelling) | Proposed |
 | 0346 | [Python Host 项目组能力迁移](/adr/0346-python-project-group-capability-migration) | 已接受 |
-| 0347 | [退役 Rust Host 并迁移至 Python Host](/adr/0347-retire-rust-host) | 已接受 |
+| 0347 | [退役 Rust Host 并迁移至 Python Host](/adr/0347-retire-rust-host) | 部分被 ADR 0348 取代 |
+| 0348 | [停止导入已退役的 Rust Host 数据](/adr/0348-stop-rust-host-data-import) | 已接受实施 |
 
 ## 什么时候看 ADR
 

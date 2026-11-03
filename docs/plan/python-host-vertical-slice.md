@@ -1,10 +1,16 @@
 # Python Host vertical slice
 
+> Historical plan. The migration described here completed; supported
+> macOS/Linux desktop builds now use Python Host only. Rust Host startup, data
+> import, and migration compatibility were retired by ADR 0347 and ADR 0348.
+> References below to the Rust Host being the default describe the state when
+> this slice was planned.
+
 ## Goal
 
-Introduce the Python Host without changing the shipped Rust Host path. The
-slice proves the cross-language control boundary and the first durable,
-permissioned capability before migrating existing behavior.
+Introduce the Python Host alongside the then-shipped Rust Host. The completed
+slice proved the cross-language control boundary and the first durable,
+permissioned capability before later slices replaced the Rust runtime.
 
 ## Contract
 
@@ -35,12 +41,13 @@ The slice includes:
    Revision. Event subscription, cancellation, reconnect, token rotation and
    database recovery are exercised across an actual Host process restart.
 4. A real Electron Main process runs the same flow using the same gRPC client
-   module. The current Rust Host remains the default until the replacement is
-   validated against the full existing contract.
+   module. At the time of this slice, the Rust Host remained the default until
+   the replacement was validated against the full existing contract.
 
 ## Not in this slice
 
-- Replacing Rust Host startup or SQLite data.
+- Replacing Rust Host startup or SQLite data. Those follow-up changes were
+  completed by ADR 0347 and ADR 0348.
 - Turn/Task/Lease execution ownership beyond the Session and ToolCall fields.
 - MCP, plugins, Shell, Write, browser, network and credential capabilities.
 - Remote Host transport.
@@ -55,7 +62,7 @@ The executable contract and limits are recorded in the
 The shared process scenario is `scripts/e2e/python-host-scenario.mts`; both
 Node and the isolated Electron Main entry execute it. The Electron profile,
 socket, SQLite database, and fixture project are temporary and independent of
-the user's installed application and Rust data.
+the user's installed application.
 
 The request branch is `codex/python-host-vslice`, based on local baseline
 `319b140310580cbd0d7f6e8594f3dad240801867`. This reinitialized repository has no
@@ -81,8 +88,8 @@ user's request.
 
 The request worktree contains the tested changes and remains uncommitted.
 There is no remote main or PR integration candidate to validate. No normal
-desktop UI, packaged installer, Windows transport, Rust data migration or real
-Provider was exercised.
+desktop UI, packaged installer, Windows transport, retired Rust data migration,
+or a real Provider was exercised.
 
 ## Reference adaptation
 

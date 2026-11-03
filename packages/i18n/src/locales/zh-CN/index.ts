@@ -833,7 +833,7 @@ export const zhCN = {
       recoverySelectExisting: "使用已有的 PI-Desktop 存储目录",
       recoveryQuit: "退出",
       recoveryPickerTitle: "选择已有的 PI-Desktop 存储目录",
-      recoveryInvalid: "所选目录不包含现有的 PI-Desktop 数据。请选择包含 data/pi.sqlite 的存储根目录，或直接选择包含 pi.sqlite 的数据目录。",
+      recoveryInvalid: "所选目录不包含现有的 PI-Desktop 数据。请选择包含 data/python-host/host.sqlite 的存储根目录，或直接选择包含 python-host/host.sqlite 的数据目录。",
       recoveryPickAgain: "重新选择目录",
       stages: {
         scanning: "扫描文件",

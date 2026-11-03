@@ -7,7 +7,7 @@
 - 日期：`2026-10-08`
 - 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + protocol v11 + schema v15 + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + app update delivery + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
-- 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役）
+- 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
 > (D001–D033)。 `0.4.0` 吸收了 Codex 视觉平价决策系列
@@ -87,8 +87,10 @@
 ## 冻结的决定
 
 > ADR 0347 退役了冻结基线中的 Rust Host 实现。当前支持的 macOS/Linux 桌面版
-> 由 Python Host 独占本地 Host 与 SQLite；旧 `pi.sqlite` 和 JSONL 转录从一致快照迁移，
-> 原始文件不会被修改或删除。Windows 本地 Host 仍不受支持。
+> 由 Python Host 独占本地 Host 与 SQLite。ADR 0348 已停止 Rust Host 数据导入：
+> 当前程序忽略数据根目录下的 `pi.sqlite` 和旧转录，只打开
+> `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v18。旧 Rust
+> 文件保持不变，供旧版本程序或人工恢复使用。Windows 本地 Host 仍不受支持。
 
 1.产品名称：**PI-Desktop**
 2. 桌面外壳：**Electron**
@@ -96,7 +98,7 @@
 4. UI语言默认：**英语**
 5. 文档/问题/提交语言：**英语为主**
 6. Agent 引擎：**pi (`pi-ai` + `pi-agent-core`)**
-7. 后端主机：**Python Host**；原 Rust Host 决策已退役（ADR 0347）
+7. 后端主机：**Python Host**；原 Rust Host 决策已退役（ADR 0347），其数据导入已退役（ADR 0348）
 8. Agent循环位置：**Node/TypeScript pi sidecar**（不是渲染器）
 9. Electron主要作用：**瘦编排器**
 10. 桥： **preload IPC 仅适用于渲染器**

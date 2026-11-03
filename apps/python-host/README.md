@@ -66,7 +66,7 @@ original result. These commands share a Host-wide key namespace: changing the
 operation, intended Session, canonical project, effective title, or capability
 returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
 legacy creation behavior. Command state, lifecycle event, and retry result
-commit together in the current schema version 17 database, which migrates existing
+commit together in the current schema version 18 database, which migrates existing
 version 1 databases without assuming an empty store. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
 
@@ -81,13 +81,12 @@ authorization stay unchanged when a group is edited, so changing group roots
 cannot widen an existing grant or move an active operation. The isolated
 Electron harness exercises the real ProjectsPage through preload and Main,
 with temporary roots, Host restart, and Main/Host connection markers.
-Local project groups in the normal desktop use the Python route after database
-migration. Main refreshes the Python Session-root snapshot
-before each local group-root update, and migration payloads are bounded to 8 MiB.
-Main persists ownership intent before import; this marker or a preexisting
-Python database prevents stale local state across a cold Main restart.
-Desktop timestamps are converted explicitly to and from protobuf millisecond
-fields for import and all project-group responses.
+Local project groups use only the Python route. Main refreshes the Python
+Session-root snapshot before each local group-root update. The
+`ReplaceProjectGroupSessionRoots` payload is bounded to 8 MiB and replaces the
+snapshot atomically. There is no Rust import, ownership marker, or local fallback
+path. Desktop timestamps are converted explicitly to and from protobuf
+millisecond fields for every project-group response.
 
 Running Turns use a Session/optional Task/Runtime Generation/owner scoped
 lease. Electron Main is the only relay for renewal and explicit reconnect;

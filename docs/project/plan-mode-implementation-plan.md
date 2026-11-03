@@ -17,7 +17,7 @@ planner, model, service, permission mode, or security sandbox.
 
 Plan exposes Read, Glob, Grep, BrowserPreview, Bash, CompactContext,
 EnterPlanMode, and SubmitPlan. Write, Edit, plugin tools, and unknown tools are
-denied by Rust host-core. Bash follows the selected permission mode, so Plan is
+denied by the Host. Bash follows the selected permission mode, so Plan is
 planning intent rather than strict read-only security.
 
 `SubmitPlan(title, markdown, question)` is the only tool in its assistant batch.
@@ -46,7 +46,7 @@ bounded to 1-300 seconds, and cancellation shuts down the full process tree.
 
 | Concept | Values | Authority |
 |---|---|---|
-| Durable operating mode | `agent`, `plan` | Rust host SQLite |
+| Durable operating mode | `agent`, `plan` | Python Host SQLite |
 | Live Plan state | `planning`, `awaiting_approval`, `inactive`, `stopped` | Host/runtime projection |
 | Approval action | `approve`, `reject` | Host RPC |
 | Approval status | `pending`, `approved`, `rejected`, `expired`, `interrupted` | `plan_approvals.status` |

@@ -144,8 +144,11 @@ test("missing default data can adopt an existing storage root before boot", { ti
   const value = await fixture(t, { dataMissing: true }); resetHarness(value.anchor);
   const recovered = join(value.root, "existing-storage");
   const recoveredRoots = { data: join(recovered, "data"), browser: join(recovered, "browser") };
-  await Promise.all([mkdir(recoveredRoots.data, { recursive: true }), mkdir(recoveredRoots.browser, { recursive: true })]);
-  await put(join(recoveredRoots.data, "pi.sqlite"), "existing database");
+  await Promise.all([
+    mkdir(join(recoveredRoots.data, "python-host"), { recursive: true }),
+    mkdir(recoveredRoots.browser, { recursive: true }),
+  ]);
+  await put(join(recoveredRoots.data, "python-host", "host.sqlite"), "existing database");
   await put(join(recoveredRoots.browser, "Local Storage/current"), "browser state");
   const file = join(value.anchor, storage.STORAGE_PREFERENCE_FILE);
   storage.writeStoragePreferences(file, { version: 1, roots: value.roots, backups: [] });
@@ -158,7 +161,7 @@ test("missing default data can adopt an existing storage root before boot", { ti
   assert.deepEqual(prepared.preferences.roots, recoveredRoots);
   assert.deepEqual(storage.readStoragePreferences(file, value.roots).roots, recoveredRoots);
   assert.deepEqual(harness.paths, [["sessionData", recoveredRoots.browser]]);
-  assert.equal(await readFile(join(recoveredRoots.data, "pi.sqlite"), "utf8"), "existing database");
+  assert.equal(await readFile(join(recoveredRoots.data, "python-host", "host.sqlite"), "utf8"), "existing database");
   assert.equal(await readFile(join(recoveredRoots.browser, "Local Storage/current"), "utf8"), "browser state");
   assert.equal(await exists(value.roots.data), false);
 });
@@ -166,8 +169,8 @@ test("missing default data can adopt an existing storage root before boot", { ti
 test("recovery can select a data directory and keep the installation browser profile", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t, { dataMissing: true }); resetHarness(value.anchor);
   const recoveredData = join(value.root, "recovered-data");
-  await mkdir(recoveredData);
-  await put(join(recoveredData, "pi.sqlite"), "existing database");
+  await mkdir(join(recoveredData, "python-host"), { recursive: true });
+  await put(join(recoveredData, "python-host", "host.sqlite"), "existing database");
   const file = join(value.anchor, storage.STORAGE_PREFERENCE_FILE);
   storage.writeStoragePreferences(file, { version: 1, roots: value.roots, backups: [] });
   harness.selection = recoveredData;
@@ -176,7 +179,7 @@ test("recovery can select a data directory and keep the installation browser pro
   const prepared = await storage.prepareStorage(value.roots.data, false);
 
   assert.deepEqual(prepared.preferences.roots, { data: recoveredData, browser: value.roots.browser });
-  assert.equal(await readFile(join(recoveredData, "pi.sqlite"), "utf8"), "existing database");
+  assert.equal(await readFile(join(recoveredData, "python-host", "host.sqlite"), "utf8"), "existing database");
   assert.deepEqual(harness.paths, [["sessionData", value.roots.browser]]);
 });
 
@@ -237,48 +240,81 @@ test("missing default data does not bypass pending storage maintenance", { timeo
 test("cold migration copies real data, verifies hashes, preserves secret permissions and reports stages", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
   const payload = Buffer.from(Array.from({ length: 8192 }, (_, index) => index % 251));
-  await put(join(value.roots.data, "sessions/chat.jsonl"), payload);
-  await put(join(value.roots.data, "secrets.json"), "encrypted-test-secret", 0o600);
+  await put(join(value.roots.data, "attachments/blob"), payload);
+  await put(join(value.roots.data, "python-host/secrets/.machine-key"), "machine-key", 0o600);
   await chmod(value.roots.data, 0o700);
   await put(join(value.roots.browser, "Local Storage/leveldb/test.ldb"), "browser state");
   await put(join(value.roots.browser, storage.STORAGE_PREFERENCE_FILE), "bootstrap pointer");
   for (const name of installLockNames) await put(join(value.roots.browser, name), "installation lock");
   const events = []; const relocations = [];
   const next = await migrate(value, { progress: (event) => events.push(event), relocate: async (...roots) => relocations.push(roots) });
-  assert.equal(hash(await readFile(join(next.data, "sessions/chat.jsonl"))), hash(payload));
-  assert.equal((await lstat(join(next.data, "secrets.json"))).mode & 0o777, 0o600);
+  assert.equal(hash(await readFile(join(next.data, "attachments/blob"))), hash(payload));
+  assert.equal((await lstat(join(next.data, "python-host/secrets/.machine-key"))).mode & 0o777, 0o600);
   assert.equal((await lstat(next.data)).mode & 0o777, 0o700);
   assert.equal(await readFile(join(next.browser, "Local Storage/leveldb/test.ldb"), "utf8"), "browser state");
   assert.equal(await exists(join(next.browser, storage.STORAGE_PREFERENCE_FILE)), false);
   for (const name of installLockNames) assert.equal(await exists(join(next.browser, name)), false);
-  assert.equal(await readFile(join(value.roots.data, "sessions/chat.jsonl")).then(hash), hash(payload));
+  assert.equal(await readFile(join(value.roots.data, "attachments/blob")).then(hash), hash(payload));
   assert.deepEqual(relocations, [[value.roots.data, next.data]]);
   assert.deepEqual([...new Set(events.map((event) => event.stage))], ["scanning", "copying", "verifying", "relocating", "complete"]);
   assert.equal(events.at(-1).completedBytes, events.at(-1).totalBytes);
   assert.equal(events.at(-1).completedFiles, events.at(-1).totalFiles);
 });
 
+test("cold migration leaves retired Rust data in the source and excludes only root paths", { timeout: 60_000 }, async (t) => {
+  const value = await fixture(t);
+  const external = await put(join(value.root, "retired-sessions"), "external session");
+  await symlink(external, join(value.roots.data, "sessions"));
+  await put(join(value.roots.data, "secrets/blob"), "retired secret");
+  const retiredDatabases = [
+    "pi.sqlite", "pi.sqlite-wal", "pi.sqlite-shm", "pi.sqlite-journal", "pi.sqlite-lock",
+    "pi.sqlite.v6.bak", "pi.sqlite.rust-v27.bak",
+  ];
+  for (const name of retiredDatabases) await put(join(value.roots.data, name), name);
+  await put(join(value.roots.data, "python-host/project-groups-owner-v1"), "owner marker");
+  await put(join(value.roots.data, "python-host/secrets/.machine-key"), "current key");
+  await put(join(value.roots.data, "python-host/sessions/current"), "nested lookalike");
+  await put(join(value.roots.data, "attachments/sessions/current"), "nested sessions");
+  await put(join(value.roots.data, "nested/pi.sqlite"), "nested database lookalike");
+
+  const next = await migrate(value);
+
+  assert.equal(await readlink(join(value.roots.data, "sessions")), external);
+  assert.equal(await readFile(external, "utf8"), "external session");
+  assert.equal(await readFile(join(value.roots.data, "secrets/blob"), "utf8"), "retired secret");
+  for (const name of retiredDatabases) assert.equal(await readFile(join(value.roots.data, name), "utf8"), name);
+  assert.equal(await readFile(join(value.roots.data, "python-host/project-groups-owner-v1"), "utf8"), "owner marker");
+
+  for (const path of ["sessions", "secrets", ...retiredDatabases, "python-host/project-groups-owner-v1"]) {
+    assert.equal(await exists(join(next.data, path)), false, path);
+  }
+  assert.equal(await readFile(join(next.data, "python-host/secrets/.machine-key"), "utf8"), "current key");
+  assert.equal(await readFile(join(next.data, "python-host/sessions/current"), "utf8"), "nested lookalike");
+  assert.equal(await readFile(join(next.data, "attachments/sessions/current"), "utf8"), "nested sessions");
+  assert.equal(await readFile(join(next.data, "nested/pi.sqlite"), "utf8"), "nested database lookalike");
+});
+
 test("migration detects changed copy content before relocating persistent paths", { timeout: 60_000 }, async (t) => {
-  const value = await fixture(t); await put(join(value.roots.data, "secrets.json"), "original");
+  const value = await fixture(t); await put(join(value.roots.data, "python-host/secrets/.machine-key"), "original");
   let corrupted = false; let relocated = false;
   await assert.rejects(migrate(value, { progress: (event) => {
     if (event.stage === "verifying" && !corrupted) {
       corrupted = true;
       // Synchronous corruption provides an explicit verification boundary without sleeps.
-      createRequire(import.meta.url)("node:fs").writeFileSync(join(value.target, "data/secrets.json"), "corrupt");
+      createRequire(import.meta.url)("node:fs").writeFileSync(join(value.target, "data/python-host/secrets/.machine-key"), "corrupt");
     }
   }, relocate: async () => { relocated = true; } }), /changed|verification/);
   assert.equal(relocated, false);
-  assert.equal(await readFile(join(value.roots.data, "secrets.json"), "utf8"), "original");
+  assert.equal(await readFile(join(value.roots.data, "python-host/secrets/.machine-key"), "utf8"), "original");
 });
 
 test("migration relocates internal absolute links and preserves external links", { timeout: 60_000 }, async (t) => {
-  const value = await fixture(t); await put(join(value.roots.data, "sessions/current"), "session");
+  const value = await fixture(t); await put(join(value.roots.data, "scratch/current"), "session");
   await put(join(value.root, "outside"), "outside");
-  await symlink(join(value.roots.data, "sessions/current"), join(value.roots.data, "absolute-link"));
+  await symlink(join(value.roots.data, "scratch/current"), join(value.roots.data, "absolute-link"));
   await symlink(join(value.root, "outside"), join(value.roots.data, "external-link"));
   const next = await migrate(value);
-  assert.equal(await readlink(join(next.data, "absolute-link")), join(next.data, "sessions/current"));
+  assert.equal(await readlink(join(next.data, "absolute-link")), join(next.data, "scratch/current"));
   assert.equal(await readlink(join(next.data, "external-link")), join(value.root, "outside"));
 });
 
@@ -324,12 +360,12 @@ test("migration re-reads and rejects a tampered read-only copy before relocating
 
 test("interrupted migration retries only the same claimed job and preserves the original", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t); const id = randomUUID();
-  await put(join(value.roots.data, "sessions/current"), "source session");
+  await put(join(value.roots.data, "scratch/current"), "source session");
   await assert.rejects(migrate(value, { id, relocate: async () => { throw new Error("interrupted relocation"); } }), /interrupted/);
   await assert.rejects(migrate(value), /unrelated data|empty/);
   const next = await migrate(value, { id });
-  assert.equal(await readFile(join(next.data, "sessions/current"), "utf8"), "source session");
-  assert.equal(await readFile(join(value.roots.data, "sessions/current"), "utf8"), "source session");
+  assert.equal(await readFile(join(next.data, "scratch/current"), "utf8"), "source session");
+  assert.equal(await readFile(join(value.roots.data, "scratch/current"), "utf8"), "source session");
 });
 
 test("target validation rejects nonempty, overlapping and symbolic-link directories", { timeout: 60_000 }, async (t) => {
@@ -352,21 +388,21 @@ test("migration supports a clean installation whose data root does not yet exist
 
 test("migration copies a symbolic-link source root without keeping the old root active", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
-  await put(join(value.roots.data, "sessions/current"), "source conversation");
+  await put(join(value.roots.data, "scratch/current"), "source conversation");
   const alias = join(value.root, "data-alias");
   await symlink(value.roots.data, alias);
   value.roots = { ...value.roots, data: alias };
   const next = await migrate(value);
   assert.equal((await lstat(next.data)).isDirectory(), true);
   assert.equal((await lstat(next.data)).isSymbolicLink(), false);
-  assert.equal(await readFile(join(next.data, "sessions/current"), "utf8"), "source conversation");
+  assert.equal(await readFile(join(next.data, "scratch/current"), "utf8"), "source conversation");
 });
 
 test("cache cleanup removes disposable caches while preserving sessions, secrets, plugin data and browser state", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
   const caches = ["cache/thumbnails", "plugins/cache/download/pkg", "plugins/cache/backup/pkg", "openable-attachments/extracted"];
   const browserCaches = ["Cache/response", "Code Cache/script", "GPUCache/shader", "Partitions/plugin-1/Cache/response"];
-  const protectedData = ["scratch/session/work.md", "sessions/current.jsonl", "secrets.json", "plugins/data/plugin-1/settings.json"];
+  const protectedData = ["scratch/session/work.md", "python-host/host.sqlite", "python-host/secrets/.machine-key", "plugins/data/plugin-1/settings.json"];
   const protectedBrowser = ["Local Storage/leveldb/session.ldb", "Partitions/plugin-1/Local Storage/leveldb/config.ldb", "Cookies"];
   for (const path of caches) await put(join(value.roots.data, path), "1234");
   for (const path of browserCaches) await put(join(value.roots.browser, path), "1234");
@@ -397,21 +433,21 @@ test("cache cleanup does not follow plugin, partition or leaf cache links outsid
 
 test("cache cleanup rejects intermediate links into durable data even inside the same storage root", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
-  await put(join(value.roots.data, "sessions/download/current.jsonl"), "durable conversation");
+  await put(join(value.roots.data, "attachments/download/current"), "durable attachment");
   await mkdir(join(value.roots.data, "plugins"));
-  await symlink(join(value.roots.data, "sessions"), join(value.roots.data, "plugins/cache"));
+  await symlink(join(value.roots.data, "attachments"), join(value.roots.data, "plugins/cache"));
   await storage.clearCaches(value.roots);
-  assert.equal(await readFile(join(value.roots.data, "sessions/download/current.jsonl"), "utf8"), "durable conversation");
+  assert.equal(await readFile(join(value.roots.data, "attachments/download/current"), "utf8"), "durable attachment");
   assert.equal(await storage.cacheSize(value.roots), 0);
 });
 
 test("cache cleanup refuses a leaf cache link that redirects to durable data in the same profile", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
-  await put(join(value.roots.data, "sessions/download/current.jsonl"), "durable conversation");
-  await symlink(join(value.roots.data, "sessions"), join(value.roots.data, "cache"));
+  await put(join(value.roots.data, "attachments/download/current"), "durable attachment");
+  await symlink(join(value.roots.data, "attachments"), join(value.roots.data, "cache"));
   assert.equal(await storage.cacheSize(value.roots), 0);
   await storage.clearCaches(value.roots);
-  assert.equal(await readFile(join(value.roots.data, "sessions/download/current.jsonl"), "utf8"), "durable conversation");
+  assert.equal(await readFile(join(value.roots.data, "attachments/download/current"), "utf8"), "durable attachment");
   assert.equal((await lstat(join(value.roots.data, "cache"))).isSymbolicLink(), true);
 });
 
@@ -435,20 +471,20 @@ test("backup removal protects active storage and the installation bootstrap anch
 test("backup deletion canonicalizes active roots before checking overlaps", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
   const alias = join(value.root, "active-data-alias");
-  await put(join(value.roots.data, "sessions/current"), "active conversation");
+  await put(join(value.roots.data, "scratch/current"), "active conversation");
   await symlink(value.roots.data, alias);
   const active = { data: alias, browser: value.target };
   await assert.rejects(storage.removeBackups([{ data: value.roots.data, browser: value.roots.browser }], active, value.anchor), /active storage/);
-  assert.equal(await readFile(join(alias, "sessions/current"), "utf8"), "active conversation");
+  assert.equal(await readFile(join(alias, "scratch/current"), "utf8"), "active conversation");
 });
 
 test("backup cleanup validates all roots before deleting any backup", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t);
-  await put(join(value.roots.data, "sessions/backup"), "preserve backup");
+  await put(join(value.roots.data, "scratch/backup"), "preserve backup");
   await put(join(value.target, "active/current"), "active");
   const active = { data: join(value.target, "active"), browser: value.roots.browser };
   await assert.rejects(storage.removeBackups([{ data: value.roots.data, browser: active.browser }], active, value.anchor), /active storage/);
-  assert.equal(await readFile(join(value.roots.data, "sessions/backup"), "utf8"), "preserve backup");
+  assert.equal(await readFile(join(value.roots.data, "scratch/backup"), "utf8"), "preserve backup");
 });
 
 test("storage preferences round-trip pending work atomically and reject malformed pointers", { timeout: 60_000 }, async (t) => {
@@ -464,7 +500,7 @@ test("storage preferences round-trip pending work atomically and reject malforme
 
 test("setting the path schedules a cold restart, migration switches the pointer only after verification", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t); resetHarness(value.anchor);
-  await put(join(value.roots.data, "sessions/current"), "conversation");
+  await put(join(value.roots.data, "scratch/current"), "conversation");
   await storage.prepareStorage(value.roots.data, false);
   const invoke = registerHandlers(); harness.selection = value.target;
   assert.equal(await invoke("storageChoose"), value.target);
@@ -479,7 +515,7 @@ test("setting the path schedules a cold restart, migration switches the pointer 
   assert.deepEqual(complete.roots, { data: join(value.target, "data"), browser: join(value.target, "browser") });
   assert.deepEqual(complete.backups, [value.roots]);
   assert.equal(complete.pending, undefined);
-  assert.equal(await readFile(join(complete.roots.data, "sessions/current"), "utf8"), "conversation");
+  assert.equal(await readFile(join(complete.roots.data, "scratch/current"), "utf8"), "conversation");
   assert.equal(harness.windows[0].options.webPreferences.partition.startsWith("persist:"), false);
   assert.equal(harness.windows[0].options.webPreferences.nodeIntegration, false);
   assert.ok(harness.windows[0].scripts.some((script) => script.includes(storage.catalogs.en.settings.storage.stages.relocating)));
@@ -524,7 +560,7 @@ test("bootstrap refuses missing custom storage without silently creating an empt
 
 test("failed migration keeps the original pointer and lets the user retry the same destination", { timeout: 60_000 }, async (t) => {
   const value = await fixture(t); resetHarness(value.anchor);
-  await put(join(value.roots.data, "sessions/current"), "conversation");
+  await put(join(value.roots.data, "scratch/current"), "conversation");
   await storage.prepareStorage(value.roots.data, false);
   harness.selection = value.target;
   let invoke = registerHandlers(); await invoke("storageChoose");
@@ -564,7 +600,7 @@ test("settings cache and backup actions run cold maintenance without changing th
   await put(join(active.data, "cache/temporary"), "temporary");
   await put(join(active.data, "scratch/session/current.md"), "active conversation");
   await put(join(active.browser, "Local Storage/current"), "active browser state");
-  await put(join(value.roots.data, "sessions/old"), "backup conversation");
+  await put(join(value.roots.data, "scratch/old"), "backup conversation");
   const file = join(value.anchor, storage.STORAGE_PREFERENCE_FILE);
   storage.writeStoragePreferences(file, { version: 1, roots: active, backups: [value.roots] });
   await storage.prepareStorage(value.roots.data, false);

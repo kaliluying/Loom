@@ -828,7 +828,7 @@ export const fr = {
       recoverySelectExisting: "Utiliser un emplacement PI-Desktop existant",
       recoveryQuit: "Quitter",
       recoveryPickerTitle: "Sélectionner un emplacement PI-Desktop existant",
-      recoveryInvalid: "Ce dossier ne contient pas de profil PI-Desktop existant. Choisissez une racine contenant data/pi.sqlite ou le dossier de données contenant pi.sqlite.",
+      recoveryInvalid: "Ce dossier ne contient pas de profil PI-Desktop existant. Choisissez une racine contenant data/python-host/host.sqlite ou le dossier de données contenant python-host/host.sqlite.",
       recoveryPickAgain: "Choisir un autre dossier",
       stages: {
         scanning: "Analyse des fichiers",

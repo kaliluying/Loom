@@ -114,13 +114,11 @@ Node 对 pi 的包装：
 
 ```text
 ~/.pi-desktop/
- ├── python-host/host.sqlite # Python Host database
- ├── pi.sqlite               # retained legacy Rust database, read-only migration source
- ├── sessions/               # per-session transcript files (D119)
- ├── artifacts/              # plan and goal checkpoint artifacts
+ ├── python-host/
+ │   ├── host.sqlite         # Python Host 数据库（含转录行）
+ │   └── secrets/            # 加密凭据 blob 与 machine key
  ├── attachments/            # content-addressed prompt attachment blobs (main)
  ├── scratch/<sessionId>/    # session-scoped temporary files
- ├── secrets/
  ├── logs/
  │    ├── app/<category>.log
  │    ├── host/<category>.log

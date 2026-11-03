@@ -19,10 +19,13 @@ const pointer = join(anchor, "storage-location.json");
 try {
   await Promise.all([mkdir(anchor), mkdir(data), mkdir(target)]);
   await writeFile(join(scratch, "index.html"), '<!doctype html><html><head><meta charset="utf-8"></head><body>Isolated storage test</body></html>');
-  await mkdir(join(data, "sessions"));
   await mkdir(join(data, "attachments"));
   await writeFile(join(data, "attachments/test.png"), "fixture attachment");
-  await writeFile(join(data, "sessions/chat.jsonl"), JSON.stringify({ type: "message", blocks: [{ type: "attachment", ref: join(data, "attachments/test.png") }] }) + "\n");
+  await writeFile(join(data, "session-message-outbox.json"), JSON.stringify([{
+    key: "message:s:m",
+    sessionId: "s",
+    message: { id: "m", role: "user", content: "", attachments: [{ ref: join(data, "attachments/test.png") }] },
+  }]));
   await mkdir(join(data, "cache"));
   await writeFile(join(data, "cache/test.bin"), "disposable");
   const main = join(scratch, "main.mjs");
@@ -102,12 +105,19 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
 })().catch((error) => { console.error(error); originalExit(1); });
 `, resolveDir: root, sourcefile: "storage-bootstrap-e2e.mjs", loader: "js" },
     outfile: main, bundle: true, platform: "node", format: "esm", target: "node24", external: ["electron", "original-fs"],
+    banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
     alias: { "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts") },
   });
   async function launch(mode, extraEnv = {}) {
     const resultPath = join(scratch, "result.json");
     await rm(resultPath, { force: true });
-    const env = { ...process.env, STORAGE_E2E_ROOT: scratch, STORAGE_E2E_MODE: mode, ...extraEnv };
+    const env = {
+      ...process.env,
+      STORAGE_E2E_ROOT: scratch,
+      STORAGE_E2E_MODE: mode,
+      PI_DESKTOP_PYTHON_HOST_ROOT: join(root, "apps/python-host"),
+      ...extraEnv,
+    };
     delete env.ELECTRON_RUN_AS_NODE;
     const child = spawn(resolveElectronBinary(root).electronBinary, [main], { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
@@ -122,19 +132,19 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
     catch (error) { throw new Error(`Electron ${mode} produced no result (exit ${code}): ${output}`, { cause: error }); }
   }
   await launch("seed");
-  const sourceTranscript = await readFile(join(data, "sessions/chat.jsonl"), "utf8");
+  const sourceOutbox = await readFile(join(data, "session-message-outbox.json"), "utf8");
   await writeFile(pointer, JSON.stringify({ version: 1, roots: { data, browser: anchor }, backups: [], pending: { id: randomUUID(), kind: "migrate", target, language: "zh-CN" } }));
   const migrated = await launch("maintenance");
   const preferences = JSON.parse(migrated.pointer);
-  assert.equal(preferences.roots.data, join(target, "data"));
+  assert.equal(preferences.roots.data, join(target, "data"), JSON.stringify(migrated));
   assert.equal(preferences.roots.browser, join(target, "browser"));
   assert.equal(migrated.relaunched, true);
   assert.equal(migrated.window.sandbox, true);
   assert.equal(migrated.window.persistent, false);
   assert.match(migrated.window.view.heading, /迁移|存储|维护/);
   assert.match(migrated.window.view.stage, /完成/);
-  assert.equal(await readFile(join(data, "sessions/chat.jsonl"), "utf8"), sourceTranscript);
-  assert.match(await readFile(join(target, "data/sessions/chat.jsonl"), "utf8"), /destination\/data\/attachments/);
+  assert.equal(await readFile(join(data, "session-message-outbox.json"), "utf8"), sourceOutbox);
+  assert.match(await readFile(join(target, "data/session-message-outbox.json"), "utf8"), /destination\/data\/attachments/);
   await readFile(join(scratch, "index.html"));
   const restarted = await launch("read");
   assert.equal(restarted.sessionData, join(target, "browser"), JSON.stringify(restarted));
@@ -151,7 +161,7 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
   next.pending = { id: randomUUID(), kind: "backup", language: "en" };
   await writeFile(pointer, JSON.stringify(next));
   await launch("maintenance");
-  await assert.rejects(readFile(join(data, "sessions/chat.jsonl")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(data, "session-message-outbox.json")), { code: "ENOENT" });
   assert.deepEqual(JSON.parse(await readFile(pointer, "utf8")).backups, []);
   assert.equal((await launch("read")).sessionData, join(target, "browser"));
 
@@ -166,8 +176,11 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
   const existing = join(scratch, "existing-recovery-root");
   const existingData = join(existing, "data");
   const existingBrowser = join(existing, "browser");
-  await Promise.all([mkdir(existingData, { recursive: true }), mkdir(existingBrowser, { recursive: true })]);
-  await writeFile(join(existingData, "pi.sqlite"), "existing-profile-database");
+  await Promise.all([
+    mkdir(join(existingData, "python-host"), { recursive: true }),
+    mkdir(existingBrowser, { recursive: true }),
+  ]);
+  await writeFile(join(existingData, "python-host", "host.sqlite"), "existing-profile-database");
   await writeFile(join(existingBrowser, "browser-state"), "existing-browser-profile");
   const secondMissingDefault = join(scratch, "missing-default-adopt");
   await writeFile(pointer, JSON.stringify({ version: 1, roots: { data: secondMissingDefault, browser: anchor }, backups: [] }));
@@ -178,7 +191,7 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
   assert.deepEqual(adopted.roots, { data: existingData, browser: existingBrowser });
   assert.deepEqual(JSON.parse(adopted.pointer).roots, adopted.roots);
   assert.equal(adopted.sessionData, existingBrowser);
-  assert.equal(await readFile(join(existingData, "pi.sqlite"), "utf8"), "existing-profile-database");
+  assert.equal(await readFile(join(existingData, "python-host", "host.sqlite"), "utf8"), "existing-profile-database");
   assert.equal(await readFile(join(existingBrowser, "browser-state"), "utf8"), "existing-browser-profile");
 
   const cancelledDefault = join(scratch, "missing-default-cancel");

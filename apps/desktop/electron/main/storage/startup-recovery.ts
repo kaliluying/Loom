@@ -42,12 +42,9 @@ async function rootsAtExistingProfile(selectedPath: string, fallbackBrowser: str
   if (!isDirectory(selectedPath)) return null;
   const selectedRoot = await realpath(selectedPath);
   const nestedData = join(selectedRoot, "data");
-  const isStorageRoot = isDirectory(nestedData) && (
-    isFile(join(nestedData, "pi.sqlite"))
-    || isFile(join(nestedData, "python-host", "host.sqlite"))
-  );
-  const isDataRoot = isFile(join(selectedRoot, "pi.sqlite"))
-    || isFile(join(selectedRoot, "python-host", "host.sqlite"));
+  const isStorageRoot = isDirectory(nestedData)
+    && isFile(join(nestedData, "python-host", "host.sqlite"));
+  const isDataRoot = isFile(join(selectedRoot, "python-host", "host.sqlite"));
   if (!isStorageRoot && !isDataRoot) return null;
 
   const data = isStorageRoot ? nestedData : selectedRoot;

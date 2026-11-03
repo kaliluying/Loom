@@ -828,7 +828,7 @@ export const de = {
       recoverySelectExisting: "Vorhandenen PI-Desktop-Speicherort verwenden",
       recoveryQuit: "Beenden",
       recoveryPickerTitle: "Vorhandenen PI-Desktop-Speicherort auswählen",
-      recoveryInvalid: "Dieser Ordner enthält kein vorhandenes PI-Desktop-Datenprofil. Wählen Sie einen Speicherstamm mit data/pi.sqlite oder den Datenordner mit pi.sqlite.",
+      recoveryInvalid: "Dieser Ordner enthält kein vorhandenes PI-Desktop-Datenprofil. Wählen Sie einen Speicherstamm mit data/python-host/host.sqlite oder den Datenordner mit python-host/host.sqlite.",
       recoveryPickAgain: "Anderen Ordner auswählen",
       stages: {
         scanning: "Dateien scannen",

@@ -60,7 +60,7 @@ test("PI_DESKTOP_DATA_DIR still overrides either profile", () => {
 });
 
 test("an explicit data directory reaches the child processes as an absolute path", () => {
-  // host-core and the plugin host read the value as an environment variable
+  // The Python Host and plugin runtime read the value as an environment variable
   // from a different working directory, so a relative override would resolve to
   // two different trees.
   const relative = join("pi-desktop-relative-profile");

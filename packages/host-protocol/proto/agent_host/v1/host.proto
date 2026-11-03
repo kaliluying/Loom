@@ -60,7 +60,7 @@ service HostControl {
   rpc GetProjectGroupInstructions(ProjectGroupRequest) returns (ProjectInstructionsResponse);
   rpc SetProjectGroupInstructions(SetProjectGroupInstructionsRequest) returns (ProjectInstructionsResponse);
   rpc GetProjectGroupContext(ProjectGroupContextRequest) returns (ProjectGroupContextResponse);
-  rpc ImportProjectGroups(ImportProjectGroupsRequest) returns (ImportProjectGroupsResponse);
+  rpc ReplaceProjectGroupSessionRoots(ReplaceProjectGroupSessionRootsRequest) returns (ReplaceProjectGroupSessionRootsResponse);
   rpc ListProviders(ListProvidersRequest) returns (Providers);
   rpc GetProvider(GetProviderRequest) returns (ProviderResponse);
   rpc CreateProvider(CreateProviderRequest) returns (ProviderResponse);
@@ -737,21 +737,12 @@ message ProjectGroupContextResponse {
   bool found = 2;
 }
 
-message ProjectGroupImport {
-  ProjectGroup group = 1;
-  string memory_json = 2;
-  string instructions = 3;
+message ReplaceProjectGroupSessionRootsRequest {
+  repeated string session_roots = 1;
 }
 
-message ImportProjectGroupsRequest {
-  string migration_id = 1;
-  repeated ProjectGroupImport groups = 2;
-  repeated string session_roots = 3;
-}
-
-message ImportProjectGroupsResponse {
-  uint32 imported = 1;
-  bool already_complete = 2;
+message ReplaceProjectGroupSessionRootsResponse {
+  bool replaced = 1;
 }
 
 message BeginTaskRequest {

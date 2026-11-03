@@ -24,7 +24,7 @@ import {
 } from "../electron/main/oauth.ts";
 
 /**
- * A host-core stand-in: the provider table plus the encrypted secret store,
+ * A Host stand-in: the provider table plus the encrypted secret store,
  * reduced to the RPCs the OAuth module is allowed to call.
  */
 function fakeHost() {

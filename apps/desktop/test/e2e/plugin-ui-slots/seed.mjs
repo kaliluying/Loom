@@ -1,4 +1,4 @@
-// Seeds the E2E data dir through host-core's own JSON-RPC (the MCP control
+// Seeds the E2E data dir through the Python Host's own RPC bridge (the MCP control
 // plane blocks provider writes): a provider row pointing at the stub model
 // and the UI Slots Lab as a development plugin, which a dev load enables with
 // the permissions its manifest declares.

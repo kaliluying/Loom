@@ -2,6 +2,9 @@
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/02-acceptance-criteria) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
+> 历史说明：下文记录的 M1–M6 证据早于 Rust Host 退役。Rust 与 host-core
+> 测试引用仅作为历史证据；当前本地 Host 是 Python Host，当前回归以
+> Python Host pytest 套件和仍在使用的 Desktop E2E 场景为准。
 
 > 语言：英语（根据 ADR 0009）。
 > 签署状态：M1–M4 根据 `docs/project/BOARD.md` 于 2026 年 7 月 25 日接受

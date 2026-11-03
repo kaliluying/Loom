@@ -46,20 +46,6 @@ def test_secret_store_tampering_fails_authentication(tmp_path: Path) -> None:
         store.get(ref)
 
 
-def test_secret_store_reads_rust_aes_gcm_blob(tmp_path: Path) -> None:
-    key = bytes(range(32))
-    secrets_dir = tmp_path / "secrets"
-    secrets_dir.mkdir()
-    (secrets_dir / ".machine-key").write_bytes(key)
-    ref = secret_ref_for_provider("openai")
-    path = secrets_dir / "98c9443fcbc5c60d4da31a04e6cf07028f6144cbfbdb0fd7b86f2e19b463280d.bin"
-    path.write_text("CwoJCAcGBQQDAgEAU5Z0dF8QGeiN27cNAqFSeAYGwMXktbI1htFNv2eSmf0=")
-
-    store = SecretStore(tmp_path)
-
-    assert store.get(ref) == "sk-fixture-value"
-
-
 def test_secret_store_reads_legacy_python_blob(tmp_path: Path) -> None:
     store = SecretStore(tmp_path)
     ref = secret_ref_for_provider("legacy")

@@ -1,4 +1,4 @@
-# 06. 主机 RPC 协议
+# 06. 已退役主机 RPC 协议
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/06-host-rpc-protocol) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
@@ -35,13 +35,13 @@ were written; failure preserves the queue and rejects the mutation. Smart-stop
 restores a draft only after Host confirmation, and exposes failures.
 
 
-## 1. Goal
+## 1. 目标
 
 定义以下之间的本地协议：
 
 - Electron 主要（协调器）
 - Python Host（本地 Desktop 特权后端）
-- Rust host-core（本地特权后端）
+- Rust host-core（已退役的本地特权后端）
 - Node pi 代理 sidecar（通过主机的工具请求者/事件源使用者）
 
 MVP 传输决策 (**D001**)：
@@ -50,7 +50,7 @@ MVP 传输决策 (**D001**)：
 
 ## 2. 交通
 
-- 本地 Desktop：Electron Main 启动捆绑的 Python Host，并连接其已认证的 Unix-domain gRPC socket。需要时由桌面主机生命周期启动本地 Rust host-core 进程。
+- 本地 Desktop：当前 Electron Main 只启动捆绑的 Python Host，并连接其已认证的 Unix-domain gRPC socket。本文记录的 Rust host-core 进程不会再由当前桌面启动。
 - 通道：子进程 stdin/stdout
 - 成帧：每行一个以 LF 分隔的 JSON 对象（NDJSON）；接受 CRLF。
   JSON 字符串内的 U+2028 与 U+2029 属于载荷，不是帧分隔符。
