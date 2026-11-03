@@ -182,7 +182,7 @@ Developer mode can load a local path directly, without copying it into `installe
 ```
 
 ### Field constraints
-- `schemaVersion` is required and must be `1`; the Rust host (`crates/host-core/src/plugins.rs`) rejects manifests without it
+- `schemaVersion` is required and must be `1`; the Python Host rejects manifests without it
 - `id` is globally unique; reverse-domain naming is recommended
 - `version` follows semver
 - `permissions` must be declared explicitly

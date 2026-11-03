@@ -55,7 +55,7 @@ a `sed`/`awk` pipeline whose output nothing bounded.
 
 ## 3. Truncation marker format
 
-Implemented markers (host-core `truncate_to`), appended for a head cut and
+Implemented markers (Python Host `truncate_to`), appended for a head cut and
 prepended for a tail cut:
 
 ```text
@@ -158,7 +158,7 @@ The other two modes are searchable but not editable anchors.
 
 For an approved external path, `path` is absolute; `Read` also reports
 `root: "external"`. `Glob` and `Grep` use absolute paths for their external
-matches. The sidecar emits `filesWithMatches`; host-core also normalizes the
+matches. The sidecar emits `filesWithMatches`; Python Host also normalizes the
 common `files_with_matches` and `files-with-matches` provider spellings.
 
 `notice` is model-facing prose, not a stable contract: it names the next offset,

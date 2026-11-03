@@ -30,7 +30,7 @@ const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ip
 const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
 const { IPC } = await import("@pi-desktop/shared");
 
-test("macOS default desktop routes agent, session, and scheduled IPC to PythonReadTurn", async () => {
+test("macOS can explicitly inject PythonReadTurn for the vertical-slice route", async () => {
   const handlers = new Map();
   const registrar = {
     handle: (channel, handler) => handlers.set(channel, handler),
@@ -138,7 +138,7 @@ test("macOS default desktop routes agent, session, and scheduled IPC to PythonRe
   assert.equal(pythonCalls.length, 5);
 });
 
-test("macOS shutdown cleans up PythonReadTurn and PythonHost safely", async () => {
+test("macOS shutdown cleans up optional PythonReadTurn and PythonHost safely", async () => {
   let pythonReadTurnDisposed = false;
   let pythonHostDisposed = false;
 

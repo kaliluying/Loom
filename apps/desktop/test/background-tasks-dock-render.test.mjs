@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 /*
  * What the shared container shows once a task is over.
  *
- * host-core keeps a finished task in its registry so its output stays readable
+ * The Python Host keeps a finished task in its registry so its output stays readable
  * and the renderer can show the exit code for the grace window; the entry is
  * not deleted when the row leaves the container. The container must therefore
  * answer to the rows it can render, never to the registry's full session list —

@@ -54,7 +54,7 @@ Goal/`Read` 管道，其输出不受限制。
 
 ## 3. 截断标记格式
 
-已实现的标记 (host-core `truncate_to`)，附加用于头部切割和
+已实现的标记 (Python Host `truncate_to`)，附加用于头部切割和
 预先进行尾部切割：
 
 ```text
@@ -151,7 +151,7 @@ type GlobResult = { matches: string[]; count: number; truncated: boolean; notice
 
 对于批准的外部路径，`path` 是绝对路径； `Read` 还报道
 `root: "external"`。 `Glob` 和 `Grep` 使用绝对路径作为其外部
-匹配。 sidecar 发出 `filesWithMatches`； host-core 还标准化了
+匹配。 sidecar 发出 `filesWithMatches`； Python Host 还标准化了
 常见的 `files_with_matches` 和 `files-with-matches` 提供商拼写。
 
 `notice` 是面向模型的散文，而不是稳定的契约：它命名了下一个偏移量，

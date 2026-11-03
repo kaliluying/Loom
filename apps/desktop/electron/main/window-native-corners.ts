@@ -70,7 +70,7 @@ export async function installWindows11CornerController(
     const operation = pending.catch(() => undefined).then(async () => {
       if (disposed || window.isDestroyed() || requestGeneration !== generation) return;
       const host = getHost();
-      if (!host) throw new Error("host-core is unavailable for native window corners");
+      if (!host) throw new Error("Python Host is unavailable for native window corners");
       await host.call("window.setNativeCornerPreference", {
         nativeHandle,
         ownerPid: process.pid,

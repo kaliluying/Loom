@@ -56,7 +56,7 @@ test("GLIBC loader errors are recognized from stderr", () => {
     ),
     true,
   );
-  assert.equal(glibcMissingSymbol("host-core exited"), false);
+  assert.equal(glibcMissingSymbol("Python Host exited"), false);
   assert.equal(
     isGlibcUnsupportedError(new GlibcUnsupportedError("2.31")),
     true,
@@ -65,7 +65,7 @@ test("GLIBC loader errors are recognized from stderr", () => {
     isGlibcUnsupportedError(new Error("version `GLIBC_2.35' not found")),
     true,
   );
-  assert.equal(isGlibcUnsupportedError(new Error("host-core exited")), false);
+  assert.equal(isGlibcUnsupportedError(new Error("Python Host exited")), false);
 });
 
 test("assertLinuxGlibcSupported throws only below the floor on Linux", () => {

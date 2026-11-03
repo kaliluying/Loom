@@ -2,7 +2,7 @@
  * Normalize paths before handing them to native shell APIs.
  *
  * Electron's Windows shell helpers do not accept the extended-length prefix
- * that host-core may persist for long paths. UNC paths deliberately keep the
+ * that the Python Host may persist for long paths. UNC paths deliberately keep the
  * prefix because they use a different Windows namespace.
  */
 export function stripWinLongPrefix(path: string): string {

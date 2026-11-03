@@ -5,7 +5,7 @@
 
 ## 1. 工作区布局
 
-一个仓库里有两个工作区：pnpm 管理全部 JavaScript 包（`apps/*`、`packages/*`、`docs`），Cargo 管理 Rust crate。根目录 `package.json` 的脚本同时驱动两者。
+pnpm 管理 JavaScript 包（`apps/*`、`packages/*`、`docs`），`apps/python-host` 由 uv 管理。
 
 ```text
 PI-Desktop/
@@ -29,10 +29,8 @@ PI-Desktop/
 │   ├── index.html
 │   ├── electron.vite.config.ts
 │   └── package.json          # 同时承载 electron-builder 配置
-├── crates/
-│ └── host-core/              # Rust 特权宿主（二进制 pi-desktop-host-core）
-│   ├── Cargo.toml
-│   └── src/                  # rpc/、tools/，其余每个领域一个模块
+├── apps/
+│ └── python-host/            # Python 特权 Host 与 SQLite 所有者
 ├── packages/
 │ ├── shared/                 # IPC/协议契约、错误码、更新日志
 │ ├── i18n/                   # en 与 zh-CN 目录及 locale 辅助函数
@@ -59,7 +57,6 @@ PI-Desktop/
 ├── AGENTS.md                 # AI 编码代理的强制规则
 ├── package.json              # 根脚本、pnpm 工作区
 ├── pnpm-workspace.yaml
-├── Cargo.toml                # Rust 工作区
 └── README.md · README.zh-CN.md
 ```
 
@@ -69,12 +66,12 @@ PI-Desktop/
 产品入口：
 - Electron 生命周期、窗口、托盘、应用菜单
 - 渲染器与主进程之间的 IPC 面
-- host-core 与 sidecar 进程监管
+- Python Host 与 sidecar 进程监管
 - 插件运行时、面板与视图
 - 打包配置
 
-### `crates/host-core`
-Rust 宿主服务：
+### `apps/python-host`
+Python Host 服务：
 - 工具执行
 - 权限网关
 - 插件宿主服务
@@ -117,7 +114,8 @@ Node 对 pi 的包装：
 
 ```text
 ~/.pi-desktop/
- ├── pi.sqlite               # single DB, host-core owned (03-runtime/04, D086)
+ ├── python-host/host.sqlite # Python Host database
+ ├── pi.sqlite               # retained legacy Rust database, read-only migration source
  ├── sessions/               # per-session transcript files (D119)
  ├── artifacts/              # plan and goal checkpoint artifacts
  ├── attachments/            # content-addressed prompt attachment blobs (main)
@@ -144,7 +142,7 @@ Node 对 pi 的包装：
 | 对象 | 约定 |
 |---|---|
 | JS 包 | `@pi-desktop/*` |
-| Rust crate | `pi-desktop-host-core`（或 `host-core`） |
+| Python 应用 | `pi_host` |
 | IPC 通道 | `pi-desktop/<domain>/<action>` |
 | i18n 键 | `domain.section.key` |
 | 插件 ID | 反向域名风格 |

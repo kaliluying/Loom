@@ -6,14 +6,14 @@ import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { AgentSidecar } from "../packages/host-runtime/dist/agent-sidecar.js";
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
 const { createImageGenerationTool } = await import(
   "../apps/desktop/electron/main/services/image-generation-service.ts"
 );
 const dataDir = await mkdtemp(join(tmpdir(), "pi-image-e2e-"));
-const host = new Host(resolveHostBinary(), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9mQAAAAASUVORK5CYII=",
   "base64",

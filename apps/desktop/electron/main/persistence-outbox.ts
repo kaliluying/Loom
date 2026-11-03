@@ -379,7 +379,7 @@ function isDuplicateMessageIdError(error: unknown): boolean {
 }
 
 /**
- * The host will reject this message on every retry. Match the host-core
+ * The host will reject this message on every retry. Match the Python Host
  * provenance prefix in the JSON-RPC message body (append maps those failures
  * as INTERNAL). Do not treat PLUGIN_PERMISSION_DENIED or schema
  * INVALID_PARAMS as poison — those are a different surface, and serde
@@ -391,7 +391,7 @@ function isPoisonMessageError(error: unknown): boolean {
 
 /**
  * The parent row (session or turn) no longer exists. This happens after a
- * sidecar or host-core crash where the parent was deleted or never committed.
+ * sidecar or Python Host crash where the parent was deleted or never committed.
  * Retrying is pointless — the FK will never be satisfied.
  */
 function isForeignKeyError(error: unknown): boolean {

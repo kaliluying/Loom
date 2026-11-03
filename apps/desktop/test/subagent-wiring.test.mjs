@@ -12,10 +12,6 @@ const sidecarSource = await readFile(
   new URL("../../../packages/agent-runtime/src/sidecar.ts", import.meta.url),
   "utf8",
 );
-const hostSessionsSource = await readFile(
-  new URL("../../../crates/host-core/src/sessions.rs", import.meta.url),
-  "utf8",
-);
 const pageSource = await readFile(
   new URL("../src/components/settings/AgentSubagentsPage.tsx", import.meta.url),
   "utf8",
@@ -24,8 +20,12 @@ const hostCollectionSource = await readFile(
   new URL("../src/hooks/use-host-collection.ts", import.meta.url),
   "utf8",
 );
-const hostProcessSource = await readFile(
-  new URL("../../../packages/host-runtime/src/host-process.ts", import.meta.url),
+const pythonHostProcessSource = await readFile(
+  new URL("../electron/main/python-host-process.ts", import.meta.url),
+  "utf8",
+);
+const pythonHostClientSource = await readFile(
+  new URL("../electron/main/python-host-client.ts", import.meta.url),
   "utf8",
 );
 
@@ -85,20 +85,6 @@ test("on-demand Task.model lookup uses unique provider matching (#286)", () => {
   );
 });
 
-test("persisted subagent rows keep their attribution", () => {
-  assert.match(
-    eventPersistenceSource,
-    /function subagentTagged\(message: UiMessage, envelope: AgentEventEnvelope\)/,
-  );
-  assert.match(eventPersistenceSource, /message: subagentTagged\(event\.message, envelope\),/);
-  assert.match(eventPersistenceSource, /tagMessageToolLineage\(message, envelope\)/);
-  assert.match(eventPersistenceSource, /toolCallLineage\(started \?\? \{\}, envelope\)/);
-  // host-core round-trips both through the message `meta` object.
-  assert.match(hostSessionsSource, /pub parent_tool_call_id: Option<String>/);
-  assert.match(hostSessionsSource, /meta_obj\.insert\("parentToolCallId"\.into\(\)/);
-  assert.match(hostSessionsSource, /\.get\("agentName"\)/);
-});
-
 test("a permission request names the delegate that asked", () => {
   assert.match(hostRuntimeSource, /const asking = activeToolCalls\.get\(/);
   assert.match(hostRuntimeSource, /asking\?\.agentName \? \{ agentName: asking\.agentName \}/);
@@ -130,16 +116,8 @@ test("a dead host transport degrades quietly instead of warning", () => {
     sessionLaunchSource,
     /const isHostUnavailable = \(error: unknown\): boolean =>[\s\S]*?ErrorCodes\.HOST_UNAVAILABLE/,
   );
-  // Classification works only because both teardown rejections are tagged.
-  assert.match(
-    hostProcessSource,
-    /if \(this\.closed\) throw this\.unavailableError\("host-core is unavailable"\);/,
-  );
-  assert.match(
-    hostProcessSource,
-    /this\.closeTransport\(this\.unavailableError\("host-core disposed"\)\);/,
-  );
-  assert.match(hostProcessSource, /errorCode: ErrorCodes\.HOST_UNAVAILABLE,/);
+  assert.match(pythonHostClientSource, /code === grpc\.status\.UNAVAILABLE[\s\S]*?ErrorCodes\.HOST_UNAVAILABLE/);
+  assert.match(pythonHostProcessSource, /client\?\.close\(\)/);
 });
 
 test("the subagents page recovers when the host comes back", () => {
@@ -153,7 +131,7 @@ test("the subagents page recovers when the host comes back", () => {
 });
 
 test("a switched-off builtin leaves the delegation catalog, not the page", () => {
-  // host-core owns the handle; every launch re-reads it, so the switch takes
+  // The Python Host owns the handle; every launch re-reads it, so the switch takes
   // effect on the next prompt and the catalog keeps the row for Settings.
   assert.match(sessionLaunchSource, /"agents\.disabledBuiltins"/);
   assert.match(

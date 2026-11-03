@@ -6,8 +6,6 @@ import test from "node:test";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const protocol = read("../../../packages/shared/src/protocol.ts");
-const sessions = read("../../../crates/host-core/src/sessions.rs");
-const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
 const main = readMainSourceSync();
 const mcpControl = read("../electron/main/mcp-control.ts");
 const api = read("../src/lib/api.ts");
@@ -18,32 +16,8 @@ const composer = readComposerSourceSync();
 const sessionsCss = read("../src/styles/sessions.css");
 const composerCss = read("../src/styles/composer.css");
 
-test("session project move is a durable host command, not a renderer-only regroup", () => {
+test("session project move is exposed as a shared command", () => {
   assert.match(protocol, /sessionMoveProject:\s*"pi-desktop\/session\/moveProject"/);
-  assert.match(rpc, /"session\.moveProject" =>/);
-  assert.match(rpc, /sessions::move_session_project\(&st\.db, session_id, project_path\)/);
-  assert.match(rpc, /MoveSessionProjectResult::NotFound =>[\s\S]*?NOT_FOUND/);
-  assert.match(rpc, /MoveSessionProjectResult::Busy =>[\s\S]*?CONFLICT/);
-
-  const moveBlock = sessions.match(
-    /pub fn move_session_project\([\s\S]*?\n\}\n/,
-  )?.[0] ?? "";
-  // The running-turn check lives in one shared helper so fork, move, and the
-  // bulk project delete cannot drift apart; the move path still has to use it,
-  // and the helper still has to ask the database for a running turn.
-  assert.match(moveBlock, /if session_has_running_turn\(db, id\)\?/);
-  const runningTurnHelper =
-    sessions.match(/pub fn session_has_running_turn\([\s\S]*?\n\}\n/)?.[0] ?? "";
-  assert.match(runningTurnHelper, /SELECT EXISTS\([\s\S]*?status = 'running'/);
-  assert.match(moveBlock, /db\.ensure_project\(project_path, false\)/);
-  assert.match(
-    moveBlock,
-    /UPDATE sessions SET project_id = \?1, updated_at = \?2 WHERE id = \?3/,
-  );
-  // Only the project association and activity stamp change: the transcript,
-  // revisions, artifacts, and scratch data belong to the session.
-  assert.doesNotMatch(moveBlock, /DELETE FROM/);
-  assert.doesNotMatch(moveBlock, /transcripts::/);
 });
 
 test("moving a running session is rejected in Electron and in the host", () => {

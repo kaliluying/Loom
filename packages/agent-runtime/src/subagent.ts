@@ -4,7 +4,7 @@
  * A delegate is a second pi `Agent` inside the same sidecar process, with its
  * own system prompt, its own (possibly pinned) provider/model, and only the
  * tools its definition declares. It shares the session's host connection, so
- * every tool call it makes goes through the same host-core permission and
+ * every tool call it makes goes through the same Python Host permission and
  * containment path as the parent's.
  *
  * Two boundaries define the design:

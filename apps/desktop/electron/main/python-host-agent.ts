@@ -51,10 +51,13 @@ type PythonHostAgentOptions = {
       name: string;
       description: string;
       risk?: string;
+      schema?: unknown;
+      planSafeActions?: readonly string[];
       execute: (args: unknown, ctx?: any) => Promise<unknown>;
     }>;
     cancelSessionInvocations?: (sessionId: string) => void;
   };
+  pluginActiveInProject?: (pluginId: string, projectPath: string) => boolean;
   beforeTool?: (input: {
     toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string;
@@ -586,6 +589,25 @@ export class PythonHostAgent {
             }
           }
           if (isPlugin) {
+            const registered = this.options.pluginRuntime?.getTools().find((t) => t.fullName === toolName);
+            if (!registered) {
+              return {
+                ok: false,
+                denied: false,
+                isError: true,
+                errorCode: "NOT_FOUND",
+                content: `Plugin tool not found: ${toolName}`,
+              } as T;
+            }
+            if (!(this.options.pluginActiveInProject?.(registered.pluginId, session.projectRoot) ?? true)) {
+              return {
+                ok: false,
+                denied: true,
+                isError: true,
+                errorCode: "PERMISSION_DENIED",
+                content: `Plugin ${registered.pluginId} is not active in this project.`,
+              } as T;
+            }
             const toolController = new AbortController();
             const toolKey = toolScopeKey(task?.taskId, toolCallId);
             active.toolAborts.set(toolKey, toolController);
@@ -611,17 +633,6 @@ export class PythonHostAgent {
                   content: "Plugin runtime is unavailable.",
                 } as T;
               }
-              const registered = this.options.pluginRuntime.getTools().find((t) => t.fullName === toolName);
-              if (!registered) {
-                return {
-                  ok: false,
-                  denied: false,
-                  isError: true,
-                  errorCode: "NOT_FOUND",
-                  content: `Plugin tool not found: ${toolName}`,
-                } as T;
-              }
-
               await active.withLease(() => this.options.client.admitPluginTool({
                 sessionId: input.sessionId,
                 pluginId: registered.pluginId,
@@ -902,7 +913,9 @@ export class PythonHostAgent {
             { name: "Bash", description: "Run a bounded shell command in the session workspace after explicit permission." },
           ];
           if (this.options.pluginRuntime) {
-            for (const t of this.options.pluginRuntime.getTools()) {
+            for (const t of this.options.pluginRuntime.getTools().filter((tool) =>
+              this.options.pluginActiveInProject?.(tool.pluginId, session.projectRoot) ?? true,
+            )) {
               list.push({ name: t.fullName, description: t.description });
             }
           }
@@ -1121,6 +1134,25 @@ export class PythonHostAgent {
             tools: ["Read", "Glob", "Grep"], prompt: "Use Read, Glob, and Grep to inspect the requested workspace and return a short report. Do not delegate.",
             source: "builtin",
           }],
+          pluginTools: [
+            ...(this.options.pluginRuntime?.getTools() ?? [])
+              .filter((tool) => this.options.pluginActiveInProject?.(tool.pluginId, session.projectRoot) ?? true)
+              .map((tool) => ({
+                name: tool.fullName,
+                description: tool.description,
+                parameters: tool.schema ?? { type: "object", properties: {} },
+                ...(tool.risk === "low" || tool.risk === "medium" || tool.risk === "high"
+                  ? { risk: tool.risk }
+                  : {}),
+                ...(tool.planSafeActions?.length ? { planSafeActions: [...tool.planSafeActions] } : {}),
+              })),
+            ...((await this.options.userMcp?.toolsForProject(session.projectRoot)) ?? []).map((tool) => ({
+              name: tool.fullName,
+              mcpServerId: tool.serverId,
+              description: tool.description,
+              parameters: tool.schema ?? { type: "object", properties: {} },
+            })),
+          ],
           commandShell: {
             id: "bash",
             label: "Bash",

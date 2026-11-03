@@ -22,7 +22,7 @@ import {
   shortJson,
   toolErrorCode,
 } from "./e2e/assert.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { withScenario } from "./e2e/fixture.mjs";
 import { waitFor } from "./e2e/wait.mjs";
 import {
@@ -638,7 +638,7 @@ async function scenario111(binary, tempRoot) {
     if (!alternateShell) {
       skip(
         "E2E-111-shell-change",
-        "only one available shell; genuine-change coverage is provided by deterministic host-core settings tests",
+        "only one available shell; genuine-change coverage is provided by deterministic Python Host settings tests",
       );
     }
     const activeTurn = await beginTurn(ctx.host, sessionA.id);
@@ -719,7 +719,7 @@ async function scenario111(binary, tempRoot) {
     assert(idleConfigured.mode === "agent" && idleConfigured.permissionMode === "auto", shortJson(idleConfigured));
     const idleShell = alternateShell?.id || shell.id;
     await ctx.host.call("settings.set", { defaultCommandShell: idleShell });
-    return `active=${duplicateCode}/${activeConfigureCode}/${activeShellCode} pending=${pendingDuplicateCode}/${pendingConfigureCode}/${pendingShellCode} idleSessionIndependent=true resubmit=true shellChange=${alternateShell ? `${shell.id}->${alternateShell.id}` : "host-core-covered"}`;
+    return `active=${duplicateCode}/${activeConfigureCode}/${activeShellCode} pending=${pendingDuplicateCode}/${pendingConfigureCode}/${pendingShellCode} idleSessionIndependent=true resubmit=true shellChange=${alternateShell ? `${shell.id}->${alternateShell.id}` : "python-host-covered"}`;
   }, binary, tempRoot);
 }
 
@@ -828,9 +828,8 @@ async function scenario115(binary, tempRoot) {
     const invalidLegs = [
       ["zero", 0, ["INVALID_ARGUMENT"]],
       ["negative", -1, ["INVALID_PARAMS"]],
-      // host-core caps timeoutMs at i32::MAX (MAX_TIMEOUT_MS); the agent-side
-      // 21,600 s ceiling lives in agent-runtime's Bash schema.
-      ["over-max", 2_147_483_648, ["INVALID_ARGUMENT"]],
+      // Python Host validates the 60-second default and 21,600-second maximum.
+      ["over-max", 21_600_001, ["INVALID_ARGUMENT"]],
     ];
     const invalidDetails = [];
     for (const [name, timeoutMs, codes] of invalidLegs) {
@@ -985,7 +984,7 @@ async function runScenario(id, fn) {
 async function main() {
   let binary;
   try {
-    binary = resolveHostBinary();
+    binary = resolvePythonHostExecutable();
   } catch (error) {
     record("E2E-harness-host", false, errorText(error));
     printSummary();

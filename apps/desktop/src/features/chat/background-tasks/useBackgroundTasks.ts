@@ -65,7 +65,7 @@ export function useBackgroundTasks(
 ) {
   const [allTasks, setAllTasks] = useState<BackgroundTaskSummary[]>([]);
   // Renderer-local view state: which tasks the container may show. The registry
-  // in host-core stays the source of truth for the processes themselves.
+  // in the Python Host stays the source of truth for the processes themselves.
   const [visibility, setVisibility] = useState<BarVisibility>(EMPTY_VISIBILITY);
   const [dockView, setDockView] = useState<DockViewState>(EMPTY_DOCK_VIEW);
   const [clock, setClock] = useState(() => Date.now());

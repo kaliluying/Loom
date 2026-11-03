@@ -162,7 +162,7 @@ export function registerShutdownHandlers({
     state.shutdownPromise = (async () => {
       await liveCallService?.endForLifecycle("app-quit");
       // Replies still streaming are stopped through the sidecar first so their
-      // aborted final rows can reach the transcript while host-core is alive;
+      // aborted final rows can reach the transcript while the Python Host is alive;
       // whatever does not make it in time is covered by the last checkpoint
       // (D299). Bounded: a quit must not hang on an unresponsive provider.
       await settleRunningTurnsForQuit({
@@ -187,7 +187,7 @@ export function registerShutdownHandlers({
       await pluginSurfacesShutdown;
       // Stop event production before draining the terminal writes. A finished
       // turn can already have left activeTurns while its branch archive is
-      // still awaiting the host; closing host-core first loses that archive.
+      // still awaiting the host; closing the Python Host first loses that archive.
       const sidecarShutdown = getSidecar()?.dispose();
       await Promise.allSettled([sidecarShutdown]);
       await inflightCheckpointer.flushAll();

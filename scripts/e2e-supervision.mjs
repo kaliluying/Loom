@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Crash-supervision smoke: boots the app, has the main process SIGKILL its
- * own host-core child (PI_DESKTOP_SUPERVISION_PROBE=1), and asserts the
+ * own Python Host child (PI_DESKTOP_SUPERVISION_PROBE=1), and asserts the
  * supervisor restarts it and RPCs recover (SUPERVISION_PROBE line).
  */
 import { spawn } from "node:child_process";
@@ -70,7 +70,7 @@ for (const stream of [child.stdout, child.stderr]) {
 
 child.on("exit", () => {
   if (probe?.ok) {
-    console.log("PASS supervision-probe — host-core restarted and healthy");
+    console.log("PASS supervision-probe — Python Host restarted and healthy");
     cleanup(0);
   } else {
     console.error("FAIL supervision-probe —", JSON.stringify(probe));

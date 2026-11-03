@@ -25,15 +25,15 @@ in `docs/project/pi-140-adoption.md`.
   detailed versioned `User-Agent`, while `attribution: null` suppresses
   pi-agent-core's default Pi attribution headers for OpenRouter, NVIDIA, and
   OpenCode requests.
-- Rust `host-core` remains the sole owner of SQLite and authoritative durable
-  session state. The Node sidecar asks it to persist checkpoints and tool
-  outcomes through the existing RPC contract.
+- Python Host is the sole owner of SQLite and authoritative durable session
+  state. The Node sidecar asks it to persist checkpoints and tool outcomes over
+  authenticated local gRPC.
 - `@earendil-works/pi-coding-agent` is a transitional dependency. Production
   imports are confined to native Pi session continuation and its session-file
   manager; that native-session path still uses the package's AgentSession and
   native session behavior. Trusted extensions receive a small compatibility
   shim from `extensions/loader.ts`. The normal Desktop agent runtime,
-  host-core checkpoint-compaction path, and durable session store do not use
+  Python Host checkpoint-compaction path, and durable session store do not use
   the package's AgentSession.
 - Native Pi sessions use pi-coding-agent's SDK-managed identity, whose
   attribution follows that SDK's install-telemetry setting. The Desktop-owned
@@ -59,14 +59,14 @@ atomic commits, task checkpoints, compaction, and recovery. Its Node adapters
 include SQLite and JSONL storage; the README states that one process owns a
 storage at a time and that cross-process locking is not provided.
 
-Those semantics differ from PI-Desktop's current boundary: Rust host-core owns
+Those semantics differ from PI-Desktop's current boundary: Python Host owns
 the SQLite database and session records, while Node owns the in-memory agent
-loop. Do not open a second SQLite writer against host-core's database. Before
+loop. Do not open a second SQLite writer against Python Host's database. Before
 adopting the durable harness, a separate ADR must compare these options:
 
-1. Implement `pi-durable`'s `Storage` contract over host-core RPC, including
+1. Implement `pi-durable`'s `Storage` contract over Python Host RPC, including
    the atomic transaction guarantees and storage conformance tests it expects.
-2. Keep host-core as the source of truth and use an in-memory durable harness,
+2. Keep Python Host as the source of truth and use an in-memory durable harness,
    with explicit reconstruction and recovery semantics from the host transcript.
 3. Retain the current desktop-owned runtime if neither option preserves session
    compatibility and the existing host permission boundary.
@@ -98,10 +98,10 @@ Do not move removed `pi-agent-core` APIs there as a shortcut.
 
 ## 5. Compatibility invariants
 
-- Renderer, Electron Main, host-core, and sidecar ownership remain unchanged.
+- Renderer, Electron Main, Python Host, and sidecar ownership remain unchanged.
 - Existing session data and public RPC / Plugin SDK contracts remain readable.
 - The full transcript stays visible; compaction only changes model context and
-  persists through host-core.
+  persists through Python Host.
 - Cancellation, provider retry, hosted-search validation, tool ordering, and
   extension discovery retain their current behavior.
 - Provider replay drops prior-model thinking instead of converting it to

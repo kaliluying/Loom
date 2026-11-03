@@ -1,10 +1,11 @@
 import { createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
 import { assertLinuxGlibcSupported } from "./linux-glibc.ts";
+import { prepareLegacyHostDatabase } from "./legacy-host-database.ts";
 import { PythonHostClient } from "./python-host-client.ts";
 import { getModuleDirectory } from "./module-path.ts";
 
@@ -105,6 +106,11 @@ export class PythonHostProcess {
     return this.client;
   }
 
+  killForSupervisionProbe(): boolean {
+    if (process.env.PI_DESKTOP_SUPERVISION_PROBE !== "1") return false;
+    return this.child?.kill("SIGKILL") ?? false;
+  }
+
   async start(): Promise<PythonHostClient> {
     if (this.client?.isAvailable()) return this.client;
     if (process.platform === "win32") {
@@ -119,51 +125,17 @@ export class PythonHostProcess {
     const socketPath = join(runtimeDir, "host.sock");
     const dbPath = join(runtimeDir, "host.sqlite");
 
-    const rustDbPath = join(this.options.dataDir, "pi.sqlite");
-    if (existsSync(rustDbPath)) {
-      let shouldMigrate = !existsSync(dbPath);
-      if (!shouldMigrate) {
-        try {
-          const req = createRequire(import.meta.url);
-          const { DatabaseSync } = req("node:sqlite");
-          const targetDb = new DatabaseSync(dbPath, { readOnly: true });
-          const targetRows = targetDb.prepare("SELECT count(*) as count FROM providers").all() as [{ count: number }];
-          targetDb.close();
-          if (targetRows[0]?.count === 0) {
-            const rustDb = new DatabaseSync(rustDbPath, { readOnly: true });
-            const rustRows = rustDb.prepare("SELECT count(*) as count FROM providers").all() as [{ count: number }];
-            rustDb.close();
-            if (rustRows[0]?.count > 0) {
-              shouldMigrate = true;
-            }
-          }
-        } catch {}
-      }
-      if (shouldMigrate) {
-        if (existsSync(dbPath)) {
-          try {
-            copyFileSync(dbPath, `${dbPath}.bak`);
-          } catch {}
-        }
-        for (const suffix of ["-wal", "-shm"]) {
-          try { unlinkSync(`${dbPath}${suffix}`); } catch {}
-        }
-        const temporaryPath = `${dbPath}.migration-${process.pid}.tmp`;
-        copyFileSync(rustDbPath, temporaryPath);
-        renameSync(temporaryPath, dbPath);
-        if (existsSync(`${rustDbPath}-wal`) && statSync(`${rustDbPath}-wal`).size > 0) {
-          try {
-            copyFileSync(`${rustDbPath}-wal`, `${dbPath}-wal`);
-          } catch {}
-        }
-      }
-    }
+    const legacyDatabasePath = join(this.options.dataDir, "pi.sqlite");
+    prepareLegacyHostDatabase(legacyDatabasePath, dbPath);
     const authToken = randomBytes(32).toString("hex");
     const pythonBin = resolvePythonBinary(root);
     const builtinPlugins = resolveBuiltinPluginsDir();
     const pythonEnv: NodeJS.ProcessEnv = {
       ...process.env,
       PYTHONPATH: root,
+      ...(existsSync(legacyDatabasePath)
+        ? { PI_DESKTOP_LEGACY_SESSIONS_DIR: join(this.options.dataDir, "sessions") }
+        : {}),
       ...(builtinPlugins ? { PI_DESKTOP_BUILTIN_PLUGINS_DIR: builtinPlugins } : {}),
     };
     delete pythonEnv.PYTHONHOME;

@@ -60,7 +60,7 @@ export function TaskDock({ sessionId }: { sessionId: string }) {
   } = useBackgroundTasks(sessionId, todos);
 
   // Presence, the live count, and the header count describe the rows the
-  // container can render. Host-core keeps a finished task in its registry after
+  // container can render. The Python Host keeps a finished task in its registry after
   // the row's grace window closes, so deriving them from the session's full
   // task list would leave a permanent "1 background tasks" header with no row
   // to stop, dismiss, or read.

@@ -42,9 +42,8 @@ type ZipEntry = { name: string; data: Uint8Array };
 /**
  * Build a store-only (uncompressed) zip.
  *
- * host-core's `extract_zip_bytes` bails with "only store-compressed piplug
- * supported" on any other method, so deflate is not an option here. The header
- * layout mirrors `make_zip` in crates/host-core/src/plugins.rs.
+ * Python Host accepts store-compressed piplug archives and rejects deflate.
+ * Keep this header layout aligned with its plugin installer.
  */
 function buildStoreZip(entries: ZipEntry[]): Buffer {
   const locals: Buffer[] = [];
@@ -117,7 +116,7 @@ export type PackOptions = {
  * Validate and package a plugin directory into an installable `.piplug`.
  *
  * `check` runs first and a failing check aborts the pack: shipping a package
- * host-core will reject at install time helps nobody.
+ * the Python Host will reject at install time helps nobody.
  */
 export async function pack(dirInput: string, options: PackOptions = {}): Promise<PackResult> {
   const dir = resolve(dirInput);

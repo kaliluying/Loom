@@ -34,7 +34,7 @@ export type SkillCatalogFile = {
   skills: SkillCatalogEntry[];
 };
 
-/** Mirrors host-core `MAX_SKILL_BYTES` in `user_skills.rs`. */
+/** Mirrors Python Host `MAX_SKILL_BYTES` in `pi_host/store.py`. */
 export const MAX_SKILL_DOCUMENT_BYTES = 128 * 1024;
 
 /** Host `valid_capability_id`: lowercase ASCII, digits, hyphen; starts alphanumeric. */
@@ -57,7 +57,7 @@ export function isSafeSkillSourceUrl(
 }
 
 /**
- * Align a scanned or catalog id with host-core `valid_capability_id`.
+ * Align a scanned or catalog id with the Host's `valid_capability_id` rule.
  * Underscores become hyphens; an empty or illegal remainder falls back.
  */
 export function sanitizeSkillCatalogId(raw: string, fallback: string): string {
@@ -243,7 +243,7 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-/** Byte length of the document host-core would persist (frontmatter + body). */
+/** Byte length of the document the Python Host would persist (frontmatter + body). */
 export function renderedSkillDocumentBytes(
   name: string,
   description: string | undefined,

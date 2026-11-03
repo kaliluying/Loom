@@ -529,7 +529,7 @@ export type DelegationRecord = {
   /** True when the delegate declares file-mutating tools (`Write` / `Edit`). */
   writable?: boolean;
   /**
-   * Chain id under which host-core keeps this Write/Edit subagent's own git
+   * Chain id under which the Python Host keeps this Write/Edit subagent's own git
    * worktree in an isolated session (ADR 0329); absent otherwise.
    */
   worktreeKey?: string;
@@ -977,7 +977,7 @@ export type PluginToolDef = {
   /**
    * Action names that may run in Plan or Goal mode (ADR 0211). When set
    * and non-empty the runtime may expose this plugin tool in Plan/Goal
-   * modes; host-core enforces the per-action restriction.
+   * modes; the Python Host enforces the per-action restriction.
    */
   planSafeActions?: readonly string[];
 };
@@ -1031,15 +1031,15 @@ export type AgentRuntimeOptions = {
   /** Trusted extensions enabled for this session (D387); loaded by
    * `loadTrustedExtensions()` before the first prompt. */
   trustedExtensions?: TrustedExtensionSpec[];
-  /** Effective command shell selected by host-core for this session. */
+  /** Effective command shell selected by the Python Host for this session. */
   commandShell: CommandShellOption;
   /** Absolute per-session scratch directory for temporary files (D114).
-   * Advertised to the model in the system prompt; host-core enforces it as
+   * Advertised to the model in the system prompt; the Python Host enforces it as
    * a second containment root. */
   scratchDir?: string;
   /** Absolute per-session directory for inline visualization fragments
    * (ADR gen-ui-inline-visualization). Advertised in the system prompt;
-   * host-core enforces it as a containment root. */
+   * the containment root. */
   visualizationsDir?: string;
   onEvent: (envelope: AgentEventEnvelope) => void;
   /** Bounded diagnostics routed to the Electron logger, never the transcript. */
@@ -1287,7 +1287,7 @@ const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
 const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
 const READ_ONLY_CORE_TOOLS = new Set(["Read", "Glob", "Grep"]);
 /**
- * How long a stop request waits for a tool that host-core can actually
+ * How long a stop request waits for a tool that the Python Host can actually
  * interrupt (`Bash`, `GenerateImages`) to hand back the output it collected
  * before the kill (#1767). Tools without host-side cancellation do not wait at
  * all: the runtime stops waiting the moment the signal fires.
@@ -1808,7 +1808,7 @@ function estimateVisibleResponseOutputTokens(
   return Math.max(1, Math.ceil(Array.from(visible).length / 4));
 }
 
-/** host-core's `worktree.delegate.settle` result (ADR 0329). */
+/** Python Host's `worktree.delegate.settle` result (ADR 0329). */
 export type DelegateWorktreeSettlement =
   | { result: "none" }
   | { result: "noChanges" }
@@ -2180,7 +2180,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         : []),
       // Editing workflow.
       `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
-      // Shell dialect and scratch variable are selected by host-core.
+      // Shell dialect and scratch variable are selected by the Python Host.
       commandShellGuidance(this.commandShell, this.scratchDir),
       // Session scratch directory (D114).
       ...(this.scratchDir

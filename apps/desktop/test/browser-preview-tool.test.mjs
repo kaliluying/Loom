@@ -34,7 +34,7 @@ const pluginServicesSource = await readFile(
   "utf8",
 );
 
-test("sidecar routes main-local tools before the host-core proxy", () => {
+test("sidecar routes main-local tools before the Host proxy", () => {
   // Local tools short-circuit tools.execute; other methods still proxy.
   assert.match(sidecarSource, /setLocalTool\(name: string, handler: LocalToolHandler\)/);
   assert.match(
@@ -42,7 +42,7 @@ test("sidecar routes main-local tools before the host-core proxy", () => {
     /method === "tools\.execute"\s*\?\s*this\.localTools\.get/,
   );
   // Host availability is only required on the proxy path, after local
-  // dispatch — a local tool must work even if host-core is restarting.
+  // dispatch — a local tool must work even if the Python Host is restarting.
   const proxyBranch = sidecarSource.slice(
     sidecarSource.indexOf('msg.method === "host.proxy"'),
   );

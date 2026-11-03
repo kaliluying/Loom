@@ -23,7 +23,7 @@ export interface IdSource {
   next(prefix: string): string;
 }
 
-/** Rust host-core over the existing stdio JSON-RPC, as seen from the module. */
+/** Host RPC contract as seen from the local Agent Host module. */
 export interface HostRpcPort {
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
 }
@@ -95,8 +95,7 @@ export type QueuedTurnRecord = {
 /** Direction of one queue reorder step. */
 export type QueueReorderDirection = "up" | "down";
 
-/** Durable queue storage. The first implementation is in memory; host-core
- * persists the same records under its own ADR (D375). */
+/** Durable queue storage. The first implementation is in memory. */
 export interface QueueStore {
   listAll(): Promise<QueuedTurnRecord[]>;
   push(record: QueuedTurnRecord): Promise<void>;

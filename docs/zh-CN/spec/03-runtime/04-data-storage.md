@@ -1,4 +1,6 @@
-# 04. 数据存储（架构 v27）
+# 04. 数据存储（旧 Rust schema v27 导入格式）
+
+> 历史契约：下文描述已退役 Rust Host 的数据库与文件格式，仅用于安全、只读导入；它不是当前 Python Host schema 或实现契约。当前所有权与迁移行为见 [Python Host 文档](../../../../apps/python-host/README.md) 和 [Python Host 迁移规格](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)。
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/04-data-storage) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
@@ -33,9 +35,8 @@ blob directory, new file cleanup lifecycle or lossy image transform is added.
 
 ## 0. 所有权决定
 
-**Rust host-core 独家拥有 SQLite (D002)，以及转录文件
-与它一起存储（D119）。 Plan/Goal 工件和队列记录也是主机拥有的
-（D189）； shell 默认值是主机设置 (D190)。**
+**Python Host 独家拥有其 SQLite、转录文件、Plan/Goal 工件、队列记录与 shell 设置。
+旧 Rust Host 数据库 `pi.sqlite` 仅作为只读迁移来源。**
 
 - Node pi sidecar 不直接打开数据库或转录文件
 - Electron main 不直接写入 DB 或转录文件
@@ -69,16 +70,17 @@ blob directory, new file cleanup lifecycle or lossy image transform is added.
 正式打包版把上述目录树放在 `~/.pi-desktop`；开发构建放在 `~/.pi-desktop-dev`，
 因为正式版与 `pnpm dev` 是两个需要同时运行的安装（D599、ADR 0094）。
 `PI_DESKTOP_DATA_DIR` 会整体替换任一默认根目录，并在作为子进程环境变量传给
-host-core 之前被解析为绝对路径。
+Python Host 之前被解析为绝对路径。
 
 ```text
 ~/.pi-desktop/
- ├── pi.sqlite            # index database (WAL: + -wal/-shm) — host-core only
+ ├── python-host/host.sqlite # Python Host database
+ ├── pi.sqlite            # retained legacy Rust database, read-only migration source
  ├── pi.sqlite.v6.bak     # archived pre-v7 database (D119 breaking reset)
  ├── pi.sqlite.v8.bak     # exact readable backup before v8→v15 destructive work
  ├── pi.sqlite.v9.bak     # exact readable backup before v9→v15 destructive work
  ├── pi.sqlite.v10.bak    # exact readable backup before v10→v15 destructive work
- ├── sessions/            # transcript file store (D119) — host-core only
+ ├── sessions/            # transcript file store (D119) — Python Host only
  │    ├── <sessionId>.jsonl           # live transcript (header + messages)
  │    ├── <sessionId>.revisions.jsonl # regenerate branches, append-only
  │    └── <sessionId>.inflight.json   # streaming reply checkpoint (D299), transient
@@ -134,7 +136,7 @@ commit 不会删除历史审查证据。
 ```
 
 `sessions/<sessionId>.inflight.json` — 会话中正在流式输出的助手回复，是一个
-`{ schema, sessionId, turnId, savedAt, message }` 对象，host-core 在每次
+`{ schema, sessionId, turnId, savedAt, message }` 对象，Python Host 在每次
 `session.saveInflightMessage` 时原子替换（临时文件 + 重命名）（D299）。当
 `message_update` 事件携带可见文本时，Electron 主进程至多每 1.5 秒发送一次检查点，
 因此回复中途退出或崩溃最多丢失最后一个间隔的输出，而不是整条回复。该文件是临时的：
@@ -211,7 +213,7 @@ PRAGMA auto_vacuum = INCREMENTAL; -- set at creation, before any table
 
 - 架构版本位于 `PRAGMA user_version` (v15 = `15`) 中。 v1 `meta`
   桌子不见了。
-- host-core 是**单一作者**；语句使用 `prepare_cached`；每个
+- Python Host 是**单一作者**；语句使用 `prepare_cached`；每个
   多行写入在一个事务中运行。
 - 启动维护在 RPC 服务之前运行：一个事务标记每个
   `plan_approvals` 行，其中 `status='pending'` 为 `interrupted` 以及每一行
@@ -410,7 +412,7 @@ CREATE INDEX idx_sessions_deleted ON sessions(deleted_at) WHERE deleted_at IS NO
 `title_source` 记录 `legacy`、`default`、`manual` 或 `generated`。v22→v23 迁移将已有标题
 保留为 `legacy`，不改写标题；已有 v23/v24 数据不会重新分类。新建会话和手动重命名
 会写入相应来源。`default` 表示“非用户选择、仍可替换”：它既覆盖新会话的占位标题，也覆盖
-确定性的首条提示兜底标题（host-core 只在存储标题仍是可识别占位标题时才写入）。占位标题在
+确定性的首条提示兜底标题（Python Host 只在存储标题仍是可识别占位标题时才写入）。占位标题在
 所有已发布的语言下都会被识别，因为渲染器创建会话时会写入本地化的 `chat.untitledTask` 文案；
 识别会先 trim 再转小写，并与占位标题集合比较。架构 v23 将已有的 v22 标题保留为 `legacy`，以防止
 其被自动替换，因为历史会话缺少来源元数据来区分未修改的占位符与同名的主动重命名。独立标题插件只能读取
@@ -800,7 +802,7 @@ type Block =
 
 子代理生成的行存储在相同的转录文件和相同的记录文件中
 作为父级的索引；标记它们的是文件行 `meta` 中的两个字段
-对象，当 sidecar 发送它们时由 host-core 写入：
+对象，当 sidecar 发送它们时由 Python Host 写入：
 
 ```ts
 meta.parentToolCallId?: string  // the `Task` call that spawned the delegate
@@ -929,7 +931,7 @@ CREATE TABLE artifacts (
 CREATE INDEX idx_artifacts_time ON artifacts(updated_at DESC);
 ```
 
-由 host-core 在与 `tool_execute` 审计行相同的事务中更新插入
+由 Python Host 在与 `tool_execute` 审计行相同的事务中更新插入
 每当 Write/Edit（或声明文件效果的插件工具）成功时 -
 重复编辑更新 Write/Edit/`op`，每个会话每个文件保留一行。
 写入会话暂存目录 (D114) 或会话可视化目录 (D671) 被排除：工件列表
@@ -1012,10 +1014,10 @@ CREATE TABLE secrets_meta (
 ) WITHOUT ROWID;
 ```
 
-秘密*值*永远不会进入数据库（D028/D031）。实际交付的后端是 host-core 的文件存储：
-`secrets/` 下的 AES-256-GCM 密文，密钥是 host-core 一次性生成并与密文放在一起的
-机器密钥 `secrets/.machine-key`（仅属主可读写的文件模式）。host-core 对每次写入都记录
-`file_fallback`；`safe_storage` 值为尚未实现的操作系统钥匙串后端保留，host-core 与
+秘密*值*永远不会进入数据库（D028/D031）。实际交付的后端是 Python Host 的文件存储：
+`secrets/` 下的 AES-256-GCM 密文，密钥是 Python Host 一次性生成并与密文放在一起的
+机器密钥 `secrets/.machine-key`（仅属主可读写的文件模式）。Python Host 对每次写入都记录
+`file_fallback`；`safe_storage` 值为尚未实现的操作系统钥匙串后端保留，Python Host 与
 Electron main 目前都没有实现它，因此能读取数据目录的同用户进程也能解密这些秘密。
 
 ### 4.13 audit_log
@@ -1139,7 +1141,7 @@ outbox 排空。渲染器侧的停止绝不重写已有已开始回复的转录
 
 渲染器打开一个会话时并不需要整个 JSONL 文件。它的 `session.get` 请求可以
 指定一个从零开始、不含上界的 `messageBefore`，一个正数 `messageLimit`，以及
-一个正数 `contentLimit`。host-core 只返回该消息窗口，并且只对派生出的
+一个正数 `contentLimit`。Python Host 只返回该消息窗口，并且只对派生出的
 `UiMessage` 投影施加内容上限。完整转录在磁盘上仍然无损，sidecar 那条不设上限
 的 `session.get` 路径保持不变，用于模型上下文、编辑、修订以及其他由主机拥有的
 变更。渲染器以最新的窗口打开，并按需请求更旧的窗口；响应中的 `messageStart`
@@ -1234,7 +1236,7 @@ outbox 排空。渲染器侧的停止绝不重写已有已开始回复的转录
   schema-v10 数据库采用相同的受保护路径并接收精确的可读数据
   破坏性工作之前的 `pi.sqlite.v9.bak` / `pi.sqlite.v10.bak`。
 - **v8-to-v11 是就地事务迁移。** 在迁移之前，
-  host-core 检查 WAL，然后创建精确的可读文件
+  Python Host 检查 WAL，然后创建精确的可读文件
   `pi.sqlite.v8.bak`；两者都发生在破坏性工作之前。一个原子内
   交易它：
   1. 验证每个 `sessions.mode` 值并将 `chat` 映射到 `plan`；

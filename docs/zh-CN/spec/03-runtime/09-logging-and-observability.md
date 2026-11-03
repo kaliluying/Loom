@@ -26,9 +26,9 @@
 | 通道 | 内容 | 位置 |
 |---|---|---|
 | app | 启动、IPC、窗口、进程监控 | `~/.pi-desktop/logs/app/<category>.log` |
-| host | Rust host-core 事件（stderr 捕获） | `~/.pi-desktop/logs/host/<category>.log` |
+| host | Python Host 事件（stderr 捕获） | `~/.pi-desktop/logs/host/<category>.log` |
 | agent | pi sidecar 事件（stderr 捕获） | `~/.pi-desktop/logs/agent/<category>.log` |
-| audit | 敏感的权限、工具和插件操作 | host-core SQLite `audit_log` 表 |
+| audit | 敏感的权限、工具和插件操作 | Python Host SQLite `audit_log` 表 |
 | plugin | 每个插件的日志 | `~/.pi-desktop/plugins/logs/<id>.log` |
 
 
@@ -36,7 +36,7 @@
 `~/.pi-desktop-dev` 下，`PI_DESKTOP_DATA_DIR` 会整体替换任一默认根目录（D599）。
 `app`、`host` 和 `agent` 是由 Electron 主进程 `Logger`
 （`apps/desktop/electron/main/logger.ts`）写入的 NDJSON 文件。host 和
-agent 的 stderr 行会被包装成对应通道的记录。audit 通道由 host-core
+agent 的 stderr 行会被包装成对应通道的记录。audit 通道由 Python Host
 独占写入 SQLite，因此可以独立于轮换的诊断文件进行查询。
 
 ### 3a. 类别路由
@@ -130,7 +130,7 @@ type LogRecord = {
    脱敏处理。
 3. home、应用数据和日志目录前缀替换为占位符；诊断记录不保留原始本机路径。
 4. 任意字符串有长度上限；结构化数据限制深度和集合大小，每条记录的 `data`
-   最多 8 KiB；host-core 审计 payload 整形后也最多 8 KiB。
+   最多 8 KiB；Python Host 审计 payload 整形后也最多 8 KiB。
 5. 工具参数和结果不会整体复制到常规日志。工具结果只保留结果、错误码、时长、
    字段名、内容块数量以及 stdout/stderr 大小等安全元数据；审计记录中的长命令
    输出应计数或截断。
@@ -156,7 +156,7 @@ Renderer、Electron、host 和 agent 应传播这些标识符。
 中断响应仍使用 sidecar 秒表估算。这些值用于成绩单、上下文检查器、吞吐量展示和审计记录；
 它们不会创建 timing 日志行。
 
-host-core 的 audit 行可以保留既有的权限和执行时长字段用于取证检查。
+Python Host 的 audit 行可以保留既有的权限和执行时长字段用于取证检查。
 它们是结构化审计数据，不是独立的 `timing.log` 流。
 
 ## 8. 面向用户的诊断

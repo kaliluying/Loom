@@ -145,8 +145,8 @@ MCP 服务、技能和子智能体独立于插件管理，各自可以全局启�
 
 ## 如何重新生成
 
-先构建渲染层，确认 `target/debug/pi-desktop-host-core` 存在，创建
-`/tmp/codex-screens`，然后按语言各跑一遍并发布：
+先构建桌面应用，创建 `/tmp/codex-screens`，然后按语言各跑一遍并发布。应用会
+自动启动捆绑的 Python Host：
 
 ```bash
 pnpm --filter @pi-desktop/desktop build

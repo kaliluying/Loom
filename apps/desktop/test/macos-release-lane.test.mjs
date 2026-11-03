@@ -33,10 +33,6 @@ const SUBMISSION_ID = "11111111-2222-3333-4444-555555555555";
 async function writeStubs(bin, log, repoRoot) {
   await mkdir(bin, { recursive: true });
   const stubs = {
-    cargo: `#!/usr/bin/env bash
-printf 'cargo %s\\n' "$*" >> "${log}"
-exit 0
-`,
     // The lane's only job here is to call the toolchain in the documented
     // order; the packaging stub produces the artifacts the later steps expect.
     pnpm: `#!/usr/bin/env bash

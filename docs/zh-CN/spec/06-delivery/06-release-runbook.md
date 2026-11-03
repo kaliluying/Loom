@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/06-release-runbook) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包捆绑 Python Host；Rust 负责保留的本地特权能力。
+> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包捆绑 Python Host，Rust Host 已彻底退役。
 
 > 范围：macOS arm64、Intel x64 和 Linux x64 及 arm64 的 D126/D285/D603 标记工件，
 > 包括 Linux 系统 Electron ASAR 资产；
@@ -89,7 +89,6 @@ Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
 | `packages/shared/src/changelog-zh-CN.ts`、`changelog-zh-TW.ts`、`changelog-tr.ts`、`changelog-de.ts`、`changelog-es.ts`、`changelog-fr.ts`、`changelog-ko.ts`、`changelog-pt-BR.ts` | 版本集合与亮点条数与英文一致；新增的已发货语言还需在 `packages/shared/src/changelog.ts` 注册 |
 | `packages/shared/src/changelog.test.ts` | 该版本加入最新优先清单的首位 |
 | `package.json`、`apps/*/package.json`、`packages/*/package.json`、`docs/package.json` | 版本号一致（`docs` 是第三个工作区根，不在 `apps`/`packages` 之下） |
-| `Cargo.toml` 的 `[workspace.package]`、`Cargo.lock` 的 `host-core` | 版本号一致 |
 | `packages/shared/src/protocol.ts` 的 `APP_VERSION` | 版本号一致 |
 | `README.md`、`README.zh-CN.md` | 状态章节声明当前 `<major>.<minor>.x` 版本线；工具链、命令与路线图描述仍然成立 |
 
@@ -512,9 +511,9 @@ electron PI-Desktop-<version>-linux-<arch>.asar
 
 - Linux deb/rpm 仍保持通知和链接更新模式。打包的 macOS 和 Linux AppImage 使用应用内 `electron-updater`。
 - Linux x64 和 arm64 包在 Ubuntu 22.04 上构建（本机 `ubuntu-22.04` 和
-  `ubuntu-22.04-arm` 运行器），Rust host-core 需要 glibc 2.35 或更高版本
-  （Ubuntu 22.04、Debian 12、Fedora 36+）。每个标签作业都会运行
-  `scripts/check-linux-host-glibc.mjs`，拒绝需要更新 glibc 的二进制文件。
+  `ubuntu-22.04-arm` 运行器）。打包的 Python Host 运行时需要 glibc 2.35
+  或更高版本（Ubuntu 22.04、Debian 12、Fedora 36+）；低于此版本时，启动流程会在
+  Host 启动前拒绝运行。
 - Linux arm64 的麦克风采集仅在 Raspberry Pi 板卡上可用：
   `@picovoice/pvrecorder-node` 按 `/proc/cpuinfo` 的 CPU part 判定 Linux
   arm64。语音转写（`transcribe-cpp` 随附 `linux-arm64-cpu-vulkan` 包）以及

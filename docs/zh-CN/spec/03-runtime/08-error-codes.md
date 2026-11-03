@@ -12,7 +12,7 @@
 
 - Renderer 用户界面
 - Electron IPC
-- Rust 主机 RPC
+- Python Host gRPC
 - Node pi sidecar 桥
 
 ## 2. 错误对象
@@ -36,7 +36,7 @@ type AppError = {
 3. UI 应该更喜欢从 `code` 派生的 i18n 密钥（如果可用）
 
 桌面测试套件（`apps/desktop/test/error-code-registry.test.mjs`）会验证
-`ErrorCodes` 的每一项都出现在本文档中，并且 host-core 从其 RPC 调度器和原生
+`ErrorCodes` 的每一项都出现在本文档中，并且 Python Host 从其 RPC 调度器和原生
 工具发出的每一个 `errorCode` 都已注册；§3.7 中的保留代码在有实现发出它们
 之前，刻意不出现在 `ErrorCodes` 里。
 
@@ -47,13 +47,13 @@ type AppError = {
 | 代码 | 可重审的 | 意义 |
 |---|---|---|
 | `PROTOCOL_MISMATCH` | 不 | handshake/protocol 版本不匹配 |
-| `HOST_UNAVAILABLE` | 是的 | Rust 主机不是 running/reachable |
+| `HOST_UNAVAILABLE` | 是的 | Python Host 不是 running/reachable |
 | `HOST_OVERLOADED` | 是的 | 绑定主机 RPC/tool 容量已满；背压后重试 |
 | `AGENT_UNAVAILABLE` | 是的 | pi sidecar 不是 running/reachable |
 | `APP_DEGRADED` | 是的 | 应用程序以有限的功能运行 |
 | `INTERNAL` | 也许 | 意外的内部故障 |
 | `INVALID_ARGUMENT` | 不 | 请求 schema/args 无效，包括错误 file/directory 类型的本机工具路径 |
-| `INVALID_PARAMS` | 不 | host-core RPC 参数校验失败（数字码 `1002`）；sidecar 和渲染器原样透传 |
+| `INVALID_PARAMS` | 不 | Python Host RPC 参数校验失败（数字码 `1002`）；sidecar 和渲染器原样透传 |
 | `UNAUTHORIZED` | 不 | capability/auth 边界拒绝呼叫 |
 | `NOT_FOUND` | 不 | 未找到实体 |
 | `SESSION_NOT_FOUND` | 不 | 会话作用域的 RPC（包括 `tools.execute`）点名了主机没有的会话；未知 id 永远不会继承全局工作区 |

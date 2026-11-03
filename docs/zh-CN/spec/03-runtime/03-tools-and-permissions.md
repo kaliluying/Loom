@@ -71,7 +71,7 @@ sidecar 在每个新用户提示开始时重置此延迟集，并从有效会话
 缺少结果的占位行以及助手/用户文本都会被忽略；恢复的名称必须仍在当前
 模式的延迟目录中。主机权限、workspace/scratch 遏制、超时和审核规则
 加载工具时不会改变。`ToolSearch` 本身从不执行工作区操作并且永远不会
-绕过 host-core 策略。
+绕过 Python Host 策略。
 
 ## 3. 常用工具约束
 
@@ -106,7 +106,7 @@ sidecar 在每个新用户提示开始时重置此延迟集，并从有效会话
 系统中，文件名里的字面量反斜杠保持不变，以确保结果可以回传给
 `Read` 或 `Edit`；Windows 路径分隔符会被规范化为 `/`。
 
-Agent 模式使 host-core/JSON 在 D185 下保持延迟。每个新用户提示都会重置
+Agent 模式使 Python Host/JSON 在 D185 下保持延迟。每个新用户提示都会重置
 它们的激活，因此目录发现通过 `ToolSearch` 激活 `Glob`
 对于该提示，而不是猜测文件名或在
 目录。
@@ -254,7 +254,7 @@ Electron 主要低于 `<data_dir>/scratch/<sessionId>/pasted/` 之前的
 ## 4c。消息拥有的审核快照和回滚
 
 `Write` 和 `Edit` 是结构化审核边界。对于一个成功的
-工作区根突变，host-core 在执行前捕获前一个文件
+工作区根突变，Python Host 在执行前捕获前一个文件
 并向工具结果添加有界审查证据：
 
 ```ts
@@ -397,7 +397,7 @@ tool/protocol 名称，请求中单独携带固定的 shell ID。
 2. Unix：众所周知的位置（`/bin/bash`、`/usr/bin/bash`、`/usr/local/bin/bash`、Homebrew），然后是 PATH
 3. Windows：来自 Git 的 Windows 的 `bash.exe` — 派生自 PATH 上的 `git`，然后是标准安装目录，然后是排除 `System32` 中的 WSL 启动器的 PATH
 
-- Unix 调用 `bash -lc`（登录 shell 为 Finder/Dock 启动保留配置文件路径）；Windows 使用 `CREATE_NO_WINDOW` 调用 `bash -c`。负责拥有命令树的隐藏 host-core runner 会使用 `CREATE_NO_WINDOW` 创建，并且仅当宿主所在的 job 授予 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 时才加上 `CREATE_BREAKAWAY_FROM_JOB`，然后被分配到自己的 kill-on-close Job Object 中。按宿主自身 job 的能力请求 breakaway，使启动器或策略 Job 不会成为 Desktop 进程的终止范围。当该 job 未授予 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 时，`CreateProcess` 会以 `ERROR_ACCESS_DENIED` 拒绝该 breakaway，因此不再带上该标志，runner 改以嵌套 job 的形式加入 host 拥有的 job；无论哪种情况，shell 本身都留在这个 host 拥有的 job 中，所以超时和中止仍会终止完整的命令树。
+- Unix 调用 `bash -lc`（登录 shell 为 Finder/Dock 启动保留配置文件路径）；Windows 使用 `CREATE_NO_WINDOW` 调用 `bash -c`。负责拥有命令树的隐藏 Python Host runner 会使用 `CREATE_NO_WINDOW` 创建，并且仅当宿主所在的 job 授予 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 时才加上 `CREATE_BREAKAWAY_FROM_JOB`，然后被分配到自己的 kill-on-close Job Object 中。按宿主自身 job 的能力请求 breakaway，使启动器或策略 Job 不会成为 Desktop 进程的终止范围。当该 job 未授予 `JOB_OBJECT_LIMIT_BREAKAWAY_OK` 时，`CreateProcess` 会以 `ERROR_ACCESS_DENIED` 拒绝该 breakaway，因此不再带上该标志，runner 改以嵌套 job 的形式加入 host 拥有的 job；无论哪种情况，shell 本身都留在这个 host 拥有的 job 中，所以超时和中止仍会终止完整的命令树。
 - 在 Unix 上，Bash 工具另外探测用户的登录 shell 以获取其信息
   路径 — `$SHELL`（回退 `/bin/zsh` → `/bin/bash` → `/bin/sh`）
   `-lic 'printf %s "$PATH"'`，5 秒范围内，每个进程缓存 — 并注入它
@@ -503,7 +503,7 @@ MCP 工具调用会显示审批卡片，原因为 "MCP server tool requires appr
 显式外部工作空间路径是低风险行的一个例外：它是
 仅在 `auto` 中允许自动； `ask` 和 `accept-edits` 都证实了这一点。
 
-每个工具调用的解析顺序 (host-core `tools.execute`)：
+每个工具调用的解析顺序 (Python Host `tools.execute`)：
 
 1. 会话的持久化 `permission_mode`，除非是 `inherit`
 2. 应用程序设置中的全局 `defaultPermissionMode` (`ask` / `accept-edits` / `auto`)
@@ -532,7 +532,7 @@ MCP 工具调用会显示审批卡片，原因为 "MCP server tool requires appr
   显示有效模式；选择一个项目会存储该显式会话
   覆盖。现有的继承会话继续通过
   全局设置，直到用户选择一种模式。
-- 强制执行仅适用于 host-core； sidecar/model 从未被告知
+- 强制执行仅适用于 Python Host； sidecar/model 从未被告知
   模式并且不能影响它。
 
 ## 7. 权限流程
@@ -606,7 +606,7 @@ MVP 可以通过写入 SQLite 或日志文件来启动。
 工具仅在其自己的合同模式下可用，并且必须是其辅助批次中唯一的工具调用。它保留了
 类型目录下新的独特工件中的确切 Markdown 字节
 （`.pi/plan/*.md` 为 `SubmitPlan`，`.pi/goal/*.md` 为 `SubmitGoal`）
-在创建一项待批准之前通过 host-core。 `EnterPlanMode` 和
+在创建一项待批准之前通过 Python Host。 `EnterPlanMode` 和
 `EnterGoalMode` 仅在 Agent 中可用，并且每个工具调用必须是唯一的
 在其批次中。主机验证持久模式、提案类型和
 任何转换之前的 active-turn/configuration 边界；可见的工具列表
@@ -628,7 +628,7 @@ MVP 可以通过写入 SQLite 或日志文件来启动。
 （含延迟的插件/MCP 工具）与可分配的额外工具取并集，再去掉 `Task` /
 `TaskWait` / `TaskList` / `TaskStop`、`EnterPlanMode` / `EnterGoalMode`、
 `asktool`、`new_context` 和 `ToolSearch`。内置定义不默认开启。`inherit`
-写在 Markdown 和设置里；host-core 会保留该标记，因此只有 inherit 的文档
+写在 Markdown 和设置里；Python Host 会保留该标记，因此只有 inherit 的文档
 仍能加载。插件工具、`Skill` 和 MCP 工具只通过这一 opt-in 到达委托，
 不能写进可分配白名单。
 
@@ -643,7 +643,7 @@ auto`（ADR 0089，默认 `inherit`）。使用默认的 `inherit`（包括所�
 sidecar 不附加覆盖，委托使用会话的有效权限模式；因此父会话为 `auto` 时，明确的
 外部路径也不会再次弹出授权卡。项目定义随仓库一起到来，其 scope 会在解析时被丢弃
 并留下警告，克隆仓库永远不会获得权限升级。只有合格的内置或用户定义显式声明非
-`inherit` scope 时，sidecar 才会附加它，并由 host-core 在该模式下裁决。scope 只是
+`inherit` scope 时，sidecar 才会附加它，并由 Python Host 在该模式下裁决。scope 只是
 权限模式覆盖：契约模式的硬拒绝和外部路径门禁（§4.1）仍然生效；显式
 `accept-edits` 仅自动允许工作区和 scratch 根内的 `Write`/`Edit`，外部路径及其他
 工具仍按其正常审批边界处理。
@@ -675,7 +675,7 @@ sidecar 不附加覆盖，委托使用会话的有效权限模式；因此父会
 没有 `planSafeActions` 的插件工具在 Plan 和 Goal 中对模型隐藏。
 直接尝试返回 `PLUGIN_DISABLED_IN_PLAN` — `_IN_PLAN` 代码由两个合约共享
 模式而不是每种重复 - 并且作为合同模式政策进行审核
-否认。当列表存在时，host-core 放行该工具，plugin-runtime 拒绝列表外的任何 `action`，
+否认。当列表存在时，Python Host 放行该工具，plugin-runtime 拒绝列表外的任何 `action`，
 返回 `PERMISSION_DENIED`。对于 Agent，缺失或无效的插件风险默认为 `medium`，并且从不
 仅凭风险授予合同模式访问权限。
 
@@ -693,4 +693,4 @@ sidecar 不附加覆盖，委托使用会话的有效权限模式；因此父会
 
 ## 图片生成与编辑
 
-`GenerateImages` 是仅供 Agent 使用的高风险能力，可信桌面执行请求前必须由 host-core 授权。即使处于 Auto，Plan/Goal 仍被拒绝。取消、限制和结果语义见[图片生成规格](/zh-CN/spec/03-runtime/21-image-generation)。
+`GenerateImages` 是仅供 Agent 使用的高风险能力，可信桌面执行请求前必须由 Python Host 授权。即使处于 Auto，Plan/Goal 仍被拒绝。取消、限制和结果语义见[图片生成规格](/zh-CN/spec/03-runtime/21-image-generation)。

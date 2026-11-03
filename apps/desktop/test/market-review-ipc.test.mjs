@@ -6,7 +6,7 @@ import { IPC, IPC_WHITELIST } from "@pi-desktop/shared";
 
 /**
  * The review channels are a thin pass-through: the renderer names plugin ids
- * or one query, and host-core owns the trusted origin, the five-second bound,
+ * or one query, and the Python Host owns the trusted origin, the five-second bound,
  * and the refusal mapping. These tests pin the bridge half of that contract.
  *
  * The module is transpiled with stubbed dependencies, the pattern the other

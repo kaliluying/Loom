@@ -7,14 +7,12 @@
  * instead of a cloud model. The fixture seed and driver remain reusable for
  * manual debugging; this runner owns their lifecycle for CI.
  *
- * Prerequisites: built JS packages, the desktop bundle, Electron, and a
- * debug/release host-core binary. The runner does not build the repository.
- * Override PI_DESKTOP_HOST_BIN to select a specific host binary.
+ * Prerequisites: built JS packages, the desktop bundle, Electron, and the
+ * locked Python Host development environment. The runner does not build the repository.
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -46,27 +44,6 @@ let stopping = false;
 
 function logDebug(message) {
   if (debug) console.error(`[trusted-extensions] ${message}`);
-}
-
-function candidatesFor(configured, names) {
-  const paths = [];
-  if (configured) {
-    const selected = resolve(configured);
-    paths.push(selected);
-    if (process.platform === "win32" && !selected.toLowerCase().endsWith(".exe")) {
-      paths.push(`${selected}.exe`);
-    }
-  }
-  for (const name of names) {
-    paths.push(join(root, "target", "debug", name));
-    paths.push(join(root, "target", "release", name));
-  }
-  return paths;
-}
-
-function findHostBinary() {
-  const name = `pi-desktop-host-core${process.platform === "win32" ? ".exe" : ""}`;
-  return candidatesFor(process.env.PI_DESKTOP_HOST_BIN?.trim(), [name]).find(existsSync);
 }
 
 function findElectron() {
@@ -235,11 +212,7 @@ function isolatedEnv(extra = {}) {
 }
 
 async function main() {
-  const hostBin = findHostBinary();
   const electronBin = findElectron();
-  if (!hostBin) {
-    throw new Error(`host binary missing; tried ${candidatesFor(process.env.PI_DESKTOP_HOST_BIN?.trim(), [`pi-desktop-host-core${process.platform === "win32" ? ".exe" : ""}`]).join(", ")}`);
-  }
   if (!electronBin) throw new Error("Electron binary missing; install desktop dependencies first");
   assertDesktopBuild(root);
 
@@ -256,7 +229,7 @@ async function main() {
     process.execPath,
     [join(harness, "seed.mjs")],
     {
-      env: isolatedEnv({ E2E_ROOT: runRoot, HOST_BIN: hostBin, STUB_PORT: String(stubPort) }),
+      env: isolatedEnv({ E2E_ROOT: runRoot, STUB_PORT: String(stubPort) }),
       timeoutMs: 60_000,
     },
   );
@@ -282,7 +255,6 @@ async function main() {
     {
       cwd: join(root, "apps", "desktop"),
       env: isolatedEnv({
-        PI_DESKTOP_HOST_BIN: hostBin,
         PI_DESKTOP_MCP_CONTROL: "1",
         PI_DESKTOP_MCP_PORT: String(mcpPort),
         ELECTRON_RENDERER_URL: "",

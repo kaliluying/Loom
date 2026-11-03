@@ -167,7 +167,7 @@ describe("check", () => {
       m.contributes.skills = ["../outside.md"];
     });
     // The SDK's own contribution validator rejects the escape first, so check
-    // stops at the manifest — the same containment rule host-core applies.
+    // stops at the manifest — the same containment rule the Host applies.
     const result = await check(dir);
     expect(result.ok).toBe(false);
     expect(result.errors.map((e) => e.code)).toContain("manifest.invalid");
@@ -210,7 +210,7 @@ describe("check", () => {
     );
   });
 
-  it("rejects symlinks, which host-core refuses to copy", async () => {
+  it("rejects symlinks, which the Host refuses to copy", async () => {
     const dir = await scaffolded("panel-basic");
     try {
       await symlink(join(dir, "main.js"), join(dir, "link.js"));

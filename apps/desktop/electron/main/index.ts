@@ -239,7 +239,7 @@ const scheduledRuntime = createScheduledRuntime({
   logger,
 });
 const { importLegacyScheduled } = scheduledRuntime;
-// The reply currently streaming in each session, checkpointed to host-core so
+// The reply currently streaming in each session, checkpointed to the Python Host so
 // a quit or crash mid-reply keeps the text the user already saw (D299). A
 // checkpoint is a best-effort write against a live host; the outbox is not
 // involved because a stale checkpoint must never be replayed after the final
@@ -424,7 +424,7 @@ const {
 /**
  * Refresh the cached plugin scopes from a `plugins.list` payload.
  *
- * Anything that changes a scope goes through host-core, so every read of the
+ * Anything that changes a scope goes through the Python Host, so every read of the
  * list is also the moment to re-learn them.
  */
 function rememberPluginScopes(list: Array<{ id?: string; scope?: ActivationScope }>): void {
@@ -486,7 +486,7 @@ function setCurrentWorkspacePath(path: string | null): void {
   }
 }
 
-/** Pull the user's MCP server records from host-core into the local runtime. */
+/** Pull the user's MCP server records from the Python Host into the local runtime. */
 function sendToRenderer(channel: string, payload: unknown) {
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
   applicationLifecycle?.taskbarUnreadBadge.observeEvent(channel, payload);
@@ -821,7 +821,6 @@ const { startHost } = createHostRuntime({
   pluginActiveInProject,
   sendToRenderer,
   emitAgentEvent,
-  recordTurnStart,
   togglePluginLauncher,
   finishTurn,
   isTurnDispatchable,
@@ -834,17 +833,6 @@ const { startHost } = createHostRuntime({
   isQuitting: () => mainState.quitting,
   ensureSystemProxyRelay,
   pythonHost: pythonHostProcess,
-  browserHost,
-  resolveAgentRuntimeLaunch: (...args) => {
-    if (!sessionLaunchRuntime) {
-      throw new Error("session launch runtime is not initialized");
-    }
-    return (
-      sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
-        ...args: any[]
-      ) => Promise<any>
-    )(...args);
-  },
 });
 
 runtimeLifecycle = createRuntimeLifecycle({
@@ -917,7 +905,6 @@ function registerIpc() {
     getMainWindow,
     getHost,
     getProjectGroupHost: () => mainState.runtimeState.projectGroupHost ?? null,
-    getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getNotificationViewingSessionId: () => mainState.notificationViewingSessionId,
@@ -1078,6 +1065,7 @@ registerApplicationStartup({
   plugins,
   isSessionBusy,
   getHost,
+  pythonHost: pythonHostProcess,
   getMainWindow,
   sendToRenderer,
   applyDevelopmentBranding,
@@ -1111,7 +1099,6 @@ registerShutdownHandlers({
   state: shutdownState,
   getHost,
   getPythonHost: () => mainState.pythonHost,
-  getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,

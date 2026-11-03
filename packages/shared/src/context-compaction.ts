@@ -8,7 +8,7 @@ import type {
  * Identity of the checkpoint governing a session's next model request, or
  * `null` when the session has never compacted. A host that lost the reply to a
  * manual compaction compares it before and after the call: the sidecar persists
- * its checkpoint through host-core regardless, so a missing reply is not
+ * its checkpoint through the Python Host regardless, so a missing reply is not
  * evidence that the compaction failed (issue #795).
  */
 export function compactionRecordId(session: unknown): string | null {

@@ -92,9 +92,9 @@ Before editing:
 While editing:
 
 - Keep one logical concern per change and avoid unrelated cleanup.
-- Preserve the process boundary: Renderer → Preload IPC → Electron Main → Rust
-  host core / agent runtime.
-- Keep SQLite ownership in Rust host core and keep Electron Main a thin
+- Preserve the process boundary: Renderer → Preload IPC → Electron Main → Python
+  Host / Node Agent Runtime.
+- Keep SQLite ownership in the Python Host and keep Electron Main a thin
   orchestrator.
 - Update the relevant specification when behavior changes.
 - Add or update an E2E scenario for user-visible or protocol-visible behavior.
@@ -116,9 +116,7 @@ pnpm build:js
 pnpm typecheck
 pnpm lint
 pnpm -r --if-present test
-cargo fmt --check
-cargo test -p host-core --locked
-cargo clippy -p host-core --all-targets
+uv run --locked --directory apps/python-host pytest -q
 ```
 
 Run only the relevant subset when the change is low risk. Documentation-only

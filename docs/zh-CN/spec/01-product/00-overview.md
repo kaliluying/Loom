@@ -7,7 +7,7 @@
 **PI-Desktop** 是本地优先的 AI 编码代理桌面客户端，构建于：
 
 - Electron 桌面外壳
-- Rust主机后端核心
+- Python Host 后端
 - 用于 model/agent 循环的 pi Agent 线束
 - 用户可安装的插件扩展性
 - 独立的 MCP 服务器、技能和子代理
@@ -18,7 +18,7 @@
 PI-Desktop =
  Electron Shell
  + React UI (English-first)
- + Rust Host Core
+ + Python Host
  + pi Agent Runtime
  + Local Tools
  + Plugin System

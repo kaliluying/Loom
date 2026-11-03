@@ -33,7 +33,7 @@ The host is responsible for:
 - Official provider: the plugin center, `plugins.aiuo.net` (Phase B originally pointed at the GitHub repository `vastsa/pi-desktop-plugins`; see "Catalog source" below and [ADR 0276](../../adr/0276-official-plugin-channel-and-backup-channels.md))
 - Default catalog URL: `https://plugins.aiuo.net/catalog.json`
 - Package URLs may be absolute `https://` / `http://` / `file://`, or a relative path resolved against the catalog's `artifactBaseUrl` when it declares one, and otherwise against the catalog URL
-- HTTPS fetch uses `curl` in host-core
+- HTTPS fetch uses `curl` in Python Host
 - curl diagnostics are decoded as UTF-8 first and as the active Windows ANSI
   code page when needed; a network failure remains `PLUGIN_NETWORK`, but its
   localized message must not cross the RPC boundary as replacement characters
@@ -48,11 +48,11 @@ is needed. `PI_DESKTOP_PLUGIN_MARKET_URL` remains available to development and
 test runs without making the catalog configurable in the shipped interface.
 
 Marketplace catalog and package downloads follow Settings → General → Network.
-System mode sends host-core `curl` through Electron's authenticated loopback
+System mode sends Python Host `curl` through Electron's authenticated loopback
 SOCKS relay, which resolves each destination using the active OS proxy/PAC
 configuration. Direct mode forces the marketplace request direct; Custom uses
 the configured proxy and bypass list. The relay credential is runtime-only and
-is not inherited by workspace shell commands. On Windows, host-core uses
+is not inherited by workspace shell commands. On Windows, Python Host uses
 Schannel's best-effort revocation mode when the installed `curl` supports it,
 so an unavailable revocation distribution point does not block the HTTPS
 request; certificate verification and package size/hash checks remain enabled.
@@ -75,7 +75,7 @@ RPC state lock behind a marketplace timeout.
 
 ### Device identifier
 
-The official channel's resolve call carries a `deviceId`. host-core derives it
+The official channel's resolve call carries a `deviceId`. Python Host derives it
 from the machine identity the operating system exposes: the Windows
 `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`, the macOS platform UUID, or
 Linux `/etc/machine-id` (falling back to `/var/lib/dbus/machine-id` and
@@ -83,7 +83,7 @@ Linux `/etc/machine-id` (falling back to `/var/lib/dbus/machine-id` and
 `sha256("pi-desktop.device.v1:" + <machine id>)` as 64-character lowercase hex,
 so the machine code itself never leaves the machine and the digest is
 domain-separated from every other hash the app computes. When no machine
-identity is readable, host-core generates one random 64-hex id and persists it
+identity is readable, Python Host generates one random 64-hex id and persists it
 under the application data directory (`plugins/market/device.json`), reusing it
 from then on. The value is read once per process, is stable for the installation
 across restarts, is never shown in the UI, and is not a setting the user can
@@ -232,7 +232,7 @@ as a default-allow.
 
 Catalog `author` is a string in both v1 and v2. The plugin-manifest form
 `{ name, url?, email? }` is valid on `manifest.json` and invalid in
-`catalog.json`; host-core fails the whole refresh with `PLUGIN_MARKET_INVALID`
+`catalog.json`; Python Host fails the whole refresh with `PLUGIN_MARKET_INVALID`
 if it receives a map there.
 
 ```jsonc
@@ -420,7 +420,7 @@ follow any redirect and rely on the checksum alone. Once package URLs describe a
 publisher-influenced release, the host must also constrain *where the request
 goes*, not only what comes back.
 
-Before a marketplace package is fetched, host-core resolves the URL and rejects it
+Before a marketplace package is fetched, Python Host resolves the URL and rejects it
 unless it satisfies all of:
 
 1. The scheme is `https`, or `file://` for a local development catalog.

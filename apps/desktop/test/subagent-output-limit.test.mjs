@@ -41,7 +41,7 @@ const bindingSource = await readFile(
   "utf8",
 );
 const hostSource = await readFile(
-  new URL("../../../crates/host-core/src/user_subagents.rs", import.meta.url),
+  new URL("../../python-host/pi_host/store.py", import.meta.url),
   "utf8",
 );
 
@@ -64,13 +64,10 @@ test("the record and its input expose the cap to the settings API", () => {
   );
 });
 
-test("host-core parses, clamps, renders and clears the cap", () => {
-  assert.match(hostSource, /const MAX_TOKENS_CEILING: u32 = 200_000;/);
-  assert.match(hostSource, /pub max_tokens: Option<u32>,/);
-  assert.match(hostSource, /\.get\("maxtokens"\)/);
-  assert.match(hostSource, /output\.push_str\(&format!\("maxTokens: \{max_tokens\}\\n"\)\);/);
-  // `Some(0) => None` is what lets Settings clear the cap again.
-  assert.match(hostSource, /next\.max_tokens = match input\.max_tokens \{/);
+test("Python Host parses, clamps and persists the cap in the subagent document", () => {
+  assert.match(hostSource, /int\(front\["maxtokens"\]\)/);
+  assert.match(hostSource, /min\(int\(max_tokens\), 200000\)/);
+  assert.match(hostSource, /front\["maxTokens"\] = str\(min\(int\(max_tokens\), 200000\)\)/);
 });
 
 test("the editor draft round-trips the cap through create, edit and save", () => {

@@ -108,8 +108,7 @@ export type ScheduledTaskSchedule = {
   /**
    * Elapsed minutes between runs of an `interval` task. That cadence requires
    * it and no other cadence reads it, so switching back to a calendar keeps
-   * the value for the way back. 5–1440, mirroring `INTERVAL_MIN_MINUTES` and
-   * `INTERVAL_MAX_MINUTES` in `crates/host-core/src/scheduled/timing.rs`.
+   * the value for the way back. The Host validates 5–1440 minutes.
    */
   intervalMinutes?: number;
 };

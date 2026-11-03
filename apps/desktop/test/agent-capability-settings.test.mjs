@@ -314,7 +314,7 @@ test("skill file import stays single-select while folder import selects many", (
   assert.match(skillImport, /writeLastSkillImportDirectory\(dataDir, lastImportedPath\)/);
   assert.match(skillImport, /importSkillFolders<UserSkillRecord>\(\s*picked\.filePaths/);
   assert.match(skillImport, /currentHost\.call\("skills\.import"/);
-  assert.match(read("../../../crates/host-core/src/user_skills.rs"), /fs::copy\(source, target\)/);
+  assert.match(read("../../python-host/pi_host/store.py"), /shutil\.copy2\(source, target\)/);
 });
 
 test("MCP management reuses the validated modal and blocks same-level duplicates", () => {
@@ -327,22 +327,12 @@ test("MCP management reuses the validated modal and blocks same-level duplicates
 });
 
 test("capability state stays outside capability files and active merge shadows disabled project rows", () => {
-  const capabilities = read("../../../crates/host-core/src/agent_capabilities.rs");
-  const mcpRegistry = read("../../../crates/host-core/src/mcp_servers.rs");
-  const skillRegistry = read("../../../crates/host-core/src/user_skills.rs");
-  assert.match(capabilities, /agent-capabilities/);
-  assert.match(mcpRegistry, /\.agents\/servers/);
-  // `.agents/skills` was only ever spelled in this file's own Rust test
-  // fixtures, which now live beside the module they cover
-  // (crates/host-core/src/user_skills/tests.rs). Pin the production pair
-  // instead: the skills leaf the registry resolves, and the `.agents` root
-  // capability_dir resolves it under.
-  assert.match(capabilities, /pub const AGENTS_DIR: &str = "\.agents";/);
-  assert.match(skillRegistry, /capability_dir\([^;]*"skills"/);
-  assert.match(mcpRegistry, /existing\.id != record\.id/);
-  assert.match(mcpRegistry, /if record\.enabled \{/);
-  assert.match(skillRegistry, /existing\.id != record\.id/);
-  assert.match(skillRegistry, /if record\.enabled \{/);
+  const host = read("../../python-host/pi_host/store.py");
+  assert.match(host, /agent-capabilities/);
+  assert.match(host, /Path\.home\(\) \/ "\.agents"/);
+  assert.match(host, /_capability_root\(level, project, "skills"\)/);
+  assert.match(host, /merged\[record\["name"\]\.lower\(\)\] = record/);
+  assert.match(host, /if record\["enabled"\]/);
 });
 
 test("all capability paths are agents roots, not legacy capability directories", () => {
@@ -397,10 +387,7 @@ test("a capability can be moved between the global and a project level", () => {
   const protocol = read("../../../packages/shared/src/protocol.ts");
   const sharedTypes = read("../../../packages/shared/src/types/capabilities.ts");
   const mcpIpc = readMainModuleSync("ipc/mcp-ipc.ts");
-  const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
-  const capabilities = read("../../../crates/host-core/src/agent_capabilities.rs");
-  const mcpRegistry = read("../../../crates/host-core/src/mcp_servers.rs");
-  const skillRegistry = read("../../../crates/host-core/src/user_skills.rs");
+  const host = read("../../python-host/pi_host/store.py");
 
   // Both ends travel with the request, so a global source that names a project
   // as its enablement context is never mistaken for the destination.
@@ -417,36 +404,10 @@ test("a capability can be moved between the global and a project level", () => {
     skillImport,
     /host\.call<\{ skill: UserSkillRecord \}>\("skills\.transfer", payload\)/,
   );
-  assert.match(rpc, /"mcp\.transfer" =>/);
-  assert.match(rpc, /"skills\.transfer" =>/);
-
-  // The host moves the document instead of copying it, so the source level
-  // stops listing it, and the enabled value follows it to the new level. The
-  // state entry dropped is the source owner's, never another project's.
-  assert.match(capabilities, /pub fn set_moved_capability_state\(/);
-  assert.match(
-    capabilities,
-    /state\.forget\(kind, source_level, source_id, source_project_path\)\?;/,
-  );
-  assert.match(capabilities, /pub fn move_capability_file\(/);
-  assert.match(mcpRegistry, /pub fn transfer\(/);
-  assert.match(skillRegistry, /pub fn transfer\(/);
-  // A destination that already owns the id or name keeps both by renaming.
-  assert.match(capabilities, /pub fn suffixed_capability_id\(/);
-  assert.match(capabilities, /pub fn suffixed_display_name\(/);
-  // A directory-shaped skill carries its sibling resources, so the directory is
-  // the unit, not the one markdown file.
-  assert.match(skillRegistry, /fn directory_skill_root\(/);
-  assert.match(skillRegistry, /copy_directory_tree\(dir, &target_unit, true\)/);
-  // Renaming must not reformat the document it edits.
-  assert.match(skillRegistry, /fn rewrite_document_name\(/);
-  assert.doesNotMatch(
-    skillRegistry.slice(
-      skillRegistry.indexOf("pub fn transfer("),
-      skillRegistry.indexOf("pub fn new(data_dir"),
-    ),
-    /render_document/,
-  );
+  assert.match(host, /if method == "mcp\.transfer":/);
+  assert.match(host, /if method == "skills\.transfer":/);
+  assert.match(host, /UPDATE mcp_servers SET id = \?, label = \?, level = \?, project_path = \?/);
+  assert.match(host, /shutil\.move\(str\(old\.parent if old\.name\.lower\(\) == "skill\.md"/);
 });
 
 test("the move action offers a level only when there is a destination", () => {

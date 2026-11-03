@@ -71,6 +71,7 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
       executeDesktopRpc: async (method, params) => {
         clientCalls.push({ method: "executeDesktopRpc", rpc: method, params });
         if (method === "plugins.list") return { plugins: [] };
+        if (method === "mcp.transfer") return { server: { id: "moved-server" } };
         if (method === "review.rollback") return { status: "alreadyRolledBack" };
         if (method === "session.fork") return { session: { id: "forked-session" } };
         if (method === "scheduled.import") return { imported: 1 };
@@ -112,12 +113,18 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
 
     assert.deepEqual(await bridge.call("plugins.list"), { plugins: [] });
     assert.deepEqual(
+      await bridge.call("mcp.transfer", {
+        id: "server", from: { level: "global" }, to: { level: "project", projectPath: "/test/project" },
+      }),
+      { server: { id: "moved-server" } },
+    );
+    assert.deepEqual(
       await bridge.call("review.rollback", { sessionId: "s1", snapshotId: "snap-1" }),
       { status: "alreadyRolledBack" },
     );
     assert.deepEqual(
       clientCalls.filter((call) => call.method === "executeDesktopRpc").map((call) => call.rpc),
-      ["plugins.list", "review.rollback"],
+      ["plugins.list", "mcp.transfer", "review.rollback"],
     );
 
     // commandShells.list includes effective catalog
@@ -152,7 +159,7 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
     );
     assert.deepEqual(
       clientCalls.filter((call) => call.method === "executeDesktopRpc").map((call) => call.rpc),
-      ["plugins.list", "review.rollback", "session.fork", "scheduled.import", "session.beginTurn", "session.endTurn"],
+      ["plugins.list", "mcp.transfer", "review.rollback", "session.fork", "scheduled.import", "session.beginTurn", "session.endTurn"],
     );
 
     // providers.list delegates to pythonClient
@@ -235,6 +242,29 @@ test("PythonHostBridge covers the remaining macOS session, provider, and skill R
   }
 });
 
+test("PythonHostBridge preserves scratch path validation and rename result contracts", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "python-host-bridge-session-contract-test-"));
+  try {
+    const calls = [];
+    const bridge = new PythonHostBridge(dir, {
+      isAvailable: () => true,
+      renameSession: async (...args) => calls.push(args),
+    }, { onExit: () => () => {} });
+
+    assert.deepEqual(await bridge.call("session.getScratchPath", { sessionId: "s1_2-ok" }), {
+      path: join(dir, "scratch", "s1_2-ok"),
+    });
+    await assert.rejects(
+      bridge.call("session.getScratchPath", { sessionId: "../outside" }),
+      (error) => error.errorCode === "INVALID_PARAMS",
+    );
+    assert.deepEqual(await bridge.call("session.rename", { id: "s1", title: "Renamed" }), { ok: true });
+    assert.deepEqual(calls, [["s1", "Renamed"]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("createHostRuntime boots completely on the Python Host", async () => {
   const dir = mkdtempSync(join(tmpdir(), "python-host-boot-test-"));
   try {
@@ -283,7 +313,6 @@ test("createHostRuntime boots completely on the Python Host", async () => {
       pluginActiveInProject: () => true,
       sendToRenderer: () => {},
       emitAgentEvent: () => {},
-      recordTurnStart: () => {},
       togglePluginLauncher: async () => {},
       finishTurn: async () => {},
       isTurnDispatchable: () => true,
@@ -303,8 +332,6 @@ test("createHostRuntime boots completely on the Python Host", async () => {
     assert.equal(pythonHostStarted, true, "Python Host must start");
     assert.ok(runtimeState.host, "runtimeState.host must be initialized");
     assert.equal(runtimeState.host.binaryPath, "python-host", "host must be PythonHostBridge");
-    assert.ok(runtimeState.pythonReadTurn, "runtimeState.pythonReadTurn must be initialized");
-
     // Can call settings without Rust Host
     const s = await runtimeState.host.call("settings.get");
     assert.equal(s.defaultMode, "agent");

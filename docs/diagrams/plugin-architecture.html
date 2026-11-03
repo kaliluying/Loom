@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>PI-Desktop 插件模块架构图</title>
+<title>PI-Desktop 插件模块架构图（历史）</title>
 <style>
   :root {
     --bg: #0e1116;
@@ -67,6 +67,10 @@
   header.page { display: flex; align-items: flex-start; gap: 24px; flex-wrap: wrap; margin-bottom: 8px; }
   h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
   .sub { color: var(--fg-dim); margin: 0; max-width: 62ch; }
+  .retired-note {
+    margin: 20px 0 0; padding: 12px 14px; border: 1px solid var(--risk-med);
+    border-radius: 8px; color: var(--fg); background: var(--bg-elev-2);
+  }
   .theme-btn {
     margin-left: auto; background: var(--bg-elev); color: var(--fg-dim);
     border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
@@ -221,6 +225,7 @@
   </div>
   <button class="theme-btn" id="theme">切换明/暗</button>
 </header>
+  <p class="retired-note">历史架构图：Rust Host 已由 Python Host 取代（ADR 0347）。本图仅供理解旧插件链路，不代表当前实现。</p>
 
 <div class="legend">
   <span><i class="dot ok"></i><b>已实现</b> 代码中可验证</span>

@@ -2,7 +2,7 @@
  * Scan third-party AI-tool config files for MCP server definitions.
  *
  * Every source produces `McpCandidate` records; ids and shapes are normalized
- * enough for the UI to display them, but the actual host-core admission gates
+ * enough for the UI to display them, but the actual Python Host admission gates
  * still run at upsert time. Failures during read/parse become `sources[].error`
  * so the UI can show one row per source instead of dropping the entry.
  */

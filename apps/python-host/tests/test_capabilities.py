@@ -75,3 +75,56 @@ def test_python_host_owns_subagent_lifecycle_and_preserves_fallbacks(tmp_path: P
         assert store._desktop_rpc("agents.read", {"id": "reviewer"})["subagent"] is None
     finally:
         store.close()
+
+
+def test_mcp_transfer_moves_record_between_global_and_project_scopes(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    store = HostStore(tmp_path / "host.sqlite")
+    try:
+        store.set_mcp_server({
+            "id": "global-server", "label": "Global server", "transport": "stdio",
+            "command": "python", "level": "global", "enabled": False,
+        })
+
+        moved = store._desktop_rpc("mcp.transfer", {
+            "id": "global-server",
+            "from": {"level": "global"},
+            "to": {"level": "project", "projectPath": str(project)},
+        })["server"]
+
+        assert moved["level"] == "project"
+        assert moved["project_path"] == str(project)
+        assert moved["enabled"] is False
+        assert store.get_mcp_server("global-server") is not None
+        assert store.get_mcp_server("global-server")["level"] == "project"
+    finally:
+        store.close()
+
+
+def test_mcp_transfer_renames_case_insensitive_destination_collisions(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    store = HostStore(tmp_path / "host.sqlite")
+    try:
+        store.set_mcp_server({
+            "id": "server", "label": "Service", "transport": "stdio",
+            "command": "python", "level": "global",
+        })
+        store.set_mcp_server({
+            "id": "SERVER", "label": "service", "transport": "stdio",
+            "command": "python", "level": "project", "project_path": str(project),
+        })
+
+        moved = store._desktop_rpc("mcp.transfer", {
+            "id": "server",
+            "from": {"level": "global"},
+            "to": {"level": "project", "projectPath": str(project)},
+        })["server"]
+
+        assert moved["id"] == "server-2"
+        assert moved["label"] == "Service (2)"
+        assert store.get_mcp_server("SERVER")["label"] == "service"
+        assert store.get_mcp_server("server-2")["project_path"] == str(project)
+    finally:
+        store.close()

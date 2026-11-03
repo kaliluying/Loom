@@ -13,14 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
 const { resolveSessionMessageInput } = await import("../packages/host-runtime/src/session-message-input.ts");
 const { formatSessionMessage } = await import("../packages/shared/dist/index.js");
 const scenario = "E2E-SESSION-completion-notice-allows-silence";
 const dataDir = mkdtempSync(join(tmpdir(), "pi-completion-e2e-"));
-const host = new Host(resolveHostBinary(), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 const requests = [];
 let responseText = "";
 const server = createServer(async (req, res) => {

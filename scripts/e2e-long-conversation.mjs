@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -150,7 +150,7 @@ mkdirSync(profileDir, { recursive: true });
 
 // Prepare a durable session bound to the real provider, then hand the same data
 // directory to the desktop so the UI exercises the production storage path.
-const host = new Host(resolveHostBinary(root), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(root), dataDir);
 let hostStarted = false;
 let sessionId;
 let providerId;
@@ -193,7 +193,7 @@ await new Promise((resolve) => debugServer.close(resolve));
 const electronEnv = {
   ...process.env,
   PI_DESKTOP_DATA_DIR: dataDir,
-  PI_DESKTOP_HOST_BIN: resolveHostBinary(root),
+  PI_DESKTOP_PYTHON_HOST_BIN: resolvePythonHostExecutable(root),
   ELECTRON_RENDERER_URL: "",
   PI_DESKTOP_START_MAXIMIZED: "0",
 };

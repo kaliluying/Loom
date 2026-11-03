@@ -1,8 +1,8 @@
 # 18. Line-Anchored Edit Contract
 
 > Decisions applied: ADR 0087. Amends D186, ADR 0069 §2, ADR 0043 §1.
-> Source of truth for implementation: `crates/host-core/src/tools/hashline/`
-> (new), `crates/host-core/src/tools/mod.rs`,
+> Source of truth for implementation: `apps/python-host/pi_host/workspace_hashline.py`,
+> `workspace_edit.py`, `workspace_write.py`,
 > `packages/agent-runtime/src/runtime.ts`.
 
 ## 1. Purpose
@@ -66,8 +66,8 @@ tag(text) = uppercase_hex_4( low_16_bits( digest( normalize_for_hash(text) ) ) )
 ```
 
 `digest` is the SHA-256 primitive already used by
-`crates/host-core/src/review.rs`; the tag takes its low 16 bits. Reusing the
-existing primitive keeps one hashing story in host-core and avoids a new
+`workspace_hashline.py`; the tag takes its low 16 bits. Reusing the
+existing primitive keeps one hashing story in Python Host and avoids a new
 dependency. The cost is one whole-file digest per read and per write, which is
 bounded by file size and measured in single-digit milliseconds for the file sizes
 `Read` serves.
@@ -150,7 +150,7 @@ distinction is deliberate and must not be collapsed.
 | Retained text per session | 8 MiB | LRU path eviction until under the ceiling |
 | Single-file retention | 2 MiB | file is hashed and tagged but its text is not retained; recovery is unavailable for it |
 
-The store lives in host-core process memory under the existing session state
+The store lives in Python Host process memory under the existing session state
 lock. It is dropped when the session is deleted, when the workspace is switched,
 and at process exit. It is never persisted: a tag from a previous run is
 unrecognized, which correctly forces a fresh `Read`.
@@ -629,7 +629,7 @@ that path, or the model would hold a tag for content the rollback replaced.
 ### 13.2 Single-path `Edit`
 
 The permission gate, review snapshot, artifacts row
-(`crates/host-core/src/rpc/mod.rs:2550`), and per-session mutation permit are all
+(`apps/python-host/pi_host/server.py`), and per-session mutation permits are all
 keyed on one `args.path`. `Edit` therefore stays single-path, and cross-file
 moves use session-scoped named registers across two calls (§7.5).
 
@@ -655,7 +655,7 @@ separate registers. A parent cannot hand a subagent a tag, and a subagent must
 
 ### 13.6 Tool descriptions and prompts
 
-`builtin_tool_defs()` in host-core and `buildToolDefinitions()` in
+`builtin_tool_defs()` in Python Host and `buildToolDefinitions()` in
 `packages/agent-runtime/src/runtime.ts` must carry the same operation table,
 body-row rules, and anti-patterns. The model-facing guidance is part of the
 contract: the ops table, the `+`-only body rule, "ranges name changed lines
@@ -669,11 +669,11 @@ under a register paste).
 | Deviation | Reason |
 |---|---|
 | Single section per `Edit` call, not a multi-section patch | four PI-Desktop subsystems key on one `args.path` (§13.2); named registers already cover cross-file moves |
-| SHA-256 low 16 bits instead of `xxHash32` | reuses the primitive already in host-core; no new dependency |
+| SHA-256 low 16 bits instead of `xxHash32` | reuses the primitive already in Python Host; no new dependency |
 | Snapshot store in-memory only, never persisted | a tag surviving a restart would outlive the reads that justified it |
 | No `apply_patch` / `replace` fallback mode and no per-model exclusion list | ADR 0087 §1: one write contract |
 | No internal URL schemes (`artifact://`, `xd://`, …) as `Edit` targets | out of scope; PI-Desktop's path rules stay as specified in §4 of 03-tools-and-permissions |
-| 64 paths / 8 MiB store bounds instead of 30 / 64 MiB | host-core is a long-lived desktop process holding many sessions, not a per-invocation CLI |
+| 64 paths / 8 MiB store bounds instead of 30 / 64 MiB | Python Host is a long-lived desktop process holding many sessions, not a per-invocation CLI |
 
 ## 15. Phasing
 

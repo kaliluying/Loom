@@ -15,7 +15,7 @@ const DEFAULT_URL =
  * Hosts a published package may be served from.
  *
  * Mirrors PACKAGE_HOST_ALLOWLIST in
- * crates/host-core/src/plugins/validation.rs. A catalog that passes preflight
+ * apps/python-host/pi_host/plugins.py. A catalog that passes preflight
  * but names a host the client refuses would be a release nobody can install, so
  * the gate is checked here rather than discovered by the first user.
  */
@@ -108,7 +108,7 @@ function hostMatchesAllowlist(host) {
 }
 
 /**
- * Resolve a version URL the way host-core does, then judge the host.
+ * Resolve a version URL the way the Python Host does, then judge the host.
  *
  * A relative URL anchors to the catalog's declared `artifactBaseUrl` when it
  * has one, and otherwise to the catalog directory. Checking the resolved URL

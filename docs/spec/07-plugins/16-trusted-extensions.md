@@ -472,7 +472,7 @@ Rules:
 
 ## 10. Protocol and IPC additions
 
-No host-core RPC method, protocol version, or SQLite schema changes in v1.
+No Python Host RPC method, protocol version, or SQLite schema changes in v1.
 
 ### 10.1 Sidecar → main (host.proxy allowlist)
 
@@ -551,6 +551,6 @@ runtime, main, and renderer tracks in parallel.
 
 | Question | Default until decided |
 |---|---|
-| Should v2 custom entries persist to host-core and take part in compaction? | Persist; excluded from compaction summaries |
+| Should v2 custom entries persist to Python Host and take part in compaction? | Persist; excluded from compaction summaries |
 | Should v3 read the pi CLI's `settings.json` enabled paths as discovery hints? | Read-only hints, never written |
 | Should extension tools be selectable per project like plugin tools? | Scope from §3.2 is the only gate |

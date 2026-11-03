@@ -283,12 +283,14 @@ export class PythonHostBridge {
         return { servers } as T;
       }
 
-      case "mcp.upsert":
-      case "mcp.transfer": {
+      case "mcp.upsert": {
         const serverDef = params.server ?? params;
         const { server } = await this.client.setMcpServer(serverDef);
         return { server } as T;
       }
+
+      case "mcp.transfer":
+        return await this.client.executeDesktopRpc<T>(method, params);
 
       case "mcp.delete": {
         const res = await this.client.deleteMcpServer(params.id);
@@ -378,10 +380,16 @@ export class PythonHostBridge {
         return (await this.client.deleteSession(params.id, params.mode)) as T;
 
       case "session.rename":
-        return (await this.client.renameSession(params.id, params.title)) as T;
+        await this.client.renameSession(params.id, params.title);
+        return { ok: true } as T;
 
-      case "session.getScratchPath":
-        return { path: join(this.dataDir, "scratch", params.id) } as T;
+      case "session.getScratchPath": {
+        const sessionId = String(params.sessionId ?? "");
+        if (!sessionId || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) {
+          throw Object.assign(new Error("invalid session id"), { errorCode: "INVALID_PARAMS" });
+        }
+        return { path: join(this.dataDir, "scratch", sessionId) } as T;
+      }
 
       case "session.queueList":
         return await this.client.queueList(params.sessionId) as T;
@@ -640,6 +648,10 @@ export class PythonHostBridge {
           })),
         } as T;
       }
+
+      case "project.memory.get":
+      case "project.memory.set":
+        return await this.client.executeDesktopRpc<T>(method, params);
 
       case "providers.reorder":
         return await this.client.reorderProviders({

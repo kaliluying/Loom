@@ -24,18 +24,17 @@ const repoRoot = join(desktopRoot, "../..");
 const read = (rel) => readFileSync(join(desktopRoot, rel), "utf8");
 const mainSrc = readMainSourceSync();
 const lifecycleSrc = readMainModuleSync("runtime/lifecycle.ts");
-const hostSrc = read("electron/main/host-process.ts");
 const appSrc = readAppSourceSync();
 const enSrc = readFileSync(join(repoRoot, "packages/i18n/src/locales/en/index.ts"), "utf8");
 const zhSrc = readFileSync(join(repoRoot, "packages/i18n/src/locales/zh-CN/index.ts"), "utf8");
 
-const HOST_CORE_LINE =
+const HOST_SCHEMA_LINE =
   "Error: database schema version 14 is newer than supported 13";
 
-test("host-core's downgrade refusal is parsed from stderr", () => {
-  assert.deepEqual(parseSchemaTooNew(HOST_CORE_LINE), { found: 14, supported: 13 });
+test("Python Host's downgrade refusal is parsed from stderr", () => {
+  assert.deepEqual(parseSchemaTooNew(HOST_SCHEMA_LINE), { found: 14, supported: 13 });
   assert.deepEqual(
-    parseSchemaTooNew(`2026-09-10T03:46:01Z ERROR ${HOST_CORE_LINE}\n`),
+    parseSchemaTooNew(`2026-09-10T03:46:01Z ERROR ${HOST_SCHEMA_LINE}\n`),
     { found: 14, supported: 13 },
   );
   assert.equal(parseSchemaTooNew("host-core exited"), null);
@@ -52,7 +51,7 @@ test("the schema error keeps both numbers and is recognised in every shape", () 
     schemaTooNewOf({ code: DB_SCHEMA_TOO_NEW_STATUS, found: 9, supported: 8 }),
     { found: 9, supported: 8 },
   );
-  assert.deepEqual(schemaTooNewOf(new Error(HOST_CORE_LINE)), { found: 14, supported: 13 });
+  assert.deepEqual(schemaTooNewOf(new Error(HOST_SCHEMA_LINE)), { found: 14, supported: 13 });
   assert.equal(isDbSchemaTooNewError(new Error("host-core exited")), false);
   assert.equal(isDbSchemaTooNewError(null), false);
 });
@@ -105,18 +104,6 @@ test("an Intel build under Rosetta is a mismatch; native builds are not", () => 
     false,
   );
   assert.equal(ARCH_MISMATCH_STATUS, "ARCH_MISMATCH");
-});
-
-test("host-process turns the refusal into a typed error before glibc matching", () => {
-  // The transport lives in @pi-desktop/host-runtime; the desktop only names
-  // the refusals it can phrase, through the injected failure diagnosis.
-  const body = hostSrc.slice(hostSrc.indexOf("export function diagnoseHostFailure("));
-  const schemaAt = body.indexOf("parseSchemaTooNew(lastStderr)");
-  const glibcAt = body.indexOf("glibcMissingSymbol(lastStderr)");
-  assert.ok(schemaAt > 0 && glibcAt > 0);
-  assert.ok(schemaAt < glibcAt, "schema refusal must be checked first");
-  assert.match(body, /new DbSchemaTooNewError\(schema\)/);
-  assert.match(hostSrc, /diagnoseFailure: diagnoseHostFailure,/);
 });
 
 test("main stops restarting on a schema refusal and pushes a named status", () => {

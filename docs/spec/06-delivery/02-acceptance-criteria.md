@@ -1,5 +1,10 @@
 # 02. Acceptance Criteria
 
+> Historical note: the recorded M1–M6 evidence below predates the Rust Host
+> retirement. Rust/host-core test references are historical evidence only; the
+> current local Host is Python Host and current regressions are covered by the
+> Python Host pytest suites and the active Desktop E2E scenarios.
+
 > Language: English (per ADR 0009).
 > Sign-off state: M1–M4 accepted 2026-07-25 per `docs/project/BOARD.md`
 > validation snapshot; M5 items tracked in [milestones](01-mvp-milestones.md).
@@ -35,12 +40,12 @@ MVP passes when:
 - [x] Generation can be aborted — manual:M2 (abort → partial output preserved)
 - [x] Switching between history sessions works — manual:M2
 - [x] An idle session can be forked into an independent conversation —
-  auto:host-core + desktop contract tests
+  historical auto:host-core + desktop contract tests
 
 ### D. Workspace
 - [x] A project directory can be selected — manual:M3
 - [x] UI shows the current project — manual:M3
-- [x] Tool paths resolve against the project root — auto:host-core tests (`workspace::tests`)
+- [x] Tool paths resolve against the project root — historical auto:host-core tests (`workspace::tests`)
 
 ### E. Tools and permissions
 - [x] Plan and Goal deny Write/Edit/plugin tools under every permission mode —

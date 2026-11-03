@@ -54,12 +54,11 @@ jobs:
 
       - uses: astral-sh/setup-uv@v5
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Prepare Python Host
+        run: uv sync --locked --directory apps/python-host
 
       - name: Build workspace packages
         run: pnpm build:js
@@ -73,8 +72,8 @@ jobs:
       - name: Unit tests
         run: pnpm -r --if-present test
 
-      - name: Rust host-core test
-        run: cargo test -p host-core --locked
+      - name: Python Host tests
+        run: uv run --locked --directory apps/python-host pytest -q
 
   build:
     name: Build ${{ matrix.name }}

@@ -1,4 +1,10 @@
-# 04. Data Storage (Schema v27)
+# 04. Data Storage (legacy Rust schema v27 import format)
+
+> Historical contract: sections below describe the retired Rust Host database
+> and filesystem format retained for safe, read-only import. They are not the
+> current Python Host schema or implementation contract. Current ownership and
+> migration behavior is documented in [the Python Host package](../../../apps/python-host/README.md)
+> and [the Python Host migration slice](../02-architecture/07-python-host-vertical-slice.md).
 
 
 ### Lossless tool-image storage (#1868)
@@ -30,14 +36,14 @@ blob directory, new file cleanup lifecycle or lossy image transform is added.
 
 ## 0. Ownership decision
 
-**Rust host-core owns SQLite exclusively (D002), and the transcript file
-store with it (D119). Plan/Goal artifacts and queue records are also host-owned
-(D189); shell defaults are host settings (D190).**
+**Python Host owns `python-host/host.sqlite` exclusively, together with the
+transcript file store, Plan/Goal artifacts, queue records, and shell settings.
+The former Rust Host database at `pi.sqlite` is a read-only migration source.**
 
 - Node pi sidecar does not open the DB or transcript files directly
 - Electron main does not write DB or transcript files directly
 - All persistent app data — sessions, settings, providers, scheduled tasks,
-  artifacts, notifications, audit — goes through host RPC. (v1 violation
+  artifacts, notifications, audit — goes through Python Host RPC. (v1 violation
   fixed: scheduled tasks previously lived in an Electron-owned
   `scheduled-tasks.json`.)
 
@@ -137,19 +143,13 @@ A first-install data root may be absent together with its parents; validation
 resolves the nearest existing ancestor without creating an unused old profile.
 This does not recreate an unavailable custom storage volume during startup.
 
-Rust's offline `--relocate-data <old-root> <copied-root>` mode owns structured
-path relocation in the copied SQLite index, transcripts/revisions/checkpoints,
-outbox, installed plugin registry and agent capability metadata. It does not boot
-RPC, upgrade schemas, recover turns, or sweep scratch or visualizations. It changes only known
-path-bearing fields under the old root. External projects, dev/builtin plugins,
-narrative text, commands, source code, secrets, and arbitrary plugin-private formats
-are preserved. Credentials and their machine key migrate as bytes with their
-permissions. SQLite ownership stays exclusively in Rust.
-
-Relocated project database paths and project-memory/instruction keys retain the
-repository's normalized project-path spelling. In particular, Windows migration
-must not turn slash-normalized lookup keys into mixed-separator keys that make
-existing project memory appear empty after reopening the Host.
+The retired Rust Host's offline `--relocate-data` command is not part of the
+current storage migration. The Python Host imports a consistent SQLite snapshot
+from `pi.sqlite` into `python-host/host.sqlite`, upgrades only that copy, and
+reads legacy Session transcripts from the original `sessions/` directory. The
+source database and transcript files remain untouched as recovery data. An
+incomplete or unrecognized migration fails closed without replacing either
+copy. The Python Host is the sole SQLite writer after migration.
 
 Only after validation/relocation succeeds is the flushed bootstrap pointer
 atomically replaced. Errors keep the old profile active and visible in settings;
@@ -193,22 +193,24 @@ A packaged installation keeps this tree in `~/.pi-desktop`. A development build
 keeps the same tree in `~/.pi-desktop-dev`, because a shipped app and a
 `pnpm dev` host are two installations that have to run at the same time (D599,
 ADR 0094). `PI_DESKTOP_DATA_DIR` replaces either root outright and is resolved
-to an absolute path before it reaches host-core as a child-process variable.
+to an absolute path before it reaches Python Host as a child-process variable.
 
 ```text
 ~/.pi-desktop/
- ├── pi.sqlite            # index database (WAL: + -wal/-shm) — host-core only
+ ├── python-host/
+ │   └── host.sqlite      # current index database (WAL: + -wal/-shm) — Python Host only
+ ├── pi.sqlite            # optional legacy Rust migration source; preserved
  ├── pi.sqlite.v6.bak     # archived pre-v7 database (D119 breaking reset)
  ├── pi.sqlite.v8.bak     # exact readable backup before v8→v15 destructive work
  ├── pi.sqlite.v9.bak     # exact readable backup before v9→v15 destructive work
  ├── pi.sqlite.v10.bak    # exact readable backup before v10→v15 destructive work
- ├── sessions/            # transcript file store (D119) — host-core only
+ ├── sessions/            # transcript file store (D119); legacy files are read during import
 │    ├── <sessionId>.jsonl           # live transcript (header + messages)
 │    ├── <sessionId>.jsonl.layout    # disposable, versioned byte-offset cache
 │    ├── <sessionId>.revisions.jsonl # regenerate branches, append-only
  │    └── <sessionId>.inflight.json   # streaming reply checkpoint (D299), transient
  ├── secrets/             # encrypted secret blobs + .machine-key (unchanged)
- ├── config-sync/         # encrypted sync base/pending bundles — host-core only
+ ├── config-sync/         # encrypted sync base/pending bundles
  ├── attachments/         # content-addressed blobs (sha256 name), refs from messages
  ├── plugins/             # code + data + registry.json (unchanged, spec 07-11)
  ├── logs/                # NDJSON app/<category>, host/<category>, agent/<category> logs

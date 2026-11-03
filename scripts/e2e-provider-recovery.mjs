@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { verifyProviderRecovery } from "./e2e/provider-recovery-assertions.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -135,7 +135,7 @@ const { appDir, electronBinary } = resolveElectronBinary(root);
 const env = {
   ...process.env,
   PI_DESKTOP_DATA_DIR: join(artifacts, "data"),
-  PI_DESKTOP_HOST_BIN: resolveHostBinary(),
+  PI_DESKTOP_PYTHON_HOST_BIN: resolvePythonHostExecutable(),
   ELECTRON_RENDERER_URL: "",
   PI_DESKTOP_START_MAXIMIZED: "0",
 };

@@ -7,13 +7,13 @@ import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { configureSession, createSession } from "./e2e/session.mjs";
 
 const temp = await mkdtemp(join(tmpdir(), "pi-review-state-e2e-"));
 const workspace = join(temp, "workspace");
 const dataDir = join(temp, "data");
-const host = new Host(resolveHostBinary(), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 const createdAt = "2026-10-28T00:00:00Z";
 const historyMiB = process.argv.includes("--large") ? 384 : 16;
 

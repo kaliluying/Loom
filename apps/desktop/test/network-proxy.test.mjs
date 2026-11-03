@@ -14,12 +14,8 @@ const nodeProxy = await readFile(
   new URL("../../../packages/agent-runtime/src/node-proxy.ts", import.meta.url),
   "utf8",
 );
-const hostProcess = await readFile(
-  new URL("../../../packages/host-runtime/src/host-process.ts", import.meta.url),
-  "utf8",
-);
-const hostProxy = await readFile(
-  new URL("../../../crates/host-core/src/network_proxy.rs", import.meta.url),
+const pythonPluginHost = await readFile(
+  new URL("../../python-host/pi_host/plugins.py", import.meta.url),
   "utf8",
 );
 
@@ -41,8 +37,7 @@ test("sidecar reconfigures undici without a restart", () => {
   assert.match(nodeProxy, /setGlobalDispatcher/);
 });
 
-test("host-core marketplace curl uses --proxy and Bash does not inherit env", () => {
-  assert.match(hostProxy, /curl_proxy_args/);
-  assert.match(hostProxy, /"--proxy"/);
-  assert.match(hostProcess, /stripProxyEnv\(process\.env\)/);
+test("Python marketplace downloads use the standard proxy-aware URL opener", () => {
+  assert.match(pythonPluginHost, /urllib\.request\.build_opener/);
+  assert.match(pythonPluginHost, /class _NoRedirect/);
 });

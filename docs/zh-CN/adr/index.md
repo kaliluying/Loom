@@ -15,7 +15,7 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 | [ADR 0001：Electron 桌面壳](/adr/0001-use-electron) | 桌面窗口与平台能力的承载层 |
 | [ADR 0005：本地插件系统](/adr/0005-user-installable-plugin-system) | 用户安装插件的第一阶段边界 |
 | [ADR 0009：English-first 全球化](/adr/0009-english-first-globalization) | 源语言、术语和协作规则 |
-| [ADR 0010：Rust host core](/adr/0010-rust-backend-host-core) | 特权进程、RPC 与持久化的宿主边界 |
+| [ADR 0347：退役 Rust Host 并迁移至 Python Host](/adr/0347-retire-rust-host) | Python Host 成为唯一本地 Host；旧数据库安全迁移 |
 | [ADR 0053：Plan checkpoint](/adr/0053-plan-checkpoint-artifact-and-execution-epoch) | 计划审批、artifact 和执行 epoch |
 | [ADR 0079：VitePress 文档站](/adr/0079-vitepress-documentation-site) | 双语文档站的结构与部署方式 |
 | [ADR 0083：自定义全局界面字体](/adr/0083-custom-global-ui-font) | 设置字体选择器与系统字体枚举（内置字体已由 ADR 0298 移除） |
@@ -80,8 +80,8 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 | 0007 | [插件分发包格式采用 .piplug（zip）](/adr/0007-plugin-package-format) | 已接受 |
 | 0008 | [插件运行时以独立进程隔离为目标](/adr/0008-plugin-runtime-isolation-target) | 已接受 （目标） |
 | 0009 | [English-first 全球化](/adr/0009-english-first-globalization) | 已接受 |
-| 0010 | [Rust host core](/adr/0010-rust-backend-host-core) | 已接受 |
-| 0011 | [冻结 host RPC、存储归属与模式默认值](/adr/0011-host-rpc-and-storage-defaults) | 已接受 |
+| 0010 | [Rust host core](/adr/0010-rust-backend-host-core) | 已由 ADR 0347 退役 |
+| 0011 | [冻结 host RPC、存储归属与模式默认值](/adr/0011-host-rpc-and-storage-defaults) | 已由 ADR 0347 退役 |
 | 0012 | [通过 pi-ai + OpenAI 兼容扩展覆盖所有 provider/模型](/adr/0012-universal-provider-model-coverage) | 已接受 |
 | 0013 | [将设置导航整合为四个目的地](/adr/0013-compact-settings-directory) | 部分被 ADR 0026 取代 |
 | 0014 | [采用宿主拥有的存储 schema v2](/adr/0014-host-owned-storage-schema-v2) | 已接受 |
@@ -317,6 +317,8 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 | 0311 | [在 Host 受理时重新核验 Live Work 工作空间身份](/adr/0311-live-work-workspace-admission-guard) | 已实现候选 |
 | 0312 | [会话级 Todo 清单](/adr/0312-session-scoped-todo-checklist) | 已接受实施 |
 | registry-header-variable-spelling | [Remote header variables accept the registry's `{name}` spelling](/adr/registry-header-variable-spelling) | Proposed |
+| 0346 | [Python Host 项目组能力迁移](/adr/0346-python-project-group-capability-migration) | 已接受 |
+| 0347 | [退役 Rust Host 并迁移至 Python Host](/adr/0347-retire-rust-host) | 已接受 |
 
 ## 什么时候看 ADR
 

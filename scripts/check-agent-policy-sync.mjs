@@ -71,16 +71,13 @@ const REQUIRED_ANCHORS = [
   {
     id: "process-model",
     anyOf: [
-      "renderer preload ipc electron main rust host core / node agent runtime",
+      "renderer preload ipc electron main python host / node agent runtime",
     ],
   },
   {
-    id: "sqlite-host-core-only",
+    id: "sqlite-python-host-only",
     anyOf: [
-      "sqlite remains owned exclusively by rust host-core",
-      "sqlite is owned exclusively by rust host-core",
-      "sqlite remains owned exclusively by rust `host-core`",
-      "sqlite is owned exclusively by rust `host-core`",
+      "sqlite is owned exclusively by the python host",
     ],
   },
   {
@@ -110,7 +107,7 @@ const REQUIRED_ANCHORS = [
     id: "architecture-ratchet-hotspots",
     anyOf: [
       "apps/desktop/src/stores/app-store.ts",
-      "crates/host-core/src/db.rs",
+      "apps/python-host/pi_host/store.py",
     ],
   },
   {

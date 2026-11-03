@@ -9,7 +9,7 @@ Provide one stable error vocabulary across:
 
 - Renderer UI
 - Electron IPC
-- Rust host RPC
+- Python Host gRPC
 - Node pi sidecar bridge
 
 ## 2. Error object
@@ -34,7 +34,7 @@ Rules:
 
 The desktop test suite (`apps/desktop/test/error-code-registry.test.mjs`) verifies
 that every `ErrorCodes` entry appears in this document and that every
-`errorCode` host-core emits from its RPC dispatcher and native tools is
+`errorCode` Python Host emits from its RPC handlers and tools is
 registered; reserved codes in §3.7 remain intentionally absent from
 `ErrorCodes` until an implementation emits them.
 
@@ -45,13 +45,13 @@ registered; reserved codes in §3.7 remain intentionally absent from
 | code | retriable | meaning |
 |---|---|---|
 | `PROTOCOL_MISMATCH` | no | handshake/protocol version mismatch |
-| `HOST_UNAVAILABLE` | yes | Rust host not running/reachable |
+| `HOST_UNAVAILABLE` | yes | Python Host not running/reachable |
 | `HOST_OVERLOADED` | yes | bounded host RPC/tool capacity is full; retry after backpressure |
 | `AGENT_UNAVAILABLE` | yes | pi sidecar not running/reachable |
 | `APP_DEGRADED` | yes | app running with limited capabilities |
 | `INTERNAL` | maybe | unexpected internal failure |
 | `INVALID_ARGUMENT` | no | request schema/args invalid, including a native-tool path of the wrong file/directory kind |
-| `INVALID_PARAMS` | no | host-core RPC parameter validation failed (numeric `1002`); the sidecar and renderer surface it unchanged |
+| `INVALID_PARAMS` | no | Host RPC parameter validation failed; the sidecar and renderer surface it unchanged |
 | `UNAUTHORIZED` | no | capability/auth boundary rejected call |
 | `NOT_FOUND` | no | entity not found |
 | `SESSION_NOT_FOUND` | no | a session-scoped RPC (including `tools.execute`) named a session the host does not have; an unknown id never inherits the global workspace |
@@ -77,9 +77,9 @@ registered; reserved codes in §3.7 remain intentionally absent from
 `HOST_UNAVAILABLE` is reserved for a missing or broken host process/transport,
 not ordinary admission pressure. RPC capacity returns `HOST_OVERLOADED`, and
 an admitted shell that cannot start because the OS is temporarily out of
-process resources returns `PROCESS_RESOURCE_EXHAUSTED`. Host-core's control
-stdio is isolated from Tokio's dynamic blocking pool so the latter condition
-does not turn temporary thread pressure into a host process exit.
+process resources returns `PROCESS_RESOURCE_EXHAUSTED`. Python Host's control
+gRPC transport and process supervision keep temporary admission pressure
+separate from Host process availability.
 
 ### 3.2 Agent / session
 

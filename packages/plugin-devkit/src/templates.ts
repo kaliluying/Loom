@@ -36,7 +36,7 @@ export type ScaffoldResult = {
 };
 
 /**
- * Plugin ids travel into file paths through host-core's `sanitize_id` and
+ * Plugin ids travel into file paths through the Host's `sanitize_id` and
  * into the package file name; the manifest schema's dotted lowercase shape
  * is what `check` and `pack` enforce, so a scaffold must not produce anything
  * looser.
@@ -311,7 +311,7 @@ function mainJs(template: TemplateName, vars: TemplateVars): string {
   }
   if (!load.length) {
     // skill-pack contributes prompt text only; the entry still has to exist
-    // because host-core rejects a manifest whose `main` is missing.
+    // because the Host rejects a manifest whose `main` is missing.
     load.push('  await pi.ui.showToast("' + vars.name + ' skills are active.");');
   }
 

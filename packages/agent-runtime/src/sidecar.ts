@@ -2,7 +2,7 @@ import { parseMcpServerIds, parseMcpToolNames } from "./mcp-tool-selection.js";
 /**
  * Node pi agent sidecar.
  * Protocol: NDJSON JSON-RPC on stdio with Electron main.
- * Host access is proxied through main (single host-core process).
+ * Host access is proxied through main (single Python Host process).
  */
 import { randomUUID } from "node:crypto";
 import type { ModelAuth } from "@earendil-works/pi-ai";
@@ -394,7 +394,7 @@ function classifiedRuntimeError(err: unknown) {
 async function handle(method: string, params: any): Promise<unknown> {
   switch (method) {
     case "sidecar.configure": {
-      // Main owns host-core; sidecar only keeps config metadata.
+      // Main owns the Python Host; sidecar only keeps config metadata.
       if (params && typeof params === "object" && "networkProxy" in params) {
         applyNodeNetworkProxy(
           normalizeNetworkProxy(params.networkProxy),

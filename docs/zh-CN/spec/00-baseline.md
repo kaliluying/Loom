@@ -3,11 +3,11 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/00-baseline) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-- 基线版本：`0.4.21`
-- 日期：`2026-10-04`
+- 基线版本：`0.4.22`
+- 日期：`2026-10-08`
 - 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + protocol v11 + schema v15 + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + app update delivery + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
-- 后端策略：**Rust 主机核心 + pi 代理 sidecar**
+- 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役）
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
 > (D001–D033)。 `0.4.0` 吸收了 Codex 视觉平价决策系列
@@ -86,18 +86,22 @@
 
 ## 冻结的决定
 
+> ADR 0347 退役了冻结基线中的 Rust Host 实现。当前支持的 macOS/Linux 桌面版
+> 由 Python Host 独占本地 Host 与 SQLite；旧 `pi.sqlite` 和 JSONL 转录从一致快照迁移，
+> 原始文件不会被修改或删除。Windows 本地 Host 仍不受支持。
+
 1.产品名称：**PI-Desktop**
 2. 桌面外壳：**Electron**
 3. 用户界面：**React + TypeScript + Vite + Tailwind**
 4. UI语言默认：**英语**
 5. 文档/问题/提交语言：**英语为主**
 6. Agent 引擎：**pi (`pi-ai` + `pi-agent-core`)**
-7.后端主机核：**Rust**
+7. 后端主机：**Python Host**；原 Rust Host 决策已退役（ADR 0347）
 8. Agent循环位置：**Node/TypeScript pi sidecar**（不是渲染器）
 9. Electron主要作用：**瘦编排器**
 10. 桥： **preload IPC 仅适用于渲染器**
-11. 主机服务传输：**Rust sidecar + stdio JSON-RPC (NDJSON)**
-12. 存储所有权：**Rust host-core 独家拥有 SQLite**
+11. 主机服务传输：**Python Host + authenticated local gRPC over Unix socket**
+12. 存储所有权：**Python Host 独家拥有 SQLite**；旧 Rust 数据仅用于兼容迁移
 13. MVP 域：**本地编码代理**
 14.默认模式：**Agent**
 15. 产品操作选择器：**Agent | Plan**；内部 `page = "chat"`
@@ -127,7 +131,7 @@
 33.错误模型：**共享AppError代码注册表**
 34. 提供商覆盖范围：**通过 pi-ai 原生 + OpenAI 兼容 + 定制实现通用**
 35. 示范政策：**无封闭许可名单；可刷新的目录+自由格式的模型ID**
-36. 提供程序存储：**Rust SQLite 配置 + 操作系统密钥存储引用**
+36. 提供程序存储：**Python Host SQLite 配置 + 兼容密钥存储**
 37. Secrets后端：**safeStorage主+加密文件后备**
 38. 工作区忽略：**拒绝列表 + 默认值 + `.pi-desktopignore`**
 39. 工具结果限制：**按工具预算（搜索 128KB / 4000 行，shell 96KB / 4000 行）；仅在结果被切断时 `truncated`**
@@ -150,7 +154,7 @@
     `EnterPlanMode` 和 `SubmitPlan`； Write/Edit/plugin 和
     未知工具被拒绝。 Bash 遵循 `ask`、`accept-edits` 或 `auto`，因此
     Plan 是计划意图，而不是严格的只读安全配置文件。**
-45. Plan 检查点：**`SubmitPlan(title, markdown, question)` 导致 host-core
+45. Plan 检查点：**`SubmitPlan(title, markdown, question)` 导致 Python Host
     将确切的 Markdown 字节保留在新的唯一文件中
     `<workspaceRoot>/.pi/plan/*.md` 工件，而 title/question 仍然存在
     现有 `plan_approvals` 行中的结构化字段。该行记录了

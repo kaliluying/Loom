@@ -106,7 +106,6 @@ Surfaces in scope:
 | `packages/shared/src/changelog-zh-CN.ts`, `changelog-zh-TW.ts`, `changelog-tr.ts`, `changelog-de.ts`, `changelog-es.ts`, `changelog-fr.ts`, `changelog-ko.ts`, `changelog-pt-BR.ts` | Same version set and highlight counts as English; a newly shipped locale is also registered in `packages/shared/src/changelog.ts` |
 | `packages/shared/src/changelog.test.ts` | Version added at the top of the newest-first list |
 | `package.json`, `apps/*/package.json`, `packages/*/package.json`, `docs/package.json` | Same version (`docs` is a third workspace root, not under `apps`/`packages`) |
-| `Cargo.toml` `[workspace.package]`, `Cargo.lock` `host-core` | Same version |
 | `packages/shared/src/protocol.ts` `APP_VERSION` | Same version |
 | `README.md`, `README.zh-CN.md` | Status section states the current `<major>.<minor>.x` release line; toolchain, command, and roadmap claims still true |
 
@@ -624,10 +623,9 @@ Shell smoke on each native runner:
 - Linux deb/rpm remain notify-and-link update modes. Packaged macOS and Linux
   AppImage use in-app `electron-updater`.
 - Linux x64 and arm64 packages are built on Ubuntu 22.04 (native `ubuntu-22.04`
-  and `ubuntu-22.04-arm` runners). Rust host-core binaries need glibc 2.35 or
-  newer (Ubuntu 22.04, Debian 12, Fedora 36+). Each tag job runs
-  `scripts/check-linux-host-glibc.mjs` and refuses a binary that needs a newer
-  glibc.
+  and `ubuntu-22.04-arm` runners). The packaged Python Host runtime requires
+  glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36+); startup rejects an
+  older runtime before launching the Host.
 - Linux arm64 microphone capture works on Raspberry Pi boards only:
   `@picovoice/pvrecorder-node` classifies Linux arm64 by `/proc/cpuinfo` CPU
   part. Speech-to-text (`transcribe-cpp` ships a `linux-arm64-cpu-vulkan`

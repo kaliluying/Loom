@@ -4,7 +4,7 @@
 
 ## 1. 所有权与目录
 
-Rust host-core 持有 registry、受管安装目录和所有 SQLite 访问；Electron Main 插件代理持有
+Python Host 持有 registry、受管安装目录和所有 SQLite 访问；Electron Main 插件代理持有
 插件设置文件与运行时记录。插件使用公开 API，不能获取宿主数据库句柄。
 数据根目录属于相应宿主实例，不能硬编码 `~/.pi-desktop` 或重新读取全局覆盖变量寻找其他实例目录。
 开发代码保留在加载的源码目录。
@@ -52,7 +52,7 @@ Rust host-core 持有 registry、受管安装目录和所有 SQLite 访问；Ele
 `delete.own` 仅操作自己导入的会话。`session.autoTitle` 提供首轮摘要与比较更新，`usage.read`
 只有已完成轮次事实而无正文。这些独立权限都不是数据库通行证。
 
-`desktop.control` 协作网关注入来源调用身份，持久账本留在 host-core。私有 JSON 不能充当授权、
+`desktop.control` 协作网关注入来源调用身份，持久账本留在 Python Host。私有 JSON 不能充当授权、
 宿主会话 id 或账本。网关不暴露 SQLite、任意 Electron IPC 或 MCP bearer token。
 
 ## 6. 日志与清理
@@ -65,7 +65,7 @@ Rust host-core 持有 registry、受管安装目录和所有 SQLite 访问；Ele
 
 ## 7. 实现与验收依据
 
-- `crates/host-core/src/plugins/registry.rs`：路径、登记与卸载
+- `apps/python-host/pi_host/plugins.py`：路径、登记与卸载
 - `apps/desktop/electron/main/plugin-runtime.ts`：设置、私有路径、范围
 - `apps/desktop/electron/main/plugin-session-scope.ts`：调用所有权
 - 通过现有测试验证重启恢复、默认值与补丁、跨插件拒绝、路径范围、拒绝列表和卸载清理。

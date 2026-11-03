@@ -275,8 +275,7 @@ describe("chromium and env projections", () => {
     // an env-var wildcard, so NO_PROXY drops it and keeps everything else.
     const lanRanges = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16";
     const envBypass = `localhost,127.0.0.1,::1,${lanRanges}`;
-    // Pinned literally: `crates/host-core/src/network_proxy.rs` carries the same
-    // string for the sidecar's own bypass.
+    // Pin the shared bypass contract used by the desktop and sidecar.
     expect(DEFAULT_NETWORK_PROXY_BYPASS).toBe(
       `localhost,127.0.0.1,::1,<local>,${lanRanges}`,
     );

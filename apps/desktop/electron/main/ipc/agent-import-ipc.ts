@@ -152,7 +152,7 @@ export async function runSkillImport(
 
 /**
  * Assemble each MCP candidate into an `mcp.upsert` server payload. `disabled`
- * is stripped from the payload — host-core's `McpConfig` does not accept it —
+ * is stripped from the payload — the Python Host's `McpConfig` does not accept it —
  * and applied separately through `mcp.setEnabled` after a successful import so
  * the runtime never briefly starts a server the user asked to keep off.
  */

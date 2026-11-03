@@ -2,18 +2,14 @@ export const DEFAULT_RPC_TIMEOUT_MS = 130_000;
 export const DEFAULT_COMMAND_TIMEOUT_MS = 60_000;
 export const COMMAND_RPC_BUFFER_MS = 10_000;
 /**
- * host-core's admission queue wait: what a call costs when its tool class is
- * saturated. It is spent after the permission gate and before the tool runs.
- * Mirrors `TOOL_QUEUE_WAIT_MS` in
- * `crates/host-core/src/tool_budget.rs`.
+ * Time reserved for local tool admission before dispatch begins.
  */
 export const TOOL_QUEUE_WAIT_MS = 30_000;
 /**
- * host-core's dispatch budget for `plugin_*` / `mcp_*` tools, which Electron
- * main executes. It outlasts every budget Electron enforces inside it: the
+ * Main-process dispatch budget for `plugin_*` / `mcp_*` tools. It outlasts
+ * every budget Electron enforces inside it: the
  * plugin tool budget (110s) and the widest MCP leg, a lazy handshake plus the
  * whole `tools/list` traversal plus the call (10s + 30s + 100s). Mirrors
- * `DESKTOP_TOOL_DISPATCH_TIMEOUT_MS` in `crates/host-core/src/tools/mod.rs`;
  * the transport no longer adds this budget to a permission wait.
  */
 export const DESKTOP_TOOL_DISPATCH_TIMEOUT_MS = 150_000;
@@ -59,7 +55,7 @@ export const AGENT_COMPACT_RPC_TIMEOUT_MS =
  * `worktree.delegate.create` / `.settle` (ADR 0329) checkpoint and merge in a
  * session worktree: up to 5s waiting for the session to go quiet, up to
  * `TOOL_QUEUE_WAIT_MS` for its write permit, then a handful of git commands,
- * each bounded by host-core. Under the flat default the runtime gave up while
+ * each bounded by the Python Host. Under the flat default the runtime gave up while
  * the host was still merging and reported work as kept that had landed.
  */
 export const WORKTREE_DELEGATE_RPC_TIMEOUT_MS = 10 * 60_000;

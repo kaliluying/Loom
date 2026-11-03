@@ -1,11 +1,11 @@
 import { lstat, readdir } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 
-/** Mirrors host-core `copy_dir_filtered`: these never enter a package. */
+/** Plugin package files are bounded and filtered again by the Python Host. */
 export const IGNORED_DIR_NAMES = new Set([".git", "node_modules"]);
-/** host-core `MAX_PACKAGE_FILES` (crates/host-core/src/plugins.rs). */
+/** Python Host `MAX_PACKAGE_FILES`. */
 export const MAX_PACKAGE_FILES = 2000;
-/** host-core `MAX_PACKAGE_BYTES` (crates/host-core/src/plugins.rs). */
+/** Python Host `MAX_PACKAGE_BYTES`. */
 export const MAX_PACKAGE_BYTES = 50 * 1024 * 1024;
 
 /**
@@ -30,7 +30,7 @@ export type WalkedFile = {
 export type WalkResult = {
   files: WalkedFile[];
   totalBytes: number;
-  /** Relative paths of symlinks found; host-core rejects packages containing any. */
+  /** Relative paths of symlinks found; the Python Host rejects these packages. */
   symlinks: string[];
   /** True when traversal stopped at MAX_PACKAGE_FILES. */
   truncated: boolean;
@@ -86,7 +86,7 @@ export function compareByCodeUnit(a: string, b: string): number {
 }
 
 /**
- * Collect the files host-core would copy out of a plugin directory.
+ * Collect the files the Python Host would copy out of a plugin directory.
  *
  * Symlinks are reported rather than followed: `copy_dir_filtered` bails on
  * them, so a package that contains one can never install.

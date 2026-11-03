@@ -1436,7 +1436,7 @@ host store state. No renderer action sends a message.
 | `packages/plugin-sdk/src/index.ts`, `renderer.ts`, `renderer-composer.ts` | Public types, contributions, permission vocabulary, renderer actions |
 | `packages/plugin-sdk/src/{fs-policy,net-policy,theme-css,theme-variables,mcp-config}.ts` | Scope, egress, CSS, variable, and MCP validation |
 | `packages/plugin-devkit/src/{templates,check,walk,pack,publish,cli}.ts` | Template files, checks, exclusions, archive format, submission preparation |
-| `crates/host-core/src/plugins/{manifest,validation,install,registry}.rs` | Actual install, persistence, compatibility, and uninstall rules |
+| `apps/python-host/pi_host/plugins.py`, `server.py` | Actual install, persistence, compatibility, and uninstall rules |
 | `apps/desktop/electron/main/plugin-runtime.ts`, `plugin-host-process.mjs` | Broker dispatch, process callbacks, lifecycle, events, audit, and limits |
 | `apps/desktop/electron/preload/plugin-panel.ts` | Actual panel bridge and page-owned chrome |
 | `apps/desktop/test/plugin-*.test.mjs` | Host API, lifecycle, invocation scope, and representative plugin paths |

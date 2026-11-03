@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// Real Electron dispatch service, Rust host, stdio and SQLite; inference is observed only.
+// Real Electron dispatch service, Python Host, gRPC and SQLite; inference is observed only.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { executeScheduledTask } from "../apps/desktop/electron/main/runtime/scheduled-runner.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pi-scheduled-workspace-"));
 const projectA = join(root, "a");
 const projectB = join(root, "b");
 await Promise.all([mkdir(projectA), mkdir(projectB)]);
-const host = new Host(resolveHostBinary(), join(root, "data"));
+const host = new PythonHost(resolvePythonHostExecutable(), join(root, "data"));
 async function dispatch(task, expected) {
   const launch = await executeScheduledTask({
     host, id: task.id, automatic: false, runs: new Map(), isCurrent: () => true,

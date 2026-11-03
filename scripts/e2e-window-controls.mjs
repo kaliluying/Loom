@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertDesktopBuild, repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root = repositoryRoot();
 const radiusTokens = await readFile(join(root, "apps/desktop/src/styles/tokens.css"), "utf8");
@@ -24,7 +24,7 @@ const runNativeEdgeDrag = process.argv.includes("--native-edge-drag");
 const execFileAsync = promisify(execFile);
 const { appDir } = assertDesktopBuild(root);
 const { electronBinary } = resolveElectronBinary(root);
-const binary = resolveHostBinary();
+const binary = resolvePythonHostExecutable();
 const temp = await mkdtemp(join(tmpdir(), "pi-window-controls-"));
 const port = Number(process.env.PI_DESKTOP_CHROME_CDP_PORT || 9347);
 const pending = new Map();
@@ -230,7 +230,7 @@ try {
   }));
   await writeFile(join(radiusPluginPath, "main.js"), "// E2E theme fixture.\n");
   await writeFile(join(radiusPluginPath, "theme.css"), ":root[data-theme=\"dark\"] { --ds-bg-primary: #181818; }\n");
-  const host = new Host(binary, join(temp, "data"));
+  const host = new PythonHost(binary, join(temp, "data"));
   let sessionId;
   try {
     await host.start();
@@ -241,7 +241,7 @@ try {
     await host.stop();
   }
   const env = { ...process.env, PI_DESKTOP_DATA_DIR: join(temp, "data"),
-    PI_DESKTOP_HOST_BIN: binary, PI_DESKTOP_START_MAXIMIZED: "0",
+    PI_DESKTOP_PYTHON_HOST_BIN: binary, PI_DESKTOP_START_MAXIMIZED: "0",
     PI_DESKTOP_MCP_CONTROL: "0", ELECTRON_RENDERER_URL: "" };
   delete env.ELECTRON_RUN_AS_NODE;
   child = spawn(electronBinary, [`--remote-debugging-port=${port}`, `--user-data-dir=${join(temp, "profile")}`, "."],

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Real host RPC → cold Node copy → offline Python relocation → reopened host.
  * Uses only temporary profiles, local plugin fixtures, and no inference/network.
- * Build the candidate Host first and set PI_DESKTOP_HOST_BIN when reusing a shared target.
+ * Build the candidate Host first and set PI_DESKTOP_PYTHON_HOST_BIN when reusing a shared target.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -13,10 +13,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const binary = resolveHostBinary();
+const binary = resolvePythonHostExecutable();
 const pythonRoot = join(root, "apps/python-host");
 const python = process.env.PI_DESKTOP_PYTHON_HOST_BIN ??
   (existsSync(join(pythonRoot, ".venv/bin/python")) ? join(pythonRoot, ".venv/bin/python") : "python3");
@@ -25,7 +25,7 @@ const scratch = await realpath(await mkdtemp(join(tmpdir(), "pi-storage-migratio
 const source = { data: join(scratch, "old-data"), browser: join(scratch, "old-browser") };
 const target = join(scratch, "destination");
 const pluginSource = join(scratch, "plugin-source");
-const sourceHost = new Host(binary, source.data);
+const sourceHost = new PythonHost(binary, source.data);
 let destinationHost;
 const storageBundle = join(scratch, "storage.mjs");
 
@@ -119,7 +119,7 @@ try {
     assert.equal(await readlink(join(next.data, "scratch", session.id, "absolute-link")), movedPasted);
     assert.equal((await lstat(join(next.data, "secrets/.machine-key"))).mode & 0o777, 0o600);
   }
-  destinationHost = new Host(binary, next.data);
+  destinationHost = new PythonHost(binary, next.data);
   await destinationHost.start();
   const { session: restored } = await destinationHost.call("session.get", { id: session.id });
   assert.equal(restored.messages[0].attachments[0].ref, movedPasted);

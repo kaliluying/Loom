@@ -1,5 +1,5 @@
 /**
- * Linux packaged host-core is built on Ubuntu 22.04 (glibc 2.35). Newer
+ * Linux packaged native dependencies target Ubuntu 22.04 (glibc 2.35). Newer
  * glibc can load that binary; older distros fail with
  * `version 'GLIBC_2.xx' not found`. Detect the floor before spawn so the
  * UI can name supported releases instead of looping restarts.
@@ -54,7 +54,7 @@ export function maxNeededGlibc(text: string): GlibcVersion | null {
 }
 
 /**
- * True when a packaged host-core's needed glibc is at or below the floor
+ * True when the packaged Python Host's needed glibc is at or below the floor
  * we advertise. A 2.39 symbol on a 2.35 floor means the Linux runner was too new.
  */
 export function hostGlibcWithinFloor(needed: GlibcVersion | null): boolean {
@@ -90,7 +90,7 @@ export function isGlibcUnsupportedError(error: unknown): boolean {
   return glibcMissingSymbol(String(error));
 }
 
-/** Throw when this Linux runtime is below the packaged host-core floor. */
+/** Throw when this Linux runtime is below the packaged native dependency floor. */
 export function assertLinuxGlibcSupported(
   report?: { header?: { glibcVersionRuntime?: unknown } } | null,
 ): void {

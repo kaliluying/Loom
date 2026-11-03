@@ -4,7 +4,7 @@ import { access, copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setImmediate } from "node:timers/promises";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { beginTurn, configureSession, createSession, endTurn } from "./e2e/session.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -14,7 +14,7 @@ const scratch = await mkdtemp(join(artifacts, "run-"));
 const workspace = join(scratch, "workspace");
 await mkdir(workspace);
 await copyFile(join(root, "scripts/e2e/background-task-output.mjs"), join(workspace, "output.mjs"));
-const host = new Host(resolveHostBinary(), join(scratch, "data"), {
+const host = new PythonHost(resolvePythonHostExecutable(), join(scratch, "data"), {
   quiet: true,
   env: { PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter) },
 });

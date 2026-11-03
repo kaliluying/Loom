@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Production Composer queue, Main IPC, AgentHost, Rust Host and agent sidecar.
+// Production Composer queue, Main IPC, AgentHost, Python Host and agent sidecar.
 // Only model transport and launch configuration are fixtures; data is isolated.
 // The harness persists steering echoes and settles Host turns; it does not
 // replace coverage of the production outbox or rendered Electron UI.
@@ -15,7 +15,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 import { IPC, PROTOCOL_VERSION } from "../packages/shared/dist/index.js";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
 const { createAgentHostBridge } = await import("../apps/desktop/electron/main/agent-host-bridge.ts");
@@ -31,7 +31,7 @@ const projectPath = join(root, "project");
 for (const path of [dataDir, homeDir, projectPath]) mkdirSync(path);
 const env = { ...process.env, HOME: homeDir, USERPROFILE: homeDir, PI_DESKTOP_DATA_DIR: dataDir,
   HTTP_PROXY: "", HTTPS_PROXY: "", ALL_PROXY: "", NO_PROXY: "127.0.0.1,localhost" };
-const host = new Host(resolveHostBinary(), dataDir, { env });
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir, { env });
 const events = [];
 const requests = [];
 const calls = [];

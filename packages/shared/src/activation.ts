@@ -4,7 +4,7 @@
  * Plugins, user MCP servers and user skills all answer the same two questions —
  * is it on at all, and does it apply to the project in front of me. Keeping one
  * shape for both answers means the three kinds share a single control in the UI,
- * a single filter in Electron main and a single serialized form in host-core.
+ * a single filter in Electron main and a single serialized form in the Python Host.
  *
  * `enabled` is the master switch and lives next to the scope on each record, so
  * turning an extension off never loses the project list it was scoped to.
@@ -37,7 +37,7 @@ export type Activatable = {
 /**
  * Storage spelling of a project path: forward slashes, no trailing separator.
  *
- * Mirrors `normalize_project_path` in host-core's `db.rs` so a path chosen in
+ * Mirrors Python Host project-path normalization so a path chosen in
  * the scope picker compares equal to the one recorded in the `projects` table.
  */
 export function normalizeProjectPath(path: string | null | undefined): string {

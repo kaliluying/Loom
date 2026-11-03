@@ -151,7 +151,7 @@ function collectFileOperations(
   return fileOps;
 }
 
-/** Build the desktop-owned preparation used by host-core checkpoint compaction. */
+/** Build the desktop-owned preparation used by Python Host checkpoint compaction. */
 export function prepareCompaction(
   pathEntries: Entry[],
   settings: CompactionSettings,

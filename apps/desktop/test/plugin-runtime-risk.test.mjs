@@ -28,11 +28,7 @@ const pageSrc = readPluginsSourceSync();
 const protocolSrc = readFileSync(join(repoRoot, "packages/shared/src/protocol.ts"), "utf8");
 const marketIpcSrc = readMainModuleSync("ipc/market-ipc.ts");
 const catalogSliceSrc = readStoreModuleSync("slices/catalog-slice.ts");
-const registrySrc = readFileSync(join(repoRoot, "crates/host-core/src/plugins/registry.rs"), "utf8");
-const marketplaceSrc = readFileSync(join(repoRoot, "crates/host-core/src/plugins/marketplace.rs"), "utf8");
-const validationSrc = readFileSync(join(repoRoot, "crates/host-core/src/plugins/validation.rs"), "utf8");
-const installSrc = readFileSync(join(repoRoot, "crates/host-core/src/plugins/install.rs"), "utf8");
-const modelSrc = readFileSync(join(repoRoot, "crates/host-core/src/plugins/model.rs"), "utf8");
+const hostPluginSrc = readFileSync(join(repoRoot, "apps/python-host/pi_host/plugins.py"), "utf8");
 
 test("plugin runtime exposes gated high-risk host APIs", () => {
   for (const token of [
@@ -105,7 +101,7 @@ test("the plugins page shows the file scope behind a file permission", () => {
   assert.match(pageSrc, /t\("plugins\.legacyFsDowngraded"\)/);
   // The scope reaches the renderer from the registry, not from a second read
   // of the manifest, so an old record simply has no scope to show.
-  assert.match(registrySrc, /fs: manifest\.fs\.clone\(\)/);
+  assert.match(hostPluginSrc, /"fs": manifest\.get\("fs"\)/);
   for (const catalog of Object.values(catalogs)) {
     assert.equal(typeof catalog.plugins.legacyFsDowngraded, "string");
     assert.equal(typeof catalog.plugins.fsMode.delete, "string");
@@ -192,14 +188,7 @@ test("marketplace blocks install for a version with no published package", () =>
   assert.match(pageSrc, /t\("plugins\.packagePending"\)/);
   assert.match(pageSrc, /t\("plugins\.packagePendingHint", \{/);
 
-  const hostSrc = marketplaceSrc;
-  assert.match(hostSrc, /fn has_package_metadata\(version: &MarketVersion\) -> bool/);
-  // `installable` is the single answer every install affordance reads, so it
-  // has to cover every reason the host would refuse the download: no package
-  // yet, a host too old for the version, or a package URL off the allowlist.
-  assert.match(hostSrc, /installable: latest_version\s*\n\s*\.map\(\|version\| \{/);
-  assert.match(hostSrc, /has_package_metadata\(version\)\s*\n\s*&& host_supports_version\(version\)/);
-  assert.match(hostSrc, /package_host_allowed\(&version\.url, &catalog_url\)\.is_ok\(\)/);
+  assert.match(hostPluginSrc, /installable = bool\([\s\S]*?_package_url_allowed\(url, self\._catalog_url\(\)\)/);
   for (const catalog of Object.values(catalogs)) {
     assert.equal(typeof catalog.plugins.packagePending, "string");
     assert.equal(typeof catalog.plugins.packagePendingHint, "string");
@@ -211,36 +200,20 @@ test("marketplace blocks install for a version with no published package", () =>
 // download boundary is what keeps a catalog entry from aiming a request
 // anywhere it likes.
 test("marketplace package downloads stay inside the host allowlist", () => {
-  const hostSrc = validationSrc + "\n" + installSrc;
-  assert.match(
-    hostSrc,
-    /const PACKAGE_HOST_ALLOWLIST: &\[&str\] = &\["github\.com", "githubusercontent\.com", "cnb\.cool"\]/,
-  );
-  assert.match(hostSrc, /fn package_host_allowed\(package_url: &str, catalog_url: &str\) -> Result<\(\)>/);
-  // Refuse before the request leaves the machine, then hold the redirect
-  // chain to the same rule: a release asset always redirects. Every package
-  // URL passes through this one path, whichever channel named it — the
-  // official channel's mirror list included.
-  assert.match(hostSrc, /package_host_allowed\(url, &catalog_url\)\?;/);
-  // The observed downloader is the same boundary: it refuses an off-allowlist
-  // host before the request and re-checks the effective URL after redirects.
-  assert.match(
-    hostSrc,
-    /download_url_observed\(\s*url,\s*Some\(&catalog_url\),\s*expected_size,\s*report\)/,
-  );
-  assert.match(hostSrc, /"--proto-redir"\.into\(\)/);
-  assert.match(hostSrc, /"%\{url_effective\}"\.into\(\)/);
-  assert.match(hostSrc, /must not embed credentials/);
+  assert.match(hostPluginSrc, /PACKAGE_HOST_ALLOWLIST = \("github\.com", "githubusercontent\.com", "cnb\.cool"\)/);
+  assert.match(hostPluginSrc, /def _package_url_allowed\(url: str, catalog_url: str\)/);
+  assert.match(hostPluginSrc, /class _PackageRedirect/);
+  assert.match(hostPluginSrc, /if not _package_url_allowed\(resolved, self\.catalog_url\)/);
+  assert.match(hostPluginSrc, /if not _package_url_allowed\(url, catalog_url\)/);
+  assert.match(hostPluginSrc, /parsed\.username or parsed\.password/);
 });
 
 // A withdrawn version is a distribution signal, not permission to disable
 // software somebody is relying on.
 test("a withdrawn version is never offered and never silently disabled", () => {
-  const hostSrc = marketplaceSrc + "\n" + modelSrc;
-  assert.match(hostSrc, /\.filter\(\|version\| !version\.yanked\)/);
-  assert.match(hostSrc, /PLUGIN_MARKET_YANKED/);
-  assert.match(hostSrc, /PLUGIN_HOST_TOO_OLD/);
-  assert.match(hostSrc, /pub struct PluginYankNotice/);
+  assert.match(hostPluginSrc, /not version\.get\("yanked"\)/);
+  assert.match(hostPluginSrc, /PLUGIN_MARKET_YANKED/);
+  assert.match(hostPluginSrc, /"yanked": bool\(entry\.get\("versions"\)\) and not versions/);
 
   assert.match(pageSrc, /function versionWithdrawn\(/);
   assert.match(pageSrc, /const detailWithdrawn = versionWithdrawn\(activeVersion\)/);
@@ -255,10 +228,8 @@ test("a withdrawn version is never offered and never silently disabled", () => {
 // The verified shield is a claim about a publisher, so it must come from the
 // center rather than from text a publisher can write.
 test("verified trust is not something a catalog entry can grant itself", () => {
-  const hostSrc = marketplaceSrc;
-  assert.match(hostSrc, /fn resolve_trust\(&self, entry: &MarketCatalogEntry\) -> String/);
-  assert.match(hostSrc, /"verified" if self\.is_trusted_channel\(\) => "verified"/);
-  assert.match(hostSrc, /"verified" => "community"/);
+  assert.match(hostPluginSrc, /def _resolved_trust\(entry: dict\[str, Any\], catalog_url: str\)/);
+  assert.match(hostPluginSrc, /return "verified" if catalog_url == OFFICIAL_CATALOG_URL else "community"/);
 
   assert.match(pageSrc, /function showsVerifiedBadge\(/);
   assert.match(pageSrc, /\{showsVerifiedBadge\(item\) \?/);

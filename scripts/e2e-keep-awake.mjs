@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { waitFor } from "./e2e/wait.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "pi-keep-awake-e2e-"));
@@ -20,7 +20,7 @@ const evidence = process.env.PI_KEEP_AWAKE_EVIDENCE_DIR;
 const configuredPort = process.env.PI_KEEP_AWAKE_CDP_PORT ? Number(process.env.PI_KEEP_AWAKE_CDP_PORT) : null;
 mkdirSync(dataDir);
 mkdirSync(project);
-const host = new Host(resolveHostBinary(), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 await host.start();
 await host.call("workspace.set", { path: project });
 await host.call("settings.set", { language: "en" });

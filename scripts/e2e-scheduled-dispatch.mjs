@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { createScheduledRunner, executeScheduledTask } from "../apps/desktop/electron/main/runtime/scheduled-runner.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pi-scheduled-dispatch-"));
 const project = join(root, "project");
 await mkdir(project);
-const host = new Host(resolveHostBinary(), join(root, "data"));
+const host = new PythonHost(resolvePythonHostExecutable(), join(root, "data"));
 const held = Promise.withResolvers();
 const bothStarted = Promise.withResolvers();
 const launches = [], executions = [], errors = [];

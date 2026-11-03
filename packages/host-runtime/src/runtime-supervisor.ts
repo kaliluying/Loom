@@ -1,5 +1,5 @@
 /**
- * Restart supervision for the two runtime children (host-core, agent sidecar).
+ * Restart supervision for the two runtime children (Python Host, agent sidecar).
  *
  * The policy is the one Electron Main has always applied (spec 07 §4):
  * exponential backoff `0.5s → 1s → 2s` capped at 4s, at most three restarts

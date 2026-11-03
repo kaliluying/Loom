@@ -2,34 +2,23 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-test("Windows keyboard hook retains only a weak stdout sender", async () => {
-  const keyboard = await readFile(
-    new URL("../../../crates/host-core/src/keyboard.rs", import.meta.url),
-    "utf8",
-  );
-  const rpc = await readFile(
-    new URL("../../../crates/host-core/src/rpc/mod.rs", import.meta.url),
-    "utf8",
-  );
+const processSource = await readFile(
+  new URL("../electron/main/python-host-process.ts", import.meta.url),
+  "utf8",
+);
+const serverSource = await readFile(
+  new URL("../../python-host/pi_host/server.py", import.meta.url),
+  "utf8",
+);
 
-  assert.match(keyboard, /OnceLock<mpsc::WeakUnboundedSender<String>>/);
-  assert.match(keyboard, /tx\.downgrade\(\)/);
-  assert.doesNotMatch(keyboard, /OnceLock<mpsc::UnboundedSender<String>>/);
-  assert.match(rpc, /crate::keyboard::start\(tx\.clone\(\)\)/);
-  assert.match(rpc, /tokio::time::timeout\(STDOUT_WRITER_SHUTDOWN, writer_done_rx\)/);
+test("Python Host receives its authentication token through private stdin", () => {
+  assert.match(processSource, /stdio: \["pipe", "ignore", "pipe"\]/);
+  assert.match(processSource, /child\.stdin\.write\(`\$\{authToken\}\\n`\)/);
+  assert.match(serverSource, /x-pi-host-token/);
+  assert.match(serverSource, /StatusCode\.UNAUTHENTICATED/);
 });
 
-test("shared host stdin cap matches host-core MAX_STDIN_LINE_BYTES", async () => {
-  const rpc = await readFile(
-    new URL("../../../crates/host-core/src/rpc/mod.rs", import.meta.url),
-    "utf8",
-  );
-  const limits = await readFile(
-    new URL("../../../packages/shared/src/rpc-limits.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(rpc, /const MAX_STDIN_LINE_BYTES: u64 = 64 \* 1024 \* 1024;/);
-  assert.match(limits, /export const MAX_HOST_STDIN_LINE_BYTES = 64 \* 1024 \* 1024;/);
+test("Python Host rejects unsupported principals and protocol versions", () => {
+  assert.match(serverSource, /unsupported protocol version/);
+  assert.match(serverSource, /unsupported client principal/);
 });
-
-

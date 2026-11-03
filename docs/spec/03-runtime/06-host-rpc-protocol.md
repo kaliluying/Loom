@@ -1,9 +1,12 @@
-# 06. Host RPC Protocol
+# 06. Retired Host RPC Protocol
 
-> Current desktop boundary: macOS/Linux Desktop starts the bundled Python Host
-> over authenticated local gRPC. The local Windows Desktop path is unsupported.
-> Rust host-core remains the local privileged host implementation for retained
-> native capabilities and is not a remote service.
+> Retired historical specification for the Rust host-core stdio JSON-RPC
+> protocol. The current desktop starts Python Host over authenticated local
+> gRPC; see the [Python Host slice](../02-architecture/07-python-host-vertical-slice.md)
+> and the checked-in Protobuf contract at `packages/host-protocol/proto/agent_host/v1/host.proto`.
+
+> All protocol details below, including version numbers, startup steps, method
+> names, and test commands, describe the retired Rust implementation only.
 
 ### Bounded existing-history operations (#1868)
 
@@ -34,11 +37,10 @@ restores a draft only after Host confirmation, and exposes failures.
 
 ## 1. Goal
 
-Define the local protocol between:
+Historical goal: define the local protocol between:
 
 - Electron main (orchestrator)
 - Python Host (local Desktop privileged backend)
-- Rust host-core (local privileged backend)
 - Node pi agent sidecar (tool requester / event source consumer via host)
 
 MVP transport decision (**D001**):
@@ -48,8 +50,7 @@ MVP transport decision (**D001**):
 ## 2. Transport
 
 - Local Desktop: Electron Main starts the bundled Python Host and connects to
-  its authenticated Unix-domain gRPC socket. The local Rust host-core process
-  is started through the desktop host lifecycle when required.
+  its authenticated Unix-domain gRPC socket.
 - Channel: child process stdin/stdout
 - Framing: one JSON object per LF-delimited line (NDJSON); CRLF is accepted.
   U+2028 and U+2029 inside JSON strings are payload, never frame delimiters.

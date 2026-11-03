@@ -9,8 +9,8 @@
 | [02-agent-runtime.md](/zh-CN/spec/03-runtime/02-agent-runtime) | pi 代理运行时 |
 | [03-工具和权限.md](/zh-CN/spec/03-runtime/03-tools-and-permissions) | 工具和权限 |
 | [04-数据存储.md](/zh-CN/spec/03-runtime/04-data-storage) | 本地存储模型 |
-| [05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust) | Rust 主机核心 |
-| [06-host-rpc-protocol.md](/zh-CN/spec/03-runtime/06-host-rpc-protocol) | 主机 JSON-RPC 协议 |
+| [05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust) | 已退役 Rust Host Core（历史记录） |
+| [06-host-rpc-protocol.md](/zh-CN/spec/03-runtime/06-host-rpc-protocol) | 已退役 Rust Host JSON-RPC 协议（历史记录） |
 | [07-process-model.md](/zh-CN/spec/03-runtime/07-process-model) | 流程拓扑和生命周期 |
 | [08-错误代码.md](/zh-CN/spec/03-runtime/08-error-codes) | 共享错误代码注册表 |
 | [09-logging-and-observability.md](/zh-CN/spec/03-runtime/09-logging-and-observability) | 日志记录和审计 |

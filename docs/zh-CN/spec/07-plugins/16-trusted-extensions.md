@@ -281,7 +281,7 @@ UI broker 自身的提示超时不会延长该预算。
 
 ## 10. 协议与 IPC 新增
 
-v1 不改任何 host-core RPC 方法、协议版本或 SQLite schema。
+v1 不改任何 Python Host RPC 方法、协议版本或 SQLite schema。
 
 ### 10.1 sidecar → main（host.proxy 白名单）
 
@@ -348,6 +348,6 @@ v1 交付顺序：打包 spike（E2E-245）、shared 协议类型，然后运行
 
 | 问题 | 决定前的默认 |
 |---|---|
-| v2 自定义条目是否持久化到 host-core 并参与压缩？ | 持久化；不进入压缩摘要 |
+| v2 自定义条目是否持久化到 Python Host 并参与压缩？ | 持久化；不进入压缩摘要 |
 | v3 是否把 pi CLI `settings.json` 的启用路径作为发现提示读取？ | 只读提示，永不写入 |
 | 扩展工具是否像插件工具一样按项目可选？ | §3.2 的范围是唯一门控 |

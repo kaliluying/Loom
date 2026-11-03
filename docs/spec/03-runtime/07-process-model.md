@@ -12,8 +12,8 @@ PI-Desktop.app
 │   └── Node pi agent sidecar
 ```
 
-The local Windows Desktop path is unsupported. Rust host-core remains the local
-privileged host implementation for retained native capabilities.
+The local Windows Desktop path is unsupported. The Python Host is shipped only
+for the supported macOS/Linux Desktop path.
 
 ## 2. Ownership
 
@@ -110,7 +110,7 @@ errors remain readable instead of becoming replacement characters.
 |---|---|
 | Renderer crash | reload the current window after an unexpected renderer exit, unless the window is closing or the app is quitting; keep host/agent processes; same-host reload restores only live pending Plan/Goal approvals and their deadlines, not terminal cards |
 | Python Host crash | mark app degraded, interrupt pending/queued/running approval work, keep pending sessions in their contract mode (Plan or Goal) and already-approved sessions in Agent, attempt restart host, and fail active sessions closed |
-| Node agent crash | abort active turns and live approval waiters/queue entries, keep pending sessions in their contract mode, preserve already-approved Agent mode in Rust, restart sidecar, and never replay an execution; the sidecar's stderr tail is classified at exit — a V8 heap-exhaustion banner settles the owning turn as `AGENT_SIDECAR_OOM`, any other unexpected exit as `AGENT_SIDECAR_CRASHED` (issue #1077) |
+| Node agent crash | abort active turns and live approval waiters/queue entries, keep pending sessions in their contract mode, preserve already-approved Agent mode in Python Host, restart sidecar, and never replay an execution; the sidecar's stderr tail is classified at exit — a V8 heap-exhaustion banner settles the owning turn as `AGENT_SIDECAR_OOM`, any other unexpected exit as `AGENT_SIDECAR_CRASHED` (issue #1077) |
 | Electron main crash | full app exit |
 
 Crashpad is started local-only (`uploadToServer: false`) before `ready`, and
@@ -142,11 +142,10 @@ appears on Windows behind a system proxy or gateway that injects Unicode
 header values. The next `net.fetch` or updater request must not re-open that
 native dialog.
 
-The Rust host-core binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer
-(Ubuntu 22.04, Debian 12, Fedora 36+). A lower glibc is a fatal host status,
-not a restart loop: the UI names those releases instead of "Can't reach the
-local service". The Linux tag job must not use a newer runner that would raise
-the needed glibc.
+The packaged Python Host runtime requires glibc 2.35 or newer (Ubuntu 22.04,
+Debian 12, Fedora 36+). A lower glibc is a fatal host status, not a restart
+loop: the UI names those releases instead of "Can't reach the local service".
+Linux release jobs use Ubuntu 22.04 runners to keep this floor stable.
 
 Two more boot outcomes are named rather than left as a generic outage (D380):
 
@@ -165,9 +164,10 @@ Two more boot outcomes are named rather than left as a generic outage (D380):
   download. An arm64 build on an Intel Mac never launches, so only the
   Intel-on-Apple-Silicon direction is detectable.
 
-There is no local Windows Desktop package or Windows Rust host build.
+There is no local Windows Desktop package; the Python Host transport requires
+the supported macOS/Linux Unix-domain-socket environment.
 
-Supervision parameters (the transports, restart policy, and turn lifecycle are
+Supervision parameters (the restart policy and turn lifecycle are
 `packages/host-runtime`, ADR 0284; Electron main adapts them and owns the
 renderer-facing status):
 
@@ -196,12 +196,6 @@ renderer-facing status):
   before the fence are discarded, including callbacks delivered while the
   rewrite was running. If the rewrite fails, callbacks buffered by the fence
   are replayed against the unchanged transcript.
-- Rust host-core's stdin/stdout control path uses one dedicated OS thread per
-  direction rather than Tokio's dynamic blocking pool. Transient pipe resource
-  errors are retried; control-thread creation failures are surfaced as a boot
-  error, so OS thread pressure cannot become an unhandled host panic. The
-  login-shell PATH probe is best effort and falls back to the inherited PATH if
-  its helper thread cannot be created.
 - Renderer is notified on every transition via the `hostStatus` event:
   `{ ok, component?: "host" | "sidecar", restarting?, restarted?, fatal?, message? }`.
 - Renderer notifications are best-effort. A disposed render frame — window

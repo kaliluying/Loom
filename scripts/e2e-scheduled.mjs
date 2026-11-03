@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
 import { waitFor } from "./e2e/wait.mjs";
 import { scheduledModelFixture } from "./e2e/scheduled-model.mjs";
@@ -26,7 +26,7 @@ if (evidence) mkdirSync(evidence, { recursive: true });
 const model = scheduledModelFixture();
 const server = createServer(model.handler);
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const host = new Host(resolveHostBinary(), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 await host.start();
 await host.call("workspace.set", { path: project });
 const { provider } = await host.call("providers.create", {

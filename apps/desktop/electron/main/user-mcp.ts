@@ -12,7 +12,7 @@ import { McpCallRegistry } from "./mcp-call-registry.ts";
 /**
  * MCP servers the user configured directly, with no plugin around them.
  *
- * host-core owns the records; this runtime owns the processes and sockets. A
+ * Python Host owns the records; this runtime owns the processes and sockets. A
  * server is connected the first time a session that can see it is assembled.
  * Stdio clients are cached per workspace, so another session in the same
  * project reuses the process while a different project gets its own cwd.
@@ -99,7 +99,7 @@ export class UserMcpRuntime {
   }
 
   /**
-   * Adopt a fresh list from host-core. Servers whose configuration changed —
+   * Adopt a fresh list from the Python Host. Servers whose configuration changed —
    * or that vanished — lose their connection so the next call re-handshakes
    * against what the user actually saved.
    */

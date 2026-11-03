@@ -14,7 +14,7 @@ import { DEEPSEEK_MODELS } from "../packages/agent-runtime/node_modules/@earendi
 import { modelConfigFromPi } from "../packages/agent-runtime/dist/model-capabilities.js";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
 import { withScenario } from "./e2e/fixture.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { createSession } from "./e2e/session.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "pi-system-state-e2e-"));
@@ -162,7 +162,7 @@ try {
       assert(!requests.at(-1).tools.some((tool) => tool.function.name === "plugin_beta"));
       console.log("PASS: changed catalog revokes Beta execution and creates a new declaration epoch");
     } finally { await sidecar.dispose(); await writes; }
-  }, resolveHostBinary(), root, PROTOCOL_VERSION);
+  }, resolvePythonHostExecutable(), root, PROTOCOL_VERSION);
 } finally {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));

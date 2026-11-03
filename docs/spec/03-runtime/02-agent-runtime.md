@@ -19,7 +19,7 @@ Agent loop runs in a **Node/TypeScript pi sidecar**, not in renderer.
 ```text
 packages/agent-runtime/*
 apps/desktop/electron/* (supervisor)
-crates/host-core (tool execution + permissions)
+apps/python-host (tool execution + permissions)
 ```
 
 ## 3. Core objects
@@ -35,7 +35,7 @@ crates/host-core (tool execution + permissions)
 - process supervision
 - IPC translation
 
-### 3.3 Host Tool Bridge (Rust)
+### 3.3 Host Tool Bridge (Python Host)
 - receives tool call requests
 - applies permission policy
 - executes builtin/plugin tools
@@ -105,7 +105,7 @@ finalization. A steering failure must not terminate the active run.
 The core keeps new sessions readable without any model call. Sending the first
 prompt into a session whose stored title is still a recognized placeholder asks
 the host for a deterministic fallback title through `session/deriveTitle`. The
-renderer collapses whitespace and caps its request at 48 characters; host-core
+renderer collapses whitespace and caps its request at 48 characters; Python Host
 accepts it only while the stored title is still a placeholder with the `default`
 source, so the fallback never replaces a manual rename or an earlier automatic
 title, and the write does not change `updated_at`.
@@ -119,7 +119,7 @@ assistant reply for a session whose title is still default, then use
 
 The plugin writes through a host compare-and-set that succeeds only while the
 exact title it read is still current. Manual renames and another generated
-title therefore win concurrent updates. Host-core owns the title source in
+title therefore win concurrent updates. Python Host owns the title source in
 schema v23; this state survives renderer restart and does not expose a general
 transcript-read API. The core runs no title completion of its own.
 
@@ -153,7 +153,7 @@ transcript-read API. The core runs no title completion of its own.
    share a runtime-owned bounded ten-retry budget across the setup and stream
    phases (D127, D186, D245, D258, D378)
 9. stream normalized answer and thinking events to UI
-10. on tool calls, delegate to Rust host bridge with the durable `sessionId`;
+10. on tool calls, delegate to Python Host bridge with the durable `sessionId`;
     host resolves the session-bound workspace root
 11. if pi finishes a message with `stopReason: "error"`, finalize any partial
     assistant bubble with a structured `UiMessage.error`, persist it in the
@@ -431,7 +431,7 @@ types, and pi-ai for provider-facing requests and message estimation. The
 runtime owns its context projection, LLM-message conversion, token-estimation
 adapter, compaction cut-point selection, and summary generation because the
 older experimental pi-agent-core harness APIs have been removed. These helpers
-preserve the existing session/checkpoint behavior while keeping the Rust host
+preserve the existing session/checkpoint behavior while keeping the Python Host
 as the only durable session owner; OpenCode DCP remains an AGPL-3.0 behavioral
 reference only, not a linked or copied dependency.
 
@@ -464,7 +464,7 @@ For every pi loop turn:
    compaction fails but the request remains below `hardLimit`, the unchanged
    context may proceed; once the hard boundary is reached, failure is terminal.
 5. successful generation or deterministic recovery first appends the
-   checkpoint through host-core, then installs its summary plus the applicable
+   checkpoint through Python Host, then installs its summary plus the applicable
    retained tail as the runtime context for the next provider request; every
    checkpoint is re-estimated before persistence and continuation, and cannot
    authorize a request at or above the hard budget
@@ -472,7 +472,7 @@ For every pi loop turn:
 Checkpoint generation and installation are separate operations.
 `buildCheckpoint` runs the preparation, budget preflight, and summary request
 without persisting anything or changing the active checkpoint; installation
-re-estimates, appends through host-core, updates the active checkpoint, and
+re-estimates, appends through Python Host, updates the active checkpoint, and
 emits `compaction_end`. The blocking path composes the two back to back.
 
 **What survives a checkpoint.** A successful checkpoint leaves the model context
@@ -529,7 +529,7 @@ an oversized request still cannot pass the guard. A fallback also records
 provider error text, which can carry endpoint details.
 
 **Two compaction families.** Both run the same lifecycle — budget
-re-estimation, host-core append, `compaction_end`, transcript row, warning:
+re-estimation, Python Host append, `compaction_end`, transcript row, warning:
 
 - `summary` (the default) requests a summary from the model;
 - `fresh_window` requests nothing and installs a checkpoint with an empty
@@ -706,7 +706,7 @@ with the kind to know which durable mode a session is in.
 `Agent / inactive` enters `Plan / planning` either when the user selects Plan
 while idle or when the Agent calls `EnterPlanMode`. In Plan, the Agent can
 inspect, use context controls, run Bash through the selected permission mode,
-and call `SubmitPlan(title, markdown, question)`. Host-core preserves the
+and call `SubmitPlan(title, markdown, question)`. Python Host preserves the
 submitted Markdown bytes in a new immutable
 `.pi/plan/<unique-name>.md` artifact, records its relative path/hash/size and
 structured title/question in `plan_approvals`, and moves the live state to
@@ -1224,7 +1224,7 @@ a resume starts below `hardLimit` instead of overflowing on its first
 request.
 
 Delegate compaction affects the delegate's model context only. It rewrites no
-persisted transcript row, writes no host-core checkpoint, and adds no
+persisted transcript row, writes no Python Host checkpoint, and adds no
 compaction row, warning toast, or context-inspector line; the delegate keeps
 its complete visible rows and the parent still sees only reports. Compaction
 is entirely automatic: `new_context` remains denied to delegates, because
@@ -1254,7 +1254,7 @@ delegate reuses it), and its `tools.execute` calls carry that id as
 merged back into the session worktree, a failed or stopped run keeps its
 changes, and the outcome (merged, no changes, conflict with files, not merged
 with reason, or kept) is appended to the report so the parent knows whether to
-resume the delegate. Host-core briefly holds the session's own tools while it
+resume the delegate. Python Host briefly holds the session's own tools while it
 commits and merges in the session worktree, waiting at most a few seconds for
 tools already running. Read-only and Bash-only delegates, and every delegate
 of a non-isolated session, are unchanged.
@@ -1264,7 +1264,7 @@ of a non-isolated session, are unchanged.
 A delegate's tool calls flow through the same host `tools.execute` path as the
 parent's. When the definition declares a non-`inherit` `permission` **and its
 source is `builtin` or `user`**, the sidecar attaches the scope to the
-delegate's tool RPCs and host-core resolves the call under that mode instead of
+delegate's tool RPCs and Python Host resolves the call under that mode instead of
 the session's effective permission mode. With no declared scope — the default,
 and the policy used by the builtins — no override is attached, so the delegate
 inherits the parent's effective permission mode, including `auto` for explicit
@@ -1286,7 +1286,7 @@ delegate may call), `04-data-storage.md` §4.7a (persisted attribution),
 
 Concurrent `Task` delegates do not message each other, and the parent Task
 runtime does not address other conversations. The in-process `Peer` mailbox
-(ADR 0138 / ADR 0140) and the host-core A2A broker (ADR 0147 / ADR 0162 /
+(ADR 0138 / ADR 0140) and the Python Host A2A broker (ADR 0147 / ADR 0162 /
 ADR 0164) are withdrawn.
 
 Coordination stays on the existing delegation contract: the parent writes
@@ -1301,7 +1301,7 @@ tool name and dropped with a parse warning.
 The official `pi.session-orchestrator` plugin is the reviewed exception for
 durable cross-session communication. Its `desktop.control` calls are composed
 outside the `Task` runtime and are admitted only from the plugin's active
-Agent tool invocation. Host-core owns the source/target Session IDs, durable
+Agent tool invocation. Python Host owns the source/target Session IDs, durable
 delivery ledger, permission ceiling, actual target turn, completion callback,
 cancellation, restart fence, and transcript provenance. Existing sessions keep
 their own project, model, context, and permission configuration; a newly
@@ -1570,7 +1570,7 @@ table, the `+`-only body rule, "ranges name changed lines only", "re-ground on
 the tag returned by every successful write", and the worked anti-patterns. The
 sidecar's `Edit` schema is `{ path, tag, ops }`; `old_string` and `new_string` no
 longer exist, and the sidecar's tool description must stay byte-identical in
-substance to host-core's `builtin_tool_defs()` entry, because a model taught one
+substance to Python Host's `builtin_tool_defs()` entry, because a model taught one
 grammar and validated against another fails every call.
 
 ### 7.1 Active tool context and on-demand loading (D185, ADR 0048)
@@ -1787,7 +1787,7 @@ non-blocking inside that batch too (ADR 0089). Parent and delegate path
 instruction updates happen during ordered preparation before parallel execution,
 and mutate only their own prompt.
 Delegates issue
-host calls independently, and host-core's one-mutation-per-session admission
+host calls independently, and Python Host's one-mutation-per-session admission
 keeps writes from tearing but leaves two same-path mutations unordered, so the
 sidecar serializes `Write`/`Edit` calls (and coordinates `Read` against in-flight
 `Write`/`Edit` on the same workspace path) that target the same normalized path
@@ -1818,7 +1818,7 @@ does not dispose, abort, or re-root a runtime belonging to another session.
 ## 10. Explicit non-goals
 
 - no DOM knowledge
-- no direct FS access bypassing Rust host
+- no direct FS access bypassing Python Host
 - no secret leakage into events/logs
 
 ## 11. Implementation status (M5)

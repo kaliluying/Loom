@@ -561,7 +561,7 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
   }
   if (
     providerCode === ErrorCodes.HOST_UNAVAILABLE ||
-    /host RPC unavailable|host-core is unavailable|host RPC timeout/i.test(rawMessage)
+    /host RPC unavailable|(?:host-core|python host) is unavailable|host RPC timeout/i.test(rawMessage)
   ) {
     return result(ErrorCodes.HOST_UNAVAILABLE, true, { origin: "host" });
   }

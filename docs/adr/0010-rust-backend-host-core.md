@@ -1,6 +1,6 @@
 # ADR 0010: Use Rust as backend host core
 
-- Status: Accepted
+- Status: Retired by ADR 0347
 - Date: 2026-07-25
 
 ## Context

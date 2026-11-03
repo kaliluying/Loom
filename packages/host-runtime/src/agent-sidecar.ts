@@ -1,7 +1,15 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_RPC_TIMEOUT_MS, IMAGE_BATCH_TIMEOUT_MS, imageGenerationPrompts, readNdjsonLines, rpcTimeoutMs, rpcErrorFromWire, rpcErrorToWire } from "@pi-desktop/shared";
-import type { ProcessExitHandler, StderrHandler } from "./host-process.js";
+
+export type ProcessExitHandler = (info: {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  intentional: boolean;
+  stderrTail?: string[];
+}) => void;
+
+export type StderrHandler = (text: string) => void;
 
 // stderr lines kept per sidecar so an unexpected exit can be reported with the
 // process's last words instead of a bare "agent sidecar exited".
@@ -46,7 +54,7 @@ export type VendorAuthResolver = (input: {
 // of host methods the agent loop legitimately needs.
 //
 // `provider.resolveAuth` is answered by the embedding host itself (never
-// forwarded to host-core) and only for a provider row bound to that same
+// forwarded over Host RPC) and only for a provider row bound to that same
 // session, so it cannot reach a credential the session was not launched with.
 const HOST_PROXY_ALLOWED = new Set([
   "tools.execute",
@@ -84,12 +92,12 @@ export type TrustedExtensionSidecarBridge = {
   publishDiagnostics: (params: Record<string, unknown>) => void;
   requestUi: (params: Record<string, unknown>) => Promise<unknown>;
   configureModel: (params: Record<string, unknown>) => Promise<unknown>;
-  /** `sendUserMessage`: the Host-owned queue drains it (D386); host-core alone would only store it. */
+  /** `sendUserMessage`: the Host-owned queue drains it (D386). */
   queuePush: (params: Record<string, unknown>) => Promise<unknown>;
   queuePrioritize: (params: Record<string, unknown>) => Promise<unknown>;
 };
 
-/** The host-core transport as the sidecar proxy sees it. `HostProcess` satisfies it. */
+/** The local Host interface as the sidecar proxy sees it. */
 export interface SidecarHostLink {
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
   onNotification(handler: (method: string, params: unknown) => void): () => void;
@@ -119,7 +127,7 @@ export type AgentSidecarOptions = {
 /**
  * The Node pi agent sidecar over stdio NDJSON JSON-RPC. Besides plain calls it
  * answers the sidecar's reverse `host.proxy` requests: an allowlisted subset is
- * forwarded to host-core, and the rest is served by handlers the embedding
+ * forwarded to the local Host, and the rest is served by handlers the embedding
  * host registers (local tools, project instructions, vendor auth, trusted
  * extensions).
  */
@@ -143,8 +151,7 @@ export class AgentSidecar {
   private unsubscribeHost: (() => void) | null = null;
   private unsubscribeHostExit: (() => void) | null = null;
   private stdoutReader?: ReturnType<typeof readNdjsonLines>;
-  // Tools served by the embedding host itself (e.g. BrowserPreview drives the
-  // work panel's WebContentsView) — host-core never sees these.
+  // Tools served by the embedding host itself never cross the Host RPC boundary.
   private localToolControllers = new Map<string, AbortController>();
   private localTools = new Map<string, LocalToolHandler>();
   private localToolTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -537,16 +544,15 @@ export class AgentSidecar {
           );
           return;
         }
-        // Host-local tools short-circuit before host-core (which doesn't
-        // know them); everything else proxies through unchanged.
+        // Host-local tools short-circuit before RPC; everything else proxies
+        // through unchanged.
         const localTool =
           method === "tools.execute"
             ? this.localTools.get(requestedToolName)
             : undefined;
         if (localTool) {
           const toolName = requestedToolName;
-          // Local tools can bypass host-core's permission boundary. Plan mode
-          // therefore permits only the read-only BrowserPreview bridge; every
+          // Plan mode permits only the read-only BrowserPreview bridge; every
           // other host-local tool fails closed even if a stale runtime asks for
           // it directly.
           const result =

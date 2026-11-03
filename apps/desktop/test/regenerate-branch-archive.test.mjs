@@ -36,30 +36,18 @@ test("the outbox is drained before a branch is archived", () => {
   assert.match(block, /skipped regenerate branch archive/);
 });
 
-test("the host owns the branch root search and the pager stamp", () => {
-  const host = read("../../../crates/host-core/src/sessions.rs");
-  const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
-  const transcripts = read("../../../crates/host-core/src/transcripts.rs");
+test("the Host records the active root branch revision", () => {
+  const host = read("../../python-host/pi_host/store.py");
 
-  assert.match(rpc, /"session\.saveActiveRevision" => \{/);
-  assert.match(host, /pub fn save_active_branch_revision\(/);
-  // The stamp rewrites one line and re-reads the file, so a concurrent append
-  // survives; a full rewrite from a stale snapshot would delete it.
-  assert.match(host, /transcripts::update_message\(db\.data_dir\(\), session_id, &record\)/);
-  assert.match(transcripts, /pub fn update_message\(/);
-  // The re-read may decode lossily (a crash can tear the tail), but it must
-  // still read the file it is about to rewrite rather than trust a snapshot.
-  const updateMessage = transcripts.slice(
-    transcripts.indexOf("pub fn update_message("),
-    transcripts.indexOf("pub fn append_revision("),
-  );
-  assert.ok(updateMessage.length > 0, "update_message body is bounded");
-  assert.match(updateMessage, /fs::read\(&path\)/);
+  assert.match(host, /"session\.saveActiveRevision"/);
+  assert.match(host, /root = next\(\(m\.get\("id"\) for m in current if m\.get\("role"\) == "user"\)/);
+  assert.match(host, /messages_json, message_count, created_at/);
 });
 
 test("a transcript rewrite keeps each message's owning turn", () => {
-  const host = read("../../../crates/host-core/src/sessions.rs");
+  const host = read("../../python-host/pi_host/store.py");
 
-  assert.match(host, /SELECT id, turn_id FROM messages/);
-  assert.match(host, /owning_turns\.get\(&record\.id\)\.map\(String::as_str\)/);
+  assert.match(host, /def _rewrite_session_messages\(/);
+  assert.match(host, /previous_turns = \{/);
+  assert.match(host, /previous_turns\.get\(message\["id"\], turn_id\)/);
 });

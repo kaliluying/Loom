@@ -24,9 +24,9 @@ Default runtime level:
 | channel | content | location |
 |---|---|---|
 | app | boot, IPC, window, process supervision | `~/.pi-desktop/logs/app/<category>.log` |
-| host | Rust host-core events (stderr capture) | `~/.pi-desktop/logs/host/<category>.log` |
+| host | Python Host events (stderr capture) | `~/.pi-desktop/logs/host/<category>.log` |
 | agent | pi sidecar events (stderr capture) | `~/.pi-desktop/logs/agent/<category>.log` |
-| audit | sensitive permission, tool, and plugin actions | host-core SQLite `audit_log` table |
+| audit | sensitive permission, tool, and plugin actions | Python Host SQLite `audit_log` table |
 | plugin | per-plugin logs | `~/.pi-desktop/plugins/logs/<id>.log` |
 
 
@@ -36,7 +36,7 @@ replaces either root (D599).
 `app`, `host`, and `agent` are NDJSON files written by the Electron main
 `Logger` (`apps/desktop/electron/main/logger.ts`). Host and agent stderr lines
 are wrapped into records on their channel. The audit channel is stored in
-SQLite, owned exclusively by host-core, so it remains queryable independently
+SQLite, owned exclusively by Python Host, so it remains queryable independently
 of rotating diagnostic files.
 
 ### 3a. Category routing
@@ -183,7 +183,7 @@ per-request latency records.
 3. Home, application-data, and log-directory prefixes are normalized to
    placeholders; raw local paths are not retained in diagnostic records.
 4. Arbitrary strings are bounded. Structured data is bounded by depth and
-   collection size and then capped at 8 KiB per record, including host-core
+   collection size and then capped at 8 KiB per record, including Python Host
    audit payloads after shaping.
 5. Tool arguments and results are never copied wholesale into normal logs.
    Tool results retain only safe metadata such as outcome, error code,
@@ -212,7 +212,7 @@ monotonic request duration when available; interrupted responses retain the
 sidecar stopwatch estimate. These values support the transcript, context inspector,
 throughput display, and audit records; they do not create timing log lines.
 
-Host-core audit rows may retain the existing permission and execution timing
+Python Host audit rows may retain the existing permission and execution timing
 fields for forensic inspection. They are structured audit data, not a separate
 `timing.log` stream.
 

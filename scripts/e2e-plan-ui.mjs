@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopPaths, repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root = repositoryRoot();
 const { appDir } = desktopPaths(root);
@@ -389,7 +389,7 @@ function startElectron(state) {
       env: {
         ...process.env,
         PI_DESKTOP_DATA_DIR: state.dataDir,
-        PI_DESKTOP_HOST_BIN: state.hostBinary,
+        PI_DESKTOP_PYTHON_HOST_BIN: state.pythonExecutable,
         PI_DESKTOP_PLAN_UI_PROBE: "1",
         ELECTRON_RENDERER_URL: "",
         PI_DESKTOP_START_MAXIMIZED: "0",
@@ -1649,7 +1649,7 @@ async function main() {
     profileDir: null,
     workspace: null,
     artifactDir: null,
-    hostBinary: resolveHostBinary(),
+    pythonExecutable: resolvePythonHostExecutable(),
     electronBinary: resolveElectronBinary(root).electronBinary,
     cdpPort: await allocatePort(),
     inspectorPort: await allocatePort(),

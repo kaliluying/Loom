@@ -22,19 +22,19 @@ PI-Desktop 使用分层桌面架构：
 └───────────────▲─────────────────────────────▲────────────┘
  │ local RPC │ process bridge
 ┌───────────────┴──────────────┐ ┌──────────┴────────────┐
-│ Rust Host Core │ │ Node pi Agent Sidecar │
-│ - tools + sandbox │ │ - pi-ai │
+│ Python Host │ │ Node pi Agent Sidecar │
+│ - tools + workspace security │ │ - pi-ai │
 │ - permission gateway │ │ - pi-agent-core │
 │ - plugin host services │◄─►│ - turn orchestration │
-│ - persistence adapters │ │ - provider streaming │
-│ - secrets adapter │ └───────────────────────┘
+│ - SQLite + transcript persistence │ │ - provider streaming │
+│ - secrets + audit │ └───────────────────────┘
 └──────────────────────────────┘
 ```
 
 ## 2. 设计原则
 
 1. **UI和特权运行时是分离的**
-2. **Rust拥有host/system的能力、持久模式和审批政策**
+2. **Python Host 拥有本地 Host 能力、SQLite、权限和审批状态**
 3. **pi 拥有 model/agent 循环语义**
 4. **Renderer 没有特权**
 5. **所有跨边界契约均已类型化**
@@ -52,7 +52,7 @@ PI-Desktop 使用分层桌面架构：
 Electron Main 独家拥有更新客户端和修复的 GitHub 版本
 目标。渲染器可以请求白名单操作并渲染类型化状态，
 但无法提供提要 URL 或直接访问更新程序。应用程序更新可以
-不通过 Rust host-core 或代理 sidecar (D120 / ADR 0022)。
+不通过 Python Host 或代理 sidecar (D120 / ADR 0022)。
 
 ### 3. 2 用户界面（React）
 - 会话用户体验
@@ -62,7 +62,7 @@ Electron Main 独家拥有更新客户端和修复的 GitHub 版本
 - 插件管理器用户界面
 - 命令面板
 
-### 3. 3 Rust 主机核心
+### 3.3 Python Host
 - 工作空间路径强制
 - 内置工具执行
 - 权限策略评估
@@ -72,7 +72,7 @@ Electron Main 独家拥有更新客户端和修复的 GitHub 版本
 - sqlite 适配器/安全存储胶
 - 审计日志
 
-### 3. 4 Node pi Agent 运行时
+### 3.4 Node pi Agent 运行时
 - 模型 catalog/provider 设置
 - `Agent.prompt/abort`
 - pi 事件的事件标准化
@@ -80,13 +80,13 @@ Electron Main 独家拥有更新客户端和修复的 GitHub 版本
 - 单代理规划状态、主机编写的 Plan 检查点提交，以及
   approve/reject 执行边界
 
-### 3. 5 插件系统
+### 3.5 插件系统
 - 清单验证
 - 捐款登记处 (commands/tools/skills)
 - 插件面板
 - 授予许可
 
-### 3. 6 本地 MCP 控制面
+### 3.6 本地 MCP 控制面
 
 设置 `PI_DESKTOP_MCP_CONTROL=1` 时，Electron Main 会在 `127.0.0.1` 启动可选的
 Streamable HTTP MCP 服务。服务提供项目/会话/Agent/工作区常用命名工具，以及经过
@@ -108,17 +108,17 @@ Streamable HTTP MCP 服务。服务提供项目/会话/Agent/工作区常用命�
 4. UI renders text deltas
 5. On tool call:
  5.1 pi requests tool execution via host bridge
-  5.2 Rust resolves the durable session mode and evaluates the authoritative
+ 5.2 Python Host resolves the durable session mode and evaluates the authoritative
       Plan/Goal/Agent tool policy before permission modes
   5.3 UI confirms if required, including a separate Plan/Goal approval request and
       the selected shell identity for Bash
- 5.4 Rust resolves the durable session's project and executes the tool in that
+ 5.4 Python Host resolves the durable session's project and executes the tool in that
      workspace sandbox (never whichever sidebar tab is currently active)
  5.5 result returns to pi runtime
 6. turn ends; session persistence updates
 ```
 
-当同一个 Agent 调用 `SubmitPlan` 时，host-core 会保留确切的 Markdown
+当同一个 Agent 调用 `SubmitPlan` 时，Python Host 会保留确切的 Markdown
 新的不可变 `<workspaceRoot>/.pi/plan/*.md` 工件中的字节，记录其
 `plan_approvals` 中的相对 path/hash/size 和结构化 title/question，以及
 等待 `plans.resolve`。批准卡打开该工件。批准
@@ -140,23 +140,23 @@ reload 仅通过 `plans.pending` 重新水化仍待处理的行，而不是
 宿主工作区单例。一个项目提供可见的 shell 上下文；
 会话绑定的项目身份提供每个回合的特权工具根。
 
-## 5. 为什么混合 Rust + pi
+## 5. 为什么使用 Python Host + pi
 
 | 方法 | 判决 |
 |---|---|
 | 纯 TS Electron 主要用于一切 | 更简单、更弱的系统边界 |
 | 代理循环的完整 Rust 重写 | 太贵了，失去了 pi 杠杆 |
-| **Rust 主机 + pi sidecar** | 选择：强大的主机+成熟的代理引擎 |
+| **Python Host + pi sidecar** | 选择：单一本地权限与持久化所有者 + 成熟的代理引擎 |
 
 ## 6. 进程模型
 
-传输：Rust sidecar + stdio JSON-RPC (NDJSON)。
+传输：通过私有 Unix-domain socket 的已认证本地 gRPC。
 
 MVP 目标进程：
 
 1.Electron主要（包括可选的回环 MCP 控制服务）
 2.Electron渲染器
-3. Rust 主机内核 sidecar
+3. Python Host
 4. Node pi 代理 sidecar
 
 开发模式可能会托管一些服务，但合同保持不变。
@@ -176,7 +176,7 @@ MVP 目标进程：
 台式机包装必须运送：
 
 - Electron 应用程序
-- 一个目标本机 Rust 主机二进制文件
+- 一个捆绑的 Python Host 运行时
 - `Resources/agent-runtime/sidecar.js` 下的一个捆绑 pi sidecar 条目，运行
   通过 Electron 二进制文件和 `ELECTRON_RUN_AS_NODE=1`
 - 英文和简体中文产品区域设置目录，仅加上

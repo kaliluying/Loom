@@ -1,5 +1,7 @@
 import hashlib
+import http.server
 import json
+import threading
 import zipfile
 from pathlib import Path
 
@@ -104,3 +106,74 @@ def test_market_file_catalog_search_and_install(tmp_path, monkeypatch):
     result = store.market_install({"id": "demo.plugin", "grantedPermissions": ["ui.view"]})
     assert result["result"]["plugin"]["source"] == "marketplace"
     assert store.market_detail("demo.plugin")["plugin"]["installed"] is True
+
+
+def test_market_package_rejects_untrusted_hosts(tmp_path, monkeypatch):
+    package = tmp_path / "package.zip"
+    package.write_bytes(b"not downloaded")
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({"plugins": [{
+        "id": "demo.plugin", "name": "Demo", "versions": [{
+            "version": "1.0.0", "url": "https://untrusted.example/package.zip",
+            "shasum": "0" * 64,
+        }],
+    }]}))
+    monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", catalog.as_uri())
+    store = PluginStore(tmp_path / "data")
+
+    store.refresh_market()
+    assert store.market_search()["plugins"][0]["installable"] is False
+    with pytest.raises(PluginStoreError, match="PLUGIN_MARKET_UNTRUSTED_HOST"):
+        store.market_install({"id": "demo.plugin"})
+
+
+def test_custom_catalog_cannot_self_assert_verified_trust(tmp_path, monkeypatch):
+    monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", "https://catalog.example/catalog.json")
+    store = PluginStore(tmp_path)
+    summary = store._market_summary({
+        "id": "demo.plugin", "name": "Demo", "verified": True,
+        "versions": [{"version": "1.0.0", "url": "file:///tmp/demo.zip", "shasum": "0" * 64}],
+    })
+    assert summary["verified"] is False
+    assert summary["trust"] == "community"
+
+
+def test_market_package_follows_only_allowed_redirects(tmp_path, monkeypatch):
+    source = write_plugin(tmp_path / "source")
+    package = tmp_path / "demo.piplug"
+    digest = make_package(package, source)
+    payload = package.read_bytes()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/package":
+                self.send_response(302)
+                self.send_header("Location", "/payload")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, _format, *_args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        catalog = tmp_path / "catalog.json"
+        catalog.write_text(json.dumps({"plugins": [{
+            "id": "demo.plugin", "name": "Demo", "versions": [{
+                "version": "1.0.0", "url": f"http://127.0.0.1:{server.server_port}/package",
+                "shasum": digest,
+            }],
+        }]}))
+        monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", catalog.as_uri())
+        store = PluginStore(tmp_path / "data")
+        result = store.market_install({"id": "demo.plugin", "grantedPermissions": ["ui.view"]})
+        assert result["result"]["plugin"]["id"] == "demo.plugin"
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()

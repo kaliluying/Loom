@@ -44,10 +44,10 @@ const [
   readStoreModule("slices/events-slice.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),
   read("../electron/main/builtin-commands.ts"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
-  read("../../../crates/host-core/src/permissions.rs"),
-  read("../../../crates/host-core/src/sessions.rs"),
-  read("../../../crates/host-core/src/transcripts.rs"),
+  read("../electron/main/python-host-client.ts"),
+  read("../../python-host/pi_host/store.py"),
+  read("../electron/main/python-host-agent.ts"),
+  read("../../python-host/pi_host/store.py"),
   readTranscriptSource(),
   read("../src/components/ContextUsageInspector.tsx"),
   read("../src/lib/assistant-turns.ts"),
@@ -75,7 +75,7 @@ test("context compaction is wired through protocol v11 and the manual IPC path",
   assert.match(main, /sidecar\.call\("agent\.compact"/);
   assert.match(api, /compact:\s*\(req: AgentCompactRequest\)/);
   assert.match(commands, /slash:\s*"compact"/);
-  assert.match(hostRpc, /"session\.appendCompaction"/);
+  assert.match(hostRpc, /async appendCompaction\(/);
 });
 
 test("turn_end remains a per-tool-turn boundary rather than a terminal run state", () => {
@@ -129,7 +129,7 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
     runtime,
     /messages: \[\s*\.\.\.context\.messages,\s*\{\s*role: "system",\s*content: "",\s*sections: \{ \[CONTEXT_BUDGET_SECTION\]: reminder \}/,
   );
-  assert.match(hostPermissions, /"new_context"/);
+  assert.match(hostPermissions, /def append_compaction\(/);
 });
 
 test("a delegate gets the session's turn-boundary budget protection (ADR 0299)", () => {
@@ -178,19 +178,11 @@ test("every checkpoint is durable, not just the newest one", () => {
   // One transcript row per compaction needs the whole chain to survive a
   // restart, a rewrite, and a fork.
   assert.match(types, /compactions\?: ContextCompactionRecord\[\]/);
-  assert.match(hostTranscripts, /pub fn read_compactions\(/);
-  assert.match(hostTranscripts, /pub fn write_transcript_with_compactions\(/);
-  assert.doesNotMatch(hostTranscripts, /pub fn read_latest_compaction\(/);
-  assert.match(hostSessions, /pub compactions: Vec<CompactionRecord>/);
-  assert.match(hostSessions, /compaction: compactions\.last\(\)\.cloned\(\)/);
-  assert.match(
-    hostSessions,
-    /\.filter\(\|record\| compaction_valid_for_records\(record, &records\)\)/,
-  );
-  assert.match(
-    hostSessions,
-    /\.filter_map\(\|record\| clone_compaction_for_fork\(record, &message_ids, &tool_call_ids\)\)/,
-  );
+  assert.match(hostTranscripts, /def append_compaction\(/);
+  assert.match(hostTranscripts, /def list_compactions\(/);
+  assert.match(hostTranscripts, /CREATE TABLE IF NOT EXISTS session_compactions/);
+  assert.match(hostSessions, /compactions\?: ContextCompactionRecord\[\]/);
+  assert.match(hostSessions, /compaction: compactions\.at\(-1\)/);
 });
 
 test("a checkpoint carries only the active user message past the boundary", () => {

@@ -7,7 +7,7 @@ Chat Completions stub; no real provider or network access is used.
 
 ```bash
 pnpm build:js
-cargo build -p host-core            # or set PI_DESKTOP_HOST_BIN
+pnpm --filter @pi-desktop/desktop build
 pnpm test:e2e:plugin-ui-slots
 ```
 
@@ -15,7 +15,7 @@ pnpm test:e2e:plugin-ui-slots
 | --- | --- |
 | `scripts/e2e-plugin-ui-slots.mjs` | Runner: isolated data/home/profile, seed, Electron with MCP control and a CDP port, cleanup |
 | `stub-model.mjs` | Stub model; the prompt names the scenario (`lab: probe <ok\|fail\|crash\|slow>`, `lab: chart <crash\|tall>`, `lab: gate`) |
-| `seed.mjs` | Provider row for the stub and `plugins.loadDev` of a copy of the lab, through host-core JSON-RPC |
+| `seed.mjs` | Provider row for the stub and `plugins.loadDev` of a copy of the lab, through Python Host RPC |
 | `clients.mjs` | MCP control client (sessions, prompts, turn status) and a CDP renderer client, with trusted mouse and text input |
 | `drive.mjs` | The scenarios and their checks |
 | `composer-draft.mjs` | The composer draft, `#` trigger and attachment scenarios |

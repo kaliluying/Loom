@@ -239,7 +239,7 @@ export function createLauncher({
     }
 
     // Windows reserves Alt+Space for the active window system menu. The
-    // host-core low-level hook owns this exact binding so it still works while
+    // The Python Host low-level hook owns this exact binding so it still works while
     // another application is focused; do not ask Electron to register it too.
     if (process.platform === "win32" && binding === "Alt+Space") return;
     if (!accelerator || accelerator === launcherState.pluginLauncherAccelerator) return;

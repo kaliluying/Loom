@@ -67,7 +67,7 @@
 - Command-only shortcut changes require updating the command palette metadata;
   native roles and visible application-menu accelerators remain menu-owned
 - The plugin launcher is registered through Electron's native global shortcut
-  API. Windows' reserved default `Alt + Space` additionally uses a host-core
+  API. Windows' reserved default `Alt + Space` additionally uses a Python Host
   low-level keyboard hook that consumes the system-menu chord and emits an
   Electron host notification, so it works while another application is
   focused. A focused-window fallback remains available if the hook cannot be
@@ -534,7 +534,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   unread count; a failed host mutation does not optimistically dismiss a
   banner.
 - The renderer does not synthesize notification records from stream events.
-  Host-core's unique `turn_id` is the exactly-once boundary across repeated
+  Python Host's unique `turn_id` is the exactly-once boundary across repeated
   terminal updates, renderer reloads, and process restarts.
 - All visible event labels and native title/body strings are localized at the
   presentation boundary from structured fields; persisted rows never contain
@@ -1120,7 +1120,7 @@ Agent calls a permission-gated tool (including Plan/Goal Bash under Ask or Accep
    or pending user interaction. A known runtime phase takes precedence; tool
    and answer output do not hide the running status.
 3. The Agent calls `SubmitPlan` or `SubmitGoal` alone in its tool batch.
-   Host-core preserves the exact Markdown bytes in a new immutable
+   Python Host preserves the exact Markdown bytes in a new immutable
    `.pi/plan/*.md` or `.pi/goal/*.md` artifact, records its path/hash/size and structured
    title/question, and the renderer displays the shared contract approval card with
    only the title and artifact opener; the question remains host-side contract data.
@@ -1129,7 +1129,7 @@ Agent calls a permission-gated tool (including Plan/Goal Bash under Ask or Accep
    same view the user's other project files use (D452).
 4. Approve requires Ask / Accept edits / Auto selection. The renderer remembers
    the last selected mode on this device and uses it as the next approval's
-   default. Host-core commits the approval, `mode = agent`, permission mode,
+   default. Python Host commits the approval, `mode = agent`, permission mode,
    and `queued` state atomically; the same Agent continues on a fresh turn with
    Agent tools.
 5. Reject stops the pending run and keeps the durable session in its contract

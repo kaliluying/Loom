@@ -20,12 +20,12 @@ Sidecar 将 `@earendil-works/pi-agent-core`、`pi-ai` 与 `pi-coding-agent` 精�
   （ADR 0334），继续由 PI-Desktop 的 pi-ai 补丁和契约测试覆盖。
 - Agent Runtime 和 subagent 显式传入客户端身份：保留 pi-ai 的详细版本化
   `User-Agent`，并以 `attribution: null` 关闭 pi-agent-core 默认的 Pi 归属请求头。
-- Rust `host-core` 仍然是 SQLite 和权威持久会话状态的唯一所有者。Node sidecar
-  通过现有 RPC 契约请求持久化检查点和工具结果。
+- Python Host 是 SQLite 和权威持久会话状态的唯一所有者。Node sidecar 通过已认证的
+  本地 gRPC 请求持久化检查点和工具结果。
 - `@earendil-works/pi-coding-agent` 是过渡期依赖。生产代码仅在原生 Pi 会话续接及
 其 session-file manager 中使用；该路径仍使用包内 `AgentSession` 和原生会话行为。
 可信扩展由 `extensions/loader.ts` 提供小型兼容 shim。Desktop 常规 Agent 运行时、
-host-core 检查点压缩路径和持久会话存储不使用其 `AgentSession`。
+Python Host 检查点压缩路径和持久会话存储不使用其 `AgentSession`。
 - 原生 Pi 会话使用 pi-coding-agent 的 SDK 身份，其归属请求头遵循该 SDK 的安装遥测设置。
   Desktop 自有的主 Agent 和委派 Agent 使用上文的显式身份。
 
@@ -41,13 +41,13 @@ pi-agent-core helper 的直接替代品。其[上游 README](https://github.com/
 原子提交、任务检查点、压缩和恢复；Node adapter 包括 SQLite 与 JSONL 存储。README
 同时说明，同一份存储一次由一个进程持有，且没有跨进程锁。
 
-这些语义与 PI-Desktop 的当前边界不同：Rust host-core 拥有 SQLite 数据库和会话
-记录，Node 只拥有内存中的 Agent 循环。不能对 host-core 数据库开启第二个 SQLite
+这些语义与 PI-Desktop 的当前边界不同：Python Host 拥有 SQLite 数据库和会话
+记录，Node 只拥有内存中的 Agent 循环。不能对 Python Host 数据库开启第二个 SQLite
 写入者。采用 durable harness 前，需通过单独 ADR 比较以下选择：
 
-1. 通过 host-core RPC 实现 `pi-durable` 的 `Storage` 契约，并覆盖其原子事务保证和
+1. 通过 Python Host RPC 实现 `pi-durable` 的 `Storage` 契约，并覆盖其原子事务保证和
    存储一致性测试。
-2. 保留 host-core 作为事实来源，使用内存 durable harness，并明确从 host transcript
+2. 保留 Python Host 作为事实来源，使用内存 durable harness，并明确从 Host transcript
    重建与恢复的语义。
 3. 如果上述方案都不能保留会话兼容性和现有 host 权限边界，则继续使用当前桌面自有
    运行时。
@@ -73,9 +73,9 @@ pi-agent-core helper 的直接替代品。其[上游 README](https://github.com/
 
 ## 5. 兼容性不变量
 
-- Renderer、Electron Main、host-core 和 sidecar 的职责保持不变。
+- Renderer、Electron Main、Python Host 和 sidecar 的职责保持不变。
 - 现有会话数据及公开 RPC / Plugin SDK 契约仍可读取。
-- 完整转录继续可见；压缩只改变模型上下文，并通过 host-core 持久化。
+- 完整转录继续可见；压缩只改变模型上下文，并通过 Python Host 持久化。
 - 取消、提供商重试、hosted-search 校验、工具顺序和扩展发现保持当前行为。
 - 未来切换 `pi-durable` 必须单独评审，因为它会改变运行时/会话生命周期，不能仅由
   包版本升级推导出来。

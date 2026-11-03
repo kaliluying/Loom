@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
 const { createEventPersistence } = await import("../apps/desktop/electron/main/runtime/event-persistence.ts");
@@ -20,7 +20,7 @@ const { api } = await import("../apps/desktop/src/lib/api.ts");
 const temp = await mkdtemp(join(tmpdir(), "pi-regenerate-root-"));
 const dataDir = join(temp, "data");
 const workspace = join(temp, "workspace");
-const host = new Host(resolveHostBinary(), dataDir);
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 const totalMessages = 3484;
 const rootPosition = 655;
 const pageSize = 100;

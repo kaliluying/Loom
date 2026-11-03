@@ -272,7 +272,7 @@ def execute_shell(
     if command_shell_id != "bash":
         raise ValueError(f"unknown command shell id '{command_shell_id}'")
 
-    raw_timeout = args.get("timeoutMs") or args.get("timeout_ms") or DEFAULT_BASH_TIMEOUT_MS
+    raw_timeout = args.get("timeoutMs", args.get("timeout_ms", DEFAULT_BASH_TIMEOUT_MS))
     if not isinstance(raw_timeout, int) or not (MIN_BASH_TIMEOUT_MS <= raw_timeout <= MAX_BASH_TIMEOUT_MS):
         raise ValueError(f"timeoutMs must be an integer between {MIN_BASH_TIMEOUT_MS} and {MAX_BASH_TIMEOUT_MS}")
     timeout_ms = raw_timeout

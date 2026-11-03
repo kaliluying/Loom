@@ -216,7 +216,7 @@ Panel bridge file channels are permission-gated as follows:
 **Implemented (2026-07-29, ADR 0008):** the broker lives in
 `electron/main/plugin-runtime.ts` and every plugin call is a request to the
 plugin's own `utilityProcess`. Budgets: load 15s, lifecycle hook 5s, command 30s,
-tool 110s (under host-core's 150s dispatch budget). On process exit the broker
+tool 110s (under Python Host's 150s dispatch budget). On process exit the broker
 rejects pending calls with `PLUGIN_CRASHED`, deregisters that plugin's commands
 and tools, closes its panel, writes a `plugin.crash` audit entry, and emits a
 toast plus `pluginChanged` to the renderer.
@@ -244,11 +244,11 @@ These methods are additive to host RPC protocol v11. They do not grant access to
 ## Appendix: agent-tool dispatch protocol (implemented M5)
 
 Plugin agent tools execute in the desktop runner (Electron main), while the
-permission gate and result envelope stay in host-core:
+permission gate and result envelope stay in Python Host:
 
 1. Model calls `plugin_<pluginIdSafe>_<toolName>`; the sidecar forwards it
    to host `tools.execute` like any built-in tool.
-2. host-core resolves the durable operating mode first. In Agent it runs the
+2. Python Host resolves the durable operating mode first. In Agent it runs the
    normal permission flow (risk, session grants, no automatic deadline), then emits
    notification `plugins.execute`
    `{ executionId, sessionId, toolCallId, toolName, args, turnId }`. `turnId` is
@@ -259,13 +259,13 @@ permission gate and result envelope stay in host-core:
    rejects missing or unlisted `args.action` before plugin code. Agent calls
    use the normal permission flow. Electron answers through RPC
    `plugins.resolveExecution` `{ executionId, ok, content, errorCode? }`.
-4. host-core resolves the pending execution and returns a standard
+4. Python Host resolves the pending execution and returns a standard
    `ToolsExecuteResult` to the sidecar. Dispatch waits up to 150s
    (`DESKTOP_TOOL_DISPATCH_TIMEOUT_MS`, above both the 110s plugin tool budget
    and the widest MCP leg — a 10s lazy handshake, a 30s `tools/list` traversal,
    then the 100s call) and then maps to `TOOL_TIMEOUT`; an unknown/unloaded tool
    maps to `TOOL_NOT_FOUND`. The `tools.execute` transport has no deadline while
-   waiting for the explicit permission decision; after approval, host-core's
+   waiting for the explicit permission decision; after approval, Python Host's
    execution budget remains authoritative.
 
 The model-facing registry gains plugin tools per prompt: main passes registered

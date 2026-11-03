@@ -158,6 +158,7 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
 
     let cancelledSession = null;
     let toolCalled = null;
+    let outOfScopeToolCalled = false;
 
     const mockPluginRuntime = {
       getTools: () => [
@@ -175,6 +176,16 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
             return { result: "analyzed: " + JSON.stringify(args) };
           },
         },
+        {
+          fullName: "plugin_other-project_private",
+          pluginId: "other-project",
+          name: "private",
+          description: "Project-scoped plugin tool",
+          execute: async () => {
+            outOfScopeToolCalled = true;
+            return { result: "must not run" };
+          },
+        },
       ],
       cancelSessionInvocations: (sId) => {
         cancelledSession = sId;
@@ -184,6 +195,7 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
     const agent = new PythonHostAgent({
       client,
       pluginRuntime: mockPluginRuntime,
+      pluginActiveInProject: (pluginId, path) => pluginId !== "other-project" && path === projectRoot,
     });
 
     const turnAdmission = await client.beginTurn(
@@ -196,6 +208,7 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
     const bridge = agent.createHostLink({ sessionId, projectPath: projectRoot }, session, turnAdmission);
     const toolList = await bridge.call("tools.list", {});
     assert.ok(toolList.tools.some((t) => t.name === "plugin_custom-plugin_analyze"));
+    assert.ok(!toolList.tools.some((t) => t.name === "plugin_other-project_private"));
 
     const activeTurn = {
       admission: turnAdmission,
@@ -212,6 +225,18 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
 
     // Admit requires plugin.call capability
     await client.grantCapability(sessionId, projectRoot, "grant-plugin-agent", "plugin.call");
+
+    const outOfScope = await bridge.call("tools.execute", {
+      sessionId,
+      turnId,
+      toolCallId: "call-plugin-out-of-scope",
+      toolName: "plugin_other-project_private",
+      args: {},
+    });
+    assert.equal(outOfScope.ok, false);
+    assert.equal(outOfScope.denied, true);
+    assert.equal(outOfScope.errorCode, "PERMISSION_DENIED");
+    assert.equal(outOfScopeToolCalled, false);
 
     // 1. Execute plugin tool
     const execRes = await bridge.call("tools.execute", {

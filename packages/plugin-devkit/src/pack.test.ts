@@ -23,7 +23,7 @@ afterEach(async () => {
 type ReadEntry = { name: string; method: number; data: Buffer };
 
 /**
- * Sequential local-header reader matching host-core's `extract_zip_bytes`.
+ * Sequential local-header reader matching the Host's package extractor.
  * If this can read the package, so can the installer.
  */
 function readZipLikeHostCore(bytes: Buffer): ReadEntry[] {
@@ -51,7 +51,7 @@ function readZipLikeHostCore(bytes: Buffer): ReadEntry[] {
 }
 
 describe("pack", () => {
-  it("writes a store-only piplug host-core can extract", async () => {
+  it("writes a store-only piplug the Host can extract", async () => {
     const dir = join(await tempDir(), "packable");
     await scaffold({ dir, template: "full-demo" });
 

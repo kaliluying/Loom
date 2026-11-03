@@ -8,7 +8,7 @@
 
 **Bring projects, agents, models, plugins, and workflows into one persistent desktop environment.**
 
-Local-first · Model-agnostic · Plugin-powered · macOS / Windows / Linux
+Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 <br />
 
@@ -564,7 +564,7 @@ Agent / Plan / Goal
 
 ### [Download PI-Desktop →](https://github.com/vastsa/PI-Desktop/releases/latest)
 
-**macOS · Windows · Linux**
+**macOS · Linux**
 
 </div>
 
@@ -574,7 +574,6 @@ Agent / Plan / Goal
 | -------- | ------------- | --------------------------------------- |
 | macOS    | Apple Silicon | `.dmg` / `.zip`                         |
 | macOS    | Intel         | `.dmg` / `.zip`                         |
-| Windows  | x64           | Installer / `.zip`                      |
 | Linux    | x64 / ARM64   | `.AppImage` / `.deb` / `.rpm` / `.asar` |
 
 macOS releases are signed with a Developer ID certificate and notarized by Apple.
@@ -648,7 +647,8 @@ Plugins can be created and loaded directly as Development Plugins.
 
 * Node.js `>=22.19`
 * pnpm `>=10`
-* Stable Rust Toolchain
+* Python `>=3.10`
+* uv
 
 #### Start
 
@@ -657,8 +657,8 @@ git clone https://github.com/vastsa/PI-Desktop.git
 cd PI-Desktop
 
 pnpm install
+uv sync --locked --directory apps/python-host
 
-cargo build -p host-core
 pnpm build:js
 
 pnpm dev

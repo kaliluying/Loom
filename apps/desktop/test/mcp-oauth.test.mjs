@@ -603,7 +603,7 @@ test("UserMcpRuntime: rebuilds live client when OAuth token is updated", async (
   assert.equal(createdClients.length, 1);
   assert.equal(createdClients[0].config.server.headers.Authorization, "Bearer initial-token");
 
-  // Token is updated in host-core secrets
+  // Token is updated in the Python Host secret store.
   await host.call("secrets.set", {
     secretRef: "secret:mcp:rebuild-test:oauth",
     value: JSON.stringify({ accessToken: "updated-token-new" }),

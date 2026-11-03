@@ -539,7 +539,7 @@ export type PluginHostServices = {
   project?: {
     create: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
   };
-  /** Read-only completed-turn facts served by host-core's usage domain. */
+  /** Read-only completed-turn facts served by the Python Host's usage domain. */
   usage?: {
     listTurns: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
   };
@@ -664,7 +664,7 @@ const PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS = 1_500;
 const PLUGIN_DISPOSE_ALL_TIMEOUT_MS = 3_000;
 /** Command palette invocations are user-facing; fail fast. */
 const PLUGIN_COMMAND_TIMEOUT_MS = 30_000;
-/** Kept under host-core's 120s tool budget so the plugin-side error wins. */
+/** Kept under the Python Host's 120s tool budget so the plugin-side error wins. */
 const PLUGIN_TOOL_TIMEOUT_MS = 110_000;
 /** User-invoked Composer transforms share the bounded plugin tool budget. */
 const PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS = PLUGIN_TOOL_TIMEOUT_MS;
@@ -863,7 +863,7 @@ function apiError(code: string, message: string): PluginApiError {
 
 /**
  * Error code one host API call answers with. Host services classify their own
- * failures as `errorCode` (agent-runtime, host-core) while this runtime's own
+ * failures as `errorCode` (agent-runtime, Python Host) while this runtime's own
  * refusals carry `code`; the broker forwards whichever is present so a plugin
  * can branch on the same documented code the app uses instead of reading every
  * service failure as a generic one. Every other host boundary reads the same

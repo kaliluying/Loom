@@ -723,7 +723,7 @@ export function ModelSelectionPanes({
                         autoCapitalize="off"
                         onChange={(event) =>
                           updateBinding(binding.id, {
-                            // Host-core caps the alias at 60 Unicode scalars, so
+                            // The Host caps the alias at 60 Unicode scalars, so
                             // clamp by code point rather than UTF-16 unit.
                             alias: [...event.target.value].slice(0, 60).join(""),
                           })

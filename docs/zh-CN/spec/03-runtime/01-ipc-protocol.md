@@ -282,7 +282,7 @@ type AgentCompactResponse = { accepted: boolean };
 扁平的 130 秒默认值；后者会在 sidecar 仍在总结大上下文时到期（**D614**，issue #795）。
 宿主也把传输超时视为“结果未知”而不是“失败”：调用超时后，它会重新读取该会话的持久化
 记录，若发现新检查点已落盘就报告成功，因为无论 Electron 是否收到回复，sidecar 都会
-通过 host-core 持久化。sidecar 自己给出的判定（例如 `CONTEXT_COMPACTION_FAILED`）
+通过 Python Host 持久化。sidecar 自己给出的判定（例如 `CONTEXT_COMPACTION_FAILED`）
 绝不会用这种方式被改写。
 
 ### 5.5 Plan 和 Goal 检查点批准
@@ -428,7 +428,7 @@ Electron 将每个主机 `plans.changed` 通知原封不动地转发到
 水合数据；渲染器仅保留其最新的合同快照
 当实时 `plans.changed` 事件到达时当前渲染器的生命周期。
 
-对于 `approve`、host-core 和 Electron 需要显式
+对于 `approve`、Python Host 和 Electron 需要显式
 `targetPermissionMode`； Electron 永远不会从存储的设置中填充它。的
 渲染器将每个批准初始化为“询问”，这仍然是产品默认值，
 并且主持人不会将选择保留为下一次批准默认值。
@@ -839,7 +839,7 @@ Electron 主进程用该会话精确 provider/API URL 与 model 的本地 models
 桌面创建会话时会把当时的默认（或 Composer 草稿覆盖）写入持久化 id；之后改
 默认模型不会改写已创建会话。没有会话的首页草稿仍跟随当前默认。快照中没有该
 ID、或会话无法解析出默认目标时，得到 `supportsReasoning: false` 和 `off`；缓存/
-供应商声明不能取代目录语义。Rust 主机仅对持久化的 `thinkingLevel` 权威。
+供应商声明不能取代目录语义。Python Host 仅对持久化的 `thinkingLevel` 权威。
 
 全局插件启动器使用仅 Electron 允许的通道：
 
@@ -848,7 +848,7 @@ ID、或会话无法解析出默认目标时，得到 `supportsReasoning: false`
 - `pi-desktop/pluginLauncher/event/shown` 重置其查询，重新加载安装
   插件，并在每次调用后恢复输入焦点
 
-启动器重用 `plugin/list` 和 `plugin/openPanel`；它不添加 host-core
+启动器重用 `plugin/list` 和 `plugin/openPanel`；它不添加 Python Host
 插件 RPC。 Electron主进程还调用了附加宿主方法
 `keyboard.setGlobalShortcut({ binding })` 用于启用仅限 Windows 的回退
 用于保留的 `Alt+Space` 绑定。主机核心发出通知
@@ -878,7 +878,7 @@ ID、或会话无法解析出默认目标时，得到 `supportsReasoning: false`
 - `session/delete`
 - `session/rename`
 - `session/deriveTitle({ id, title }) -> { updated: boolean }` 应用确定性的首条提示兜底标题。
-  只有当存储标题仍是可识别的占位标题且标题来源为 `default` 时，host-core 才接受它；该写入
+  只有当存储标题仍是可识别的占位标题且标题来源为 `default` 时，Python Host 才接受它；该写入
   只改元数据，`updated_at`、转录内容与消息数都不变。派生标题会保留该来源，因此已安装的
   标题插件仍可替换它；`session/rename` 仍是用户拥有的路径。
 - `session/importScan`
@@ -1332,9 +1332,9 @@ type McpOAuthLoginEvent = {
 
 #### 状态与凭证存储
 - `McpServerStatus` 包含：
-  - `hasOauth: boolean` — 服务是否在 host-core 加密凭据库存储有 OAuth 凭据（`secret:mcp:<serverId>:oauth`）。
+  - `hasOauth: boolean` — 服务是否在 Python Host 加密凭据库存储有 OAuth 凭据（`secret:mcp:<serverId>:oauth`）。
   - `authRequired: boolean` — 连接握手或 `tools/call` 是否收到 HTTP 401 Unauthorized，提示用户需要认证/重新授权。
-- OAuth 令牌（`accessToken`, `refreshToken`, `expiresAt`, `resource`, `clientId`, `redirectUris`）仅持久化在 host-core 的加密 secret 中（`secret:mcp:<serverId>:oauth`），绝不向渲染层暴露。授权服务器端点必须是 HTTPS（仅回环 HTTP 例外）。token 端点错误响应体只记入主进程日志，不进入渲染层事件。
+- OAuth 令牌（`accessToken`, `refreshToken`, `expiresAt`, `resource`, `clientId`, `redirectUris`）仅持久化在 Python Host 的加密 secret 中（`secret:mcp:<serverId>:oauth`），绝不向渲染层暴露。授权服务器端点必须是 HTTPS（仅回环 HTTP 例外）。token 端点错误响应体只记入主进程日志，不进入渲染层事件。
 
 ## 12c. 子代理 API (D202)
 
@@ -1367,7 +1367,7 @@ type McpOAuthLoginEvent = {
 它永远看不到的 id 的状态，而内置项从不被扫描，因此共用一个文件会让所有内置项的关闭状态
 在下一次扫描时丢失。`agents.setBuiltinEnabled` 按文档名同样的规则归一化 id，空值以
 `SUBAGENT_INVALID` 拒绝；当前没有任何内置项使用的句柄也会惰性保存而不是拒绝，因为
-host-core 不携带内置清单。
+Python Host 不携带内置清单。
 
 Electron 的 `subagent/list` IPC 通道向设置 > 智能体 > 子代理暴露同一份全局
 列表。`subagent/catalog` 返回当前 `Task` 目录（已启用的用户文档与五个内置定义
@@ -1563,7 +1563,7 @@ window/closeBehavior/set({ behavior: "tray" | "quit" })
 确认框。此改动不影响 host RPC 或存储协议。
 Maximize/unmaximize 变化也会发出
 `window/event/maximized`。未知的操作失败。这些仅限电子的通道
-不要跨入 host-core，也不要更改主机 RPC 协议版本。
+不要跨入 Python Host，也不要更改主机 RPC 协议版本。
 preload 故意不公开任意的 BrowserWindow 调整大小通道。
 特定于几何形状的能力是有界的目标状态工作面板保留与聊天宽度更新
 （D163、D255，ADR 0032/0122）：
@@ -1812,7 +1812,7 @@ Electron Main 构造固定的 GitHub bug 表单 URL
 （`https://github.com/vastsa/PI-Desktop/issues/new?template=bug_report.yml`），
 并用 `shell.openExternal` 打开。查询字段 `app-version`、`os` 和 `environment`
 由主进程版本信息填充。渲染器不能提供 URL。离开该 origin 或模板的构造会被拒绝。
-此通道不进入 host-core，也不改变 host RPC 协议版本。
+此通道不进入 Python Host，也不改变 host RPC 协议版本。
 
 ## 13d. 本地 MCP 控制 API（D370）
 

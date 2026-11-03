@@ -20,7 +20,7 @@
  * the installation data directory so a `PI_DESKTOP_DATA_DIR` profile does
  * not share dumps with another installation.
  *
- * Crashes of the host-core / sidecar children are out of scope here: main
+ * Crashes of the Python Host / sidecar children are out of scope here: main
  * supervises and restarts those processes (see `runtime/lifecycle.ts`) and
  * their stderr already lands in the `host` / `agent` log channels.
  */

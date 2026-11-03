@@ -89,7 +89,7 @@ export const GEN_UI_MAX_HEIGHT = 2000;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const FILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.html$/;
 
-/** Session IDs use the same alphabet host-core accepts for scratch roots. */
+/** Session IDs use the same alphabet the Python Host accepts for scratch roots. */
 export function isGenUiSessionId(value: string): boolean {
   return SESSION_ID_PATTERN.test(value);
 }

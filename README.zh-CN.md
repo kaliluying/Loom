@@ -8,7 +8,7 @@
 
 **把项目、Agent、模型、插件和工作流，装进一个长期可用的桌面环境。**
 
-本地优先 · 模型自由 · 插件驱动 · macOS / Windows / Linux
+本地优先 · 模型自由 · 插件驱动 · macOS / Linux
 
 <br />
 
@@ -568,7 +568,7 @@ Agent / Plan / Goal
 
 ### [下载 PI-Desktop →](https://github.com/vastsa/PI-Desktop/releases/latest)
 
-**macOS · Windows · Linux**
+**macOS · Linux**
 
 </div>
 
@@ -578,7 +578,6 @@ Agent / Plan / Goal
 | -------- | ------------- | --------------------------------------- |
 | macOS    | Apple Silicon | `.dmg` / `.zip`                         |
 | macOS    | Intel         | `.dmg` / `.zip`                         |
-| Windows  | x64           | 安装程序 / `.zip`                       |
 | Linux    | x64 / ARM64   | `.AppImage` / `.deb` / `.rpm` / `.asar` |
 
 macOS Release 使用 Developer ID 签名并经过 Apple Notarization。
@@ -652,7 +651,8 @@ PI-Desktop 也可以作为开发者构建 Agent 产品的宿主平台。
 
 * Node.js `>=22.19`
 * pnpm `>=10`
-* Stable Rust Toolchain
+* Python `>=3.10`
+* uv
 
 #### Start
 
@@ -661,8 +661,8 @@ git clone https://github.com/vastsa/PI-Desktop.git
 cd PI-Desktop
 
 pnpm install
+uv sync --locked --directory apps/python-host
 
-cargo build -p host-core
 pnpm build:js
 
 pnpm dev

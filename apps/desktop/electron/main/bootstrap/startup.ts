@@ -28,6 +28,7 @@ import {
 import type { ModelsDevCatalog } from "../models-dev-catalog";
 import type { AppUpdaterController } from "../updater";
 import type { HostProcess } from "../host-process";
+import type { PythonHostProcess } from "../python-host-process";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import { runSessionListProbe } from "../session-list-probe";
@@ -64,6 +65,7 @@ export type StartupDependencies = {
    */
   isSessionBusy: (sessionId: string) => boolean;
   getHost: () => HostProcess | null;
+  pythonHost: PythonHostProcess;
   getMainWindow: () => BrowserWindow | null;
   sendToRenderer: (channel: string, payload: unknown) => void;
   applyDevelopmentBranding: () => void;
@@ -133,6 +135,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       plugins,
       isSessionBusy,
       getHost,
+      pythonHost,
       getMainWindow,
       sendToRenderer,
       applyDevelopmentBranding,
@@ -250,7 +253,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     scheduledRunner.start();
     app.once("before-quit", () => scheduledRunner.stop());
     if (!bootError && state.agentHostBridge) {
-      // Restore the persisted turn queue now that host-core answers. Restored
+      // Restore the persisted turn queue now that the Python Host answers. Restored
       // entries stay held until a controller attaches (D375).
       state.agentHostBridge.agentHost.start().catch((error) => {
         logger.app("runtime", "warn", "agent host queue restore failed", {
@@ -345,7 +348,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
                        action: "getState",
                      });
                // Project removal channel: a path that cannot have a durable row
-               // still has to survive preload -> main -> host-core and come back
+               // still has to survive preload -> main -> Python Host and come back
                // as the documented idempotent no-op.
                const projectRemove = await api.invoke(
                  api.channels.invoke.projectRemove,
@@ -422,14 +425,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         })();
       }, 800);
     }
-    // Supervision probe (scripts/e2e-supervision.mjs): SIGKILL our own
-    // host-core child, then assert the supervisor brings a fresh one back
-    // that answers RPCs. Deterministic crash-recovery e2e without pid hunts.
+    // Supervision probe (scripts/e2e-supervision.mjs): kill our Python Host,
+    // then assert the supervisor brings a fresh one back that answers RPCs.
     if (process.env.PI_DESKTOP_SUPERVISION_PROBE === "1") {
-      const initialHost = getHost();
       setTimeout(() => {
-        logger.app("runtime", "info", "supervision probe: killing host-core");
-        (initialHost as any)?.child?.kill("SIGKILL");
+        logger.app("runtime", "info", "supervision probe: killing Python Host");
+        pythonHost.killForSupervisionProbe();
       }, 1500);
       const startedAt = Date.now();
       const poll = setInterval(() => {

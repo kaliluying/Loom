@@ -6,7 +6,7 @@
 > 冻结基线：`0.4.16` · 当前应用版本线：`0.13.3`
 > 更新：`2026-09-05`
 > 语言： **英语优先**
-> 堆栈：Electron + **Rust 主机核心** + pi Agent 线束 + 用户可安装的插件
+> 堆栈：Electron + **Python Host** + pi Agent 线束 + 用户可安装的插件
 
 基线是一个冻结的决策工件，而不是每个的完整列表
 当前应用程序中的功能。当前的实现添加了 Goal 合约，
@@ -24,7 +24,8 @@
 | [01-product/00-overview.md](/zh-CN/spec/01-product/00-overview) | 概述 |
 | [01-product/01-product-scope.md](/zh-CN/spec/01-product/01-product-scope) | 目前的产品范围和运营模式 |
 | [02-architecture/01-architecture.md](/zh-CN/spec/02-architecture/01-architecture) | 建筑 |
-| [03-runtime/05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust) | Rust 主机核心 |
+| [03-runtime/05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust) | 已退役的 Rust Host Core（历史记录） |
+| [03-runtime/06-host-rpc-protocol.md](/zh-CN/spec/03-runtime/06-host-rpc-protocol) | 已退役的 Rust Host RPC 协议（历史记录） |
 | [04-ux/02-i18n-english-first.md](/zh-CN/spec/04-ux/02-i18n-english-first) | 国际化政策 |
 | [04-ux/07-ui-design-system.md](/zh-CN/spec/04-ux/07-ui-design-system) | 设计系统（令牌、运动、密度） |
 | [04-ux/01-ui-ia.md](/zh-CN/spec/04-ux/01-ui-ia) | 已发货的外壳和目的地地图 |
@@ -60,11 +61,12 @@ docs/spec/
 ### 实施
 1.`00-baseline.md`
 2.`02-architecture/01-architecture.md`
-3.`03-runtime/05-host-core-rust.md`
-4.`03-runtime/02-agent-runtime.md`
-5.`03-runtime/01-ipc-protocol.md`
-6.`03-runtime/11-provider-model-system.md`
-7.`07-plugins/01-plugin-system.md`
+3.`02-architecture/07-python-host-vertical-slice.md`
+4. `03-runtime/05-host-core-rust.md`（历史记录）
+5.`03-runtime/02-agent-runtime.md`
+6.`03-runtime/01-ipc-protocol.md`
+7.`03-runtime/11-provider-model-system.md`
+8.`07-plugins/01-plugin-system.md`
 
 ### 插件作者
 1. [`../plugin-development.md`](/zh-CN/plugin-development)
@@ -78,10 +80,10 @@ docs/spec/
 
 1.Electron外壳
 2. 英文优先的product/docs
-3.Rust主机后端核心
+3.Python Host 后端
 4. Node sidecar 中的 pi 代理引擎
-5. 主机 RPC = stdio JSON-RPC NDJSON
-6. SQLite 仅由 Rust 拥有
+5. 主机 RPC = 私有 Unix-domain socket 上的认证 gRPC
+6. SQLite 仅由 Python Host 拥有
 7. 默认模式=Agent；操作选择器 = Agent | Plan | Goal。 Plan 和 Goal
    是相同 Agent 的合约状态，并且不是严格的只读安全性
    配置文件，因为 Bash 遵循所选的权限模式

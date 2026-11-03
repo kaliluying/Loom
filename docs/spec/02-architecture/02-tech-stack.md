@@ -9,9 +9,8 @@
 | Bundler | electron-vite / Vite | stable | multi-entry build |
 | Styling | Tailwind CSS 4 | stable | utility-first |
 | State | Zustand | stable | UI state |
-| Host backend | **Rust** | stable Rust toolchain | tools/plugins/permissions/persistence adapters |
-| Rust async | tokio | stable | host services |
-| Host RPC | stdio JSON-RPC (NDJSON) | frozen (D001) | Electron main ↔ Rust host |
+| Host backend | **Python** | Python 3.10+; locked by `uv.lock` | tools/plugins/permissions/persistence adapters |
+| Host RPC | authenticated local gRPC | Protobuf contract in `packages/host-protocol` | Electron main ↔ Python Host |
 | Agent engine | `@earendil-works/pi-agent-core` | 1.4.0 | agent loop |
 | Model API | `@earendil-works/pi-ai` | 1.4.0 | provider adapters, OAuth, and stream handling |
 | Model catalog | models.dev + Pi Providers/Models | bundled models.dev + pinned Pi 1.4.0 | models.dev chat metadata; Pi account IDs, wire capabilities, and typed operations |
@@ -25,10 +24,10 @@
 > [the pi runtime dependency boundary](06-pi-runtime-dependency-boundary.md).
 
 | Node runtime | Node.js | `>= 22.19` | pi requirement |
-| DB | SQLite | Rust host-core via `rusqlite` | sessions/settings |
+| DB | SQLite | Python Host via `sqlite3` | sessions/settings |
 | Packaging | electron-builder | stable | macOS arm64 and Intel x64, Windows x64, and Linux x64 and arm64 release lanes |
 | Package manager | pnpm | 11.18.x | JS monorepo |
-| Lint/test | style-token checker (`scripts/check-style-tokens.mjs`) + vitest + cargo test; general JS linter still open (biome vs oxlint) | stable | dual stack quality |
+| Lint/test | Biome + Vitest + Node tests + pytest | locked workspace tools | JS and Python Host quality |
 | Schema (TS) | typebox | frozen (D011) | shared contracts |
 | i18n | i18next + react-i18next | frozen (D012) | English source locale |
 
@@ -39,12 +38,12 @@
 - Code identifiers: English
 - Commits/issues/PRs: English preferred
 
-## 3. Why Rust host core
+## 3. Host implementation
 
-- stronger sandboxing foundation
-- better process/fs control
-- long-term native performance and safety
-- cleaner privilege separation from UI and model runtime
+Python Host is the sole local privileged Host on supported macOS/Linux builds.
+It owns SQLite, workspace capabilities, permissions, plugins, and host RPC.
+The Rust Host was retired by ADR 0347; existing Rust databases are migrated
+from a consistent copy and kept intact as recovery data.
 
 ## 4. Why keep pi in Node/TS
 
@@ -58,7 +57,7 @@
 ### Allowed
 - official pi packages
 - mainstream Electron/React ecosystem
-- Rust crates for fs/process/sqlite/rpc/serde
+- Python Host for filesystem, process, SQLite, and RPC capabilities
 
 ### Careful
 - heavy native node addons
@@ -90,5 +89,5 @@
 ## 6. Build matrix (MVP)
 
 - JS workspace build (`pnpm`)
-- Rust host build (`cargo`)
+- Python Host environment and tests (`uv sync`, `pytest`)
 - integration smoke (`pnpm dev` boots all layers)

@@ -104,7 +104,7 @@ export function projectMessageEnd(
  *
  * A retry or a stale page response can briefly put the same durable row in
  * both the live snapshot and the page being prepended. Keep the first
- * position, but use the last value, matching host-core's keep-last policy.
+ * position, but use the last value, matching the Host's keep-last policy.
  */
 export function dedupeSessionMessages(messages: UiMessage[]): UiMessage[] {
   if (getSessionMessageSnapshot(messages).unique) return messages;

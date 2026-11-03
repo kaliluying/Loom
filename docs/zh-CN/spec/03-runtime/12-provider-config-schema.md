@@ -5,7 +5,7 @@
 
 ## 1. 存储位置
 
-由 Rust 主机 DB/settings 存储拥有。
+由 Python Host DB/settings 存储拥有。
 
 表（[04-data-storage](/zh-CN/spec/03-runtime/04-data-storage) §4.3–4.4、§4.11 中的规范 DDL）：
 
@@ -122,7 +122,7 @@
 `07-plugins/02-plugin-manifest-schema.md` §5.4）。
 
 `models[].alias` 是可选展示标签（ADR 0192）。`models[].id` 仍是发给提供商的
-身份，别名从不用于提供商或模型解析。host-core 会修剪别名、丢弃空白值，
+身份，别名从不用于提供商或模型解析。Python Host 会修剪别名、丢弃空白值，
 并在超过 60 个 Unicode 字符时以 `MODEL_ALIAS_TOO_LONG` 拒绝。
 
 `models[].contextWindow` 与 `models[].maxTokens` 在线为可选。缺失的键、或显式的 `0`，
@@ -141,7 +141,7 @@ JSON、根节点非对象、`models` 非数组，或任一条目不可读，都�
 `catalog` 表示 models.dev 快照，之后对应目录字段的修正可以替换它（查询未命中而回退到
 通用形状不算修正）；`user` 表示用户在设置中输入的值，永不被目录覆盖。修改上下文窗口
 不会改变最大输出 token 的来源。两个字段都是可选的，旧配置仍可读，旧客户端会忽略它们。
-host-core 只保留 `catalog` / `user`，丢弃其他值。没有来源标记的旧记录会保留已存限额，
+Python Host 只保留 `catalog` / `user`，丢弃其他值。没有来源标记的旧记录会保留已存限额，
 包括通用的 128,000 / 8,192，因为旧值无法表明它是通用种子还是用户显式选择。解析规则见
 [13-model-catalog-and-selection](13-model-catalog-and-selection.md) §9.1。
 
@@ -331,7 +331,9 @@ Copilot 的上下文相关请求标头；已保存的同名自定义 header 会�
 - 提供商记录累加进化；每个提供商的扩展字段登陆 `config_json`
 - 未知的未来协议值不应使旧的应用程序版本崩溃（ignore/disable，带有警告）
 
-## 8. SQL（Rust 拥有的 SQLite）
+## 8. 旧版 SQL（由 Rust Host 拥有的 SQLite）
+
+本节记录已退役 Rust Host 的数据库结构。当前数据库由 Python Host 拥有；详见[Python Host 迁移规格](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)。
 
 规范的 DDL 位于 [04-data-storage](/zh-CN/spec/03-runtime/04-data-storage) (D086) 中。提供商域表摘要：
 

@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, readFile, readlink, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
 
 const root = resolve(repositoryRoot());
@@ -13,7 +13,7 @@ const artifactRoot = process.env.PI_STORAGE_E2E_ARTIFACTS ?? join(root, ".artifa
 await mkdir(artifactRoot, { recursive: true });
 const artifacts = await realpath(await mkdtemp(join(artifactRoot, "storage-directory-e2e-")));
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
-const hostBinary = resolveHostBinary();
+const pythonExecutable = resolvePythonHostExecutable();
 const electronBinary = resolveElectronBinary(root).electronBinary;
 const sourceRoot = process.env.PI_STORAGE_E2E_SOURCE_ROOT ?? artifacts;
 await mkdir(sourceRoot, { recursive: true });
@@ -45,13 +45,13 @@ await build({ entryPoints: [join(root, "scripts/e2e/storage-directory-main.mjs")
   alias: { "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"), "@pi-desktop/shared": join(root, "packages/shared/src/protocol.ts") },
   plugins: [{ name: "fixture-host-location", setup(builder) {
     builder.onResolve({ filter: /host-process$/ }, () => ({ path: "host-location", namespace: "fixture" }));
-    builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export function resolveHostBinary() { return process.env.PI_DESKTOP_HOST_BIN; }" }));
+    builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export function resolvePythonHostExecutable() { return process.env.PI_DESKTOP_PYTHON_HOST_BIN; }" }));
   } }],
 });
 
 async function launch(config, mode) {
   const result = join(config.directory, mode + ".json");
-  const env = { ...process.env, PI_DESKTOP_HOST_BIN: hostBinary, PI_STORAGE_E2E_CONFIG: JSON.stringify({ ...config, mode, result, artifacts }) };
+  const env = { ...process.env, PI_DESKTOP_PYTHON_HOST_BIN: pythonExecutable, PI_STORAGE_E2E_CONFIG: JSON.stringify({ ...config, mode, result, artifacts }) };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electronBinary, [main], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
@@ -79,7 +79,7 @@ for (const name of ["first-install", "existing-profile"]) {
   const config = { directory, anchor: join(source, "browser"), data: join(source, "not initialized", "PI data"), target: join(directory, "new volume", "PI storage") };
   await mkdir(config.anchor);
   let sessionId;
-  const host = new Host(hostBinary, config.data);
+  const host = new PythonHost(pythonExecutable, config.data);
   try {
     if (name === "existing-profile") {
       await host.start();
@@ -113,7 +113,7 @@ for (const name of ["first-install", "existing-profile"]) {
     const reopened = await launch(config, "inspect");
     assert.equal(reopened.sessionData, join(config.target, "browser"));
     assert.equal(reopened.browserState, "browser state survives restart");
-    const nextHost = new Host(hostBinary, pointer.roots.data);
+    const nextHost = new PythonHost(pythonExecutable, pointer.roots.data);
     try {
       await nextHost.start();
       if (sessionId) {
@@ -142,7 +142,7 @@ for (const name of ["first-install", "existing-profile"]) {
   const config = { directory, anchor: join(directory, "installation"), data: join(directory, "already-removed-data") };
   const active = { data: join(directory, "active-data"), browser: join(directory, "active-browser") };
   await mkdir(config.anchor); await mkdir(active.browser);
-  const host = new Host(hostBinary, active.data);
+  const host = new PythonHost(pythonExecutable, active.data);
   let sessionId;
   try {
     await host.start();
@@ -168,7 +168,7 @@ for (const name of ["first-install", "existing-profile"]) {
   assert.equal(reopened.backupControlRemoved, true);
   assert.equal(reopened.sessionData, active.browser);
   assert.equal(reopened.browserState, "browser state survives restart");
-  const nextHost = new Host(hostBinary, active.data);
+  const nextHost = new PythonHost(pythonExecutable, active.data);
   try {
     await nextHost.start();
     const { session } = await nextHost.call("session.get", { id: sessionId });
@@ -178,5 +178,5 @@ for (const name of ["first-install", "existing-profile"]) {
   } finally { await nextHost.stop(); }
   checks.push({ name: "backup-cleanup-with-installation-lock", passed: true, directory });
 }
-await writeFile(join(artifacts, "result.json"), JSON.stringify({ checks, hostBinary, artifacts }, null, 2));
-console.log(JSON.stringify({ checks, hostBinary, artifacts }, null, 2));
+await writeFile(join(artifacts, "result.json"), JSON.stringify({ checks, pythonExecutable, artifacts }, null, 2));
+console.log(JSON.stringify({ checks, pythonExecutable, artifacts }, null, 2));

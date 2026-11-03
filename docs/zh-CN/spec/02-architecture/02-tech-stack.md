@@ -12,9 +12,8 @@
 | 捆绑器 | 电子vite / Vite | 稳定 | 多入口构建 |
 | 造型 | Tailwind CSS 4 | 稳定 | 效用第一 |
 | 状态 | 祖斯坦 | 稳定 | 用户界面状态 |
-| 主机后端 | **Rust** | 稳定的 Rust 工具链 | tools/plugins/permissions/persistence 适配器 |
-| Rust 异步 | 东京 | 稳定 | 主机服务 |
-| 主机 RPC | stdio JSON-RPC (NDJSON) | 冷冻（D001） | Electron 主 ↔ Rust 主机 |
+| 主机后端 | **Python** | Python 3.10+；由 `uv.lock` 锁定 | tools/plugins/permissions/persistence 适配器 |
+| 主机 RPC | authenticated local gRPC | `packages/host-protocol` 中的 Protobuf 契约 | Electron 主 ↔ Python Host |
 | Agent engine | `@earendil-works/pi-agent-core` | 1.4.0 | agent loop |
 | Model API | `@earendil-works/pi-ai` | 1.4.0 | provider adapters, OAuth, and stream handling |
 | Model catalog | models.dev + Pi Providers/Models | bundled models.dev + pinned Pi 1.4.0 | models.dev chat metadata; Pi account IDs, wire capabilities, and typed operations |
@@ -27,10 +26,10 @@
 > [pi 运行时依赖边界](06-pi-runtime-dependency-boundary.md)。
 
 | Node 运行时 | Node.js | `>= 22.19` | 圆周率要求 |
-| 数据库 | SQLite | Rust host-core 通过 `rusqlite` | sessions/settings |
+| 数据库 | SQLite | Python Host 通过 `sqlite3` | sessions/settings |
 | 包装 | 电子制造商 | 稳定 | macOS arm64、Intel x64、Windows x64 和 Linux x64 及 arm64 释放通道 |
 | 包管理器 | PNPM | 11.18.x | JS 单一仓库 |
-| Lint/test | 样式令牌检查器（`scripts/check-style-tokens.mjs`）+ vitest + 货物测试；一般 JS linter 仍然打开（biome vs oxlint） | 稳定 | 双堆栈质量 |
+| Lint/test | Biome + Vitest + Node tests + pytest | 锁定的工作区工具 | JavaScript 与 Python Host 质量 |
 | 架构 (TS) | 打字机 | 冷冻（D011） | 共享合约 |
 | 国际化 | i18next + 反应-i18next | 冷冻 (D012) | 英语源语言环境 |
 
@@ -41,12 +40,10 @@
 - 代码标识符：英文
 - Commits/issues/PRs：英语优先
 
-## 3. 为什么选择 Rust 主机核心
+## 3. Host 实现
 
-- 更强大的沙箱基础
-- 更好的 process/fs 控制
-- 长期的本机性能和安全性
-- UI 和模型运行时的更清晰的权限分离
+Python Host 是受支持 macOS/Linux 桌面版唯一的本地特权 Host，独占 SQLite、工作区能力、权限、插件和 Host RPC。
+Rust Host 已由 ADR 0347 退役；现有 Rust 数据库从一致快照迁移，原始数据保留。
 
 ## 4. 为什么将 pi 保留在 Node/TS 中
 
@@ -60,7 +57,7 @@
 ### 允许
 - 官方 pi 包
 - 主流Electron/React生态系统
-- Rust fs/process/sqlite/rpc/serde 的箱子
+- Python Host 用于文件系统、进程、SQLite 与 RPC 能力
 
 ### 小心
 - 重型本机节点插件
@@ -92,5 +89,5 @@
 ## 6. 构建矩阵 (MVP)
 
 - JS 工作区构建 (`pnpm`)
-- Rust 主机构建 (`cargo`)
+- Python Host 环境与测试（`uv sync`、`pytest`）
 - 集成烟雾（`pnpm dev`启动所有层）

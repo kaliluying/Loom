@@ -4,7 +4,7 @@ import type { FsEntry, FsImageDataUrlResult, FsReadResult } from "@pi-desktop/sh
 
 /**
  * Read-only workspace file access for the work panel files tab
- * (ADR 0019). User-initiated UI browsing bypasses host-core tool
+ * (ADR 0019). User-initiated UI browsing bypasses Python Host tool
  * permissions on purpose, but stays inside the workspace root and honors
  * the default ignore subset of 15-workspace-ignore-rules.
  */

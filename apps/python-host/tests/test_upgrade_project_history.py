@@ -1,4 +1,5 @@
 import json
+import shutil
 import sqlite3
 import pytest
 from pathlib import Path
@@ -257,9 +258,40 @@ def test_upgrade_supported_rust_database(tmp_path: Path):
 
     # Reopening with HostStore succeeds directly
     store = HostStore(db_path)
-    assert store.get_session("sess_1") is not None
+    try:
+        assert store.get_session("sess_1") is not None
+    finally:
+        store.close()
 
 
+def test_upgrade_reads_legacy_transcripts_from_original_data_dir(tmp_path: Path, monkeypatch):
+    source_db = create_mock_rust_v27_database(tmp_path)
+    target_dir = tmp_path / "python-host"
+    target_dir.mkdir()
+    target_db = target_dir / "host.sqlite"
+    shutil.copy2(source_db, target_db)
+
+    monkeypatch.setenv("PI_DESKTOP_LEGACY_SESSIONS_DIR", str(tmp_path / "sessions"))
+    store = HostStore(target_db)
+    try:
+        assert store.get_session("sess_1") is not None
+    finally:
+        store.close()
+
+    conn = sqlite3.connect(target_db)
+    try:
+        rows = conn.execute(
+            "SELECT message_json FROM turn_messages ORDER BY sequence"
+        ).fetchall()
+        messages = [json.loads(row[0]) for row in rows]
+        assert any(message.get("content") == "Hello Rust from JSONL" for message in messages)
+        assert not any(message.get("content") == "Hello Rust" for message in messages)
+        compaction = conn.execute(
+            "SELECT summary FROM session_compactions WHERE id = 'comp_1'"
+        ).fetchone()
+        assert compaction[0] == "Compacted history summary"
+    finally:
+        conn.close()
 def test_migration_fault_injection_and_rollback(tmp_path: Path):
     stages = ["PROJECTS", "SESSIONS", "TURNS", "TRANSCRIPTS", "CONTEXT", "EXECUTIONS", "FINALIZE"]
 

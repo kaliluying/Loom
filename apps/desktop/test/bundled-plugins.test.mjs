@@ -107,7 +107,7 @@ test("the vendored copy stays traceable to its upstream release", () => {
 });
 
 test("the host no longer bundles the old Files plugin", () => {
-  // Its view is what this plugin replaced. host-core drops the stale registry
+  // Its view is what this plugin replaced. The Python Host drops the stale registry
   // row through `drop_missing_builtin` on the first launch after the swap.
   assert.equal(existsSync(resolve("resources/plugins/pi.files")), false);
 });
@@ -183,7 +183,7 @@ test("bundled plugins are packaged and located at runtime", () => {
     ),
     "resources/plugins must be copied outside the asar",
   );
-  // host-core cannot know whether it runs from resources/ or a checkout, so
+  // The Host cannot know whether it runs from resources/ or a checkout, so
   // Electron resolves the directory and hands it over.
   assert.match(hostProcessSource, /function resolveBuiltinPluginsDir\(\)/);
   assert.match(hostProcessSource, /PI_DESKTOP_BUILTIN_PLUGINS_DIR/);

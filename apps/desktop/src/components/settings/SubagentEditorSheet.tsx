@@ -33,7 +33,7 @@ import { SubagentModelPicker } from "./SubagentModelPicker";
 import { SubagentFallbackModels } from "./SubagentFallbackModels";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
 
-/** Hard cap host-core enforces on a definition document. */
+/** Hard cap the Python Host enforces on a definition document. */
 export const MAX_SUBAGENT_BYTES = 32 * 1024;
 
 export type SubagentDraft = {
@@ -190,7 +190,7 @@ export function draftFromDefinition(definition: SubagentDefinition): SubagentDra
   };
 }
 
-/** Mirror of host-core's `normalize_name`, so the handle shown is the one stored. */
+/** Mirror of the Host's `normalize_name`, so the handle shown is the one stored. */
 export function subagentSlug(value: string): string {
   let slug = "";
   let lastDash = false;

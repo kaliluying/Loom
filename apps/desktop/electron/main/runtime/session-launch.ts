@@ -144,7 +144,7 @@ export function createSessionLaunchRuntime({
    * The user's own subagent definitions, filtered to the ones a session on this
    * project sees, as documents the runtime can parse (D202).
    *
-   * host-core owns the registry and the activation scope; the document text is
+   * Python Host owns the registry and the activation scope; the document text is
    * read here because this is where the other two definition sources are read
    * too, so all three reach `loadSubagentDefinitions` in the same shape.
    */
@@ -189,7 +189,7 @@ export function createSessionLaunchRuntime({
    * Handles whose shipped definition the user turned off (D202 activation for
    * builtins, which are constants and so have no document to scan).
    *
-   * host-core owns the state. An unavailable host, or a failed read, contributes
+   * Python Host owns the state. An unavailable host, or a failed read, contributes
    * no exclusions: losing a delegate the user kept is worse than offering one
    * they switched off.
    */
@@ -300,7 +300,7 @@ export function createSessionLaunchRuntime({
   }
 
   /**
-   * The worktree root of an isolated session, resolved by host-core from its
+   * The worktree root of an isolated session, resolved by the Python Host from its
    * own registry; `undefined` for every other session. A missing worktree
    * fails the launch instead of silently falling back to the main checkout.
    */
@@ -769,7 +769,7 @@ export function createSessionLaunchRuntime({
               ...(tool.risk === "low" || tool.risk === "medium" || tool.risk === "high"
                 ? { risk: tool.risk as Risk }
                 : {}),
-              // Plan-safe action list is forwarded to host-core so it can
+              // Plan-safe action list is forwarded to the Python Host so it can
               // admit the tool in Plan/Goal modes (ADR 0211).
               ...(tool.planSafeActions && tool.planSafeActions.length > 0
                 ? { planSafeActions: tool.planSafeActions }

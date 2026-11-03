@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-10-29.1
+Policy-Sync: 2026-11-03.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -101,7 +101,7 @@ Common scoped rules:
 | --- | --- |
 | Electron main process | `apps/desktop/electron/AGENTS.md` |
 | Renderer & UI | `apps/desktop/src/AGENTS.md` |
-| Rust host-core | `crates/host-core/AGENTS.md` |
+| Python Host | `apps/python-host/README.md` and its tests |
 | Node agent runtime | `packages/agent-runtime/AGENTS.md` |
 | Plugin SDK | `packages/plugin-sdk/AGENTS.md` |
 | Shared contracts | `packages/shared/AGENTS.md` |
@@ -149,7 +149,7 @@ Preload IPC
    ↓
 Electron Main
    ↓
-Rust Host Core / Node Agent Runtime
+Python Host / Node Agent Runtime
    ↓
 pi-ai / pi-agent-core
 ```
@@ -159,7 +159,7 @@ Ownership:
 ```text
 Renderer       = UI and interaction
 Electron Main  = thin orchestrator
-Rust Host Core = persistence and authoritative host/native state
+Python Host    = persistence and authoritative host/native state
 Agent Runtime  = agent execution
 Plugin SDK     = extension contract
 Shared         = cross-boundary contracts and schemas
@@ -169,7 +169,7 @@ Mandatory boundaries:
 
 * Renderer must not access SQLite directly.
 * Renderer must not depend on Electron Main implementation internals.
-* SQLite is owned exclusively by Rust host-core.
+* SQLite is owned exclusively by the Python Host.
 * Agent execution must not move into the renderer.
 * Electron Main must remain a thin orchestrator.
 * `packages/shared` must not depend on desktop implementation code.
@@ -240,8 +240,8 @@ task-candidate E2E happen inside the task's dedicated worktree.
 Task-candidate E2E runs from the dedicated request worktree but reuses the
 host development environment already provisioned in the primary checkout.
 Reuse the host Node/pnpm toolchain, compatible `node_modules`, Electron,
-Rust/Cargo targets, package-manager stores, build caches, and ignored local
-configuration by reference or link when needed.
+Python Host environment, package-manager stores, build caches, and ignored
+local configuration by reference or link when needed.
 
 Do not run `pnpm install`, `npm install`, or create a second dependency or
 runtime environment solely to execute E2E. Keep only mutable test state
@@ -409,10 +409,8 @@ apps/desktop/electron/main/index.ts
 apps/desktop/src/stores/app-store.ts
 apps/desktop/src/components/ChatTranscript.tsx
 apps/desktop/src/components/Composer.tsx
-crates/host-core/src/plugins.rs
-crates/host-core/src/db.rs
-crates/host-core/src/providers.rs
-crates/host-core/src/plans.rs
+apps/python-host/pi_host/server.py
+apps/python-host/pi_host/store.py
 ```
 
 Do not use a historical God Module as the default place for new
@@ -423,7 +421,7 @@ arbitrary line count. Guidance:
 
 * new TS / TSX modules normally stay below ~500 LOC
 * reconsider responsibilities around ~800 LOC
-* new Rust modules normally stay below ~700 LOC
+* new Python modules normally stay below ~700 LOC
 * reconsider responsibilities around ~1000 LOC
 
 Generated files, locales, changelogs, fixtures, and declarative data
@@ -459,12 +457,12 @@ buttons, placeholders, menus, notifications, `title`, and `aria-*`.
 Keyboard shortcuts belong in the configurable keybinding registry, not
 hard-coded in business logic.
 
-### Rust host-core
+### Python Host
 
-Keep persistence, schema, migration, repository, domain logic, and
-filesystem responsibilities separated when they represent distinct
-concerns. Do not create abstraction layers without a real
-responsibility boundary.
+The Python Host exclusively owns SQLite persistence, schema migration, host
+capabilities, and filesystem operations. Keep persistence, schema, repository,
+domain logic, and filesystem responsibilities separated where they represent
+distinct concerns. Do not add abstraction layers without a real boundary.
 
 ---
 
@@ -565,8 +563,7 @@ elevation of host capability.
 * Do not silently swallow unexpected errors.
 * Do not bypass the type or error system to finish faster.
 * Avoid `any`, `as any`, `@ts-ignore`, `@ts-nocheck` in TypeScript.
-* Avoid `unwrap()` / `expect()` in Rust for normal external-failure
-  paths.
+* Avoid unchecked exception paths in Python for normal external failures.
 * Unexpected failures remain observable and diagnosable without leaking
   sensitive information.
 
@@ -673,9 +670,7 @@ pnpm --filter @pi-desktop/desktop typecheck
 pnpm lint
 pnpm -r --if-present test
 
-cargo fmt --check
-cargo test -p host-core --locked
-cargo clippy -p host-core --all-targets
+uv run --locked --directory apps/python-host pytest -q
 ```
 
 The exact set follows the surface changed. Do not run unrelated

@@ -1282,7 +1282,7 @@ entirely inside the plugin's isolated page:
   (D674) is scoped to one finished turn and opens Review only on a user
   click. Repeated resources deduplicate
   within the originating session.
-- Review truth: host-core adds one bounded `details.review` record to each
+- Review truth: Python Host adds one bounded `details.review` record to each
   successful workspace Write/Edit result. The renderer reads that record from
   the owning transcript message, so status, counts, and hunks describe exactly
   what that row changed and remain available after a commit, restart, or
@@ -4063,7 +4063,7 @@ CLAUDE CODE                                                            1
 - Project scope requires a selected project. The import toggle is disabled when
   Project is selected without a project path.
 - Project scans receive the selected path, and imports carry both the level and
-  path through IPC to host-core. The same scope is used when preserving a
+  path through IPC to Python Host. The same scope is used when preserving a
   source MCP server's disabled state.
 - Skills keep their existing copy / link mode. A successful import refreshes
   the capability list and scan results.
@@ -4336,7 +4336,7 @@ Sidebar footer                                        Popover (360px max)
 - `notification.changed` updates the visible list and badge only for a new
   durable id. A duplicate id, or a delayed event for an acknowledged/cleared
   row, is ignored. Opening the
-  popover also refreshes the bounded list from host-core. A
+  popover also refreshes the bounded list from Python Host. A
   `notification.activated` event from Electron follows the same session
   activation path as a row click.
 - Completion/failure enters the durable inbox unless the main window is

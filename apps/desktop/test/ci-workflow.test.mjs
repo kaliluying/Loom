@@ -85,7 +85,7 @@ test("release preparation overlaps independent work and avoids duplicate builds"
   const buildJob = releaseWorkflowSource.match(/^  build:\n[\s\S]*?(?=^  publish:)/m)?.[0];
   assert.ok(buildJob, "release build job is missing");
   const desktopBuild = buildJob;
-  assert.doesNotMatch(desktopBuild, /(?:^|\n)\s*(?:cargo build|run: node scripts\/check-linux-host-glibc)/);
+  assert.doesNotMatch(desktopBuild, /(?:^|\n)\s*cargo build/);
   assert.doesNotMatch(buildJob, /run: pnpm build:js/);
 });
 
@@ -100,10 +100,10 @@ test("release builds are gated on the CI checks and least-privilege permissions"
     /run: pnpm --filter @pi-desktop\/desktop typecheck/,
     /run: pnpm lint/,
     /run: pnpm -r --if-present test/,
-    /run: cargo test -p host-core --locked/,
   ]) {
     assert.match(verifyJob, step);
   }
+  assert.doesNotMatch(verifyJob, /cargo|host-core/);
   const publishJob = releaseWorkflowSource.match(/^  publish:\n[\s\S]*$/m)?.[0];
   assert.ok(publishJob, "release publish job is missing");
   assert.match(publishJob, /^    permissions:\n      contents: write$/m);
@@ -168,7 +168,7 @@ test("the release matrix ships native Linux x64 and arm64 lanes", () => {
     "the arm64 lane runs on a native arm64 runner",
   );
   // A runner that is not the architecture it packages would pair one
-  // architecture's Electron app with the other's Rust sidecar.
+  // architecture's Electron app with the other's native dependencies.
   assert.match(
     releaseWorkflowSource,
     /name: Verify native runner architecture[\s\S]*?if: matrix\.runner_arch/,
@@ -190,7 +190,7 @@ test("the Linux package config lets the workflow choose the architecture", () =>
   const build = JSON.parse(desktopPackageSource).build;
   // electron-builder prefers a target's configured arch list over the CLI
   // `--x64`/`--arm64` flag, so pinning both here would make each Linux lane
-  // build the other architecture around its own native host-core.
+  // build the other architecture around its own native dependencies.
   for (const entry of build.linux.target) {
     assert.equal(
       entry.arch,

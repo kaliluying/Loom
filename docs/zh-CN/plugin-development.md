@@ -1252,7 +1252,7 @@ SHA-256 并发布该版本，再把目录与安装包同步到
 没有用于直接发送消息的 renderer action。
 
 源码核对入口：`packages/plugin-sdk/src`（类型与校验）、`packages/plugin-devkit/src`
-（模板、检查、打包、提交准备）、`crates/host-core/src/plugins`（安装与持久化）、
+（模板、检查、打包、提交准备）、`apps/python-host/pi_host/plugins.py`（安装与持久化）、
 `apps/desktop/electron/main/plugin-runtime.ts` 与 `plugin-host-process.mjs`（实际分发与生命周期）、
 `apps/desktop/electron/preload/plugin-panel.ts`（面板桥）、`apps/desktop/test/plugin-*.test.mjs`（验证）。
 示例位于 `examples/plugins/{hello,ui-slots-lab,fetch-redirect,roundtable}`。

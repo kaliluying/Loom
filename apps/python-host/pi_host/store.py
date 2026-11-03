@@ -42,6 +42,8 @@ MAX_PROJECT_GROUP_IMPORT_BYTES = 8 * 1024 * 1024
 SCHEMA_VERSION = 17
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
+MAX_BACKGROUND_TASKS_PER_SESSION = 10
+MAX_BACKGROUND_TASKS_TOTAL = 64
 ACTIVE_TURN_STATUSES = ("running", "cancellation_requested")
 CADENCES = ("manual", "hourly", "interval", "daily", "weekly")
 TASK_PERMISSION_MODES = ("ask", "accept-edits", "auto", "inherit")
@@ -236,7 +238,12 @@ class HostStore:
                 self._connection.close()
                 raise ValueError(f"unsupported database schema version: {rust_ver}")
             self._connection.close()
-            upgrade_rust_database(database, acquire_lock=not database_locked)
+            legacy_sessions_dir = os.environ.get("PI_DESKTOP_LEGACY_SESSIONS_DIR")
+            upgrade_rust_database(
+                database,
+                acquire_lock=not database_locked,
+                sessions_dir=legacy_sessions_dir,
+            )
             self._connection = sqlite3.connect(database, check_same_thread=False)
             self._connection.row_factory = sqlite3.Row
 
@@ -1397,22 +1404,28 @@ class HostStore:
         session = self.get_session(session_id)
         executable = shutil.which("bash") or "/bin/bash"
         task_id = self._id("background")
-        process = subprocess.Popen(
-            [executable, "-lc", command],
-            cwd=session["project_root"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
-        task: dict[str, Any] = {
-            "id": task_id, "sessionId": session_id, "command": command,
-            "commandShellId": shell_id, "process": process,
-            "startedAt": time.monotonic(), "state": "running", "exitCode": None,
-            "stdout": [], "stderr": [], "stdoutBytes": 0, "stderrBytes": 0,
-            "truncated": False,
-        }
         with self._background_lock:
+            running = [task for task in self._background_tasks.values() if task["state"] == "running"]
+            running_here = sum(task["sessionId"] == session_id for task in running)
+            if running_here >= MAX_BACKGROUND_TASKS_PER_SESSION:
+                raise ValueError("maximum background tasks for this session reached; stop one first")
+            if len(running) >= MAX_BACKGROUND_TASKS_TOTAL:
+                raise ValueError("maximum background tasks reached; stop one first")
+            process = subprocess.Popen(
+                [executable, "-lc", command],
+                cwd=session["project_root"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
+            task: dict[str, Any] = {
+                "id": task_id, "sessionId": session_id, "command": command,
+                "commandShellId": shell_id, "process": process,
+                "startedAt": time.monotonic(), "state": "running", "exitCode": None,
+                "stdout": [], "stderr": [], "stdoutBytes": 0, "stderrBytes": 0,
+                "truncated": False,
+            }
             self._background_tasks[task_id] = task
 
         def drain(stream: Any, key: str, bytes_key: str) -> None:
@@ -1491,6 +1504,18 @@ class HostStore:
             except (OSError, ProcessLookupError):
                 process.kill()
             return {"ok": True, "found": True}
+
+    def stop_session_background_tasks(self, session_id: str) -> None:
+        with self._background_lock:
+            for task in self._background_tasks.values():
+                process = task["process"]
+                if task["sessionId"] != session_id or task["state"] != "running":
+                    continue
+                task["stopRequested"] = True
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except (OSError, ProcessLookupError):
+                    process.kill()
 
     def _command_request_hash(self, idempotency_key: str, request: dict[str, Any]) -> str:
         if len(idempotency_key) > 256:
@@ -2480,6 +2505,7 @@ class HostStore:
             ).fetchone()
             if active_turn is not None:
                 raise RuntimeError("Cannot delete session with active turn")
+            self.stop_session_background_tasks(session_id)
             worktree = self._worktree_row(session_id)
             if worktree is not None:
                 self._remove_worktree(worktree, session_id)
@@ -3214,11 +3240,97 @@ class HostStore:
         raise NotImplementedError(f"agents RPC is not implemented: {method}")
 
     def _desktop_rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        """Handle the remaining macOS desktop calls while Rust is retired."""
+        """Handle desktop calls not represented by a dedicated Host RPC."""
         if method.startswith("skills."):
             return self._skill_mutation(method, params)
         if method.startswith("agents."):
             return self._agent_mutation(method, params)
+
+        if method == "mcp.transfer":
+            identifier = str(params.get("id") or "").strip()
+            source = params.get("from") if isinstance(params.get("from"), dict) else {}
+            target = params.get("to") if isinstance(params.get("to"), dict) else {}
+            source_level = str(source.get("level") or "global")
+            target_level = str(target.get("level") or "global")
+            source_project = str(source.get("projectPath") or "")
+            target_project = str(target.get("projectPath") or "")
+            if not identifier or source_level not in {"global", "project"} or target_level not in {"global", "project"}:
+                raise ValueError("MCP_INVALID: invalid transfer target")
+            if (source_level == "project" and not source_project) or (target_level == "project" and not target_project):
+                raise ValueError("MCP_INVALID: projectPath is required for project scope")
+            with self._lock, self._connection:
+                row = self._connection.execute("SELECT * FROM mcp_servers WHERE id = ?", (identifier,)).fetchone()
+                if row is None:
+                    raise KeyError(f"MCP_INVALID: unknown MCP server {identifier}")
+                if row["level"] != source_level or _capability_path(str(row["project_path"] or "")) != _capability_path(source_project):
+                    raise ValueError("MCP_INVALID: server does not belong to the source scope")
+                if source_level == target_level and _capability_path(source_project) == _capability_path(target_project):
+                    return {"server": self._mcp_server_from_row(row)}
+                occupied = self._connection.execute(
+                    "SELECT id, label FROM mcp_servers WHERE level = ? AND project_path = ? AND id != ?",
+                    (target_level, _capability_path(target_project) if target_level == "project" else "", identifier),
+                ).fetchall()
+                if len(occupied) >= 128:
+                    raise ValueError("MCP_INVALID: at most 128 MCP servers")
+                ids = {str(item["id"]).lower() for item in occupied}
+                labels = {str(item["label"]).lower() for item in occupied}
+                moved_id = identifier
+                moved_label = str(row["label"])
+                if moved_id.lower() in ids:
+                    for ordinal in range(2, 1000):
+                        candidate = f"{identifier[:64 - len(str(ordinal)) - 1].rstrip('-')}-{ordinal}"
+                        if candidate.lower() not in ids:
+                            moved_id = candidate
+                            break
+                    else:
+                        raise ValueError("MCP_INVALID: no free id at the destination")
+                if moved_label.lower() in labels:
+                    for ordinal in range(2, 1000):
+                        suffix = f" ({ordinal})"
+                        base = ""
+                        for char in moved_label:
+                            if len((base + char).encode()) > 4096 - len(suffix.encode()):
+                                break
+                            base += char
+                        candidate = f"{base.rstrip()}{suffix}"
+                        if candidate.lower() not in labels:
+                            moved_label = candidate
+                            break
+                    else:
+                        raise ValueError("MCP_INVALID: no free label at the destination")
+                self._connection.execute(
+                    "UPDATE mcp_servers SET id = ?, label = ?, level = ?, project_path = ?, updated_at_ms = ? WHERE id = ?",
+                    (moved_id, moved_label, target_level, _capability_path(target_project) if target_level == "project" else "", self._now_ms(), identifier),
+                )
+                moved = self._connection.execute("SELECT * FROM mcp_servers WHERE id = ?", (moved_id,)).fetchone()
+                if moved is None:
+                    raise RuntimeError("MCP_INVALID: transferred server was not found")
+                return {"server": self._mcp_server_from_row(moved)}
+
+        if method == "project.memory.get":
+            path = str(params.get("path") or "")
+            context = self.project_group_context(path)
+            memory = self._memory_default() if context is None else self.get_project_group_memory(context["groupId"])
+            return {"memory": memory}
+
+        if method == "project.memory.set":
+            path = str(params.get("path") or "")
+            context = self.project_group_context(path)
+            if context is None:
+                resolved = self._stored_project_path(path)
+                if not Path(resolved).is_dir():
+                    raise ValueError("project path must be an existing directory")
+                group = self.create_project_group(self._project_display_name(str(resolved)), [str(resolved)])
+                group_id = group["id"]
+            else:
+                group_id = context["groupId"]
+            entries = params.get("entries")
+            if entries is None:
+                content = params.get("content")
+                if not isinstance(content, str):
+                    raise ValueError("project memory content is required")
+                entries = [{"id": "legacy", "title": "", "content": content}] if content.strip() else []
+            return {"memory": self.set_project_group_memory(group_id, entries)}
 
         if method == "session.beginTurn":
             session_id = str(params.get("sessionId") or "").strip()

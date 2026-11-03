@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Offline artifact-level regression. Default invocation rebuilds the production
 // sidecar; --bundle runs an explicitly supplied artifact (e.g. a saved red baseline).
-// No Electron, host-core, database, user config, live credentials, or source mocks.
+// No Electron, local Host, database, user config, live credentials, or source mocks.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";

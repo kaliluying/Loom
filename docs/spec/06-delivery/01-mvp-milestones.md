@@ -1,11 +1,17 @@
 # 01. MVP Milestones
 
+> Historical note: M0–M6 below record the pre-Python Host implementation
+> milestones. Rust Host references and their recorded evidence are retained as
+> history only. The current implementation uses Python Host as the sole local
+> privileged Host; current acceptance is defined in the Python Host tests and
+> the active E2E scenarios.
+
 ## Version slices
 
 ### M0 — Spec Freeze
 - [x] Product positioning
 - [x] Electron route
-- [x] Rust host core route
+- [x] Original Rust host core route (retired)
 - [x] English-first globalization route
 - [x] Plugin system architecture
 - [x] Private GitHub repository initialized
@@ -19,14 +25,14 @@ Deliverables:
 - pnpm monorepo
 - Electron app (main/preload/renderer)
 - English locale source pack
-- Rust `host-core` crate skeleton + healthcheck
+- Rust `host-core` crate skeleton + healthcheck (retired historical artifact)
 - Node agent-runtime package skeleton
 - IPC healthcheck end-to-end
 - reserved PluginManager/CommandPalette interfaces
 
 Exit criteria:
 - `pnpm dev` opens window in English
-- Electron can call Rust host healthcheck
+- Electron could call the Rust host healthcheck (retired historical behavior)
 - protocol/version handshake visible in logs
 
 ### M2 — Pi Chat Runtime
@@ -54,7 +60,7 @@ Goal: controlled local agency.
 
 Deliverables:
 - project open
-- Read/Glob/Grep/Write/Edit/Bash via Rust host
+- Read/Glob/Grep/Write/Edit/Bash via the original Rust host (retired historical behavior)
 - permission cards
 - tool traces
 
@@ -148,7 +154,7 @@ Exit criteria:
   are evidenced. Local E2E execution remains opt-in outside an explicitly
   requested acceptance run
 
-Acceptance evidence: host-core migration/policy/recovery tests,
+Historical acceptance evidence: host-core migration/policy/recovery tests,
 `test:e2e:plan`, `test:e2e:plan-ui`, desktop/runtime/shared/i18n suites, full
 JavaScript build/typecheck/lint, and Electron boot/supervision probes. The
 same-Host UI run covers pending restore, live terminal controls, stable

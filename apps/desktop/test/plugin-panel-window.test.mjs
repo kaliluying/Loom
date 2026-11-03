@@ -18,13 +18,10 @@ const examplePanelSource = await readFile(
   new URL("../../../examples/plugins/hello/renderer/index.html", import.meta.url),
   "utf8",
 );
-const hostCorePluginSource = await readFile(
-  new URL("../../../crates/host-core/src/plugins/marketplace/catalog.rs", import.meta.url),
-  "utf8",
-);
-const bundledPanelSources = [
-  ...hostCorePluginSource.matchAll(/"renderer\/index\.html",\s*br#"(.*?)"#,/gs),
-].map((match) => match[1]);
+const bundledPanelSources = await Promise.all([
+  "../../../apps/desktop/resources/plugins/pi.file-manager/views/index.html",
+  "../../../apps/desktop/resources/plugins/pi.browser/views/browser.html",
+].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
 
 test("plugin panels match the cross-platform main-window chrome contract", () => {
   assert.match(hostSource, /frame: false/);

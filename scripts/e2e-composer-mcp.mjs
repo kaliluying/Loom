@@ -21,7 +21,7 @@ import { DEEPSEEK_MODELS } from "../packages/agent-runtime/node_modules/@earendi
 import { modelConfigFromPi } from "../packages/agent-runtime/dist/model-capabilities.js";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
 import { withScenario } from "./e2e/fixture.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { createSession } from "./e2e/session.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "pi-composer-mcp-e2e-"));
@@ -168,7 +168,7 @@ try {
       console.log("PASS: composer catalog → exact server selection → production sidecar → Host permission gate → real stdio MCP tools/call → provider follow-up");
       console.log("PASS: sixth selected tool executes without ToolSearch; server-only nonce reaches the model; original slash command persists");
     } finally { await sidecar.dispose(); await writes; }
-  }, resolveHostBinary(), root, PROTOCOL_VERSION);
+  }, resolvePythonHostExecutable(), root, PROTOCOL_VERSION);
 } finally {
   await mcp.disposeAll();
   server.closeAllConnections();

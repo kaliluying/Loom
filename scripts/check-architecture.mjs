@@ -5,8 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 
 const root = process.cwd();
-const sourceRoots = ["apps", "packages", "crates", "scripts"];
-const sourceExtensions = new Set([".js", ".jsx", ".mjs", ".ts", ".tsx", ".rs"]);
+const sourceRoots = ["apps", "packages", "scripts"];
+const sourceExtensions = new Set([".js", ".jsx", ".mjs", ".ts", ".tsx"]);
 const excludedSegments = new Set([
   ".git",
   "node_modules",
@@ -29,10 +29,6 @@ const limits = {
   newTypeScript: {
     extension: ".ts/.tsx",
     max: 800,
-  },
-  rust: {
-    extension: ".rs",
-    max: 1_000,
   },
 };
 
@@ -61,7 +57,8 @@ function trackedSourceFiles() {
   return git(["ls-files", "-co", "--exclude-standard"])
     .split("\n")
     .filter(Boolean)
-    .filter(isSourcePath);
+    .filter(isSourcePath)
+    .filter((filePath) => existsSync(resolve(root, filePath)));
 }
 
 function locFor(filePath) {
@@ -115,11 +112,10 @@ function addedSourceFiles(base) {
 
 function readAllowlist() {
   const path = resolve(root, "docs/architecture/allowlist.json");
-  if (!existsSync(path)) return { typescript: {}, rust: {} };
+  if (!existsSync(path)) return { typescript: {} };
   const value = JSON.parse(readFileSync(path, "utf8"));
   return {
     typescript: value.typescript || {},
-    rust: value.rust || {},
   };
 }
 
@@ -163,18 +159,6 @@ for (const { path, max } of [limits.mainIndex, limits.appStore]) {
     failures.push(path + " is missing");
   } else if (entry.loc > max) {
     failures.push(path + " is " + entry.loc + " LOC; maximum is " + max);
-  }
-}
-
-const largeRust = metrics.filter(
-  (entry) => extname(entry.path) === ".rs" && entry.loc > limits.rust.max,
-);
-for (const entry of largeRust) {
-  if (!allowlistReason(allowlist.rust, entry.path)) {
-    failures.push(
-      formatEntry(entry) +
-        " exceeds the Rust limit; add a documented entry to docs/architecture/allowlist.json",
-    );
   }
 }
 
@@ -231,11 +215,6 @@ console.log(
     limits.appStore.max,
 );
 console.log("  New TS/TSX limit: " + limits.newTypeScript.max + " LOC");
-console.log("  Rust limit: " + limits.rust.max + " LOC");
-console.log(
-  "  Rust exemptions: " +
-    largeRust.filter((entry) => allowlistReason(allowlist.rust, entry.path)).length,
-);
 console.log(
   "  New TS/TSX files checked: " +
     (base ? addedFiles.length : "skipped; no usable base"),

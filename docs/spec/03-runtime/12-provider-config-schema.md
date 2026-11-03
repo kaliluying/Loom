@@ -2,7 +2,7 @@
 
 ## 1. Storage location
 
-Owned by Rust host DB/settings store.
+Owned by the Python Host database/settings store.
 
 Tables (canonical DDL in [04-data-storage](04-data-storage.md) §4.3–4.4, §4.11):
 
@@ -121,7 +121,7 @@ Tables (canonical DDL in [04-data-storage](04-data-storage.md) §4.3–4.4, §4.
 `models[].alias` is an optional display label (ADR 0192). `models[].id`
 remains the identity sent to the provider and the alias is never used for
 provider or model resolution; UI naming and clearing rules are specified in
-[04-ux/08-component-spec](../04-ux/08-component-spec.md). Host-core trims the
+[04-ux/08-component-spec](../04-ux/08-component-spec.md). Python Host trims the
 alias, drops a blank one, and enforces the 60-character limit by rejecting an
 over-long alias with `MODEL_ALIAS_TOO_LONG`.
 
@@ -132,7 +132,7 @@ generic shape is not a correction); `user` marks a value entered in Settings
 and is never replaced. In particular, changing the context window does not
 change ownership of the output cap. Both properties are optional, so configs
 written before either marker stay readable and older clients ignore them.
-Host-core keeps only `catalog` and `user` and drops other values. Legacy rows
+Python Host keeps only `catalog` and `user` and drops other values. Legacy rows
 without a source marker preserve their stored limit, including the generic
 128,000 / 8,192 values, because the old record cannot reveal whether a value was
 an explicit user choice.
@@ -521,9 +521,9 @@ before creating a release tag. Electron main reads this bundled snapshot at
 startup without network I/O. Settings → Model configuration can refetch the
 URL, but a successful response updates only the current process's in-memory
 catalog; it never writes the packaged resource or a user cache. Cache reads
-never send provider credentials to models.dev. The Rust `models` table continues
-to store only normalized provider selection rows; it does not need a schema
-change for the raw snapshot.
+never send provider credentials to models.dev. The Python Host `models` table
+continues to store only normalized provider selection rows; it does not need a
+schema change for the raw snapshot.
 
 ## 6. IPC / host methods (provider domain)
 
@@ -556,7 +556,10 @@ change for the raw snapshot.
   `chat_completions` as its safe UI fallback, and a subsequent save repairs the
   stored style instead of crashing while normalizing the base URL
 
-## 8. SQL (Rust-owned SQLite)
+## 8. Legacy SQL (Rust-owned SQLite)
+
+This DDL summary records the retired Rust Host schema. The current database is
+owned by Python Host; see [the Python Host migration slice](../02-architecture/07-python-host-vertical-slice.md).
 
 The canonical DDL lives in [04-data-storage](04-data-storage.md) (D086). Summary of the provider-domain tables:
 
@@ -636,8 +639,8 @@ The canonical DDL lives in [04-data-storage](04-data-storage.md) (D086). Summary
   probes the provider for selectable IDs and decorates the answer with the
   local models.dev snapshot; the catalog list is used only when discovery has
   no usable answer
-- host RPC in: `{ providerId?: string }`; reads only the Rust-owned `models`
-  table
+- host RPC in: `{ providerId?: string }`; reads only the Python Host-owned
+  `models` table
 - for an `authKind: "oauth"` row Electron main reads the signed-in account's
   model IDs (see `03-runtime/11-provider-model-system.md`) instead of the
   published catalog. pi-ai `models.getAvailable` may provide fallback IDs only

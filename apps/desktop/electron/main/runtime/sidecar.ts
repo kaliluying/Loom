@@ -365,7 +365,7 @@ export function createSidecarRuntime({
   const s = new AgentSidecar((text) => logger.child("agent", text));
   wireSidecar(s);
   // The directory a session's file tools work in: its isolated worktree
-  // (ADR 0329), resolved by host-core from its own registry, or its project.
+  // (ADR 0329), resolved by the Python Host from its own registry, or its project.
   const sessionFileRoot = async (sessionId: string): Promise<string | null> => {
     const host = runtimeState.host;
     if (!host) return null;
@@ -614,7 +614,7 @@ export function createSidecarRuntime({
   });
   // Plugin skills (D174): the model loads a declared skill document by id.
   // Served in main because the plugin runtime — and the plugin directories —
-  // live here, not in host-core.
+  // live here, not in the Python Host.
   s.setLocalTool("Skill", async ({ args, sessionId }) => {
     const id = String((args as { id?: unknown })?.id ?? "").trim();
     if (!id) {

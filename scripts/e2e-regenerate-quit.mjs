@@ -127,7 +127,7 @@ try {
     if (error.code === "ENOENT") return "";
     throw error;
   });
-  check("quit produces no disposed-host archive error", !logs.includes("host-core disposed") && !logs.includes("save.active.regenerate.branch.failed"));
+  check("quit produces no host-shutdown or archive error", !logs.includes("Python Host shutdown failed") && !logs.includes("save.active.regenerate.branch.failed"));
   await writeFile(join(output, "result.json"), JSON.stringify({ checks, requestCount, output }, null, 2));
   console.log(JSON.stringify({ output, checks: checks.length }));
 } catch (error) {

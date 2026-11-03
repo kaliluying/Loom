@@ -1,5 +1,10 @@
 # 04. E2E Test Plan
 
+> Historical coverage in this plan may name Rust Host tests or binaries. Those
+> references describe retired implementation evidence, not current release
+> gates; current Host acceptance uses the Python Host tests and scenarios named
+> in the active Python Host sections below.
+
 > Scope: MVP acceptance scenarios plus current shipped product increments for PI-Desktop
 > Status: Accepted (protocol/Electron automation is active; full desktop Playwright remains planned)
 > Cross-references: [acceptance-criteria](02-acceptance-criteria.md) · [milestones](01-mvp-milestones.md) · [ai-development-workflow](03-ai-development-workflow.md) · [change-checklist](05-change-checklist.md)
@@ -273,7 +278,7 @@
   or reconnect rotates the token. Expiry, Host restart, and Runtime replacement
   produce durable `interrupted` state and terminal events. Stale Runtime
   requests fail before filesystem or transcript mutation, while the new
-  Runtime can start an independent Turn. Normal Rust Host startup is unchanged.
+  Runtime can start an independent Turn. Legacy Rust Host startup is retired.
 - **Coverage:** `apps/python-host/tests/test_lease_fencing.py`, the lease and
   restart gRPC test in `apps/python-host/tests/test_service.py`, and the shared
   real-process scenario. This is the Ticket 05 candidate gate; Ticket 06
@@ -510,7 +515,7 @@
   background acknowledgement. subagent.test.ts checks conservative policy
   inheritance.
 - Run `node scripts/e2e-parallel-read-batches.mjs` after building agent-runtime,
-  shared and host-core. Set `PI_DESKTOP_HOST_BIN` when reusing a shared target.
+shared and Python Host. Set the Python Host environment when reusing a shared target.
   It uses a local HTTP provider, real parent/delegate loops and a real Host in
   temporary directories. A gated response proves overlapping Read dispatch;
   actual Read/Glob/Grep results, source-order model results and parent prompt
@@ -525,7 +530,7 @@
 ### E2E-STORAGE-custom-location-and-maintenance
 
 - **Preconditions:** Dedicated request worktree, current remote-main base, shared
-  compatible host toolchain, built host-core and desktop, isolated temporary data
+compatible Python/uv and Node toolchains, built Python Host and desktop, isolated temporary data
   and Chromium profiles. No user's running desktop, provider, or network is used.
 - **First-install / new-directory regression:** Run
   `node scripts/e2e-storage-directory.mjs` with `PI_DESKTOP_HOST_BIN` pointing
@@ -1265,7 +1270,7 @@
 
 | Level | Scope | Count target | Tooling |
 |---|---|---|---|
-| **Unit** | Single module, no IPC | Many | Vitest / Rust #[test] |
+| **Unit** | Single module, no IPC | Many | Vitest / pytest |
 | **Integration** | IPC contract, host↔renderer, host↔sidecar | Moderate | Vitest + IPC mocks or live Electron |
 | **E2E** | Full user journey through the desktop app | 100+ functional + US-UI visual catalog | protocol smoke + Electron probes now; Playwright later |
 
@@ -1282,7 +1287,7 @@ levels does not waive the relevant E2E gate.
 | Tool | Purpose | Status |
 |---|---|---|
 | **Vitest** | Unit + integration (TS side) | Active (`pnpm test`, shared package) |
-| **Rust #[test]** | Host-core unit tests | Active (`cargo test -p host-core`) |
+| **Python Host tests** | Host unit and service tests | Active (`pnpm test:python-host`) |
 | **Protocol smoke** | Host RPC + tools + plugins headless | Active (`test:e2e`, 22 checks) |
 | **Electron probes** | Boot bridge, session-list responsiveness, and crash supervision | Active (`test:e2e:boot`, `test:e2e:supervision`) |
 | **Playwright** | Full UI-driven journeys | Planned (post-M5) |
@@ -1650,20 +1655,18 @@ identify the platform validation still needed.
 - **Milestone**: M1
 - **Status**: Automated (`scripts/e2e-electron-boot.mjs` — sandboxed preload bridge + IPC round-trip)
 
-#### E2E-003: Rust host healthcheck responds
+#### E2E-003: Python Host healthcheck responds
 
-- **Preconditions**: App is running; Rust host-core sidecar started.
-- **Steps**: 1) Electron handshakes with protocol version 11. 2) Call the host
-  healthcheck RPC. 3) Repeat boot with mismatched older and newer protocol
-  fixtures.
-- **Expected**: The protocol v11 host returns `ok` and the handshake is logged.
-  Every version other than v11, whether older or newer, is rejected before the
-  conversation surface becomes interactive, so Plan approval/state events and
-  context checkpoints cannot be silently lost.
-- **Specs linked**: `03-runtime/05-host-core-rust.md`, `03-runtime/06-host-rpc-protocol.md`
+- **Preconditions**: App is running on supported macOS or Linux.
+- **Steps**: Start the Python Host through Electron Main, complete the
+  authenticated handshake, and call the health endpoint.
+- **Expected**: Python Host reports healthy only after authentication and the
+  supported protocol handshake complete; startup failure remains visible and
+  does not fall back to another Host implementation.
+- **Specs linked**: `03-runtime/07-process-model.md`, `02-architecture/07-python-host-vertical-slice.md`
 - **Acceptance**: A (bridge normal)
 - **Milestone**: M1
-- **Status**: Automated (protocol smoke)
+- **Status**: Automated (`pnpm test:e2e:python-host`)
 
 #### E2E-004: First-run inline checklist appears
 
@@ -1714,7 +1717,7 @@ identify the platform validation still needed.
 - **Preconditions**: Isolated settings profile and a local OpenAI-compatible fixture that lists a model without credentials; no live or paid provider.
 - **Steps**: 1) Open Settings → Model configuration → Add provider → Custom endpoint. 2) Enter a name and the fixture URL; leave the optional API key empty, without selecting an authentication mode. 3) Confirm model discovery succeeds without a key, select the returned model, and save. 4) Reopen and save without changes, then type a key and save; confirm API-key authentication is restored. 5) Edit an API-key provider and save with a blank input; confirm its key is retained. Reopen and confirm **Clear saved API key** is an icon-only button to the right of the input on the same row, with a localized accessible name and tooltip. Activate it, confirm focus returns to the input, and confirm subsequent discovery does not reuse the stored key. Close without saving and confirm no credential changed. Repeat Clear followed by Save, and Clear followed by a replacement key and Save. 6) Confirm the no-auth provider and model are offered by chat/default-model and subagent selectors. 7) Send a request through the no-auth provider fixture.
 - **Expected**: The custom form has no no-key switch and keeps the key input enabled. An empty or whitespace-only key with no saved credential automatically saves `authKind: "none"` without `secretValue`; a supplied key uses API-key authentication. A blank edit retains an existing key. Clear is staged until Save and a replacement key takes precedence over removal. The enabled no-auth provider with `hasSecret: false` remains selectable for chat, defaults, subagents, and image generation where its model supports that operation. Named cloud presets remain unchanged. Runtime requests contain no API-key or Authorization credentials.
-- **Automation**: `node --test apps/desktop/test/custom-provider-no-api-key-user-path.test.mjs` covers empty/whitespace keys, keyed creation, save/reopen, preservation, staged removal/cancellation, discovery without the old secret, and replacement. `pnpm test:e2e:provider-api-style` renders the production setup form in English and Simplified Chinese with a stubbed model-discovery/API boundary and verifies create/update payloads and chat/default/subagent selector eligibility. `pnpm --filter @pi-desktop/agent-runtime exec vitest run src/provider-binding.test.ts` verifies request headers; `apps/desktop/test/image-generation-default.test.mjs` covers no-auth image-model availability; `cargo test -p host-core --locked switching_provider_to_no_auth_clears_its_api_key` verifies Host persistence and secret removal.
+- **Automation**: `node --test apps/desktop/test/custom-provider-no-api-key-user-path.test.mjs` covers empty/whitespace keys, keyed creation, save/reopen, preservation, staged removal/cancellation, discovery without the old secret, and replacement. `pnpm test:e2e:provider-api-style` renders the production setup form in English and Simplified Chinese with a stubbed model-discovery/API boundary and verifies create/update payloads and chat/default/subagent selector eligibility. `pnpm --filter @pi-desktop/agent-runtime exec vitest run src/provider-binding.test.ts` verifies request headers; `apps/desktop/test/image-generation-default.test.mjs` covers no-auth image-model availability. Host persistence coverage for this transition must be added to Python Host tests.
 - **Specs linked**: `03-runtime/11-provider-model-system.md`, `03-runtime/12-provider-config-schema.md`, `03-runtime/13-model-catalog-and-selection.md`, `04-ux/06-settings-ia.md`.
 - **Acceptance**: B (model configuration), F (provider persistence), Security.
 - **Milestone**: M2.
@@ -4641,13 +4644,13 @@ window; opening a normal panel afterward must still work.
 
 #### E2E-032: Backend crash triggers supervised restart
 
-- **Preconditions**: App running; host-core and sidecar healthy.
-- **Steps**: 1) Kill the host-core (or sidecar) process externally. 2) Observe app behavior.
+- **Preconditions**: App running; Python Host and sidecar healthy.
+- **Steps**: 1) Kill the Python Host (or sidecar) process externally. 2) Observe app behavior.
 - **Expected**: In-flight RPCs fail fast (no long hang); `hostStatus` shows degraded then restored; child restarts with backoff; after 3 failed restarts in 2 minutes the app stays degraded with a visible fatal status. Repeat the kill with the main window closed: the crash is still logged (with the child's last stderr lines), the child still restarts, and no unhandled renderer-send error appears — supervision is independent of a live window.
 - **Specs linked**: `03-runtime/07-process-model.md`
 - **Acceptance**: Quality (main path no crash)
 - **Milestone**: M5
-- **Status**: Automated (`scripts/e2e-supervision.mjs` — SIGKILL host-core, assert restart + healthy RPC)
+- **Status**: Automated (`scripts/e2e-supervision.mjs` — SIGKILL Python Host, assert restart + healthy RPC)
 
 #### E2E-033: Window bounds persist across restart
 

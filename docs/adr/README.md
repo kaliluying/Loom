@@ -50,8 +50,8 @@ Each ADR includes:
 | 0007 | Plugin distribution package format uses .piplug (zip) | Accepted |
 | 0008 | Plugin runtime targets isolation in a separate process | Accepted (Target) |
 | 0009 | English-first globalization | Accepted |
-| 0010 | Use Rust as backend host core | Accepted |
-| 0011 | Freeze host RPC, storage ownership, and mode defaults | Accepted |
+| 0010 | Use Rust as backend host core | Retired by 0347 |
+| 0011 | Freeze host RPC, storage ownership, and mode defaults | Retired by 0347 |
 | 0012 | Universal provider/model coverage via pi-ai + OpenAI-compatible extensibility | Accepted |
 | 0013 | Consolidate settings navigation into four destinations | Superseded in part by 0026 |
 | 0014 | Adopt host-owned storage schema v2 | Accepted |
@@ -393,5 +393,7 @@ Each ADR includes:
 | gen-ui-inline-visualization | [Inline generative UI visualizations](gen-ui-inline-visualization.md) | Accepted (D671) |
 | 0337 | [Keep the request prefix stable across delegation settlements](0337-stable-prompt-prefix-across-delegation.md) | Accepted (supersedes ADR 0279 §9) |
 | 0345 | [Durable Python Host turn queue and cancellation](0345-python-host-durable-turn-queue-and-cancellation.md) | Accepted for implementation |
+| 0346 | [Migrate project groups to Python Host authority](0346-python-project-group-capability-migration.md) | Accepted |
+| 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Accepted |
 
 | model-reasoning-effort-override | [Model reasoning effort override](model-reasoning-effort-override.md) | Proposed |

@@ -119,7 +119,7 @@ export function splitArgs(value: string): string[] {
   return out;
 }
 
-/** Slug host-core will accept: starts with a letter, `[A-Za-z0-9_-]` after. */
+/** Slug the Python Host will accept: starts with a letter, `[A-Za-z0-9_-]` after. */
 export function mcpIdFromLabel(label: string): string {
   const cleaned = label
     .trim()
@@ -211,7 +211,7 @@ function ManagementScope({
   );
 }
 
-/** Client-side mirror of host-core's rules, so the form can explain itself. */
+/** Client-side mirror of the Host rules, so the form can explain itself. */
 export function mcpDraftError(draft: McpDraft): string | null {
   if (!draft.id.trim()) return "extensions.mcp.errorId";
   if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(draft.id.trim())) return "extensions.mcp.errorIdShape";

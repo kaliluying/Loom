@@ -351,7 +351,7 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   return result.data;
 }
 
-/** One chat-started background command reported by host-core. */
+/** One chat-started background command reported by the Python Host. */
 export type BackgroundTaskSummary = {
   id: string;
   sessionId: string;
@@ -1383,7 +1383,7 @@ export const api = {
   /**
    * Import each candidate through `skills.import` one at a time. `mode`
    * defaults to `"copy"`; a `dir` shape sends its `rootDir` as the source
-   * path so host-core knows it is a `<name>/SKILL.md` skill.
+   * path so the Host knows it is a `<name>/SKILL.md` skill.
    */
   runExternalSkillsImport: (payload: ExternalSkillImportPayload) =>
     invoke<ExternalSkillImportRunResult>(IPC.invoke.skillImportRun, payload),

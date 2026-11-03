@@ -213,7 +213,7 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/gen-ui",
       to: "gen-ui",
     },
-    // Bundled first-party plugins, for the same reason: host-core reads their
+    // Bundled first-party plugins, for the same reason: the Python Host reads their
     // manifests from disk and the views are loaded as file:// pages (ADR 0105).
     {
       from: "resources/plugins",

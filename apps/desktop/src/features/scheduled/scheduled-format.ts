@@ -85,7 +85,7 @@ export function lastAttemptAt(task: ScheduledTask): string | null {
 /**
  * Elapsed minutes an `interval` task waits between runs, as stored. Mirrors
  * `INTERVAL_MIN_MINUTES` / `INTERVAL_MAX_MINUTES` in
- * `crates/host-core/src/scheduled/timing.rs`, which stays authoritative: the
+ * Python Host's scheduled timing validation, which stays authoritative: the
  * host refuses to arm anything outside this range.
  */
 export const SCHEDULED_INTERVAL_MINUTES = { min: 5, max: 1440 } as const;

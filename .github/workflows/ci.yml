@@ -35,8 +35,13 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - uses: astral-sh/setup-uv@v5
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Prepare Python Host
+        run: uv sync --locked --directory apps/python-host
 
       - name: Build workspace packages
         run: pnpm build:js
@@ -59,25 +64,8 @@ jobs:
       - name: Unit tests
         run: pnpm -r --if-present test
 
-  rust:
-    name: Rust host-core format / lint / test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features
-
-      - name: Test
-        run: cargo test -p host-core --locked
+      - name: Python Host tests
+        run: uv run --locked --directory apps/python-host pytest -q
 
   trusted-extensions-e2e:
     name: Trusted extensions Electron E2E
@@ -93,9 +81,7 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
 
       - name: Install virtual display
         run: |
@@ -104,6 +90,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Prepare Python Host
+        run: uv sync --locked --directory apps/python-host
 
       - name: Install Electron binary
         run: pnpm --filter @pi-desktop/desktop exec install-electron

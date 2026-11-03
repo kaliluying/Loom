@@ -57,7 +57,7 @@ export const DESKTOP_PRINCIPAL: Principal = {
 /**
  * Electron Main's adapter around the local Agent Host module (rollout R1,
  * D374/D375). The module wraps the existing registered IPC handlers through
- * `invokeIpc` rather than the renderer, `host.proxy`, or host-core RPC, so the
+ * `invokeIpc` rather than the renderer, `host.proxy`, or Python Host RPC, so the
  * local permission and persistence behavior is reused unchanged. Later steps
  * move handler logic into the module; the wire contract does not change.
  */
@@ -208,7 +208,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
   };
 
   // Session reads and the persisted turn queue (schema v15, ADR 0213) go
-  // straight to host-core.
+  // straight to the Python Host.
   const sessions = createHostSessionPort(options.getHost);
   const queueStore = createHostQueueStore(options.getHost);
 

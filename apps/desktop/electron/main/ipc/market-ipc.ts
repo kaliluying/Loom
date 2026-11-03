@@ -105,7 +105,7 @@ export function registerMarketIpc({
   });
 
   // Public reviews are read anonymously through the host: the renderer names
-  // plugin ids or one query, and host-core owns the trusted center origin,
+  // plugin ids or one query, and the Python Host owns the trusted center origin,
   // the bounds, and the error mapping. Nothing here authenticates or mutates.
   handle(IPC.invoke.marketReviewSummaries, async (payload?: { pluginIds?: unknown }) => {
     if (!host) throw new Error("host unavailable");

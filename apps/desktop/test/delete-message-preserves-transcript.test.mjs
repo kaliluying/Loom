@@ -62,7 +62,7 @@ test("sessionReplaceMessages and sessionActivateRevision share one rewrite bound
 });
 
 test("mergeLiveSessionMessages preserves live AI outputs when backend disk is missing them, and only deleted turn is removed", () => {
-  // Simulate backend host-core having only user messages persisted (e.g. outbox was pending or full)
+  // Simulate the backend having only user messages persisted (e.g. outbox was pending or full)
   const durableMessages = [
     { id: "u1", role: "user", content: "first task", status: "complete" },
     { id: "u2", role: "user", content: "second task", status: "complete" },

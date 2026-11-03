@@ -2,15 +2,15 @@
 
 ## 1. Goal
 
-Store provider credentials and future sensitive tokens safely under Rust host ownership, with zero raw secret leakage to renderer logs/UI persistence.
+Store provider credentials and future sensitive tokens safely under Python Host ownership, with zero raw secret leakage to renderer logs/UI persistence.
 
 ## 2. Ownership
 
 | Concern | Owner |
 |---|---|
-| secret write/read/delete | Rust host-core |
+| secret write/read/delete | Python Host |
 | secret metadata index | SQLite `secrets_meta` |
-| OS secure storage integration | Rust host-core |
+| OS secure storage integration | Python Host |
 | vendor-account login/refresh orchestration | Electron main (`oauth.ts`) |
 | renderer knowledge | `hasSecret` / `hasOauth` booleans and a non-secret account label |
 
@@ -177,7 +177,7 @@ Request auth flows one way only:
 2. Per request, the runtime calls the host-proxy method
    `provider.resolveAuth` with `{ sessionId, providerId }`.
 3. Electron main answers it locally — the call is **never forwarded to
-   host-core** — after checking the pair against the per-launch binding table.
+   Python Host** — after checking the pair against the per-launch binding table.
    An unbound provider fails with `PROVIDER_NOT_BOUND`.
 4. The reply is a short-lived `ModelAuth` (`apiKey`, `headers`, `baseUrl`),
    refreshed under the store lock only when it has expired.

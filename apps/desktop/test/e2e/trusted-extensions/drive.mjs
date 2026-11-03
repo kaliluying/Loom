@@ -60,20 +60,13 @@ function readRequests() {
     .map((line) => JSON.parse(line));
 }
 
-async function waitForTurn(sessionId, turnId, timeoutMs = 60_000) {
+async function waitForTurn(sessionId, turnId, userText, timeoutMs = 60_000) {
   if (typeof turnId !== "string" || !turnId) throw new Error("prompt was not accepted with a turn id");
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const status = await tool("pi_agent_status", { sessionId });
-    const runtimeStatus = status?.status ?? status;
-    if (runtimeStatus?.currentTurnId === turnId && runtimeStatus.isRunning === false) return status;
-    await sleep(500);
-  }
-  throw new Error(`turn ${turnId} did not finish`);
+  return waitForReply(sessionId, userText, timeoutMs);
 }
 
-async function waitForReply(sessionId, userText) {
-  const deadline = Date.now() + 10_000;
+async function waitForReply(sessionId, userText, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
   let lastSummary = [];
   while (Date.now() < deadline) {
     const detail = await tool("pi_session_get", { id: sessionId });
@@ -102,8 +95,7 @@ check("session created", !!sessionId, sessionId);
 
 // 1) tool + hooks (E2E-242)
 const firstPrompt = await tool("pi_agent_prompt", { sessionId, content: "please add 20 and 22" });
-await waitForTurn(sessionId, firstPrompt?.turnId);
-const firstReply = await waitForReply(sessionId, "please add 20 and 22");
+const firstReply = await waitForTurn(sessionId, firstPrompt?.turnId, "please add 20 and 22");
 let requests = readRequests();
 const fxCall = requests.some((request) => request.payload.messages.some((message) =>
   message.role === "assistant" && message.tool_calls?.some((call) => call.function?.name === "fx_add")));
@@ -122,8 +114,7 @@ check("hooks log has session_start, tool_call fx_add, tool_result, turn_end", ((
 
 // 2) tool_call block (E2E-242)
 const bashPrompt = await tool("pi_agent_prompt", { sessionId, content: "run bash please" });
-await waitForTurn(sessionId, bashPrompt?.turnId);
-const bashReply = await waitForReply(sessionId, "run bash please");
+const bashReply = await waitForTurn(sessionId, bashPrompt?.turnId, "run bash please");
 requests = readRequests();
 const blockedBashResult = requests.flatMap((request) => request.payload.messages).find((message) =>
   message.role === "tool" && String(message.content).includes("E2E blocked bash"));
@@ -242,7 +233,7 @@ await tool("pi_session_configure", {
   confirm: true,
 });
 const oauthTurn = await tool("pi_agent_prompt", { sessionId, content: "use the signed-in plugin OAuth provider" });
-await waitForTurn(sessionId, oauthTurn?.turnId);
+await waitForTurn(sessionId, oauthTurn?.turnId, "use the signed-in plugin OAuth provider");
 requests = readRequests();
 const oauthRequest = [...requests].reverse().find((request) =>
   request.payload?.model === "oauth-stub-1" && request.headers?.authorization === "Bearer refreshed-plugin-access",
@@ -402,8 +393,7 @@ check("the session binding is persisted under the extension-agent id", boundProv
 // The next turn must reload the extension and run through the plugin's own
 // transport instead of a host adapter.
 const ownTransportPrompt = await tool("pi_agent_prompt", { sessionId, content: "say hi through your own transport" });
-await waitForTurn(sessionId, ownTransportPrompt?.turnId);
-const pluginAssistant = await waitForReply(sessionId, "say hi through your own transport");
+const pluginAssistant = await waitForTurn(sessionId, ownTransportPrompt?.turnId, "say hi through your own transport");
 check("the plugin's own stream served the turn", /plugin-transport-ok/.test(pluginAssistant?.content ?? ""), pluginAssistant?.content);
 
 // registerProvider is the upstream compatibility alias: the same plugin-owned
@@ -413,8 +403,7 @@ check("agent_model selects the alias provider's model", aliasRun?.ok === true, J
 const aliasLine = lastLine("agent_model setModel=");
 check("the alias registers the same plugin-owned shape", /setModel=true model=cc-alias-1 provider=extension-agent:/.test(aliasLine), aliasLine);
 const aliasPrompt = await tool("pi_agent_prompt", { sessionId, content: "say hi through the alias" });
-await waitForTurn(sessionId, aliasPrompt?.turnId);
-const aliasAssistant = await waitForReply(sessionId, "say hi through the alias");
+const aliasAssistant = await waitForTurn(sessionId, aliasPrompt?.turnId, "say hi through the alias");
 check("the alias provider's transport served the turn", /alias-transport-ok/.test(aliasAssistant?.content ?? ""), aliasAssistant?.content);
 
 console.log("RESULTS " + JSON.stringify(results));

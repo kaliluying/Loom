@@ -4,9 +4,9 @@
 // the permissions its manifest declares.
 import { cpSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Host } from "../../../../../scripts/e2e/host.mjs";
+import { PythonHost } from "../../../../../scripts/e2e/host.mjs";
 
-export async function seed({ hostBin, dataDir, runRoot, labDir, stubPort }) {
+export async function seed({ pythonExecutable, dataDir, runRoot, labDir, stubPort }) {
   const project = join(runRoot, "project");
   const pluginDir = join(runRoot, "plugins", "ui-slots-lab");
   mkdirSync(project, { recursive: true });
@@ -14,7 +14,7 @@ export async function seed({ hostBin, dataDir, runRoot, labDir, stubPort }) {
   // The dev plugin is watched from its directory: load a copy, not the repo.
   cpSync(labDir, pluginDir, { recursive: true });
 
-  const host = new Host(hostBin, dataDir);
+  const host = new PythonHost(pythonExecutable, dataDir);
   await host.start();
   try {
     const created = await host.call("providers.create", {

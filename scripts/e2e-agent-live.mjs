@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DesktopAgentRuntime } from "../packages/agent-runtime/dist/runtime.js";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const dataDir = mkdtempSync(join(tmpdir(), "pi-agent-live-"));
 // No defaults on purpose: this script sends a real prompt with a real key, so
@@ -24,17 +24,17 @@ const API_KEY = process.env.PI_DESKTOP_TEST_API_KEY;
 const BASE_URL = process.env.PI_DESKTOP_TEST_BASE_URL;
 const MODEL = process.env.PI_DESKTOP_TEST_MODEL;
 
-let hostBin;
+let pythonExecutable;
 try {
-  hostBin = resolveHostBinary();
+  pythonExecutable = resolvePythonHostExecutable();
 } catch (error) {
-  console.error(error instanceof Error ? error.message : "host-core binary missing");
+    console.error(error instanceof Error ? error.message : "Python Host interpreter unavailable");
   rmSync(dataDir, { recursive: true, force: true });
   process.exit(1);
 }
 
 const events = [];
-const host = new Host(hostBin, dataDir);
+const host = new PythonHost(pythonExecutable, dataDir);
 let runtime;
 let durableTurnId;
 try {

@@ -4,7 +4,7 @@
 - Date: `2026-10-08`
 - Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + protocol v11 + schema v16 + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + app update delivery + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
-- Backend policy: **Rust host core + pi agent sidecar**
+- Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347)
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
 > (D001–D033). `0.4.0` absorbs the Codex visual-parity decision series
@@ -107,6 +107,12 @@
 > inline card and host pending state remain open until an explicit decision,
 > cancellation, or process shutdown; per-tool execution timeouts remain.
 
+> ADR 0347 retires the frozen Rust Host implementation. Supported macOS/Linux
+> Desktop builds use Python Host as the sole local Host and SQLite owner; the
+> legacy `pi.sqlite` database and JSONL transcripts are migrated from a
+> consistent copy without modifying or deleting the originals. Local Windows
+> Host support remains unsupported.
+>
 > The current post-baseline amendments add the P0/P1 host-owned plugin session
 > API, explicit project ids, host-owned session refresh, and the opt-in local MCP
 > control plane. Protocol v11 and schema v16 remain authoritative. The local
@@ -123,12 +129,13 @@
 4. UI language default: **English**
 5. Docs / issues / commits language: **English primary**
 6. Agent engine: **pi (`pi-ai` + `pi-agent-core`)**
-7. Backend host core: **Rust**
+7. Backend Host: **Python Host**; the original Rust Host decision is retired
+   by ADR 0347
 8. Agent loop location: **Node/TypeScript pi sidecar** (not renderer)
 9. Electron main role: **thin orchestrator**
 10. Bridge: **preload IPC only for renderer**
-11. Host services transport: **Rust sidecar + stdio JSON-RPC (NDJSON)**
-12. Storage ownership: **Rust host-core owns SQLite exclusively**
+11. Host services transport: **authenticated local gRPC over Unix socket**
+12. Storage ownership: **Python Host owns its SQLite database exclusively**
 13. MVP domain: **local coding agent**
 14. Default mode: **Agent**
 15. Product operating selector: **Agent | Plan**; the internal `page = "chat"`
@@ -160,7 +167,7 @@
 33. Error model: **shared AppError code registry**
 34. Provider coverage: **universal via pi-ai native + OpenAI-compatible + custom**
 35. Model policy: **no closed allowlist; models.dev chat metadata, live account IDs, generic unknown IDs, and free-form model IDs**
-36. Provider storage: **Rust SQLite configs + OS secret store references**
+36. Provider storage: **Python Host SQLite configs + OS secret store references**
 37. Secrets backend: **safeStorage primary + encrypted file fallback**
 38. Workspace ignore: **denylist + defaults + `.pi-desktopignore`**
 39. Tool result limits: **per-tool budgets (128KB / 4000 lines search, 96KB / 4000 lines shell); `truncated` only when a result is cut short**
@@ -188,7 +195,7 @@
     `EnterPlanMode` and `SubmitPlan`; Write/Edit/plugin and
     unknown tools are denied. Bash follows `ask`, `accept-edits`, or `auto`, so
     Plan is planning intent, not a strict read-only security profile.**
-45. Plan checkpoint: **`SubmitPlan(title, markdown, question)` causes host-core
+45. Plan checkpoint: **`SubmitPlan(title, markdown, question)` causes Python Host
     to preserve the exact Markdown bytes in a new unique
     `<workspaceRoot>/.pi/plan/*.md` artifact, while title/question remain
     structured fields in the existing `plan_approvals` row. The row records the

@@ -131,7 +131,7 @@ must never be built with `zip` or another shell tool.
 
 ## 6. Agent tools
 
-Three tools are served from Electron main (host-core never sees them), each
+Three tools are served from Electron main (Python Host never sees them), each
 resolving its `directory` argument against the session's workspace root and
 refusing to escape it:
 
@@ -175,7 +175,7 @@ restarts: the folder is picked once, not once per edit.
 - A failed reload (syntax error, invalid manifest) leaves the plugin unloaded
   but still watched, so the save that fixes it recovers the plugin. The failure
   is reported as a toast plus a plugin-changed event; the registry row does not
-  currently move to `load_error`, because host-core has no RPC for a
+  currently move to `load_error`, because Python Host has no RPC for a
   runtime-side load failure.
 - Watchers are released on unload, disable, uninstall and quit, and are capped
   at 16 plugins; past the cap the app logs and edits need a manual reload.

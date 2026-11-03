@@ -9,7 +9,7 @@ import type { SessionWorktreeSummary } from "./worktree.js";
 /**
  * Which authority owns a session's transcript.
  *
- * - `desktop`: this desktop's own host-core (the default; older hosts omit the
+ * - `desktop`: this desktop's own Python Host (the default; older hosts omit the
  *   field and it is normalized to `desktop`).
  * - `pi-native`: an imported Pi CLI session, read-mostly.
  */

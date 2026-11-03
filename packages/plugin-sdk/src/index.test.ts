@@ -137,7 +137,7 @@ describe("validateManifest", () => {
     expect(validateManifest({ ...granted, rendererActions: ["plugin.call"] }).error).toMatch(
       /require manifest\.renderer/,
     );
-    // Empty whitelists declare nothing, exactly as host-core reads them.
+    // Empty whitelists declare nothing, exactly as the Host reads them.
     expect(validateManifest({ ...base, rendererActions: [] }).ok).toBe(true);
     expect(validateManifest({ ...granted, renderer: "../renderer.js" }).error).toMatch(
       /manifest\.renderer.*\.\./,

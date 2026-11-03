@@ -33,10 +33,7 @@ const marketPanelSrc = readFileSync(
 const settingsPageSrc = readSettingsSourceSync();
 const electronMainSrc = readMainSourceSync();
 const hostCapabilitySources = [
-  readFileSync(join(here, "../../../crates/host-core/src/agent_capabilities.rs"), "utf8"),
-  readFileSync(join(here, "../../../crates/host-core/src/user_skills.rs"), "utf8"),
-  readFileSync(join(here, "../../../crates/host-core/src/mcp_servers.rs"), "utf8"),
-  readFileSync(join(here, "../../../crates/host-core/src/user_subagents.rs"), "utf8"),
+  readFileSync(join(here, "../../python-host/pi_host/store.py"), "utf8"),
 ].join("\n");
 const styles = await loadStyles();
 const allSources = [
@@ -176,7 +173,7 @@ test("skill import is one native file and physically targets the selected level"
   assert.match(handler, /path: picked\.filePaths\[0\]/);
   assert.match(handler, /currentHost\.call\("skills\.import"/);
   assert.match(settingsComponents.get("AgentSkillsPage.tsx"), /api\.importUserSkill\(/);
-  assert.match(hostCapabilitySources, /fs::copy\(source, target\)/);
+  assert.match(hostCapabilitySources, /shutil\.copy2\(source, target\)/);
 });
 
 test("MCP management reuses the modal and validates its locked id and transport branches", () => {
@@ -202,9 +199,8 @@ test("MCP management reuses the modal and validates its locked id and transport 
 });
 
 test("project records shadow global records before disabled records are filtered", () => {
-  assert.match(hostCapabilitySources, /existing\.id != record\.id/);
-  assert.match(hostCapabilitySources, /if record\.enabled \{/);
-  assert.match(hostCapabilitySources, /record\.name\.eq_ignore_ascii_case/);
+  assert.match(hostCapabilitySources, /merged\[record\["name"\]\.lower\(\)\] = record/);
+  assert.match(hostCapabilitySources, /item for item in merged\.values\(\) if item\["enabled"\]/);
 });
 
 test("subagents are global-only and use the agents root", () => {
@@ -218,7 +214,7 @@ test("subagents are global-only and use the agents root", () => {
   assert.match(helper, /level: "global"/);
   assert.match(page, /api\.subagentCatalog|fetchSubagentPageData/);
   assert.match(electronMainSrc, /IPC\.invoke\.subagentList/);
-  assert.match(hostCapabilitySources, /capability_dir\(CapabilityLevel::Global, None, "subagents"\)/);
+  assert.match(hostCapabilitySources, /_capability_root\("global", "", "subagents"\)/);
 });
 
 test("capability implementation does not use legacy .pi capability roots", () => {
@@ -230,9 +226,10 @@ test("capability implementation does not use legacy .pi capability roots", () =>
     hostCapabilitySources,
   ].join("\n");
   assert.doesNotMatch(implementation, /\.pi\/(?:agents|skills|mcp)/);
-  assert.match(implementation, /~\/\.agents\/skills/);
-  assert.match(implementation, /~\/\.agents\/servers/);
-  assert.match(implementation, /~\/\.agents\/subagents/);
+  assert.match(implementation, /Path\.home\(\) \/ "\.agents"/);
+  assert.match(implementation, /"skills"/);
+  assert.match(implementation, /"servers"/);
+  assert.match(implementation, /"subagents"/);
 });
 
 test("agent capability styling uses design tokens and supports reduced motion", () => {

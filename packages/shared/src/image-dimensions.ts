@@ -11,7 +11,7 @@
 /**
  * Longest image edge, in pixels, admitted into a provider request. Anthropic
  * documents 8000 px as a hard rejection limit; other vision endpoints reject
- * or fail on far smaller extremes. Host-core's Read tool mirrors this value.
+ * or fail on far smaller extremes. The Python Host's Read tool mirrors this value.
  */
 export const MAX_INLINE_IMAGE_EDGE_PX = 8000;
 

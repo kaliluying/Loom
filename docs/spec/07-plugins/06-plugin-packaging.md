@@ -4,7 +4,7 @@
 
 Development loading references a local directory whose root contains
 `manifest.json`; it does not copy the source. Installed directories and
-marketplace packages are managed by Rust host-core. The desktop runtime loads
+marketplace packages are managed by Python Host. The desktop runtime loads
 an entry only after the install/load path has reviewed the manifest and grants.
 
 A distribution `.piplug` is a **store-only ZIP (compression method 0)**.
@@ -71,7 +71,7 @@ review; automatic update must not silently expand them. Refer to
 
 ## 6. Uninstall
 
-The runtime first unloads the plugin and withdraws its contributions. Host-core
+The runtime first unloads the plugin and withdraws its contributions. Python Host
 removes the registry row, managed installed code, private data, and legacy
 per-plugin log file by default. A development source directory is retained.
 Bundled plugin ids cannot be uninstalled, including after a marketplace update;
@@ -99,5 +99,5 @@ The plugin center independently resolves and verifies the source claim.
 ## 8. Implementation evidence
 
 - `packages/plugin-devkit/src/{check,walk,pack,publish,cli}.ts` and their tests
-- `crates/host-core/src/plugins/{install,manifest,validation,registry}.rs`
+- `apps/python-host/pi_host/plugins.py`
 - [Author release workflow](../../plugin-development.md#9-check-pack-and-install)

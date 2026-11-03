@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getModuleDirectory } from "./module-path.ts";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import { ErrorCodes } from "@pi-desktop/shared";
 import type {
   ToolArtifactMetadata,
   ToolArtifactReadInput,
@@ -1738,7 +1739,9 @@ export class PythonHostClient {
           const details = (error as any).details;
           const code = (error as any).code;
           const enriched = Object.assign(error, {
-            errorCode: details || String(code),
+            errorCode: code === grpc.status.UNAVAILABLE
+              ? ErrorCodes.HOST_UNAVAILABLE
+              : details || String(code),
           });
           reject(enriched);
         } else resolve(response as T);

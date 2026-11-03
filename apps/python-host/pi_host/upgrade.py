@@ -127,6 +127,7 @@ def upgrade_rust_database(
     db_path: Path | str,
     *,
     acquire_lock: bool = True,
+    sessions_dir: Path | str | None = None,
     fault_injector: Callable[[str, str], None] | None = None,
 ) -> dict[str, Any]:
     """
@@ -226,7 +227,7 @@ def upgrade_rust_database(
             project_by_id = {row["id"]: row for row in projects_rows}
 
             # Read transcript files and compactions
-            sessions_dir = db_path.parent / "sessions"
+            sessions_dir = Path(sessions_dir) if sessions_dir is not None else db_path.parent / "sessions"
             session_transcripts: dict[str, list[dict[str, Any]]] = {}
             session_compactions: dict[str, list[dict[str, Any]]] = {}
 

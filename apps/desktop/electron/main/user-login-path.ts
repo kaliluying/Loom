@@ -3,7 +3,7 @@
  *
  * Finder/Dock starts the app with `/usr/bin:/bin:/usr/sbin:/sbin`. MCP stdio
  * spawn uses `shell: false` and that PATH, so `uvx`/`npx` from Homebrew/nvm
- * become `ENOENT`. Host-core already probes the login shell for Bash
+ * become `ENOENT`. The Python Host already probes the login shell for Bash
  * (ADR 0045); stdio MCP lives in Electron main and needs the same PATH.
  */
 import { spawnSync } from "node:child_process";

@@ -1,8 +1,11 @@
 # 插件评论测试计划（桌面端）
 
+> 历史说明：本计划中的 Rust/host-core 命令和证据是已退役实现的记录，不是当前发布门禁。
+> 当前桌面主机是 Python Host；JavaScript 评论测试仍是此功能面的有效证据。
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/plugin-reviews-test-plan) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
-面向只读公开插件评论面的可携带、由仓库承载的测试计划：共享类型、host-core
+面向只读公开插件评论面的可携带、由仓库承载的测试计划：共享类型、Python Host
 RPC/HTTP 客户端、Electron IPC 桥、渲染器数据层、已安装网格/详情面板 UI、评论抽屉、
 语言覆盖与 Electron 夹具。
 
@@ -84,7 +87,7 @@ cargo clippy -p host-core --all-targets
 已知无关的 clippy 警告（warn 级）：`crates/host-core/src/transcripts.rs:893`
 `clippy::filter_next`。
 
-### 2.4 完整 host-core 套件背景
+### 2.4 完整 Python Host 套件背景
 
 ```powershell
 cargo test -p host-core --bin pi-desktop-host-core
@@ -150,7 +153,7 @@ node scripts/e2e-plugin-detail-focus.mjs       # detail-sheet focus interplay
 
 ### 3.3 Host RPC —— `plugin_reviews_rpc_tests.rs`
 
-前置条件：一个夹具 HTTP 服务器在回环 origin 上扮演可信中心；host-core 通过真实请求
+前置条件：一个夹具 HTTP 服务器在回环 origin 上扮演可信中心；Python Host 通过真实请求
 处理器驱动。
 
 | ID | 测试（逐字） | 预期断言 | 状态 |

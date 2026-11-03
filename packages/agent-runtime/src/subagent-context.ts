@@ -2,9 +2,9 @@
  * A delegate's own context budget: turn-boundary compaction, degradation, and
  * the terminal overflow a parent can act on (ADR 0299, decisions 2-6).
  *
- * The session compacts through durable checkpoints owned by host-core; a
+ * The session compacts through durable checkpoints owned by the Python Host; a
  * delegate compacts only its in-memory model context for the duration of its
- * run (ADR 0299, Consequences). Nothing in this module writes to host-core,
+ * run (ADR 0299, Consequences). Nothing in this module writes to the Python Host,
  * the transcript, or the parent's context: the input is the delegate agent's
  * message list, and the output is the replacement list the run installs.
  *

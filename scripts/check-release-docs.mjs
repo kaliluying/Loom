@@ -8,9 +8,8 @@
  *   node scripts/check-release-docs.mjs <version>   # check against an explicit version
  *
  * Checks (D260, docs/spec/06-delivery/06-release-runbook.md section 4.1):
- *   1. Workspace version surfaces agree: every workspace package.json,
- *      [workspace.package] in Cargo.toml, the host-core Cargo.lock entry, and
- *      APP_VERSION in packages/shared/src/protocol.ts.
+ *   1. Workspace package.json versions and APP_VERSION in
+ *      packages/shared/src/protocol.ts agree.
  *   2. apps/desktop/resources/models.dev/api.json parses as a provider catalog.
  *   3. packages/shared/src/changelog*.ts has an entry for the version under
  *      every shipped locale, newest-first, with matching highlight counts.
@@ -72,8 +71,6 @@ for (const relPath of packageFiles) {
 }
 
 for (const [relPath, pattern, label] of [
-  ["Cargo.toml", /\[workspace\.package\][\s\S]*?\bversion = "([^"]+)"/, "[workspace.package] version"],
-  ["Cargo.lock", /name = "host-core"\nversion = "([^"]+)"/, "host-core version"],
   ["packages/shared/src/protocol.ts", /export const APP_VERSION = "([^"]+)"/, "APP_VERSION"],
 ]) {
   const found = read(relPath).match(pattern)?.[1];

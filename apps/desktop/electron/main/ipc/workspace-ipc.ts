@@ -139,7 +139,7 @@ export function registerWorkspaceIpc({
     }
     if (!host || !host.isAvailable()) throw new Error("host unavailable");
     // Python owns local groups only after a successful migration. Until then,
-    // keep the existing Rust path usable rather than breaking project IPC.
+    // keep the existing Host path usable rather than breaking project IPC.
     return host as unknown as ProjectGroupHost;
   };
 
@@ -843,7 +843,7 @@ export function registerWorkspaceIpc({
 
   /**
    * The session's own scratch directory (ADR 0124), or null when the session
-   * is not known. host-core owns that layout, so it is asked rather than
+   * is not known. The Python Host owns that layout, so it is asked rather than
    * re-derived here.
    */
   const sessionScratchRoot = async (

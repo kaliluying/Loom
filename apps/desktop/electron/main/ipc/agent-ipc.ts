@@ -610,7 +610,7 @@ export function registerAgentIpc({
     );
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
     // A lost reply is not the sidecar's verdict: the sidecar keeps summarizing
-    // and persists the checkpoint through host-core, so the durable record
+    // and persists the checkpoint through the Python Host, so the durable record
     // decides whether this manual compaction succeeded (issue #795).
     const startedWith = compactionRecordId(detail.session);
     let result: unknown;

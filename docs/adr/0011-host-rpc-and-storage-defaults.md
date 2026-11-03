@@ -1,6 +1,6 @@
 # ADR 0011: Freeze host RPC, storage ownership, and mode defaults
 
-- Status: Accepted; mode-profile clause superseded in part by ADR 0053;
+- Status: Retired by ADR 0347; mode-profile clause superseded in part by ADR 0053;
   permission-timeout clause amended by ADR 0310
 - Date: 2026-07-25
 

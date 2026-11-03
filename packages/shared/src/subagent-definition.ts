@@ -59,7 +59,7 @@ export type SubagentDefinition = {
   /**
    * Permission scope for the delegate's tool calls (ADR 0089). `inherit`
    * follows the session's effective mode; the other values override it for the
-   * delegate's calls only, with host-core's external-path gate still in force
+   * delegate's calls only, with the Python Host's external-path gate still in force
    * (a delegate never unlocks paths outside the workspace and scratch roots).
    */
   permission?: SubagentPermission;

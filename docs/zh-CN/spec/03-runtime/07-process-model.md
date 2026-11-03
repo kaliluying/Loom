@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/07-process-model) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前桌面边界：** macOS/Linux Desktop 只使用 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 负责保留的本地特权能力，不提供远程服务。
+> **当前桌面边界：** 支持的 macOS/Linux Desktop 只使用 Python Host，由其独占 SQLite；Rust Host 已退役，不存在回退实现。本地 Windows Desktop 路径不支持。
 
 ## 1. 流程
 
@@ -73,14 +73,14 @@ queued/running `plan_approvals` 执行状态已中断并中止它们
 |---|---|
 | Renderer 崩溃 | 重新加载窗口，保留 host/agent 进程；同一主机重新加载仅恢复实时待处理的 Plan/Goal 批准及其截止日期，而不是终端卡 |
 | Python Host 崩溃 | 将应用程序标记为降级、中断 pending/queued/running 审批工作、将待处理会话保留在其合同模式（Plan 或 Goal）中并将已批准的会话保留在 Agent 中、尝试重新启动主机并关闭活动会话失败 |
-| Node 代理崩溃 | 中止活动轮次和实时批准 waiters/queue 条目，在合同模式下保留待处理会话，在 Rust 中保留已批准的 Agent 模式，重新启动 sidecar，并且从不重播执行；sidecar 退出时对其 stderr 尾部做分类——V8 堆耗尽横幅使所属回合以 `AGENT_SIDECAR_OOM` 收尾，其他意外退出以 `AGENT_SIDECAR_CRASHED` 收尾（issue #1077） |
+| Node 代理崩溃 | 中止活动轮次和实时批准 waiters/queue 条目，在合同模式下保留待处理会话，在 Python Host 中保留已批准的 Agent 模式，重新启动 sidecar，并且从不重播执行；sidecar 退出时对其 stderr 尾部做分类——V8 堆耗尽横幅使所属回合以 `AGENT_SIDECAR_OOM` 收尾，其他意外退出以 `AGENT_SIDECAR_CRASHED` 收尾（issue #1077） |
 | Electron 主要崩溃 | 完整的应用程序退出 |
 
 Crashpad 在 `ready` 之前以本地模式启动（`uploadToServer: false`），转储放在
 `<data_dir>/crash-dumps`（D602），因此 `PI_DESKTOP_DATA_DIR` profile 不会与
 其它安装共用转储。下一次持有单实例锁的启动会为新于 `crash-dumps.json` 的
 转储写一条诊断记录。Crashpad 记录 Chromium 进程崩溃（main、renderer、GPU、
-utility）；应用已经恢复的 renderer 崩溃仍会留下转储，并记为 warn。host-core
+utility）；应用已经恢复的 renderer 崩溃仍会留下转储，并记为 warn。Python Host
 与 sidecar 崩溃仍走本节的监督器路径以及 `host` / `agent` 日志通道。
 
 断开的 stdout/stderr（`EPIPE`/`EIO`）不是主进程崩溃。Main 会忽略这些写入，
@@ -95,14 +95,14 @@ utility）；应用已经恢复的 renderer 崩溃仍会留下转储，并记为
 （`TypeError: Cannot convert argument to a ByteString`），常见于 Windows 系统
 代理或网关注入 Unicode 头。下一次 `net.fetch` 或更新检查不得再弹出该原生框。
 
-Linux 打包的 host-core 在 Ubuntu 22.04 上构建，需要 glibc 2.35 或更高版本
+打包的 Python Host runtime 要求 glibc 2.35 或更高版本
 （Ubuntu 22.04、Debian 12、Fedora 36+）。更低的 glibc 是致命 host 状态，而不是
 重启循环：界面会列出这些发行版，而不是只显示“无法连接本地服务”。Linux 标签
-作业不得换用会抬高所需 glibc 的更新 runner。
+Linux release 作业使用 Ubuntu 22.04 runner 固定此版本下限。
 
 另有两种启动结果会被明确命名，而不是笼统地当作服务不可用（D380）：
 
-- **降级安装。** 当数据目录的 SQLite schema 比当前构建支持的更新时，host-core
+- **降级安装。** 当数据目录的 SQLite schema 比当前构建支持的更新时，Python Host
   会拒绝打开（stderr 输出 `database schema version N is newer than supported
   M`）。Electron 从退出前的最后一段 stderr 解析该行，首次失败即停止重启循环，
   并推送 `message: "DB_SCHEMA_TOO_NEW"` 且带有两个版本号的 `hostStatus`。横幅
@@ -114,16 +114,16 @@ Linux 打包的 host-core 在 Ubuntu 22.04 上构建，需要 glibc 2.35 或更�
   Apple Silicon）并指向对应下载。arm64 构建在 Intel Mac 上根本无法启动，因此
   只能检测 Intel 构建跑在 Apple Silicon 上这一方向。
 
-不存在本地 Windows Desktop 软件包或 Windows Rust Host 构建。
+不存在本地 Windows Desktop 软件包；Python Host transport 依赖受支持的 macOS/Linux Unix-domain-socket 环境。
 
 监管参数（传输、重启策略与回合生命周期位于 `packages/host-runtime`，ADR 0284；Electron main 适配它们并负责面向渲染层的状态）：
 
 - 子进程退出立即拒绝该子进程的所有正在进行的 RPC（无 130 秒超时等待）。
 - 每个 RPC 都带有有限的传输超时。Bash 与桌面分发的（`plugin_*` / `mcp_*`）工具会
-  叠加 host-core 在报告结果前可能消耗的等待，`agent.compact` 则叠加 sidecar 自身的摘要
+  叠加 Python Host 在报告结果前可能消耗的等待，`agent.compact` 则叠加 sidecar 自身的摘要
   预算——每次尝试的流空转看门狗加上重试退避（**D614**，issue #795）；其余调用使用 130
   秒默认值。绝不要为了迁就某个慢方法而放宽默认值：那会同时掩盖其他调用上真正丢失的回复。
-- 超过 64 MiB 的 NDJSON 请求行以 `LIMIT_EXCEEDED` 应答，不结束 stdin 读取器（ADR 0216）。Electron 在写入 stdin 前拒绝同样大小的载荷（ADR 0217）。
+- Python Host 使用带认证的本地 gRPC socket；gRPC 请求受共享 RPC 大小及期限限制。
 - 使用指数退避 `0.5s → 1s → 2s` 自动重启（上限 4 秒）。
 - 每个孩子最多**每 2 分钟窗口** 3 次重新启动；除此之外，该应用程序
   保持降级并发出 `hostStatus { ok: false, component, fatal: true }`。
@@ -132,12 +132,6 @@ Linux 打包的 host-core 在 Ubuntu 22.04 上构建，需要 glibc 2.35 或更�
   他们到达了现在的桥。
 - 主机持久性追加缓冲在 Electron 主拥有的发件箱中，同时
   主机不可用，并在新的握手后顺序刷新。
-- 主机核心的 stdin/stdout 控制路径每个使用一个专用操作系统线程
-  方向而不是 Tokio 的动态阻塞池。瞬态管道资源
-  重试错误；控制线程创建失败在启动时出现
-  错误，因此操作系统线程压力不会成为未处理的主机恐慌。的
-  login-shell PATH 探测是尽最大努力，如果满足以下条件，则回退到继承的 PATH
-  无法创建其辅助线程。
 - 每次转换时都会通过 `hostStatus` 事件通知 Renderer：
   `{ ok, component?: "host" | "sidecar", restarting?, restarted?, fatal?, message? }`。
 - 每一次仅报告已消失的运输的拒绝 - 在它被拒绝之前被拒绝

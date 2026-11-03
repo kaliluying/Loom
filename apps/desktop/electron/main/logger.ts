@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 // NDJSON file logging per docs/spec/03-runtime/09-logging-and-observability.md.
 // Each channel is split into focused category files instead of one crowded
-// app.log/host.log/agent.log stream. The audit channel lives in host-core
+// app.log/host.log/agent.log stream. The audit channel lives in the Python Host
 // SQLite (see the logging specification's channel notes).
 
 export type LogChannel = "app" | "host" | "agent";

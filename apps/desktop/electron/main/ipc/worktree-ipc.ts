@@ -1,7 +1,7 @@
 /**
  * Isolated-session worktree channels (ADR 0329).
  *
- * A thin pass-through to host-core's `worktree.*` methods: host-core owns every
+ * A thin pass-through to the Python Host's `worktree.*` methods: the Python Host owns every
  * git command and every worktree path. The renderer names a session or a
  * project and never receives a worktree path; "Reveal" resolves the path here
  * and hands it straight to the OS file manager.

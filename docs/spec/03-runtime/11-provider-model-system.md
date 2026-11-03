@@ -34,7 +34,7 @@ We standardize on pi’s multi-provider layer and add product-level configuratio
 
 ```text
 Settings / UI
-  → ProviderConfigStore (Rust host DB)
+  → ProviderConfigStore (Python Host DB)
   → AgentRuntime (Node/pi)
       ├─ built-in vendor providers (via pi-ai)
       ├─ openai-compatible provider
@@ -42,7 +42,7 @@ Settings / UI
   → ModelCatalogService
       ├─ models.dev snapshot (published chat metadata)
       ├─ runtime/provider discovery (IDs only for custom/dynamic models)
-      └─ Rust-owned provider cache
+      └─ Host-owned provider cache
 ```
 
 ## 4. Provider types
@@ -457,7 +457,7 @@ Request auth is resolved **per request**, not at launch:
 sidecar request
   → runtime provider binding (`resolveAuth` injected at launch)
   → host-proxy `provider.resolveAuth` { sessionId, providerId }
-  → Electron main (answered locally, never forwarded to host-core)
+  → Electron main (answered locally, never forwarded to Python Host)
       · binding table check → PROVIDER_NOT_BOUND on a mismatch
       · row-scoped pi-ai `models.getAuth(vendorKey)` → refresh under that row's lock only if expired
   → short-lived ModelAuth { apiKey?, headers?, baseUrl? }

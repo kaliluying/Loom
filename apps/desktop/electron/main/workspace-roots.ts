@@ -88,7 +88,7 @@ export type GroupHost = {
 };
 
 /**
- * Re-read the group records from host-core and report whether the snapshot
+ * Re-read the group records from the Python Host and report whether the snapshot
  * changed. Callers fire this when the snapshot is cold and after any mutation;
  * a host that is gone or answers nothing clears the snapshot rather than
  * keeping a stale one, so a plugin falls back to the single-root payload.

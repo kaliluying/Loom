@@ -1,5 +1,5 @@
 /**
- * Decoders for approved-plan execution records returned by host-core.
+ * Decoders for approved-plan execution records returned by the Python Host.
  * Every shape the host may hand back (bare record, `{ execution }`,
  * `{ executions: [] }`) is normalized into a typed PlanExecution or dropped.
  */

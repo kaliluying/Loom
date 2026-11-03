@@ -250,6 +250,8 @@ def test_shell_argument_validation(tmp_path: Path):
 
         # Invalid timeout
         with pytest.raises(ValueError, match="timeoutMs"):
+            store.execute_shell(session_id, "k", {"command": "echo 1", "timeoutMs": 0}, "k", **scope)
+        with pytest.raises(ValueError, match="timeoutMs"):
             store.execute_shell(session_id, "k", {"command": "echo 1", "timeoutMs": 500}, "k", **scope)
         with pytest.raises(ValueError, match="timeoutMs"):
             store.execute_shell(session_id, "k", {"command": "echo 1", "timeoutMs": 999999999}, "k", **scope)

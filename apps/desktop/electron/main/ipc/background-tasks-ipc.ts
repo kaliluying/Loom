@@ -20,7 +20,7 @@ function backgroundTaskId(payload: unknown): { id: string } {
 }
 
 /**
- * Chat-started background tasks (dev servers, watchers) live in host-core.
+ * Chat-started background tasks (dev servers, watchers) live in the Python Host.
  * Main only relays the three calls; the lifecycle — including app-exit
  * cleanup — is host-owned so a renderer reload never kills a running server.
  */

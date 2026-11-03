@@ -5,8 +5,8 @@
  * E2E-SESSION-list-refresh-keeps-desktop-responsive against 800 synthetic
  * sessions (BOOT_PROBE emitted by electron/main/bootstrap/startup.ts).
  *
- * Prereqs: `pnpm --filter @pi-desktop/desktop build` and a host-core binary
- * (target/debug or target/release, or PI_DESKTOP_HOST_BIN).
+ * Prereqs: `pnpm --filter @pi-desktop/desktop build` and the Python Host
+ * package/runtime (PI_DESKTOP_PYTHON_HOST_BIN can override its interpreter).
  */
 import { spawn } from "node:child_process";
 import { rmSync, existsSync, readFileSync } from "node:fs";

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtemp,mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 const root=await mkdtemp(join(tmpdir(),"pi-scheduled-project-"));
 const project=join(root,"project");await mkdir(project);
-const host=new Host(resolveHostBinary(),join(root,"data"));
+const host=new PythonHost(resolvePythonHostExecutable(),join(root,"data"));
 try {
   await host.start();await host.call("workspace.set",{path:project});
   const {task}=await host.call("scheduled.create",{title:"Review",prompt:"Reply OK",cadence:"hourly",schedule:{hour:0,minute:0,weekday:0}});

@@ -39,7 +39,7 @@
 | Renderer slots, actions, drafts, attachments | `packages/plugin-sdk/src/renderer.ts`, `renderer-composer.ts` |
 | File/network/theme/MCP rules | SDK policy helpers and their unit tests |
 | Templates, checks, packing, submission preparation | `packages/plugin-devkit/src` and its tests |
-| Install, registry, marketplace, ownership | `crates/host-core/src/plugins` |
+| Install, registry, marketplace, ownership | `apps/python-host/pi_host/plugins.py`、`server.py` |
 | Broker dispatch, callbacks, cleanup, events | `apps/desktop/electron/main/plugin-runtime.ts`, `plugin-host-process.mjs` |
 | Panel bridge and command search | `apps/desktop/electron/preload/plugin-panel.ts`, `apps/desktop/electron/main/ipc/market-ipc.ts` |
 | Trusted extension subset | `packages/agent-runtime/src/extensions` and spec 16 |

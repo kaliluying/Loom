@@ -66,12 +66,12 @@
 
 ## 3. 秘密
 
-- 通过 Electron `safeStorage` 加密存储的密钥，由 host-core 管理
+- 密钥由 Python Host 的仅所有者可访问的加密密钥库保存
   （参见 [14 个密钥存储](/zh-CN/spec/03-runtime/14-secrets-storage)）
 - UI 仅显示 configured/not-configured；从不重复关键材料
 - 日志绝不能包含秘密：记录器编辑（键名模式+
-  `sk-` 样式标记模式）位于 Electron main 中，`redact_value` 位于 host-core 中
-  审计写入；通过无秘密泄漏烟雾检查验证
+  `sk-` 样式标记模式）位于 Electron main 中；Python Host 审计记录经过脱敏，
+  并通过无秘密泄漏烟雾检查验证
 - 错误消息不得回显完整按键
 
 ## 4. 工作区沙箱
@@ -79,12 +79,11 @@
 - 文件工具默认仅限于项目根目录；明确的路径
   在会话工作空间之外和临时根目录需要主机权限
   `03-runtime/03-tools-and-permissions.md` 中描述的决策
-- host-core 中的路径规范化 + 根边界检查
-  （`workspace::tests::blocks_escape` 涵盖逃跑尝试）
+- Python Host 强制执行路径规范化和根边界检查
 - 根目录之外的符号链接目标在可检测到时会被拒绝，除非
   显式路径已获得主机权限层批准
 
-Plan 本身并不是工作区安全边界。主机核解决了
+Plan 本身并不是工作区安全边界。Python Host 解析
 每个 `tools.execute` 调用的持久会话模式并应用 Plan 矩阵
 在权限模式、授予、插件风险或 renderer/sidecar 状态之前。 Plan
 拒绝 Write/Edit/plugin/unknown 工具，而 BrowserPreview 是显式的
@@ -93,13 +92,13 @@ CDP 插件工具在 Plan 中仍被拒绝）。 Bash 在 Plan 中仍然可用：�
 接受编辑提示，自动运行而无需确认，并且可能会改变
 工作区或临时目录。用户界面必须说明这种权衡。 `SubmitPlan`
 在新的唯一 `<workspaceRoot>/.pi/plan/*.md` 中保留精确的 Markdown 字节
-通过 host-core 文件，验证根内工件路径，计算 SHA-256
+通过 Python Host 文件，验证根内工件路径，计算 SHA-256
 和字节大小，然后才创建 `plan_approvals` 记录
 结构化 title/question 字段。 Renderer 和 sidecar 状态无法写入或
 替换一个工件。
 
 用户配置的 MCP 服务器提供的工具（`mcp_<serverId>_<tool>`）默认绝不视为低风险：
-host-core 将其归类为 `medium`，并忽略 MCP 服务器为自身声明的任何风险级别。
+Python Host 将其归类为 `medium`，并忽略 MCP 服务器为自身声明的任何风险级别。
 `ask` 和 `accept-edits` 需要审批（`allow-session` 授权在该会话剩余时间内覆盖同一
 工具名，仅保存在内存中），`auto` 自动允许，Plan/Goal 仍然拒绝（D640，ADR `mcp-tool-approval-risk`）。
 
@@ -119,7 +118,7 @@ MCP 市场只接受无凭据的公网 HTTPS 源和目录端点。Main 在每一�
 
 - Bash默认需要确认（风险分级权限卡）；在
   Agent 或 Plan，显式 Auto 可以在不确认的情况下运行它
-- Bash 协议名称保持稳定，但 host-core 选择目录 shell
+- Bash 协议名称保持稳定，但 Python Host 选择目录 shell
 （`windows-powershell`、`windows-pwsh`、`cmd`、`git-bash` 或 `bash`）来自持久化
   `defaultCommandShell` 受平台支持。设置写入拒绝
   unavailable/wrong-platform ID。如果一个坚持的选择后来变成
@@ -139,7 +138,7 @@ MCP 市场只接受无凭据的公网 HTTPS 源和目录端点。Main 在每一�
 
 ## 6. 供应链
 
-- 通过 `pnpm-lock.yaml` / `Cargo.lock` 提交锁定的依赖版本
+- 通过 `pnpm-lock.yaml` / `apps/python-host/uv.lock` 提交锁定的依赖版本
   到仓库；升级是显式提交
 - 更喜欢官方 pi 包
 - Marketplace 软件包安装可远程进行。当前 SHA-256 检查
@@ -204,14 +203,14 @@ MCP 市场只接受无凭据的公网 HTTPS 源和目录端点。Main 在每一�
 
 ## 9. 主机进程攻击面
 
-- host-core 在 stdio 上向 Electron 主进程讲述 NDJSON JSON-RPC
-  仅；它不绑定任何网络端口
+- Python Host 通过仅供 Electron Main 使用的认证 gRPC Unix 域套接字提供服务；
+  不绑定网络端口
 - 代理 sidecar 仅通过主进程到达主机服务
   代理 (`host.proxy`)，强制执行 **方法白名单**
   （`tools.execute`、`tools.list`、`session.get`、`session.appendMessage`、
   `workspace.get`、`app.health`) — sidecar 无法获取机密或
   通过代理改变 providers/settings/plugins
-- host-core子进程（Bash工具）以用户权限运行；
+- Python Host 子进程（Bash 工具）以用户权限运行；
   遏制依赖于权限层、目录身份、进程组/
   作业树关闭和工作区沙箱而不是操作系统沙箱
 

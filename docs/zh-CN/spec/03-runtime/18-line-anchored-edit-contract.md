@@ -4,8 +4,8 @@
 
 
 > 应用的决定：ADR 0087。修订 D186、ADR 0069 §2、ADR 0043 §1。
-> 实现的事实来源：`crates/host-core/src/tools/hashline/`（新增）、
-> `crates/host-core/src/tools/mod.rs`、`packages/agent-runtime/src/runtime.ts`。
+> 实现的事实来源：`apps/python-host/pi_host/workspace_hashline.py`、
+> `workspace_edit.py`、`workspace_write.py`、`packages/agent-runtime/src/runtime.ts`。
 
 ## 1. 目的
 
@@ -58,8 +58,8 @@
 tag(text) = uppercase_hex_4( low_16_bits( digest( normalize_for_hash(text) ) ) )
 ```
 
-`digest` 是 `crates/host-core/src/review.rs` 已在使用的 SHA-256 原语；tag 取其低 16
-位。复用已有原语让 host-core 只有一套哈希叙事，也避免新增依赖。代价是每次读取与每次
+`digest` 是 `apps/python-host/pi_host/workspace_hashline.py` 使用的 SHA-256 原语；tag 取其低 16
+位。复用已有原语让 Python Host 只有一套哈希叙事，也避免新增依赖。代价是每次读取与每次
 写入各做一次整文件摘要，其上界由文件大小决定，对 `Read` 所服务的文件规模而言是个位数
 毫秒。
 
@@ -131,7 +131,7 @@ scratch 与被批准的外部根共享一个键空间，同一路径的两种写
 | 每会话保留文本 | 8 MiB | LRU 淘汰路径直到低于上限 |
 | 单文件保留 | 2 MiB | 该文件仍被哈希并生成 tag，但不保留其文本；该文件不可用恢复 |
 
-该存储位于 host-core 进程内存中，处于已有的会话状态锁之下。它在会话被删除、工作区被
+该存储位于 Python Host 进程内存中，处于已有的会话状态锁之下。它在会话被删除、工作区被
 切换以及进程退出时被丢弃。它从不持久化：来自上一次运行的 tag 无法被识别，这会正确地
 强制一次新的 `Read`。
 
@@ -497,7 +497,7 @@ turn 与一个选择什么都不说的模型无法区分。
 
 ### 13.2 单路径 `Edit`
 
-权限闸门、审核快照、工件行（`crates/host-core/src/rpc/mod.rs:2550`）与按会话的突变许可
+权限闸门、审核快照、工件行（`apps/python-host/pi_host/server.py`）与按会话的突变许可
 全部以单个 `args.path` 为键。因此 `Edit` 保持单路径，跨文件搬移使用跨两次调用的会话作用域
 命名寄存器（§7.5）。
 
@@ -519,7 +519,7 @@ Edit 行改为从审核记录的 hunks 渲染——ADR 0043 已经在产出它�
 
 ### 13.6 工具描述与提示词
 
-host-core 中的 `builtin_tool_defs()` 与 `packages/agent-runtime/src/runtime.ts` 中的
+Python Host 中的 `builtin_tool_defs()` 与 `packages/agent-runtime/src/runtime.ts` 中的
 `buildToolDefinitions()` 必须携带同一张操作表、同一套正文行规则与同一批反模式。面向模型
 的指引是契约的一部分：操作表、仅 `+` 正文规则、“范围只命名被改动的行”、“每次编辑之后
 重新定位”，以及成文的反模式（把空 `PUT` 当作删除、按编辑后内容确定范围大小、`-`/上下文
@@ -530,11 +530,11 @@ host-core 中的 `builtin_tool_defs()` 与 `packages/agent-runtime/src/runtime.t
 | 偏离 | 原因 |
 |---|---|
 | 每次 `Edit` 调用一个 section，而不是多 section 补丁 | PI-Desktop 有四个子系统以单个 `args.path` 为键（§13.2）；命名寄存器已经覆盖跨文件搬移 |
-| 使用 SHA-256 低 16 位而不是 `xxHash32` | 复用 host-core 已有原语；不新增依赖 |
+| 使用 SHA-256 低 16 位而不是 `xxHash32` | 复用 Python Host 已有原语；不新增依赖 |
 | 快照存储仅在内存中，从不持久化 | 跨重启存活的 tag 会比证明它的那些读取活得更久 |
 | 没有 `apply_patch` / `replace` 回退模式，也没有按模型的排除名单 | ADR 0087 §1：只有一套写入契约 |
 | 内部 URL 方案（`artifact://`、`xd://`……）不作为 `Edit` 目标 | 超出范围；PI-Desktop 的路径规则仍按 03-tools-and-permissions §4 的规定 |
-| 存储界限为 64 路径 / 8 MiB，而不是 30 / 64 MiB | host-core 是持有许多会话的长生命周期桌面进程，而不是每次调用一个的 CLI |
+| 存储界限为 64 路径 / 8 MiB，而不是 30 / 64 MiB | Python Host 是持有许多会话的长生命周期桌面进程，而不是每次调用一个的 CLI |
 
 ## 15. 分期
 

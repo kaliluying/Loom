@@ -4,7 +4,9 @@
 
 
 
-> **当前桌面边界：** macOS/Linux Desktop 通过已认证的本地 gRPC 启动捆绑的 Python Host；本地 Windows Desktop 路径不支持。Rust host-core 负责保留的本地特权能力，不提供远程服务。
+> **当前桌面边界：** macOS/Linux Desktop 只使用 Python Host 作为本地特权后端，并通过已认证的本地 gRPC 通信；Rust Host 与其 stdio JSON-RPC 协议均已退役。本地 Windows Desktop 路径不支持。本文其余内容为历史协议记录。
+
+> 下文的协议细节、版本号、启动步骤、方法名和测试命令均只描述已退役的 Rust 实现。
 
 ### Bounded existing-history operations (#1868)
 
@@ -390,7 +392,7 @@ ids 和非负 `tokensBefore`；它不会插入 message/search 行
 - TodoWrite 只允许 Agent 会话自己的运行 turn。Plan/Goal、委托、插件和 MCP 调用会返回工具错误，
   不会修改存储。成功替换即使 `todos` 为空也会推进 revision，并且只在事务提交后发出
   `todos.changed`；事件负载与 `todos.get` 返回的完整快照一致。
-- SQLite 只由 host-core 拥有。渲染器通过 Electron Main IPC 接收快照，按 session id 保存并忽略
+- SQLite 只由 Python Host 拥有。渲染器通过 Electron Main IPC 接收快照，按 session id 保存并忽略
   更旧或相同 revision。本地 Agent Host 契约不会通过这条 RPC 表面暴露 Todo 快照。
 
 ### Plan 和 Goal 状态和批准
@@ -400,7 +402,7 @@ ids 和非负 `tokensBefore`；它不会插入 message/search 行
 合同正在洽谈中。
 
 - `plans.enter` — 仅接受活动 Agent 回合的 `sessionId`、`turnId`，
-  和 `toolCallId` 加上 `kind`； host-core 执行模式转换至
+  和 `toolCallId` 加上 `kind`； Python Host 执行模式转换至
   具有比较和交换更新的那种模式并发出 `plans.changed`
   携带 `kind`。无法识别的 `kind` 失败并显示 `INVALID_PARAMS`
 - `plans.submit` — 将主机拥有的工件写入该种类的目录下，并
@@ -510,7 +512,7 @@ off | minimal | low | medium | high | xhigh | max
 在命令启动后重试命令，并在之前获取超时的子命令
 释放执行槽。
 
-`session.appendMessage` 通过消息 ID 是幂等的。若该 id 已属于另一会话，则在写 JSONL 之前改写为 `{sessionId}:{id}`，之后重放原始 id 为无操作（D444）。Electron 主进程可以在 host-core 重启时把消息留在应用自有 outbox 里；握手成功后按顺序冲洗，并把 `UNIQUE constraint failed: messages.id` 当作确认而不是停整队。带 `PERMISSION_DENIED:` 前缀的追加同样丢弃以免毒消息卡住 FIFO（D597）。无法归类的追加会在同一 Host 代内按有界退避重试，连续失败后隔离到应用自有的死信文件而不是长期占用队头，因此单条被拒追加不会拖垮所有会话的写入（D656）。进行中检查点从不经过发件箱：检查点只对存活的主机有意义，在最终行之后重放它是错误的。
+`session.appendMessage` 通过消息 ID 是幂等的。若该 id 已属于另一会话，则在写 JSONL 之前改写为 `{sessionId}:{id}`，之后重放原始 id 为无操作（D444）。Electron 主进程可以在 Python Host 重启时把消息留在应用自有 outbox 里；握手成功后按顺序冲洗，并把 `UNIQUE constraint failed: messages.id` 当作确认而不是停整队。带 `PERMISSION_DENIED:` 前缀的追加同样丢弃以免毒消息卡住 FIFO（D597）。无法归类的追加会在同一 Host 代内按有界退避重试，连续失败后隔离到应用自有的死信文件而不是长期占用队头，因此单条被拒追加不会拖垮所有会话的写入（D656）。进行中检查点从不经过发件箱：检查点只对存活的主机有意义，在最终行之后重放它是错误的。
 
 ### 权限
 - `permissions.evaluate`
@@ -696,7 +698,7 @@ type ToolsExecuteParams = {
 相同的分类。 Bash 的工作目录和隐式递归遍历
 不继承这个异常。
 
-在通用权限评估之前，host-core 应用模式策略：
+在通用权限评估之前，Python Host 应用模式策略：
 
 - Plan 和 Goal 允许 `Read`、`Glob`、`Grep`、`BrowserPreview`、`Bash` 和
   适用于实时的种类提交工具（`SubmitPlan` / `SubmitGoal`）
@@ -935,7 +937,7 @@ type CommandShellOutputStream = "stdout" | "stderr";
 `COMMAND_SHELL_INVALID`。如果持久化 ID 稍后变得不可用，则
 Catalog 选择第一个可用的平台 shell 并设置 `fallback: true`。
 Bash 请求包含同一轮中固定的有效 ID 和方言；
-host-core 拒绝之前使用 `COMMAND_SHELL_CHANGED` 更改的 ID 或方言
+Python Host 拒绝之前使用 `COMMAND_SHELL_CHANGED` 更改的 ID 或方言
 权限评估和生成前。身份不是可执行路径
 哈希。
 
@@ -1037,7 +1039,7 @@ JSON-RPC 错误携带一个数字 `code` 以及 `data.errorCode`，后者是来�
 6. Plan 和 Goal 批准请求为 proposal/session/turn/tool-call/version
    范围；
    每个项目仅存在一项待批准和一项 queued/running 执行
-   会话，并且分辨率由 host-core 序列化
+   会话，并且分辨率由 Python Host 序列化
 7. 启动事务性地中断待批准和 queued/running
    RPC 服务之前的执行状态。延迟渲染器响应无法关闭；
    挂起的中断保持会话的合同模式和
@@ -1068,7 +1070,7 @@ JSON-RPC 错误携带一个数字 `code` 以及 `data.errorCode`，后者是来�
 6. 协议 v4 `session.endTurn` creates/returns 恰好有一个通知
    未见 completed/failed 轮次，并且没有可见电流、中止或
    重复终端更新
-7.通知list/unread/read-all/clear通过host-core往返
+7.通知list/unread/read-all/clear通过Python Host往返
    仍受最新 200 个持久行的限制
 8. 分叉一个空闲会话会产生一个独立可变的子进程
    离开时具有相同的活动转录本和持久执行配置

@@ -12,7 +12,7 @@ import type { AgentSidecar, LocalToolResult } from "./agent-sidecar";
 /**
  * Plugin authoring tools served by Electron main.
  *
- * They live here rather than in host-core because the devkit, the plugin
+ * They live here rather than in the Python Host because the devkit, the plugin
  * registry and the dev-plugin loader are all main-process concerns, and the
  * same reason `BrowserPreview` is a local tool applies: no host round-trip
  * needed, and the agent gets the registry's live view.

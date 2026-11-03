@@ -5,7 +5,7 @@
 ## 1. 格式与所有权
 
 开发加载直接引用根目录有 `manifest.json` 的本地文件夹，不复制源码。
-安装目录和市场包由 Rust host-core 管理，桌面运行时在清单与授权审核后才加载入口。
+安装目录和市场包由 Python Host 管理，桌面运行时在清单与授权审核后才加载入口。
 
 `.piplug` 是 **store-only ZIP（压缩方法 0）**。安装器也读取这种 `.zip`，
 但拒绝通用 ZIP 工具默认生成的 deflate 条目。使用 `pi-plugin pack` 或 Agent 的 `PluginPack`。
@@ -54,7 +54,7 @@ Agent 扩展有独立 TypeScript 加载器，显式导入 pi 扩展另有受限�
 
 ## 6. 卸载
 
-运行时先停止插件并撤销贡献。host-core 默认删除 registry 行、受管代码、私有数据和旧式插件日志文件。
+运行时先停止插件并撤销贡献。Python Host 默认删除 registry 行、受管代码、私有数据和旧式插件日志文件。
 开发源码目录保留。内置插件即使被市场版本更新也不能卸载，应使用禁用。
 当前没有保留数据开关，也没有卸载生命周期回调。
 
@@ -76,5 +76,5 @@ pnpm pi-plugin publish ../my-plugin --channel stable
 ## 8. 实现依据
 
 - `packages/plugin-devkit/src/{check,walk,pack,publish,cli}.ts` 及测试
-- `crates/host-core/src/plugins/{install,manifest,validation,registry}.rs`
+- `apps/python-host/pi_host/plugins.py`
 - [发布流程](../../plugin-development.md#9-check-pack-and-install)

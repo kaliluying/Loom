@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Historical contracts through production session IPC, renderer and an isolated Rust host. */
+/** Historical contracts through production session IPC, renderer and an isolated Python Host. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -8,13 +8,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "packages/agent-runtime/package.json"));
 const { build } = require("esbuild");
 const { electronBinary } = resolveElectronBinary(root);
-const binary = resolveHostBinary();
+const binary = resolvePythonHostExecutable();
 const temp = await mkdtemp(join(tmpdir(), "pi-plan-history-"));
 try {
   await build({
@@ -46,9 +46,9 @@ const path = require("node:path");
 const { registerSessionIpc } = require("./session-ipc.cjs");
 app.setPath("userData", path.join(__dirname, "profile"));
 app.whenReady().then(async () => {
-  const { Host } = await import(${JSON.stringify(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href)});
+  const { PythonHost } = await import(${JSON.stringify(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href)});
   const { IPC } = await import(${JSON.stringify(pathToFileURL(join(root, "packages/shared/dist/protocol.js")).href)});
-  const host = new Host(${JSON.stringify(binary)}, path.join(__dirname, "data"));
+  const host = new PythonHost(${JSON.stringify(binary)}, path.join(__dirname, "data"));
   let window;
   let failure;
   try {

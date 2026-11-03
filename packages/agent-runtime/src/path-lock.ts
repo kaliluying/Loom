@@ -2,7 +2,7 @@
  * Serialize mutating tool calls that target the same file.
  *
  * The parent agent and its subagents run in one sidecar process but issue
- * `tools.execute` calls independently. host-core admits one mutation per
+ * `tools.execute` calls independently. The Python Host admits one mutation per
  * session at a time, so the writes themselves cannot tear; what it does not
  * give is a defined order for two same-path mutations, and the sidecar's own
  * per-path bookkeeping needs one. The edit-recovery contract allows three

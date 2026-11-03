@@ -31,17 +31,17 @@ const { registerShutdownHandlers } = await import("../electron/main/bootstrap/sh
 const { PythonReadTurn } = await import("../electron/main/python-read-turn.ts");
 const { IPC } = await import("@pi-desktop/shared");
 
-test("default mode without opt-in delegates agent, session and scheduled IPC to Rust host", async () => {
+test("default IPC handlers route agent, session and scheduled calls through the active Host", async () => {
   const handlers = new Map();
   const registrar = {
     handle: (channel, handler) => handlers.set(channel, handler),
   };
 
-  const rustCalls = [];
+  const hostCalls = [];
   const mockHost = {
     isAvailable: () => true,
     call: async (method, args) => {
-      rustCalls.push({ method, args });
+      hostCalls.push({ method, args });
       if (method === "plans.pending") return { proposals: [{ id: "p1" }] };
       if (method === "session.list") return { sessions: [{ id: "s1" }] };
       if (method === "scheduled.list") return { tasks: [{ id: "t1" }] };
@@ -94,20 +94,18 @@ test("default mode without opt-in delegates agent, session and scheduled IPC to 
     isQuitting: () => false,
   });
 
-  // Verify plans pending routed to Rust host
+  // Plan, session, and scheduling commands use the initialized Host bridge.
   const pendingResult = await handlers.get(IPC.invoke.plansPending)({}, { sessionId: "sess-1" });
   assert.deepEqual(pendingResult, { proposals: [{ id: "p1" }] });
-  assert.equal(rustCalls.some((c) => c.method === "plans.pending"), true);
+  assert.equal(hostCalls.some((c) => c.method === "plans.pending"), true);
 
-  // Verify session list routed to Rust host
   const sessionListResult = await handlers.get(IPC.invoke.sessionList)({}, {});
   assert.equal(sessionListResult.sessions[0].id, "s1");
-  assert.equal(rustCalls.some((c) => c.method === "session.list"), true);
+  assert.equal(hostCalls.some((c) => c.method === "session.list"), true);
 
-  // Verify scheduled list routed to Rust host
   const scheduledListResult = await handlers.get(IPC.invoke.scheduledList)({}, {});
   assert.deepEqual(scheduledListResult, { tasks: [{ id: "t1" }] });
-  assert.equal(rustCalls.some((c) => c.method === "scheduled.list"), true);
+  assert.equal(hostCalls.some((c) => c.method === "scheduled.list"), true);
 });
 
 test("opt-in mode routes agent, session and scheduled IPC directly to PythonReadTurn", async () => {
@@ -226,7 +224,7 @@ test("opt-in mode routes agent, session and scheduled IPC directly to PythonRead
 test("shutdown teardown disposes pythonReadTurn and pythonHost without leaving orphan processes", async () => {
   let pythonReadTurnDisposed = false;
   let pythonHostDisposed = false;
-  let rustHostDisposed = false;
+  let hostDisposed = false;
 
   const state = {
     shutdownComplete: false,
@@ -244,7 +242,7 @@ test("shutdown teardown disposes pythonReadTurn and pythonHost without leaving o
     hasSingleInstanceLock: true,
     state,
     getHost: () => ({
-      dispose: async () => { rustHostDisposed = true; },
+      dispose: async () => { hostDisposed = true; },
     }),
     getPythonHost: () => ({
       dispose: async () => { pythonHostDisposed = true; },
@@ -277,7 +275,7 @@ test("shutdown teardown disposes pythonReadTurn and pythonHost without leaving o
 
   assert.equal(pythonReadTurnDisposed, true, "pythonReadTurn must be disposed on shutdown");
   assert.equal(pythonHostDisposed, true, "pythonHost must be disposed on shutdown");
-  assert.equal(rustHostDisposed, true, "rustHost must be disposed on shutdown");
+  assert.equal(hostDisposed, true, "host bridge must be disposed on shutdown");
   app.removeAllListeners();
 });
 

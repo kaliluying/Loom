@@ -13,7 +13,7 @@
 实现范围：本仓库包含桌面客户端与 `packages/plugin-devkit/src/publish.ts`，后者只准备本地包和提交文件，
 不会上传。下文中心 API、worker、身份和签名描述独立服务的设计，不代表 SDK 方法或服务器运行证明。
 当前客户端默认读取 `https://plugins.aiuo.net/catalog.json`，并使用已记录的 `/api/v1` resolve/review 路由。
-源码见 `crates/host-core/src/plugins/marketplace`, `reviews.rs`, and `resolve.rs`。
+源码见 `apps/python-host/pi_host/plugins.py`。
 
 ## 1. 定位
 

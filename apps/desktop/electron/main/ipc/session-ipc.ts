@@ -256,7 +256,7 @@ export function registerSessionIpc({
       const sessionId = String(input.sessionId ?? "").trim();
       if (sessionId.startsWith("native-pi:")) {
         // Native forks read the canonical JSONL and publish a new child file in
-        // the sidecar; the Rust host and the Desktop queue are never involved.
+        // the sidecar; the Host and the Desktop queue are never involved.
         if (!sidecar) throw new Error("sidecar unavailable");
         const title = typeof input.title === "string" ? input.title.trim().replace(/\s+/g, " ").slice(0, 200) : "";
         const throughMessageId =

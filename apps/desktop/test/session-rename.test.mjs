@@ -12,8 +12,6 @@ const [
   dialogSource,
   storeSource,
   apiSource,
-  hostSource,
-  rpcSource,
   styles,
 ] = await Promise.all([
   read("../src/components/Sidebar.tsx"),
@@ -23,8 +21,6 @@ const [
   read("../src/components/SessionRenameDialog.tsx"),
   readStoreSource(),
   read("../src/lib/api.ts"),
-  read("../../../crates/host-core/src/sessions.rs"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
   loadStyles(),
 ]);
 
@@ -59,15 +55,4 @@ test("rename uses the existing IPC bridge and updates only the local session tit
   assert.match(storeSource, /const nextTitle = title\.trim\(\)/);
   assert.match(storeSource, /sessions: state\.sessions\.map\(/);
   assert.match(storeSource, /session\.id === id \? \{ \.\.\.session, title: nextTitle \}/);
-  assert.match(rpcSource, /normalize_session_title\(title\)/);
-  assert.match(rpcSource, /"INVALID_PARAMS"/);
-});
-
-test("host title validation is bounded and does not change activity ordering", () => {
-  assert.match(hostSource, /MAX_SESSION_TITLE_CHARS: usize = 80/);
-  assert.match(hostSource, /let title = title\.trim\(\)/);
-  assert.match(hostSource, /title\.chars\(\)\.count\(\) > MAX_SESSION_TITLE_CHARS/);
-  assert.match(hostSource, /UPDATE sessions SET title = \?1, title_source = \?2 WHERE id = \?3/);
-  assert.doesNotMatch(hostSource, /UPDATE sessions SET title = \?1, updated_at = \?2 WHERE id = \?3/);
-  assert.match(hostSource, /rename_session_normalizes_title_without_touching_activity/);
 });

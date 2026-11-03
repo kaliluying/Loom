@@ -36,7 +36,7 @@
 - 官方提供商是插件中心 `plugins.aiuo.net`（B 阶段最初指向 GitHub 仓库 `vastsa/pi-desktop-plugins`；见下方「目录来源」与 [ADR 0276](/adr/0276-official-plugin-channel-and-backup-channels)）
 - 默认目录 URL：`https://plugins.aiuo.net/catalog.json`
 - 包 URL 可以是绝对 `https://` / `http://` / `file://`，或相对路径：目录声明了 `artifactBaseUrl` 时按它解析，否则按目录 URL 解析
-- HTTPS 获取在 host-core 中使用 `curl`
+- HTTPS 获取在 Python Host 中使用 `curl`
 
 ### 目录来源
 
@@ -46,7 +46,7 @@
 无需迁移数据。开发与测试仍可通过 `PI_DESKTOP_PLUGIN_MARKET_URL` 指向本地目录，
 但已发布界面不会因此开放目录配置。
 
-市场目录与安装包下载遵循设置 → 常规 → 网络。系统模式会让 host-core 的 `curl`
+市场目录与安装包下载遵循设置 → 常规 → 网络。系统模式会让 Python Host 的 `curl`
 通过 Electron 的认证回环 SOCKS 中继，并按当前操作系统代理/PAC 解析目标。直连模式
 强制市场请求直连；自定义模式使用所配置的代理与绕过列表。中继凭据仅在运行期使用，
 不会传给工作区 Shell。
@@ -62,12 +62,12 @@
 
 ### 设备标识
 
-官方渠道的 resolve 请求携带 `deviceId`。host-core 从操作系统暴露的机器标识派生：
+官方渠道的 resolve 请求携带 `deviceId`。Python Host 从操作系统暴露的机器标识派生：
 Windows 的 `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`、macOS 的平台 UUID，
 或 Linux 的 `/etc/machine-id`（回退 `/var/lib/dbus/machine-id` 与
 `/sys/class/dmi/id/product_uuid`）。上报的是 `sha256("pi-desktop.device.v1:" + 机器码)`
 的 64 位小写十六进制，因此机器码原文不出本机，该摘要也与应用计算的其他哈希做了域
-分隔。读不到机器标识时，host-core 生成一个随机 64 位十六进制 ID，持久化在应用数据
+分隔。读不到机器标识时，Python Host 生成一个随机 64 位十六进制 ID，持久化在应用数据
 目录（`plugins/market/device.json`），之后一直复用。该值每个进程只读取一次，跨重启
 对同一安装保持稳定，不显示在界面上，也不是用户可编辑或重置的设置。它是平台的计数与
 限流键（见 [15-plugin-center.md](15-plugin-center.md) §10），不是账号或登录态。
@@ -333,7 +333,7 @@ v1 目录把所有安装包都放在同一个仓库下，因此校验和是唯�
 URL 描述的是一个受发布者影响的 release，所以宿主还必须约束**请求发往哪里**，而不
 只是约束收到什么。
 
-在下载市场安装包之前，host-core 解析该 URL，并在不满足下列全部条件时拒绝：
+在下载市场安装包之前，Python Host 解析该 URL，并在不满足下列全部条件时拒绝：
 
 1. 协议是 `https`，本地开发目录可以是 `file://`。
 2. URL 不携带内嵌凭证。

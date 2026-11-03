@@ -17,8 +17,8 @@
  *     collapsing the sidebar again restores it, and divider drags still stop
  *     at the 244px minimum.
  *
- * Prereqs: `pnpm --filter @pi-desktop/desktop build` (or `pnpm build:js`) and a
- * host-core binary (target/debug, target/release, or PI_DESKTOP_HOST_BIN).
+ * Prereqs: `pnpm --filter @pi-desktop/desktop build` (or `pnpm build:js`) and
+ * the Python PythonHost runtime from `apps/python-host`.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -28,7 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Host } from "./e2e/host.mjs";
+import { PythonHost } from "./e2e/host.mjs";
 import { checkSidebarProjectMenuPlacement, checkSidebarRowStates } from "./e2e/sidebar-row-states.mjs";
 import { checkSidebarSettings } from "./e2e/sidebar-settings.mjs";
 
@@ -43,23 +43,6 @@ const cdpPort = Number(process.env.PI_DESKTOP_LAYOUT_CDP_PORT || 9336);
 const MAIN_PANE_MIN_WIDTH = 450;
 const MAIN_PANE_REOPEN_TARGET_WIDTH = 460;
 const WORK_PANEL_MIN_WIDTH = 244;
-
-function resolveHostBinary() {
-  const candidates = [
-    process.env.PI_DESKTOP_HOST_BIN?.trim(),
-    join(root, "target", "debug", "pi-desktop-host-core"),
-    join(root, "target", "debug", "pi-desktop-host-core.exe"),
-    join(root, "target", "release", "pi-desktop-host-core"),
-    join(root, "target", "release", "pi-desktop-host-core.exe"),
-  ].filter(Boolean);
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (!found) {
-    throw new Error(
-      `host-core binary not found; run cargo build -p host-core or set PI_DESKTOP_HOST_BIN\nchecked: ${candidates.join(", ")}`,
-    );
-  }
-  return found;
-}
 
 /**
  * Seed five retained project groups into the same throwaway data directory the
@@ -81,7 +64,7 @@ function resolveHostBinary() {
  * `tempDirs` receives the project root as soon as it exists, so a failure here
  * still leaves the caller's clean-up able to remove it.
  */
-async function seedSidebarProjects(hostBinary, dataDir, tempDirs) {
+async function seedSidebarProjects(dataDir, tempDirs) {
   const projectRoot = realpathSync(mkdtempSync(join(tmpdir(), "pi-layout-projects-")));
   tempDirs.push(projectRoot);
   const alpha = join(projectRoot, "alpha");
@@ -112,7 +95,7 @@ async function seedSidebarProjects(hostBinary, dataDir, tempDirs) {
   ]);
   const alphaSessionIds = [];
 
-  const host = new Host(hostBinary, dataDir);
+  const host = new PythonHost(null, dataDir);
   try {
     await host.start();
     await host.call("settings.set", { sidebarSessionTime: true });
@@ -319,7 +302,6 @@ async function main() {
     process.exit(1);
   }
 
-  const hostBinary = resolveHostBinary();
   const dataDir = mkdtempSync(join(tmpdir(), "pi-layout-data-"));
   const profileDir = mkdtempSync(join(tmpdir(), "pi-layout-profile-"));
   // Every throwaway directory, created before the child exists so a seeding
@@ -334,7 +316,7 @@ async function main() {
   };
   let sidebarSeed = null;
   try {
-    sidebarSeed = await seedSidebarProjects(hostBinary, dataDir, tempDirs);
+    sidebarSeed = await seedSidebarProjects(dataDir, tempDirs);
   } catch (error) {
     removeTempDirs();
     throw error;
@@ -347,7 +329,6 @@ async function main() {
       env: {
         ...process.env,
         PI_DESKTOP_DATA_DIR: dataDir,
-        PI_DESKTOP_HOST_BIN: hostBinary,
         PI_DESKTOP_START_MAXIMIZED: "0",
         ELECTRON_RENDERER_URL: "",
       },

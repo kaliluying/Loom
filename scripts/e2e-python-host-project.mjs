@@ -16,7 +16,7 @@ const require = createRequire(join(root, "packages/agent-runtime/package.json"))
 const { build } = require("esbuild");
 const grpcModule = require.resolve("@grpc/grpc-js");
 const electronBinary = process.env.PI_DESKTOP_ELECTRON_BIN ?? resolveElectronBinary(root).electronBinary;
-const python = process.env.PI_PYTHON_HOST_PYTHON ?? join(root, "apps/python-host/.venv/bin/python");
+const python = process.env.PI_DESKTOP_PYTHON_HOST_BIN ?? join(root, "apps/python-host/.venv/bin/python");
 const protoPath = resolve("packages/host-protocol/proto/agent_host/v1/host.proto");
 const temp = await mkdtemp(join(tmpdir(), "pi-python-project-"));
 const evidence = resolve(".scratch/python-host-agent-foundation/evidence/ticket-21");
@@ -124,20 +124,17 @@ let mainWindow;
 let scopeSession;
 // The native chooser is an external UI boundary; keep project IPC and stores real.
 require('electron').dialog.showOpenDialog=async()=>({canceled:false,filePaths:[createdRoot]});
-const rustGroups=[
-  {id:'migrated-project',name:'Python project',primaryPath:projectRoot,roots:[projectRoot,memberRoot,removableRoot].map((path,position)=>({path,name:path.split('/').at(-1),position})),createdAt:1,updatedAt:1,pinned:false,lastOpenedAt:0,legacy:false,detachedPaths:[]},
-  {id:'active-project',name:'Active operation',primaryPath:activeRoot,roots:[activeRoot,activeMemberRoot].map((path,position)=>({path,name:path.split('/').at(-1),position})),createdAt:1,updatedAt:1,pinned:false,lastOpenedAt:0,legacy:false,detachedPaths:[]},
-];
-const rustHost={
+let activeSession;
+const desktopHost={
   isAvailable:()=>true,
   async call(method,params){
-    if(method==='project.groups.list')return {groups:rustGroups};
-    if(method==='session.list')return {sessions:[{projectPath:activeRoot}]};
-    if(method==='project.group.memory.get')return {memory:{content:'Imported project memory',entries:[],updatedAt:1}};
-    if(method==='project.group.instructions.get')return {content:'Imported project instructions'};
-    if(method==='projects.list')return {projects:rustGroups.flatMap(group=>group.roots.map(item=>({path:item.path})))};
     if(method==='workspace.get')return {workspace:activePath?{path:activePath,name:'Python project edited'}:null};
     if(method==='workspace.set'){activePath=params?.path??null;return {workspace:activePath?{path:activePath,name:'Python project edited'}:null};}
+    if(method==='session.list')return {sessions:activeSession?[{projectPath:activeRoot}]:[]};
+    if(method==='projects.list'){
+      const {groups}=await host.listProjectGroups();
+      return {projects:groups.flatMap(group=>group.roots.map(item=>({path:item.path})))};
+    }
     return {};
   },
 };
@@ -158,19 +155,22 @@ async function startHost(seed=false){
   host=new module.PythonHostClient({socketPath:path.join(__dirname,'host.sock'),authToken,protoPath});
   await host.connect();
   await host.handshake('electron-main');
-  projectGroupHost=new ProjectGroupHost(rustHost,host);
-  await projectGroupHost.migrateFromRust();
+  projectGroupHost=new ProjectGroupHost(host);
   console.log('PYTHON_PROJECT_MAIN_HOST_CONNECTED');
   if(seed){
+    const project=await host.createProjectGroup('Python project',[projectRoot,memberRoot,removableRoot]);
+    await host.setProjectGroupMemory(project.group.id,[{id:'legacy',title:'',content:'Imported project memory'}]);
+    await host.setProjectGroupInstructions(project.group.id,'Imported project instructions');
+    await host.createProjectGroup('Active operation',[activeRoot,activeMemberRoot]);
     await expectRpcFailure('invalid root',()=>host.createProjectGroup('Invalid project',[path.join(root,'missing-root')]),grpc.status.INVALID_ARGUMENT);
     scopeSession=await host.createSession(projectRoot,'scope check');
     await host.grantCapability(scopeSession.id,projectRoot);
     await host.beginTurn(scopeSession.id,1,'project-acceptance');
     await expectRpcFailure('same-group Read scope',()=>host.executeRead(scopeSession.id,'same-group','${memberRoot}/private.txt','same-group'),grpc.status.PERMISSION_DENIED);
     await expectRpcFailure('cross-project Read scope',()=>host.executeRead(scopeSession.id,'cross-project','${foreignRoot}/private.txt','cross-project'),grpc.status.PERMISSION_DENIED);
-    const activeSession=await host.createSession(activeRoot,'active root');
+    activeSession=await host.createSession(activeRoot,'active root');
     await expectRpcFailure('active root detach',()=>projectGroupHost.call('project.group.update',{groupId:'active-project',name:'Active operation',folders:[activeMemberRoot],primary:activeMemberRoot}),grpc.status.FAILED_PRECONDITION);
-    console.log('PYTHON_PROJECT_HOST_RPC '+JSON.stringify({method:'project.groups.import',groupId:'migrated-project'}));
+    console.log('PYTHON_PROJECT_HOST_RPC '+JSON.stringify({method:'project.groups.list',groupId:project.group.id}));
   }
 }
 async function registerProductionWorkspaceIpc(){
@@ -181,7 +181,7 @@ async function registerProductionWorkspaceIpc(){
     handleWithEvent(channel,handler){ipcMain.handle(channel,async(event,...args)=>{try{return ok(await handler(event,...args));}catch(error){return wrapError(error);}});},
     assertMainWindowSender(event){if(event.sender.id!==mainWindow?.webContents.id)throw Object.assign(new Error('renderer is not the main window'),{errorCode:'PERMISSION_DENIED'});},
   };
-  registerWorkspaceIpc({registrar,getMainWindow:()=>mainWindow,getHost:()=>rustHost,getProjectGroupHost:()=>projectGroupHost,getSidecar:()=>null,dataDir:path.join(__dirname,'profile'),isDevelopmentBuild:true,plugins:{},browserHost:{},clipboardHistory:{},recordPastedClipboardFiles:()=>{},currentWorkspacePath:()=>activePath,setCurrentWorkspacePath:value=>{activePath=value;},withGitBranch:async value=>value,stripWinLongPrefix:value=>value});
+  registerWorkspaceIpc({registrar,getMainWindow:()=>mainWindow,getHost:()=>desktopHost,getProjectGroupHost:()=>projectGroupHost,getSidecar:()=>null,dataDir:path.join(__dirname,'profile'),isDevelopmentBuild:true,plugins:{},browserHost:{},clipboardHistory:{},recordPastedClipboardFiles:()=>{},currentWorkspacePath:()=>activePath,setCurrentWorkspacePath:value=>{activePath=value;},withGitBranch:async value=>value,stripWinLongPrefix:value=>value});
   registrar.handle(IPC.invoke.appGetOnboarding,()=>({completed:true}));
   console.log('PYTHON_PROJECT_PRODUCTION_WORKSPACE_IPC_REGISTERED');
 }

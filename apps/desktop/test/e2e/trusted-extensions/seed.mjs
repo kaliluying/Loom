@@ -1,9 +1,7 @@
-// Seeds the E2E data dir: fixture extensions, enablement store, a project,
-// and a provider row pointing at the stub server (through host-core's own
-// JSON-RPC, since the MCP control plane blocks providers/create).
-import { spawn } from "node:child_process";
+// Seeds the E2E data dir through the production Python Host bridge.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { PythonHost, resolvePythonHostExecutable } from "../../../../../scripts/e2e/host.mjs";
 
 const root = process.env.E2E_ROOT || "/tmp/pi-ext-e2e";
 const dataDir = join(root, "data");
@@ -13,12 +11,12 @@ const project = join(root, "project");
 // sidecar loads them, the plugin record carries enablement and scope.
 const pluginsDir = join(root, "plugins");
 const extDir = join(root, "fixtures");
-const hostBin = process.env.HOST_BIN;
 const stubPort = Number(process.env.STUB_PORT || 47123);
 
 rmSync(dataDir, { recursive: true, force: true });
 rmSync(pluginsDir, { recursive: true, force: true });
-for (const dir of [dataDir, extDir, pluginsDir, join(project, "src")]) mkdirSync(dir, { recursive: true });
+mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+for (const dir of [extDir, pluginsDir, join(project, "src")]) mkdirSync(dir, { recursive: true });
 writeFileSync(join(project, "src", "hello.txt"), "hello\n");
 writeFileSync(join(root, "hooks.log"), "");
 
@@ -225,27 +223,10 @@ module.exports = {
 }
 const pluginDirs = Object.fromEntries(["fx", "greet", "tui", "bad", "queue", "proj", "agent"].map((n) => [n, pluginFor(n)]));
 
-// --- provider row through host-core ---
-const host = spawn(hostBin, [], { env: { ...process.env, PI_DESKTOP_DATA_DIR: dataDir }, stdio: ["pipe", "pipe", "inherit"] });
-let buf = ""; const pending = new Map(); let nextId = 1;
-host.stdout.on("data", (d) => {
-  buf += d.toString();
-  let idx;
-  while ((idx = buf.indexOf("\n")) >= 0) {
-    const line = buf.slice(0, idx); buf = buf.slice(idx + 1);
-    if (!line.trim()) continue;
-    let msg; try { msg = JSON.parse(line); } catch { continue; }
-    if (msg.id !== undefined && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
-  }
-});
-const call = (method, params = {}) => new Promise((resolve, reject) => {
-  const id = nextId++;
-  pending.set(id, (msg) => (msg.error ? reject(new Error(method + ": " + JSON.stringify(msg.error))) : resolve(msg.result)));
-  host.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-});
-
-await call("app.handshake", { protocolVersion: 11 });
-const created = await call("providers.create", {
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
+try {
+await host.start();
+const created = await host.call("providers.create", {
   name: "E2E stub",
   type: "openai_compatible",
   baseUrl: `http://127.0.0.1:${stubPort}/v1`,
@@ -256,14 +237,16 @@ const created = await call("providers.create", {
   defaultModelId: "stub-1",
 });
 const providerId = created.provider?.id ?? created.id;
-await call("settings.set", { language: "en", defaultProviderId: providerId, defaultModelId: "stub-1", defaultMode: "agent" });
+await host.call("settings.set", { language: "en", defaultProviderId: providerId, defaultModelId: "stub-1", defaultMode: "agent" });
 // Register the fixture plugins as development plugins; dev loads enable them
 // with their declared permissions. `proj` is limited to the fixture project.
 for (const [name, dir] of Object.entries(pluginDirs)) {
-  await call("plugins.loadDev", { path: dir });
+  await host.call("plugins.loadDev", { path: dir });
   if (name === "proj") {
-    await call("plugins.setScope", { id: "e2e.proj", scope: { mode: "projects", projects: [realpathSync(project)] } });
+    await host.call("plugins.setScope", { id: "e2e.proj", scope: { mode: "projects", projects: [realpathSync(project)] } });
   }
 }
 console.log(JSON.stringify({ providerId, project: realpathSync(project), agentDir, dataDir }));
-host.stdin.end(); host.kill();
+} finally {
+  await host.stop();
+}

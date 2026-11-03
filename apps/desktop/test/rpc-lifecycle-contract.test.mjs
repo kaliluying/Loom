@@ -11,8 +11,8 @@ const runtimeSidecarSource = await readFile(
   new URL("../electron/main/runtime/sidecar.ts", import.meta.url),
   "utf8",
 );
-const hostSource = await readFile(
-  new URL("../../../packages/host-runtime/src/host-process.ts", import.meta.url),
+const pythonHostProcessSource = await readFile(
+  new URL("../electron/main/python-host-process.ts", import.meta.url),
   "utf8",
 );
 const mainSource = await readMainSource();
@@ -31,14 +31,6 @@ const agentSidecarEntrySource = await readFile(
   new URL("../../../packages/agent-runtime/src/sidecar.ts", import.meta.url),
   "utf8",
 );
-const e2eHostSource = await readFile(
-  new URL("../../../scripts/e2e/host.mjs", import.meta.url),
-  "utf8",
-);
-const e2eSmokeSource = await readFile(
-  new URL("../../../scripts/e2e-smoke.mjs", import.meta.url),
-  "utf8",
-);
 const codexImporterSource = await readFile(
   new URL("../electron/main/importers/codex.ts", import.meta.url),
   "utf8",
@@ -48,13 +40,10 @@ const apiSource = await readFile(
   "utf8",
 );
 
-test("stdio RPC readers split frames on LF only", () => {
+test("remaining stdio RPC readers split frames on LF only", () => {
   for (const [name, source] of [
-    ["host-process", hostSource],
     ["agent-sidecar", sidecarSource],
     ["runtime sidecar", agentSidecarEntrySource],
-    ["e2e host harness", e2eHostSource],
-    ["e2e smoke host", e2eSmokeSource],
     ["codex importer", codexImporterSource],
   ]) {
     assert.match(source, /readNdjsonLines/, `${name} must use LF NDJSON framing`);
@@ -93,65 +82,14 @@ test("tool diagnostics emit one bounded outcome instead of start/end spam", () =
   assert.doesNotMatch(runtimeSidecarSource, /logger\.app\([\s\S]*?"tool end"/);
 });
 
-test("host transport closes pending calls and listeners on process death", () => {
-  assert.match(hostSource, /private closed = false/);
-  assert.match(hostSource, /this\.handlers\.clear\(\)/);
-  // Tagged, not a bare Error: a caller has to be able to tell routine teardown
-  // from a registry that genuinely failed without matching message text.
-  assert.match(
-    hostSource,
-    /if \(this\.closed\) throw this\.unavailableError\("host-core is unavailable"\)/,
-  );
-  assert.match(hostSource, /errorCode: ErrorCodes\.HOST_UNAVAILABLE,/);
-  assert.match(hostSource, /private notifyExit\(/);
-});
-
-test("host transport rejects oversized request lines before writing", () => {
-  assert.match(hostSource, /MAX_HOST_STDIN_LINE_BYTES/);
-  assert.match(hostSource, /errorCode: ErrorCodes.LIMIT_EXCEEDED/);
-  assert.match(hostSource, /request line exceeds 64 MiB/);
-  assert.ok(
-    hostSource.indexOf("Buffer.byteLength(payload") <
-      hostSource.indexOf("this.child.stdin.write(payload"),
-    "oversize must be rejected before stdin.write",
-  );
-});
-
-test("host transport retries transient RPC overload with a bounded backoff", () => {
-  assert.match(hostSource, /HOST_OVERLOAD_RETRY_DELAYS_MS = \[50, 100, 200, 400\]/);
-  assert.match(hostSource, /typeof msg\.error\.data\.errorCode === "string"/);
-  assert.match(hostSource, /function isHostOverloaded\(/);
-  assert.match(hostSource, /private async callOnce<.*>\(/);
-  assert.match(hostSource, /!isHostOverloaded\(error\)/);
-});
-
-test("host disposal closes stdin, observes exit, and force-kills only after grace", () => {
-  const disposeSource = hostSource.slice(hostSource.indexOf("async dispose()"));
-  const closeTransportSource = hostSource.slice(
-    hostSource.indexOf("private closeTransport"),
-    hostSource.indexOf("private cleanupProcessListeners"),
-  );
-
-  assert.match(hostSource, /private disposePromise\?: Promise<void>/);
-  assert.match(hostSource, /private waitForExit\(timeoutMs: number\)/);
-  const graceMatch = hostSource.match(/const HOST_DISPOSE_GRACE_MS = ([\d_]+);/);
-  assert.ok(graceMatch, "host disposal must define a graceful wait");
-  const graceMs = Number(graceMatch[1].replace(/_/g, ""));
-  assert.ok(
-    graceMs >= 2_500 && graceMs <= 3_000,
-    "host disposal must allow the documented process-tree cleanup time",
-  );
-  assert.match(hostSource, /this\.child\.kill\("SIGKILL"\)/);
-  assert.match(disposeSource, /if \(this\.disposePromise\) return this\.disposePromise/);
-  assert.ok(
-    disposeSource.indexOf("this.child.stdin.end()") <
-      disposeSource.indexOf("this.closeTransport("),
-    "stdin must close before pending RPCs are rejected",
-  );
-  assert.doesNotMatch(
-    closeTransportSource,
-    /removeAllListeners\("exit"\)|removeAllListeners\("error"\)/,
-  );
+test("Python Host starts with bootstrap authentication and bounded child shutdown", () => {
+  assert.match(pythonHostProcessSource, /child\.stdin\.write\(`\$\{authToken\}\\n`\)/);
+  assert.match(pythonHostProcessSource, /client\.handshake\("electron-main", "pi-desktop-python-host"\)/);
+  const disposeSource = pythonHostProcessSource.slice(pythonHostProcessSource.indexOf("async dispose()"));
+  assert.match(disposeSource, /child\.kill\("SIGTERM"\)/);
+  assert.match(disposeSource, /waitForExit\(child, 2_000\)/);
+  assert.match(disposeSource, /child\.kill\("SIGKILL"\)/);
+  assert.match(disposeSource, /waitForExit\(child, 500\)/);
 });
 
 test("Bash execution remains bounded while permission transport has no deadline", () => {

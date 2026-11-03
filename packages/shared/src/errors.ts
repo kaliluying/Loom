@@ -226,7 +226,7 @@ export const ErrorCodes = {
   RATE_LIMITED: "RATE_LIMITED",
   /** The Host does not advertise the capability the operation needs. */
   CAPABILITY_UNAVAILABLE: "CAPABILITY_UNAVAILABLE",
-  // Host-core RPC detail codes (spec 06 §7, 08 §3.1/§3.6). Electron surfaces
+  // Python Host RPC detail codes (spec 06 §7, 08 §3.1/§3.6). Electron surfaces
   // them unchanged through `AppError.code`.
   INVALID_PARAMS: "INVALID_PARAMS",
   SESSION_NOT_FOUND: "SESSION_NOT_FOUND",

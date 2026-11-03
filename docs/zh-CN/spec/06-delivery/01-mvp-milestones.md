@@ -1,5 +1,9 @@
 # 01. MVP 里程碑
 
+> 历史说明：以下 M0–M6 记录 Python Host 迁移前的实现里程碑。Rust Host
+> 引用及其验收证据仅保留作历史；当前实现只使用 Python Host，当前验收以
+> Python Host 测试和活动 E2E 场景为准。
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/01-mvp-milestones) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
@@ -8,7 +12,7 @@
 ### M0 — 规格冻结
 - [x] 产品定位
 - [x] Electron 路线
-- [x] Rust 主机核心路由
+- [x] 原 Rust 主机核心路由（已退役）
 - [x] 英语优先的全球化路线
 - [x] 插件系统架构
 - [x] 私有 GitHub 存储库已初始化
@@ -22,14 +26,14 @@ Goal：具有双后端骨架的可启动桌面 shell。
 - pnpm monorepo
 - Electron 应用程序 (main/preload/renderer)
 - 英文语言环境源包
-- Rust `host-core` 板条箱骨架 + 健康检查
+- Rust `host-core` 板条箱骨架 + 健康检查（已退役的历史产物）
 - Node 代理运行时包骨架
 - IPC 端到端健康检查
 - 预留PluginManager/CommandPalette接口
 
 退出标准：
 - `pnpm dev` 以英语打开窗口
-- Electron 可以调用 Rust 主机健康检查
+- Electron 可以调用 Rust 主机健康检查（已退役的历史行为）
 - protocol/version 握手在日志中可见
 
 ### M2 — Pi 聊天运行时
@@ -57,7 +61,7 @@ Goal：受控的当地机构。
 
 可交付成果：
 - 项目开放
-- Read/Glob/Grep/Write/Edit/Bash 通过 Rust 主机
+- Read/Glob/Grep/Write/Edit/Bash 通过原 Rust 主机（已退役的历史行为）
 - 许可卡
 - 工具痕迹
 
@@ -150,7 +154,7 @@ Goal：用主机权威 Plan 替换以前的聊天操作配置文件
   已证明。本地 E2E 执行在显式外部保持选择加入
   请求验收运行
 
-验收证据：host-core migration/policy/recovery 测试，
+验收证据：Python Host migration/policy/recovery 测试，
 `test:e2e:plan`、`test:e2e:plan-ui`、desktop/runtime/shared/i18n 套件，完整
 JavaScript build/typecheck/lint 和 Electron boot/supervision 探针。的
 同一主机 UI 运行涵盖待恢复、实时终端控制、稳定

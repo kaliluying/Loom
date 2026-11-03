@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
-const host = new Host(resolveHostBinary(), await mkdtemp(join(tmpdir(), "pi-hourly-update-")));
+const host = new PythonHost(resolvePythonHostExecutable(), await mkdtemp(join(tmpdir(), "pi-hourly-update-")));
 try {
   await host.start();
   await host.call("settings.set", { defaultPermissionMode: "auto" });

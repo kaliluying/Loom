@@ -2,7 +2,7 @@
 
 ## 1. Ownership and layout
 
-Rust host-core owns the plugin registry, managed installation files, and all
+Python Host owns the plugin registry, managed installation files, and all
 SQLite access. Electron Main's plugin broker owns plugin settings files and
 runtime bookkeeping. Plugins use public APIs, never host database handles.
 The data root belongs to the owning host instance; do not hard-code
@@ -68,7 +68,7 @@ projection and compare-and-set write. `usage.read` returns completed-turn facts,
 not message bodies. These are separate permissions, not broad database access.
 
 The reviewed `desktop.control` collaboration gateway injects source invocation
-identity and keeps its durable ledger in host-core. Plugin-private JSON is
+identity and keeps its durable ledger in Python Host. Plugin-private JSON is
 never authorization, a host Session ID, or a replacement for that ledger.
 The gateway exposes neither SQLite nor arbitrary Electron IPC/MCP bearer tokens.
 
@@ -85,7 +85,7 @@ withdraws runtime resources but retains settings and private files.
 
 ## 7. Implementation evidence and acceptance
 
-- `crates/host-core/src/plugins/registry.rs`: paths, registry and uninstall
+- `apps/python-host/pi_host/plugins.py`: registry, paths and uninstall
 - `apps/desktop/electron/main/plugin-runtime.ts`: settings, private paths, scopes
 - `apps/desktop/electron/main/plugin-session-scope.ts`: invocation ownership
 - Verify restart recovery, settings defaults/patches, cross-plugin read refusal,

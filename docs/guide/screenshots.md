@@ -155,8 +155,8 @@ Settings is a full-page destination with a searchable tab rail.
 
 ## Regenerating these frames
 
-Build the renderer, make sure `target/debug/pi-desktop-host-core` exists, create
-`/tmp/codex-screens`, then run the app once per locale and publish each pass:
+Build the desktop app, create `/tmp/codex-screens`, then run the app once per
+locale and publish each pass. The app starts its bundled Python Host:
 
 ```bash
 pnpm --filter @pi-desktop/desktop build

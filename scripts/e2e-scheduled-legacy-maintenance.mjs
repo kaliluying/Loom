@@ -3,8 +3,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
-const host=new Host(resolveHostBinary(),await mkdtemp(join(tmpdir(),"pi-scheduled-legacy-")));
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+const host=new PythonHost(resolvePythonHostExecutable(),await mkdtemp(join(tmpdir(),"pi-scheduled-legacy-")));
 try {
   await host.start();await host.call("settings.set",{defaultPermissionMode:"auto"});
   const {session}=await host.call("session.create",{mode:"agent"});

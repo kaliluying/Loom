@@ -65,6 +65,7 @@ export type PythonReadTurnOptions = {
   browserHost?: any;
   userMcp?: any;
   pluginRuntime?: any;
+  pluginActiveInProject?: (pluginId: string, projectPath: string) => boolean;
   agent?: PythonHostAgent;
   resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
 };
@@ -104,6 +105,7 @@ export class PythonReadTurn {
       browserHost: options.browserHost,
       userMcp: options.userMcp,
       pluginRuntime: options.pluginRuntime,
+      pluginActiveInProject: options.pluginActiveInProject,
       onEvent: (event) => this.onEvent(event),
       beforeTool: (input) => this.confirmTool(input),
     });

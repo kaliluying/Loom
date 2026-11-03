@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DesktopAgentRuntime } from "../packages/agent-runtime/dist/runtime.js";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { createSession, configureSession, beginTurn, endTurn } from "./e2e/session.mjs";
 
 const DELEGATE_MARKER = "delegate-marker";
@@ -62,7 +62,7 @@ const server = createServer(async (req, res) => {
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 
-const host = new Host(resolveHostBinary(), join(scratch, "data"));
+const host = new PythonHost(resolvePythonHostExecutable(), join(scratch, "data"));
 let runtime, turnId;
 const events = [];
 // One timeline for both sides: Host dispatches and the Task tool result.

@@ -96,11 +96,11 @@ app.whenReady().then(async () => {
   });
   mainWindow.webContents.on("page-title-updated", (event) => event.preventDefault());
   if (windows11NativeCorners) {
-    const { Host, resolveHostBinary } = await import(
+    const { PythonHost, resolvePythonHostExecutable } = await import(
       pathToFileURL(process.env.PI_DESKTOP_E2E_HOST_HELPER).href
     );
     process.env.PI_DESKTOP_ELECTRON_PID = String(process.pid);
-    host = new Host(resolveHostBinary(), process.env.PI_DESKTOP_SURFACE_PROFILE);
+    host = new PythonHost(resolvePythonHostExecutable(), process.env.PI_DESKTOP_SURFACE_PROFILE);
     await host.start();
     await installWindows11CornerController(
       mainWindow,

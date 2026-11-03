@@ -1,6 +1,6 @@
 # Python Host capability migration slice
 
-- Status: macOS/Linux desktop uses Python Host for migrated local capabilities
+- Status: Python Host is the only local Host on supported macOS/Linux desktop
 - Date: 2026-10-29
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
   through [0346](../../adr/0346-python-project-group-capability-migration.md)
@@ -9,11 +9,12 @@
 ## Ownership and compatibility
 
 The macOS/Linux desktop starts the Python Host and Node Agent Runtime. The local
-Windows desktop path is unsupported. All thirteen `configSync.*` RPCs are
+Windows desktop path is unsupported; the Python Host is shipped only for the
+supported macOS/Linux Desktop path. All thirteen `configSync.*` RPCs are
 served by the Python Host
 through the current Python Host Bridge.
-The Python Host owns the migrated SQLite database (schema version 17); it
-upgrades an isolated copy of the shipped Rust database before serving requests
+The Python Host owns its SQLite database (schema version 17); it upgrades an
+isolated copy of a supported legacy Rust database before serving requests
 and never writes the original Rust database. Unknown schema
 versions and databases with unrelated tables are rejected before schema writes.
 No renderer entry or existing IPC contract changes.
@@ -71,7 +72,7 @@ group as Python-owned:
 
 The inventory is derived from the Electron Main `callHost`/`host.call` paths.
 The Config Sync migration is covered by Python unit tests and the desktop bridge
-contract tests; no local Rust implementation remains.
+contract tests; no local Rust implementation remains in the runtime.
 
 The gRPC boundary explicitly maps desktop `createdAt`, `updatedAt` and
 `lastOpenedAt` milliseconds to protobuf `createdAtMs`, `updatedAtMs` and
@@ -343,8 +344,8 @@ no-tool response and a deterministic provider failure. A separate environment
 flag injects one Host commit failure so the exact proposal can be retried
 without a model-controlled fault trigger or a real Provider call.
 
-Lease renewal, Runtime generation restart fencing and reconnect adoption remain
-Ticket 05 scope. Local Rust startup remains unchanged.
+Lease renewal, Runtime generation restart fencing and reconnect adoption are
+implemented by the Python Host and covered by the Python Host process tests.
 
 ## Ticket 05: lease renewal and restart fencing
 
@@ -412,7 +413,7 @@ Runtime-consumable tool errors without opening a second filesystem path in
 Electron Main or the Runtime. Approved reads return bounded text, truncation,
 and the content digest. The deterministic SSE fixture covers denied Read,
 grant, successful Read, revocation, stale-owner rejection, and terminal Turn
-completion. Local Rust startup remains unchanged.
+completion. Python Host is the sole local Host on supported desktop platforms.
 
 ## Acceptance
 

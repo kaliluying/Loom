@@ -16,7 +16,7 @@ export function createScheduledRuntime({
   const scheduledPath = () => join(dataDir, "scheduled-tasks.json");
 
   /**
-   * Scheduled tasks live in host-core SQLite (schema v2, D086). This one-shot
+   * Scheduled tasks live in Python Host SQLite (schema v2, D086). This one-shot
    * import moves the legacy Electron JSON store into the host, then renames
    * the file so it never imports twice.
    */

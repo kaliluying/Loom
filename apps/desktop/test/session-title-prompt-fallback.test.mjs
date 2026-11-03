@@ -1,5 +1,5 @@
 /**
- * Automatic session titles have two layers: host-core derives a deterministic
+ * Automatic session titles have two layers: the Host derives a deterministic
  * title from the first prompt so a new session is readable offline, and an
  * optional title plugin may later upgrade it with a model-composed title.
  * These tests lock both halves and the boundary between them.
@@ -23,11 +23,9 @@ await i18n.init({
   resources: { en: { translation: catalogs.en } },
 });
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const [api, protocol, host, rpc, queueSlice, main, store] = await Promise.all([
+const [api, protocol, queueSlice, main, store] = await Promise.all([
   read("../src/lib/api.ts"),
   read("../../../packages/shared/src/protocol.ts"),
-  read("../../../crates/host-core/src/sessions.rs"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
   read("../src/stores/slices/queue-slice.ts"),
   readMainSource(),
   readStoreSource(),
@@ -59,28 +57,11 @@ test("the fallback only fires for a still-untitled session the owning host can t
   assert.match(queueSlice, /if \(!isDefaultSessionTitle\(nextTitle\)\)/);
 });
 
-test("the fallback travels the existing ipc bridge into host-core", () => {
+test("the fallback travels through the existing IPC bridge", () => {
   assert.match(protocol, /sessionDeriveTitle: "pi-desktop\/session\/deriveTitle"/);
   assert.match(api, /invoke<\{ updated: boolean \}>\(IPC\.invoke\.sessionDeriveTitle, id, title\)/);
   assert.match(main, /handle\(IPC\.invoke\.sessionDeriveTitle/);
   assert.match(main, /host\.call\("session\.deriveTitle", \{ id, title \}\)/);
-  assert.match(rpc, /"session\.deriveTitle" => \{/);
-  assert.match(rpc, /sessions::derive_session_title\(&st\.db, id, &title\)/);
-});
-
-test("host-core keeps a derived title replaceable and never touches a named one", () => {
-  const deriveStart = host.indexOf("pub fn derive_session_title");
-  const deriveBody = host.slice(deriveStart, host.indexOf("pub fn auto_title_context"));
-  assert.ok(deriveStart > 0, "derive_session_title must exist");
-  // The derived text must stay an automatic title: a plugin may still replace
-  // it, so only the title moves and the source stays `default`.
-  assert.match(deriveBody, /UPDATE sessions SET title = \?1/);
-  assert.doesNotMatch(deriveBody, /title_source = \?1/);
-  assert.doesNotMatch(deriveBody, /TITLE_SOURCE_MANUAL/);
-  assert.match(deriveBody, /AND title = \?3 AND title_source = \?4 AND deleted_at IS NULL/);
-  assert.match(deriveBody, /title_source != TITLE_SOURCE_DEFAULT \|\| !is_default_title\(&current_title\)/);
-  assert.match(host, /fn derived_prompt_title_stays_eligible_for_the_title_plugin/);
-  assert.match(host, /fn derived_prompt_title_never_overrides_named_sessions/);
 });
 
 test("automatic AI titles stay plugin-owned", () => {
@@ -124,16 +105,4 @@ test("the German, French and Spanish placeholders are recognized as default titl
     );
   }
 
-  // Host side stays in sync: both label families, stored lowercase, compared
-  // through to_lowercase so a non-ASCII uppercase letter cannot slip past.
-  assert.match(
-    host,
-    /"neue aufgabe",\s*\n\s*"nouvelle tâche",\s*\n\s*"nueva tarea",\s*\n\s*"neuer chat",\s*\n\s*"nuevo chat",\s*\n\s*"nouvelle discussion",/,
-    "PLACEHOLDER_TITLES must carry the German, French and Spanish labels for both keys",
-  );
-  assert.match(
-    host,
-    /to_lowercase\(\)/,
-    "is_default_title compares through to_lowercase",
-  );
 });

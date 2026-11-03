@@ -109,7 +109,7 @@ describe("mcpImportId", () => {
     expect(mcpImportId("context7", 0)).toBe("context7");
   });
 
-  it("replaces characters host-core rejects", () => {
+  it("replaces characters the Host rejects", () => {
     expect(mcpImportId("my server.v2", 0)).toBe("my-server-v2");
   });
 

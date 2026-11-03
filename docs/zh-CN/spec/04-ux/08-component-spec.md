@@ -844,7 +844,7 @@ vendor 进来的 `pi.file-manager` 视图在插件自己的隔离页面内完成
   无法在其记录中呈现该卡。按轮文件变更卡（D674）只属于一个已完成的
   回合，并且只在用户点击时打开审阅。重复资源去重
   在原始会话内。
-- 回顾事实：host-core 为每个 `details.review` 添加一条有界 `details.review` 记录
+- 回顾事实：Python Host 为每个 `details.review` 添加一条有界 `details.review` 记录
   成功的工作区 Write/Edit 结果。渲染器读取该记录
   拥有的文字记录消息，因此状态、计数和帅哥准确描述
   该行更改了什么并在提交、重新启动或之后保持可用
@@ -2869,7 +2869,7 @@ Sidebar footer                                        Popover (360px max)
   转录本或回合。
 - `notification.changed` 只为新的 durable id 更新可见列表和徽章。重复 id，
   或针对已确认/已清除行的延迟事件，都会被忽略。打开
-  弹出窗口还刷新 host-core 中的有界列表。一个
+  弹出窗口还刷新 Python Host 中的有界列表。一个
   来自 Electron 的 `notification.activated` 事件遵循同一会话
   激活路径为一行单击。
 - Completion/failure 进入持久收件箱，除非主窗口处于关闭状态

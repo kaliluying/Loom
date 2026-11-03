@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const PROTOCOL_VERSION = 11;
 const PLUGIN_ID = "pi.session-orchestrator";
@@ -150,9 +150,9 @@ async function cancelRunningDelivery(host, message) {
 }
 
 async function main() {
-  const hostBinary = resolveHostBinary();
+  const pythonExecutable = resolvePythonHostExecutable();
   const dataDir = mkdtempSync(join(tmpdir(), "pi-desktop-e2e-collaboration-"));
-  const host = new Host(hostBinary, dataDir);
+  const host = new PythonHost(pythonExecutable, dataDir);
   const knownMessageIds = [];
   const hopMessageIds = [];
 

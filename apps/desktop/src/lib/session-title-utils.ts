@@ -3,7 +3,7 @@ import i18n from "i18next";
 /**
  * Every shipped `chat.untitledTask` / `nav.newChat` label plus their historical
  * forms, so a placeholder is recognized regardless of the active locale. Kept in
- * sync with `PLACEHOLDER_TITLES` in `crates/host-core/src/sessions.rs`.
+ * sync with the Python Host's placeholder title list.
  */
 const LEGACY_DEFAULT_TITLES = new Set([
   "new task",

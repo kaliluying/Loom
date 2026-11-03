@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-10-29.1
+Policy-Sync: 2026-11-03.1
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -96,8 +96,8 @@ If a required suite cannot run, report `NOT RUN` with reason, alternative valida
 
 Task-candidate E2E uses the host development environment already provisioned
 in the primary checkout. Reuse its Node/pnpm toolchain, compatible
-`node_modules`, Electron, Rust/Cargo targets, stores, caches, and ignored
-configuration by reference or link when needed.
+`node_modules`, Electron, Python Host environment, stores, caches, and
+ignored configuration by reference or link when needed.
 
 Never run `pnpm install` or `npm install`, or create a second dependency or
 runtime environment, solely for E2E. Keep temporary profiles, data, sockets,
@@ -108,7 +108,7 @@ runners may install from lockfiles.
 ### Architecture (frozen)
 
 ```text
-Renderer → Preload IPC → Electron Main → Rust Host Core / Node Agent Runtime → pi-ai / pi-agent-core
+Renderer → Preload IPC → Electron Main → Python Host / Node Agent Runtime → pi-ai / pi-agent-core
 ```
 
 Ownership:
@@ -116,7 +116,7 @@ Ownership:
 ```text
 Renderer       = UI and interaction
 Electron Main  = thin orchestrator
-Rust Host Core = persistence and authoritative host/native state
+Python Host    = persistence and authoritative host/native state
 Agent Runtime  = agent execution
 Plugin SDK     = extension contract
 Shared         = cross-boundary contracts and schemas
@@ -125,7 +125,7 @@ Shared         = cross-boundary contracts and schemas
 Boundaries you must not break:
 
 - Renderer never touches SQLite or Electron Main internals.
-- SQLite is owned exclusively by Rust `host-core`.
+- SQLite is owned exclusively by the Python Host.
 - Agent execution does not move into the renderer.
 - Electron Main stays a thin orchestrator.
 - Shared packages do not depend on desktop implementation code.
@@ -154,10 +154,8 @@ apps/desktop/electron/main/index.ts
 apps/desktop/src/stores/app-store.ts
 apps/desktop/src/components/ChatTranscript.tsx
 apps/desktop/src/components/Composer.tsx
-crates/host-core/src/plugins.rs
-crates/host-core/src/db.rs
-crates/host-core/src/providers.rs
-crates/host-core/src/plans.rs
+apps/python-host/pi_host/server.py
+apps/python-host/pi_host/store.py
 ```
 
 New logic belongs in the domain module that owns the state or process boundary. Facades stay for compatibility only.
@@ -165,7 +163,7 @@ New logic belongs in the domain module that owns the state or process boundary. 
 Size guidance:
 
 - new TS/TSX modules normally &lt; ~500 LOC; reconsider around ~800
-- new Rust modules normally &lt; ~700 LOC; reconsider around ~1000
+- new Python modules normally &lt; ~700 LOC; reconsider around ~1000
 - generated files, locales, fixtures, declarative data are exempt
 
 Keep diffs small and coherent: one concern, no drive-by cleanup, no unrelated formatting or dependency bumps.
@@ -174,7 +172,7 @@ Keep diffs small and coherent: one concern, no drive-by cleanup, no unrelated fo
 
 Least privilege for filesystem, shell, network, plugins, MCP, clipboard, and credentials. Never “fix” a feature by weakening a permission check or sandbox.
 
-Avoid unnecessary `any`, `as any`, `@ts-ignore`, `@ts-nocheck`. Avoid Rust `unwrap()` / `expect()` on normal external failure paths. Do not silently swallow unexpected errors. Failures must stay observable without leaking secrets.
+Avoid unnecessary `any`, `as any`, `@ts-ignore`, `@ts-nocheck`. Do not silently swallow unexpected errors. Failures must stay observable without leaking secrets.
 
 ### AI / untrusted-input boundary
 
@@ -239,7 +237,7 @@ apps/desktop/          Electron app
   electron/main|preload|shared/
   src/                 React renderer (components, stores, lib, pages, hooks)
   test/                node --test suites
-crates/host-core/      Rust privileged host (binary pi-desktop-host-core)
+apps/python-host/      Python privileged Host (gRPC over a private Unix socket)
 packages/
   shared/              IPC/protocol contracts, error codes
   i18n/                UI catalogs
@@ -253,7 +251,7 @@ docs/spec|adr|guide/   specs, ADRs, user guide
 scripts/               repo automation and E2E scripts
 ```
 
-pnpm owns JS packages; Cargo owns Rust. Root scripts fan out to both. Toolchain: Node ≥ 22.19, pnpm ≥ 10 (repo pins `pnpm@11.18.0`).
+pnpm owns JavaScript packages and scripts; uv owns the Python Host environment. Toolchain: Node ≥ 22.19, pnpm ≥ 10 (repo pins `pnpm@11.18.0`), Python ≥ 3.10, and uv.
 
 ---
 
@@ -264,7 +262,7 @@ Run only checks that match the affected surface. Prefer the narrower authoritati
 | Surface | Typical checks |
 | --- | --- |
 | JS packages | `pnpm build:js` · `pnpm --filter @pi-desktop/desktop typecheck` · `pnpm lint` · `pnpm -r --if-present test` |
-| Rust host-core | `cargo fmt --check` · `cargo test -p host-core --locked` · `cargo clippy -p host-core --all-targets` |
+| Python Host | `uv run --locked --directory apps/python-host pytest -q` |
 | Full local | `pnpm typecheck` · `pnpm test` |
 | Architecture budgets | see `scripts/check-architecture.mjs` |
 | E2E | `pnpm test:e2e` and targeted `pnpm test:e2e:*` scripts |
@@ -331,7 +329,7 @@ Security reports are private via `SECURITY.md` — never open a public issue for
 | UI rendering / interaction | `apps/desktop/src/` components or feature modules |
 | Renderer workflow logic | hooks / services / `lib/` — not the central Zustand store |
 | IPC surface | preload + `packages/shared/` contracts + main handlers |
-| Persistence / schema / host tools | `crates/host-core/` domain modules |
+| Persistence / schema / host tools | `apps/python-host/pi_host/` domain modules |
 | Agent execution | `packages/agent-runtime/` / host orchestration — not renderer |
 | Plugin API | `packages/plugin-sdk/` + host plugin modules; update plugin specs |
 | Cross-cutting protocol types | `packages/shared/` |

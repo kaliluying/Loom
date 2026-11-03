@@ -3,7 +3,7 @@ import { register } from "node:module";
 import test from "node:test";
 
 /*
- * Background-tasks bar visibility. The registry in host-core keeps finished
+ * Background-tasks bar visibility. The registry in the Python Host keeps finished
  * tasks as history; the bar must not turn that history into permanent rows
  * above the composer. These tests pin the renderer-side rule with a controlled
  * clock, so "did this row disappear yet" is decided by explicit timestamps

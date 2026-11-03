@@ -2,7 +2,7 @@
 /**
  * Headless tool-admission regression for issue #1286. Uses only an isolated
  * host, workspace, and local shell commands; no provider or desktop instance.
- * Run with PI_DESKTOP_HOST_BIN pointing to the candidate's built host binary.
+ * Run with PI_DESKTOP_PYTHON_HOST_BIN pointing to the candidate's built host binary.
  */
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
 import { assert, assertToolSuccess, shortJson } from "./e2e/assert.mjs";
 import { withScenario } from "./e2e/fixture.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { configureSession, createSession } from "./e2e/session.mjs";
 import { waitFor } from "./e2e/wait.mjs";
 
@@ -38,7 +38,7 @@ function gateCommand(dialect, marker, gate) {
 }
 
 async function main() {
-  const binary = resolveHostBinary();
+  const binary = resolvePythonHostExecutable();
   const tempRoot = await mkdtemp(join(tmpdir(), "pi-tool-admission-e2e-"));
   try {
     await withScenario("E2E-097-admission", async ({ host, workspace }) => {

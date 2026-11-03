@@ -29,17 +29,17 @@ to read the localized orientation and jump into the matching topic map.
 ## The mental model
 
 ```text
-Renderer UI  →  Electron orchestration  →  Rust host core
+Renderer UI  →  Electron orchestration  →  Python Host
       ↓                    ↓                       ↓
-  transcript          pi Node sidecar          SQLite + processes
+  transcript          pi Node sidecar          SQLite + local capabilities
 ```
 
 The renderer owns presentation. Electron main coordinates desktop capabilities:
 window lifecycle, IPC routing, process supervision, the update client, and the
-plugin, MCP-bridge, and optional loopback MCP-control services. The Rust host
-owns tool execution and the workspace sandbox, the permission gateway, plugin
-host services, RPC, and persistence. The pi sidecar owns the agent loop and
-provider-facing model work.
+plugin, MCP-bridge, and optional loopback MCP-control services. Python Host
+owns tool execution, workspace sandboxing, permissions, plugin host services,
+RPC, and persistence. The pi sidecar owns the agent loop and provider-facing
+model work.
 
 ## Working with the docs
 

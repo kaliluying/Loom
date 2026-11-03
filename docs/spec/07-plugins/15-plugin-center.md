@@ -15,7 +15,8 @@ files and does not upload. Center API, worker, identity, and signing sections
 below describe the separate service's design, not SDK methods or proof of a
 running server. The current client defaults to `https://plugins.aiuo.net/catalog.json`
 and uses the documented `/api/v1` resolve/review routes; see the marketplace
-contract and `crates/host-core/src/plugins/marketplace`, `reviews.rs`, and `resolve.rs`.
+contract and `apps/python-host/pi_host/plugins.py` for client-side validation,
+resolution, and installation behavior.
 
 ## 1. Positioning
 

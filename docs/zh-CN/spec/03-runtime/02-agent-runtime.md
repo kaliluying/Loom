@@ -22,7 +22,7 @@ Agent 循环在 **Node/TypeScript pi sidecar** 中运行，而不是在渲染器
 ```text
 packages/agent-runtime/*
 apps/desktop/electron/* (supervisor)
-crates/host-core (tool execution + permissions)
+apps/python-host (tool execution + permissions)
 ```
 
 ## 3. 核心对象
@@ -86,7 +86,7 @@ pi 消费排队输入时保留渲染器提供的消息 id；即使补充输入�
 
 核心让新会话无需任何模型调用即可读：当会话存储的标题仍是可识别的占位标题时，发送第一条
 提示会通过 `session/deriveTitle` 向主机请求一个确定性兜底标题。渲染器会折叠空白并将请求
-限制在 48 个字符；host-core 只有在存储标题仍是占位标题且来源为 `default` 时才接受，因此
+限制在 48 个字符；Python Host 只有在存储标题仍是占位标题且来源为 `default` 时才接受，因此
 该兜底永远不会覆盖手动重命名或更早的自动标题，也不会改动 `updated_at`。
 
 该兜底会保持 `default` 来源：派生文本不是用户的选择，所以该会话仍可被自动替换。可选的
@@ -95,7 +95,7 @@ pi 消费排队输入时保留渲染器提供的消息 id；即使补充输入�
 调用 `agent.complete`。
 
 插件通过主机比较并设置更新标题，只有在当前标题仍与读取时完全一致时才会成功。因此并发
-手动重命名或另一项标题更新会胜出。host-core 在架构 v23 中拥有标题来源状态；该状态可跨
+手动重命名或另一项标题更新会胜出。Python Host 在架构 v23 中拥有标题来源状态；该状态可跨
 渲染器重启保留，也不会开放通用转录读取 API。核心自身不运行任何标题补全。
 
 ## 5. 提示流程
@@ -124,7 +124,7 @@ pi 消费排队输入时保留渲染器提供的消息 id；即使补充输入�
    建连与流式两个阶段之间共享一份运行时自有的 10 次重试有界预算
    （D127、D186、D245、D258）
 9. 将规范化的回答与思考事件流式传输到 UI
-10. 工具调用时，携带持久的 `sessionId` 委托给 Rust 主机桥；由主机解析会话
+10. 工具调用时，携带持久的 `sessionId` 委托给 Python Host 桥；由主机解析会话
     绑定的工作区根
 11. 若 pi 以 `stopReason: "error"` 结束一条消息，则用结构化的
     `UiMessage.error` 收尾任何残缺的助手气泡，将其持久化进转录，并发出一个
@@ -340,7 +340,7 @@ pi 0.84.4+ 只在循环将要在同一次运行中开启另一个助手回合时
    检查点，而手动压缩仍然报告
    `CONTEXT_COMPACTION_FAILED`
 5. 成功生成或确定性恢复首先追加
-   通过 host-core 检查点，然后安装其摘要 + 保留尾部为
+   通过 Python Host 检查点，然后安装其摘要 + 保留尾部为
    下一个提供程序请求的运行时上下文；硬边界
    检查点在持久化之前被重新估计，并且在之前再次估计
    继续，并且不能授权下一个请求，除非它低于
@@ -349,7 +349,7 @@ pi 0.84.4+ 只在循环将要在同一次运行中开启另一个助手回合时
 检查点生成和安装是单独的操作。
 `buildCheckpoint` 运行准备、预算预检和摘要请求
 无需保留任何内容或更改活动检查点；安装
-重新估计，通过 host-core 附加，更新活动检查点，以及
+重新估计，通过 Python Host 附加，更新活动检查点，以及
 发出 `compaction_end`。阻塞路径将两者背靠背组成。
 
 **在检查点中幸存下来的内容。** 成功检查点留下的模型上下文是
@@ -392,7 +392,7 @@ pi 0.84.4+ 只在循环将要在同一次运行中开启另一个助手回合时
 一个封闭词表，而不是可能带有端点细节的提供商错误文本。
 
 **两个压缩系列。** 两者运行相同的生命周期 - 预算
-重新估计、host-core 追加、`compaction_end`、转录本行、警告：
+重新估计、Python Host 追加、`compaction_end`、转录本行、警告：
 
 - `summary`（默认）从模型请求摘要；
 - `fresh_window` 不请求任何内容并安装一个空的检查点
@@ -519,7 +519,7 @@ Plan 和 Goal 是两种 **合约模式** (D198)。他们共用一个耐用的
 当用户选择 Plan 时，`Agent / inactive` 进入 `Plan / planning`
 空闲时或 Agent 调用 `EnterPlanMode` 时。在 Plan 中，Agent 可以
 检查、使用上下文控制、通过选定的权限模式运行 Bash，
-并调用 `SubmitPlan(title, markdown, question)`。主机核心保留
+并调用 `SubmitPlan(title, markdown, question)`。Python Host 保留
 在新的不可变中提交 Markdown 字节
 `.pi/plan/<unique-name>.md` 工件，记录其相对 path/hash/size 和
 在 `plan_approvals` 中构造 title/question，并将活动状态移至
@@ -837,7 +837,7 @@ details 会说明该委托丢失了历史，而不是把一个不完整的答案
 预算之内播种 —— `seedDelegateMessages` 保留原始任务简报与最近的轮次，并优先丢弃最旧
 的工具结果 —— 因此一次恢复从 `hardLimit` 之下开始，而不是在它的第一次请求上就溢出。
 
-委托压缩只影响委托的模型上下文。它不改写任何持久化的转录行，不写入 host-core 检查点，
+委托压缩只影响委托的模型上下文。它不改写任何持久化的转录行，不写入 Python Host 检查点，
 也不添加压缩行、警告 toast 或上下文检查器条目；委托保留它完整的可见行，父级依旧只看到
 报告。压缩完全自动：`new_context` 对委托仍然被拒绝，因为执行它会设置父级运行时的待压缩
 标记。
@@ -858,14 +858,14 @@ Stop、`TaskStop`、运行时销毁或父级终态错误（D352）会中止仍�
 其 `tools.execute` 调用以 `delegationId` 携带该 id。运行结束时，运行时在发布报告前调用
 `worktree.delegate.settle`：完成的运行合回会话 worktree，失败或停止的运行保留改动，结果
 （已合并、无改动、冲突及文件、未合并及原因、已保留）附加到报告中，让父级知道是否需要
-续跑该委托。host-core 在会话 worktree 中提交和合并时，会短暂挡住会话自己的工具，对已经
+续跑该委托。Python Host 在会话 worktree 中提交和合并时，会短暂挡住会话自己的工具，对已经
 在运行的工具最多等待几秒。只读和仅 Bash 的委托，以及非隔离会话的所有委托，行为不变。
 
 ### 5f.1 委托权限作用域（ADR 0089）
 
 委托的工具调用与父级走同一条 host `tools.execute` 路径。当定义声明了
 `permission` **且其来源是 `builtin` 或 `user`** 时，sidecar 把作用域附加到
-委托的工具 RPC 上，host-core 在该模式下裁决调用，而不是使用会话的有效权限
+委托的工具 RPC 上，Python Host 在该模式下裁决调用，而不是使用会话的有效权限
 模式。`project` 定义声明的作用域会在解析时被丢弃并留下警告，因此打开一个
 不可信的仓库无法把它自己的委托提权到会话模式之上。两个门禁与对待会话
 模式一样始终高于作用域：契约模式的硬拒绝（委托只存在于 Agent 模式）
@@ -881,7 +881,7 @@ Write/Edit 免提示裁决；其余一切按会话模式行事”。
 ### 5f.2 不存在同级或父级之间的通道（D326、ADR 0165）
 
 并发的受委托方之间不互发消息，父 agent 也不向其他会话发消息。进程内的
-`Peer` 邮箱（ADR 0138 / ADR 0140）与 host-core 的 A2A 代理（ADR 0147 /
+`Peer` 邮箱（ADR 0138 / ADR 0140）与 Python Host 的 A2A 代理（ADR 0147 /
 ADR 0162 / ADR 0164）均已撤销。
 
 协调工作仍然走既有的委托契约：父方撰写彼此独立的任务简报，启动 `Task`，
@@ -1039,7 +1039,7 @@ Grep 在本机装有 `rg` 时使用它，否则使用进程内搜索器；代理
 的行锚定 `Edit` 契约：操作表、仅 `+` 正文规则、“范围只命名被改动的行”、
 “在每次成功写入后依据返回的 tag 重新定位”，以及成文的反模式。sidecar 的
 `Edit` schema 是 `{ path, tag, ops }`；`old_string` 与 `new_string` 不再存在，
-并且 sidecar 的工具描述必须在实质上与 host-core 的 `builtin_tool_defs()` 条目
+并且 sidecar 的工具描述必须在实质上与 Python Host 的 `builtin_tool_defs()` 条目
 逐字一致，因为按一种语法教出来、却用另一种语法校验的模型每次调用都会失败。
 
 ### 7. 1 活动工具上下文和按需加载（D185、ADR 0048）
@@ -1219,7 +1219,7 @@ sidecar 从不直接读取工作区指令。改变的根链
 Task 自身仍然立即返回启动通知（ADR 0089），父代理用 TaskWait 收敛。其他工具仍为
 `sequential`，并且 pi 按顺序运行包含顺序工具的批处理。这样
 全 Task 批次仍可扇出，并且所有其他订购保证均不变。代表问题
-主机独立调用，以及 host-core 的每次会话一次突变准入
+主机独立调用，以及 Python Host 的每次会话一次突变准入
 防止写入撕裂，但留下两个无序的相同路径突变，因此
 sidecar 序列化针对相同标准化路径的 IPC/`sequential` 调用
 在到达宿主之前；不同路径上的调用永远不会相互等待。
@@ -1246,7 +1246,7 @@ sidecar 序列化针对相同标准化路径的 IPC/`sequential` 调用
 ## 10. 明确的非目标
 
 - 没有 DOM 知识
-- 无法绕过 Rust 主机进行直接 FS 访问
+- 无法绕过 Python Host 进行直接 FS 访问
 - events/logs 中没有秘密泄露
 
 ## 11. 实施状态（M5）

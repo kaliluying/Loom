@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Live-model E2E for isolated sessions (ADR 0329,
- * E2E-WORKTREE-isolated-session-lifecycle), protocol level: a real host-core
+ * E2E-WORKTREE-isolated-session-lifecycle), protocol level: a real Python Host
  * and agent runtime with a real model, a throwaway git project, and a
  * throwaway data directory. Nothing outside the temp directory is touched.
  *
@@ -9,7 +9,7 @@
  *  PI_DESKTOP_TEST_API_KEY, PI_DESKTOP_TEST_BASE_URL (OpenAI-compatible) and
  *  PI_DESKTOP_TEST_MODEL, or PI_DESKTOP_TEST_PROVIDER_DATA_DIR: a *copy* of a
  *  PI-Desktop data directory whose default provider and model are used (the
- *  copy may be migrated). Optional: PI_DESKTOP_HOST_BIN, PI_DESKTOP_KEEP_TEMP.
+ *  copy may be migrated). Optional: PI_DESKTOP_PYTHON_HOST_BIN, PI_DESKTOP_KEEP_TEMP.
  */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -18,11 +18,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DesktopAgentRuntime } from "../packages/agent-runtime/dist/runtime.js";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 /** The default provider of a copied data directory; the key stays in memory. */
 async function providerFromDataDir(dir) {
-  const source = new Host(resolveHostBinary(), dir, { quiet: true });
+  const source = new PythonHost(resolvePythonHostExecutable(), dir, { quiet: true });
   await source.start(PROTOCOL_VERSION);
   try {
     const settings = await source.call("settings.get");
@@ -99,11 +99,11 @@ const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 const firstLine = (path) => read(path)?.split("\n")[0]?.trim();
 const projectClean = () => git(project, "status", "--porcelain") === "";
 
-const host = new Host(resolveHostBinary(), dataDir, { quiet: true });
+const host = new PythonHost(resolvePythonHostExecutable(), dataDir, { quiet: true });
 const runtimes = new Map();
 let provider;
 
-// The platform's default command shell, as host-core resolves it: Windows
+// Python Host's only currently supported command shell:
 // PowerShell on Windows (the `bash` id does not exist there), bash elsewhere.
 const windows = process.platform === "win32";
 const commandShell = windows

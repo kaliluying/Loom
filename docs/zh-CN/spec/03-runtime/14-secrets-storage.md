@@ -5,15 +5,15 @@
 
 ## 1. Goal
 
-在 Rust 主机所有权下安全地存储提供商凭据和未来敏感令牌，渲染器 logs/UI 持久性的原始秘密泄漏为零。
+在 Python Host 所有权下安全地存储提供商凭据和未来敏感令牌，渲染器 logs/UI 持久性的原始秘密泄漏为零。
 
 ## 2. 所有权
 
 | 关注 | 业主 |
 |---|---|
-| 秘密 write/read/delete | Rust host-core |
+| 秘密 write/read/delete | Python Host |
 | 秘密元数据索引 | SQLite `secrets_meta` |
-| 操作系统安全存储集成 | Rust host-core |
+| 操作系统安全存储集成 | Python Host |
 | 厂商账户登录/刷新编排 | Electron 主进程（`oauth.ts`） |
 | 渲染器知识 | `hasSecret` / `hasOauth` 布尔值与一个非敏感账户标签 |
 
@@ -127,7 +127,7 @@ Electron 主进程拥有登录、退出与刷新编排（ADR 0095、D237），�
 
 1. `authKind: "oauth"` 行的启动载荷中 `apiKey: ""`。主进程在启动时不读取凭据。
 2. 每次请求，运行时调用宿主代理方法 `provider.resolveAuth`，参数为 `{ sessionId, providerId }`。
-3. Electron 主进程在本地应答 —— 该调用**绝不转发给 host-core** —— 并先用每次启动的绑定表校验这一对标识。未绑定的提供商以 `PROVIDER_NOT_BOUND` 失败。
+3. Electron 主进程在本地应答 —— 该调用**绝不转发给 Python Host** —— 并先用每次启动的绑定表校验这一对标识。未绑定的提供商以 `PROVIDER_NOT_BOUND` 失败。
 4. 应答是短时 `ModelAuth`（`apiKey`、`headers`、`baseUrl`），仅在过期时才在存储锁下刷新。
 
 因此 sidecar 持有的是一个可作废、约一小时有效、且仅限其会话所绑定的那一个提供商的令牌 —— 严格少于密钥行下发给它的长期 API 密钥。

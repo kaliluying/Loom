@@ -1,10 +1,56 @@
 from pathlib import Path
 
+import pytest
+
 from pi_host.store import HostStore
 
 
 def _message(message_id: str, role: str, content: str) -> dict[str, object]:
     return {"id": message_id, "role": role, "content": content}
+
+
+def test_project_memory_desktop_rpc_uses_group_storage_and_creates_missing_local_group(tmp_path: Path):
+    store = HostStore(tmp_path / "host.sqlite")
+    project = tmp_path / "project"
+    project.mkdir()
+    try:
+        initial = store._desktop_rpc("project.memory.get", {"path": str(project)})
+        assert initial["memory"] == {"content": "", "entries": [], "updatedAt": 0}
+
+        saved = store._desktop_rpc("project.memory.set", {
+            "path": str(project),
+            "entries": [{"id": "entry-1", "title": "Keep", "content": "the project context"}],
+        })
+
+        assert saved["memory"]["content"] == "## Keep\n\nthe project context"
+        assert store._desktop_rpc("project.memory.get", {"path": str(project)}) == saved
+        assert store.project_group_context(str(project))["groupId"]
+    finally:
+        store.close()
+
+
+def test_background_task_admission_is_bounded_per_session(tmp_path: Path):
+    store = HostStore(tmp_path / "host.sqlite")
+    session = store.create_session(str(tmp_path), "background limit")
+    try:
+        for _ in range(10):
+            store.start_background_task(session["id"], "sleep 30", "bash")
+        with pytest.raises(ValueError, match="maximum background tasks for this session"):
+            store.start_background_task(session["id"], "sleep 30", "bash")
+    finally:
+        store.close()
+
+
+def test_deleting_session_stops_its_running_background_tasks(tmp_path: Path):
+    store = HostStore(tmp_path / "host.sqlite")
+    session = store.create_session(str(tmp_path), "background cleanup")
+    started = store.start_background_task(session["id"], "sleep 30", "bash")
+    process = store._background_tasks[started["backgroundTaskId"]]["process"]
+    try:
+        store.delete_session(session["id"], "permanent")
+        assert process.wait(timeout=3) is not None
+    finally:
+        store.close()
 
 
 def test_truncate_from_rewrites_python_transcript_and_archives_discarded_branch(tmp_path: Path):

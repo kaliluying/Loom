@@ -37,7 +37,7 @@ PI-Desktop 必须支持用户通常需要的**所有主要市场模型供应商�
 
 ```text
 Settings / UI
-  → ProviderConfigStore (Rust host DB)
+  → ProviderConfigStore (Python Host DB)
   → AgentRuntime (Node/pi)
       ├─ built-in vendor providers (via pi-ai)
       ├─ openai-compatible provider
@@ -378,7 +378,7 @@ Electron 主进程拥有登录会话与凭据；渲染层只看到事件与一�
 sidecar 请求
   → 运行时 provider binding（启动时注入 `resolveAuth`）
   → 宿主代理 `provider.resolveAuth` { sessionId, providerId }
-  → Electron 主进程（本地应答，绝不转发给 host-core）
+  → Electron 主进程（本地应答，绝不转发给 Python Host）
       · 绑定表校验 → 不匹配则 PROVIDER_NOT_BOUND
       · pi-ai `models.getAuth(providerId)` → 仅过期时在锁下刷新
   → 短时 ModelAuth { apiKey?, headers?, baseUrl? }

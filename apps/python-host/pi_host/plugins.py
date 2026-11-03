@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ from typing import Any
 MAX_PACKAGE_BYTES = 50 * 1024 * 1024
 MAX_PACKAGE_FILES = 2000
 MAX_MARKET_BYTES = 8 * 1024 * 1024
+PACKAGE_HOST_ALLOWLIST = ("github.com", "githubusercontent.com", "cnb.cool")
 OFFICIAL_CATALOG_URL = "https://plugins.aiuo.net/catalog.json"
 
 
@@ -69,6 +71,35 @@ def _version_key(value: str) -> tuple[int, ...]:
         digits = "".join(char for char in part if char.isdigit())
         parts.append(int(digits or 0))
     return tuple((parts + [0, 0, 0])[:3])
+
+
+def _package_url_allowed(url: str, catalog_url: str) -> bool:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "file":
+        return not parsed.netloc or parsed.netloc == "localhost"
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        return False
+    host = parsed.hostname.lower().rstrip(".")
+    if parsed.scheme == "http":
+        if host == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return False
+    catalog_host = urllib.parse.urlparse(catalog_url).hostname
+    return host == (catalog_host or "").lower() or any(
+        host == allowed or host.endswith(f".{allowed}") for allowed in PACKAGE_HOST_ALLOWLIST
+    )
+
+
+def _resolved_trust(entry: dict[str, Any], catalog_url: str) -> str:
+    declared = str(entry.get("trust") or "").strip().lower()
+    if not declared:
+        declared = "verified" if entry.get("verified") else "community"
+    if declared == "verified":
+        return "verified" if catalog_url == OFFICIAL_CATALOG_URL else "community"
+    return declared if declared in {"community", "unknown"} else "unknown"
 
 
 def _manifest_summary(manifest: dict[str, Any], *, locale: str, path: str, enabled: bool,
@@ -136,6 +167,21 @@ def _manifest_summary(manifest: dict[str, Any], *, locale: str, path: str, enabl
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, msg, headers, new_url):
         return None
+
+
+class _PackageRedirect(urllib.request.HTTPRedirectHandler):
+    max_repeats = 5
+    max_redirections = 10
+
+    def __init__(self, catalog_url: str) -> None:
+        super().__init__()
+        self.catalog_url = catalog_url
+
+    def redirect_request(self, request, response, code, msg, headers, new_url):
+        resolved = urllib.parse.urljoin(request.full_url, new_url)
+        if not _package_url_allowed(resolved, self.catalog_url):
+            return None
+        return super().redirect_request(request, response, code, msg, headers, resolved)
 
 
 class PluginStore:
@@ -386,7 +432,15 @@ class PluginStore:
     def _catalog_url(self) -> str:
         return os.environ.get("PI_DESKTOP_PLUGIN_MARKET_URL", "").strip() or OFFICIAL_CATALOG_URL
 
-    def _request(self, url: str, *, method: str = "GET", data: bytes | None = None, limit: int = MAX_MARKET_BYTES) -> tuple[int, bytes]:
+    def _request(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        data: bytes | None = None,
+        limit: int = MAX_MARKET_BYTES,
+        package_catalog_url: str | None = None,
+    ) -> tuple[int, bytes]:
         parsed = urllib.parse.urlparse(url)
         if parsed.scheme == "file":
             return 200, Path(urllib.request.url2pathname(parsed.path)).read_bytes()
@@ -394,7 +448,8 @@ class PluginStore:
             raise PluginStoreError("PLUGIN_NETWORK: marketplace URL is not allowed")
         request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", "User-Agent": "pi-desktop-python-host"})
         try:
-            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=5) as response:
+            redirect_handler = _PackageRedirect(package_catalog_url) if package_catalog_url else _NoRedirect()
+            with urllib.request.build_opener(redirect_handler).open(request, timeout=5) as response:
                 if response.status < 200 or response.status >= 300:
                     raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {response.status}")
                 body = response.read(limit + 1)
@@ -454,13 +509,17 @@ class PluginStore:
         installed = self._find(str(entry.get("id", "")))
         url = str(latest.get("url", ""))
         parsed = urllib.parse.urlparse(url)
-        installable = bool(latest.get("shasum") and url and parsed.scheme in {"file", "http", "https"})
+        installable = bool(
+            latest.get("shasum") and url and _package_url_allowed(url, self._catalog_url())
+        )
         return {
             "id": entry.get("id", ""), "name": _localized(entry.get("i18n"), self.locale, "name", entry.get("name", "")),
             "description": _localized(entry.get("i18n"), self.locale, "description", entry.get("description", "")),
             "author": entry.get("author", ""), "iconUrl": entry.get("iconUrl"), "latestVersion": latest.get("version", "0.0.0"),
             "downloads": entry.get("downloads"), "updatedAt": latest.get("publishedAt", _now()), "categories": entry.get("categories", []),
-            "permissionSummary": latest.get("permissions", []), "verified": bool(entry.get("verified", False)), "trust": entry.get("trust", "unknown"),
+            "permissionSummary": latest.get("permissions", []),
+            "verified": _resolved_trust(entry, self._catalog_url()) == "verified",
+            "trust": _resolved_trust(entry, self._catalog_url()),
             "publisherId": entry.get("publisherId"), "installed": installed is not None, "installedVersion": installed.get("version") if installed else None,
             "updateAvailable": bool(installed and _version_key(str(latest.get("version", "0"))) > _version_key(str(installed.get("version", "0")))),
             "installable": installable, "yanked": bool(entry.get("versions")) and not versions,
@@ -487,7 +546,7 @@ class PluginStore:
         latest = next((item for item in versions if not item.get("yanked")), versions[0] if versions else {})
         return {"plugin": {**self._market_summary(entry), "readmeMarkdown": entry.get("readmeMarkdown"), "versions": versions, "screenshots": entry.get("screenshots", []), "homepage": entry.get("homepage"), "repository": entry.get("repository"), "permissions": latest.get("permissions", []), "safetyNotes": _localized(entry.get("i18n"), self.locale, "safetyNotes", entry.get("safetyNotes"))}}
 
-    def _download_market(self, url: str, expected: str, cancel: threading.Event) -> Path:
+    def _download_market(self, url: str, expected: str, cancel: threading.Event, catalog_url: str) -> Path:
         parsed = urllib.parse.urlparse(url)
         file_descriptor, stage_name = tempfile.mkstemp(
             prefix="plugin-package-", dir=self.data_dir / "plugins" / "cache" / "download"
@@ -504,7 +563,9 @@ class PluginStore:
                             raise PluginStoreError("PLUGIN_MARKET_CANCELLED: install cancelled")
                         digest.update(chunk); output.write(chunk)
             else:
-                _, body = self._request(url, limit=MAX_PACKAGE_BYTES)
+                _, body = self._request(
+                    url, limit=MAX_PACKAGE_BYTES, package_catalog_url=catalog_url,
+                )
                 if cancel.is_set():
                     raise PluginStoreError("PLUGIN_MARKET_CANCELLED: install cancelled")
                 digest.update(body); stage.write_bytes(body)
@@ -538,10 +599,13 @@ class PluginStore:
         shasum = str(version.get("shasum") or "")
         if not url or len(shasum) != 64:
             raise PluginStoreError("PLUGIN_MARKET_INVALID: package download metadata is missing")
+        catalog_url = self._catalog_url()
+        if not _package_url_allowed(url, catalog_url):
+            raise PluginStoreError("PLUGIN_MARKET_UNTRUSTED_HOST: package URL is not allowed")
         cancel = threading.Event(); self._install_cancel = cancel
         try:
-            package = self._download_market(url, shasum, cancel)
-            return self.install_from_path(str(package), enable=bool(params.get("enable", True)), source="marketplace", expected_shasum=shasum, auto_update=bool(params.get("autoUpdate", False)), granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None, marketplace={"providerId": catalog.get("providerId", "official"), "shasum": shasum, "publisherId": entry.get("publisherId"), "trust": entry.get("trust", "unknown"), "provenance": version.get("provenance")})
+            package = self._download_market(url, shasum, cancel, catalog_url)
+            return self.install_from_path(str(package), enable=bool(params.get("enable", True)), source="marketplace", expected_shasum=shasum, auto_update=bool(params.get("autoUpdate", False)), granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None, marketplace={"providerId": catalog.get("providerId", "official"), "shasum": shasum, "publisherId": entry.get("publisherId"), "trust": _resolved_trust(entry, catalog_url), "provenance": version.get("provenance")})
         finally:
             self._install_cancel = None
 

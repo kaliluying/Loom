@@ -1,4 +1,12 @@
-# 05. Rust Host Core
+# 05. Retired Rust Host Core
+
+> Retired: the desktop now ships Python Host as its only local privileged Host.
+> This document is retained as a historical record; current behavior is defined
+> by `07-process-model.md` and the Python Host spec. `06-host-rpc-protocol.md`
+> is also retained only as a historical protocol record.
+
+> None of the implementation paths, process behavior, or test commands below
+> describe the current application. They are preserved for historical context.
 
 ## 1. Purpose
 

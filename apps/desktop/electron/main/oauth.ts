@@ -6,7 +6,7 @@
  * `auth/types.d.ts`: "Login/account-removal orchestration is app-owned"). This module is
  * that half:
  *
- *  - a CredentialStore backed by host-core's encrypted secret store, keyed
+ *  - a CredentialStore backed by the Python Host's encrypted secret store, keyed
  *    `secret:provider:<providerRowId>:oauth` so an API key and a vendor account
  *    can coexist on one provider row;
  *  - a bridge from pi-ai's prompt/notify interaction to renderer events;
@@ -70,7 +70,7 @@ import {
 
 export { OAUTH_AUTH_KIND };
 
-/** Mirrors `secret_ref_for_provider_oauth` in crates/host-core/src/secrets.rs. */
+/** Mirrors the Python Host's provider OAuth secret reference format. */
 export function secretRefForProviderOauth(providerId: string): string {
   return `secret:provider:${providerId}:oauth`;
 }
@@ -182,7 +182,7 @@ export type OAuthModelOption = {
 };
 
 export type VendorOAuthDeps = {
-  /** host-core RPC. Only the generic `secrets.*` and `providers.*` methods. */
+  /** Python Host RPC. Only the generic `secrets.*` and `providers.*` methods. */
   call: HostCall;
   /** Push login progress to the renderer. Never carries token material. */
   emit: (event: OAuthLoginEvent) => void;
@@ -683,7 +683,7 @@ export class VendorOAuth {
 
   /**
    * Delete one account's provider row and its provider-scoped OAuth secret.
-   * Host-core owns the atomic cleanup of the row and both secret references.
+   * The Python Host owns the atomic cleanup of the row and both secret references.
    */
   async deleteAccount(providerId: string): Promise<void> {
     const row = (await this.rows()).find((candidate) => candidate.id === providerId);

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
 import { startHtmlPreviewModel } from "./e2e/html-preview-model.mjs";
 
@@ -19,8 +19,8 @@ const { _electron } = require(process.env.PI_TEST_PLAYWRIGHT || "playwright");
 const output = await mkdtemp(join(process.env.PI_TEST_OUTPUT || tmpdir(), "pi-html-links-"));
 const data = join(output, "data"), primary = join(output, "project"), secondary = join(output, "assets");
 await Promise.all([data, primary, secondary].map(path => mkdir(path, { recursive: true })));
-const binary = resolveHostBinary();
-const host = new Host(binary, data, { quiet: true });
+const binary = resolvePythonHostExecutable();
+const host = new PythonHost(binary, data, { quiet: true });
 const model = await startHtmlPreviewModel();
 const cases = [];
 let outside;
@@ -100,7 +100,7 @@ try {
   }
 } finally { await host.stop(); }
 
-const env = { ...process.env, PI_DESKTOP_DATA_DIR: data, PI_DESKTOP_HOST_BIN: binary,
+const env = { ...process.env, PI_DESKTOP_DATA_DIR: data, PI_DESKTOP_PYTHON_HOST_BIN: binary,
   PI_DESKTOP_MCP_CONTROL: "0", ELECTRON_RENDERER_URL: "", PI_DESKTOP_START_MAXIMIZED: "0" };
 delete env.ELECTRON_RUN_AS_NODE;
 const { appDir, electronBinary } = resolveElectronBinary(root);

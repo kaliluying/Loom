@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IPC } from "../packages/shared/dist/index.js";
 import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolveHostBinary } from "./e2e/host.mjs";
+import { resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root = repositoryRoot();
-const hostBinary = resolveHostBinary();
+const pythonExecutable = resolvePythonHostExecutable();
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
 const temp = await mkdtemp(join(tmpdir(), "pi-todo-checklist-"));
 try {
@@ -60,10 +60,10 @@ function forwardNotifications() {
 }
 app.whenReady().then(async () => {
   try {
-    const { Host } = await import(${JSON.stringify(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href)});
+    const { PythonHost } = await import(${JSON.stringify(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href)});
     ({ DesktopAgentRuntime } = await import(${JSON.stringify(pathToFileURL(join(root, "packages/agent-runtime/dist/index.js")).href)}));
     ({ createAssistantMessageEventStream } = await import(${JSON.stringify(pathToFileURL(join(root, "packages/agent-runtime/node_modules/@earendil-works/pi-ai/dist/index.js")).href)}));
-    host = new Host(${JSON.stringify(hostBinary)}, path.join(__dirname, "host-data"));
+    host = new PythonHost(${JSON.stringify(pythonExecutable)}, path.join(__dirname, "host-data"));
     await host.start();
     win = new BrowserWindow({ show: false, width: 1000, height: 720,
       webPreferences: { preload: path.join(__dirname, "preload.cjs"), sandbox: true,

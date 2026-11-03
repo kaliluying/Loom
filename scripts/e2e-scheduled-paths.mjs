@@ -3,11 +3,11 @@ import { mkdtemp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { Host, resolveHostBinary } from "./e2e/host.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const root=await mkdtemp(join(tmpdir(),"pi-scheduled-paths-"));
 const a=join(root,"a"),b=join(root,"b");await Promise.all([mkdir(a),mkdir(b)]);
-const host=new Host(resolveHostBinary(),join(root,"data"));
+const host=new PythonHost(resolvePythonHostExecutable(),join(root,"data"));
 const tool=(sessionId,toolName,args)=>host.call("tools.execute",{sessionId,toolName,args,mode:"agent",toolCallId:randomUUID()});
 try {
   await host.start();await host.call("settings.set",{defaultPermissionMode:"auto"});

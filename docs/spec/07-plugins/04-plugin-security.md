@@ -41,7 +41,7 @@ Main risks:
 6. Session collaboration is available only through the reviewed
    `desktop.control` catalog. The broker derives the source plugin, Session ID,
    turn ID, and invocation ID from the active Agent tool call; plugin payloads
-   cannot provide those identities. Host-core owns the target Session ID,
+   cannot provide those identities. Python Host owns the target Session ID,
    delivery ledger, permission ceiling, turn binding, callback, cancellation,
    and transcript provenance.
 
@@ -75,7 +75,7 @@ ordinary plugin code without that context fail closed. A plugin panel may
 request cancellation for that plugin's own deliveries as an explicit user
 control, but cancellation cannot create or retarget a delivery.
 
-Host-core snapshots the source permission ceiling and rejects targets above it,
+Python Host snapshots the source permission ceiling and rejects targets above it,
 rechecks the target mode before beginning the turn, and enforces inbox,
 worker, and autonomous-hop limits. Existing target sessions retain their own
 project/model/context configuration. Completion callbacks are host-authored,

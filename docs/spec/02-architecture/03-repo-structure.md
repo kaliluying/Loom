@@ -2,9 +2,8 @@
 
 ## 1. Workspace layout
 
-Two workspaces share one repository: pnpm owns every JavaScript package
-(`apps/*`, `packages/*`, `docs`), Cargo owns the Rust crate. Root
-`package.json` scripts fan out to both.
+The pnpm workspace owns JavaScript packages (`apps/*`, `packages/*`, `docs`);
+`apps/python-host` is managed with `uv`.
 
 ```text
 PI-Desktop/
@@ -28,10 +27,8 @@ PI-Desktop/
 │   ├── index.html
 │   ├── electron.vite.config.ts
 │   └── package.json          # also holds the electron-builder config
-├── crates/
-│ └── host-core/              # Rust privileged host (binary pi-desktop-host-core)
-│   ├── Cargo.toml
-│   └── src/                  # rpc/, tools/, plus one module per domain
+├── apps/
+│ └── python-host/            # Python privileged Host and SQLite owner
 ├── packages/
 │ ├── shared/                 # IPC/protocol contracts, error codes, changelog
 │ ├── i18n/                   # shipped UI catalogs plus locale helpers
@@ -58,7 +55,6 @@ PI-Desktop/
 ├── AGENTS.md                 # mandatory rules for AI coding agents
 ├── package.json              # root scripts, pnpm workspace
 ├── pnpm-workspace.yaml
-├── Cargo.toml                # Rust workspace
 └── README.md · README.zh-CN.md
 ```
 
@@ -67,8 +63,8 @@ PI-Desktop/
 Large entry points remain compatibility facades while their implementation is
 owned by domain modules. Electron main wires `ipc/`, `runtime/`, `bootstrap/`,
 and `services/`; renderer page entry points delegate to `features/app`,
-`features/plugins`, and `features/settings`; and host-core facades delegate to
-the `plugins/`, `db/`, `providers/`, and `plans/` submodules. The shared
+`features/plugins`, and `features/settings`; and Python Host services delegate
+to focused store, tool, and domain modules. The shared
 `types.ts` entry point re-exports the domain files under `shared/src/types/`.
 
 The facade paths preserve existing imports and public contracts. New logic
@@ -84,12 +80,12 @@ allowlist records only existing extraction debt with a reason.
 Product entry:
 - Electron lifecycle, windows, tray, application menu
 - IPC surface between renderer and main
-- host-core and sidecar process supervision
+- Python Host and sidecar process supervision
 - plugin runtime, panels, and views
 - packaging configuration
 
-### `crates/host-core`
-Rust host services:
+### `apps/python-host`
+Python Host services:
 - tools execution
 - permission gateway
 - plugin host services
@@ -133,7 +129,8 @@ how `pnpm dev` runs beside the packaged app (D599).
 
 ```text
 ~/.pi-desktop/
- ├── pi.sqlite               # single DB, host-core owned (03-runtime/04, D086)
+ ├── python-host/host.sqlite # Python Host database
+ ├── pi.sqlite               # retained legacy Rust database, read-only migration source
  ├── sessions/               # per-session transcript files (D119)
  ├── artifacts/              # plan and goal checkpoint artifacts
  ├── attachments/            # content-addressed prompt attachment blobs (main)
@@ -160,7 +157,7 @@ how `pnpm dev` runs beside the packaged app (D599).
 | Object | Convention |
 |---|---|
 | JS packages | `@pi-desktop/*` |
-| Rust crate | `pi-desktop-host-core` (or `host-core`) |
+| Python application | `pi_host` |
 | IPC channels | `pi-desktop/<domain>/<action>` |
 | i18n keys | `domain.section.key` |
 | Plugin IDs | reverse-domain style |

@@ -10,7 +10,7 @@ import {
 import { Button, Field, HelpIcon, Input, SettingsToggle, Textarea, TooltipButton, portalOverlay } from "../ui";
 import { IconFolderOpen, IconX } from "../icons";
 
-/** Hard cap host-core enforces on a skill document. */
+/** Hard cap the Python Host enforces on a skill document. */
 export const MAX_SKILL_BYTES = 128 * 1024;
 
 export type SkillDraft = {
@@ -65,7 +65,7 @@ export function draftFromSkill(record: UserSkillRecord, body: string): SkillDraf
   };
 }
 
-/** Mirror of host-core's `slugify`, so the id shown matches the one stored. */
+/** Mirror of the Host's `slugify`, so the id shown matches the one stored. */
 export function skillSlug(value: string): string {
   let slug = "";
   let lastDash = false;
