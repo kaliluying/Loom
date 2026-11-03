@@ -3,6 +3,7 @@ import {
   RacpError,
   type ApprovalPort,
   type Principal,
+  type PendingToolRequest,
   type QueueEntryView,
   type RuntimePort,
   type SubscriptionSink,
@@ -293,12 +294,43 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
      * this sidecar generation still holds plus Host-owned permission requests.
      * A renderer that reloaded reads this instead of keeping a card that no
      * longer exists; both lists are bounded.
+     *
+     * Python Host does not yet implement `permissions.pending`, so a host read
+     * can fail with that capability error. Open approvals raised through the
+     * local event stream are still authoritative here; reconstructing them
+     * keeps a reload or session switch from treating "cannot confirm" as an
+     * empty queue and deleting the approval card.
      */
     async pendingInteractiveRequests(sessionId: string): Promise<PendingInteractiveRequests> {
       const asks = agentHost.pendingInputRequests(sessionId)
         .slice(0, MAX_PENDING_INTERACTIVE)
         .map((entry) => entry.original);
-      const pending = await listPendingToolRequests(options.getHost, sessionId);
+      let pending: PendingToolRequest[];
+      try {
+        pending = await listPendingToolRequests(options.getHost, sessionId);
+      } catch (error) {
+        const isMissingCapability =
+          typeof error === "object" &&
+          error !== null &&
+          "errorCode" in error &&
+          error.errorCode === "CAPABILITY_UNAVAILABLE";
+        if (!isMissingCapability) throw error;
+        pending = agentHost.pendingApprovals(sessionId)
+          .filter((approval) => approval.kind === "tool")
+          .map((approval) => ({
+            requestId: approval.id,
+            sessionId: approval.sessionId,
+            toolCallId: approval.toolCallId ?? approval.id,
+            toolName: approval.toolName ?? "tool",
+            argsPreview: approval.argsPreview ?? null,
+            risk: approval.risk ?? "medium",
+            reason: approval.reason ?? approval.summary.replace(/^.*?:\s*/, ""),
+            createdAt: new Date().toISOString(),
+            ...(approval.agentName ? { agentName: approval.agentName } : {}),
+            ...(approval.parentToolCallId ? { parentToolCallId: approval.parentToolCallId } : {}),
+            ...(approval.nestedParentToolCallId ? { nestedParentToolCallId: approval.nestedParentToolCallId } : {}),
+          }));
+      }
       return {
         asks,
         permissions: pending.slice(0, MAX_PENDING_INTERACTIVE).map(

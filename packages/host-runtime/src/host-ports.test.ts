@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createHostQueueStore, createHostSessionPort, fromHostQueueEntry, toSessionSummary } from "./host-ports.js";
+import { createHostQueueStore, createHostSessionPort, fromHostQueueEntry, listPendingToolRequests, toSessionSummary } from "./host-ports.js";
 
 describe("host ports", () => {
   it("maps a host session record to the Agent Host summary without leaking the absolute path", () => {
@@ -100,5 +100,30 @@ describe("host ports", () => {
     const store = createHostQueueStore(() => null);
     expect(await store.listAll()).toEqual([]);
     await expect(store.remove("q1")).rejects.toMatchObject({ code: "AGENT_UNAVAILABLE" });
+  });
+
+  it("propagates a missing pending-permissions capability to the caller", async () => {
+    const host = {
+      async call<T>(): Promise<T> {
+        throw Object.assign(new Error("desktop RPC is not implemented on Python Host: permissions.pending"), {
+          errorCode: "CAPABILITY_UNAVAILABLE",
+        });
+      },
+    };
+
+    await expect(listPendingToolRequests(() => host, "s1")).rejects.toMatchObject({
+      errorCode: "CAPABILITY_UNAVAILABLE",
+    });
+  });
+
+  it("propagates other pending-permissions failures", async () => {
+    const failure = Object.assign(new Error("host unavailable"), { errorCode: "HOST_UNAVAILABLE" });
+    const host = {
+      async call<T>(): Promise<T> {
+        throw failure;
+      },
+    };
+
+    await expect(listPendingToolRequests(() => host, "s1")).rejects.toBe(failure);
   });
 });

@@ -101,6 +101,66 @@ test("resolveAskByRequestId returns null for unknown requests", async (t) => {
   assert.equal(invoked, 0);
 });
 
+test("missing Python Host permissions RPC does not discard an open approval", async (t) => {
+  const server = await createServer({
+    root: dirname(here),
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  t.after(() => server.close());
+  const { createAgentHostBridge } = await server.ssrLoadModule("/electron/main/agent-host-bridge.ts");
+  const bridge = createAgentHostBridge({
+    channels: IPC.invoke,
+    getHost: () => ({
+      async call() {
+        if (arguments[0] === "session.get") {
+          return { session: { id: "s1", mode: "agent", permissionMode: "ask" } };
+        }
+        throw Object.assign(new Error("desktop RPC is not implemented on Python Host: permissions.pending"), {
+          errorCode: "CAPABILITY_UNAVAILABLE",
+        });
+      },
+    }),
+    log: () => undefined,
+    async invoke() {
+      return { ok: true };
+    },
+  });
+
+  ingestAsk(bridge);
+  bridge.ingest({
+    sessionId: "s1",
+    turnId: "rt_1",
+    ts: Date.now(),
+    event: {
+      type: "tool_permission_request",
+      request: {
+        requestId: "perm_1",
+        sessionId: "s1",
+        toolCallId: "tool_1",
+        toolName: "Bash",
+        argsPreview: { command: "rm -rf /" },
+        risk: "high",
+        reason: "Run a shell command",
+      },
+    },
+  });
+  const pending = await bridge.pendingInteractiveRequests("s1");
+
+  assert.equal(pending.asks.length, 1);
+  assert.deepEqual(pending.permissions, [{
+    requestId: "perm_1",
+    sessionId: "s1",
+    toolCallId: "tool_1",
+    toolName: "Bash",
+    argsPreview: { command: "rm -rf /" },
+    risk: "high",
+    reason: "Run a shell command",
+  }]);
+});
+
 /**
  * The Host answers an open input by calling back through this same registered
  * handler: the bridge's runtime port wraps the `invokeIpc` dispatcher, so
