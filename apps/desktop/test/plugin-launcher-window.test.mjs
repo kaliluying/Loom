@@ -65,6 +65,15 @@ test("launcher renderer supports keyboard selection and has no window controls",
   assert.match(launcher, /api\.openPluginPanel\(plugin\.id\)/);
   assert.match(launcher, /loadPromiseRef/);
   assert.match(launcher, /inputRef\.current\?\.focus\(\)/);
+  assert.match(
+    launcher,
+    /useEffect\(\(\) => \{\s*return api\.onPluginLauncherShown\(reset\);\s*\}, \[reset\]\);/,
+    "hidden warm-up must wait for the shown event before reading Host-backed data",
+  );
+  assert.doesNotMatch(
+    launcher,
+    /useEffect\(\(\) => \{\s*reset\(\);\s*return api\.onPluginLauncherShown\(reset\)/,
+  );
   assert.doesNotMatch(launcher, /requestAnimationFrame\(\(\) => inputRef/);
   assert.doesNotMatch(launcher, /WindowControls|window-controls/);
   assert.match(styles, /html\[data-surface="plugin-launcher"\][\s\S]*background: transparent/);

@@ -15,6 +15,17 @@ function assertChannel(channel: string) {
   }
 }
 
+let pendingPluginLauncherShown = false;
+const pluginLauncherShownListeners = new Set<(...args: unknown[]) => void>();
+
+ipcRenderer.on(IPC.event.pluginLauncherShown, () => {
+  if (pluginLauncherShownListeners.size === 0) {
+    pendingPluginLauncherShown = true;
+    return;
+  }
+  for (const listener of pluginLauncherShownListeners) listener();
+});
+
 const api = {
   invoke: async <T = unknown>(channel: string, ...args: unknown[]): Promise<T> => {
     assertChannel(channel);
@@ -22,6 +33,14 @@ const api = {
   },
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     assertChannel(channel);
+    if (channel === IPC.event.pluginLauncherShown) {
+      pluginLauncherShownListeners.add(listener);
+      if (pendingPluginLauncherShown) {
+        pendingPluginLauncherShown = false;
+        listener();
+      }
+      return () => pluginLauncherShownListeners.delete(listener);
+    }
     const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]) =>
       listener(...args);
     ipcRenderer.on(channel, wrapped);

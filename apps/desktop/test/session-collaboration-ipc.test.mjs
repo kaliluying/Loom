@@ -81,7 +81,7 @@ function rendererApi(invoke) {
         assert.equal(name, "piDesktop");
         bridge = value;
       } },
-      ipcRenderer: { invoke },
+      ipcRenderer: { on: () => {}, invoke },
       webUtils: {},
     },
     "@pi-desktop/shared": shared,

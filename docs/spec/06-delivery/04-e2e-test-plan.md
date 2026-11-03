@@ -1634,7 +1634,11 @@ identify the platform validation still needed.
   status on `checking` for Chromium's ~60s timeout. The Main output root also
   resolves from inside Rollup shared chunks (`out/main/chunks/*.js`), so the
   renderer entry, preloads, and the forked plugin host keep their authored
-  relative paths instead of resolving one level too deep (black screen).
+  relative paths instead of resolving one level too deep (black screen). The
+  hidden plugin-launcher warm-up performs no Host-backed settings or
+  plugin-list reads before the Python Host is ready, so a normal `pnpm dev`
+  boot logs no `[IPC handler error] Error: host unavailable`; the first
+  launcher display still loads the persisted theme and enabled plugin list.
 - **Specs linked**: `03-runtime/07-process-model.md`, `04-ux/01-ui-ia.md`,
   `03-runtime/09-logging-and-observability.md`
 - **Acceptance**: A (app startup)
@@ -1643,7 +1647,9 @@ identify the platform validation still needed.
   dependency build contract; `update-timeout.test.mjs` and
   `auto-update.test.mjs` cover the bounded auto-check contract;
   `main-module-path.test.mjs` covers the Main output-root contract from the
-  entry bundle and from inside `out/main/chunks/`; Electron window
+  entry bundle and from inside `out/main/chunks/`;
+  `plugin-launcher-window.test.mjs` covers the no-early-Host-read contract;
+  `pnpm test:e2e:boot` exercises the real Electron boot path; Electron window
   launch remains Draft)
 
 #### E2E-002: IPC bridge is functional

@@ -26,38 +26,29 @@ export function PluginLauncher() {
     loadPluginLaunchHistory().map((record) => record.id),
   );
   const loadPromiseRef = useRef<Promise<void> | null>(null);
+  const themePreferenceRef = useRef("system");
+
+  const applyTheme = useCallback((preference: string) => {
+    themePreferenceRef.current = preference;
+    document.documentElement.dataset.theme = isThemeColorScheme(preference)
+      ? preference
+      : window.matchMedia("(prefers-color-scheme: light)").matches
+        ? "light"
+        : "dark";
+  }, []);
 
   useEffect(() => {
-    let disposed = false;
-    let mediaQuery: MediaQueryList | undefined;
-    let onSystemThemeChange: (() => void) | undefined;
-    const applyTheme = (preference: string) => {
-      if (disposed) return;
-      document.documentElement.dataset.theme = isThemeColorScheme(preference)
-        ? preference
-        : window.matchMedia("(prefers-color-scheme: light)").matches
-          ? "light"
-          : "dark";
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: light)");
+    const onSystemThemeChange = () => {
+      if (themePreferenceRef.current === "system") applyTheme("system");
     };
-
-    void api
-      .getSettings()
-      .then((settings) => {
-        applyTheme(settings.theme);
-        if (isThemeColorScheme(settings.theme)) return;
-        mediaQuery = window.matchMedia("(prefers-color-scheme: light)");
-        onSystemThemeChange = () => applyTheme(settings.theme);
-        mediaQuery.addEventListener("change", onSystemThemeChange);
-      })
-      .catch(() => applyTheme("system"));
+    applyTheme("system");
+    mediaQuery.addEventListener("change", onSystemThemeChange);
 
     return () => {
-      disposed = true;
-      if (mediaQuery && onSystemThemeChange) {
-        mediaQuery.removeEventListener("change", onSystemThemeChange);
-      }
+      mediaQuery.removeEventListener("change", onSystemThemeChange);
     };
-  }, []);
+  }, [applyTheme]);
 
   const results = useMemo(
     () => searchLaunchablePlugins(plugins, query, recentIds).slice(0, 7),
@@ -95,24 +86,17 @@ export function PluginLauncher() {
     setOpeningId(null);
     setError(null);
     setRecentIds(loadPluginLaunchHistory().map((record) => record.id));
-    // Warm-up may run before the host is ready, so retry the persisted theme
-    // when the launcher is actually shown instead of keeping the fallback.
     void api
       .getSettings()
       .then((settings) => {
-        document.documentElement.dataset.theme = isThemeColorScheme(settings.theme)
-          ? settings.theme
-          : window.matchMedia("(prefers-color-scheme: light)").matches
-            ? "light"
-            : "dark";
+        applyTheme(settings.theme);
       })
-      .catch(() => undefined);
+      .catch(() => applyTheme("system"));
     inputRef.current?.focus();
     void load();
-  }, [load]);
+  }, [applyTheme, load]);
 
   useEffect(() => {
-    reset();
     return api.onPluginLauncherShown(reset);
   }, [reset]);
 
