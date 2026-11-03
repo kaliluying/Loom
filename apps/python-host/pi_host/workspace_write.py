@@ -180,7 +180,7 @@ def execute_write(
                 store._turn_for_lease(turn_id, session_id, "", runtime_generation, owner, lease_token)
                 if not store.has_capability(session_id, "write", "workspace.write"):
                     raise PermissionError("workspace.write capability is not granted")
-                path, data = _validate_path(Path(session["project_root"]), args, store._protected_paths)
+                path, data = _validate_path(store._session_workspace(session), args, store._protected_paths)
                 before_exists = path.is_file()
                 before = path.read_bytes() if before_exists and path.stat().st_size <= 16 * 1024 * 1024 else None
             except (PermissionError, ValueError, RuntimeError) as error:

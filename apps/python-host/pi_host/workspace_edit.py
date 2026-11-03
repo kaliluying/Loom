@@ -520,7 +520,7 @@ def execute_edit(
         store._turn_for_lease(turn_id, session_id, "", runtime_generation, owner, lease_token)
         if not store.has_capability(session_id, "edit", "workspace.edit"):
             raise PermissionError("workspace.edit capability is not granted")
-        root = Path(session["project_root"])
+        root = store._session_workspace(session)
         path = _validate_path(root, args, store._protected_paths)
         try:
             _validate_regular_target(path)

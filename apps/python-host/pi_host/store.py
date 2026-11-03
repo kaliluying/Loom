@@ -1170,6 +1170,19 @@ class HostStore:
             raise ValueError("project_root must be a directory")
         return root
 
+    def _session_workspace(self, session: sqlite3.Row | dict[str, Any]) -> Path:
+        """Resolve a session's tool workspace (ADR 0124).
+
+        Temporary sessions keep an empty project_root and use their own
+        scratch directory, created on first use.
+        """
+        raw = str(session["project_root"] or "")
+        if raw:
+            return Path(raw)
+        root = self._data_dir / "scratch" / str(session["id"])
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
     @staticmethod
     def _stored_project_path(raw: str) -> Path:
         if not raw or "\x00" in raw:
@@ -1254,7 +1267,7 @@ class HostStore:
                 raise ValueError("maximum background tasks reached; stop one first")
             process = subprocess.Popen(
                 [executable, "-lc", command],
-                cwd=session["project_root"],
+                cwd=str(self._session_workspace(session)),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -1646,11 +1659,15 @@ class HostStore:
     ) -> sqlite3.Row | dict[str, Any]:
         if len(title) > 256:
             raise ValueError("session title must not exceed 256 characters")
-        root = self.canonical_project_root(project_root)
+        raw_root = (project_root or "").strip()
+        root = self.canonical_project_root(raw_root) if raw_root else None
+        if root is None and isolated:
+            raise ValueError("isolated sessions require a project root")
         title = title or "Untitled session"
+        stored_root = str(root) if root is not None else ""
         request_hash = self._command_request_hash(
             idempotency_key,
-            {"operation": "CreateSession", "projectRoot": str(root), "title": title, "isolated": isolated},
+            {"operation": "CreateSession", "projectRoot": stored_root, "title": title, "isolated": isolated},
         )
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -1662,15 +1679,15 @@ class HostStore:
             self._connection.execute(
                 "INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms, mode, permission_mode) "
                 "VALUES (?, ?, ?, ?, ?, ?, 'agent', 'inherit')",
-                (session_id, str(root), title, "active", now, now),
+                (session_id, stored_root, title, "active", now, now),
             )
             self._append_event(
                 "session.created",
                 session_id,
-                {"projectRoot": str(root), "title": title, "isolated": isolated},
+                {"projectRoot": stored_root, "title": title, "isolated": isolated},
             )
             if isolated:
-                self._create_worktree(session_id, str(root))
+                self._create_worktree(session_id, stored_root)
             result = self.get_session(session_id)
             if idempotency_key:
                 self._connection.execute(
@@ -6570,24 +6587,29 @@ class HostStore:
         self, session_id: str, project_root: str, capability: str, capability_class: str,
         idempotency_key: str = "",
     ) -> sqlite3.Row | dict[str, Any]:
-        root = self.canonical_project_root(project_root)
-        request_hash = self._command_request_hash(
-            idempotency_key,
-            {
-                "operation": "GrantCapability", "sessionId": session_id,
-                "projectRoot": str(root), "capability": capability,
-                "capabilityClass": capability_class,
-            },
-        )
         failure = None
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
+            provided_root = (project_root or "").strip()
+            resolved_root: Path | None = None
+            if provided_root:
+                resolved_root = self.canonical_project_root(provided_root)
+            root_for_hash = str(resolved_root) if resolved_root is not None else ""
+            request_hash = self._command_request_hash(
+                idempotency_key,
+                {
+                    "operation": "GrantCapability", "sessionId": session_id,
+                    "projectRoot": root_for_hash, "capability": capability,
+                    "capabilityClass": capability_class,
+                },
+            )
             previous = self._command_result(idempotency_key, request_hash)
             if previous is not None:
                 return previous
+            session = self.get_session(session_id)
             try:
-                session = self.get_session(session_id)
-                if str(root) != session["project_root"]:
+                root = resolved_root if resolved_root is not None else self._session_workspace(session)
+                if provided_root and str(root) != str(session["project_root"] or ""):
                     raise PermissionError("capability grant project does not match session")
                 if (capability, capability_class) not in {
                     ("read", "workspace.read"), ("write", "workspace.write"),
@@ -6653,14 +6675,17 @@ class HostStore:
             self._connection.execute("BEGIN IMMEDIATE")
             session = self.get_session(session_id)
             try:
-                root = self.canonical_project_root(project_root)
-                if str(root) != session["project_root"]:
+                provided_root = (project_root or "").strip()
+                root = self.canonical_project_root(provided_root) if provided_root else None
+                if root is None:
+                    root = self._session_workspace(session)
+                if provided_root and str(root) != str(session["project_root"] or ""):
                     raise PermissionError("capability revocation project does not match session")
                 if not grant_id or len(grant_id) > 256:
                     raise ValueError("grant_id must contain 1 to 256 characters")
                 row = self._connection.execute(
                     "SELECT * FROM capability_grants WHERE id = ? AND session_id = ? AND project_root = ?",
-                    (grant_id, session_id, str(root)),
+                    (grant_id, session_id, str(root) if provided_root else session["project_root"] or str(root)),
                 ).fetchone()
                 if row is None:
                     raise PermissionError("capability grant does not match session scope")
@@ -6746,7 +6771,7 @@ class HostStore:
                     raise InterruptedError("SEARCH_CANCELLED")
                 admitted = True
                 result_fields = search_workspace(
-                    session["project_root"], tool_name, args, cancelled, self._protected_paths,
+                    str(self._session_workspace(session)), tool_name, args, cancelled, self._protected_paths,
                     lambda path, data, seen: snapshots.append((path, data, seen)),
                 )
                 if cancelled():
@@ -6877,7 +6902,7 @@ class HostStore:
                 raw_path = args.get("path")
                 if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
                     raise ValueError("Read path must be a non-empty string")
-                root = Path(session["project_root"])
+                root = self._session_workspace(session)
                 candidate = (root / raw_path).resolve(strict=True)
                 if candidate != root and root not in candidate.parents:
                     raise PermissionError("Read path escapes the session project")

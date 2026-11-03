@@ -365,7 +365,7 @@ def execute_shell(
     if failure is not None:
         raise failure
 
-    cwd = Path(session["project_root"])
+    cwd = store._session_workspace(session)
     if run_in_background:
         started = store.start_background_task(session_id, command, command_shell_id)
         result = _result("succeeded", "", "Background command started.")

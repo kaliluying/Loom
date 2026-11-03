@@ -173,13 +173,17 @@ def test_grant_cannot_follow_another_session_or_project(workspace, tmp_path):
 
 
 @pytest.mark.parametrize("path", ["", "\x00", "missing", "readme"])
-def test_invalid_project_is_rejected(tmp_path, path):
+def test_invalid_project_path_is_rejected(tmp_path, path):
     (tmp_path / "readme").write_text("file")
     store = HostStore(tmp_path / "host.sqlite")
     try:
         value = path if path in ("", "\x00") else str(tmp_path / path)
-        with pytest.raises((ValueError, OSError)):
-            store.create_session(value, "invalid")
+        if path == "":
+            session = store.create_session(value, "temporary")
+            assert session["project_root"] == ""
+        else:
+            with pytest.raises((ValueError, OSError)):
+                store.create_session(value, "invalid")
     finally:
         store.close()
 
