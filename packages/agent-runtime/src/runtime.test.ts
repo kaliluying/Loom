@@ -233,7 +233,7 @@ function runtimeTool(runtime: DesktopAgentRuntime, name: string): AgentTool {
   return tool;
 }
 
-describe("Pi 1.4 client identity", () => {
+describe("Pi client identity", () => {
   it("forwards the desktop identity through a user prompt to the provider adapter", async () => {
     const runtime = createRuntime();
     const internal = runtime as unknown as {

@@ -457,6 +457,35 @@
 - **Milestone:** Maintenance.
 - **Status:** Candidate validation recorded in `docs/project/pi-140-adoption.md`.
 
+### E2E-PI-150-kernel-upgrade
+
+- **Preconditions:** Exact Pi 1.5.0 release-group pins and migrated package
+  patches in a dedicated worktree, isolated fixture state, and no real provider
+  credentials.
+- **Steps:** Submit a Desktop prompt through the runtime with a local model
+  fixture and capture the provider request identity; repeat through a delegated
+  subagent. Exercise hosted-search tool blocks, partial provider stream frames,
+  and tool-call argument assembly against the reworked 1.5.0 streaming path.
+  Run tool validation for Desktop-owned tool schemas, native Pi continuation
+  context estimation, and the trusted-extension suite against the installed
+  1.5.0 packages.
+- **Expected:** Parent and delegated requests keep pi-ai's versioned
+  `User-Agent` and suppress pi-agent-core attribution headers. Hosted-search
+  replay and estimation, streamed argument assembly, local request errors,
+  provider retries, native-session estimates, extension compatibility, and
+  cancellation behave as before. Missing partial stream fields do not surface
+  as `undefined` content. No provider credentials or live services are used.
+- **Coverage:** `pi-upstream-1.5-identity.test.ts`,
+  `pi-upstream-1.5-contract.test.ts`, `pi-1.5-adapter-features.test.ts`,
+  `provider-stream-frame-fields.test.ts`, `native-pi-session.test.ts`,
+  `runtime.test.ts`, `subagent.test.ts`, plus the existing
+  `test:e2e:hosted-search` and `test:e2e:trusted-extensions` commands.
+- **Specs:** [Pi dependency boundary](../02-architecture/06-pi-runtime-dependency-boundary.md),
+  [trusted extensions](../07-plugins/16-trusted-extensions.md).
+- **Acceptance:** Offline runtime/contract and isolated process validation.
+- **Milestone:** Maintenance.
+- **Status:** Candidate validation recorded in `docs/project/pi-150-adoption.md`.
+
 ### E2E-QUEUE-send-now-wakes-subagents
 
 - **Preconditions:** Dedicated request worktree with built workspace packages,

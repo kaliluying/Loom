@@ -39,6 +39,24 @@
   `test:e2e:hosted-search` 和 `test:e2e:trusted-extensions` 命令。具体范围与候选验证记录见英文源及
   `docs/project/pi-140-adoption.md`。
 
+### E2E-PI-150-kernel-upgrade
+
+- **前提：** 在专属 worktree 中精确固定 Pi 1.5.0 release group 并迁移包补丁，使用隔离
+  fixture 状态，不提供真实 Provider 凭据。
+- **步骤：** 通过本地模型 fixture 发起 Desktop prompt 并捕获 Provider 请求身份；再通过
+  subagent 重复。在 1.5.0 重写后的流式路径上覆盖 hosted-search 工具块、部分 Provider
+  流帧和工具调用参数组装。对 Desktop 自有工具 schema 运行工具校验，并运行原生 Pi 会话
+  上下文估算和可信扩展套件。
+- **预期：** 主 Agent 和 subagent 请求保留 pi-ai 版本化的 `User-Agent`，并关闭
+  pi-agent-core 归属请求头。Hosted-search 重放与估算、流式参数组装、本地请求错误、
+  Provider 重试、原生会话估算、扩展兼容和取消行为保持不变；缺失的部分流字段不再以
+  `undefined` 进入内容。不使用 Provider 凭据或线上服务。
+- **覆盖：** `pi-upstream-1.5-identity.test.ts`、`pi-upstream-1.5-contract.test.ts`、
+  `pi-1.5-adapter-features.test.ts`、`provider-stream-frame-fields.test.ts`、
+  `native-pi-session.test.ts`、`runtime.test.ts`、`subagent.test.ts`，以及现有
+  `test:e2e:hosted-search` 和 `test:e2e:trusted-extensions` 命令。具体范围与候选验证记录见英文源及
+  `docs/project/pi-150-adoption.md`。
+
 ### E2E-LEGACY-DICTATION-idle-model-release
 
 - **前提：** 通过 `VoiceService` 接口测试保留的本地 Dictation 服务，使用确定性的
