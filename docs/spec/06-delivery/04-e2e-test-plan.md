@@ -302,7 +302,9 @@
   `PythonHostAgent`, and verify the Runtime abort produces the required
   cancelled result. The isolated Node test also holds the actual Host
   cancellation response at Runtime completion: the proposal and durable result
-  are cancelled, and the active Turn is released. Submit a late successful result
+  are cancelled, and the active Turn is released. A second isolated test holds
+  pre-dispatch discovery and the Host cancellation response: Stop settles the
+  Turn without issuing a loopback Provider request. Submit a late successful result
   for the Host-only race and verify fencing. Restart the Host with one active
   and one queued Turn and
   verify only the active Turn is interrupted; dispatch the queued Turn

@@ -405,9 +405,11 @@ retries return the original result or reject a changed request identity.
 Cancelling a queued Turn commits it directly as `cancelled` and it is never
 dispatched. Cancelling a running Turn first commits `cancellation_requested`
 and returns the current lease to the Runtime path. Electron Main then asks the
-owning sidecar Runtime to abort the matching turn if it is still open. Main
-serializes cancellation, token rotation, and Task and Turn settlement in the
-same control queue. Runtime drain and tool completion are awaited outside
+owning sidecar Runtime to abort the matching Turn if it was already dispatched
+and is still open. If cancellation wins before dispatch, Main skips the prompt
+and settles the Turn as cancelled without waiting for ongoing tool discovery.
+Main serializes dispatch, cancellation, token rotation, and Task and Turn
+settlement in the same control queue. Runtime drain and tool completion are awaited outside
 that queue so long tools do not starve renewal and reverse RPCs can finish. While cancellation
 is requested, a normal `completed` or `error` proposal is fenced with
 `TURN_CANCELLED`; the owning Runtime must submit a `cancelled` proposal to

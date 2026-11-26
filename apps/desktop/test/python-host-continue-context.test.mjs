@@ -203,6 +203,78 @@ test("Python prompt acceptance survives Host restart before sidecar dispatch", {
   }
 });
 
+for (const finishDiscoveryBeforeStopResponse of [true, false]) {
+  test(finishDiscoveryBeforeStopResponse
+    ? "Python Stop before Runtime dispatch settles without starting a provider request"
+    : "Python Stop settles an undispatched Turn while discovery is still pending",
+  { timeout: 15_000 }, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "ph-cancel-dispatch-"));
+    const fixture = await startProviderFixture();
+    const discovering = Promise.withResolvers();
+    const finishDiscovery = Promise.withResolvers();
+    const hostCancelled = Promise.withResolvers();
+    const releaseCancel = Promise.withResolvers();
+    const timedOut = Promise.withResolvers();
+    void timedOut.promise.catch(() => {});
+    const onTimeout = () => timedOut.reject(t.signal.reason);
+    t.signal.addEventListener("abort", onTimeout, { once: true });
+    const sidecarCall = AgentSidecar.prototype.call;
+    const calls = t.mock.method(AgentSidecar.prototype, "call", function (...args) {
+      return sidecarCall.apply(this, args);
+    });
+    let host;
+    let run;
+    let stop;
+    try {
+      host = await startHost(root);
+      const { client } = host;
+      const session = await client.createSession(root, "Stop before dispatch");
+      const cancelTurn = client.cancelTurn.bind(client);
+      t.mock.method(client, "cancelTurn", async (input) => {
+        const result = await cancelTurn(input);
+        hostCancelled.resolve(result);
+        await releaseCancel.promise;
+        return result;
+      });
+      const agent = new PythonHostAgent({ client, userMcp: {
+        toolsForProject() {
+          discovering.resolve();
+          return finishDiscovery.promise;
+        },
+      } });
+      run = agent.runTurn({
+        sessionId: session.id, projectPath: root, content: "Do not send this prompt",
+        provider: { id: "fixture", modelId: "fixture", baseUrl: fixture.baseUrl, authKind: "none", apiStyle: "openai-chat" },
+      });
+      void run.catch(() => {});
+      await Promise.race([discovering.promise, run, timedOut.promise]);
+      const { turnId } = agent.activeTurn(session.id);
+      stop = agent.cancelTurn({ sessionId: session.id, turnId });
+      void stop.catch(() => {});
+      assert.equal((await Promise.race([hostCancelled.promise, stop, timedOut.promise])).status, "cancellation_requested");
+      if (finishDiscoveryBeforeStopResponse) {
+        finishDiscovery.resolve([]);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      releaseCancel.resolve();
+      assert.equal((await Promise.race([run, timedOut.promise])).result.status, "cancelled");
+      assert.equal((await Promise.race([stop, timedOut.promise])).status, "cancellation_requested");
+      assert.equal((await client.getTurn(turnId)).status, "cancelled");
+      assert.equal(agent.activeTurn(session.id), undefined);
+      assert.ok(!calls.mock.calls.some(({ arguments: [method] }) => method === "agent.prompt"));
+      assert.equal(fixture.requests.length, 0);
+    } finally {
+      t.signal.removeEventListener("abort", onTimeout);
+      finishDiscovery.resolve([]);
+      releaseCancel.resolve();
+      await Promise.allSettled([run, stop]);
+      await host?.stop();
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 test("Python Stop wins when Host cancellation is held at terminal settlement", { timeout: 15_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "ph-cancel-terminal-"));
   const fixture = await startProviderFixture();
@@ -583,6 +655,35 @@ test("Python session history windows project before gRPC and keep lossless reads
     assert.deepEqual((await client.getSession(small.id)).messagesJson.map(JSON.parse), [parent]);
     assert.deepEqual((await client.getSnapshot(small.id)).session.messagesJson.map(JSON.parse), [parent]);
     await adapter.dispose();
+  } finally {
+    await host?.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Python history window fields cannot wrap at the protobuf boundary", { timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "ph-history-cursor-"));
+  let host;
+  try {
+    host = await startHost(root);
+    const { client } = host;
+    const session = await client.createSession(root, "Cursor boundaries");
+    const admission = await client.beginTurn(session.id, 1);
+    await client.appendMessage({ sessionId: session.id, turnId: admission.turnId, message: {
+      id: "first", role: "user", content: "First message", createdAt: new Date(0).toISOString(),
+    } });
+    const adapter = new PythonReadTurn({ client, emit: () => {} });
+    const max = 0xffff_ffff;
+    const beginning = await adapter.getSession(session.id, { messageBefore: 0, messageLimit: 1 });
+    assert.equal(beginning.session.messageEnd, 0);
+    const end = await adapter.getSession(session.id, { messageBefore: max, messageLimit: max, contentLimit: max });
+    assert.deepEqual(end.session.messages.map(({ id }) => id), ["first"]);
+    for (const field of ["messageBefore", "messageLimit", "contentLimit"]) {
+      await assert.rejects(adapter.getSession(session.id, { messageLimit: 1, [field]: max + 1 }), {
+        errorCode: "INVALID_ARGUMENT",
+        message: new RegExp(field),
+      });
+    }
   } finally {
     await host?.stop();
     await rm(root, { recursive: true, force: true });

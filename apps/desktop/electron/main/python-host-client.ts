@@ -745,7 +745,16 @@ export class PythonHostClient {
     return this.call("createSession", { projectRoot, title, idempotencyKey, isolated });
   }
 
-  getSession(sessionId: string, window?: HostSessionReadWindow): Promise<HostSession> {
+  async getSession(sessionId: string, window?: HostSessionReadWindow): Promise<HostSession> {
+    for (const field of ["messageBefore", "messageLimit", "contentLimit"] as const) {
+      const value = window?.[field];
+      const min = field === "messageBefore" ? 0 : 1;
+      if (value !== undefined && (!Number.isInteger(value) || value < min || value > 0xffff_ffff)) {
+        throw Object.assign(new RangeError(`${field} must be an integer between ${min} and 4294967295`), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+    }
     return this.call("getSession", { sessionId, window });
   }
 

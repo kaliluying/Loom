@@ -82,6 +82,8 @@ type ActivePythonHostTurn = {
   waitForTerminal: () => Promise<void>;
   fail: (error: Error) => void;
   cancellationRequested: boolean;
+  runtimeDispatched: boolean;
+  finishRuntime: () => void;
   runtimeAbort?: Promise<unknown>;
   runtimeClosing: boolean;
   abort: AbortController;
@@ -234,7 +236,9 @@ export class PythonHostAgent {
       if (active?.admission.turnId === input.turnId && cancellation.status === "cancellation_requested") {
         active.cancellationRequested = true;
         active.abort.abort();
-        if (!active.runtimeClosing) {
+        if (!active.runtimeDispatched) {
+          active.finishRuntime();
+        } else if (!active.runtimeClosing) {
           active.runtimeAbort ??= active.sidecar.call("agent.abort", {
             sessionId: input.sessionId,
             turnId: input.turnId,
@@ -1071,6 +1075,8 @@ export class PythonHostAgent {
       waitForTerminal: () => terminal,
       fail: (error) => terminalReject?.(error),
       cancellationRequested: false,
+      runtimeDispatched: false,
+      finishRuntime: () => terminalResolve?.(),
       runtimeClosing: false,
       abort: new AbortController(),
       withLease: <T>(operation: () => Promise<T>): Promise<T> => {
@@ -1162,7 +1168,11 @@ export class PythonHostAgent {
             ...(resolved.apiStyle ? { apiStyle: resolved.apiStyle } : {}),
           };
         }
-        await sidecar.call("agent.prompt", {
+        const mcpTools = await Promise.race([
+          this.options.userMcp?.toolsForProject(session.projectRoot) ?? [],
+          terminal.then(() => []),
+        ]);
+        const prompt = {
           sessionId: input.sessionId,
           turnId: admission.turnId,
           userMessageId: userMessage.id,
@@ -1188,7 +1198,7 @@ export class PythonHostAgent {
                   : {}),
                 ...(tool.planSafeActions?.length ? { planSafeActions: [...tool.planSafeActions] } : {}),
               })),
-            ...((await this.options.userMcp?.toolsForProject(session.projectRoot)) ?? []).map((tool) => ({
+            ...mcpTools.map((tool) => ({
               name: tool.fullName,
               mcpServerId: tool.serverId,
               description: tool.description,
@@ -1203,8 +1213,18 @@ export class PythonHostAgent {
             isDefault: true,
           },
           projectPath: session.projectRoot,
+        };
+        // Order dispatch against the durable Stop without holding the lease queue
+        // across the prompt RPC, which can reverse-call Main during startup.
+        const dispatch = await activeTurn.withLease(async () => {
+          if (activeTurn.cancellationRequested) return;
+          activeTurn.runtimeDispatched = true;
+          return { result: sidecar.call("agent.prompt", prompt) };
         });
-        await terminal;
+        if (dispatch) {
+          await dispatch.result;
+          await terminal;
+        }
       } catch (error) {
         console.error(`[PythonHostAgent] runTurn failed for session ${input.sessionId}:`, error);
         this.options.onStderr?.(`[PythonHostAgent] runTurn failed: ${error instanceof Error ? (error.stack || error.message) : String(error)}`);

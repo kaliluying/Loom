@@ -1081,7 +1081,9 @@ Minimal interface:
   read-window options returns the complete UI projection; with them returns a
   bounded newest/older page plus `messageStart` and `hasMoreBefore`. The
   content limit applies only to display values and never changes the lossless
-  transcript or model context. `messageBefore` and `messageStart` are physical
+  transcript or model context. Python Host window values above `4294967295`
+  are rejected as `INVALID_ARGUMENT` before protobuf serialization.
+  `messageBefore` and `messageStart` are physical
   message-line positions in the transcript file, not deduplicated index counts.
   `messageAround` centers a bounded read on a stable message ID; it requires
   `messageLimit` and cannot accompany `messageBefore`. A missing target returns
