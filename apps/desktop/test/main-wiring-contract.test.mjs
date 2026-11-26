@@ -266,6 +266,21 @@ test("session activation derives one project filter for process and docked-view 
   );
 });
 
+test("agent prompts run the Python Host turn route", () => {
+  // Without it an agent prompt falls back to the generic sidecar host link,
+  // which has no `tools.execute`: every built-in tool fails with
+  // CAPABILITY_UNAVAILABLE. The composition root dropped the route once and no
+  // behavioural test could see it, because `index.ts` imports Electron.
+  const host = read("runtime/host.ts");
+  assert.match(host, /runtimeState\.pythonReadTurn = new PythonReadTurn\(/);
+  const root = read("index.ts");
+  assert.match(
+    root,
+    /getPythonReadTurn: \(\) => mainState\.runtimeState\.pythonReadTurn \?\? null/,
+  );
+  assert.match(read("bootstrap/shutdown.ts"), /getPythonReadTurn\(\)\?\.dispose\(\)/);
+});
+
 test("the shell publishes its selection and opens a revealed view", () => {
   const shell = readFileSync(
     join(here, "..", "src", "features", "app", "useAppShellRuntime.tsx"),

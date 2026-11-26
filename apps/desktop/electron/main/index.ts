@@ -821,6 +821,7 @@ const { startHost } = createHostRuntime({
   pluginActiveInProject,
   sendToRenderer,
   emitAgentEvent,
+  recordTurnStart,
   togglePluginLauncher,
   finishTurn,
   isTurnDispatchable,
@@ -833,6 +834,17 @@ const { startHost } = createHostRuntime({
   isQuitting: () => mainState.quitting,
   ensureSystemProxyRelay,
   pythonHost: pythonHostProcess,
+  browserHost,
+  resolveAgentRuntimeLaunch: (...args) => {
+    if (!sessionLaunchRuntime) {
+      throw new Error("session launch runtime is not initialized");
+    }
+    return (
+      sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
+        ...args: any[]
+      ) => Promise<any>
+    )(...args);
+  },
 });
 
 runtimeLifecycle = createRuntimeLifecycle({
@@ -905,6 +917,7 @@ function registerIpc() {
     getMainWindow,
     getHost,
     getProjectGroupHost: () => mainState.runtimeState.projectGroupHost ?? null,
+    getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getNotificationViewingSessionId: () => mainState.notificationViewingSessionId,
@@ -1099,6 +1112,7 @@ registerShutdownHandlers({
   state: shutdownState,
   getHost,
   getPythonHost: () => mainState.pythonHost,
+  getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,

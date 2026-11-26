@@ -35,7 +35,7 @@ export type ShutdownDependencies = {
   state: ShutdownState;
   getHost: () => HostProcess | null;
   getPythonHost?: () => PythonHostProcess | null;
-  getPythonReadTurn?: () => { dispose(): Promise<void> } | null;
+  getPythonReadTurn: () => { dispose(): Promise<void> } | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
   activeTurns: Map<string, string>;
@@ -208,7 +208,7 @@ export function registerShutdownHandlers({
       await persistenceOutbox.flush(getHost);
       const hostShutdown = getHost()?.dispose();
       const pythonHostShutdown = getPythonHost?.()?.dispose();
-      const pythonReadTurnShutdown = getPythonReadTurn?.()?.dispose();
+      const pythonReadTurnShutdown = getPythonReadTurn()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
       updater.dispose();
       // Plugin hosts are stopped as a shutdown, not left for the process teardown

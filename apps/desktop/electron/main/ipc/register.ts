@@ -47,7 +47,7 @@ export type RegisterIpcDependencies = {
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   getProjectGroupHost: () => import("../project-group-host").ProjectGroupHost | null;
-  getPythonReadTurn?: () => import("../python-read-turn").PythonReadTurn | null;
+  getPythonReadTurn: () => import("../python-read-turn").PythonReadTurn | null;
   traySessions: ReturnType<typeof createTraySessions>;
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;

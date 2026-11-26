@@ -9,6 +9,8 @@ import type { FinishTurn } from "./plans";
 import type { PythonHostProcess } from "../python-host-process";
 import { initializeProjectGroups } from "../project-group-host";
 import { PythonHostBridge } from "../python-host-bridge";
+import { PythonReadTurn } from "../python-read-turn";
+import type { BrowserHost } from "../browser-host";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -23,6 +25,7 @@ export type HostRuntimeDependencies = {
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
   sendToRenderer: (channel: string, payload: unknown) => void;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
+  recordTurnStart: (sessionId: string, turnId: string) => void;
   togglePluginLauncher: () => Promise<void>;
   finishTurn: FinishTurn;
   finishApprovedExecution: (
@@ -45,6 +48,8 @@ export type HostRuntimeDependencies = {
   isQuitting: () => boolean;
   ensureSystemProxyRelay: () => Promise<string>;
   pythonHost: PythonHostProcess;
+  browserHost?: BrowserHost;
+  resolveAgentRuntimeLaunch?: (...args: any[]) => Promise<any>;
 };
 
 export function createHostRuntime({
@@ -60,6 +65,7 @@ export function createHostRuntime({
   pluginActiveInProject,
   sendToRenderer,
   emitAgentEvent,
+  recordTurnStart,
   togglePluginLauncher,
   finishTurn,
   isTurnDispatchable,
@@ -72,6 +78,8 @@ export function createHostRuntime({
   isQuitting,
   ensureSystemProxyRelay,
   pythonHost,
+  browserHost,
+  resolveAgentRuntimeLaunch,
 }: HostRuntimeDependencies): {
   wireHost: (host: HostProcess) => void;
   startHost: () => Promise<void>;
@@ -370,6 +378,15 @@ export function createHostRuntime({
     void superviseRestart("host");
   });
   };
+  // The durable turn identity the Python Host turn owns, kept in the one map
+  // the rest of the main process reads.
+  const onPythonTurnStarted = (sessionId: string, turnId: string): void => {
+    activeTurns.set(sessionId, turnId);
+    recordTurnStart(sessionId, turnId);
+  };
+  const onPythonTurnEnded = (sessionId: string, turnId: string): void => {
+    if (activeTurns.get(sessionId) === turnId) activeTurns.delete(sessionId);
+  };
   const startHost = async (): Promise<void> => {
     try {
       const pythonClient = await pythonHost.start();
@@ -382,6 +399,30 @@ export function createHostRuntime({
       } catch (error) {
         logger.app("runtime", "error", "Python project group initialization failed", { data: String(error) });
       }
+      // A restarted host must not leave the previous turn route listening.
+      await runtimeState.pythonReadTurn?.dispose().catch(() => {});
+      // Agent prompts run this turn route: it admits the turn in the Python
+      // Host and executes tools through the host-linked permission gate. The
+      // generic sidecar host link has no `tools.execute`, so leaving this unset
+      // fails every built-in tool with CAPABILITY_UNAVAILABLE.
+      runtimeState.pythonReadTurn = new PythonReadTurn({
+        client: pythonClient,
+        provider: {},
+        browserHost,
+        userMcp,
+        pluginRuntime: plugins,
+        emit: emitAgentEvent,
+        onTurnStarted: onPythonTurnStarted,
+        onTurnEnded: onPythonTurnEnded,
+        onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+        resolveSessionSettings: async (sessionId) => {
+          if (!resolveAgentRuntimeLaunch) return {};
+          const sessionRes = await bridge.call<any>("session.get", { id: sessionId }).catch(() => null);
+          const settings = await bridge.call<any>("settings.get").catch(() => ({}));
+          const launch = await resolveAgentRuntimeLaunch(sessionId, sessionRes?.session ?? {}, settings);
+          return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
+        },
+      });
       logger.app("runtime", "info", "Python Host initialized as the only local host", { data: { generation: bridge.generation } });
       void importLegacyScheduled();
       await persistenceOutbox.flush(() => runtimeState.host);
