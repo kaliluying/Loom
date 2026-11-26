@@ -685,7 +685,7 @@ How high-risk tool calls get approved is governed by a **permission mode**:
 An explicit outside-workspace path is an exception to the low-risk row: it is
 auto-allowed only in `auto`; `ask` and `accept-edits` both confirm it.
 
-Resolution order per tool call (Python Host `tools.execute`):
+Resolution order per tool call (`tools.execute`):
 
 1. Session's persisted `permission_mode`, unless it is `inherit`
 2. Global `defaultPermissionMode` from app settings (`ask` / `accept-edits` / `auto`)
@@ -694,8 +694,10 @@ Resolution order per tool call (Python Host `tools.execute`):
 Rules:
 
 - The session value is stored in `sessions.permission_mode`
-  (`inherit | ask | accept-edits | auto`, default `inherit`, schema v5) and
-  set via `session.configure` `permissionMode`.
+  (`inherit | ask | accept-edits | auto`, default `inherit`, schema v5) via
+  `session.configure`, and the composer's per-session chip writes
+  `session_meta.permissionMode`; the runtime reads `session_meta` first, then
+  the column, then the global default.
 - Plan's hard deny wins over every permission mode for Write/Edit and plugin
   tools that lack `planSafeActions`. `auto` cannot re-enable a hidden or denied tool.
 - Low-risk tools (`Read`/`Glob`/`Grep`) inside the session roots auto-allow in
@@ -714,8 +716,9 @@ Rules:
   display the effective mode; choosing an item stores that explicit session
   override. Existing inherited sessions continue to resolve through the
   global setting until the user chooses a mode.
-- Enforcement lives in Python Host only; the sidecar/model is never told the
-  mode and cannot influence it.
+- Enforcement lives in the main-process host link that serves
+  `tools.execute`, in front of the capability grant. The Python Host records
+  the mode; the model sidecar is never told it and cannot influence it.
 
 ## 7. Permission Flow
 

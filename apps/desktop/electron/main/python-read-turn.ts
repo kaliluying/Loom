@@ -10,6 +10,7 @@ import type {
   SessionWorktreeSummary,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
+import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
 import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
@@ -342,7 +343,11 @@ export class PythonReadTurn {
           : "high",
       reason: "",
     };
-    const decision = await new Promise<string>((resolve) => {
+    // Resolution order from the permission spec: the session override, then the
+    // global default, then `ask`. Without it every tool asked for a card and the
+    // composer's 全自动 chip did nothing.
+    const mode = await this.effectivePermissionMode(input.sessionId);
+    const decision = autoAllowsTool(input.toolName, mode) ? "allow-once" : await new Promise<string>((resolve) => {
       const abort = () => {
         this.pending.delete(request.requestId);
         resolve("deny");
@@ -388,6 +393,21 @@ export class PythonReadTurn {
     return decision === "allow-once" ? async () => {
       await this.options.client.revokeCapability(input.sessionId, session.projectRoot, grant.id);
     } : undefined;
+  }
+
+  private async effectivePermissionMode(sessionId: string): Promise<string> {
+    const session = await this.options.client.getSession(sessionId);
+    // The composer chip writes `session_meta`; the session column only carries
+    // the stored default.
+    const meta = (await this.options.client.getState("session_meta", sessionId).catch(() => undefined)) as
+      | Record<string, unknown>
+      | undefined;
+    const settings = (await this.options.client.getSettings().catch(() => ({}))) as Record<string, unknown>;
+    return resolvePermissionMode({
+      sessionMetaPermissionMode: meta?.permissionMode,
+      sessionPermissionMode: session.permissionMode,
+      globalDefault: settings.defaultPermissionMode,
+    });
   }
 
   async renameSession(id: string, title: string): Promise<{ ok: boolean; session?: SessionSummary }> {
