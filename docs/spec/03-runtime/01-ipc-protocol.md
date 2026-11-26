@@ -1088,6 +1088,20 @@ Minimal interface:
   no session. Only the selected user/assistant text bypasses the display cap.
   Bounded responses also include exclusive `messageEnd` and `hasMoreAfter` for
   forward paging; reading windows never replace the live transcript cache.
+  For Python Host storage, offsets count only ordered durable SQLite transcript
+  rows. The newest bounded response may also include a separate `liveMessages`
+  array for active Session hydration, excluding the already durable prompt.
+  Its `liveMessagePosition` (`turnId`, `sequence`) marks which Python agent
+  events the snapshot already includes. The Renderer replays only newer events
+  for that Turn, so a delta received before hydration does not erase a missed
+  prefix or repeat text. The live fields do not change page contents or cursors
+  and are omitted from older, focused and unwindowed responses. A focused
+  Python Host read defaults to a 64 KiB display cap for neighboring content and
+  navigation context when `contentLimit` is omitted. The Host may shorten the
+  contiguous page to fit the 4 MiB encoded response limit
+  while retaining the requested end or focus. Forward paging retries a smaller
+  interval if shortening leaves a gap. A required lossless row that cannot fit
+  returns a size error rather than silently truncating it.
   A nested target may also return `navigationParent`, the latest capped owning
   Task `UiMessage`. It is display context outside the physical page, not an
   extra history line. The renderer shares one reading view between ordinary

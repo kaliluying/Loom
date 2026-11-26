@@ -1,4 +1,5 @@
 from __future__ import annotations
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 
 import base64
@@ -637,7 +638,9 @@ class HostStore:
             self._connection,
             legacy_directory=db_path.parent / "artifacts",
         )
-        if version == 8:
+        if version == 8 and not any(
+            row[1] == "seen_lines_json" for row in self._connection.execute("PRAGMA table_info(workspace_snapshots)")
+        ):
             self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
         session_cols = {
             row[1] for row in self._connection.execute("PRAGMA table_info(sessions)")
@@ -948,6 +951,18 @@ class HostStore:
             if current["status"] not in {"queued", "running"}:
                 result["result"] = {"messageId": current["id"], "turnId": current["turn_id"], "status": current["status"], "text": current["result"], "error": current["error"]}
         return result
+
+    def _collaboration_bind_locked(self, message_id: str, turn_id: str) -> None:
+        turn = self._connection.execute("SELECT id, session_id, status FROM turns WHERE id = ?", (turn_id,)).fetchone()
+        message = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (message_id,)).fetchone()
+        if turn is None or message is None:
+            raise KeyError("session collaboration turn or message not found")
+        if turn["status"] != "running" or message["status"] != "queued" or message["target_session_id"] != turn["session_id"]:
+            raise RuntimeError("CONFLICT: session message already claimed or settled")
+        self._connection.execute(
+            "UPDATE session_collaboration_messages SET status = 'running', turn_id = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+            (turn_id, self._now_ms(), message_id),
+        )
 
     def _collaboration_settle_locked(self, turn_id: str) -> dict[str, Any] | None:
         message = self._connection.execute(
@@ -3362,16 +3377,7 @@ class HostStore:
                 if method == "session.collaboration.bind":
                     message_id = str(params.get("messageId") or "").strip()
                     turn_id = str(params.get("turnId") or "").strip()
-                    turn = self._connection.execute("SELECT id, session_id, status FROM turns WHERE id = ?", (turn_id,)).fetchone()
-                    message = self._connection.execute("SELECT * FROM session_collaboration_messages WHERE id = ?", (message_id,)).fetchone()
-                    if turn is None or message is None:
-                        raise KeyError("session collaboration turn or message not found")
-                    if turn["status"] != "running" or message["status"] != "queued" or message["target_session_id"] != turn["session_id"]:
-                        raise RuntimeError("CONFLICT: session message already claimed or settled")
-                    self._connection.execute(
-                        "UPDATE session_collaboration_messages SET status = 'running', turn_id = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
-                        (turn_id, self._now_ms(), message_id),
-                    )
+                    self._collaboration_bind_locked(message_id, turn_id)
                     return {"message": self._collaboration_message(message_id)}
                 if method == "session.collaboration.settle":
                     return {"callback": self._collaboration_settle_locked(str(params.get("turnId") or "").strip())}
@@ -5455,6 +5461,63 @@ class HostStore:
                 (session_id,),
             ).fetchall()
 
+    def active_session_turn(self, session_id: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._connection.execute(
+                "SELECT id, status FROM turns WHERE session_id = ? "
+                "AND status IN ('running', 'cancellation_requested') LIMIT 1",
+                (session_id,),
+            ).fetchone()
+
+    @contextmanager
+    def session_transcript_window(self, session_id: str, before: int | None, around: str, limit: int):
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN")
+            session = self.get_session(session_id)
+            source = "FROM turn_messages m JOIN turns t ON t.id = m.turn_id WHERE t.session_id = ?"
+            order = "t.created_at_ms, t.rowid, m.sequence"
+            count = self._connection.execute(f"SELECT COUNT(*) {source}", (session_id,)).fetchone()[0]
+            focus = None
+            if around:
+                target = self._connection.execute(
+                    f"SELECT position, message_json FROM (SELECT ROW_NUMBER() OVER (ORDER BY {order}) - 1 "
+                    f"AS position, m.message_json {source}) WHERE json_extract(message_json, '$.id') = ? "
+                    "ORDER BY position DESC LIMIT 1",
+                    (session_id, around),
+                ).fetchone()
+                if target is None:
+                    yield None
+                    return
+                pivot = target["position"]
+                focus = json.loads(target["message_json"])
+                start = max(0, pivot - limit // 2)
+                end = min(count, start + limit)
+            else:
+                end = min(count, before) if before is not None else count
+                start = max(0, end - limit)
+                pivot = end
+
+            reverse = "t.created_at_ms DESC, t.rowid DESC, m.sequence DESC"
+            left = self._connection.execute(
+                f"SELECT m.message_json {source} ORDER BY {reverse} LIMIT ? OFFSET ?",
+                (session_id, pivot - start, count - pivot),
+            )
+            right = self._connection.execute(
+                f"SELECT m.message_json {source} ORDER BY {order} LIMIT ? OFFSET ?",
+                (session_id, end - pivot - 1, pivot + 1),
+            ) if focus is not None else ()
+            parent = None
+            if focus and focus.get("parentToolCallId"):
+                row = self._connection.execute(
+                    f"SELECT m.message_json {source} AND json_extract(m.message_json, '$.toolCallId') = ? "
+                    "AND json_extract(m.message_json, '$.role') = 'tool' "
+                    f"ORDER BY {reverse} LIMIT 1",
+                    (session_id, focus["parentToolCallId"]),
+                ).fetchone()
+                if row is not None:
+                    parent = json.loads(row["message_json"])
+            yield session, count, pivot, focus, left, right, parent
+
     def append_compaction(self, session_id: str, compaction: dict[str, Any]) -> dict[str, Any]:
         compaction_id = str(compaction.get("id") or "").strip()
         summary = str(compaction.get("summary") or "").strip()
@@ -5536,12 +5599,17 @@ class HostStore:
                 record["modelId"] = str(model_id)
             return record
 
-    def list_compactions(self, session_id: str) -> list[dict[str, Any]]:
+    def list_compactions(self, session_id: str, *, display: bool = False) -> list[dict[str, Any]]:
         with self._lock:
             self.get_session(session_id)
+            columns = (
+                "id, session_id, summary, through_message_id, tokens_before, created_at_ms, "
+                "first_kept_message_id, NULL AS usage_json, NULL AS retained_tail_json, details_json, "
+                "provider_id, model_id" if display else "*"
+            )
             rows = self._connection.execute(
-                """
-                SELECT * FROM session_compactions
+                f"""
+                SELECT {columns} FROM session_compactions
                 WHERE session_id = ?
                 ORDER BY sequence ASC
                 """,
@@ -5573,12 +5641,21 @@ class HostStore:
                 compactions.append(record)
             return compactions
 
-    def get_session_detail(self, session_id: str) -> dict[str, Any]:
+    def get_session_detail(
+        self, session_id: str, *, exclude_turn_id: str = "", exclude_user_message_id: str = ""
+    ) -> dict[str, Any]:
         session = self.get_session(session_id)
         compactions = self.list_compactions(session_id)
+        messages = []
+        for row in self.transcript(session_id):
+            message = json.loads(row["message_json"])
+            if (exclude_turn_id and exclude_user_message_id and row["turn_id"] == exclude_turn_id
+                    and message.get("role") == "user" and message.get("id") == exclude_user_message_id):
+                continue
+            messages.append(message)
         return {
             **dict(session),
-            "messages": [json.loads(row["message_json"]) for row in self.transcript(session_id)],
+            "messages": messages,
             "compactions": compactions,
             "compaction": compactions[-1] if compactions else None,
         }
@@ -5887,6 +5964,8 @@ class HostStore:
         owner: str,
         task_id: str = "",
         idempotency_key: str = "",
+        user_message: dict[str, Any] | None = None,
+        session_message_id: str = "",
     ) -> dict[str, Any]:
         if not session_id or len(session_id) > 256:
             raise ValueError("session_id must contain 1 to 256 characters")
@@ -5896,6 +5975,19 @@ class HostStore:
             raise ValueError("owner must contain 1 to 256 characters")
         if len(task_id) > 256:
             raise ValueError("task_id must not exceed 256 characters")
+        if user_message is not None:
+            self._validate_turn_message(user_message)
+            content = user_message.get("content")
+            created_at = user_message.get("createdAt")
+            if (task_id or user_message["role"] != "user" or user_message.get("status") != "complete"
+                    or len(user_message["id"]) > 256 or not user_message["id"].strip()
+                    or not isinstance(content, str) or not content.strip()
+                    or not isinstance(created_at, str) or len(created_at) > 40):
+                raise ValueError("invalid admitted user message")
+            if datetime.fromisoformat(created_at.replace("Z", "+00:00")).tzinfo is None:
+                raise ValueError("admitted user message timestamp requires a timezone")
+        if session_message_id and (user_message is None or len(session_message_id) > 256):
+            raise ValueError("invalid collaboration prompt")
         request_hash = self._command_request_hash(
             idempotency_key,
             {
@@ -5904,6 +5996,8 @@ class HostStore:
                 "runtimeGeneration": runtime_generation,
                 "owner": owner,
                 "taskId": task_id,
+                **({"userMessage": user_message} if user_message is not None else {}),
+                **({"sessionMessageId": session_message_id} if session_message_id else {}),
             },
         )
         with self._lock, self._connection:
@@ -5929,6 +6023,12 @@ class HostStore:
             ).fetchone()
             if queued is not None:
                 raise RuntimeError("TURN_QUEUE_PENDING")
+            if user_message is not None and self._connection.execute(
+                """SELECT 1 FROM turn_messages m JOIN turns t ON t.id = m.turn_id
+                   WHERE t.session_id = ? AND json_extract(m.message_json, '$.id') = ? LIMIT 1""",
+                (session_id, user_message["id"]),
+            ).fetchone():
+                raise RuntimeError("IDEMPOTENCY_CONFLICT")
             now = self._next_turn_created_at(session_id)
             turn_id = self._id("turn")
             lease_token = secrets.token_hex(32)
@@ -5944,6 +6044,10 @@ class HostStore:
                     now + self._lease_duration_ms, now, now,
                 ),
             )
+            if user_message is not None:
+                self._upsert_turn_message(turn_id, user_message)
+            if session_message_id:
+                self._collaboration_bind_locked(session_message_id, turn_id)
             self._append_event(
                 "turn.started",
                 session_id,

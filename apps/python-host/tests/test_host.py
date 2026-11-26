@@ -1,10 +1,50 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import sqlite3
 from threading import Barrier
 
 import pytest
 
-from pi_host.store import HostStore
+from pi_host.store import SCHEMA_VERSION, HostStore
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_workspace_snapshot_v8_migration_preserves_existing_rows(tmp_path: Path, interrupted: bool) -> None:
+    db = tmp_path / "host.sqlite"
+    store = HostStore(db)
+    session_id = store.create_session(str(tmp_path), "v8 snapshot")["id"]
+    store.close()
+
+    # Install the actual v8 table shape, then optionally replay just the ALTER.
+    with sqlite3.connect(db) as connection:
+        connection.execute("DROP TABLE workspace_snapshots")
+        connection.execute("""
+            CREATE TABLE workspace_snapshots (
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                path TEXT NOT NULL, tag TEXT NOT NULL, content BLOB NOT NULL,
+                sha256 TEXT NOT NULL, created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY (session_id, path, tag)
+            )
+        """)
+        connection.execute("INSERT INTO workspace_snapshots VALUES (?, ?, ?, ?, ?, ?)",
+                           (session_id, "file.txt", "TAG", b"original", "original-hash", 1))
+        connection.execute("PRAGMA user_version = 8")
+        if interrupted:
+            connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
+            connection.execute("UPDATE workspace_snapshots SET seen_lines_json = '[1,2]'")
+
+    upgraded = HostStore(db)
+    try:
+        row = upgraded.workspace_snapshot(session_id, "file.txt", "TAG")
+        assert dict(row) == {
+            "session_id": session_id, "path": "file.txt", "tag": "TAG", "content": b"original",
+            "sha256": "original-hash", "created_at_ms": 1,
+            "seen_lines_json": "[1,2]" if interrupted else None,
+        }
+        with sqlite3.connect(db) as connection:
+            assert connection.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+    finally:
+        upgraded.close()
 
 
 def test_create_session_retry_recovers_normalized_result_across_restart(tmp_path: Path) -> None:

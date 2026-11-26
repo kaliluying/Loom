@@ -11,7 +11,7 @@ import type {
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
 import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
-import { PythonHostClient, type HostSession, type HostSnapshot } from "./python-host-client.ts";
+import { PythonHostClient, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
   let worktree: SessionWorktreeSummary | undefined;
@@ -50,6 +50,12 @@ function sessionSummary(session: HostSession): SessionSummary {
   };
 }
 
+type SessionReadResult = {
+  session: SessionDetail | null;
+  liveMessages?: UiMessage[];
+  liveMessagePosition?: { turnId: string; sequence: number };
+};
+
 type PendingRead = {
   request: ToolPermissionRequest;
   turnId: string;
@@ -87,7 +93,8 @@ export class PythonReadTurn {
   private readonly running = new Map<string, Promise<unknown>>();
   private readonly admissions = new Map<string, Promise<unknown>>();
   private readonly sessionGrants = new Set<string>();
-  private readonly messages = new Map<string, Map<string, UiMessage>>();
+  private readonly messages = new Map<string, { admittedUserId: string; rows: Map<string, UiMessage> }>();
+  private liveMessageSequence = 0;
   private disposed = false;
 
   constructor(options: PythonReadTurnOptions) {
@@ -114,14 +121,21 @@ export class PythonReadTurn {
 
   private onEvent(envelope: PythonHostTurnEvent): void {
     const event = envelope as AgentEventEnvelope;
+    const rows = this.messages.get(event.sessionId)?.rows;
     if (event.event.type === "message_start" || event.event.type === "message_end") {
-      this.messages.get(event.sessionId)?.set(event.event.message.id, event.event.message);
+      if (event.event.type === "message_end" && event.event.replacesMessageId) {
+        rows?.delete(event.event.replacesMessageId);
+      }
+      rows?.set(event.event.message.id, event.event.message);
     }
     if (event.event.type === "message_update") {
-      const messages = this.messages.get(event.sessionId);
-      messages?.set(event.event.message.id, applyMessageUpdate(messages.get(event.event.message.id), event.event));
+      rows?.set(event.event.message.id, applyMessageUpdate(rows.get(event.event.message.id), event.event));
     }
-    this.options.emit(event);
+    this.emit(event);
+  }
+
+  private emit(envelope: AgentEventEnvelope): void {
+    this.options.emit({ ...envelope, liveMessageSequence: ++this.liveMessageSequence });
   }
 
   async createSession(input: { projectPath?: string; title?: string }): Promise<{ session: SessionDetail }> {
@@ -150,23 +164,33 @@ export class PythonReadTurn {
     };
   }
 
-  private async snapshot(sessionId: string): Promise<HostSnapshot> {
-    const snapshot = await this.options.client.getSnapshot(sessionId);
-    const activeIds = new Set(snapshot.turns
-      .filter((turn) => turn.status === "running")
-      .map((turn) => turn.turnId));
+  private reconcilePending(sessionId: string, activeTurnId?: string): void {
     for (const pending of this.pending.values()) {
-      if (pending.request.sessionId === sessionId && !activeIds.has(pending.turnId)) {
+      if (pending.request.sessionId === sessionId && pending.turnId !== activeTurnId) {
         pending.settle("deny");
         this.pending.delete(pending.request.requestId);
       }
     }
-    return snapshot;
   }
 
-  async getSession(sessionId: string): Promise<{ session: SessionDetail; snapshot: HostSnapshot }> {
-    const snapshot = await this.snapshot(sessionId);
-    const session = snapshot.session;
+  private async sessionMetadata(sessionId: string): Promise<HostSession> {
+    const session = await this.options.client.getSessionMetadata(sessionId);
+    this.reconcilePending(sessionId, session.activeTurnStatus === "running" ? session.activeTurnId : undefined);
+    return session;
+  }
+
+  // Unwindowed callers (including transcript mutations) keep their lossless read.
+  async getSession(sessionId: string): Promise<{ session: SessionDetail }>;
+  async getSession(sessionId: string, window: HostSessionReadWindow): Promise<SessionReadResult>;
+  async getSession(sessionId: string, window?: HostSessionReadWindow): Promise<SessionReadResult> {
+    const snapshot = window ? undefined : await this.options.client.getSnapshot(sessionId);
+    const session = snapshot?.session ?? await this.options.client.getSession(sessionId, window);
+    if (!session.id) return { session: null };
+    const activeTurn = snapshot?.turns.find((turn) =>
+      turn.status === "running" || turn.status === "cancellation_requested");
+    const activeTurnId = activeTurn?.turnId ?? session.activeTurnId;
+    const activeTurnStatus = activeTurn?.status ?? session.activeTurnStatus;
+    this.reconcilePending(sessionId, activeTurnStatus === "running" ? activeTurnId : undefined);
     const messages = (session.messagesJson ?? []).map((json) => JSON.parse(json) as UiMessage);
     const compactions = (session.compactionsJson ?? []).flatMap((json) => {
       try {
@@ -176,31 +200,41 @@ export class PythonReadTurn {
         return [];
       }
     });
-    const active = snapshot.turns.some((turn) =>
-      turn.status === "running" || turn.status === "cancellation_requested");
-    if (active) {
-      for (const message of this.messages.get(sessionId)?.values() ?? []) {
-        if (!messages.some((item) => item.id === message.id)) messages.push(message);
-      }
-    }
-    // Snapshot never exposes the Runtime's lease or the gRPC authentication.
+    const loaded = new Set(messages.map((message) => message.id));
+    const isNewestWindow = window !== undefined && window.messageBefore === undefined && !window.messageAround;
+    const live = this.messages.get(sessionId);
+    const liveTurn = activeTurnId && live && this.agent.activeTurn(sessionId)?.turnId === activeTurnId
+      ? activeTurnId : undefined;
+    const liveMessages = liveTurn && (!window || isNewestWindow)
+      ? [...(live?.rows.values() ?? [])].filter((message) =>
+        !loaded.has(message.id) && (!window || message.id !== live?.admittedUserId))
+      : [];
+    if (!window) messages.push(...liveMessages);
     return {
+      ...(isNewestWindow && liveTurn ? {
+        liveMessages,
+        liveMessagePosition: { turnId: liveTurn, sequence: this.liveMessageSequence },
+      } : {}),
       session: {
         ...sessionSummary(session),
-        messages, messageCount: messages.length,
+        messages, messageCount: window ? session.messageCount : messages.length,
+        ...(window ? {
+          messageStart: session.messageStart,
+          messageEnd: session.messageEnd,
+          hasMoreBefore: session.hasMoreBefore,
+          hasMoreAfter: session.hasMoreAfter,
+          ...(session.navigationParentJson ? { navigationParent: JSON.parse(session.navigationParentJson) as UiMessage } : {}),
+        } : {}),
         ...(compactions.length > 0 ? { compactions, compaction: compactions.at(-1) } : {}),
       },
-      snapshot,
     };
   }
 
   async status(sessionId: string): Promise<AgentStatus> {
-    const snapshot = await this.snapshot(sessionId);
-    const turn = snapshot.turns.find((item) =>
-      item.status === "running" || item.status === "cancellation_requested");
+    const session = await this.sessionMetadata(sessionId);
     return {
-      sessionId, isRunning: Boolean(turn),
-      ...(turn ? { currentTurnId: turn.turnId } : {}),
+      sessionId, isRunning: Boolean(session.activeTurnId),
+      ...(session.activeTurnId ? { currentTurnId: session.activeTurnId } : {}),
       pendingToolConfirmations: [...this.pending.values()]
         .filter((item) => item.request.sessionId === sessionId).length,
     };
@@ -225,26 +259,26 @@ export class PythonReadTurn {
     let acceptedTurnId: string | undefined;
     const work = (async () => {
       const session = await this.options.client.getSession(request.sessionId);
-      this.messages.set(request.sessionId, new Map());
       const user: UiMessage = {
         id: request.messageId ?? randomUUID(), role: "user", content: request.content,
         createdAt: new Date().toISOString(), status: "complete",
       };
-      this.messages.get(request.sessionId)!.set(user.id, user);
+      this.messages.set(request.sessionId, { admittedUserId: user.id, rows: new Map([[user.id, user]]) });
       const resolvedProvider = (await this.options.resolveSessionSettings?.(request.sessionId)) ?? this.options.provider;
       const turn = await this.agent.runTurn({
         sessionId: request.sessionId, content: request.content,
         projectPath: session.projectRoot, provider: resolvedProvider,
         userMessageId: user.id,
+        userMessageCreatedAt: user.createdAt,
         ...(request.sessionMessageId ? { sessionMessageId: request.sessionMessageId } : {}),
         onAccepted: (admission) => {
           acceptedTurnId = admission.turnId;
           this.options.onTurnStarted?.(request.sessionId, admission.turnId);
-          this.options.emit?.({
+          this.emit({
             sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
             event: { type: "message_start", message: user },
           });
-          this.options.emit?.({
+          this.emit({
             sessionId: request.sessionId, turnId: admission.turnId, ts: Date.now(),
             event: { type: "message_end", message: user },
           });
@@ -254,13 +288,13 @@ export class PythonReadTurn {
       for (const encoded of turn.result.messagesJson) {
         const msg = JSON.parse(encoded) as UiMessage;
         if (msg.id !== user.id) {
-          this.options.emit?.({
+          this.emit({
             sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
             event: { type: "message_end", message: msg },
           });
         }
       }
-      this.options.emit?.({
+      this.emit({
         sessionId: request.sessionId, turnId: turn.admission.turnId, ts: Date.now(),
         event: { type: "agent_end", messageIds: turn.result.messagesJson.map((json) => (JSON.parse(json) as UiMessage).id) },
       });
@@ -269,7 +303,7 @@ export class PythonReadTurn {
     this.admissions.set(request.sessionId, acceptance);
     void work.catch((error: unknown) => {
       rejected(error);
-      this.options.emit?.({
+      this.emit({
         sessionId: request.sessionId, ts: Date.now(),
         ...(acceptedTurnId ? { turnId: acceptedTurnId } : {}),
         event: { type: "error", error: { code: "PYTHON_HOST_TURN_FAILED", message: "Python Host turn failed", retriable: true } },
@@ -304,7 +338,7 @@ export class PythonReadTurn {
   }
 
   async pendingInteractive(sessionId: string): Promise<PendingInteractiveRequests> {
-    await this.snapshot(sessionId);
+    await this.sessionMetadata(sessionId);
     return {
       asks: [],
       permissions: [...this.pending.values()]
@@ -317,7 +351,7 @@ export class PythonReadTurn {
     if (!["allow-once", "allow-session", "deny"].includes(input.decision)) throw new Error("Invalid permission decision");
     const pending = this.pending.get(input.requestId);
     if (!pending) throw new Error("Permission request is no longer pending");
-    await this.snapshot(pending.request.sessionId);
+    await this.sessionMetadata(pending.request.sessionId);
     if (this.pending.get(input.requestId) !== pending) throw new Error("Permission request is no longer pending");
     this.pending.delete(input.requestId);
     pending.settle(input.decision);
@@ -361,7 +395,7 @@ export class PythonReadTurn {
           resolve(value);
         },
       });
-      this.options.emit?.({
+      this.emit({
         sessionId: input.sessionId, turnId: input.turnId, ts: Date.now(),
         event: { type: "tool_permission_request", request },
       });

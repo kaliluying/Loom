@@ -166,16 +166,32 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       const pending: TranscriptView = { ...view, loading: direction };
       publish(sessionId, pending);
       try {
-        const { session } = await read(sessionId, {
-          messageBefore:
-            direction === "before" ? view.messageStart : (view.messageEnd ?? 0) + limit,
-          messageLimit: limit,
-          contentLimit: TRANSCRIPT_CONTENT_LIMIT,
-        });
-        if (get().transcriptViews[sessionId] !== pending) return;
-        if (!session) throw new Error("Conversation no longer exists.");
-        const extended = extendTranscriptView(pending, session, direction);
-        publish(sessionId, extended);
+        const previousEnd = view.messageEnd ?? 0;
+        let pageSize = limit;
+        for (;;) {
+          const { session } = await read(sessionId, {
+            messageBefore: direction === "before" ? view.messageStart : previousEnd + pageSize,
+            messageLimit: pageSize,
+            contentLimit: TRANSCRIPT_CONTENT_LIMIT,
+          });
+          if (get().transcriptViews[sessionId] !== pending) return;
+          if (!session) throw new Error("Conversation no longer exists.");
+          if (direction === "after" && (session.messageStart ?? 0) > previousEnd) {
+            // A byte-bound exclusive-end page can leave a gap before its first row.
+            if (pageSize === 1) {
+              publish(sessionId, { ...pending, loading: null });
+              return;
+            }
+            pageSize = Math.floor(pageSize / 2);
+            continue;
+          }
+          if (direction === "after" && (session.messageEnd ?? 0) <= previousEnd) {
+            publish(sessionId, { ...pending, loading: null });
+            return;
+          }
+          publish(sessionId, extendTranscriptView(pending, session, direction));
+          return;
+        }
       } catch (error) {
         reportError(sessionId, pending, error);
       }

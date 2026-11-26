@@ -174,6 +174,18 @@ message CreateSessionRequest {
 
 message GetSessionRequest {
   string session_id = 1;
+  SessionReadWindow window = 2;
+  bool metadata_only = 3;
+  // Only the runtime hydration read omits the separately dispatched prompt.
+  string runtime_history_turn_id = 4;
+  string runtime_history_user_message_id = 5;
+}
+
+message SessionReadWindow {
+  optional uint32 message_before = 1;
+  string message_around = 2;
+  optional uint32 message_limit = 3;
+  optional uint32 content_limit = 4;
 }
 
 message ListSessionsRequest {
@@ -341,6 +353,13 @@ message Session {
   string permission_mode = 12;
   bool scheduled_run = 13;
   string worktree_json = 14;
+  optional uint32 message_start = 15;
+  optional uint32 message_end = 16;
+  optional bool has_more_before = 17;
+  optional bool has_more_after = 18;
+  string navigation_parent_json = 19;
+  string active_turn_id = 20;
+  string active_turn_status = 21;
 }
 
 message RenameSessionRequest {
@@ -421,6 +440,8 @@ message BeginTurnRequest {
   string owner = 3;
   string task_id = 4;
   string idempotency_key = 5;
+  optional string user_message_json = 6;
+  string session_message_id = 7;
 }
 
 message EnqueueTurnRequest {

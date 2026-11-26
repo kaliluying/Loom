@@ -83,8 +83,10 @@ type ActivePythonHostTurn = {
   fail: (error: Error) => void;
   cancellationRequested: boolean;
   runtimeAbort?: Promise<unknown>;
+  runtimeClosing: boolean;
   abort: AbortController;
   withLease: <T>(operation: () => Promise<T>) => Promise<T>;
+  withToolLease: <T>(lease: HostTurnAdmission | HostExecutionTask, signal: AbortSignal, operation: () => Promise<T>) => Promise<T>;
 };
 
 function toolScopeKey(taskId: string | undefined, toolCallId: string): string {
@@ -220,14 +222,28 @@ export class PythonHostAgent {
     this.options.userMcp?.cancelSessionCalls?.(input.sessionId);
     this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId);
     const active = this.activeTurns.get(input.sessionId);
-    const cancel = () => this.options.client.cancelTurn({
-      turnId: input.turnId,
-      sessionId: input.sessionId,
-      runtimeGeneration: active?.admission.runtimeGeneration ?? this.runtimeGeneration,
-      owner: active?.admission.owner ?? this.owner,
-      leaseToken: input.leaseToken ?? active?.admission.leaseToken,
-      idempotencyKey: input.idempotencyKey,
-    });
+    const cancel = async () => {
+      const cancellation = await this.options.client.cancelTurn({
+        turnId: input.turnId,
+        sessionId: input.sessionId,
+        runtimeGeneration: active?.admission.runtimeGeneration ?? this.runtimeGeneration,
+        owner: active?.admission.owner ?? this.owner,
+        leaseToken: input.leaseToken ?? active?.admission.leaseToken,
+        idempotencyKey: input.idempotencyKey,
+      });
+      if (active?.admission.turnId === input.turnId && cancellation.status === "cancellation_requested") {
+        active.cancellationRequested = true;
+        active.abort.abort();
+        if (!active.runtimeClosing) {
+          active.runtimeAbort ??= active.sidecar.call("agent.abort", {
+            sessionId: input.sessionId,
+            turnId: input.turnId,
+          });
+          void active.runtimeAbort.catch(() => undefined);
+        }
+      }
+      return cancellation;
+    };
     if (active?.admission.turnId === input.turnId &&
         (input.leaseToken === undefined || input.leaseToken === active.admission.leaseToken)) {
       // Release in-flight read RPCs before cancellation waits on their lease queue.
@@ -237,12 +253,7 @@ export class PythonHostAgent {
     if (active?.admission.turnId !== input.turnId || cancellation.status !== "cancellation_requested") {
       return cancellation;
     }
-    active.cancellationRequested = true;
-    active.abort.abort();
-    active.runtimeAbort ??= active.sidecar.call("agent.abort", {
-      sessionId: input.sessionId,
-      turnId: input.turnId,
-    });
+    // Runtime abort can reverse-call into the lease queue.
     await active.runtimeAbort;
     await active.waitForTerminal();
     return cancellation;
@@ -256,13 +267,17 @@ export class PythonHostAgent {
     staged: unknown[] = [],
     sidecar?: AgentSidecar,
     toolCalls: Map<string, { name: string; args: unknown; startedAt: number }> = new Map(),
+    admittedUserMessageId?: string,
   ): SidecarHostLink {
     return {
       call: async <T>(method: string, params: unknown = {}): Promise<T> => {
         const inputParams = params as Record<string, unknown>;
         if (method === "session.get") {
           if (String(inputParams.id ?? input.sessionId) !== input.sessionId) throw new Error("session scope mismatch");
-          return { session: await this.getSession(input.sessionId) } as T;
+          const history = admittedUserMessageId
+            ? runtimeSession(await this.options.client.getRuntimeSessionHistory(input.sessionId, admission.turnId, admittedUserMessageId))
+            : await this.getSession(input.sessionId);
+          return { session: history } as T;
         }
         if (method === "session.appendCompaction") {
           const sessionId = String(inputParams.sessionId ?? input.sessionId);
@@ -280,21 +295,24 @@ export class PythonHostAgent {
           }
           if (method === "tasks.begin") {
             if (active.abort.signal.aborted || typeof inputParams.parentToolCallId !== "string") throw new Error("Task admission cancelled");
-            const task = await active.withLease(() => this.options.client.beginTask(
-              admission, String(inputParams.taskId), String(inputParams.parentToolCallId),
-            ));
-            active.tasks.set(task.taskId, task);
+            await active.withLease(async () => {
+              const task = await this.options.client.beginTask(
+                admission, String(inputParams.taskId), String(inputParams.parentToolCallId),
+              );
+              active.tasks.set(task.taskId, task);
+            });
             return { ok: true } as T;
           }
-          const task = active.tasks.get(inputParams.taskId);
-          if (!task || task.status !== "running") throw new Error("Task is not active");
-          const status = active.cancellationRequested || inputParams.status === "aborted" || inputParams.status === "stopped"
-            ? "cancelled" : inputParams.status === "completed" ? "completed" : "error";
-          if (typeof inputParams.report !== "string" || inputParams.report.length > 12000) throw new Error("Invalid Task report");
-          await active.withLease(() => this.options.client.commitTaskResult(
-            task, status, String(inputParams.report), typeof inputParams.errorCode === "string" ? inputParams.errorCode : "",
-          ));
-          task.status = status;
+          const { taskId, report, status: runtimeStatus, errorCode } = inputParams;
+          if (typeof report !== "string" || report.length > 12000) throw new Error("Invalid Task report");
+          await active.withLease(async () => {
+            const task = active.tasks.get(taskId);
+            if (!task || task.status !== "running") throw new Error("Task is not active");
+            const status = active.cancellationRequested || runtimeStatus === "aborted" || runtimeStatus === "stopped"
+              ? "cancelled" : runtimeStatus === "completed" ? "completed" : "error";
+            await this.options.client.commitTaskResult(task, status, report, typeof errorCode === "string" ? errorCode : "");
+            task.status = status;
+          });
           return { ok: true } as T;
         }
         if (method === "tools.abort") {
@@ -822,7 +840,7 @@ export class PythonHostAgent {
               signal,
             });
             if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-            const result = await active.withLease(() => toolName === "Bash"
+            const result = await active.withToolLease(task ?? active.admission, signal, () => toolName === "Bash"
               ? this.options.client.executeBash(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
               : toolName === "Glob"
                 ? this.options.client.executeGlob(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
@@ -943,40 +961,27 @@ export class PythonHostAgent {
     provider: Record<string, unknown>;
     projectPath: string;
     userMessageId?: string;
+    userMessageCreatedAt?: string;
     sessionMessageId?: string;
     onAccepted?: (admission: HostTurnAdmission) => void;
   }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
     const session = await this.getSession(input.sessionId);
     if (await realpath(input.projectPath) !== session.projectRoot) throw new Error("session project scope mismatch");
-    const admission = await this.options.client.beginTurn(
-      input.sessionId,
-      this.runtimeGeneration,
-      this.owner,
-    );
-    if (input.sessionMessageId) {
-      try {
-        await this.options.client.executeDesktopRpc("session.collaboration.bind", {
-          messageId: input.sessionMessageId,
-          turnId: admission.turnId,
-        });
-      } catch (error) {
-        await this.options.client.cancelTurn({
-          turnId: admission.turnId,
-          sessionId: input.sessionId,
-          runtimeGeneration: admission.runtimeGeneration,
-          owner: admission.owner,
-          leaseToken: admission.leaseToken,
-        }).catch(() => undefined);
-        throw error;
-      }
-    }
-    const userMessage = {
+    const userMessage: UiMessage = {
       id: input.userMessageId ?? randomUUID(),
       role: "user",
       content: input.content,
       status: "complete",
-      createdAt: new Date().toISOString(),
+      createdAt: input.userMessageCreatedAt ?? new Date().toISOString(),
     };
+    const admission = await this.options.client.beginTurn(
+      input.sessionId,
+      this.runtimeGeneration,
+      this.owner,
+      undefined,
+      undefined,
+      { userMessage, sessionMessageId: input.sessionMessageId },
+    );
     const staged: unknown[] = [];
     let usage: MessageUsage | undefined;
     let failureCode: string | undefined;
@@ -990,7 +995,7 @@ export class PythonHostAgent {
     // Startup or transport failure may precede the await below.
     void terminal.catch(() => undefined);
     const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
-    const hostLink = this.createHostLink(input, session, admission, staged, sidecar, toolCalls);
+    const hostLink = this.createHostLink(input, session, admission, staged, sidecar, toolCalls, userMessage.id);
     const events: PythonHostTurnEvent[] = [];
     const unsubscribe = sidecar.onNotification((method, params) => {
       if (method !== "agent.event" || !params || typeof params !== "object") return;
@@ -1057,6 +1062,7 @@ export class PythonHostAgent {
     });
     sidecar.setHost(hostLink);
     let leaseOperation: Promise<unknown> = Promise.resolve();
+    let toolOperation: Promise<unknown> = Promise.resolve();
     const activeTurn: ActivePythonHostTurn = {
       admission,
       tasks: new Map(),
@@ -1065,10 +1071,38 @@ export class PythonHostAgent {
       waitForTerminal: () => terminal,
       fail: (error) => terminalReject?.(error),
       cancellationRequested: false,
+      runtimeClosing: false,
       abort: new AbortController(),
       withLease: <T>(operation: () => Promise<T>): Promise<T> => {
         const next = leaseOperation.then(operation);
         leaseOperation = next.catch(() => undefined);
+        return next;
+      },
+      withToolLease: <T>(lease: HostTurnAdmission | HostExecutionTask, signal: AbortSignal, operation: () => Promise<T>): Promise<T> => {
+        // Serialize tool calls, but only gate their dispatch on token rotation.
+        const next = toolOperation.then(async () => {
+          const attempt = await activeTurn.withLease(async () => {
+            if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+            return { token: lease.leaseToken, result: operation() };
+          });
+          try {
+            return await attempt.result;
+          } catch (error) {
+            const task = "parentToolCallId" in lease ? lease : undefined;
+            // ExecuteTool returns these exact rejections before workspace execution.
+            if (error === null || typeof error !== "object" || !("code" in error) || error.code !== 9 ||
+                !("details" in error) || error.details !== (task ? "TASK_LEASE" : "TURN_LEASE")) throw error;
+            const retry = await activeTurn.withLease(async () => {
+              if (signal.aborted || activeTurn.cancellationRequested || activeTurn.runtimeClosing ||
+                  this.activeTurns.get(input.sessionId) !== activeTurn || lease.status !== "running" ||
+                  (task && activeTurn.tasks.get(task.taskId) !== task) || attempt.token === lease.leaseToken ||
+                  Math.min(admission.leaseExpiresAtMs, lease.leaseExpiresAtMs) <= Date.now()) throw error;
+              return { result: operation() };
+            });
+            return retry.result;
+          }
+        });
+        toolOperation = next.catch(() => undefined);
         return next;
       },
     };
@@ -1081,21 +1115,22 @@ export class PythonHostAgent {
     let renewalOperation: Promise<void> | undefined;
     let renewing = true;
     const scheduleRenewal = () => {
-      if (!renewing) return;
+      if (!renewing || activeTurn.cancellationRequested) return;
       renewal = setTimeout(() => {
-        renewalOperation = (async () => {
-          // The lease must be renewed independently of tool admission: a long
-          // Bash call cannot share the serialized lease-operation chain.
+        renewalOperation = activeTurn.withLease(async () => {
+          if (!renewing || activeTurn.cancellationRequested) return;
           const renewed = await this.options.client.renewTurnLease(admission);
           Object.assign(admission, renewed);
-          await Promise.all(
+          const taskRenewals = await Promise.allSettled(
             [...activeTurn.tasks.values()]
               .filter((task) => task.status === "running")
               .map(async (task) => {
                 Object.assign(task, await this.options.client.renewTaskLease(task));
               }),
           );
-        })().then(scheduleRenewal, (error: unknown) => {
+          const failure = taskRenewals.find((result) => result.status === "rejected");
+          if (failure) throw failure.reason;
+        }).then(scheduleRenewal, (error: unknown) => {
           terminalReject?.(error instanceof Error ? error : new Error(String(error)));
           activeTurn.abort.abort();
         });
@@ -1110,7 +1145,7 @@ export class PythonHostAgent {
         const authKind = typeof input.provider?.authKind === "string" ? input.provider.authKind : undefined;
         const hasSecret = Boolean(input.provider?.hasSecret);
         if (!input.provider?.apiKey && providerId && (hasSecret || (authKind && authKind !== "none"))) {
-          const resolved = await this.options.client.resolveProviderSecret({
+          const resolved = await activeTurn.withLease(() => this.options.client.resolveProviderSecret({
             sessionId: input.sessionId,
             providerId,
             purpose: "model.completion",
@@ -1119,7 +1154,7 @@ export class PythonHostAgent {
             owner: admission.owner,
             leaseToken: admission.leaseToken,
             principal: "electron-main",
-          });
+          }));
           promptProvider = {
             ...input.provider,
             apiKey: resolved.secretValue,
@@ -1187,93 +1222,96 @@ export class PythonHostAgent {
         }
         activeTurn.abort.abort();
       }
-      // A parent terminal event may precede its delegates' abort acknowledgements.
-      // Drain the actual Runtime before committing its authoritative parent result.
-      if ([...activeTurn.tasks.values()].some((task) => task.status === "running")) {
-        activeTurn.runtimeAbort ??= sidecar.call("agent.abort", { sessionId: input.sessionId, turnId: admission.turnId });
-      }
-      if (activeTurn.runtimeAbort) {
-        try {
-          await activeTurn.runtimeAbort;
-        } catch {
-          failureCode ??= "RUNTIME_DISCONNECTED";
+      await activeTurn.withLease(async () => {
+        activeTurn.runtimeClosing = true;
+        // A parent terminal event may precede its delegates' acknowledgements.
+        if ([...activeTurn.tasks.values()].some((task) => task.status === "running")) {
+          activeTurn.runtimeAbort ??= sidecar.call("agent.abort", { sessionId: input.sessionId, turnId: admission.turnId });
+          void activeTurn.runtimeAbort.catch(() => undefined);
         }
+      });
+      try {
+        await activeTurn.runtimeAbort;
+      } catch {
+        failureCode ??= "RUNTIME_DISCONNECTED";
       }
-      // Stop renewal before committing terminal state: a renewal rotates the
-      // lease tokens and must not race with task or turn commits.
+      await sidecar.dispose();
+      await toolOperation;
+      // Stop renewal before terminal settlement; it rotates lease tokens.
       renewing = false;
       clearTimeout(renewal);
       await renewalOperation?.catch(() => undefined);
-      await leaseOperation;
-      await sidecar.dispose();
-      for (const task of activeTurn.tasks.values()) {
-        if (task.status !== "running") continue;
-        const status = activeTurn.cancellationRequested ? "cancelled" : "error";
-        await activeTurn.withLease(() => this.options.client.commitTaskResult(task, status, "", failureCode ?? "RUNTIME_DISCONNECTED"));
-        task.status = status;
-      }
-      const messages: unknown[] = [];
-      appendUnique(messages, userMessage);
-      const terminalErrorCode = activeTurn.cancellationRequested ? "USER_CANCELLED" : failureCode;
-      for (const message of staged) {
-        const partial = message as UiMessage;
-        appendUnique(messages, partial.status === "streaming"
-          ? { ...partial, status: "error", error: {
-            code: terminalErrorCode ?? "INCOMPLETE_RESPONSE",
-            message: terminalErrorCode ?? "INCOMPLETE_RESPONSE",
-          } }
-          : message);
-      }
-      if (!messages.some((message) => {
-        const assistant = message as UiMessage;
-        return assistant.role === "assistant" &&
-          (assistant.content?.trim() || assistant.thinking?.trim() || assistant.hostedSearch || assistant.error);
-      })) {
-        appendUnique(messages, {
-          id: `assistant-${admission.turnId}`,
-          role: "assistant",
-          content: "",
-          status: activeTurn.cancellationRequested || failureCode ? "error" : "complete",
-          createdAt: new Date().toISOString(),
-          ...(terminalErrorCode
-            ? { error: { code: terminalErrorCode, message: terminalErrorCode } }
-            : {}),
-        });
-      }
-      // Keep request usage intact for context occupancy and throughput. The
-      // terminal row also carries the complete ledger for transcript recovery.
-      const lastAssistant = messages.findLastIndex((message) => (message as UiMessage).role === "assistant");
-      if (usage && lastAssistant >= 0) {
-        messages[lastAssistant] = { ...(messages[lastAssistant] as UiMessage), turnUsage: usage };
-      }
-      const status = activeTurn.cancellationRequested
-        ? "cancelled"
-        : failureCode
-          ? "error"
-          : "completed";
-      const proposal: PythonHostTurnProposal = {
-        turnId: admission.turnId,
-        sessionId: input.sessionId,
-        runtimeGeneration: admission.runtimeGeneration,
-        owner: admission.owner,
-        leaseToken: admission.leaseToken,
-        status,
-        messages,
-        ...(usage === undefined ? {} : { usage }),
-        notification: {
-          kind: "turn",
+      return await activeTurn.withLease(async () => {
+        for (const task of activeTurn.tasks.values()) {
+          if (task.status !== "running") continue;
+          const status = activeTurn.cancellationRequested ? "cancelled" : "error";
+          await this.options.client.commitTaskResult(task, status, "", failureCode ?? "RUNTIME_DISCONNECTED");
+          task.status = status;
+        }
+        const messages: unknown[] = [];
+        appendUnique(messages, userMessage);
+        const terminalErrorCode = activeTurn.cancellationRequested ? "USER_CANCELLED" : failureCode;
+        for (const message of staged) {
+          if (messageId(message) === userMessage.id) continue;
+          const partial = message as UiMessage;
+          appendUnique(messages, partial.status === "streaming"
+            ? { ...partial, status: "error", error: {
+              code: terminalErrorCode ?? "INCOMPLETE_RESPONSE",
+              message: terminalErrorCode ?? "INCOMPLETE_RESPONSE",
+            } }
+            : message);
+        }
+        if (!messages.some((message) => {
+          const assistant = message as UiMessage;
+          return assistant.role === "assistant" &&
+            (assistant.content?.trim() || assistant.thinking?.trim() || assistant.hostedSearch || assistant.error);
+        })) {
+          appendUnique(messages, {
+            id: `assistant-${admission.turnId}`,
+            role: "assistant",
+            content: "",
+            status: activeTurn.cancellationRequested || failureCode ? "error" : "complete",
+            createdAt: new Date().toISOString(),
+            ...(terminalErrorCode
+              ? { error: { code: terminalErrorCode, message: terminalErrorCode } }
+              : {}),
+          });
+        }
+        // Keep request usage intact for context occupancy and throughput. The
+        // terminal row also carries the complete ledger for transcript recovery.
+        const lastAssistant = messages.findLastIndex((message) => (message as UiMessage).role === "assistant");
+        if (usage && lastAssistant >= 0) {
+          messages[lastAssistant] = { ...(messages[lastAssistant] as UiMessage), turnUsage: usage };
+        }
+        const status = activeTurn.cancellationRequested
+          ? "cancelled"
+          : failureCode
+            ? "error"
+            : "completed";
+        const proposal: PythonHostTurnProposal = {
           turnId: admission.turnId,
+          sessionId: input.sessionId,
+          runtimeGeneration: admission.runtimeGeneration,
+          owner: admission.owner,
+          leaseToken: admission.leaseToken,
           status,
-          unread: true,
-        },
-        ...(failureCode ? { errorCode: failureCode } : {}),
-      };
-      try {
-        const result = await activeTurn.withLease(() => this.commitProposal(proposal));
-        return { admission, result, events };
-      } catch (error) {
-        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { proposal });
-      }
+          messages,
+          ...(usage === undefined ? {} : { usage }),
+          notification: {
+            kind: "turn",
+            turnId: admission.turnId,
+            status,
+            unread: true,
+          },
+          ...(failureCode ? { errorCode: failureCode } : {}),
+        };
+        try {
+          const result = await this.commitProposal(proposal);
+          return { admission, result, events };
+        } catch (error) {
+          throw Object.assign(error instanceof Error ? error : new Error(String(error)), { proposal });
+        }
+      });
     } catch (error) {
       terminalReject?.(error instanceof Error ? error : new Error(String(error)));
       throw error;

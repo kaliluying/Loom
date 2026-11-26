@@ -15,6 +15,7 @@ from pathlib import Path
 import grpc
 
 from agent_host.v1 import host_pb2, host_pb2_grpc
+from .session_history import project_session_window
 from .store import HostStore, WorktreeError
 from .workspace_edit import EditError
 
@@ -307,7 +308,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "events.subscribe", "project.groups", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
                 "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
                 "browser", "mcp", "mcp.servers", "mcp.call", "plugin", "plugin.call", "credentials.plugin",
-                "config-sync",
+                "config-sync", "turn.durable-prompt", "sessions.history-window",
             ],
         )
 
@@ -491,10 +492,44 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def GetSession(self, request, context):
         await self._authorize(context)
         try:
-            detail = self._store.get_session_detail(request.session_id)
-            return _session_message(detail, detail["messages"], detail.get("compactions", ()))
+            if request.metadata_only:
+                return self._session_metadata(request.session_id)
+            if not request.HasField("window"):
+                detail = self._store.get_session_detail(
+                    request.session_id,
+                    exclude_turn_id=request.runtime_history_turn_id,
+                    exclude_user_message_id=request.runtime_history_user_message_id,
+                )
+                return _session_message(detail, detail["messages"], detail.get("compactions", ()))
+            window = request.window
+            around = window.message_around.strip()
+            before = window.message_before if window.HasField("message_before") else None
+            limit = window.message_limit if window.HasField("message_limit") else 100
+            content_limit = window.content_limit if window.HasField("content_limit") else (64 * 1024 if around else None)
+            if (not limit or content_limit == 0 or
+                    (around and (before is not None or not window.HasField("message_limit")))):
+                raise ValueError("invalid session history window")
+            with self._store.session_transcript_window(request.session_id, before, around, limit) as rows:
+                if rows is None:
+                    return host_pb2.Session()
+                response = self._session_metadata(request.session_id, rows[0])
+                return project_session_window(
+                    response, rows, content_limit, self._store.list_compactions(request.session_id, display=True),
+                )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+        except OverflowError as error:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+
+    def _session_metadata(self, session_id, session=None):
+        response = _session_message(session if session is not None else self._store.get_session(session_id))
+        active = self._store.active_session_turn(session_id)
+        if active:
+            response.active_turn_id = active["id"]
+            response.active_turn_status = active["status"]
+        return response
 
     async def ListSessions(self, request, context):
         await self._authorize(context)
@@ -821,12 +856,17 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def BeginTurn(self, request, context):
         await self._authorize(context)
         try:
+            user_message = _strict_json_loads(request.user_message_json) if request.HasField("user_message_json") else None
+            if request.HasField("user_message_json") and not isinstance(user_message, dict):
+                raise ValueError("admitted user message must be a JSON object")
             turn = self._store.begin_turn(
                 request.session_id,
                 runtime_generation=request.runtime_generation,
                 owner=request.owner,
                 task_id=request.task_id,
                 idempotency_key=request.idempotency_key,
+                user_message=user_message,
+                session_message_id=request.session_message_id,
             )
             return _turn_admission_message(turn)
         except KeyError as error:
@@ -834,6 +874,12 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except RuntimeError as error:
             if str(error) in {"TURN_BUSY", "TURN_QUEUE_PENDING"}:
                 await context.abort(grpc.StatusCode.ABORTED, str(error))
+                return
+            if str(error) == "IDEMPOTENCY_CONFLICT":
+                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+                return
+            if str(error).startswith("CONFLICT:"):
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
                 return
             await context.abort(grpc.StatusCode.INTERNAL, str(error))
         except ValueError as error:

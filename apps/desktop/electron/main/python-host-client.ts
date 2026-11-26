@@ -7,6 +7,7 @@ import * as protoLoader from "@grpc/proto-loader";
 import { ErrorCodes } from "@pi-desktop/shared";
 import type {
   ToolArtifactMetadata,
+  UiMessage,
   ToolArtifactReadInput,
   PlanProposal,
   PlanExecution,
@@ -43,6 +44,13 @@ export type HostHandshake = {
   capabilities: string[];
 };
 
+export type HostSessionReadWindow = {
+  messageBefore?: number;
+  messageAround?: string;
+  messageLimit?: number;
+  contentLimit?: number;
+};
+
 export type HostSession = {
   id: string;
   projectRoot: string;
@@ -58,6 +66,13 @@ export type HostSession = {
   permissionMode?: string;
   scheduledRun?: boolean;
   worktreeJson?: string;
+  messageStart?: number;
+  messageEnd?: number;
+  hasMoreBefore?: boolean;
+  hasMoreAfter?: boolean;
+  navigationParentJson?: string;
+  activeTurnId?: string;
+  activeTurnStatus?: string;
 };
 
 export type HostSessionMessageMatch = {
@@ -730,8 +745,16 @@ export class PythonHostClient {
     return this.call("createSession", { projectRoot, title, idempotencyKey, isolated });
   }
 
-  getSession(sessionId: string): Promise<HostSession> {
-    return this.call("getSession", { sessionId });
+  getSession(sessionId: string, window?: HostSessionReadWindow): Promise<HostSession> {
+    return this.call("getSession", { sessionId, window });
+  }
+
+  getRuntimeSessionHistory(sessionId: string, turnId: string, userMessageId: string): Promise<HostSession> {
+    return this.call("getSession", { sessionId, runtimeHistoryTurnId: turnId, runtimeHistoryUserMessageId: userMessageId });
+  }
+
+  getSessionMetadata(sessionId: string): Promise<HostSession> {
+    return this.call("getSession", { sessionId, metadataOnly: true });
   }
 
   listSessions(options?: { includeArchived?: boolean; includeDeleted?: boolean; projectRoot?: string }): Promise<{ sessions: HostSession[] }> {
@@ -813,8 +836,13 @@ export class PythonHostClient {
     owner = "electron-main",
     taskId = "",
     idempotencyKey?: string,
+    prompt?: { userMessage: UiMessage; sessionMessageId?: string },
   ): Promise<HostTurnAdmission> {
-    return this.call("beginTurn", { sessionId, runtimeGeneration, owner, taskId, idempotencyKey });
+    return this.call("beginTurn", {
+      sessionId, runtimeGeneration, owner, taskId, idempotencyKey,
+      userMessageJson: prompt && JSON.stringify(prompt.userMessage),
+      sessionMessageId: prompt?.sessionMessageId,
+    });
   }
 
   enqueueTurn(

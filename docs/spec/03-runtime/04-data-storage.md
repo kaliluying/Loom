@@ -1558,7 +1558,17 @@ line to the bounded page. This is derived read-only context, not a new persisted
 relationship or index. The renderer's unified reading view is shared by ordinary
 history and search; it never becomes canonical mutation or model input.
 
-A bounded window is served through a per-session **transcript layout**: the byte
+The Python Host uses the same window contract over SQLite transcript rows in
+Turn creation and message sequence order. It budgets the encoded display page,
+metadata, and navigation parent before gRPC serialization, without packaging a
+Snapshot or terminal results. Windowed checkpoint summaries are display-only;
+uncapped reads retain the full checkpoint and model tail. Python `BeginTurn`
+can atomically insert the renderer's admitted user row, so an interrupted Turn
+preserves that row even if no terminal proposal was committed. The v8 upgrade
+also tolerates an already-added `workspace_snapshots.seen_lines_json` column
+when the prior process stopped before advancing the schema version.
+
+A bounded JSONL window is served through a per-session **transcript layout**: the byte
 offset of every message and compaction line, plus the file identity and complete
 prefix length those offsets describe. Serving a window seeks to its first
 selected line instead of parsing the history in front of it, so the common

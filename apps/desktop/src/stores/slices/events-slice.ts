@@ -124,6 +124,8 @@ export function createEventsSlice({
     }
   });
 
+  runtime.setTranscriptUpdateFlusher(streamUpdates.flushNow);
+
   // Only full host proposals certify approval. The live approval bar's
   // legacy state-only fallbacks must not become authoritative history.
   const historyCheckpoints = new Map<string, PlanProposal>();
@@ -222,6 +224,7 @@ export function createEventsSlice({
     },
 
     handleAgentEvent: (envelope) => {
+      if (!flushingStreamUpdates && !runtime.observeLiveMessageEvent(envelope)) return;
       if (envelope.event.type === "message_end") {
         const checkpoint = historyCheckpoints.get(envelope.sessionId);
         if (checkpoint) {

@@ -12,6 +12,7 @@ import {
   mergeLiveSessionMessages,
   projectMessageEnd,
   removeLiveSessionMessage,
+  restoreCappedSessionText,
   upsertLiveSessionMessage,
 } from "../../lib/session-transcript";
 import { getSessionMessageSnapshot, getSessionToolMessagePositions } from "../../lib/session-transcript-updates";
@@ -73,6 +74,9 @@ export type SessionRuntime = {
     window?: SessionHistoryWindow,
   ) => void;
   syncTranscriptProjection: (state: AppState, previous: AppState) => void;
+  observeLiveMessageEvent: (envelope: AgentEventEnvelope) => boolean;
+  setTranscriptUpdateFlusher: (flush: () => void) => void;
+  hydrateSessionDetail: (id: string, detail: Awaited<ReturnType<typeof api.getSession>>, contentLimited: boolean) => UiMessage[];
   loadSessionDetail: (
     id: string,
     options?: {
@@ -119,6 +123,8 @@ export type SessionRuntime = {
   planSyncGeneration: (sessionId: string) => number;
 };
 
+type LiveMessageEvent = AgentEventEnvelope & { liveMessageSequence: number };
+
 type ToolStart = NonNullable<ReturnType<SessionRuntime["getToolStart"]>>;
 
 export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime {
@@ -134,6 +140,9 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const pendingSessionConfigurations = new Map<string, SessionConfiguration>();
   const sessionConfigurationFlushes = new Map<string, Promise<void>>();
   const sessionDetailLoads = new Map<string, ReturnType<typeof api.getSession>>();
+  const liveMessageReads = new Map<string, LiveMessageEvent[]>();
+  const hydratedLivePositions = new Map<string, NonNullable<Awaited<ReturnType<typeof api.getSession>>["liveMessagePosition"]>>();
+  let flushTranscriptUpdates: (() => void) | undefined;
   const toolStartsByCallId = new Map<string, ToolStart>();
   const planSyncGenerations = new Map<string, number>();
 
@@ -152,7 +161,81 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       sessionTranscriptCache.delete(oldestId);
       sessionHistoryCache.delete(oldestId);
       liveSessionTranscripts.delete(oldestId);
+      hydratedLivePositions.delete(oldestId);
     }
+  }
+
+  function hydrateSessionDetail(
+    id: string,
+    detail: Awaited<ReturnType<typeof api.getSession>>,
+    contentLimited: boolean,
+  ): UiMessage[] {
+    const state = get();
+    const cached = (state.activeSessionId === id ? state.messages :
+      sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id]) ?? [];
+    const retainTail = liveSessionTranscripts.has(id) || state.runningSessions[id];
+    if (!detail.session) return retainTail ? cached : [];
+    const durable = detail.session.messages ?? [];
+    const page = contentLimited ? restoreCappedSessionText(durable, cached) : durable;
+    return mergeLiveSessionMessages(page, retainTail ? cached : []);
+  }
+
+  function observeLiveMessageEvent(envelope: AgentEventEnvelope): boolean {
+    const { sessionId, turnId, liveMessageSequence } = envelope;
+    if (liveMessageSequence === undefined) return true;
+    switch (envelope.event.type) {
+      case "message_start":
+      case "message_update":
+      case "message_end": {
+        const position = hydratedLivePositions.get(sessionId);
+        if (position && position.turnId === turnId && liveMessageSequence <= position.sequence) return false;
+        break;
+      }
+      case "agent_start":
+      case "agent_end":
+      case "error":
+        break;
+      default:
+        return true;
+    }
+    liveMessageReads.get(sessionId)?.push({ ...envelope, liveMessageSequence });
+    return true;
+  }
+
+  function hydrateLiveMessages(
+    id: string,
+    detail: Awaited<ReturnType<typeof api.getSession>>,
+    events: LiveMessageEvent[],
+  ): void {
+    const position = detail.liveMessagePosition;
+    if (!position) return;
+    const newer = events.filter((event) => event.liveMessageSequence > position.sequence);
+    if (newer.some((event) => event.turnId !== position.turnId)) return;
+
+    // Flush the frame batch before correcting a partial row. Replay raw frames
+    // because a coalesced update can straddle the snapshot position.
+    flushTranscriptUpdates?.();
+    const state = get();
+    const ended = newer.some(({ event }) => event.type === "agent_end" || event.type === "error");
+    if (state.runningSessions[id] === false && !ended) return;
+    const baseline = detail.liveMessages ?? [];
+    let live = baseline;
+    for (const envelope of newer) live = projectTranscriptEvent(live, envelope);
+    if (ended) live = live.filter((message) => message.status !== "streaming");
+    hydratedLivePositions.set(id, position);
+    if (!live.length && !baseline.length) return;
+
+    const cached = state.activeSessionId === id ? state.messages :
+      sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id] ?? [];
+    const byId = new Map(live.map((message) => [message.id, message]));
+    const dropped = new Set(baseline.filter((message) => !byId.has(message.id)).map((message) => message.id));
+    const corrected = mergeLiveSessionMessages(
+      cached.flatMap((message) => dropped.has(message.id) ? [] : [byId.get(message.id) ?? message]),
+      live,
+    );
+    liveSessionTranscripts.add(id);
+    cacheSessionTranscript(id, corrected);
+    if (state.activeSessionId === id) set({ messages: corrected });
   }
 
   function loadSessionDetail(
@@ -165,16 +248,12 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   ) {
     const active = sessionDetailLoads.get(id);
     if (active && options?.messageBefore === undefined) return active;
+    const liveEvents: LiveMessageEvent[] = [];
+    if (options?.messageBefore === undefined) liveMessageReads.set(id, liveEvents);
     const request = api.getSession(id, options).then((detail) => {
       if (detail.session && options?.messageBefore === undefined) {
-        const state = get();
-        const liveMessages =
-          sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id];
-        const messages =
-          (liveSessionTranscripts.has(id) || state.runningSessions[id]) &&
-          liveMessages
-            ? mergeLiveSessionMessages(detail.session.messages ?? [], liveMessages)
-            : detail.session.messages ?? [];
+        hydrateLiveMessages(id, detail, liveEvents);
+        const messages = hydrateSessionDetail(id, detail, options?.contentLimit !== undefined);
         // Never cache a suspiciously empty window (issue #795): hover prefetch
         // would then re-serve that emptiness on every later open, and the
         // session could not recover without a restart.
@@ -195,6 +274,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
         sessionDetailLoads.get(id) === request
       ) {
         sessionDetailLoads.delete(id);
+        liveMessageReads.delete(id);
       }
     };
     void request.then(clear, clear);
@@ -397,6 +477,8 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     liveSessionTranscripts,
     sessionHistoryCache,
     syncTranscriptProjection,
+    observeLiveMessageEvent,
+    setTranscriptUpdateFlusher: (flush) => { flushTranscriptUpdates = flush; },
     submittedComposerDrafts,
     pendingSessionConfigurations,
     sessionConfigurationFlushes,
@@ -426,6 +508,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
           state.retainedTranscripts[id]?.length ??
           0,
     cacheSessionTranscript,
+    hydrateSessionDetail,
     loadSessionDetail,
     loadFullSessionMessages,
     insertOptimisticUserMessage,

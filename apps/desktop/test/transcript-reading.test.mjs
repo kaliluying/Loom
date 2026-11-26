@@ -165,6 +165,30 @@ test("both directions use physical cursors, deduplicate overlap, and preserve fo
   assert.equal(calls.length, 3);
 });
 
+test("forward paging retries a byte-shortened exclusive-end page without skipping rows", async () => {
+  const calls = [];
+  const r = reader(async (_id, options) => {
+    calls.push(options);
+    if (options.messageAround) {
+      return page([message("row-79")], { messageStart: 79, messageEnd: 80 });
+    }
+    // For dense data, Host fits at most 40 rows anchored at the requested end.
+    const end = Math.min(150, options.messageBefore);
+    const start = Math.max(end - 40, end - options.messageLimit);
+    return page(Array.from({ length: end - start }, (_, i) => message(`row-${start + i}`)), {
+      messageStart: start, messageEnd: end, hasMoreAfter: end < 150,
+    });
+  });
+  await r.navigateTranscript(target("row-79"));
+  await r.loadTranscriptPage("s", "after");
+  assert.deepEqual(calls.slice(1).map((options) => options.messageBefore), [140, 110]);
+  assert.equal(r.view().messageEnd, 110);
+  await r.loadTranscriptPage("s", "after");
+  assert.equal(r.view().messageEnd, 150);
+  assert.equal(r.view().hasMoreAfter, false);
+  assert.deepEqual(r.visible().map((row) => row.id), Array.from({ length: 71 }, (_, i) => `row-${79 + i}`));
+});
+
 test("ordinary history uses the same page ownership and keeps receiving live output", async () => {
   const calls = [];
   const first = deferred();

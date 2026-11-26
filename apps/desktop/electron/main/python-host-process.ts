@@ -167,7 +167,12 @@ export class PythonHostProcess {
     const client = new PythonHostClient({ socketPath, authToken, connectTimeoutMs: 10_000 });
     try {
       await client.connect();
-      await client.handshake("electron-main", "pi-desktop-python-host");
+      const { capabilities } = await client.handshake("electron-main", "pi-desktop-python-host");
+      const missing = ["turn.durable-prompt", "sessions.history-window"]
+        .filter((capability) => !capabilities?.includes(capability));
+      if (missing.length) {
+        throw new Error(`Use a matching Python Host: missing capabilities ${missing.join(", ")}`);
+      }
       this.client = client;
       return client;
     } catch (error) {

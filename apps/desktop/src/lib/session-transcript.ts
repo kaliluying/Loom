@@ -310,6 +310,24 @@ export function mergeLiveSessionMessages(
   return unchanged ? durable : merged;
 }
 
+/** Restore only known text behind the Host's display marker; durable metadata and corrections win. */
+export function restoreCappedSessionText(durable: UiMessage[], cached: UiMessage[]): UiMessage[] {
+  if (!cached.length) return durable;
+  const byId = new Map(cached.map((message) => [message.id, message]));
+  const marker = "… [truncated]";
+  const restore = (preview: string | undefined, full: string | undefined) =>
+    preview?.endsWith(marker) && full && full.length > preview.length &&
+      full.startsWith(preview.slice(0, -marker.length)) ? full : preview;
+  return durable.map((message) => {
+    const known = byId.get(message.id);
+    if (known?.role !== message.role || known.status !== "complete" || isInFlightMessage(known)) return message;
+    const content = restore(message.content, known.content);
+    const thinking = restore(message.thinking, known.thinking);
+    return content === message.content && thinking === message.thinking
+      ? message : { ...message, content: content ?? message.content, thinking };
+  });
+}
+
 function isInFlightMessage(message: UiMessage): boolean {
   return message.status === "streaming" || message.toolStatus === "running";
 }

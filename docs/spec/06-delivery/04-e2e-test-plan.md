@@ -281,8 +281,12 @@
   Runtime can start an independent Turn. Legacy Rust Host startup is retired.
 - **Coverage:** `apps/python-host/tests/test_lease_fencing.py`, the lease and
   restart gRPC test in `apps/python-host/tests/test_service.py`, and the shared
-  real-process scenario. This is the Ticket 05 candidate gate; Ticket 06
-  queue/cancel behavior is not included.
+  real-process scenario. `apps/desktop/test/python-host-continue-context.test.mjs`
+  also holds a workspace ToolCall before Host admission, rotates the active
+  lease, then checks a single retry with one workspace effect. It verifies
+  that cancelling the call or losing a completed tool response does not retry.
+  This is the Ticket 05 candidate gate; Ticket 06 queue/cancel behavior is not
+  included.
 
 ### E2E-PYTHON-HOST-queued-turn-cancellation
 
@@ -296,8 +300,11 @@
   cancel and commit the first, and dispatch the next request. Separately run a
   real Main-to-sidecar Turn, request active cancellation through the
   `PythonHostAgent`, and verify the Runtime abort produces the required
-  cancelled result. Submit a late successful result for the Host-only race and
-  verify fencing. Restart the Host with one active and one queued Turn and
+  cancelled result. The isolated Node test also holds the actual Host
+  cancellation response at Runtime completion: the proposal and durable result
+  are cancelled, and the active Turn is released. Submit a late successful result
+  for the Host-only race and verify fencing. Restart the Host with one active
+  and one queued Turn and
   verify only the active Turn is interrupted; dispatch the queued Turn
   explicitly after recovery.
 - **Expected:** Queue positions and FIFO order are durable; queue and
@@ -18969,6 +18976,24 @@ host-created files. The full app's file-preview viewer is covered separately.
   cannot silently regrant. Disconnect fails closed; restart Snapshot marks the
   active Turn interrupted, restores committed transcript and rejects stale
   approvals. Renderer has no Node, direct gRPC, or SQLite access.
+- **Isolated process regressions:** The Node/gRPC/SQLite continuation suite
+  stops after prompt acceptance but before sidecar dispatch, then reopens with
+  the same durable user row exactly once. Normal completion sends the prompt
+  to the loopback Provider once, including when the admitted row would push
+  the Runtime's prior history over the transport limit. Main refuses startup
+  if a Host lacks either required handshake capability. A controlled-clock
+  test extends the Turn lease while the Runtime drains past the original expiry.
+  Hold the renewal response after the Host rotates the token, issue Stop while
+  draining, and verify Main records durable cancellation with the new token.
+  A dense Unicode transcript exceeds the default transport size unwindowed;
+  newest, older and focused reads fit, report physical cursors, and preserve
+  focused text and the capped navigation parent even with no explicit cap.
+  Hold the Provider's terminal frame while the assistant streams: the newest
+  read returns exact durable cursors and exposes the assistant only in the
+  separate live tail, even in a one-row page that excludes the durable prompt.
+  Renderer regressions cover first attachment with deltas before hydration,
+  replay of only newer deltas and replacements, durable terminal updates,
+  uncapped cached replies, and retries of shortened forward pages.
 - **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-08/`.
 - **Scope:** Isolated text-only Read entry; normal installed startup, real
   Providers, paid APIs, full desktop shell and Windows are not covered.

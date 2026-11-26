@@ -337,28 +337,30 @@ export function registerSessionIpc({
       const request = typeof input === "string" ? { id: input } : input ?? {};
       const id = String(request.id ?? "").trim();
       if (!id) throw new Error("session id required");
-      if (pythonReadTurn) return pythonReadTurn.getSession(id);
+      const window = {
+        ...(typeof request.messageAround === "string" && request.messageAround.trim()
+          ? { messageAround: request.messageAround }
+          : {}),
+        ...(Number.isInteger(request.messageBefore) && request.messageBefore! >= 0
+          ? { messageBefore: request.messageBefore }
+          : {}),
+        ...(Number.isInteger(request.messageLimit) && request.messageLimit! > 0
+          ? { messageLimit: request.messageLimit }
+          : {}),
+        ...(Number.isInteger(request.contentLimit) && request.contentLimit! > 0
+          ? { contentLimit: request.contentLimit }
+          : {}),
+      };
+      if (pythonReadTurn) {
+        return Object.keys(window).length ? pythonReadTurn.getSession(id, window) : pythonReadTurn.getSession(id);
+      }
       if (!host) throw new Error("host unavailable");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
         return sidecar.call("native.session.get", { id, ...request });
       }
       const [result, { providers, defaults }] = await Promise.all([
-        host.call<{ session?: RuntimeSession | null }>("session.get", {
-          id,
-          ...(typeof request.messageAround === "string" && request.messageAround.trim()
-            ? { messageAround: request.messageAround }
-            : {}),
-          ...(Number.isInteger(request.messageBefore) && request.messageBefore! >= 0
-            ? { messageBefore: request.messageBefore }
-            : {}),
-          ...(Number.isInteger(request.messageLimit) && request.messageLimit! > 0
-            ? { messageLimit: request.messageLimit }
-            : {}),
-          ...(Number.isInteger(request.contentLimit) && request.contentLimit! > 0
-            ? { contentLimit: request.contentLimit }
-            : {}),
-        }),
+        host.call<{ session?: RuntimeSession | null }>("session.get", { id, ...window }),
         sessionCapabilityContext(),
       ]);
       return result.session

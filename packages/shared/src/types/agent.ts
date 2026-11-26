@@ -311,6 +311,8 @@ export type AgentEventEnvelope = {
   sessionId: string;
   turnId?: string;
   ts: number;
+  /** Monotonic in Main for Python live-message hydration. */
+  liveMessageSequence?: number;
   event: AgentEvent;
   /**
    * Set on every event emitted from inside a subagent (ADR 0062): the `Task`

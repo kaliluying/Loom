@@ -43,7 +43,6 @@ import {
 } from "../../lib/session-thinking";
 import {
   durableCoversLiveSessionMessages,
-  mergeLiveSessionMessages,
 } from "../../lib/session-transcript";
 import { sessionReadLooksEmpty } from "../../lib/session-transcript-read";
 import type {
@@ -558,11 +557,7 @@ export function createSessionSlice({
               : runtime.sessionTranscriptCache.get(id) ??
                 currentState.retainedTranscripts[id]
             : undefined;
-        const selectedMessages = detail.session
-          ? liveMessages
-            ? mergeLiveSessionMessages(detail.session.messages ?? [], liveMessages)
-            : detail.session.messages ?? []
-          : liveMessages ?? [];
+        const selectedMessages = runtime.hydrateSessionDetail(id, detail, true);
         if (detail.session) {
           const { messages: _messages, ...summary } = detail.session;
           set((state) => ({ sessions: decorateSessions([

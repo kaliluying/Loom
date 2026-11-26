@@ -94,6 +94,10 @@ passes it once through private stdin, and retains it only in the trusted
 client's memory. All unary and streaming RPCs authenticate `x-pi-host-token`
 metadata. Missing, incorrect or duplicate credentials return `UNAUTHENTICATED`.
 Handshake requires protocol version 1 and Principal `electron-main`.
+Before exposing the Host client, Main checks for both `turn.durable-prompt`
+and `sessions.history-window`. A Host missing either capability is stopped;
+use the Python Host shipped with the desktop or a matching override. Existing
+Host clients can still use the version 1 handshake and omit the additive fields.
 Extensions must not receive this bootstrap credential. Handshake itself
 neither grants a Capability nor serves as caller authentication.
 
@@ -279,9 +283,15 @@ Queue dispatch and other tools remain outside this slice.
 
 Python Snapshot atomically includes committed transcript, Turn states and the
 pinned event watermark. Messages are ordered by Turn creation and per-Turn
-sequence, never by random Turn ID. Main overlays the active in-memory tail for
-renderer reload and validates pending approvals against the Snapshot's running
-Turn. Renderer permission state cannot issue a grant by itself. Read still
+sequence, never by random Turn ID. Windowed renderer Session reads instead
+use a Host-projected `GetSession` response with only the selected display page
+and active Turn metadata, not the full Snapshot. Only the newest bounded read
+can also return a separate Main-owned `liveMessages` tail. The durably
+admitted user message never occupies that tail. The Renderer uses the tail's
+Turn and stream position for session hydration, not historical paging, and
+applies only newer events to the restored stream. It keeps complete cached
+replies when the durable display projection is capped. Main validates pending approvals against the Host's running Turn.
+Renderer permission state cannot issue a grant by itself. Read still
 passes the Python capability, scope, lease and cancellation gates. A revoked
 session grant is not silently recreated by Main.
 
@@ -331,8 +341,14 @@ and the reload/restart Electron scenarios.
 
 Electron Main may now use the existing `AgentSidecar` and Node Agent Runtime
 with the Python Host client as its only direct Host connection. A root Turn is
-admitted with a Session, Runtime Generation, owner and bounded lease. Main
-stages Runtime transcript callbacks in memory while model deltas continue over
+admitted with a Session, Runtime Generation, owner and bounded lease. For a
+renderer text prompt, `BeginTurn` atomically persists the validated user row
+with the Turn before Main publishes acceptance or dispatches the prompt to the
+sidecar. The same identity and timestamp survive restart and terminal retry;
+the Host excludes that row from the Runtime's hydration response before gRPC
+serialization. It remains in persisted and public history.
+Callers that omit the optional prompt fields retain the original admission
+behavior. Main stages Runtime transcript callbacks in memory while model deltas continue over
 the Runtime-to-desktop event path; the Runtime never opens gRPC or SQLite.
 
 For this ticket, the sidecar bridge exposes no system tools: `tools.execute`
@@ -357,6 +373,13 @@ Main; the Runtime never connects to the Host directly. Both operations require
 the current durable owner and rotate the lease token, so an old token cannot
 renew, reconnect, execute a ToolCall, or commit a result. Reconnect is not an
 adoption mechanism: it cannot revive an interrupted Turn after Host restart.
+Main renews while draining the Runtime and its Tasks, then stops renewal and
+waits for any in-flight rotation before submitting terminal results. Workspace
+ToolCall replies do not block renewal. If `ExecuteTool` rejects a Turn or Task
+lease before execution, Main may retry once with the same ToolCall and
+idempotency key, but only after observing a new token for the same running
+lease and only while the call is still active. Main reuses the existing
+approval and does not retry cancellation, expired leases, or unknown outcomes.
 
 When a lease expires, the Host records `interrupted` with `lease_expired`.
 When the Host opens an existing database, every still-running Turn is durably
@@ -382,8 +405,11 @@ retries return the original result or reject a changed request identity.
 Cancelling a queued Turn commits it directly as `cancelled` and it is never
 dispatched. Cancelling a running Turn first commits `cancellation_requested`
 and returns the current lease to the Runtime path. Electron Main then asks the
-owning sidecar Runtime to abort the matching turn. While cancellation is
-requested, a normal `completed` or `error` proposal is fenced with
+owning sidecar Runtime to abort the matching turn if it is still open. Main
+serializes cancellation, token rotation, and Task and Turn settlement in the
+same control queue. Runtime drain and tool completion are awaited outside
+that queue so long tools do not starve renewal and reverse RPCs can finish. While cancellation
+is requested, a normal `completed` or `error` proposal is fenced with
 `TURN_CANCELLED`; the owning Runtime must submit a `cancelled` proposal to
 record the terminal transcript and `turn.cancelled` event. A cancellation
 proposal is admissible after the lease deadline only when the durable row is
