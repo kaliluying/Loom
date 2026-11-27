@@ -3,12 +3,21 @@
 import inspect
 
 from pi_host.admission import AdmissionMixin
+from pi_host.mcp_servers import McpServerMixin
 from pi_host.plans import PlanMixin
 from pi_host.scheduled import ScheduledTaskMixin
 from pi_host.store import HostStore
+from pi_host.task_leases import TaskLeaseMixin
 from pi_host.tool_execution import ToolExecutionMixin
 
-MIXINS = (AdmissionMixin, PlanMixin, ScheduledTaskMixin, ToolExecutionMixin)
+MIXINS = (
+    AdmissionMixin,
+    McpServerMixin,
+    PlanMixin,
+    ScheduledTaskMixin,
+    TaskLeaseMixin,
+    ToolExecutionMixin,
+)
 
 
 def owner_of(name: str) -> object:
@@ -38,6 +47,11 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "execute_read",
         "execute_search",
         "execute_network_request",
+        "set_mcp_server",
+        "delete_mcp_server",
+        "begin_task",
+        "commit_task_result",
+        "renew_turn_lease",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (

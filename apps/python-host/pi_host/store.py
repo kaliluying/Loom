@@ -29,6 +29,8 @@ from .admission import AdmissionMixin
 from .scheduled import ScheduledTaskMixin
 from .plans import PLAN_APPROVAL_TIMEOUT_MS, PLAN_MAX_MARKDOWN_BYTES, PlanMixin
 from .tool_execution import ToolExecutionMixin
+from .mcp_servers import McpServerMixin
+from .task_leases import TaskLeaseMixin
 from .workspace_edit import execute_edit
 from .workspace_write import execute_write
 from .workspace_shell import execute_shell
@@ -188,7 +190,14 @@ def _clip(value: str, limit: int) -> str:
     return value.strip()[:limit]
 
 
-class HostStore(AdmissionMixin, ScheduledTaskMixin, PlanMixin, ToolExecutionMixin):
+class HostStore(
+    AdmissionMixin,
+    ScheduledTaskMixin,
+    PlanMixin,
+    ToolExecutionMixin,
+    McpServerMixin,
+    TaskLeaseMixin,
+):
     """Owns the first-slice durable state and its event revision."""
 
     def __init__(
@@ -4273,53 +4282,7 @@ class HostStore(AdmissionMixin, ScheduledTaskMixin, PlanMixin, ToolExecutionMixi
         self.get_session(session_id)
         return self._artifacts.put(session_id, tool_call_id, data, media_type=media_type)
 
-    @staticmethod
-    def _mcp_server_from_row(row: sqlite3.Row) -> dict[str, Any]:
-        data = dict(row)
-        for key, default in (
-            ("args_json", []),
-            ("env_json", {}),
-            ("headers_json", {}),
-        ):
-            raw = data.pop(key, None)
-            target_key = key.replace("_json", "")
-            if isinstance(raw, str):
-                try:
-                    data[target_key] = json.loads(raw)
-                except Exception:
-                    data[target_key] = default
-            else:
-                data[target_key] = default
-        data["enabled"] = bool(data.get("enabled", 1))
-        return data
 
-    @staticmethod
-    def _is_mcp_server_active(server: dict[str, Any], project_path: str = "") -> bool:
-        if not server.get("enabled", True):
-            return False
-        srv_proj = server.get("project_path") or ""
-        if server.get("level") == "project" and srv_proj:
-            if not project_path:
-                return False
-            if not HostStore._path_matches(srv_proj, project_path):
-                return False
-        scope_raw = server.get("scope_json") or "{}"
-        try:
-            scope = json.loads(scope_raw) if isinstance(scope_raw, str) else (scope_raw or {})
-        except Exception:
-            scope = {}
-        mode = scope.get("mode", "global")
-        if mode == "global":
-            return True
-        if mode == "projects":
-            if not project_path:
-                return False
-            projects = scope.get("projects") or []
-            return any(
-                isinstance(p, str) and HostStore._path_matches(p, project_path)
-                for p in projects
-            )
-        return True
 
     @staticmethod
     def _path_matches(entry: str, target: str) -> bool:
@@ -4332,108 +4295,9 @@ class HostStore(AdmissionMixin, ScheduledTaskMixin, PlanMixin, ToolExecutionMixi
         prefix = e + "/"
         return t.startswith(prefix)
 
-    def list_mcp_servers(self, project_path: str = "", include_disabled: bool = False) -> list[dict[str, Any]]:
-        with self._lock:
-            rows = self._connection.execute("SELECT * FROM mcp_servers ORDER BY created_at_ms ASC").fetchall()
-            servers = [self._mcp_server_from_row(r) for r in rows]
-            if not include_disabled:
-                servers = [s for s in servers if s.get("enabled", True)]
-            if project_path:
-                servers = [s for s in servers if self._is_mcp_server_active(s, project_path)]
-            return servers
 
-    def get_mcp_server(self, server_id: str) -> dict[str, Any] | None:
-        with self._lock:
-            row = self._connection.execute("SELECT * FROM mcp_servers WHERE id = ?", (server_id,)).fetchone()
-            if not row:
-                return None
-            return self._mcp_server_from_row(row)
 
-    def set_mcp_server(self, server: dict[str, Any]) -> dict[str, Any]:
-        server_id = str(server.get("id") or "").strip()
-        if not server_id:
-            raise ValueError("id must be a non-empty string")
-        label = str(server.get("label") or "").strip()
-        if not label:
-            raise ValueError("label must be a non-empty string")
-        transport = str(server.get("transport") or "").strip().lower()
-        if transport not in {"stdio", "http"}:
-            raise ValueError(f"unsupported transport: {transport}")
 
-        command = str(server.get("command") or "").strip()
-        args = server.get("args") or []
-        env = server.get("env") or {}
-        url = str(server.get("url") or "").strip()
-        headers = server.get("headers") or {}
-
-        if transport == "stdio":
-            if not command:
-                raise ValueError("stdio transport requires non-empty command")
-        elif transport == "http":
-            if not url:
-                raise ValueError("http transport requires non-empty url")
-            parsed = urllib.parse.urlsplit(url)
-            if parsed.scheme not in {"http", "https"}:
-                raise ValueError(f"disallowed URL scheme: {parsed.scheme}")
-            if not parsed.hostname:
-                raise ValueError("http URL requires host")
-            if parsed.username or parsed.password:
-                raise ValueError("credentials in URL not allowed")
-            cloud_metadata_hosts = {
-                "169.254.169.254", "metadata.google.internal", "metadata",
-                "instance-data", "100.100.100.200", "fd00:ec2::254",
-            }
-            if parsed.hostname.lower() in cloud_metadata_hosts:
-                raise PermissionError("access to cloud metadata host is disallowed")
-
-        timeout_seconds = int(server.get("timeout_seconds") or 0)
-        enabled = 1 if server.get("enabled", True) else 0
-        scope_json = str(server.get("scope_json") or "{}")
-        description = str(server.get("description") or "")
-        level = str(server.get("level") or "global")
-        project_path = str(server.get("project_path") or "")
-        now = self._clock()
-
-        with self._lock, self._connection:
-            existing = self._connection.execute("SELECT created_at_ms FROM mcp_servers WHERE id = ?", (server_id,)).fetchone()
-            created_at_ms = existing[0] if existing else now
-            self._connection.execute(
-                """
-                INSERT INTO mcp_servers (
-                    id, label, transport, command, args_json, env_json,
-                    url, headers_json, timeout_seconds, enabled, scope_json,
-                    description, level, project_path, created_at_ms, updated_at_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    label = excluded.label,
-                    transport = excluded.transport,
-                    command = excluded.command,
-                    args_json = excluded.args_json,
-                    env_json = excluded.env_json,
-                    url = excluded.url,
-                    headers_json = excluded.headers_json,
-                    timeout_seconds = excluded.timeout_seconds,
-                    enabled = excluded.enabled,
-                    scope_json = excluded.scope_json,
-                    description = excluded.description,
-                    level = excluded.level,
-                    project_path = excluded.project_path,
-                    updated_at_ms = excluded.updated_at_ms
-                """,
-                (
-                    server_id, label, transport, command,
-                    json.dumps(args), json.dumps(env),
-                    url, json.dumps(headers), timeout_seconds, enabled,
-                    scope_json, description, level, project_path,
-                    created_at_ms, now,
-                ),
-            )
-            return self.get_mcp_server(server_id)
-
-    def delete_mcp_server(self, server_id: str) -> bool:
-        with self._lock, self._connection:
-            cursor = self._connection.execute("DELETE FROM mcp_servers WHERE id = ?", (server_id,))
-            return cursor.rowcount > 0
 
     def transcript(self, session_id: str) -> list[sqlite3.Row]:
         with self._lock:
@@ -4651,132 +4515,12 @@ class HostStore(AdmissionMixin, ScheduledTaskMixin, PlanMixin, ToolExecutionMixi
         with self._lock:
             return self._worktree_for_session(session_id)
 
-    def _task_event(self, row, status: str) -> None:
-        self._append_event(
-            {"error": "task.failed"}.get(status, "task." + status), row["session_id"],
-            {"taskId": row["id"], "turnId": row["turn_id"],
-             "parentToolCallId": row["parent_tool_call_id"], "status": status,
-             "runtimeGeneration": row["runtime_generation"]},
-        )
 
-    def _fence_tasks(self, turn_id: str, status: str, reason: str) -> None:
-        rows = self._connection.execute(
-            "SELECT * FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
-            (turn_id,),
-        ).fetchall()
-        for row in rows:
-            self._connection.execute(
-                "UPDATE tasks SET status = ?, error_code = ? WHERE id = ?",
-                (status, reason, row["id"]),
-            )
-            self._task_event(row, status)
 
-    def begin_task(self, turn_id: str, session_id: str, task_id: str,
-                   parent_tool_call_id: str, runtime_generation: int,
-                   owner: str, lease_token: str) -> dict[str, Any]:
-        if not all(isinstance(value, str) and 0 < len(value) <= 256
-                   for value in (task_id, parent_tool_call_id)):
-            raise ValueError("Task identities must contain 1 to 256 characters")
-        with self._lock, self._connection:
-            self._connection.execute("BEGIN IMMEDIATE")
-            parent = self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
-            self._turn_for_lease(turn_id, session_id, (parent["task_id"] or "") if parent else "",
-                                 runtime_generation, owner, lease_token)
-            previous = self._connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-            if previous:
-                if (previous["turn_id"], previous["session_id"], previous["parent_tool_call_id"]) != (
-                    turn_id, session_id, parent_tool_call_id
-                ):
-                    raise RuntimeError("IDEMPOTENCY_CONFLICT")
-                return dict(previous)
-            if self._connection.execute(
-                "SELECT 1 FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
-                (turn_id,),
-            ).fetchone():
-                raise OverflowError("TASK_LIMIT")
-            if self._connection.execute(
-                "SELECT 1 FROM tasks WHERE turn_id = ? AND parent_tool_call_id = ?",
-                (turn_id, parent_tool_call_id),
-            ).fetchone():
-                raise RuntimeError("IDEMPOTENCY_CONFLICT")
-            self._connection.execute(
-                "INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, "
-                "owner, lease_token, lease_expires_at_ms, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running')",
-                (task_id, session_id, turn_id, parent_tool_call_id, runtime_generation,
-                 "task:" + task_id, secrets.token_hex(32), parent["lease_expires_at_ms"]),
-            )
-            row = self._connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-            self._task_event(row, "started")
-            return dict(row)
 
-    def get_task(self, session_id: str, task_id: str) -> dict[str, Any]:
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT * FROM tasks WHERE id = ? AND session_id = ?", (task_id, session_id)
-            ).fetchone()
-            if row is None:
-                raise KeyError("task not found")
-            return dict(row)
 
-    def _task_for_lease(self, turn_id: str, session_id: str, task_id: str,
-                        runtime_generation: int, owner: str, lease_token: str,
-                        *, cancelled: bool = False):
-        row = self.get_task(session_id, task_id)
-        if row["turn_id"] != turn_id:
-            raise PermissionError("TASK_TURN")
-        if row["runtime_generation"] != runtime_generation:
-            raise PermissionError("RUNTIME_GENERATION")
-        if row["owner"] != owner or row["lease_token"] != lease_token:
-            raise PermissionError("TASK_LEASE")
-        parent = self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
-        if row["status"] == "cancellation_requested" and parent["status"] == "cancellation_requested" and cancelled:
-            return row
-        if row["status"] != "running" or parent["status"] != "running":
-            raise PermissionError("TASK_" + row["status"].upper())
-        if self._clock() >= min(row["lease_expires_at_ms"], parent["lease_expires_at_ms"]):
-            self._fence_tasks(turn_id, "interrupted", "lease_expired")
-            self._connection.commit()
-            raise PermissionError("LEASE_EXPIRED")
-        return row
 
-    def renew_task_lease(self, turn_id: str, session_id: str, task_id: str,
-                         runtime_generation: int, owner: str, lease_token: str) -> dict[str, Any]:
-        with self._lock, self._connection:
-            self._connection.execute("BEGIN IMMEDIATE")
-            self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner, lease_token)
-            parent = self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
-            self._connection.execute(
-                "UPDATE tasks SET lease_token = ?, lease_expires_at_ms = ? WHERE id = ?",
-                (secrets.token_hex(32), min(self._clock() + self._lease_duration_ms,
-                                          parent["lease_expires_at_ms"]), task_id),
-            )
-            return self.get_task(session_id, task_id)
 
-    def commit_task_result(self, turn_id: str, session_id: str, task_id: str,
-                           runtime_generation: int, owner: str, lease_token: str,
-                           status: str, report: str, error_code: str = "") -> dict[str, Any]:
-        if status not in {"completed", "error", "cancelled"}:
-            raise ValueError("invalid Task terminal status")
-        if len(report) > 12000 or len(error_code) > 256:
-            raise ValueError("Task result exceeds its bound")
-        digest = hashlib.sha256(self._json([status, report, error_code]).encode()).hexdigest()
-        with self._lock, self._connection:
-            self._connection.execute("BEGIN IMMEDIATE")
-            row = self.get_task(session_id, task_id)
-            if (row["turn_id"], row["runtime_generation"], row["owner"], row["lease_token"]) != (
-                turn_id, runtime_generation, owner, lease_token
-            ):
-                raise PermissionError("TASK_LEASE")
-            if row["proposal_hash"] == digest:
-                return row
-            self._task_for_lease(turn_id, session_id, task_id, runtime_generation, owner,
-                                 lease_token, cancelled=status == "cancelled")
-            self._connection.execute(
-                "UPDATE tasks SET status = ?, report = ?, error_code = ?, proposal_hash = ? WHERE id = ?",
-                (status, report, error_code, digest, task_id),
-            )
-            self._task_event(row, status)
-            return self.get_task(session_id, task_id)
 
     def _recover_running_turns(self) -> None:
         with self._lock, self._connection:
@@ -4843,91 +4587,8 @@ class HostStore(AdmissionMixin, ScheduledTaskMixin, PlanMixin, ToolExecutionMixi
             "queue_position": 0,
         }
 
-    def _turn_for_lease(
-        self,
-        turn_id: str,
-        session_id: str,
-        task_id: str,
-        runtime_generation: int,
-        owner: str,
-        lease_token: str,
-        *,
-        allow_cancellation: bool = False,
-    ) -> sqlite3.Row:
-        row = self._connection.execute(
-            "SELECT * FROM turns WHERE id = ? AND session_id = ?",
-            (turn_id, session_id),
-        ).fetchone()
-        if row is None:
-            raise KeyError("turn not found")
-        if row["task_id"] or task_id:
-            if row["task_id"] != task_id:
-                raise PermissionError("TURN_TASK")
-        if row["status"] == "interrupted":
-            raise PermissionError("TURN_INTERRUPTED")
-        if row["status"] == "cancellation_requested" and not allow_cancellation:
-            raise PermissionError("TURN_CANCELLED")
-        if row["status"] not in {"running", "cancellation_requested"}:
-            raise PermissionError("TURN_TERMINAL")
-        if row["runtime_generation"] != runtime_generation:
-            raise PermissionError("RUNTIME_GENERATION")
-        if row["owner"] != owner:
-            raise PermissionError("TURN_OWNER")
-        if row["lease_token"] != lease_token:
-            raise PermissionError("TURN_LEASE")
-        if self._clock() >= row["lease_expires_at_ms"] and not allow_cancellation:
-            self._interrupt_turn(row, "lease_expired")
-            # Preserve the terminal fence even though the caller receives an RPC error.
-            self._connection.commit()
-            raise PermissionError("LEASE_EXPIRED")
-        return row
 
-    def _renew_turn_lease(
-        self,
-        turn_id: str,
-        session_id: str,
-        task_id: str,
-        runtime_generation: int,
-        owner: str,
-        lease_token: str,
-        event_type: str,
-    ) -> dict[str, Any]:
-        with self._lock, self._connection:
-            self._connection.execute("BEGIN IMMEDIATE")
-            row = self._turn_for_lease(
-                turn_id, session_id, task_id, runtime_generation, owner, lease_token
-            )
-            next_token = secrets.token_hex(32)
-            now = self._clock()
-            expires = now + self._lease_duration_ms
-            self._connection.execute(
-                "UPDATE turns SET lease_token = ?, lease_expires_at_ms = ?, updated_at_ms = ? WHERE id = ?",
-                (next_token, expires, now, turn_id),
-            )
-            self._append_event(
-                event_type,
-                session_id,
-                {
-                    "turnId": turn_id,
-                    "runtimeGeneration": runtime_generation,
-                    **({"taskId": task_id} if task_id else {}),
-                },
-            )
-            return dict(self._connection.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone())
 
-    def renew_turn_lease(
-        self,
-        turn_id: str,
-        session_id: str,
-        task_id: str,
-        runtime_generation: int,
-        owner: str,
-        lease_token: str,
-    ) -> dict[str, Any]:
-        return self._renew_turn_lease(
-            turn_id, session_id, task_id, runtime_generation, owner, lease_token,
-            "turn.lease_renewed",
-        )
 
     def reconnect_turn(
         self,
