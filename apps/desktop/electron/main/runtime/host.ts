@@ -390,7 +390,9 @@ export function createHostRuntime({
   const startHost = async (): Promise<void> => {
     try {
       const pythonClient = await pythonHost.start();
-      const bridge = new PythonHostBridge(dataDir, pythonClient, pythonHost);
+      const bridge = new PythonHostBridge(dataDir, pythonClient, pythonHost, (message, providerId) =>
+        logger.app("runtime", "warn", message, { data: providerId }),
+      );
       wireHost(bridge as unknown as HostProcess);
       runtimeState.host = bridge as unknown as HostProcess;
       try {

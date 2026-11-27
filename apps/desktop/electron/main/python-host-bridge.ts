@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { CATALOG_DEFAULT_CONTEXT_WINDOW } from "@pi-desktop/shared";
 import type {
   PythonHostClient,
   HostProviderRecord,
@@ -21,24 +22,40 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   },
 };
 
-function toRuntimeProvider(p: HostProviderRecord) {
-  let models: unknown[] = [];
+type ProviderWarning = (message: string, providerId: string) => void;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function toRuntimeProvider(p: HostProviderRecord, warn?: ProviderWarning) {
+  let parsed: unknown = [];
   try {
-    if (p.modelsJson) models = JSON.parse(p.modelsJson);
-  } catch {}
-  if (Array.isArray(models)) {
-    models = models.map((m: any) => ({
-      ...m,
-      contextWindow: m.contextWindow ?? 128_000,
-      maxTokens: m.maxTokens ?? m.maxOutputTokens ?? 4_096,
-      thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels : [],
-      defaultThinkingLevel: m.defaultThinkingLevel ?? null,
-    }));
+    if (p.modelsJson) parsed = JSON.parse(p.modelsJson);
+  } catch {
+    warn?.("provider modelsJson is not valid JSON", p.id);
   }
+  const models = Array.isArray(parsed)
+    ? parsed.filter(isRecord).map((m) => ({
+        ...m,
+        contextWindow:
+          typeof m.contextWindow === "number" ? m.contextWindow : CATALOG_DEFAULT_CONTEXT_WINDOW,
+        maxTokens:
+          typeof m.maxTokens === "number"
+            ? m.maxTokens
+            : typeof m.maxOutputTokens === "number"
+              ? m.maxOutputTokens
+              : 4_096,
+        thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels : [],
+        defaultThinkingLevel: m.defaultThinkingLevel ?? null,
+      }))
+    : [];
   let config: Record<string, unknown> = {};
   try {
     if (p.configJson) config = JSON.parse(p.configJson);
-  } catch {}
+  } catch {
+    warn?.("provider configJson is not valid JSON", p.id);
+  }
   return {
     id: p.id,
     name: p.name,
@@ -97,14 +114,18 @@ export class PythonHostBridge {
   private notificationStream: ReturnType<PythonHostClient["subscribeNotifications"]> | null = null;
   private readonly notificationHandlers = new Set<HostNotificationHandler>();
 
+  private readonly warn?: ProviderWarning;
+
   constructor(
     dataDir: string,
     client: PythonHostClient,
     pythonProcess: PythonHostProcess,
+    warn?: ProviderWarning,
   ) {
     this.dataDir = dataDir;
     this.client = client;
     this.pythonProcess = pythonProcess;
+    this.warn = warn;
   }
 
   isAvailable(): boolean {
@@ -167,13 +188,13 @@ export class PythonHostBridge {
       case "providers.list": {
         const includeDisabled = Boolean(params?.includeDisabled);
         const { providers } = await this.client.listProviders(includeDisabled);
-        return { providers: providers.map(toRuntimeProvider) } as T;
+        return { providers: providers.map((provider) => toRuntimeProvider(provider, this.warn)) } as T;
       }
 
       case "providers.get": {
         const { provider, found } = await this.client.getProvider(params.id);
         return {
-          provider: found && provider ? toRuntimeProvider(provider) : undefined,
+          provider: found && provider ? toRuntimeProvider(provider, this.warn) : undefined,
         } as T;
       }
 
@@ -196,7 +217,7 @@ export class PythonHostBridge {
               : params.configJson,
           enabled: params.enabled !== false,
         });
-        return { provider: toRuntimeProvider(provider) } as T;
+        return { provider: toRuntimeProvider(provider, this.warn) } as T;
       }
 
       case "providers.update": {
@@ -219,7 +240,7 @@ export class PythonHostBridge {
               : params.configJson,
           enabled: params.enabled,
         });
-        return { provider: toRuntimeProvider(provider) } as T;
+        return { provider: toRuntimeProvider(provider, this.warn) } as T;
       }
 
       case "providers.delete": {
@@ -268,7 +289,7 @@ export class PythonHostBridge {
         }
         return {
           ok: Boolean(provider.hasSecret || provider.authKind === "none"),
-          provider: toRuntimeProvider(provider),
+          provider: toRuntimeProvider(provider, this.warn),
         } as T;
       }
       case "providers.listModels":
