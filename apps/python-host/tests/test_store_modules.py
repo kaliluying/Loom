@@ -11,6 +11,7 @@ from pi_host.scheduled import ScheduledTaskMixin
 from pi_host.store import HostStore
 from pi_host.task_leases import TaskLeaseMixin
 from pi_host.tool_execution import ToolExecutionMixin
+from pi_host.worktrees import WorktreeMixin
 
 MIXINS = (
     AdmissionMixin,
@@ -21,6 +22,7 @@ MIXINS = (
     ScheduledTaskMixin,
     TaskLeaseMixin,
     ToolExecutionMixin,
+    WorktreeMixin,
 )
 
 
@@ -60,6 +62,8 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "_agent_mutation",
         "_collaboration_send",
         "_collaboration_spawn",
+        "_create_worktree",
+        "_remove_worktree",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (
