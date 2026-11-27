@@ -10,6 +10,7 @@ function record(delegationId: string, extra: Partial<DelegationRecord> = {}): De
     thinkingLevel: "low",
     status: "running",
     startedAt: 1,
+    lastActivityAt: 1,
     turns: 0,
     toolCalls: 0,
     completion: Promise.resolve(),
@@ -17,11 +18,11 @@ function record(delegationId: string, extra: Partial<DelegationRecord> = {}): De
     abort: vi.fn(),
     stopRequested: false,
     ...extra,
-  };
+  } as unknown as DelegationRecord;
 }
 
 function result(overrides: Partial<SubagentRunResult> = {}): SubagentRunResult {
-  return { agentName: "explorer", status: "completed", report: "done", turns: 1, toolCalls: 2, ...overrides };
+  return { agentName: "explorer", modelId: "model", status: "completed", report: "done", turns: 1, toolCalls: 2, ...overrides } as SubagentRunResult;
 }
 
 describe("DelegationRegistry", () => {
