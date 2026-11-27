@@ -59,6 +59,8 @@ import {
 } from "./vendor-live-models.ts";
 import type { ThinkingLevel } from "@pi-desktop/shared";
 import {
+  CATALOG_DEFAULT_CONTEXT_WINDOW,
+  CATALOG_DEFAULT_MAX_TOKENS,
   OAUTH_AUTH_KIND,
   type OAuthLoginEvent,
   type OAuthPromptRequest,
@@ -1229,8 +1231,8 @@ export class VendorOAuth {
       const levels = binding?.supportedThinkingLevels ?? ["off"];
       modelBindings.push({
         id: option.modelId,
-        contextWindow: binding?.modelConfig.contextWindow ?? 128_000,
-        maxTokens: binding?.modelConfig.maxTokens ?? 8_192,
+        contextWindow: binding?.modelConfig.contextWindow ?? CATALOG_DEFAULT_CONTEXT_WINDOW,
+        maxTokens: binding?.modelConfig.maxTokens ?? CATALOG_DEFAULT_MAX_TOKENS,
         thinkingLevels: [...levels],
         defaultThinkingLevel: levels.includes("medium") ? "medium" : levels[0] ?? null,
       });

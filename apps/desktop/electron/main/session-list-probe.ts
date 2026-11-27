@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { BrowserWindow } from "electron";
+import { CATALOG_DEFAULT_CONTEXT_WINDOW, CATALOG_DEFAULT_MAX_TOKENS } from "@pi-desktop/shared";
 import type { HostProcess } from "./host-process";
 import type { ModelsDevCatalog } from "./models-dev-catalog";
 
@@ -60,8 +61,8 @@ export async function runSessionListProbe({
     defaultModelId: modelIds[0],
     models: models.map((model) => ({
       id: model.modelId,
-      contextWindow: model.contextWindow ?? 128_000,
-      maxTokens: model.maxTokens ?? 8_192,
+      contextWindow: model.contextWindow ?? CATALOG_DEFAULT_CONTEXT_WINDOW,
+      maxTokens: model.maxTokens ?? CATALOG_DEFAULT_MAX_TOKENS,
       thinkingLevels: model.supportedThinkingLevels ?? [],
     })),
   });
