@@ -1156,6 +1156,18 @@ to.
 
 ### 4.8 messages_fts — full-text search
 
+> **Shipped implementation (schema v19).** The Python Host stores no `messages`
+> or `messages_fts` table. Transcript rows live in `turn_messages`
+> (`message_json` + a lowercased `search_text` column), and every write path
+> (append, streaming finalize, import, transcript rewrite) refreshes
+> `search_text` in the same statement; the v19 migration adds the column and
+> backfills existing rows. `search.sessions` matches with
+> `instr(turn_messages.search_text, :lowered_query)` (falling back to
+> `lower(message_json)` only for rows written before the column existed),
+> counts matches per session, and returns the first two snippets ordered by
+> `turns.created_at_ms, turn_messages.sequence`. The `messages`/`messages_fts`
+> pair and its triggers below describe the retired Rust Host.
+
 The legacy `search.query` message search uses a trigram tokenizer for CJK and
 substring matches; queries shorter than 3 chars fall back to `LIKE` on
 `messages.text`. The desktop session search below reuses this index with a

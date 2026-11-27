@@ -219,7 +219,7 @@ def test_schema_v18_drops_retired_import_metadata_without_losing_python_data(tmp
         reopened.close()
 
 
-def test_schema_v18_rejects_residual_retired_import_metadata(tmp_path: Path) -> None:
+def test_current_schema_rejects_residual_retired_import_metadata(tmp_path: Path) -> None:
     db = tmp_path / "host.sqlite"
     HostStore(db).close()
 
@@ -232,7 +232,7 @@ def test_schema_v18_rejects_residual_retired_import_metadata(tmp_path: Path) -> 
         HostStore(db)
 
     with sqlite3.connect(db) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 18
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert connection.execute(
             "SELECT name FROM sqlite_master WHERE name = 'host_migrations'"
         ).fetchone()

@@ -827,6 +827,15 @@ meta.agentName?: string         // the definition name, e.g. "code-reviewer"
 
 ### 4.8 messages_fts — 全文搜索
 
+> **当前实现（schema v19）。** Python Host 没有 `messages` / `messages_fts`
+> 表。转录行存放在 `turn_messages`（`message_json` 加一列小写的
+> `search_text`），每条写入路径（追加、流式收尾、导入、转录重写）都在同一条
+> 语句里同步 `search_text`；v19 迁移负责加列并回填历史行。`search.sessions`
+> 用 `instr(turn_messages.search_text, :lowered_query)` 匹配（仅对加列之前的
+> 行退回 `lower(message_json)`），按会话统计命中数，并按
+> `turns.created_at_ms, turn_messages.sequence` 返回前两条片段。下文
+> `messages` / `messages_fts` 及其触发器描述的是已退役的 Rust Host。
+
 跨记录的全局搜索（WorkBuddy-基准搜索、命令
 调色板）。 Trigram 分词器涵盖 CJK 和子字符串匹配；查询更短
 超过 3 个字符在 `messages.text` 上回退到 `LIKE`。

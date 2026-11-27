@@ -41,7 +41,7 @@ MAX_PROJECT_GROUP_NAME_CHARS = 80
 MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024
 MAX_PROJECT_MEMORY_BYTES = 32 * 1024
 MAX_PROJECT_GROUP_SESSION_ROOTS_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 TURN_LEASE_DURATION_MS = 30_000
 MAX_QUEUED_TURNS_PER_SESSION = 8
 MAX_BACKGROUND_TASKS_PER_SESSION = 10
@@ -385,6 +385,7 @@ class HostStore:
                 turn_id TEXT NOT NULL REFERENCES turns(id),
                 sequence INTEGER NOT NULL,
                 message_json TEXT NOT NULL,
+                search_text TEXT,
                 PRIMARY KEY (turn_id, sequence)
             );
             CREATE TABLE IF NOT EXISTS turn_usage (
@@ -619,6 +620,21 @@ class HostStore:
         }
         if "task_id" not in turn_columns:
             self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
+        message_columns = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(turn_messages)")
+        }
+        if "search_text" not in message_columns:
+            self._connection.execute("ALTER TABLE turn_messages ADD COLUMN search_text TEXT")
+            for row in self._connection.execute("SELECT rowid, message_json FROM turn_messages").fetchall():
+                try:
+                    message = json.loads(row["message_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if isinstance(message, dict):
+                    self._connection.execute(
+                        "UPDATE turn_messages SET search_text = ? WHERE rowid = ?",
+                        (self._search_text(message), row["rowid"]),
+                    )
         notification_columns = {
             row[1] for row in self._connection.execute("PRAGMA table_info(turn_notifications)")
         }
@@ -2577,14 +2593,53 @@ class HostStore:
             session_cols = {
                 col[1] for col in self._connection.execute("PRAGMA table_info(sessions)")
             }
-            sql = ("SELECT sessions.*, EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = sessions.id) AS scheduled_run "
-                   "FROM sessions WHERE status != 'soft_deleted'")
+            session_filter = "s.status != 'soft_deleted'"
             if "deleted_at_ms" in session_cols:
-                sql += " AND (deleted_at_ms IS NULL OR deleted_at_ms = 0)"
+                session_filter += " AND (s.deleted_at_ms IS NULL OR s.deleted_at_ms = 0)"
             if not include_archived:
-                sql += " AND status != 'archived'"
+                session_filter += " AND s.status != 'archived'"
+            sql = ("SELECT s.*, EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run "
+                   f"FROM sessions s WHERE {session_filter}")
             sql += " ORDER BY updated_at_ms DESC, created_at_ms DESC, id ASC"
             candidate_sessions = self._connection.execute(sql).fetchall()
+
+            # Match the message index instead of parsing every stored message in Python:
+            # a full library scan took about ten seconds before the index existed.
+            match_filter = (
+                f"{session_filter} AND ("
+                "(tm.search_text IS NOT NULL AND instr(tm.search_text, :query) > 0)"
+                " OR (tm.search_text IS NULL AND instr(lower(tm.message_json), :query) > 0))"
+            )
+            join_sessions = (
+                "FROM turn_messages tm JOIN turns t ON t.id = tm.turn_id "
+                f"JOIN sessions s ON s.id = t.session_id WHERE {match_filter}"
+            )
+            match_counts = {
+                row["session_id"]: row["total"]
+                for row in self._connection.execute(
+                    f"SELECT t.session_id AS session_id, COUNT(*) AS total {join_sessions} "
+                    "GROUP BY t.session_id",
+                    {"query": q_lower},
+                )
+            }
+            match_snippets: dict[str, list[dict[str, Any]]] = {}
+            for row in self._connection.execute(
+                "SELECT session_id, message_json FROM ("
+                " SELECT t.session_id AS session_id, tm.message_json AS message_json,"
+                " ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, tm.sequence ASC) AS rank"
+                f" {join_sessions}) WHERE rank <= 2",
+                {"query": q_lower},
+            ):
+                try:
+                    message = json.loads(row["message_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                match = self._search_match(message, query, q_lower)
+                if match is None:
+                    continue
+                match_snippets.setdefault(row["session_id"], []).append(match)
 
             hits = []
             for session in candidate_sessions:
@@ -2592,47 +2647,14 @@ class HostStore:
                 project_root = session["project_root"]
                 project_name = self._project_display_name(project_root)
                 metadata_match = (q_lower in title.lower()) or (q_lower in project_name.lower())
+                message_count = match_counts.get(session["id"], 0)
+                matching_messages = match_snippets.get(session["id"], [])
+                for match in matching_messages:
+                    if not match["createdAt"]:
+                        match["createdAt"] = datetime.fromtimestamp(
+                            session["created_at_ms"] / 1000.0, timezone.utc
+                        ).isoformat()
 
-                msg_rows = self._connection.execute(
-                    """SELECT tm.message_json FROM turn_messages tm
-                       JOIN turns t ON t.id = tm.turn_id
-                       WHERE t.session_id = ?
-                       ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
-                    (session["id"],),
-                ).fetchall()
-
-                matching_messages = []
-                for msg_row in msg_rows:
-                    try:
-                        msg_obj = json.loads(msg_row[0])
-                    except Exception:
-                        continue
-                    role = msg_obj.get("role", "")
-                    content = msg_obj.get("content", "")
-                    text = ""
-                    if isinstance(content, str):
-                        text = content
-                    elif isinstance(content, list):
-                        text = " ".join(
-                            part.get("text", "") for part in content if isinstance(part, dict) and "text" in part
-                        )
-                    if q_lower in text.lower():
-                        pos = text.lower().find(q_lower)
-                        budget = 180
-                        start = max(0, pos - budget // 3)
-                        end = min(len(text), max(start + budget, pos + len(query)))
-                        snippet = f"{'…' if start > 0 else ''}{text[start:end]}{'…' if end < len(text) else ''}"
-                        created_at = msg_obj.get("createdAt") or (
-                            datetime.fromtimestamp(session["created_at_ms"] / 1000.0, timezone.utc).isoformat()
-                        )
-                        matching_messages.append({
-                            "messageId": str(msg_obj.get("id", "")),
-                            "role": role,
-                            "createdAt": created_at,
-                            "snippet": snippet,
-                        })
-
-                message_count = len(matching_messages)
                 if metadata_match or message_count > 0:
                     hits.append({
                         "session": dict(session),
@@ -3503,8 +3525,8 @@ class HostStore:
                     )
                     for sequence, message in enumerate(normalized):
                         self._connection.execute(
-                            "INSERT INTO turn_messages(turn_id, sequence, message_json) VALUES (?, ?, ?)",
-                            (turn_id, sequence, self._json(message)),
+                            "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text) VALUES (?, ?, ?, ?)",
+                            (turn_id, sequence, self._json(message), self._search_text(message)),
                         )
                 self._append_event("session.imported", session_id, {
                     "sessionId": session_id, "messageCount": len(normalized),
@@ -3883,8 +3905,8 @@ class HostStore:
                     continue
                 review["state"] = "rolledBack"
                 self._connection.execute(
-                    "UPDATE turn_messages SET message_json = ? WHERE turn_id = ? AND sequence = ?",
-                    (self._json(message), row["turn_id"], row["sequence"]),
+                    "UPDATE turn_messages SET message_json = ?, search_text = ? WHERE turn_id = ? AND sequence = ?",
+                    (self._json(message), self._search_text(message), row["turn_id"], row["sequence"]),
                 )
 
     def _usage_history(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -6117,8 +6139,8 @@ class HostStore:
                 continue
             if previous.get("status") == "streaming" and message.get("status") != "streaming":
                 self._connection.execute(
-                    "UPDATE turn_messages SET message_json = ? WHERE turn_id = ? AND sequence = ?",
-                    (encoded, turn_id, row["sequence"]),
+                    "UPDATE turn_messages SET message_json = ?, search_text = ? WHERE turn_id = ? AND sequence = ?",
+                    (encoded, self._search_text(message), turn_id, row["sequence"]),
                 )
             return False
         sequence = self._connection.execute(
@@ -6126,10 +6148,46 @@ class HostStore:
             (turn_id,),
         ).fetchone()[0]
         self._connection.execute(
-            "INSERT INTO turn_messages(turn_id, sequence, message_json) VALUES (?, ?, ?)",
-            (turn_id, sequence, encoded),
+            "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text) VALUES (?, ?, ?, ?)",
+            (turn_id, sequence, encoded, self._search_text(message)),
         )
         return True
+
+    @staticmethod
+    def _raw_search_text(message: dict[str, Any]) -> str:
+        content = message.get("content", "")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and "text" in part
+            )
+        return ""
+
+    @staticmethod
+    def _search_text(message: dict[str, Any]) -> str:
+        """Lowercased text a session search matches, kept in step with message_json."""
+        return HostStore._raw_search_text(message).lower()
+
+    def _search_match(
+        self, message: dict[str, Any], query: str, q_lower: str
+    ) -> dict[str, Any] | None:
+        text = self._raw_search_text(message)
+        pos = text.lower().find(q_lower)
+        if pos < 0:
+            return None
+        budget = 180
+        start = max(0, pos - budget // 3)
+        end = min(len(text), max(start + budget, pos + len(query)))
+        snippet = f"{'…' if start > 0 else ''}{text[start:end]}{'…' if end < len(text) else ''}"
+        return {
+            "messageId": str(message.get("id", "")),
+            "role": message.get("role", ""),
+            "createdAt": message.get("createdAt"),
+            "snippet": snippet,
+        }
 
     def _clear_inflight_if_message(self, session_id: str, message_id: str) -> None:
         row = self._connection.execute(
