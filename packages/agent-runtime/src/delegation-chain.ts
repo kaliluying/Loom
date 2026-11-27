@@ -68,7 +68,7 @@ export class DelegationChainRegistry {
     // An unknown status only happens for a chain rebuilt from the transcript
     // at launch, where live records are gone: its last run is settled by
     // definition. A settled chain carries its own status, which survives
-    // `pruneFinishedDelegations` deleting the runtime's records.
+    // `DelegationRegistry.prune` deleting the runtime's records.
     if (chain.latestStatus && !RESUMABLE_STATUSES.has(chain.latestStatus)) {
       return {
         ok: false,

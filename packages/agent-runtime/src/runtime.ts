@@ -4997,15 +4997,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         error: { code: "SUBAGENT_PARENT_FAILED", message, resumeId: record.delegationId },
       };
     }
-    record.status =
-      record.stopRequested && result.status === "aborted"
-        ? "stopped"
-        : result.status;
-    record.result = result;
-    record.completedAt = Date.now();
-    // Resolve before event publication or bookkeeping: none of those side
-    // effects may strand TaskWait or the parent's idle auto-resume.
-    record.resolveCompletion();
+    if (!this.delegations.settle(record, result)) return;
     try {
       if (result.usage) {
         this.turnSubagentUsage = addUsage(this.turnSubagentUsage, result.usage);
@@ -5029,7 +5021,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // The settlement reaches `TaskList` on its next read; nothing here may
       // touch the system prompt, which would invalidate the provider's prompt
       // cache mid-session (ADR 0337).
-      this.pruneFinishedDelegations();
+      this.delegations.prune(MAX_RETAINED_DELEGATIONS);
     }
   }
 
@@ -5045,18 +5037,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       },
       record.taskTurnId,
     );
-  }
-
-  /** Cap retained history so a long session cannot grow the registry forever.
-   * Finished records are dropped oldest-first; running ones never are. */
-  private pruneFinishedDelegations(): void {
-    const finished = this.delegations.all()
-      .filter((record) => record.status !== "running")
-      .sort((left, right) => (left.completedAt ?? 0) - (right.completedAt ?? 0));
-    const excess = finished.length - MAX_RETAINED_DELEGATIONS;
-    for (const record of finished.slice(0, Math.max(0, excess))) {
-      this.delegations.remove(record.delegationId);
-    }
   }
 
   private runningDelegations(): DelegationRecord[] {

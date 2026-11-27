@@ -165,6 +165,37 @@ export class DelegationRegistry {
   }
 
   /** Drop the per-call bookkeeping; settled records stay readable. */
+  /**
+   * Record a settled run. The status transition lives here so a stopped or
+   * already settled record cannot be rewritten by a late result.
+   * Returns false when the run had already settled.
+   */
+  settle(record: DelegationRecord, result: SubagentRunResult): boolean {
+    if (record.status !== "running") return false;
+    record.status =
+      record.stopRequested && result.status === "aborted"
+        ? "stopped"
+        : result.status;
+    record.result = result;
+    record.completedAt = Date.now();
+    // Resolve before the caller publishes or bookkeeps: none of those side
+    // effects may strand TaskWait or the parent's idle auto-resume.
+    record.resolveCompletion();
+    return true;
+  }
+
+  /** Cap retained history so a long session cannot grow the registry forever.
+   * Finished records are dropped oldest-first; running ones never are. */
+  prune(maxRetained: number): void {
+    const finished = this.all()
+      .filter((record) => record.status !== "running")
+      .sort((left, right) => (left.completedAt ?? 0) - (right.completedAt ?? 0));
+    const excess = finished.length - maxRetained;
+    for (const record of finished.slice(0, Math.max(0, excess))) {
+      this.records.delete(record.delegationId);
+    }
+  }
+
   clearCallTracking(): void {
     this.toolCalls.clear();
     this.mutationTerminations.clear();

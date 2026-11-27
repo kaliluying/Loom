@@ -33,6 +33,7 @@ import { estimateOutputCapInputTokens } from "./output-cap.js";
 import { COMPACTION_SUMMARY_MAX_RETRIES } from "./compaction-summary-input.js";
 import { loadInstructionChain, type ProjectInstructions } from "./project-instructions.js";
 import { classifyAgentError } from "./agent-errors.js";
+import type { SubagentRunResult } from "./subagent.js";
 import {
   PROVIDER_RATE_LIMIT_MAX_RETRIES,
   PROVIDER_TRANSIENT_MAX_RETRIES,
@@ -8730,6 +8731,23 @@ describe("DesktopAgentRuntime subagents", () => {
     );
   }
 
+  it("settles a delegation once, whatever arrives afterwards", async () => {
+    const runtime = createRuntime({ host: { call: vi.fn() }, subagents: [explorer] });
+    const internal = runtime as any;
+    const record = {
+      delegationId: "d-once", agentName: "explorer", modelId: "m", thinkingLevel: "low",
+      status: "running", startedAt: 1, turns: 0, toolCalls: 0, result: undefined as SubagentRunResult | undefined,
+      completion: Promise.resolve(), resolveCompletion: vi.fn(), abort: vi.fn(), stopRequested: false,
+    };
+    internal.delegations.add(record);
+    internal.settleDelegation(record, { agentName: "explorer", status: "completed", report: "first", turns: 1, toolCalls: 0 });
+    internal.settleDelegation(record, { agentName: "explorer", status: "failed", report: "second", turns: 1, toolCalls: 0 });
+    expect(record.status).toBe("completed");
+    expect(record.result?.report).toBe("first");
+    expect(record.resolveCompletion).toHaveBeenCalledOnce();
+    await runtime.dispose();
+  });
+
   it("offers Task as a core Agent-mode tool that advertises every definition", async () => {
     const runtime = createRuntime({ subagents: [explorer, pinned] });
     const tool = taskTool(runtime);
@@ -13420,6 +13438,30 @@ describe("isolated-session subagent worktrees (ADR 0329)", () => {
     expect(result.details.error).toContain("Could not prepare an isolated worktree");
     expect(result.details.error).toContain("unfinished merge conflict");
     expect(subagentRuns.calls).toHaveLength(0);
+    await runtime.dispose();
+  });
+
+  it("still delivers the report when the worktree cannot be merged back", async () => {
+    const host = {
+      call: vi.fn(async (method: string) => {
+        if (method === "worktree.delegate.create") return { worktree: { branch: "b", status: "active" } };
+        if (method === "worktree.delegate.settle") throw new Error("merge conflict in src/a.ts");
+        if (method === "tools.execute") return { ok: true, content: {} };
+        return undefined;
+      }),
+      onNotification: vi.fn(() => () => {}),
+    };
+    const runtime = createRuntime({
+      subagents: [writer],
+      host: host as never,
+      projectPath: "/work/app",
+      workspaceRoot: "/data/wt/app/s1",
+    });
+    const { delegationId, text } = await runToEnd(runtime, "fixer", "task-m");
+    expect(text).toContain("done");
+    expect(text).toContain("merge-back failed (merge conflict in src/a.ts)");
+    expect(text).toContain(`Task(resume: "${delegationId}")`);
+    expect((runtime as any).delegations.get(delegationId).status).toBe("completed");
     await runtime.dispose();
   });
 
