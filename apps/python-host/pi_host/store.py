@@ -614,12 +614,11 @@ class HostStore:
             CREATE INDEX IF NOT EXISTS idx_task_runs_session ON task_runs(session_id);
             """
         )
-        if version == 3:
-            columns = {
-                row[1] for row in self._connection.execute("PRAGMA table_info(turns)")
-            }
-            if "task_id" not in columns:
-                self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
+        turn_columns = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(turns)")
+        }
+        if "task_id" not in turn_columns:
+            self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
         notification_columns = {
             row[1] for row in self._connection.execute("PRAGMA table_info(turn_notifications)")
         }
@@ -638,9 +637,10 @@ class HostStore:
             self._connection,
             legacy_directory=db_path.parent / "artifacts",
         )
-        if version == 8 and not any(
-            row[1] == "seen_lines_json" for row in self._connection.execute("PRAGMA table_info(workspace_snapshots)")
-        ):
+        snapshot_columns = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(workspace_snapshots)")
+        }
+        if "seen_lines_json" not in snapshot_columns:
             self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
         session_cols = {
             row[1] for row in self._connection.execute("PRAGMA table_info(sessions)")

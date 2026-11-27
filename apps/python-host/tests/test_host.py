@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
@@ -301,3 +302,44 @@ def test_session_and_idempotency_survive_store_restart(tmp_path: Path) -> None:
         session["id"], "call-1", {"path": "README.md"}, "idem-1"
     ) == first
     restarted.close()
+
+
+@pytest.mark.parametrize("version", [3, 5, 8, 17])
+def test_upgrade_backfills_turn_task_id_for_any_older_version(tmp_path: Path, version: int) -> None:
+    """An older database can stop at any version; the column must still arrive."""
+    db = tmp_path / "host.sqlite"
+    project = tmp_path / "project"
+    project.mkdir()
+    HostStore(db).close()
+
+    with sqlite3.connect(db) as connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN task_id")
+        connection.execute(f"PRAGMA user_version = {version}")
+
+    upgraded = HostStore(db)
+    try:
+        session_id = upgraded.create_session(str(project), "legacy turn")["id"]
+        turn = upgraded.begin_turn(session_id, runtime_generation=1, owner="electron-main")
+        assert turn["session_id"] == session_id
+    finally:
+        upgraded.close()
+
+
+def test_upgrade_backfills_seen_lines_for_a_version_3_database(tmp_path: Path) -> None:
+    db = tmp_path / "host.sqlite"
+    store = HostStore(db)
+    session_id = store.create_session(str(tmp_path), "legacy snapshot")["id"]
+    store.close()
+
+    with sqlite3.connect(db) as connection:
+        connection.execute("ALTER TABLE workspace_snapshots DROP COLUMN seen_lines_json")
+        connection.execute("PRAGMA user_version = 3")
+
+    upgraded = HostStore(db)
+    try:
+        upgraded.record_workspace_snapshot(session_id, "file.txt", "TAG", b"one", {1})
+        upgraded.record_workspace_snapshot(session_id, "file.txt", "TAG", b"one", {2})
+        stored = upgraded.workspace_snapshot(session_id, "file.txt", "TAG")
+        assert json.loads(stored["seen_lines_json"]) == [1, 2]
+    finally:
+        upgraded.close()
