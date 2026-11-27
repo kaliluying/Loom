@@ -4,6 +4,7 @@ import inspect
 
 from pi_host.admission import AdmissionMixin
 from pi_host.background_tasks import BackgroundTaskMixin
+from pi_host.events import EventMixin
 from pi_host.capabilities import CapabilityMixin
 from pi_host.collaboration import CollaborationMixin
 from pi_host.mcp_servers import McpServerMixin
@@ -13,6 +14,7 @@ from pi_host.providers import ProviderMixin
 from pi_host.rpc import DesktopRpcMixin
 from pi_host.scheduled import ScheduledTaskMixin
 from pi_host.sessions import SessionMixin
+from pi_host.settings import SettingMixin
 from pi_host.store import HostStore
 from pi_host.task_leases import TaskLeaseMixin
 from pi_host.tool_execution import ToolExecutionMixin
@@ -23,6 +25,8 @@ from pi_host.worktrees import WorktreeMixin
 
 MIXINS = (
     AdmissionMixin,
+    EventMixin,
+    SettingMixin,
     BackgroundTaskMixin,
     TurnQueueMixin,
     CapabilityMixin,
@@ -89,6 +93,9 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "append_message",
         "start_background_task",
         "queue_push",
+        "_append_event",
+        "record_workspace_snapshot",
+        "get_setting",
         "create_provider",
         "cache_provider_models",
         "create_project_group",
