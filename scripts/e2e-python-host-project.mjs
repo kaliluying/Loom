@@ -19,7 +19,7 @@ const electronBinary = process.env.PI_DESKTOP_ELECTRON_BIN ?? resolveElectronBin
 const python = process.env.PI_DESKTOP_PYTHON_HOST_BIN ?? join(root, "apps/python-host/.venv/bin/python");
 const protoPath = resolve("packages/host-protocol/proto/agent_host/v1/host.proto");
 const temp = await mkdtemp(join(tmpdir(), "pi-python-project-"));
-const evidence = resolve(".scratch/python-host-agent-foundation/evidence/ticket-21");
+const evidence = resolve(".artifacts/python-host-evidence/ticket-21");
 await mkdir(evidence, { recursive: true });
 await symlink(join(root, "apps/desktop/node_modules"), join(temp, "node_modules"), "dir");
 const clientPath = join(temp, "python-host-client.cjs");

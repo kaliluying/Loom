@@ -14,7 +14,7 @@ if (!profile) throw new Error("Read Turn E2E requires an isolated profile");
 app.setPath("userData", profile);
 app.setPath("sessionData", profile);
 const evidenceRoot = resolve(process.env.PI_PYTHON_READ_TURN_EVIDENCE ??
-  ".scratch/python-host-agent-foundation/evidence");
+  ".artifacts/python-host-evidence");
 const evidence = join(evidenceRoot, "ticket-08");
 const artifactEvidence = join(evidenceRoot, "ticket-10");
 const taskEvidence = join(evidenceRoot, "ticket-09");

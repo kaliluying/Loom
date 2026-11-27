@@ -53,6 +53,9 @@ coverage/
 apps/python-host/.venv/
 apps/python-host/.pytest_cache/
 
+# Local E2E evidence
+.artifacts/
+
 # Local runtime data
 .pi-desktop/
 .pi-desktop-test/
