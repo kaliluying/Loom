@@ -7,6 +7,7 @@ tool RPCs keep calling `store.execute_read` and friends.
 """
 
 import hashlib
+from pathlib import Path
 import http.client
 import json
 import socket

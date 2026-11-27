@@ -1,0 +1,448 @@
+"""Agents and skills as capability documents.
+
+An agent or skill is a Markdown file with front matter plus a per-project
+enabled flag, and the store lists, parses, and toggles them. That is a
+document format, not turn persistence, so it lives here; HostStore mixes
+the class in so the RPC entry points are unchanged.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+MAX_SKILL_BYTES = 128 * 1024
+MAX_SUBAGENT_BYTES = 32 * 1024
+MAX_CAPABILITY_DESCRIPTION_CHARS = 400
+MAX_CAPABILITY_NAME_CHARS = 120
+CAPABILITY_TOOLS = ("Read", "Glob", "Grep", "BrowserPreview", "Bash", "Edit", "Write")
+THINKING_LEVELS = {"off", "minimal", "low", "medium", "high", "xhigh", "max", "omit"}
+
+
+class CapabilityMixin:
+    """Agent and skill documents of one Host store."""
+
+    def _skill_records(self, level: str, project_path: str = "") -> list[dict[str, Any]]:
+        root = _capability_root(level, project_path, "skills")
+        records: list[dict[str, Any]] = []
+        paths = sorted(root.glob("*.md")) if root.is_dir() else []
+        if root.is_dir():
+            paths.extend(sorted(path / "SKILL.md" for path in root.iterdir() if path.is_dir() and (path / "SKILL.md").is_file()))
+        owner = _capability_path(project_path) if level == "project" else None
+        for path in paths:
+            try:
+                raw = path.read_text()
+            except OSError:
+                continue
+            if len(raw.encode()) > MAX_SKILL_BYTES:
+                continue
+            front, body = _parse_capability_document(raw)
+            if not body.strip():
+                continue
+            name = _clip(front.get("name") or (path.parent.name if path.name.lower() == "skill.md" else path.stem), MAX_CAPABILITY_NAME_CHARS)
+            if not name:
+                continue
+            identifier = _capability_id(name, path)
+            updated = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+            records.append({
+                "id": identifier,
+                "name": name,
+                "level": level,
+                "projectPath": owner,
+                "description": _clip(front.get("description", ""), MAX_CAPABILITY_DESCRIPTION_CHARS) or None,
+                "enabled": _capability_enabled("skills", level, identifier, project_path if level == "global" else owner),
+                "scope": {"mode": "global", "projects": []} if level == "global" else {"mode": "projects", "projects": [owner]},
+                "source": "imported",
+                "path": str(path),
+                "sizeBytes": len(raw.encode()),
+                "createdAt": updated,
+                "updatedAt": updated,
+            })
+        records.sort(key=lambda item: (item["name"].lower(), item["id"]))
+        return records
+
+    def _find_skill(self, identifier: str, level: str | None = None, project_path: str = "") -> dict[str, Any] | None:
+        levels = [level] if level else (["project", "global"] if project_path else ["global"])
+        for selected in levels:
+            for record in self._skill_records(selected, project_path if selected == "project" else ""):
+                if record["id"] == identifier:
+                    return record
+        return None
+
+    @staticmethod
+    def _skill_document(record: dict[str, Any], body: str) -> str:
+        output = f"---\nname: {str(record['name']).replace(chr(10), ' ')}\n"
+        if record.get("description"):
+            output += f"description: {str(record['description']).replace(chr(10), ' ')}\n"
+        return output + f"---\n\n{body.strip()}\n"
+
+    def _skill_mutation(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        payload = params.get("skill") if isinstance(params.get("skill"), dict) else params
+        if method == "skills.list":
+            level = str(params.get("level") or "global")
+            project = str(params.get("projectPath") or "")
+            return {"skills": self._skill_records(level, project)}
+        if method == "skills.active":
+            project = str(params.get("projectPath") or "")
+            global_records = self._skill_records("global", project)
+            project_records = self._skill_records("project", project) if project else []
+            merged = {record["name"].lower(): record for record in global_records}
+            for record in project_records:
+                merged[record["name"].lower()] = record
+            return {"skills": sorted((item for item in merged.values() if item["enabled"]), key=lambda item: item["name"].lower())}
+        if method == "skills.disabledBuiltins":
+            values = _read_capability_state("skill-builtins")
+            disabled = []
+            for raw_key, enabled in values.items():
+                if enabled:
+                    continue
+                try:
+                    key = json.loads(raw_key)
+                    if key.get("kind") == "skill-builtins" and key.get("level") == "global":
+                        disabled.append(key["id"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+            return {"disabled": sorted(disabled)}
+        if method == "skills.setBuiltinEnabled":
+            identifier = str(params.get("id") or "").strip()
+            if not identifier:
+                raise ValueError("SKILL_INVALID: invalid builtin skill id")
+            _set_capability_enabled("skill-builtins", "global", identifier, bool(params.get("enabled")), None)
+            return {"id": identifier, "enabled": bool(params.get("enabled"))}
+        if method == "skills.read":
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None, "body": None}
+            return {"skill": record, "body": _parse_capability_document(Path(record["path"]).read_text())[1]}
+        if method == "skills.remove":
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"ok": False}
+            path = Path(record["path"])
+            if path.name.lower() == "skill.md" and path.parent.name != "skills":
+                shutil.rmtree(path.parent)
+            else:
+                path.unlink(missing_ok=True)
+            return {"ok": True}
+        if method == "skills.setEnabled":
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None}
+            _set_capability_enabled("skills", record["level"], record["id"], bool(params.get("enabled")), record.get("projectPath"))
+            record["enabled"] = bool(params.get("enabled"))
+            return {"skill": record}
+        if method == "skills.setScope":
+            return {"skill": self._find_skill(str(params.get("id") or ""))}
+        if method == "skills.create":
+            level = str(payload.get("level") or "global")
+            project = str(payload.get("projectPath") or "")
+            name = _clip(str(payload.get("name") or ""), MAX_CAPABILITY_NAME_CHARS)
+            if not name:
+                raise ValueError("SKILL_INVALID: name is required")
+            identifier = str(payload.get("id") or _slug(name)).strip()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", identifier):
+                raise ValueError("SKILL_INVALID: invalid id")
+            root = _capability_root(level, project, "skills")
+            if any(item["id"] == identifier or item["name"].lower() == name.lower() for item in self._skill_records(level, project)):
+                raise ValueError("SKILL_INVALID: a skill with this name already exists at this level")
+            body = str(payload.get("body") or "Describe the steps the agent should follow when this skill applies.")
+            record = {"name": name, "description": _clip(str(payload.get("description") or ""), MAX_CAPABILITY_DESCRIPTION_CHARS)}
+            document = self._skill_document(record, body)
+            if len(document.encode()) > MAX_SKILL_BYTES:
+                raise ValueError("SKILL_INVALID: document exceeds size limit")
+            root.mkdir(parents=True, exist_ok=True)
+            path = root / identifier / "SKILL.md" if str(payload.get("shape") or "") in {"dir", "directory"} else root / f"{identifier}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(document)
+            if payload.get("enabled") is False:
+                _set_capability_enabled("skills", level, identifier, False, project or None)
+            created = self._find_skill(identifier, level, project)
+            if created is None:
+                raise ValueError("SKILL_INVALID: created skill was not found")
+            return {"skill": created}
+        if method == "skills.import":
+            source = Path(str(params.get("path") or "")).expanduser()
+            if not source.is_file() and not source.is_dir():
+                raise ValueError("SKILL_INVALID: import source does not exist")
+            level = str(payload.get("level") or "global")
+            project = str(payload.get("projectPath") or "")
+            source_file = source / "SKILL.md" if source.is_dir() else source
+            raw = source_file.read_text()
+            front, body = _parse_capability_document(raw)
+            if front.get("name"):
+                imported_name = front["name"]
+            elif source.is_dir():
+                imported_name = source.name
+            else:
+                imported_name = source.stem
+            name = _clip(str(imported_name), MAX_CAPABILITY_NAME_CHARS)
+            identifier = str(payload.get("id") or _capability_id(name, source_file))
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", identifier):
+                raise ValueError("SKILL_INVALID: invalid id")
+            root = _capability_root(level, project, "skills")
+            root.mkdir(parents=True, exist_ok=True)
+            target = root / identifier if source.is_dir() else root / f"{identifier}.md"
+            if target.exists():
+                raise ValueError("SKILL_INVALID: destination already exists")
+            if str(payload.get("mode") or "copy") in {"link", "symlink"}:
+                os.symlink(source, target, target_is_directory=source.is_dir())
+            elif source.is_dir():
+                shutil.copytree(source, target)
+            else:
+                shutil.copy2(source, target)
+            imported = self._find_skill(identifier, level, project)
+            if imported is None:
+                raise ValueError("SKILL_INVALID: imported skill was not found")
+            if payload.get("enabled") is False:
+                _set_capability_enabled("skills", level, imported["id"], False, project or None)
+                imported["enabled"] = False
+            return {"skill": imported}
+        if method == "skills.update":
+            identifier = str(params.get("id") or payload.get("id") or "")
+            record = self._find_skill(identifier, payload.get("level"), str(payload.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None}
+            raw = Path(record["path"]).read_text()
+            _, old_body = _parse_capability_document(raw)
+            if "body" in payload:
+                old_body = str(payload.get("body") or "")
+            if not old_body.strip():
+                raise ValueError("SKILL_INVALID: document is empty")
+            next_record = {**record, "name": _clip(str(payload.get("name") or record["name"]), MAX_CAPABILITY_NAME_CHARS), "description": _clip(str(payload.get("description") if payload.get("description") is not None else record.get("description") or ""), MAX_CAPABILITY_DESCRIPTION_CHARS)}
+            document = self._skill_document(next_record, old_body)
+            if len(document.encode()) > MAX_SKILL_BYTES:
+                raise ValueError("SKILL_INVALID: document exceeds size limit")
+            Path(record["path"]).write_text(document)
+            if "enabled" in payload:
+                _set_capability_enabled("skills", record["level"], record["id"], bool(payload["enabled"]), record.get("projectPath"))
+            return {"skill": self._find_skill(identifier, record["level"], str(record.get("projectPath") or ""))}
+        if method == "skills.transfer":
+            identifier = str(params.get("id") or "")
+            source = params.get("from") or {}
+            target = params.get("to") or {}
+            record = self._find_skill(identifier, source.get("level"), str(source.get("projectPath") or ""))
+            if record is None:
+                raise ValueError("SKILL_INVALID: unknown skill")
+            destination_root = _capability_root(str(target.get("level") or "global"), str(target.get("projectPath") or ""), "skills")
+            destination_root.mkdir(parents=True, exist_ok=True)
+            old = Path(record["path"])
+            destination = destination_root / (old.parent.name if old.name.lower() == "skill.md" and old.parent.name != "skills" else old.name)
+            if destination.exists():
+                raise ValueError("SKILL_INVALID: destination already exists")
+            shutil.move(str(old.parent if old.name.lower() == "skill.md" and old.parent.name != "skills" else old), destination)
+            moved = self._find_skill(identifier, target.get("level"), str(target.get("projectPath") or ""))
+            return {"skill": moved}
+        raise NotImplementedError(f"skills RPC is not implemented: {method}")
+
+    def _agent_mutation(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        payload = params.get("subagent") if isinstance(params.get("subagent"), dict) else params
+        if method in {"agents.list", "agents.active"}:
+            records = self._subagent_records()
+            if method == "agents.active":
+                records = [record for record in records if record["enabled"]]
+            return {"subagents": records}
+        if method == "agents.disabledBuiltins":
+            values = _read_capability_state("subagent-builtins")
+            disabled = []
+            for raw_key, enabled in values.items():
+                if not enabled:
+                    try:
+                        key = json.loads(raw_key)
+                        if key.get("kind") == "subagent-builtins":
+                            disabled.append(key["id"])
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        pass
+            return {"disabled": sorted(disabled)}
+        if method == "agents.setBuiltinEnabled":
+            identifier = _slug(str(params.get("id") or ""), 40)
+            if not identifier:
+                raise ValueError("SUBAGENT_INVALID: a builtin handle is required")
+            _set_capability_enabled("subagent-builtins", "global", identifier, bool(params.get("enabled")), None)
+            return {"id": identifier, "enabled": bool(params.get("enabled"))}
+        identifier = _slug(str(params.get("id") or payload.get("id") or payload.get("name") or ""), 40)
+        record = next((item for item in self._subagent_records() if item["id"] == identifier), None)
+        if method == "agents.read":
+            return {"subagent": record, "body": _parse_capability_document(Path(record["path"]).read_text())[1] if record else None}
+        if method == "agents.remove":
+            if not record:
+                return {"ok": False}
+            Path(record["path"]).unlink(missing_ok=True)
+            return {"ok": True}
+        if method == "agents.setEnabled":
+            if not record:
+                return {"subagent": None}
+            _set_capability_enabled("subagents", "global", identifier, bool(params.get("enabled")), None)
+            record["enabled"] = bool(params.get("enabled"))
+            return {"subagent": record}
+        if method == "agents.setScope":
+            return {"subagent": record}
+        if method in {"agents.create", "agents.update"}:
+            if method == "agents.create" and record:
+                raise ValueError("SUBAGENT_INVALID: a subagent with this name already exists")
+            if method == "agents.update" and not record:
+                return {"subagent": None}
+            name = identifier
+            description = _clip(str(payload.get("description") or (record or {}).get("description") or ""), MAX_CAPABILITY_DESCRIPTION_CHARS)
+            if not name or not description:
+                raise ValueError("SUBAGENT_INVALID: name and description are required")
+            tools = payload.get("tools") if "tools" in payload else (record or {}).get("tools")
+            tools = _capability_list_value(tools) if isinstance(tools, str) else list(tools or ["Read", "Glob", "Grep"])
+            tools = [tool if str(tool).lower() == "inherit" else next((known for known in CAPABILITY_TOOLS if known.lower() == str(tool).lower()), "") for tool in tools]
+            tools = list(dict.fromkeys(tool for tool in tools if tool))
+            if not tools:
+                raise ValueError("SUBAGENT_INVALID: grant at least one known tool")
+            body = str(payload.get("body") or (_parse_capability_document(Path(record["path"]).read_text())[1] if record else f"Do the work the task names and report only what the parent needs."))
+            front = {"name": name, "description": description, "tools": "inherit" if tools == ["inherit"] else "[" + ", ".join(tools) + "]"}
+            model = payload.get("model", (record or {}).get("model"))
+            if model:
+                front["model"] = str(model)
+            fallback_models = payload.get("fallbackModels", (record or {}).get("fallbackModels"))
+            if isinstance(fallback_models, str):
+                fallback_models = _capability_list_value(fallback_models)
+            if fallback_models:
+                front["fallbackModels"] = "[" + ", ".join(str(value) for value in fallback_models) + "]"
+            if payload.get("thinkingLevel", (record or {}).get("thinkingLevel")):
+                level = str(payload.get("thinkingLevel", (record or {}).get("thinkingLevel"))).lower()
+                if level not in THINKING_LEVELS:
+                    raise ValueError("SUBAGENT_INVALID: invalid thinking level")
+                front["thinkingLevel"] = level
+            max_tokens = payload.get("maxTokens", (record or {}).get("maxTokens"))
+            if max_tokens:
+                front["maxTokens"] = str(min(int(max_tokens), 200000))
+            document = "---\n" + "".join(f"{key}: {value}\n" for key, value in front.items()) + f"---\n\n{body.strip()}\n"
+            if len(document.encode()) > MAX_SUBAGENT_BYTES:
+                raise ValueError("SUBAGENT_INVALID: document exceeds size limit")
+            root = _capability_root("global", "", "subagents")
+            root.mkdir(parents=True, exist_ok=True)
+            path = root / f"{name}.md"
+            path.write_text(document)
+            if record and record["id"] != name:
+                Path(record["path"]).unlink(missing_ok=True)
+            if payload.get("enabled") is False:
+                _set_capability_enabled("subagents", "global", name, False, None)
+            created = next((item for item in self._subagent_records() if item["id"] == name), None)
+            return {"subagent": created}
+        raise NotImplementedError(f"agents RPC is not implemented: {method}")
+
+def _capability_path(value: str) -> str:
+    return os.path.abspath(os.path.expanduser(value.strip())).rstrip("/\\") or os.path.sep
+
+
+def _capability_root(level: str, project_path: str, leaf: str) -> Path:
+    if level == "global":
+        configured = os.environ.get("PI_DESKTOP_AGENTS_DIR", "").strip()
+        return (Path(configured).expanduser() if configured else Path.home() / ".agents") / leaf
+    if level != "project" or not project_path.strip():
+        raise ValueError("CAPABILITY_INVALID: projectPath is required for project capabilities")
+    return Path(_capability_path(project_path)) / ".agents" / leaf
+
+
+def _capability_state_path(kind: str) -> Path:
+    configured = os.environ.get("PI_DESKTOP_AGENTS_DIR", "").strip()
+    root = Path(configured).expanduser() if configured else Path.home() / ".agents"
+    return root.parent / "agent-capabilities" / f"{kind}.json"
+
+
+def _capability_key(kind: str, level: str, identifier: str, project_path: str | None = None) -> str:
+    return json.dumps(
+        {"kind": kind, "level": level, "id": identifier, "project_path": project_path},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _read_capability_state(kind: str) -> dict[str, bool]:
+    try:
+        raw = json.loads(_capability_state_path(kind).read_text())
+        values = raw.get("values", {}) if isinstance(raw, dict) else {}
+        return {key: value is True for key, value in values.items() if isinstance(key, str) and isinstance(value, bool)}
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def _write_capability_state(kind: str, values: dict[str, bool]) -> None:
+    path = _capability_state_path(kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".json.tmp")
+    temp.write_text(json.dumps({"values": values}, sort_keys=True, separators=(",", ":")))
+    os.replace(temp, path)
+
+
+def _capability_enabled(kind: str, level: str, identifier: str, project_path: str | None = None) -> bool:
+    values = _read_capability_state(kind)
+    if level == "global" and project_path:
+        override = values.get(_capability_key(kind, level, identifier, _capability_path(project_path)))
+        if override is not None:
+            return override
+    return values.get(_capability_key(kind, level, identifier, None if level == "global" else project_path), True)
+
+
+def _set_capability_enabled(kind: str, level: str, identifier: str, enabled: bool, project_path: str | None = None) -> None:
+    values = _read_capability_state(kind)
+    owner = _capability_path(project_path) if project_path else None
+    key = _capability_key(kind, level, identifier, owner if level == "project" else owner)
+    if enabled:
+        values.pop(key, None)
+    else:
+        values[key] = False
+    _write_capability_state(kind, values)
+
+
+def _parse_capability_document(raw: str) -> tuple[dict[str, str], str]:
+    text = raw.removeprefix("\ufeff")
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    end = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
+    if end is None:
+        return {}, text
+    front: dict[str, str] = {}
+    for line in lines[1:end]:
+        if not line or line[0].isspace() or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        front[key.strip().lower()] = value.strip()
+    return front, "".join(lines[end + 1:])
+
+
+def _capability_list_value(value: str | None) -> list[str]:
+    if not value:
+        return []
+    value = value.strip()
+    if value.lower() == "inherit":
+        return ["inherit"]
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    return [item.strip().strip("\"'") for item in value.split(",") if item.strip().strip("\"'")]
+
+
+def _slug(value: str, limit: int = 64) -> str:
+    result = ""
+    dash = False
+    for char in value.strip().lower():
+        if char.isascii() and char.isalnum():
+            result += char
+            dash = False
+        elif result and not dash:
+            result += "-"
+            dash = True
+    return result.rstrip("-")[:limit].rstrip("-")
+
+
+def _capability_id(name: str, path: Path) -> str:
+    value = _slug(name)
+    if value:
+        return value
+    fallback = path.parent.name if path.name.lower() == "skill.md" else path.stem
+    value = _slug(fallback)
+    if value and value != "skill":
+        return value
+    return f"skill-{hashlib.sha256(name.encode()).hexdigest()[:12]}"
+
+
+def _clip(value: str, limit: int) -> str:
+    return value.strip()[:limit]

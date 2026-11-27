@@ -8,7 +8,8 @@ HostStore mixes the class in, so call sites are unchanged.
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import sqlite3
