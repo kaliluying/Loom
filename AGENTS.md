@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-27.1
+Policy-Sync: 2026-11-27.2
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -407,6 +407,7 @@ Known hotspots — treat as **SHRINK OR STAY STABLE**:
 ```text
 packages/agent-runtime/src/runtime.ts
 apps/python-host/pi_host/store.py
+apps/python-host/pi_host/config_sync.py
 apps/desktop/electron/main/plugin-runtime.ts
 apps/desktop/src/components/Sidebar.tsx
 apps/python-host/pi_host/server.py
@@ -417,7 +418,9 @@ apps/desktop/src/components/Composer.tsx
 A file joins this list when it passes the reconsideration size above, and
 leaves it once a shrinking change brings it back under. `app-store.ts` and
 `ChatTranscript.tsx` left it that way: the store is under the bar and the
-transcript component is now a one-line re-export.
+transcript component is a one-line re-export. `store.py` went from 8,477
+lines to 720 by moving each domain into its own mixin module, and leaves
+the list once it is under the 700-line guidance.
 
 Do not use a historical God Module as the default place for new
 functionality, and do not solve one God Module by creating another.
