@@ -359,5 +359,5 @@ Passing the first Read scenario alone is not completion.
   [lease and event ADR](../../docs/adr/0343-leases-idempotency-artifacts-and-bounded-events.md),
   [Principal and audit ADR](../../docs/adr/0344-capability-principal-and-audit-boundaries.md),
   [implemented slice](../../docs/spec/02-architecture/07-python-host-vertical-slice.md),
-  [slice plan and validation](../../docs/plan/python-host-vertical-slice.md), and
+  [slice plan and validation](../../docs-archive/plan/python-host-vertical-slice.md), and
   [E2E plan](../../docs/spec/06-delivery/04-e2e-test-plan.md).

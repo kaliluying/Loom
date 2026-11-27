@@ -2,7 +2,7 @@
 
 Status: Implementation in progress.
 
-[Specification](spec.md) | [Execution and test seams](../../docs/plan/python-host-implementation.md)
+[Specification](spec.md) | [Execution and test seams](../../docs-archive/plan/python-host-implementation.md)
 
 Each ticket retains its triage `Status:`. `Execution:` records pending, active,
 or blocked work; `Resolution: resolved` is written only after acceptance and
