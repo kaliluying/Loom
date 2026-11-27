@@ -476,8 +476,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def CreateSession(self, request, context):
         await self._authorize(context)
         try:
-            return _session_message(self._store.create_session(
-                request.project_root, request.title, request.idempotency_key, request.isolated
+            return _session_message(await asyncio.to_thread(
+                self._store.create_session,
+                request.project_root, request.title, request.idempotency_key, request.isolated,
             ))
         except WorktreeError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"{error.code}: {error.message}")
@@ -604,7 +605,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def DeleteSession(self, request, context):
         await self._authorize(context)
         try:
-            res = self._store.delete_session(
+            res = await asyncio.to_thread(
+                self._store.delete_session,
                 request.session_id,
                 request.mode or "trash",
                 request.idempotency_key,
@@ -627,7 +629,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def MoveSessionProject(self, request, context):
         await self._authorize(context)
         try:
-            session = self._store.move_session_project(
+            session = await asyncio.to_thread(
+                self._store.move_session_project,
                 request.session_id,
                 request.project_root,
                 request.idempotency_key,
@@ -646,7 +649,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def SearchSessions(self, request, context):
         await self._authorize(context)
         try:
-            result = self._store.search_sessions(
+            result = await asyncio.to_thread(
+                self._store.search_sessions,
                 request.query,
                 offset=request.offset,
                 limit=request.limit or 30,
