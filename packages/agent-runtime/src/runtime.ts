@@ -4,6 +4,7 @@ import {
   mutationTerminationAdvice, mutationTerminationMessage,
 } from "./mutation-recovery.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
+import { DelegationRegistry, type DelegationRecord } from "./delegation-registry.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -411,67 +412,7 @@ const TASKWAIT_MAX_TIMEOUT_SECONDS = 900;
  */
 const MAX_TASKWAIT_RESULT_CHARS = 50_000;
 
-export type DelegationStatus =
-  | "running"
-  | SubagentRunStatus
-  | "stopped";
-
-/**
- * One background delegation owned by the session runtime. `completion`
- * resolves when the delegate settles; `abort` stops the delegate's agent.
- */
-export type DelegationRecord = {
-  delegationId: string;
-  /** Parent `Task` toolCallId that started this delegation. */
-  parentToolCallId?: string;
-  /** True when the delegate declares file-mutating tools (`Write` / `Edit`). */
-  writable?: boolean;
-  /**
-   * Chain id under which the Python Host keeps this Write/Edit subagent's own git
-   * worktree in an isolated session (ADR 0329); absent otherwise.
-   */
-  worktreeKey?: string;
-  /** Original Task transcript snapshot, available after its immediate result. */
-  taskMessage?: UiMessage;
-  taskTurnId?: string;
-  agentName: string;
-  modelId: string;
-  thinkingLevel: SubagentThinkingLevel;
-  status: DelegationStatus;
-  startedAt: number;
-  completedAt?: number;
-  result?: SubagentRunResult;
-  completion: Promise<void>;
-  resolveCompletion: () => void;
-  abort: () => void;
-  /** True when `TaskStop` asked for this stop, so an aborted run reads as
-   * `stopped` rather than `aborted`. */
-  stopRequested: boolean;
-  /** System interruption preserves resume eligibility; explicit Stop wins. */
-  parentErrorInterrupted?: boolean;
-  turns: number;
-  toolCalls: number;
-  lastToolName?: string;
-  lastPhase?: AgentActivityAgentPhase;
-  lastActivityAt: number;
-  /** `prompt()` / `executeApprovedPlan()` generation that started this run.
-   * Resume-after-idle only waits for the current turn's delegates (D352). */
-  startedEpoch: number;
-  /** The settled report reached the parent's context once: through a
-   * `TaskWait` result or the resume-after-idle prompt. Auto-delivery is a
-   * single shot per record. */
-  reportDelivered: boolean;
-  /** Stable chain identity; never appears in a tool parameter (ADR 0279). */
-  delegateSessionId: string;
-  /** Prior `delegationId` this run continues, when `Task.resume` was set. */
-  resumedFrom?: string;
-  /** Model the run kept before the resume could not re-resolve it (ADR 0279
-   * §4): recorded so the parent can see that the delegate's binding moved. */
-  modelChangedFrom?: string;
-  /** `toolCallId`s of this run's calls that have not ended yet: dropped when the
-   * run settles, so an aborted call cannot pin its captured arguments. */
-  pendingToolCallIds?: Set<string>;
-};
+export type { DelegationRecord, DelegationStatus } from "./delegation-registry.js";
 
 
 function delegationSummary(record: DelegationRecord): Record<string, unknown> {
@@ -1750,7 +1691,7 @@ export class DesktopAgentRuntime {
    * Background delegations of this session (ADR 0089). `Task` starts one and
    * returns; `TaskWait`/`TaskList`/`TaskStop` drive it afterwards.
    */
-  private delegations = new Map<string, DelegationRecord>();
+  private readonly delegations = new DelegationRegistry();
   /** Resumable chains rebuilt from the transcript and updated as Task settles. */
   private readonly delegationChains = new DelegationChainRegistry();
   /** Transcript rows used to rebuild a resumed delegate's context (ADR 0279):
@@ -1759,25 +1700,11 @@ export class DesktopAgentRuntime {
   /** Row ids already in `transcriptHistory` from live delegate events, so a
    * retried stream appends once. */
   private readonly appendedDelegationRowIds = new Set<string>();
-  /** Name and arguments of a delegate's in-flight call: `tool_end` carries the
-   * result only, and the row a resume replays needs both. */
-  private readonly delegateToolCalls = new Map<
-    string,
-    { name: string; args: unknown }
-  >();
   /** The prompt this runtime composed last, so a mid-turn refresh can tell its
    * own prompt from a transient variant it must not clobber. */
   private composedSystemPrompt?: string;
   /** Set by `abort` / `dispose` so a finishing delegate cannot restart the parent. */
   private runCancelled = false;
-  /**
-   * Permission scope of the delegate currently executing one tool call,
-   * keyed by tool call id (ADR 0089). The host reads it on `tools.execute` and
-   * resolves the delegate's permission under it instead of the session mode.
-   */
-  private delegatePermissionScopes = new Map<string, SubagentPermission>();
-  /** Worktree key of the delegate executing one tool call (ADR 0329). */
-  private delegateWorktrees = new Map<string, string>();
   /** Serializes same-path mutations across the parent and its delegates. */
   private writeLocks = new PathMutex();
   /** Complete tool registry; only the active subset is sent to the provider. */
@@ -1815,8 +1742,6 @@ export class DesktopAgentRuntime {
   private requestStartedAt?: number;
   private streamStartedAt?: number;
   private agentActivity?: AgentActivity;
-  /** Targets of the in-flight parent wait; live snapshots refresh this set. */
-  private delegationWaitTargets?: DelegationRecord[];
   private providerResponseStatus?: number;
   private providerRetryHeaders?: Record<string, string>;
   /**
@@ -1908,7 +1833,6 @@ export class DesktopAgentRuntime {
     lastErrorCode?: string;
   };
   private terminatingToolCalls = new Set<string>();
-  private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
   private fullEntries: MessageEntry[];
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
   private readonly systemJournal = new SystemTranscriptJournal();
@@ -2438,8 +2362,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }: AfterToolCallContext): SubagentToolOutcome | undefined {
     const terminate = this.terminatingToolCalls.delete(toolCall.id);
     const failed = this.failedHostToolCalls.delete(toolCall.id);
-    const error = this.delegateMutationTerminations.get(toolCall.id);
-    this.delegateMutationTerminations.delete(toolCall.id);
+    const error = this.delegations.takeMutationTermination(toolCall.id);
     if (!failed) return terminate ? { terminate: true } : undefined;
     return {
       isError: true,
@@ -3542,13 +3465,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               // A delegate's tool call carries its definition's permission
               // scope (ADR 0089); the host resolves the call under that scope
               // instead of the session mode. Parent calls never carry it.
-              ...(this.delegatePermissionScopes.has(toolCallId)
-                ? { permissionScope: this.delegatePermissionScopes.get(toolCallId) }
+              ...(this.delegations.permissionScope(toolCallId) !== undefined
+                ? { permissionScope: this.delegations.permissionScope(toolCallId) }
                 : {}),
               // A Write/Edit delegate of an isolated session runs in its own
               // worktree; host-core resolves the key against its registry.
-              ...(this.delegateWorktrees.has(toolCallId)
-                ? { delegationId: this.delegateWorktrees.get(toolCallId) }
+              ...(this.delegations.worktreeKey(toolCallId) !== undefined
+                ? { delegationId: this.delegations.worktreeKey(toolCallId) }
                 : {}),
             });
           // #1767: read-only host work must not keep the user-facing turn open
@@ -3565,7 +3488,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           executionFailed = true;
           executionError = error;
         } finally {
-          this.delegatePermissionScopes.delete(toolCallId);
+          this.delegations.clearPermissionScope(toolCallId);
           cleanup(true);
           // cleanup is a no-op once the abort path has run, so the grace timer
           // it armed is released here instead.
@@ -3669,7 +3592,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             };
           } else {
             const kind = mutationFailureKind ?? "edit";
-            this.delegateMutationTerminations.set(toolCallId, {
+            this.delegations.setMutationTermination(toolCallId, {
               code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
               message: mutationTerminationMessage(
                 kind,
@@ -4910,7 +4833,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ...(resumedChain ? { resumedFrom: resume } : {}),
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
         };
-        this.delegations.set(delegationId, record);
+        this.delegations.add(record);
         let subagentRun: SubagentRun;
         try {
           const delegatePrompt = (instructions: ProjectInstructions | undefined) => composeSubagentSystemPrompt({
@@ -5060,17 +4983,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       execute: async (toolCallId, args, signal, onUpdate) => {
         this.mutationOwners.set(toolCallId, mutationOwner);
         if (scope !== DEFAULT_SUBAGENT_PERMISSION) {
-          this.delegatePermissionScopes.set(toolCallId, scope);
+          this.delegations.setPermissionScope(toolCallId, scope);
         }
-        if (worktreeKey) this.delegateWorktrees.set(toolCallId, worktreeKey);
+        if (worktreeKey) this.delegations.setWorktree(toolCallId, worktreeKey);
         try {
           return await this.instructionExecution.run(
             apply ?? (() => undefined),
             () => tool.execute(toolCallId, args, signal, onUpdate),
           );
         } finally {
-          this.delegatePermissionScopes.delete(toolCallId);
-          this.delegateWorktrees.delete(toolCallId);
+          this.delegations.clearPermissionScope(toolCallId);
+          this.delegations.clearWorktree(toolCallId);
           this.mutationOwners.delete(toolCallId);
         }
       },
@@ -5173,8 +5096,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // An aborted call never sends `tool_end`, so a settled run drops whatever
       // its calls left behind rather than pinning those arguments for the session.
       for (const toolCallId of record.pendingToolCallIds ?? []) {
-        this.delegateToolCalls.delete(toolCallId);
-        this.delegateMutationTerminations.delete(toolCallId);
+        this.delegations.untrackToolCall(toolCallId);
+        this.delegations.clearMutationTermination(toolCallId);
       }
       record.pendingToolCallIds = undefined;
       this.publishDelegationSettlement(record);
@@ -5209,19 +5132,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   /** Cap retained history so a long session cannot grow the registry forever.
    * Finished records are dropped oldest-first; running ones never are. */
   private pruneFinishedDelegations(): void {
-    const finished = [...this.delegations.values()]
+    const finished = this.delegations.all()
       .filter((record) => record.status !== "running")
       .sort((left, right) => (left.completedAt ?? 0) - (right.completedAt ?? 0));
     const excess = finished.length - MAX_RETAINED_DELEGATIONS;
     for (const record of finished.slice(0, Math.max(0, excess))) {
-      this.delegations.delete(record.delegationId);
+      this.delegations.remove(record.delegationId);
     }
   }
 
   private runningDelegations(): DelegationRecord[] {
-    return [...this.delegations.values()].filter(
-      (record) => record.status === "running",
-    );
+    return this.delegations.running();
   }
 
   /** Abort every running delegation (user Stop, dispose, parent fatal error). */
@@ -5247,7 +5168,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * aborted runs are not auto-delivered.
    */
   private pendingCurrentTurnDelegations(): DelegationRecord[] {
-    return [...this.delegations.values()].filter(
+    return this.delegations.all().filter(
       (record) =>
         record.startedEpoch === this.turnEpoch &&
         !record.reportDelivered &&
@@ -5272,7 +5193,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.steeringWaitAbort?.abort();
     this.retainPendingSteering();
     this.abortRunningDelegations(!this.runCancelled && !this.disposed);
-    this.delegationWaitTargets = undefined;
+    this.delegations.waitTargets = undefined;
     this.clearAgentActivity();
   }
 
@@ -5302,7 +5223,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.touchDelegationPhase(record, "tool", event.toolName);
       // The row a later `resume` replays needs the call's arguments, and
       // `tool_end` carries only the result (ADR 0279 §3).
-      this.delegateToolCalls.set(event.toolCallId, {
+      this.delegations.trackToolCall(event.toolCallId, {
         name: event.toolName,
         args: (envelope.event as ToolStartEvent).args,
       });
@@ -5313,7 +5234,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.touchDelegationPhase(record, "waiting-model");
       this.appendDelegationRow(record, envelope, this.toolRowFromEnvelope(envelope));
       // The call is finished; its arguments are no longer needed.
-      this.delegateToolCalls.delete(event.toolCallId);
+      this.delegations.untrackToolCall(event.toolCallId);
       record.pendingToolCallIds?.delete(event.toolCallId);
       return;
     }
@@ -5368,7 +5289,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private toolRowFromEnvelope(envelope: AgentEventEnvelope): UiMessage {
     const event = envelope.event as ToolEndEvent;
-    const call = this.delegateToolCalls.get(event.toolCallId);
+    const call = this.delegations.toolCall(event.toolCallId);
     const ts = new Date(envelope.ts ?? Date.now()).toISOString();
     return {
       id: `delegate-tool-${event.toolCallId}`,
@@ -5403,7 +5324,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private beginDelegationWait(targets: DelegationRecord[]): void {
     const running = targets.filter((record) => record.status === "running");
     if (running.length === 0) return;
-    this.delegationWaitTargets = targets;
+    this.delegations.waitTargets = targets;
     const since =
       this.agentActivity?.phase === "waiting-subagents"
         ? this.agentActivity.since
@@ -5413,25 +5334,25 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private refreshDelegationWait(): void {
     if (
-      !this.delegationWaitTargets ||
+      !this.delegations.waitTargets ||
       this.agentActivity?.phase !== "waiting-subagents"
     ) {
       return;
     }
-    const running = this.delegationWaitTargets.filter(
+    const running = this.delegations.waitTargets.filter(
       (record) => record.status === "running",
     );
     if (running.length === 0) return;
     this.setAgentActivity(
       waitingSubagentsActivity(
-        this.delegationWaitTargets,
+        this.delegations.waitTargets,
         this.agentActivity.since,
       ),
     );
   }
 
   private endDelegationWait(): void {
-    this.delegationWaitTargets = undefined;
+    this.delegations.waitTargets = undefined;
     if (this.agentActivity?.phase === "waiting-subagents") {
       this.clearAgentActivity();
     }
@@ -5729,7 +5650,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       parameters: Type.Object({}),
       executionMode: "sequential",
       execute: async () => {
-        const delegations = [...this.delegations.values()].sort(
+        const delegations = this.delegations.all().sort(
           (left, right) => left.startedAt - right.startedAt,
         );
         // Resumability is reported here rather than in the system prompt
@@ -6049,7 +5970,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private pathLockKey(toolCallId: string, params: unknown): string {
     const rawPath = isRecord(params) ? String(params.path ?? "") : "";
     if (!rawPath) return "";
-    const worktreeKey = this.delegateWorktrees.get(toolCallId);
+    const worktreeKey = this.delegations.worktreeKey(toolCallId);
     return worktreeKey ? `${worktreeKey}\0${rawPath}` : rawPath;
   }
 
@@ -6082,7 +6003,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           .map((call) => call.id),
       );
       if (precedingTaskIds.size === 0) return;
-      const running = [...this.delegations.values()].filter(
+      const running = this.delegations.running().filter(
         (record) =>
           record.status === "running" &&
           record.writable === true &&
@@ -9198,16 +9119,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.steeringWaitAbort?.abort();
     this.resolvePendingAskTools();
     this.abortRunningDelegations();
-    this.delegationWaitTargets = undefined;
+    this.delegations.waitTargets = undefined;
     this.pathInstructionClaims.clear();
     this.failedHostToolCalls.clear();
     this.mutationFailureCounts.clear();
     this.mutationRecoveryGraces.clear();
     this.mutationOwners.clear();
-    this.delegateMutationTerminations.clear();
+    this.delegations.clearCallTracking();
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();
-    this.delegateToolCalls.clear();
     this.appendedDelegationRowIds.clear();
     this.gracefulStopRequested = false;
     this.hostCloseUnsubscribe?.();

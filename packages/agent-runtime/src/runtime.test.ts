@@ -2967,7 +2967,7 @@ describe("DesktopAgentRuntime live activity", () => {
       lastPhase: "waiting-model",
       startedEpoch: 1,
     };
-    (runtime as any).delegations.set(record.delegationId, record);
+    (runtime as any).delegations.add(record);
     (runtime as any).beginDelegationWait([record]);
     expect(runtime.getStatus().activity).toEqual({
       phase: "waiting-subagents",
@@ -10091,7 +10091,7 @@ describe("DesktopAgentRuntime subagents", () => {
       "tools.execute",
       expect.objectContaining({ permissionScope: "accept-edits" }),
     );
-    expect((runtime as any).delegatePermissionScopes.has("read-1")).toBe(false);
+    expect((runtime as any).delegations.permissionScope("read-1")).toBeUndefined();
 
     // Definitions without a permission stay unwrapped: the delegate's tools
     // are the catalog's own tools, so their RPC carries no scope.
@@ -13351,7 +13351,7 @@ describe("isolated-session subagent worktrees (ADR 0329)", () => {
     expect(calls(host, "tools.execute").at(-1)).toEqual(
       expect.objectContaining({ delegationId }),
     );
-    expect((runtime as any).delegateWorktrees.size).toBe(0);
+    expect((runtime as any).delegations.worktreeKey("read-1")).toBeUndefined();
 
     expect(calls(host, "worktree.delegate.settle")).toEqual([
       { sessionId: "session-1", delegationId, merge: true },
