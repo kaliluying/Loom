@@ -10,7 +10,7 @@ retired.
 > delivery do not describe the current product. Current behavior is defined by
 > the baseline, Python Host specs, and ADR 0348.
 
-Working tracker: [spec](../../.scratch/python-host-agent-foundation/spec.md).
+Working tracker: `.scratch/python-host-agent-foundation/spec.md`.
 Date: 2026-10-29
 Intended triage label after tracker setup and test-boundary confirmation:
 `ready-for-agent`
@@ -361,7 +361,7 @@ Passing the first Read scenario alone is not completion.
   intended `ready-for-agent` label has not been applied to an issue.
 - Before issue publication, confirm the proposed testing boundary and
   configure the project's tracker with `/setup-matt-pocock-skills`.
-- Sources: [domain glossary](../../GLOSSARY.md),
+- Sources: `GLOSSARY.md`,
   [control-plane ADR](../adr/0338-python-host-internal-control-plane.md),
   [execution hierarchy ADR](../adr/0339-agent-execution-hierarchy-and-recovery.md),
   [grant scope ADR](../adr/0340-session-scoped-capability-grants.md),

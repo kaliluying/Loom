@@ -112,7 +112,7 @@
   and a non-reading transport. `scripts/e2e/python-host-scenario.mts` covers
   the shared Node client and Host process across reconnect and restart.
 - **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [ticket 03](../../../.scratch/python-host-agent-foundation/issues/03-bounded-recovery.md).
+  `.scratch/python-host-agent-foundation/issues/03-bounded-recovery.md`.
 - **Acceptance:** Task-candidate recovery gate for ticket 03. **Milestone:**
   Python migration recovery slice.
 - **Status:** Implemented locally; candidate commands and tested base are
@@ -196,7 +196,7 @@
   and scope isolation). **Milestone:** Python migration slice 2.
 - **Status:** Passed locally on 2026-10-30 at worktree HEAD
   `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
-  delta; see [Ticket 21 acceptance evidence](../../../.scratch/python-host-agent-foundation/evidence/ticket-21/acceptance.md).
+  delta; see `.scratch/python-host-agent-foundation/evidence/ticket-21/acceptance.md`.
   No remote is configured in this checkout, so remote-main freshness and PR
   integration are not claimed.
 
@@ -231,7 +231,7 @@
   `apps/python-host/tests/test_turns.py`, `apps/python-host/tests/test_service.py`,
   and the shared Node/Electron process scenario.
 - **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [ticket 04](../../../.scratch/python-host-agent-foundation/issues/04-complete-root-turn.md).
+  `.scratch/python-host-agent-foundation/issues/04-complete-root-turn.md`.
 - **Acceptance:** Successful no-tool completion, provider failure, and
   controlled commit-failure retry pass in both the Node and Electron Main
   entries. `verify:ui:*` is not part of this ticket.
@@ -254,7 +254,7 @@
 - **Coverage:** `PythonHostAgent`, `PythonHostClient`, the ExecuteTool gRPC
   handler/store, and the deterministic provider fixture.
 - **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [ticket 07](../../../.scratch/python-host-agent-foundation/issues/07-runtime-read-toolcall.md).
+  `.scratch/python-host-agent-foundation/issues/07-runtime-read-toolcall.md`.
 - **Acceptance:** Denial, grant, successful read, revocation, stale-owner
   rejection, audit attribution, and terminal completion pass in both entries.
 
@@ -320,7 +320,7 @@
   `apps/desktop/electron/main/python-host-client.ts`, and the shared real
   process scenario.
 - **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [ticket 06](../../../.scratch/python-host-agent-foundation/issues/06-queued-turn-cancellation.md).
+  `.scratch/python-host-agent-foundation/issues/06-queued-turn-cancellation.md`.
 - **Acceptance:** Controlled Store/gRPC checks plus the real Node and Electron
   process boundary. No live model or automatic replay is part of this ticket.
 - **Milestone:** Python migration queue and cancellation slice.
@@ -350,13 +350,13 @@
   `scripts/e2e/python-read-turn-main.mts`, `apps/python-host/tests/test_tasks.py`,
   and `packages/agent-runtime/src/runtime.test.ts`.
 - **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [ticket 09](../../../.scratch/python-host-agent-foundation/issues/09-delegated-task.md).
+  `.scratch/python-host-agent-foundation/issues/09-delegated-task.md`.
 - **Acceptance:** Host persistence and Runtime lifecycle checks plus the
   production Electron Task/TaskStop path. No recursive delegation or live model
   is part of this ticket.
 - **Status:** Passed locally on 2026-10-30 at worktree HEAD
   `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
-  delta; see [Ticket 09 acceptance evidence](../../../.scratch/python-host-agent-foundation/evidence/ticket-09/acceptance.md).
+  delta; see `.scratch/python-host-agent-foundation/evidence/ticket-09/acceptance.md`.
   Independent read-only review found no remaining Ticket 09 blocker.
   Remote-main freshness and PR integration are not claimed.
 
@@ -19025,7 +19025,7 @@ host-created files. The full app's file-preview viewer is covered separately.
   normal installed startup and real Providers remain outside this validation.
 - **Status:** Passed locally on 2026-10-30 at worktree HEAD
   `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
-  delta; see [Ticket 10 acceptance evidence](../../../.scratch/python-host-agent-foundation/evidence/ticket-10/acceptance.md).
+  delta; see `.scratch/python-host-agent-foundation/evidence/ticket-10/acceptance.md`.
   The earlier isolated Electron timeout is superseded by the later passing
   Read Turn Electron run. Active read/write cancellation passed through a
   synchronized real Host subprocess regression; focused independent review

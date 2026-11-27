@@ -6,7 +6,7 @@ Status: Archived planning draft; implementation authorized on 2026-10-29.
 > and ADR 0348: the current application does not support Rust Host startup or
 > import Rust Host data. Do not implement the retired migration tickets.
 
-Working tracker: [tickets](../../../.scratch/python-host-agent-foundation/README.md).
+Working tracker: `.scratch/python-host-agent-foundation/README.md`.
 Date: 2026-10-29
 Intended publication status after approval: `ready-for-agent`.
 
@@ -14,7 +14,7 @@ Intended publication status after approval: `ready-for-agent`.
 
 - Source: [migration specification](../python-host-agent-foundation-spec.md),
   [existing slice plan and evidence](../python-host-vertical-slice.md),
-  [domain glossary](../../../GLOSSARY.md), and ADRs 0338, 0339, 0340, 0341, 0342, 0343, 0344 referenced by
+  `GLOSSARY.md`, and ADRs 0338, 0339, 0340, 0341, 0342, 0343, 0344 referenced by
   the specification. Current repository contracts take precedence over old
   Loom implementation notes.
 - The isolated authenticated Read/recovery slice already exists. It is a

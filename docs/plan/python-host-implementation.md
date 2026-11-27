@@ -5,8 +5,8 @@ Status: Implementation in progress; Ticket 06 candidate resolved on 2026-10-29.
 
 ## Scope and sources
 
-Implement the complete [migration spec](../../.scratch/python-host-agent-foundation/spec.md)
-using the 38-ticket [dependency graph](../../.scratch/python-host-agent-foundation/README.md).
+Implement the complete `.scratch/python-host-agent-foundation/spec.md`
+using the 38-ticket `.scratch/python-host-agent-foundation/README.md`.
 The user's invocation of `implement-spec` requests implementation of this
 scope. Keep the normal Rust-backed startup until each platform's explicit
 cutover gates pass.

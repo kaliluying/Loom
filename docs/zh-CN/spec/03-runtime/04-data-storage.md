@@ -1,6 +1,6 @@
 # 04. 数据存储（历史 Rust schema v27）
 
-> 历史参考：下文仅用于追溯已退役 Rust Host 的数据库与文件格式。当前应用不读取、复制、升级、导入或改写该数据库；它不是当前 Python Host schema 或实现契约。当前所有权与迁移行为见 [Python Host 文档](../../../../apps/python-host/README.md) 和 [Python Host 迁移规格](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)。
+> 历史参考：下文仅用于追溯已退役 Rust Host 的数据库与文件格式。当前应用不读取、复制、升级、导入或改写该数据库；它不是当前 Python Host schema 或实现契约。当前所有权与迁移行为见 `apps/python-host/README.md` 和 [Python Host 迁移规格](/zh-CN/spec/02-architecture/07-python-host-vertical-slice)。
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/04-data-storage) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 

@@ -3,7 +3,7 @@
 > Historical reference: sections below describe the retired Rust Host database
 > and filesystem format for version archaeology only. The current application
 > does not read, copy, upgrade, import, or modify that database. Current ownership
-> and migration behavior is documented in [the Python Host package](../../../apps/python-host/README.md)
+> and migration behavior is documented in `apps/python-host/README.md`
 > and [the Python Host migration slice](../02-architecture/07-python-host-vertical-slice.md).
 
 
