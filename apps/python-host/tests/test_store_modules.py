@@ -3,6 +3,7 @@
 import inspect
 
 from pi_host.admission import AdmissionMixin
+from pi_host.background_tasks import BackgroundTaskMixin
 from pi_host.capabilities import CapabilityMixin
 from pi_host.collaboration import CollaborationMixin
 from pi_host.mcp_servers import McpServerMixin
@@ -16,11 +17,14 @@ from pi_host.store import HostStore
 from pi_host.task_leases import TaskLeaseMixin
 from pi_host.tool_execution import ToolExecutionMixin
 from pi_host.turn_messages import TurnMessageMixin
+from pi_host.turn_queue import TurnQueueMixin
 from pi_host.turns import TurnMixin
 from pi_host.worktrees import WorktreeMixin
 
 MIXINS = (
     AdmissionMixin,
+    BackgroundTaskMixin,
+    TurnQueueMixin,
     CapabilityMixin,
     CollaborationMixin,
     McpServerMixin,
@@ -83,6 +87,8 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "begin_turn",
         "commit_turn_result",
         "append_message",
+        "start_background_task",
+        "queue_push",
         "create_provider",
         "cache_provider_models",
         "create_project_group",

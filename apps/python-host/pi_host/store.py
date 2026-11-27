@@ -35,6 +35,8 @@ from .rpc import TASK_PERMISSION_MODES, DesktopRpcMixin
 from .sessions import SessionMixin
 from .providers import ProviderMixin
 from .project_groups import ProjectGroupMixin
+from .background_tasks import BackgroundTaskMixin
+from .turn_queue import TurnQueueMixin
 from .turn_messages import TurnMessageMixin
 from .turns import ACTIVE_TURN_STATUSES, MAX_QUEUED_TURNS_PER_SESSION, TurnMixin
 from .worktrees import (
@@ -72,8 +74,6 @@ from .config_sync import ConfigSync
 MAX_PENDING_EVENTS = 512
 MAX_EVENT_PAYLOAD_BYTES = 4_096
 TURN_LEASE_DURATION_MS = 30_000
-MAX_BACKGROUND_TASKS_PER_SESSION = 10
-MAX_BACKGROUND_TASKS_TOTAL = 64
 TASK_SESSION_MODES = ("perRun", "reuse")
 MAX_SUBAGENTS = 64
 
@@ -122,6 +122,8 @@ class HostStore(
     TurnMixin,
     ProviderMixin,
     ProjectGroupMixin,
+    BackgroundTaskMixin,
+    TurnQueueMixin,
 ):
     """Owns the first-slice durable state and its event revision."""
 
@@ -263,120 +265,11 @@ class HostStore(
         return f"{prefix}_{uuid.uuid4().hex}"
 
 
-    def _queue_entry(self, row: sqlite3.Row) -> dict[str, Any]:
-        entry = dict(row)
-        for key in ("attachments_json", "voice_origin_json"):
-            json_key = key.removesuffix("_json")
-            raw = entry.pop(key, None)
-            if raw:
-                try:
-                    entry[json_key] = json.loads(raw)
-                except (TypeError, ValueError):
-                    entry[json_key] = None
-        entry["sessionId"] = entry.pop("session_id")
-        entry["idempotencyKey"] = entry.pop("idempotency_key")
-        entry["inputHash"] = entry.pop("input_hash")
-        entry["sessionMessageId"] = entry.pop("session_message_id")
-        entry["userMessageId"] = entry.pop("user_message_id")
-        entry["permissionMode"] = entry.pop("permission_mode")
-        entry["createdAt"] = datetime.fromtimestamp(entry.pop("created_at") / 1000, timezone.utc).isoformat()
-        return entry
 
-    def queue_push(self, input: dict[str, Any]) -> dict[str, Any]:
-        session_id = str(input.get("sessionId") or "")
-        content = str(input.get("content") or "")
-        if not session_id or not content:
-            raise ValueError("sessionId and content are required")
-        principal = str(input.get("principal") or "user")
-        idempotency_key = input.get("idempotencyKey")
-        input_hash = str(input.get("inputHash") or hashlib.sha256(content.encode()).hexdigest())
-        with self._lock, self._connection:
-            self.get_session(session_id)
-            if idempotency_key:
-                existing = self._connection.execute(
-                    "SELECT * FROM turn_queue WHERE session_id = ? AND principal = ? AND idempotency_key = ?",
-                    (session_id, principal, str(idempotency_key)),
-                ).fetchone()
-                if existing:
-                    if existing["input_hash"] != input_hash:
-                        raise RuntimeError("IDEMPOTENCY_CONFLICT")
-                    return self._queue_entry(existing)
-            count = self._connection.execute(
-                "SELECT COUNT(*) FROM turn_queue WHERE session_id = ?", (session_id,)
-            ).fetchone()[0]
-            if count >= MAX_QUEUED_TURNS_PER_SESSION:
-                raise RuntimeError("QUEUE_FULL")
-            position = self._connection.execute(
-                "SELECT COALESCE(MAX(position), -1) + 1 FROM turn_queue WHERE session_id = ?", (session_id,)
-            ).fetchone()[0]
-            entry_id = str(input.get("id") or self._id("queue"))
-            attachments = input.get("attachments")
-            voice_origin = input.get("voiceOrigin")
-            self._connection.execute(
-                """INSERT INTO turn_queue(
-                    id, session_id, principal, idempotency_key, input_hash, content,
-                    attachments_json, session_message_id, user_message_id, permission_mode,
-                    position, priority, voice_origin_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)""",
-                (
-                    entry_id, session_id, principal, idempotency_key, input_hash, content,
-                    self._json(attachments) if attachments is not None else None,
-                    input.get("sessionMessageId"), input.get("userMessageId"),
-                    str(input.get("permissionMode") or "ask"), position,
-                    self._json(voice_origin) if voice_origin is not None else None, self._now_ms(),
-                ),
-            )
-            return self._queue_entry(self._connection.execute(
-                "SELECT * FROM turn_queue WHERE id = ?", (entry_id,)
-            ).fetchone())
 
-    def queue_list(self, session_id: str = "") -> list[dict[str, Any]]:
-        with self._lock:
-            if session_id:
-                rows = self._connection.execute(
-                    "SELECT * FROM turn_queue WHERE session_id = ? ORDER BY (priority IS NULL), priority, position",
-                    (session_id,),
-                ).fetchall()
-            else:
-                rows = self._connection.execute(
-                    "SELECT * FROM turn_queue ORDER BY session_id, (priority IS NULL), priority, position"
-                ).fetchall()
-            return [self._queue_entry(row) for row in rows]
 
-    def queue_remove(self, entry_id: str) -> bool:
-        with self._lock, self._connection:
-            return self._connection.execute("DELETE FROM turn_queue WHERE id = ?", (entry_id,)).rowcount > 0
 
-    def queue_prioritize(self, entry_id: str) -> dict[str, Any]:
-        with self._lock, self._connection:
-            row = self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone()
-            if row is None:
-                raise KeyError("queue entry not found")
-            if row["priority"] is None:
-                max_priority = self._connection.execute(
-                    "SELECT COALESCE(MAX(priority), -1) + 1 FROM turn_queue WHERE session_id = ?",
-                    (row["session_id"],),
-                ).fetchone()[0]
-                self._connection.execute("UPDATE turn_queue SET priority = ? WHERE id = ?", (max_priority, entry_id))
-            return self._queue_entry(self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone())
 
-    def queue_reorder(self, entry_id: str, direction: str) -> bool:
-        if direction not in {"up", "down"}:
-            raise ValueError("direction must be up or down")
-        with self._lock, self._connection:
-            row = self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone()
-            if row is None:
-                raise KeyError("queue entry not found")
-            step = -1 if direction == "up" else 1
-            sibling = self._connection.execute(
-                "SELECT * FROM turn_queue WHERE session_id = ? AND position = ?",
-                (row["session_id"], row["position"] + step),
-            ).fetchone()
-            if sibling is None:
-                return False
-            self._connection.execute("UPDATE turn_queue SET position = ? WHERE id = ?", (sibling["position"], entry_id))
-            self._connection.execute("UPDATE turn_queue SET position = ? WHERE id = ?", (row["position"], sibling["id"]))
-            return True
 
 
     def _session_workspace(self, session: sqlite3.Row | dict[str, Any]) -> Path:
@@ -409,124 +302,10 @@ class HostStore(
         with self._lock:
             self._connection.close()
 
-    def start_background_task(self, session_id: str, command: str, shell_id: str) -> dict[str, Any]:
-        if shell_id != "bash":
-            raise ValueError(f"unknown command shell id '{shell_id}'")
-        session = self.get_session(session_id)
-        executable = shutil.which("bash") or "/bin/bash"
-        task_id = self._id("background")
-        with self._background_lock:
-            running = [task for task in self._background_tasks.values() if task["state"] == "running"]
-            running_here = sum(task["sessionId"] == session_id for task in running)
-            if running_here >= MAX_BACKGROUND_TASKS_PER_SESSION:
-                raise ValueError("maximum background tasks for this session reached; stop one first")
-            if len(running) >= MAX_BACKGROUND_TASKS_TOTAL:
-                raise ValueError("maximum background tasks reached; stop one first")
-            process = subprocess.Popen(
-                [executable, "-lc", command],
-                cwd=str(self._session_workspace(session)),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-            )
-            task: dict[str, Any] = {
-                "id": task_id, "sessionId": session_id, "command": command,
-                "commandShellId": shell_id, "process": process,
-                "startedAt": time.monotonic(), "state": "running", "exitCode": None,
-                "stdout": [], "stderr": [], "stdoutBytes": 0, "stderrBytes": 0,
-                "truncated": False,
-            }
-            self._background_tasks[task_id] = task
 
-        def drain(stream: Any, key: str, bytes_key: str) -> None:
-            try:
-                while True:
-                    chunk = stream.read(8192)
-                    if not chunk:
-                        break
-                    text = chunk.decode("utf-8", errors="replace")
-                    with self._background_lock:
-                        task[key].append(text)
-                        task[bytes_key] += len(chunk)
-                        while task[bytes_key] > 256 * 1024 and len(task[key]) > 1:
-                            task[bytes_key] -= len(task[key].pop(0).encode("utf-8"))
-                            task["truncated"] = True
-            finally:
-                stream.close()
 
-        def supervise() -> None:
-            readers = [
-                threading.Thread(target=drain, args=(process.stdout, "stdout", "stdoutBytes"), daemon=True),
-                threading.Thread(target=drain, args=(process.stderr, "stderr", "stderrBytes"), daemon=True),
-            ]
-            for reader in readers:
-                reader.start()
-            exit_code = process.wait()
-            for reader in readers:
-                reader.join(timeout=1)
-            with self._background_lock:
-                task["exitCode"] = exit_code
-                task["state"] = "stopped" if task.get("stopRequested") else ("exited" if exit_code == 0 else "failed")
 
-        threading.Thread(target=supervise, daemon=True).start()
-        return {
-            "backgroundTaskId": task_id,
-            "command": command,
-            "commandShellId": shell_id,
-        }
 
-    def list_background_tasks(self) -> dict[str, Any]:
-        with self._background_lock:
-            tasks = sorted(self._background_tasks.values(), key=lambda item: item["id"], reverse=True)
-            return {
-                "tasks": [{
-                    "id": task["id"], "sessionId": task["sessionId"],
-                    "command": task["command"], "commandShellId": task["commandShellId"],
-                    "state": task["state"],
-                    "elapsedMs": int((time.monotonic() - task["startedAt"]) * 1000),
-                    "exitCode": task["exitCode"],
-                } for task in tasks],
-                "version": int(time.monotonic() * 1000),
-            }
-
-    def background_task_output(self, task_id: str) -> dict[str, Any]:
-        with self._background_lock:
-            task = self._background_tasks.get(task_id)
-            if task is None:
-                raise KeyError("task not found")
-            return {
-                "id": task["id"], "state": task["state"], "exitCode": task["exitCode"],
-                "stdout": "".join(task["stdout"]), "stderr": "".join(task["stderr"]),
-                "truncated": task["truncated"],
-            }
-
-    def stop_background_task(self, task_id: str) -> dict[str, Any]:
-        with self._background_lock:
-            task = self._background_tasks.get(task_id)
-            if task is None:
-                return {"ok": True, "found": False}
-            process = task["process"]
-            if task["state"] != "running":
-                return {"ok": True, "found": False}
-            task["stopRequested"] = True
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except (OSError, ProcessLookupError):
-                process.kill()
-            return {"ok": True, "found": True}
-
-    def stop_session_background_tasks(self, session_id: str) -> None:
-        with self._background_lock:
-            for task in self._background_tasks.values():
-                process = task["process"]
-                if task["sessionId"] != session_id or task["state"] != "running":
-                    continue
-                task["stopRequested"] = True
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except (OSError, ProcessLookupError):
-                    process.kill()
 
     def _command_request_hash(self, idempotency_key: str, request: dict[str, Any]) -> str:
         if len(idempotency_key) > 256:
