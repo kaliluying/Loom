@@ -7,6 +7,7 @@ from pi_host.capabilities import CapabilityMixin
 from pi_host.collaboration import CollaborationMixin
 from pi_host.mcp_servers import McpServerMixin
 from pi_host.plans import PlanMixin
+from pi_host.project_groups import ProjectGroupMixin
 from pi_host.providers import ProviderMixin
 from pi_host.rpc import DesktopRpcMixin
 from pi_host.scheduled import ScheduledTaskMixin
@@ -26,6 +27,7 @@ MIXINS = (
     PlanMixin,
     DesktopRpcMixin,
     ProviderMixin,
+    ProjectGroupMixin,
     ScheduledTaskMixin,
     SessionMixin,
     TaskLeaseMixin,
@@ -83,6 +85,8 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "append_message",
         "create_provider",
         "cache_provider_models",
+        "create_project_group",
+        "project_group_context",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (
