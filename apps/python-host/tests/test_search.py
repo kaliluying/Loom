@@ -196,7 +196,7 @@ def test_search_retry_recovers_only_the_same_completed_call_without_readmission(
         def no_second_search(*args, **kwargs):
             raise AssertionError("a committed retry must not search the workspace again")
 
-        monkeypatch.setattr("pi_host.store.search_workspace", no_second_search)
+        monkeypatch.setattr("pi_host.tool_execution.search_workspace", no_second_search)
         assert run_search(store, session, scope, key="committed") == completed
         with pytest.raises(PermissionError):
             run_search(store, session, scope, key="revoked")

@@ -6,8 +6,9 @@ from pi_host.admission import AdmissionMixin
 from pi_host.plans import PlanMixin
 from pi_host.scheduled import ScheduledTaskMixin
 from pi_host.store import HostStore
+from pi_host.tool_execution import ToolExecutionMixin
 
-MIXINS = (AdmissionMixin, PlanMixin, ScheduledTaskMixin)
+MIXINS = (AdmissionMixin, PlanMixin, ScheduledTaskMixin, ToolExecutionMixin)
 
 
 def owner_of(name: str) -> object:
@@ -34,6 +35,9 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "create_scheduled_task",
         "run_scheduled_task",
         "list_scheduled_task_runs",
+        "execute_read",
+        "execute_search",
+        "execute_network_request",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (
