@@ -7,6 +7,7 @@ from pi_host.capabilities import CapabilityMixin
 from pi_host.collaboration import CollaborationMixin
 from pi_host.mcp_servers import McpServerMixin
 from pi_host.plans import PlanMixin
+from pi_host.rpc import DesktopRpcMixin
 from pi_host.scheduled import ScheduledTaskMixin
 from pi_host.store import HostStore
 from pi_host.task_leases import TaskLeaseMixin
@@ -19,6 +20,7 @@ MIXINS = (
     CollaborationMixin,
     McpServerMixin,
     PlanMixin,
+    DesktopRpcMixin,
     ScheduledTaskMixin,
     TaskLeaseMixin,
     ToolExecutionMixin,
@@ -64,6 +66,7 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "_collaboration_spawn",
         "_create_worktree",
         "_remove_worktree",
+        "_desktop_rpc",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (
