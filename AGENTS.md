@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-03.1
+Policy-Sync: 2026-11-27.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -405,13 +405,19 @@ New work must not continuously increase architectural entropy.
 Known hotspots — treat as **SHRINK OR STAY STABLE**:
 
 ```text
-apps/desktop/electron/main/index.ts
-apps/desktop/src/stores/app-store.ts
-apps/desktop/src/components/ChatTranscript.tsx
-apps/desktop/src/components/Composer.tsx
-apps/python-host/pi_host/server.py
+packages/agent-runtime/src/runtime.ts
 apps/python-host/pi_host/store.py
+apps/desktop/electron/main/plugin-runtime.ts
+apps/desktop/src/components/Sidebar.tsx
+apps/python-host/pi_host/server.py
+apps/desktop/electron/main/index.ts
+apps/desktop/src/components/Composer.tsx
 ```
+
+A file joins this list when it passes the reconsideration size above, and
+leaves it once a shrinking change brings it back under. `app-store.ts` and
+`ChatTranscript.tsx` left it that way: the store is under the bar and the
+transcript component is now a one-line re-export.
 
 Do not use a historical God Module as the default place for new
 functionality, and do not solve one God Module by creating another.
