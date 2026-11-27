@@ -11,12 +11,8 @@ import pytest
 from agent_host.v1 import host_pb2 as pb
 from agent_host.v1 import host_pb2_grpc
 from pi_host.server import serve
-from pi_host.store import (
-    HostStore,
-    _title_slug,
-    _plan_filename,
-    PLAN_APPROVAL_TIMEOUT_MS,
-)
+from pi_host.plans import _plan_filename, _title_slug
+from pi_host.store import PLAN_APPROVAL_TIMEOUT_MS, HostStore
 
 TOKEN = "1" * 64
 AUTH = (("x-pi-host-token", TOKEN),)

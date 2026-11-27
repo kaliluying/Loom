@@ -1,13 +1,26 @@
-"""The store's admission gates stay in the module that owns them."""
+"""Each store domain stays in the module that owns it."""
 
 import inspect
 
 from pi_host.admission import AdmissionMixin
+from pi_host.plans import PlanMixin
+from pi_host.scheduled import ScheduledTaskMixin
 from pi_host.store import HostStore
 
+MIXINS = (AdmissionMixin, PlanMixin, ScheduledTaskMixin)
 
-def test_admission_gates_are_not_copied_back_into_the_store() -> None:
-    gates = (
+
+def owner_of(name: str) -> object:
+    for cls in MIXINS:
+        try:
+            return inspect.getattr_static(cls, name)
+        except AttributeError:
+            continue
+    raise AssertionError(f"{name} is not defined by any store domain mixin")
+
+
+def test_store_domains_are_not_copied_back_into_the_store() -> None:
+    entry_points = (
         "admit_browser_action",
         "admit_mcp_tool",
         "admit_plugin_tool",
@@ -15,9 +28,14 @@ def test_admission_gates_are_not_copied_back_into_the_store() -> None:
         "resolve_provider_secret",
         "grant_capability",
         "has_capability",
+        "submit_plan",
+        "resolve_plan",
+        "claim_plan_execution",
+        "create_scheduled_task",
+        "run_scheduled_task",
+        "list_scheduled_task_runs",
     )
-    for name in gates:
-        owner = inspect.getattr_static(HostStore, name)
-        assert owner is inspect.getattr_static(AdmissionMixin, name), (
-            f"{name} is defined on {owner.__qualname__}, not on AdmissionMixin"
+    for name in entry_points:
+        assert inspect.getattr_static(HostStore, name) is owner_of(name), (
+            f"{name} is redefined on HostStore instead of a domain mixin"
         )
