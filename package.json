@@ -85,7 +85,7 @@
     "docs:dev": "pnpm --filter @pi-desktop/docs dev",
     "docs:build": "pnpm --filter @pi-desktop/docs build",
     "docs:preview": "pnpm --filter @pi-desktop/docs preview",
-    "docs:check": "pnpm --filter @pi-desktop/docs check:locales && pnpm --filter @pi-desktop/docs check:docs",
+    "docs:check": "pnpm --filter @pi-desktop/docs check:locales && pnpm --filter @pi-desktop/docs check:docs && pnpm --filter @pi-desktop/docs build",
     "lint": "pnpm lint:biome && pnpm -r --if-present lint",
     "clean": "pnpm -r --if-present clean",
     "lint:biome": "biome lint",
