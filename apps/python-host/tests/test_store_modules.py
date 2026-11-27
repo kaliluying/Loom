@@ -13,6 +13,8 @@ from pi_host.sessions import SessionMixin
 from pi_host.store import HostStore
 from pi_host.task_leases import TaskLeaseMixin
 from pi_host.tool_execution import ToolExecutionMixin
+from pi_host.turn_messages import TurnMessageMixin
+from pi_host.turns import TurnMixin
 from pi_host.worktrees import WorktreeMixin
 
 MIXINS = (
@@ -26,6 +28,8 @@ MIXINS = (
     SessionMixin,
     TaskLeaseMixin,
     ToolExecutionMixin,
+    TurnMessageMixin,
+    TurnMixin,
     WorktreeMixin,
 )
 
@@ -72,6 +76,9 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "create_session",
         "delete_session",
         "search_sessions",
+        "begin_turn",
+        "commit_turn_result",
+        "append_message",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (
