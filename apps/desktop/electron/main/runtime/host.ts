@@ -411,6 +411,7 @@ export function createHostRuntime({
         browserHost,
         userMcp,
         pluginRuntime: plugins,
+        pluginActiveInProject,
         emit: emitAgentEvent,
         onTurnStarted: onPythonTurnStarted,
         onTurnEnded: onPythonTurnEnded,

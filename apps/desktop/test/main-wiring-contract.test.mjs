@@ -273,6 +273,11 @@ test("agent prompts run the Python Host turn route", () => {
   // behavioural test could see it, because `index.ts` imports Electron.
   const host = read("runtime/host.ts");
   assert.match(host, /runtimeState\.pythonReadTurn = new PythonReadTurn\(/);
+  const readTurn = braceBody(
+    host,
+    host.indexOf("{", host.indexOf("runtimeState.pythonReadTurn = new PythonReadTurn(")),
+  );
+  assert.match(readTurn, /\n\s*pluginActiveInProject,/, "plugin tools stay scoped to the active project");
   const root = read("index.ts");
   assert.match(
     root,

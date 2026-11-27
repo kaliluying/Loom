@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -154,6 +154,8 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
     const projectRoot = join(root, "workspace");
     await mkdir(projectRoot, { recursive: true });
     const session = await client.createSession(projectRoot, "Plugin Agent Test Session");
+    // The Host stores the canonical root, so scope checks compare against it.
+    const canonicalProjectRoot = await realpath(projectRoot);
     const sessionId = session.id;
 
     let cancelledSession = null;
@@ -195,7 +197,7 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
     const agent = new PythonHostAgent({
       client,
       pluginRuntime: mockPluginRuntime,
-      pluginActiveInProject: (pluginId, path) => pluginId !== "other-project" && path === projectRoot,
+      pluginActiveInProject: (pluginId, path) => pluginId !== "other-project" && path === canonicalProjectRoot,
     });
 
     const turnAdmission = await client.beginTurn(
@@ -275,6 +277,36 @@ test("PythonHostAgent wires pluginRuntime tools.list, tools.execute, artifact cu
   } finally {
     await host.stop();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("PythonReadTurn forwards the project plugin scope into its agent", async () => {
+  const { PythonReadTurn } = await import("../electron/main/python-read-turn.ts");
+  const readTurn = new PythonReadTurn({
+    client: {},
+    emit() {},
+    pluginRuntime: {
+      getTools: () => [
+        { fullName: "plugin_here_analyze", pluginId: "here", description: "visible" },
+        { fullName: "plugin_elsewhere_private", pluginId: "elsewhere", description: "hidden" },
+      ],
+    },
+    pluginActiveInProject: (pluginId, path) => pluginId !== "elsewhere" && path === "/workspace",
+  });
+  try {
+    // `tools.list` reads only the session root, so a stub session proves the
+    // forwarding without starting a Host.
+    const link = readTurn.agent.createHostLink(
+      { sessionId: "session-scope", projectPath: "/workspace" },
+      { projectRoot: "/workspace" },
+      { turnId: "turn-scope" },
+    );
+    const { tools } = await link.call("tools.list", {});
+    const names = tools.map((tool) => tool.name);
+    assert.ok(names.includes("plugin_here_analyze"));
+    assert.ok(!names.includes("plugin_elsewhere_private"));
+  } finally {
+    await readTurn.dispose();
   }
 });
 
