@@ -64,7 +64,7 @@ test("project edit dialog promotes another folder to primary", () => {
   assert.match(dialogSource, /\{orderedFolders\.map\(\(path\) => \{/);
   assert.match(dialogSource, /project\.editSetPrimary/);
   assert.match(dialogSource, /className="project-create-folder-primary"/);
-  assert.match(dialogSource, /\{primary \|\| group\?\.remote \? null : \(/);
+  assert.match(dialogSource, /\{primary \? null : \(/);
 });
 
 test("project group update is available through the preload and IPC API", () => {

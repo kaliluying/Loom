@@ -166,10 +166,9 @@ test("TodoDock keeps newer events and drops old-host and switched-session reads"
   } finally { await h.close(); }
 });
 
-test("TodoDock never reads the local host for remote or native sessions", async () => {
+test("TodoDock never reads the local host for native sessions", async () => {
   const h = await harness();
   try {
-    h.render("remote:server:session-a");
     h.render("native-pi:session-a");
     h.emit(IPC.event.hostStatus, { ok: true, component: "host", restarted: true });
     await h.settle();

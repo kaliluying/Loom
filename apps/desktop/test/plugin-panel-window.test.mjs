@@ -22,6 +22,15 @@ const bundledPanelSources = await Promise.all([
   "../../../apps/desktop/resources/plugins/pi.file-manager/views/index.html",
   "../../../apps/desktop/resources/plugins/pi.browser/views/browser.html",
 ].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
+// The File Manager panel is a vendored Vite build, so its offset rule only
+// exists in the shipped bundle rather than a source stylesheet.
+const bundledPanelStyles = await readFile(
+  new URL(
+    "../../../apps/desktop/resources/plugins/pi.file-manager/views/assets/index.js",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 test("plugin panels match the cross-platform main-window chrome contract", () => {
   assert.match(hostSource, /frame: false/);
@@ -169,10 +178,17 @@ test("checked-in plugin panels follow the host chrome contract", () => {
   assert.equal(bundledPanelSources.length, 2);
   for (const panelSource of [examplePanelSource, ...bundledPanelSources]) {
     assert.match(panelSource, /meta name="pi-plugin-chrome" content="v2"/);
-    assert.match(panelSource, /PI-Desktop reserves exactly a transparent 46px drag band/);
-    assert.match(panelSource, /var\(--pi-plugin-titlebar-height, 46px\)/);
     assert.doesNotMatch(panelSource, /top:\s*0/);
   }
+  // v2 panels own their offset from the variable the host publishes, so the
+  // preload must not add a legacy 46px band on top of it.
+  const [, browserPanelSource] = bundledPanelSources;
+  const offset = /var\(--pi-plugin-titlebar-height, \s*0px\)/;
+  assert.match(examplePanelSource, offset);
+  assert.match(examplePanelSource, /PI-Desktop reserves exactly a transparent 46px drag band/);
+  assert.match(bundledPanelStyles, offset, "file-manager owns its offset");
+  assert.match(browserPanelSource, offset);
+  assert.match(preloadSource, /if \(!pluginOwnsTitlebarSpacing\(\)\) \{/);
 });
 
 test("floating widgets are transparent, chromeless, and still dismissible", () => {

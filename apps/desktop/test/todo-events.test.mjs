@@ -28,7 +28,7 @@ function makeSlice() {
     slice: createEventsSlice({
       get,
       set,
-      runtime: { nextPlanSyncGeneration() {} },
+      runtime: { nextPlanSyncGeneration() {}, setTranscriptUpdateFlusher() {} },
       withoutRecordKey: (record, key) => {
         const copy = { ...record };
         delete copy[key];

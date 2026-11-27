@@ -171,7 +171,7 @@ test("reopening a running session never lets durable detail erase its live tail"
   assert.match(store, /const liveSessionTranscripts = new Set/);
   assert.match(store, /cacheBackgroundTranscriptEvent\(envelope\)/);
   assert.match(store, /const runningAtSelection = stateAtStart\.runningSessions\[id\] === true/);
-  assert.match(store, /mergeLiveSessionMessages\(detail\.session\.messages \?\? \[\], liveMessages\)/);
+  assert.match(store, /durableCoversLiveSessionMessages\(detail\.session\?\.messages \?\? \[\], liveMessages\)/);
   // The detail reader itself must preserve a live cache: otherwise its promise
   // can erase the partial row before selectSession reaches its final commit.
   assert.match(store, /liveSessionTranscripts\.has\(id\) \|\| state\.runningSessions\[id\]/);

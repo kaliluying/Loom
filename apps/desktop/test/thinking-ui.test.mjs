@@ -178,9 +178,10 @@ test("draft Composer thinking follows the exact model selected in its menu", () 
     /const providerModels = useAppStore\(\(s\) => s\.providerModels\)/,
   );
   assert.match(composerSource, /thinkingProviderForModel\(/);
-  assert.match(composerSource, /const binding = provider\.models\.find/);
-  assert.match(composerSource, /THINKING_LEVELS\.filter/);
-  assert.match(composerSource, /binding\.thinkingLevels\.includes/);
+  assert.match(
+    composerSource,
+    /initialThinkingLevelForBinding\(\s*selectedBinding,\s*thinkingProvider\?\.supportedThinkingLevels,/,
+  );
   assert.match(
     composerSource,
     /const selectedModelCatalog = provider \? providerModels\[provider\.id\]/,

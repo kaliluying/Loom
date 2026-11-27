@@ -33,7 +33,7 @@ test("the assistant bubble renders split content and cards; Markdown stays gen-u
   assert.match(bubble, /s\.settings\?\.inlineVisualizations === true/);
   assert.match(bubble, /const genUi = useGenUiSplit\(displayContent, streaming, inlineVisualizations\);/);
   assert.match(bubble, /<Markdown source=\{genUi\.content\} streaming=\{streaming\} \/>/);
-  assert.match(bubble, /<GenUiCards references=\{genUi\.references\} sessionId=\{sessionId\} remote=\{remote\} \/>/);
+  assert.match(bubble, /<GenUiCards references=\{genUi\.references\} sessionId=\{sessionId\} \/>/);
   assert.match(bubble, /const sessionId = useSlotSessionId\(\);/);
   const markdown = await read("../src/components/Markdown.tsx");
   assert.doesNotMatch(markdown, /gen-ui|genUi|GenUi/);

@@ -78,6 +78,8 @@ test("durable user acknowledgement reconciles active, cached and background rows
     const state = { activeSessionId, messages: [user("optimistic-1"), user("optimistic-2")], retainedTranscripts: { [id]: [user("optimistic-1"), user("optimistic-2")] } };
     const runtime = {
       liveSessionTranscripts: new Set(), sessionTranscriptCache: new Map([[id, [...state.messages]]]),
+      setTranscriptUpdateFlusher() {},
+      observeLiveMessageEvent: () => true,
       cacheSessionTranscript: (key, rows) => runtime.sessionTranscriptCache.set(key, rows),
     };
     const slice = createEventsSlice({ ...stateHarness(state), runtime });
