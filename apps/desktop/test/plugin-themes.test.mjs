@@ -18,6 +18,7 @@ const desktopRoot = join(here, "..");
 const repoRoot = join(desktopRoot, "../..");
 
 const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const typesSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime-types.ts"), "utf8");
 const mainSrc = readMainSourceSync();
 const appSrc = readAppSourceSync();
 const settingsSrc = readSettingsSourceSync();
@@ -241,8 +242,8 @@ test("a contributed window background needs its own grant", () => {
   assert.match(register, /permissions\.has\("ui\.window\.appearance"\)/);
   assert.match(register, /resolveWindowBackground\(/);
   assert.match(register, /resolveWindowCornerRadius\(/);
-  assert.match(runtimeSrc, /windowBackground\?: \{ light\?: string; dark\?: string \}/);
-  assert.match(runtimeSrc, /windowCornerRadius\?: number/);
+  assert.match(typesSrc, /windowBackground\?: \{ light\?: string; dark\?: string \}/);
+  assert.match(typesSrc, /windowCornerRadius\?: number/);
 });
 
 test("the shipped example theme survives sanitation", () => {
