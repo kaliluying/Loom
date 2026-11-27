@@ -1,0 +1,260 @@
+"""Providers: their records, model catalog, and ordering.
+
+A provider row holds where the desktop should send a turn, which models it
+advertises, and what the user chose to pin. That is configuration, so it
+lives here; HostStore mixes the class in and the RPC entry points are
+unchanged.
+"""
+
+import json
+import sqlite3
+from typing import Any
+
+from .secrets import secret_ref_for_provider, secret_ref_for_provider_oauth
+
+
+class ProviderMixin:
+    """Provider configuration of one Host store."""
+
+    def _provider_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["enabled"] = bool(data.get("enabled", 1))
+        auth_kind = data.get("auth_kind") or "api_key_and_base_url"
+        secret_ref = data.get("secret_ref") or ""
+        has_secret = False
+        if auth_kind != "none" and secret_ref:
+            try:
+                has_secret = bool(self.secrets.has(secret_ref) and self.secrets.get(secret_ref))
+            except Exception:
+                has_secret = False
+        data["has_secret"] = has_secret
+        return data
+
+    def list_providers(self, include_disabled: bool = False) -> list[dict[str, Any]]:
+        with self._lock:
+            query = "SELECT * FROM providers" if include_disabled else "SELECT * FROM providers WHERE enabled = 1"
+            rows = self._connection.execute(query).fetchall()
+            providers = [self._provider_from_row(r) for r in rows]
+            saved_order = self.get_setting("providers.order", "app")
+            ranks = {
+                provider_id: index
+                for index, provider_id in enumerate(saved_order or [])
+                if isinstance(provider_id, str)
+            }
+            providers.sort(key=lambda provider: ranks.get(provider["id"], len(ranks) + provider["created_at_ms"]))
+            return providers
+
+    def get_provider(self, id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            return self._provider_from_row(row) if row else None
+
+    def create_provider(
+        self,
+        *,
+        id: str = "",
+        name: str,
+        vendor_key: str = "custom",
+        base_url: str = "",
+        api_style: str = "",
+        auth_kind: str = "api_key_and_base_url",
+        models_json: str = "[]",
+        default_model_id: str = "",
+        config_json: str = "{}",
+        secret_value: str = "",
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise ValueError("name must not be empty")
+        provider_id = id.strip() if id and id.strip() else self._id("provider")
+        if len(provider_id) > 128:
+            raise ValueError("provider id exceeds maximum length")
+        now = self._now_ms()
+        with self._lock, self._connection:
+            existing = self._connection.execute("SELECT 1 FROM providers WHERE id = ?", (provider_id,)).fetchone()
+            if existing:
+                raise ValueError("provider already exists")
+            secret_ref = None
+            if auth_kind != "none" and secret_value:
+                secret_ref = secret_ref_for_provider(provider_id)
+                self.secrets.set(secret_ref, secret_value)
+            self._connection.execute(
+                """
+                INSERT INTO providers (
+                    id, name, vendor_key, base_url, api_style, auth_kind,
+                    secret_ref, models_json, default_model_id, config_json,
+                    enabled, created_at_ms, updated_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    provider_id, name, vendor_key or "custom", base_url or "",
+                    api_style or "", auth_kind or "api_key_and_base_url", secret_ref,
+                    models_json or "[]", default_model_id or "", config_json or "{}",
+                    1 if enabled else 0, now, now,
+                ),
+            )
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+            return self._provider_from_row(row)
+
+    def update_provider(
+        self,
+        *,
+        id: str,
+        name: str | None = None,
+        vendor_key: str | None = None,
+        base_url: str | None = None,
+        api_style: str | None = None,
+        auth_kind: str | None = None,
+        models_json: str | None = None,
+        default_model_id: str | None = None,
+        config_json: str | None = None,
+        secret_value: str | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any]:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            if not row:
+                raise KeyError("provider not found")
+            curr = dict(row)
+            new_name = name.strip() if name is not None else curr["name"]
+            if not new_name:
+                raise ValueError("name must not be empty")
+            new_vendor_key = vendor_key if vendor_key is not None else curr["vendor_key"]
+            new_base_url = base_url if base_url is not None else curr["base_url"]
+            new_api_style = api_style if api_style is not None else curr["api_style"]
+            new_auth_kind = auth_kind if auth_kind is not None else curr["auth_kind"]
+            new_models_json = models_json if models_json is not None else curr["models_json"]
+            new_default_model_id = default_model_id if default_model_id is not None else curr["default_model_id"]
+            new_config_json = config_json if config_json is not None else curr["config_json"]
+            new_enabled = enabled if enabled is not None else bool(curr["enabled"])
+            secret_ref = curr["secret_ref"]
+            if new_auth_kind == "none":
+                if secret_ref:
+                    self.secrets.delete(secret_ref)
+                self.secrets.delete(secret_ref_for_provider(id))
+                self.secrets.delete(secret_ref_for_provider_oauth(id))
+                secret_ref = None
+            elif secret_value is not None:
+                if secret_value:
+                    secret_ref = secret_ref_for_provider(id)
+                    self.secrets.set(secret_ref, secret_value)
+                else:
+                    if secret_ref:
+                        self.secrets.delete(secret_ref)
+                    self.secrets.delete(secret_ref_for_provider(id))
+                    secret_ref = None
+            now = self._now_ms()
+            self._connection.execute(
+                """
+                UPDATE providers SET
+                    name = ?, vendor_key = ?, base_url = ?, api_style = ?,
+                    auth_kind = ?, secret_ref = ?, models_json = ?, default_model_id = ?,
+                    config_json = ?, enabled = ?, updated_at_ms = ?
+                WHERE id = ?
+                """,
+                (
+                    new_name, new_vendor_key, new_base_url, new_api_style,
+                    new_auth_kind, secret_ref, new_models_json, new_default_model_id,
+                    new_config_json, 1 if new_enabled else 0, now, id,
+                ),
+            )
+            updated = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            return self._provider_from_row(updated)
+
+    def delete_provider(self, id: str) -> bool:
+        with self._lock, self._connection:
+            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+            if not row:
+                return False
+            if row["secret_ref"]:
+                self.secrets.delete(row["secret_ref"])
+            self.secrets.delete(secret_ref_for_provider(id))
+            self.secrets.delete(secret_ref_for_provider_oauth(id))
+            self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
+            return True
+
+    def reorder_providers(self, *, id: str, target_id: str, placement: str) -> bool:
+        if placement not in {"before", "after"}:
+            raise ValueError("placement must be before or after")
+        with self._lock, self._connection:
+            ids = [row["id"] for row in self._connection.execute(
+                "SELECT id FROM providers ORDER BY created_at_ms ASC, id ASC"
+            )]
+            saved = self.get_setting("providers.order", "app")
+            if isinstance(saved, list):
+                known = set(ids)
+                ids = [value for value in saved if value in known] + [value for value in ids if value not in saved]
+            try:
+                source = ids.index(id)
+                target = ids.index(target_id)
+            except ValueError:
+                return False
+            if source == target:
+                return True
+            moved = ids.pop(source)
+            destination = target + (1 if placement == "after" else 0)
+            if source < destination:
+                destination -= 1
+            ids.insert(destination, moved)
+            self.set_setting("providers.order", ids, "app")
+            return True
+
+    def list_provider_models(self, provider_id: str = "") -> list[dict[str, Any]]:
+        providers = self.list_providers(include_disabled=True)
+        selected = [p for p in providers if not provider_id or p["id"] == provider_id]
+        result: list[dict[str, Any]] = []
+        for provider in selected:
+            try:
+                configured = json.loads(provider.get("models_json") or "[]")
+            except (TypeError, ValueError):
+                configured = []
+            if isinstance(configured, list):
+                for model in configured:
+                    if not isinstance(model, dict) or not str(model.get("id", "")).strip():
+                        continue
+                    result.append({
+                        "providerId": provider["id"],
+                        "modelId": str(model["id"]),
+                        "displayName": str(model.get("name") or model.get("displayName") or model["id"]),
+                        "source": "user",
+                        "capabilities": model.get("capabilities", []),
+                        "contextWindow": model.get("contextWindow"),
+                        "discoveryState": None,
+                    })
+            cached = self.get_setting(f"models:{provider['id']}", "provider_models")
+            if isinstance(cached, list):
+                result.extend(model for model in cached if isinstance(model, dict))
+        return result
+
+    def cache_provider_models(
+        self, provider_id: str, models: list[dict[str, Any]], complete: bool
+    ) -> tuple[int, list[dict[str, Any]]]:
+        if not self.get_provider(provider_id):
+            raise KeyError("provider not found")
+        normalized: list[dict[str, Any]] = []
+        for model in models:
+            if not isinstance(model, dict) or not str(model.get("modelId") or model.get("id") or "").strip():
+                continue
+            model_id = str(model.get("modelId") or model.get("id")).strip()
+            normalized.append({
+                "providerId": provider_id,
+                "modelId": model_id,
+                "displayName": str(model.get("displayName") or model.get("name") or model_id).strip() or model_id,
+                "source": "discovered",
+                "capabilities": model.get("capabilities", []),
+                "contextWindow": model.get("contextWindow"),
+                "discoveryState": "published",
+            })
+        current = self.get_setting(f"models:{provider_id}", "provider_models")
+        current = [model for model in current if isinstance(model, dict)] if isinstance(current, list) else []
+        by_id = {str(model.get("modelId", "")).lower(): model for model in current}
+        if complete and normalized:
+            for model in current:
+                if str(model.get("modelId", "")).lower() not in {item["modelId"].lower() for item in normalized}:
+                    model["discoveryState"] = "unlisted"
+        for model in normalized:
+            by_id[model["modelId"].lower()] = model
+        merged = list(by_id.values())
+        self.update_setting(f"models:{provider_id}", merged, "provider_models")
+        return len(normalized), self.list_provider_models(provider_id)
