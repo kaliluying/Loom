@@ -20,6 +20,10 @@ const runtimeSrc = readFileSync(
   join(desktopRoot, "electron/main/plugin-runtime.ts"),
   "utf8",
 );
+const pathsSrc = readFileSync(
+  join(desktopRoot, "electron/main/plugin-paths.ts"),
+  "utf8",
+);
 const pluginsUiSrc = readPluginsSourceSync();
 const sharedTypesSrc = readSharedTypesSourceSync();
 const protocolSrc = readFileSync(
@@ -126,11 +130,11 @@ test("the approval record is what a reload is measured against", () => {
   assert.match(beyond, /if \(!approval\) \{/);
   assert.match(beyond, /return \{ declared, added: declared\.permissions, widened: \[\] as string\[\] \}/);
   assert.match(beyond, /widened: widenedFsScope\(approval\.fs, declared\.fs\)/);
-  assert.match(runtimeSrc, /export function widenedFsScope\(ceiling: PluginFsPolicy, next: PluginFsPolicy\): string\[\]/);
+  assert.match(pathsSrc, /export function widenedFsScope\(ceiling: PluginFsPolicy, next: PluginFsPolicy\): string\[\]/);
 
   // The declaration is read from disk and validated, so a broken manifest is
   // refused before a review can offer it.
-  const declaration = slice(runtimeSrc, "export function readDevPluginDeclaration", "\n}\n");
+  const declaration = slice(pathsSrc, "export function readDevPluginDeclaration", "\n}\n");
   assert.match(declaration, /PLUGIN_INVALID: manifest\.json missing/);
   assert.match(declaration, /const validated = validateManifest\(raw\)/);
   assert.match(declaration, /if \(!validated\.ok \|\| !validated\.manifest\)/);

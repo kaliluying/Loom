@@ -19,6 +19,7 @@ const repoRoot = join(desktopRoot, "../..");
 
 const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
 const typesSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime-types.ts"), "utf8");
+const pathsSrc = readFileSync(join(desktopRoot, "electron/main/plugin-paths.ts"), "utf8");
 const mainSrc = readMainSourceSync();
 const appSrc = readAppSourceSync();
 const settingsSrc = readSettingsSourceSync();
@@ -300,7 +301,7 @@ test("package-relative theme assets stay canonicalized inside their plugin", asy
       assert.equal(readThemeAssetBytes(registered), null);
     }
 
-    assert.match(runtimeSrc, /resolvePackageThemeAssetPath\(pluginPath,\s*normalized\)/);
+    assert.match(pathsSrc, /resolvePackageThemeAssetPath\(pluginPath,\s*normalized\)/);
     assert.match(runtimeSrc, /resolvePackageThemeAssetPath\(loaded\.path,\s*normalized\)/);
     assert.match(runtimeSrc, /themeAssetGroupWithinBudget\(loaded\.path, group\)/);
     const assetProtocolSrc = readFileSync(join(desktopRoot, "electron/main/plugin-asset-protocol.ts"), "utf8");

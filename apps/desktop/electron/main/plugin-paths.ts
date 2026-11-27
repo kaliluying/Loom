@@ -1,0 +1,218 @@
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, resolve, sep } from "node:path";
+import {
+  MAX_WINDOW_CORNER_RADIUS,
+  THEME_ASSET_MAX_BYTES,
+  WINDOW_BACKGROUND_COLOR_PATTERN,
+  busTopicAllowed,
+  resolveFsAccess,
+  validateManifest,
+  isExternalThemeAssetPath,
+  isValidBusTopic,
+  normalizeThemeAssetPath,
+  type PluginFsPolicy,
+  type PluginManifest,
+} from "@pi-desktop/plugin-sdk";
+import {
+  resolveAbsoluteThemeAssetPath,
+  resolvePackageThemeAssetPath,
+} from "./plugin-theme-assets.js";
+
+/**
+ * Where a plugin's code and assets may reach on disk.
+ *
+ * A plugin declares a filesystem scope, contributes theme assets, and asks for
+ * a window background. Containment, theme resolution, and the derived state
+ * keys are all pure functions of those declarations, so they live here instead
+ * of inside the runtime that enforces them.
+ */
+
+export const THEME_LOCAL_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+export const THEME_VARIABLES_SETTINGS_KEY = "__pi_themeVariables";
+
+/** Key for the per-service supervision map. */
+export function serviceStateKey(pluginId: string, serviceId: string): string {
+  return `${pluginId}:${serviceId}`;
+}
+
+/**
+ * A runtime subscription is allowed when the manifest declared exactly that
+ * pattern, or declared a wider one that covers it — narrowing `a.*` down to
+ * `a.b` at runtime is fine, widening is not.
+ */
+export function busSubscribeAllowed(declared: string[] | undefined, pattern: string): boolean {
+  if (!declared?.length) return false;
+  if (declared.includes(pattern)) return true;
+  return isValidBusTopic(pattern) && busTopicAllowed(declared, pattern);
+}
+
+/**
+ * Permissions and file scope a plugin directory currently declares, with legacy
+ * fs names already folded in so a hot reload compares like with like. Throws on
+ * a manifest that is missing or unparseable, which is what a reload wants:
+ * nothing is granted against a manifest nobody can read.
+ */
+export function readDeclaredAccess(pluginPath: string): {
+  permissions: string[];
+  fs: PluginFsPolicy;
+} {
+  const manifestPath = join(pluginPath, "manifest.json");
+  if (!existsSync(manifestPath)) {
+    throw new Error("PLUGIN_INVALID: manifest.json missing");
+  }
+  const raw = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    permissions?: unknown;
+    fs?: unknown;
+  };
+  const declared = Array.isArray(raw.permissions)
+    ? raw.permissions.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const access = resolveFsAccess({ permissions: declared, fs: raw.fs });
+  return { permissions: access.permissions, fs: access.policy };
+}
+
+/**
+ * Scope a reload adds beyond what was approved. Patterns are compared as
+ * written: narrowing a scope is always fine, and a widened one has to go back
+ * through review rather than being reasoned about, because deciding whether one
+ * glob covers another is not something to guess at behind the gateway.
+ */
+export function widenedFsScope(ceiling: PluginFsPolicy, next: PluginFsPolicy): string[] {
+  const added: string[] = [];
+  for (const mode of ["read", "write", "delete"] as const) {
+    const before = ceiling[mode];
+    const after = next[mode];
+    if (!after) continue;
+    if (!before) {
+      added.push(`fs.${mode}`);
+      continue;
+    }
+    if (after.root !== before.root) added.push(`fs.${mode}.root=${after.root}`);
+    if (after.own && !before.own) added.push(`fs.${mode}.own`);
+    for (const pattern of after.scope) {
+      if (!before.scope.includes(pattern)) added.push(`fs.${mode}.scope=${pattern}`);
+    }
+  }
+  return added;
+}
+
+/**
+ * Manifest and folded access a development plugin directory declares right now,
+ * for the permission review that has to happen before it is loaded. The same
+ * read a reload performs, plus the identity the review UI needs to name it
+ * before its first load.
+ */
+export function readDevPluginDeclaration(pluginPath: string): {
+  manifest: PluginManifest;
+  permissions: string[];
+  fs: PluginFsPolicy;
+} {
+  const manifestPath = join(pluginPath, "manifest.json");
+  if (!existsSync(manifestPath)) {
+    throw new Error("PLUGIN_INVALID: manifest.json missing");
+  }
+  const raw = JSON.parse(readFileSync(manifestPath, "utf8")) as unknown;
+  const validated = validateManifest(raw);
+  if (!validated.ok || !validated.manifest) {
+    throw new Error(`PLUGIN_INVALID: ${validated.error}`);
+  }
+  const access = readDeclaredAccess(pluginPath);
+  return { manifest: validated.manifest, permissions: access.permissions, fs: access.fs };
+}
+
+/**
+ * `realpath` with the input as its own fallback, for a path that may not exist
+ * yet. Containment is decided by the host-runtime workspace-files checks; this only exists so the
+ * relative path we compare scopes against is expressed in the same terms.
+ */
+export function realpathOrSelf(path: string): string {
+  try {
+    return realpathSync(resolve(path));
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * Resolve a plugin-relative path, or null when it would leave the plugin
+ * directory. Manifest validation already rejects `..`, so this is defense in
+ * depth against symlinked or oddly-cased contributions.
+ */
+export function resolveInsidePlugin(pluginPath: string, relative: string): string | null {
+  const root = resolve(pluginPath);
+  const target = resolve(root, relative);
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  return target !== root && target.startsWith(prefix) ? target : null;
+}
+
+/**
+ * Resolve one theme's declared assets to files inside the plugin package.
+ *
+ * Package-relative assets are canonicalized after the plugin's `onLoad` hook
+ * and rechecked by `resolveThemeAsset` before every host-scheme read. Absolute
+ * assets retain their existing behavior.
+ */
+export function resolveThemeAssets(
+  pluginPath: string,
+  declared: readonly string[],
+): { files: Map<string, string>; dropped: number } {
+  const files = new Map<string, string>();
+  if (!declared.length) return { files, dropped: 0 };
+  let total = 0;
+  let dropped = 0;
+  for (const asset of declared) {
+    const normalized = normalizeThemeAssetPath(asset);
+    if (!normalized || normalized.split("/").some((segment) => segment.toLowerCase() === "node_modules")) {
+      dropped += 1;
+      continue;
+    }
+    const absolute = isExternalThemeAssetPath(normalized)
+      ? resolveAbsoluteThemeAssetPath(normalized)
+      : resolvePackageThemeAssetPath(pluginPath, normalized);
+    if (!absolute || !existsSync(absolute)) {
+      dropped += 1;
+      continue;
+    }
+    try {
+      total += statSync(absolute).size;
+    } catch {
+      dropped += 1;
+      continue;
+    }
+    files.set(normalized, absolute);
+  }
+  if (total > THEME_ASSET_MAX_BYTES) return { files: new Map(), dropped: declared.length };
+  return { files, dropped };
+}
+
+/**
+ * Read `contributes.windowAppearance`.
+ *
+ * Only the two palette slots the host honours survive; the shape is the
+ * manifest validator's job, and anything that slips past it is dropped here
+ * rather than handed to `setBackgroundColor`.
+ */
+export function resolveWindowBackground(
+  value: unknown,
+): { light?: string; dark?: string } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const backgroundColor = (value as { backgroundColor?: unknown }).backgroundColor;
+  if (!backgroundColor || typeof backgroundColor !== "object") return undefined;
+  const result: { light?: string; dark?: string } = {};
+  for (const key of ["light", "dark"] as const) {
+    const color = (backgroundColor as Record<string, unknown>)[key];
+    if (typeof color === "string" && WINDOW_BACKGROUND_COLOR_PATTERN.test(color)) {
+      result[key] = color;
+    }
+  }
+  return result.light || result.dark ? result : undefined;
+}
+
+export function resolveWindowCornerRadius(value: unknown): number | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const radius = (value as { cornerRadius?: unknown }).cornerRadius;
+  return typeof radius === "number" && Number.isInteger(radius) &&
+    radius >= 0 && radius <= MAX_WINDOW_CORNER_RADIUS
+    ? radius
+    : undefined;
+}
