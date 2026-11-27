@@ -284,6 +284,27 @@ carries a marker naming which end survived and where the rest is, or reports
 the bounded window in sibling result fields
 (see [16-tool-result-limits](16-tool-result-limits.md)).
 
+### 3.8 Agent Host / RACP transport
+
+Codes the RACP transport can emit beyond the ones already listed in §3.1:
+`RACP_ERROR_CODES` in `packages/shared/src/racp.ts`, plus registry codes such
+as `CAPABILITY_UNAVAILABLE` that a host raises for a call it cannot serve.
+`RACP_ERROR_CODE_ALIASES` (through `toRacpErrorCode`) renames only local
+outcomes — `PERMISSION_TIMEOUT` and `PLAN_APPROVAL_TIMEOUT` become
+`APPROVAL_EXPIRED`, `PLAN_APPROVAL_STALE` becomes `APPROVAL_STALE` — and no
+caller uses it yet.
+
+| code | retriable | meaning |
+|---|---|---|
+| `FORBIDDEN` | no | caller is authenticated but lacks the grant for this method, or the target is outside its scope |
+| `METHOD_NOT_FOUND` | no | the host does not implement the requested RACP method |
+| `CURSOR_EXPIRED` | no | a resume/subscription cursor fell outside the retained window; resubscribe from a fresh cursor |
+| `CLIENT_TOO_SLOW` | yes | the host closed one subscription because the client's bounded outbound queue stayed full; reconnect and resubscribe |
+| `APPROVAL_EXPIRED` | no | a pending tool or plan approval timed out before the answer arrived |
+| `APPROVAL_STALE` | no | an approval answered a request that is no longer live (superseded or already settled) |
+| `PAYLOAD_TOO_LARGE` | no | one message exceeded the RACP frame bound and was refused before dispatch |
+| `CAPABILITY_UNAVAILABLE` | no | the host (or a host link) does not advertise the capability the call needs, e.g. `tools.execute` on a sidecar-only link |
+
 ### 3.9 Live Voice
 
 Live Voice errors are returned through app-owned IPC and provider adapter

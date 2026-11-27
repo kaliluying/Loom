@@ -280,6 +280,26 @@ reveal 不并入任何行，必须重新读取。
 同级结果字段中的有界窗口
 （请参阅 [16-工具-结果-限制](/zh-CN/spec/03-runtime/16-tool-result-limits)）。
 
+### 3. 8 Agent Host / RACP 传输
+
+RACP 传输在 §3.1 已列出的代码之外还会发出这些代码：
+`packages/shared/src/racp.ts` 的 `RACP_ERROR_CODES`，以及 `CAPABILITY_UNAVAILABLE`
+这类由 Host 对无法服务的调用抛出的注册表代码。`RACP_ERROR_CODE_ALIASES`
+（经由 `toRacpErrorCode`）只重命名本地结果——`PERMISSION_TIMEOUT` 与
+`PLAN_APPROVAL_TIMEOUT` 变成 `APPROVAL_EXPIRED`，`PLAN_APPROVAL_STALE` 变成
+`APPROVAL_STALE`——目前还没有调用方使用它。
+
+| 代码 | 可重试 | 含义 |
+|---|---|---|
+| `FORBIDDEN` | 否 | 调用方已认证，但缺少该方法的授权，或目标超出其作用域 |
+| `METHOD_NOT_FOUND` | 否 | Host 未实现所请求的 RACP 方法 |
+| `CURSOR_EXPIRED` | 否 | 恢复/订阅游标落到保留窗口之外；用新游标重新订阅 |
+| `CLIENT_TOO_SLOW` | 是 | 客户端有界出站队列持续满载，Host 关闭了该订阅；重连并重新订阅 |
+| `APPROVAL_EXPIRED` | 否 | 待处理的工具或计划审批在答复到达前超时 |
+| `APPROVAL_STALE` | 否 | 审批答复的请求已不再有效（被取代或已结算） |
+| `PAYLOAD_TOO_LARGE` | 否 | 单条消息超过 RACP 帧上限，在分发前被拒绝 |
+| `CAPABILITY_UNAVAILABLE` | 否 | Host（或 Host 链路）未通告该调用所需的能力，例如仅 sidecar 链路上的 `tools.execute` |
+
 ### 3.9 实时语音
 
 实时语音错误通过应用所有的 IPC 和 Provider adapter 事件返回，不表示 Agent turn 失败。可重试错误表示瞬时条件清除后，用户可以重试同一通话；不会自动切换 Provider 或计费路径。
