@@ -162,6 +162,12 @@ test("a full outbox rejects an entry instead of reporting it enqueued", async ()
   );
   assert.equal(outbox.size(), 1024);
   assert.equal(JSON.parse(await readFile(path, "utf8")).length, 1024);
+  const deadLetters = JSON.parse(
+    await readFile(join(dir, "session-message-outbox.dead-letter.json"), "utf8"),
+  );
+  assert.equal(deadLetters.length, 1);
+  assert.equal(deadLetters[0].key, "message:last:missing");
+  assert.match(deadLetters[0].reason, /outbox is full/i);
   assert.ok(
     logs.some(
       (entry) =>

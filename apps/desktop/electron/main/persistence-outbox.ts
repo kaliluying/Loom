@@ -102,6 +102,9 @@ export class PersistenceOutbox {
           size: this.entries.length,
           max: MAX_ENTRIES,
         });
+        // Reject the append without losing it: the dead-letter file keeps the
+        // record recoverable instead of dropping it with only a log line.
+        await this.recordDeadLetter(entry, "session persistence outbox is full");
         throw new Error("session persistence outbox is full");
       }
       this.entries.push(entry);
@@ -270,20 +273,6 @@ export class PersistenceOutbox {
 
   /** Move a head the host keeps refusing into the dead-letter file. */
   private async quarantine(entry: MessageAppend, attempts: number, error: unknown): Promise<void> {
-    this.deadLetters.push({
-      ...entry,
-      quarantinedAt: new Date(this.now()).toISOString(),
-      reason: String(error),
-    });
-    while (this.deadLetters.length > this.maxDeadLetters) {
-      const dropped = this.deadLetters.shift();
-      this.logger("warn", "session persistence outbox dead letter discarded", {
-        key: dropped?.key,
-        sessionId: dropped?.sessionId,
-        max: this.maxDeadLetters,
-        file: this.deadLetterPath,
-      });
-    }
     this.logger("error", "session persistence flush quarantined entry", {
       key: entry.key,
       sessionId: entry.sessionId,
@@ -294,6 +283,25 @@ export class PersistenceOutbox {
     if (this.entries[0] === entry) this.entries.shift();
     this.headRetry = null;
     await this.persist();
+    await this.recordDeadLetter(entry, String(error));
+  }
+
+  /** Keep an undeliverable append, discarding the oldest once the cap is reached. */
+  private async recordDeadLetter(entry: MessageAppend, reason: string): Promise<void> {
+    this.deadLetters.push({
+      ...entry,
+      quarantinedAt: new Date(this.now()).toISOString(),
+      reason,
+    });
+    while (this.deadLetters.length > this.maxDeadLetters) {
+      const dropped = this.deadLetters.shift();
+      this.logger("warn", "session persistence outbox dead letter discarded", {
+        key: dropped?.key,
+        sessionId: dropped?.sessionId,
+        max: this.maxDeadLetters,
+        file: this.deadLetterPath,
+      });
+    }
     await this.persistDeadLetters();
   }
 
