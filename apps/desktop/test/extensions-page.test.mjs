@@ -9,6 +9,7 @@ import { loadStyles } from "./helpers/styles.mjs";
 import { en } from "../../../packages/i18n/dist/locales/en/index.js";
 import { zhCN } from "../../../packages/i18n/dist/locales/zh-CN/index.js";
 import { tr } from "../../../packages/i18n/dist/locales/tr/index.js";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 const catalogs = { en, "zh-CN": zhCN, tr };
 
@@ -33,7 +34,7 @@ const marketPanelSrc = readFileSync(
 const settingsPageSrc = readSettingsSourceSync();
 const electronMainSrc = readMainSourceSync();
 const hostCapabilitySources = [
-  readFileSync(join(here, "../../python-host/pi_host/store.py"), "utf8"),
+  readHostSourceSync(),
 ].join("\n");
 const styles = await loadStyles();
 const allSources = [

@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadStyles } from "./helpers/styles.mjs";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = join(here, "../src");
@@ -314,7 +315,7 @@ test("skill file import stays single-select while folder import selects many", (
   assert.match(skillImport, /writeLastSkillImportDirectory\(dataDir, lastImportedPath\)/);
   assert.match(skillImport, /importSkillFolders<UserSkillRecord>\(\s*picked\.filePaths/);
   assert.match(skillImport, /currentHost\.call\("skills\.import"/);
-  assert.match(read("../../python-host/pi_host/store.py"), /shutil\.copy2\(source, target\)/);
+  assert.match(readHostSourceSync(), /shutil\.copy2\(source, target\)/);
 });
 
 test("MCP management reuses the validated modal and blocks same-level duplicates", () => {
@@ -327,7 +328,7 @@ test("MCP management reuses the validated modal and blocks same-level duplicates
 });
 
 test("capability state stays outside capability files and active merge shadows disabled project rows", () => {
-  const host = read("../../python-host/pi_host/store.py");
+  const host = readHostSourceSync();
   assert.match(host, /agent-capabilities/);
   assert.match(host, /Path\.home\(\) \/ "\.agents"/);
   assert.match(host, /_capability_root\(level, project, "skills"\)/);
@@ -387,7 +388,7 @@ test("a capability can be moved between the global and a project level", () => {
   const protocol = read("../../../packages/shared/src/protocol.ts");
   const sharedTypes = read("../../../packages/shared/src/types/capabilities.ts");
   const mcpIpc = readMainModuleSync("ipc/mcp-ipc.ts");
-  const host = read("../../python-host/pi_host/store.py");
+  const host = readHostSourceSync();
 
   // Both ends travel with the request, so a global source that names a project
   // as its enablement context is never mistaken for the destination.

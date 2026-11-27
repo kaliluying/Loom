@@ -9,19 +9,23 @@ const readDesktop = (relativePath) =>
   readFile(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
 test("Plan and Goal artifact runtime uses the terminating submit contract", async () => {
-  const [runtime, sidecar, main] = await Promise.all([
+  const [runtime, proposalTools, sidecar, main] = await Promise.all([
     readRoot("packages/agent-runtime/src/runtime.ts"),
+    readRoot("packages/agent-runtime/src/proposal-tools.ts"),
     readRoot("packages/agent-runtime/src/sidecar.ts"),
     readMainSourceSync(),
   ]);
 
   // One kind-keyed table names both submit tools, so Plan and Goal cannot drift.
-  assert.match(runtime, /SUBMIT_TOOL_NAMES: Record<ProposalKind, string> = \{\s*plan: "SubmitPlan",\s*goal: "SubmitGoal",/);
-  assert.match(runtime, /const name = SUBMIT_TOOL_NAMES\[kind\]/);
-  assert.match(runtime, /title: Type\.String/);
-  assert.match(runtime, /markdown: Type\.String/);
-  assert.match(runtime, /question: Type\.String/);
-  assert.match(runtime, /terminate: true/);
+  assert.match(
+    proposalTools,
+    /submitToolNames: Record<ProposalKind, string> = \{\s*plan: "SubmitPlan",\s*goal: "SubmitGoal",/,
+  );
+  assert.match(proposalTools, /const name = submitToolNames\[kind\]/);
+  assert.match(proposalTools, /title: Type\.String/);
+  assert.match(proposalTools, /markdown: Type\.String/);
+  assert.match(proposalTools, /question: Type\.String/);
+  assert.match(proposalTools, /terminate: true/);
   assert.doesNotMatch(runtime, /ExitPlanMode/);
   assert.match(sidecar, /agent\.executeApprovedPlan/);
   assert.match(main, /plans\.queuedExecutions/);

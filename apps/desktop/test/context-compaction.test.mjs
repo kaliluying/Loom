@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -35,6 +36,7 @@ const [
   contextBudget,
   delegationHistory,
   compactionTail,
+  delegationTools,
 ] = await Promise.all([
   read("../../../packages/shared/src/protocol.ts"),
   readSharedTypesSource(),
@@ -45,9 +47,9 @@ const [
   read("../../../packages/agent-runtime/src/runtime.ts"),
   read("../electron/main/builtin-commands.ts"),
   read("../electron/main/python-host-client.ts"),
-  read("../../python-host/pi_host/store.py"),
+  readHostSourceSync(),
   read("../electron/main/python-host-agent.ts"),
-  read("../../python-host/pi_host/store.py"),
+  readHostSourceSync(),
   readTranscriptSource(),
   read("../src/components/ContextUsageInspector.tsx"),
   read("../src/lib/assistant-turns.ts"),
@@ -58,6 +60,7 @@ const [
   read("../../../packages/agent-runtime/src/context-budget.ts"),
   read("../../../packages/agent-runtime/src/delegation-history.ts"),
   read("../../../packages/agent-runtime/src/compaction-tail.ts"),
+  read("../../../packages/agent-runtime/src/delegation-tools.ts"),
 ]);
 
 test("context compaction is wired through protocol v11 and the manual IPC path", () => {
@@ -154,8 +157,11 @@ test("a delegate gets the session's turn-boundary budget protection (ADR 0299)",
   // lifecycle details the parent sees carry both flags (ADR 0299 decision 4).
   assert.match(subagent, /contextCompactions\?: number/);
   assert.match(subagent, /contextDegraded\?: boolean/);
-  assert.match(runtime, /contextCompactions: record\.result\.contextCompactions/);
-  assert.match(runtime, /contextDegraded: record\.result\.contextDegraded/);
+  assert.match(
+    delegationTools,
+    /contextCompactions: record\.result\.contextCompactions/,
+  );
+  assert.match(delegationTools, /contextDegraded: record\.result\.contextDegraded/);
   // A resumed chain is seeded within the delegate's own budget (decision 7):
   // the oldest tool call/result pairs leave first, and a stripped carrier
   // stops claiming "toolUse".

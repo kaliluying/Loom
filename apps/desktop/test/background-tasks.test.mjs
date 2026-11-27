@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 /*
  * Background tasks: the Bash tool gains runInBackground, the registry lives in
@@ -18,10 +19,7 @@ const shell = await readFile(
   new URL("../../python-host/pi_host/workspace_shell.py", import.meta.url),
   "utf8",
 );
-const backgroundTasks = await readFile(
-  new URL("../../python-host/pi_host/store.py", import.meta.url),
-  "utf8",
-);
+const backgroundTasks = readHostSourceSync();
 const bar = await readFile(
   new URL("../src/components/TaskDock.tsx", import.meta.url),
   "utf8",

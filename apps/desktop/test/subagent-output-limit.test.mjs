@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readSharedTypesSource } from "./helpers/source-contracts.mjs";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 const editorSource = await readFile(
   new URL("../src/components/settings/SubagentEditorSheet.tsx", import.meta.url),
@@ -40,10 +41,7 @@ const bindingSource = await readFile(
   new URL("../../../packages/agent-runtime/src/subagent-model-binding.ts", import.meta.url),
   "utf8",
 );
-const hostSource = await readFile(
-  new URL("../../python-host/pi_host/store.py", import.meta.url),
-  "utf8",
-);
+const hostSource = readHostSourceSync();
 
 test("the definition declares the cap and keeps it optional", () => {
   assert.match(sharedDefinition, /maxTokens\?: number;/);

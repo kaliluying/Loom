@@ -2,6 +2,7 @@ import { readMainModuleSync } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -37,7 +38,7 @@ test("the outbox is drained before a branch is archived", () => {
 });
 
 test("the Host records the active root branch revision", () => {
-  const host = read("../../python-host/pi_host/store.py");
+  const host = readHostSourceSync();
 
   assert.match(host, /"session\.saveActiveRevision"/);
   assert.match(host, /root = next\(\(m\.get\("id"\) for m in current if m\.get\("role"\) == "user"\)/);
@@ -45,7 +46,7 @@ test("the Host records the active root branch revision", () => {
 });
 
 test("a transcript rewrite keeps each message's owning turn", () => {
-  const host = read("../../python-host/pi_host/store.py");
+  const host = readHostSourceSync();
 
   assert.match(host, /def _rewrite_session_messages\(/);
   assert.match(host, /previous_turns = \{/);
