@@ -4,6 +4,7 @@ import inspect
 
 from pi_host.admission import AdmissionMixin
 from pi_host.capabilities import CapabilityMixin
+from pi_host.collaboration import CollaborationMixin
 from pi_host.mcp_servers import McpServerMixin
 from pi_host.plans import PlanMixin
 from pi_host.scheduled import ScheduledTaskMixin
@@ -14,6 +15,7 @@ from pi_host.tool_execution import ToolExecutionMixin
 MIXINS = (
     AdmissionMixin,
     CapabilityMixin,
+    CollaborationMixin,
     McpServerMixin,
     PlanMixin,
     ScheduledTaskMixin,
@@ -56,6 +58,8 @@ def test_store_domains_are_not_copied_back_into_the_store() -> None:
         "renew_turn_lease",
         "_skill_mutation",
         "_agent_mutation",
+        "_collaboration_send",
+        "_collaboration_spawn",
     )
     for name in entry_points:
         assert inspect.getattr_static(HostStore, name) is owner_of(name), (
