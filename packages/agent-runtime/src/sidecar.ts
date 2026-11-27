@@ -14,10 +14,9 @@ import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import {
   DesktopAgentRuntime,
   type PluginToolDef,
-  type RuntimePrompt,
-  type RuntimePromptAttachment,
   type RuntimeProviderConfig,
 } from "./runtime.js";
+import type { RuntimePrompt, RuntimePromptAttachment } from "./runtime-prompt.js";
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
 import type { SessionMessageOrigin, TrustedExtensionSpec } from "@pi-desktop/shared";
 import type { ProjectInstructions } from "./project-instructions.js";

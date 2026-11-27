@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionReferenceBlock } from "./runtime.js";
+import { sessionReferenceBlock } from "./runtime-prompt.js";
 
 describe("session reference blocks", () => {
   it("quotes a referenced conversation with its identity", () => {

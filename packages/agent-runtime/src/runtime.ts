@@ -9,7 +9,16 @@ import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-executio
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
 import { orderSystemRows, SystemTranscriptJournal } from "./system-transcript-journal.js";
-import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";
+import {
+  buildEnterModeTool,
+  buildSubmitTool,
+  enterToolKind,
+  modeLabel,
+  modeTransitionToolNames,
+  submitToolKind,
+  submitToolNames,
+  type ProposalToolContext,
+} from "./proposal-tools.js";
 import { accountModelStream } from "./request-usage.js";
 import { modeToolDenial, retainModeToolDeclaration, withModeExecutionGuard } from "./mode-tool-access.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
@@ -304,123 +313,12 @@ import {
 
 export type { RuntimeProviderConfig } from "./provider-binding.js";
 
-export type RuntimePromptAttachment = Omit<AgentPromptAttachment, "kind"> & {
-  /**
-   * `session` is written by Electron main for a resolved
-   * `pi-desktop://session/<id>` reference; the renderer never sends it.
-   */
-  kind: AgentPromptAttachment["kind"] | "session";
-  /** Base64 payload is transient and only crosses the sidecar for this turn. */
-  data?: string;
-  /** Bounded excerpt of a referenced conversation (`kind: "session"`). */
-  text?: string;
-};
-
-export type RuntimePrompt = {
-  text: string;
-  /** Explicit user selection, resolved against the host-provided tool catalog. */
-  mcpServerIds?: string[];
-  mcpToolNames?: string[];
-  sessionMessage?: SessionMessageOrigin;
-  attachments?: RuntimePromptAttachment[];
-};
-
-/**
- * The user's own words plus one quoted block per referenced conversation. The
- * visible prompt is never rewritten: references are additive, and the model
- * must receive this text — a reference accounted for by compaction but absent
- * from the provider request would be context the user never got.
- */
-function promptText(input: RuntimePrompt): string {
-  const references = (input.attachments ?? [])
-    .map((attachment) => sessionReferenceBlock(attachment))
-    .filter((block): block is string => block !== null);
-  return references.length
-    ? `${input.text}\n\n${references.join("\n\n")}`.trim()
-    : input.text;
-}
-
-/** One provider image block for an attachment whose bytes crossed this turn. */
-function promptImageBlock(attachment: RuntimePromptAttachment): ImageContent {
-  return {
-    type: "image" as const,
-    data: attachment.data!,
-    mimeType: attachment.mimeType || "image/png",
-  };
-}
-
-/** Attachments carrying image bytes this call may inline for the model. */
-function promptImages(input: RuntimePrompt): RuntimePromptAttachment[] {
-  return (input.attachments ?? []).filter(
-    (attachment) =>
-      attachment.kind === "image" &&
-      typeof attachment.data === "string" &&
-      attachment.data.length > 0,
-  );
-}
-
-/**
- * The prompt the model receives. An image the user placed between words carries
- * the `@path` the Composer serialized, so it becomes a block at that position
- * instead of following every text block (the pre-placement behavior, which is
- * still what an image without an `inlinePath` gets).
- */
-function promptContent(input: string | RuntimePrompt): UserMessage["content"] {
-  if (typeof input === "string") return input;
-  const text = promptText(input);
-  const images = promptImages(input);
-  if (!images.length) return text;
-  const { parts, trailing } = splitInlineContent(text, images);
-  const blocks: Array<{ type: "text"; text: string } | ImageContent> = parts.flatMap(
-    (part): Array<{ type: "text"; text: string } | ImageContent> =>
-      part.kind === "text"
-        ? part.text
-          ? [{ type: "text" as const, text: part.text }]
-          : []
-        : [promptImageBlock(part.attachment)],
-  );
-  blocks.push(...trailing.map(promptImageBlock));
-  return blocks;
-}
-
-function runtimeAttachmentFromMessage(
-  attachment: MessageAttachment,
-  data?: string,
-): RuntimePromptAttachment {
-  return {
-    path: attachment.ref,
-    name: attachment.name,
-    kind: attachment.kind,
-    ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
-    ...(attachment.size !== undefined ? { size: attachment.size } : {}),
-    ...(attachment.text ? { text: attachment.text } : {}),
-    // Recorded placement: the message content names this image at that spot, so
-    // the restored prompt keeps the block there too.
-    ...(attachment.inlinePath ? { inlinePath: attachment.inlinePath } : {}),
-    ...(data ? { data } : {}),
-  };
-}
-
-/** Attribute-safe text: a session title may contain quotes or angle brackets. */
-function escapeAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-/**
- * A referenced conversation travels with the user's message as one delimited
- * block: it is quoted context, not the user's own words (a session link in the
- * draft produced it), so the model reads it as reference material.
- */
-export function sessionReferenceBlock(attachment: RuntimePromptAttachment): string | null {
-  const text = attachment.text?.trim();
-  if (!text) return null;
-  const title = escapeAttribute(attachment.name || attachment.path);
-  return `<session_reference name="${title}" session="${escapeAttribute(attachment.path)}">\n${text}\n</session_reference>`;
-}
+import {
+  promptContent,
+  runtimeAttachmentFromMessage,
+  type RuntimePrompt,
+  type RuntimePromptAttachment,
+} from "./runtime-prompt.js";
 
 // pi-ai's adapter retry is disabled here so setup and mid-stream 429s share
 // one runtime-owned budget instead of multiplying nested retry loops.
@@ -768,45 +666,6 @@ const AGENT_CORE_TOOL_NAMES = new Set([
 const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
 
-
-/** Tools that ask the host to switch this session into a contract mode (D198). */
-const ENTER_TOOL_NAMES: Record<ProposalKind, string> = {
-  plan: "EnterPlanMode",
-  goal: "EnterGoalMode",
-};
-/** Tools that submit a contract of one kind for approval (D198). */
-const SUBMIT_TOOL_NAMES: Record<ProposalKind, string> = {
-  plan: "SubmitPlan",
-  goal: "SubmitGoal",
-};
-/**
- * Every mode transition must be the only call in its assistant message, so the
- * host commits one durable mode change per tool-call batch.
- */
-const MODE_TRANSITION_TOOL_NAMES = new Set([
-  ...Object.values(ENTER_TOOL_NAMES),
-  ...Object.values(SUBMIT_TOOL_NAMES),
-]);
-
-function enterToolKind(name: string): ProposalKind | undefined {
-  return name === ENTER_TOOL_NAMES.plan
-    ? "plan"
-    : name === ENTER_TOOL_NAMES.goal
-      ? "goal"
-      : undefined;
-}
-
-function submitToolKind(name: string): ProposalKind | undefined {
-  return name === SUBMIT_TOOL_NAMES.plan
-    ? "plan"
-    : name === SUBMIT_TOOL_NAMES.goal
-      ? "goal"
-      : undefined;
-}
-
-function modeLabel(mode: Mode): string {
-  return mode === "plan" ? "Plan" : mode === "goal" ? "Goal" : "Agent";
-}
 
 type ToolCatalogEntry = {
   name: string;
@@ -2699,14 +2558,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const toolCalls = (context.assistantMessage.content as Array<{ type?: string }>).filter(
       (block) => block.type === "toolCall",
     );
-    const transition = MODE_TRANSITION_TOOL_NAMES.has(context.toolCall.name);
+    const transition = modeTransitionToolNames.has(context.toolCall.name);
     const transitionInBatch = toolCalls.some((block) =>
-      MODE_TRANSITION_TOOL_NAMES.has((block as { name?: string }).name ?? ""),
+      modeTransitionToolNames.has((block as { name?: string }).name ?? ""),
     );
     if (transitionInBatch && toolCalls.length !== 1) {
       return {
         block: true,
-        reason: `${[...MODE_TRANSITION_TOOL_NAMES].join(", ")} must be the only tool call in the assistant message.`,
+        reason: `${[...modeTransitionToolNames].join(", ")} must be the only tool call in the assistant message.`,
       };
     }
     if (!transition) {
@@ -4229,7 +4088,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       "Bash",
       ASK_TOOL_NAME,
       CONTEXT_COMPACTION_TOOL_NAME,
-      SUBMIT_TOOL_NAMES[kind],
+      submitToolNames[kind],
     ]).has(name);
   }
 
@@ -4237,7 +4096,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return (
       name === CONTEXT_COMPACTION_TOOL_NAME ||
       retainModeToolDeclaration(name) ||
-      MODE_TRANSITION_TOOL_NAMES.has(name) ||
+      modeTransitionToolNames.has(name) ||
       // The whole delegation lifecycle stays in the core set rather than the
       // on-demand catalog: a capability the model has to go looking for is one
       // it will not use, and delegation is worth the extra schemas per request.
@@ -4358,42 +4217,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     };
   }
 
-  private buildEnterModeTool(kind: ProposalKind): AgentTool {
-    const name = ENTER_TOOL_NAMES[kind];
-    const label = modeLabel(kind);
+  /** What the proposal tools in ./proposal-tools.ts need from this turn. */
+  private get proposalToolContext(): ProposalToolContext {
     return {
-      name,
-      label: `Enter ${label} Mode`,
-      description:
-        kind === "plan"
-          ? "Switch this same agent into Plan mode after the host confirms the durable session transition. Use when the user wants to agree on the implementation steps before any change is made."
-          : "Switch this same agent into Goal mode after the host confirms the durable session transition. Use when the user states an outcome and wants you to agree on the goal and its acceptance criteria, then reach it autonomously.",
-      parameters: Type.Object({}),
-      executionMode: "sequential",
-      execute: async (toolCallId) => {
-        await this.host.call("plans.enter", {
-          sessionId: this.sessionId,
-          turnId: this.turnId,
-          toolCallId,
-          kind,
-        });
-        // The host is authoritative. Rebuild the live prompt and tool set only
-        // after plans.enter has committed the new mode.
-        this.setMode(kind);
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                kind === "plan"
-                  ? "Plan mode is active. Inspect the workspace, formulate the plan, then call SubmitPlan for approval."
-                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal for approval.",
-            },
-          ],
-          details: { mode: kind, kind, planningState: "planning" },
-        };
-      },
+      host: this.host,
+      sessionId: this.sessionId,
+      turnId: this.turnId,
+      setMode: (mode) => this.setMode(mode),
+      setPlanningState: (state, details) => this.setPlanningState(state, details),
     };
+  }
+
+  private buildEnterModeTool(kind: ProposalKind): AgentTool {
+    return buildEnterModeTool(kind, this.proposalToolContext);
   }
 
   /** Provider a delegate runs on: the definition's pin resolved by Electron
@@ -6110,143 +5946,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private buildSubmitTool(kind: ProposalKind): AgentTool {
-    const name = SUBMIT_TOOL_NAMES[kind];
-    return {
-      name,
-      label: kind === "plan" ? "Submit plan" : "Submit goal",
-      description:
-        kind === "plan"
-          ? "Submit one new complete Markdown implementation plan for user approval. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the plan and submit a new full snapshot in this turn. Do not use this until the plan is concrete."
-          : "Submit one new complete Markdown goal contract for user approval: the outcome to reach, the acceptance criteria that prove it, and the boundaries you must not cross. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the contract and submit a new full snapshot in this turn. Do not use this until the goal is unambiguous and every criterion is checkable.",
-      parameters: Type.Object({
-        title: Type.String({
-          description:
-            kind === "plan"
-              ? "A concise title for the implementation plan."
-              : "A concise title naming the goal.",
-        }),
-        markdown: Type.String({
-          description:
-            kind === "plan"
-              ? "The exact Markdown implementation plan, including files, behavior, and validation."
-              : "The exact Markdown goal contract, with a Goal section, an Acceptance criteria section of objectively checkable items, and a Boundaries section. Describe outcomes, not implementation steps.",
-        }),
-        question: Type.String({
-          description:
-            kind === "plan"
-              ? "The question or decision the user should answer when approving this plan."
-              : "The question or decision the user should answer when approving this goal contract.",
-        }),
-      }),
-      executionMode: "sequential",
-      execute: async (toolCallId, params) => {
-        const title =
-          isRecord(params) && typeof params.title === "string"
-            ? params.title.trim()
-            : "";
-        const markdown =
-          isRecord(params) && typeof params.markdown === "string"
-            ? params.markdown
-            : "";
-        const question =
-          isRecord(params) && typeof params.question === "string"
-            ? params.question.trim()
-            : "";
-        if (!title || !markdown.trim() || !question) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${name} requires non-empty title, markdown, and question.`,
-              },
-            ],
-            details: { errorCode: "PLAN_INVALID_ARGUMENT" },
-            isError: true,
-          };
-        }
-        let result: { status?: string; proposal?: PlanProposal };
-        try {
-          result = await this.host.call("plans.submit", {
-            sessionId: this.sessionId,
-            // This is the durable host turn ID passed into the runtime for the
-            // current prompt, not a newly generated provider-side identifier.
-            turnId: this.turnId,
-            toolCallId,
-            kind,
-            title,
-            markdown,
-            question,
-          });
-        } catch (error) {
-          const recovery = planWorkspaceRequiredResult(error);
-          if (recovery) return recovery;
-          const errorCode =
-            (error as { data?: { errorCode?: string } })?.data?.errorCode ??
-            "PLAN_SUBMIT_FAILED";
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${modeLabel(kind)} submission failed: ${errorCode}`,
-              },
-            ],
-            details: { errorCode },
-            isError: true,
-            terminate: true,
-          };
-        }
-
-        const proposal = result.proposal;
-        if (
-          result.status !== "pending" ||
-          !proposal ||
-          typeof proposal.id !== "string" ||
-          !proposal.artifact ||
-          typeof proposal.artifact.relativePath !== "string" ||
-          typeof proposal.artifact.sha256 !== "string" ||
-          typeof proposal.artifact.sizeBytes !== "number"
-        ) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${modeLabel(kind)} submission returned an invalid proposal.`,
-              },
-            ],
-            details: { errorCode: "PLAN_SUBMIT_FAILED" },
-            isError: true,
-            terminate: true,
-          };
-        }
-
-        this.setPlanningState("awaiting_approval", {
-          kind,
-          proposalId: proposal.id,
-          title: proposal.title || title,
-          markdown: proposal.markdown || markdown,
-          question: proposal.question || question,
-          artifact: proposal.artifact,
-          version: proposal.version,
-          plan: proposal.markdown || markdown,
-          executionId: proposal.executionId,
-          executionState: proposal.executionState,
-          proposal,
-        });
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                kind === "plan"
-                  ? "Plan submitted for approval. Execution will begin only after approval."
-                  : "Goal contract submitted for approval. Autonomous execution will begin only after approval.",
-            },
-          ],
-          details: { proposal },
-          terminate: true,
-        };
-      },
-    };
+    return buildSubmitTool(kind, this.proposalToolContext);
   }
 
   private normalizeAskQuestions(params: unknown): AskToolQuestion[] | undefined {
