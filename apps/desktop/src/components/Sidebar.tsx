@@ -1742,16 +1742,12 @@ export function Sidebar({
                 icon: <IconCopy size={14} />,
                 onSelect: () => void copyConversationId(session),
               }),
-              ...(!false
-                ? [
-                    sidebarMenuAction({
-                      id: "copy-session-path",
-                      label: t("nav.copySessionPath"),
-                      icon: <IconFolder size={14} />,
-                      onSelect: () => void copySessionPath(session),
-                    }),
-                  ]
-                : []),
+              sidebarMenuAction({
+                id: "copy-session-path",
+                label: t("nav.copySessionPath"),
+                icon: <IconFolder size={14} />,
+                onSelect: () => void copySessionPath(session),
+              }),
               sidebarMenuAction({
                 id: "copy-session-link",
                 label: t("nav.copySessionLink"),
@@ -1760,7 +1756,7 @@ export function Sidebar({
               }),
             ],
           }),
-          ...(settings?.developerMode === true && !false
+          ...(settings?.developerMode === true
             ? [
                 sidebarMenuAction({
                   id: "open-session-path",
@@ -2139,9 +2135,9 @@ export function Sidebar({
         key={session.id}
         className={`thread-item ${active ? "active" : ""} ${archived ? "archived" : ""} ${draggingSessionId === session.id ? "is-dragging" : ""} ${selectedIds.has(session.id) ? "selected" : ""}`}
         data-sidebar-session-row={session.id}
-        draggable={!running && !false}
+        draggable={!running}
         onDragStart={(event) => {
-          if (running || false) {
+          if (running) {
             event.preventDefault();
             return;
           }

@@ -77,7 +77,6 @@ export type PythonReadTurnOptions = {
   resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
 };
 
-/** Isolated development route; normal desktop registration does not enable it. */
 export class PythonReadTurn {
   private readonly options: {
     client: PythonHostClient;
