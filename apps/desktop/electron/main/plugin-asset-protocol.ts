@@ -1,3 +1,4 @@
+import { pluginProtocolNotFound } from "./plugin-protocol-response.ts";
 import { protocol, type CustomScheme } from "electron";
 import { THEME_ASSET_SCHEME } from "@pi-desktop/plugin-sdk";
 
@@ -32,13 +33,6 @@ function mimeTypeFor(assetPath: string): string | null {
   return MIME_TYPES[extension] ?? null;
 }
 
-function notFound(): Response {
-  return new Response("not found", {
-    status: 404,
-    headers: { "content-type": "text/plain", "x-content-type-options": "nosniff" },
-  });
-}
-
 /**
  * Privileges the scheme is reserved with, before the app is ready, by
  * `registerPluginSchemes`.
@@ -65,7 +59,7 @@ export function installPluginAssetProtocol(resolve: PluginAssetResolver): void {
     try {
       url = new URL(request.url);
     } catch {
-      return notFound();
+      return pluginProtocolNotFound();
     }
     // Plugin ids are `[a-z0-9]` dotted namespaces, so the host survives the URL
     // parser's lowercasing unchanged.
@@ -74,18 +68,18 @@ export function installPluginAssetProtocol(resolve: PluginAssetResolver): void {
     try {
       assetPath = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
     } catch {
-      return notFound();
+      return pluginProtocolNotFound();
     }
-    if (!pluginId || !assetPath) return notFound();
+    if (!pluginId || !assetPath) return pluginProtocolNotFound();
     const mime = mimeTypeFor(assetPath);
-    if (!mime) return notFound();
+    if (!mime) return pluginProtocolNotFound();
     let body: Uint8Array | null;
     try {
       body = resolve(pluginId, assetPath);
     } catch {
-      return notFound();
+      return pluginProtocolNotFound();
     }
-    if (!body) return notFound();
+    if (!body) return pluginProtocolNotFound();
     const bytes = new Uint8Array(body);
     return new Response(bytes, {
       status: 200,

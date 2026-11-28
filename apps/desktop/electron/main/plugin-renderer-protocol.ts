@@ -1,3 +1,4 @@
+import { pluginProtocolNotFound } from "./plugin-protocol-response.ts";
 import { protocol, type CustomScheme } from "electron";
 import { readFileSync } from "node:fs";
 import { PLUGIN_RENDERER_SCHEME } from "@pi-desktop/plugin-sdk";
@@ -61,13 +62,6 @@ function mimeTypeFor(requestPath: string): string | null {
   return MIME_TYPES[extension] ?? null;
 }
 
-function notFound(): Response {
-  return new Response("not found", {
-    status: 404,
-    headers: { "content-type": "text/plain", "x-content-type-options": "nosniff" },
-  });
-}
-
 /**
  * Privileges the scheme is reserved with, before the app is ready, by
  * `registerPluginSchemes`.
@@ -92,12 +86,12 @@ export function installPluginRendererProtocol(resolve: PluginRendererSourceResol
   protocol.handle(PLUGIN_RENDERER_SCHEME, (request) => {
     // A renderer module is fetched, never posted to; anything but a read is a
     // caller that has gone wrong rather than a plugin that needs the verb.
-    if (request.method !== "GET") return notFound();
+    if (request.method !== "GET") return pluginProtocolNotFound();
     let url: URL;
     try {
       url = new URL(request.url);
     } catch {
-      return notFound();
+      return pluginProtocolNotFound();
     }
     // Plugin ids are `[a-z0-9]` dotted namespaces, so the host survives the URL
     // parser's lowercasing unchanged.
@@ -106,19 +100,19 @@ export function installPluginRendererProtocol(resolve: PluginRendererSourceResol
     try {
       pathname = decodeURIComponent(url.pathname);
     } catch {
-      return notFound();
+      return pluginProtocolNotFound();
     }
     const parsed = parseRendererRequestPath(pathname);
-    if (!pluginId || !parsed) return notFound();
+    if (!pluginId || !parsed) return pluginProtocolNotFound();
     const mime = mimeTypeFor(parsed.requestPath);
-    if (!mime) return notFound();
+    if (!mime) return pluginProtocolNotFound();
     const absolute = resolve(pluginId, parsed.generation, parsed.requestPath);
-    if (!absolute) return notFound();
+    if (!absolute) return pluginProtocolNotFound();
     let body: Buffer;
     try {
       body = readFileSync(absolute);
     } catch {
-      return notFound();
+      return pluginProtocolNotFound();
     }
     // Copy into a plain view: `Buffer` is a `Uint8Array` subtype that the DOM
     // `BodyInit` union does not accept, and this tsconfig loads both libs.
