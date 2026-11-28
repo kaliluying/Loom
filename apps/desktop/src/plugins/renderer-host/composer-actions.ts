@@ -4,6 +4,7 @@
  * draft, then the draft bridge, which owns everything that does. None of them
  * leaves the renderer.
  */
+import { isRecord } from "@pi-desktop/shared";
 import {
   PLUGIN_ATTACHMENT_MAX_BYTES,
   PLUGIN_DRAFT_MARK_CHAR,
@@ -45,10 +46,6 @@ function invalid(message: string): never {
 function onlyKeys(payload: Record<string, unknown>, action: string, keys: readonly string[]): void {
   const extra = Object.keys(payload).find((key) => !keys.includes(key));
   if (extra !== undefined) invalid(`${action} takes no ${JSON.stringify(extra)}`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function insertTextInput(payload: Record<string, unknown>): string {

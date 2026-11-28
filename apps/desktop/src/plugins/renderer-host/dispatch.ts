@@ -12,6 +12,7 @@
  * every later dispatch and rejects the calls still in flight, so a late
  * answer never reaches the components of an unloaded plugin.
  */
+import { isRecord } from "@pi-desktop/shared";
 import {
   PLUGIN_RENDERER_ACTIONS,
   type PluginRendererActionName,
@@ -47,10 +48,6 @@ export type DispatchChannel = {
 
 function describe(value: unknown): string {
   return typeof value === "string" ? JSON.stringify(value) : typeof value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The JSON reading of `args`, which is exactly what the plugin receives. */
