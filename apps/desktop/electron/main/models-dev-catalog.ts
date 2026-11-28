@@ -11,7 +11,7 @@ import {
   type Provider,
 } from "@earendil-works/pi-ai";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import { PI_VENDOR_ALIASES, relayFamilyPublisher, settingsOperationMetadata } from "./pi-model-metadata.ts";
+import { PI_VENDOR_ALIASES, relayFamilyPublisher, settingsOperationMetadata, withoutDeploymentSuffix } from "./pi-model-metadata.ts";
 import {
   MODEL_VENDOR_PREFIXES,
   NAMED_ENDPOINT_PRESETS,
@@ -1254,29 +1254,6 @@ function leafKey(id: string): string {
  * dated releases, `asr` or `pro` name distinct models and are deliberately
  * absent: they must keep their own records or stay unmatched.
  */
-const RELAY_DEPLOYMENT_SUFFIXES: ReadonlySet<string> = new Set([
-  "test",
-  "staging",
-  "canary",
-  "dev",
-  "1m",
-  "2m",
-  "4m",
-  "32k",
-  "64k",
-  "128k",
-  "200k",
-  "256k",
-  "512k",
-]);
-
-/** The id without one whitelisted trailing label, or undefined when it has none. */
-function relayDeploymentSuffixStrip(value: string): string | undefined {
-  const match = /^(.*)[-_:]([a-z0-9]+)$/i.exec(value);
-  if (!match || !RELAY_DEPLOYMENT_SUFFIXES.has(match[2].toLowerCase())) return undefined;
-  return match[1];
-}
-
 /**
  * Notation aliases of a versioned leaf: `4.5` reads as `4-5` and back. A relay
  * may name a generation in either spelling; each alias is checked as a whole
@@ -1308,7 +1285,7 @@ function relayNotationCandidates(requested: string): string[] {
   push(leaf);
   push(dotsToDashes(leaf));
   push(dashesToDots(leaf));
-  const base = relayDeploymentSuffixStrip(leaf);
+  const base = withoutDeploymentSuffix(leaf);
   if (base) {
     push(base);
     push(dotsToDashes(base));
