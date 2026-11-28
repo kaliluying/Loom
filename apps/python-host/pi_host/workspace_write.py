@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .workspace_result import workspace_tool_result
+
 import hashlib
 import json
 import os
@@ -190,7 +192,7 @@ def execute_write(
                     "reason": "idempotency_conflict" if isinstance(error, RuntimeError) else "invalid_scope_or_policy",
                 })
             if failure is None:
-                unknown = _result("unknown_outcome", "TOOL_UNKNOWN_OUTCOME",
+                unknown = workspace_tool_result("unknown_outcome", "TOOL_UNKNOWN_OUTCOME",
                                   "Unknown Outcome: Write may have occurred. Do not replay this operation.")
                 unknown["eventRevision"] = store._append_event("audit.write", session_id, audit)
                 # This reservation must commit before touching the workspace.
@@ -202,7 +204,7 @@ def execute_write(
             raise failure
         try:
             _atomic_replace(path, data, cancelled)
-            result = _result("succeeded", "", "Workspace file written.")
+            result = workspace_tool_result("succeeded", "", "Workspace file written.")
             result["sha256"] = hashlib.sha256(data).hexdigest()
             result["size"] = len(data)
             result["tag"] = tag_of_bytes(data)
@@ -210,9 +212,9 @@ def execute_write(
         except UnknownWriteOutcome:
             result = unknown
         except InterruptedError:
-            result = _result("cancelled", "TOOL_ABORTED", "Write cancelled before file replacement.")
+            result = workspace_tool_result("cancelled", "TOOL_ABORTED", "Write cancelled before file replacement.")
         except (OSError, ValueError):
-            result = _result("failed", "TOOL_FAILED", "Write failed before file replacement.")
+            result = workspace_tool_result("failed", "TOOL_FAILED", "Write failed before file replacement.")
         try:
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
@@ -248,6 +250,3 @@ def execute_write(
             ).fetchone()["result_json"])
 
 
-def _result(status: str, code: str, text: str) -> dict:
-    return {"status": status, "errorCode": code, "content": [{"kind": "text", "text": text}],
-            "truncated": False, "sha256": ""}

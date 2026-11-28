@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .workspace_result import workspace_tool_result
+
 import hashlib
 import json
 import os
@@ -569,40 +571,40 @@ def execute_edit(
                         raise EditError("EDIT_LINES_UNSEEN", f"anchors reference lines never displayed ({', '.join(map(str, unseen))})")
             destination = _validate_destination(root, move, path, store._protected_paths) if move else None
             data = encode_text(updated, ending, bom, utf16)
-            unknown = _result("unknown_outcome", "TOOL_UNKNOWN_OUTCOME", "Unknown Outcome: Edit may have occurred. Do not replay this operation.")
+            unknown = workspace_tool_result("unknown_outcome", "TOOL_UNKNOWN_OUTCOME", "Unknown Outcome: Edit may have occurred. Do not replay this operation.")
             result = unknown
             store._connection.execute("INSERT INTO idempotency VALUES (?, ?, ?, ?)",
                 (session_id, idempotency_key, request_hash, store._json(result)))
         except EditError as error:
-            result = _result("failed", error.code, str(error))
+            result = workspace_tool_result("failed", error.code, str(error))
             store._connection.execute("INSERT INTO idempotency VALUES (?, ?, ?, ?)",
                 (session_id, idempotency_key, request_hash, store._json(result)))
             return result
     try:
         if deleted:
             _remove_edit_file(path, expected_snapshot, cancelled)
-            result = _result("succeeded", "", "Workspace file deleted.")
+            result = workspace_tool_result("succeeded", "", "Workspace file deleted.")
             result.update({"deleted": True, "ops": ops})
         elif destination is not None:
             _atomic_edit_move(path, destination, expected_snapshot, data, cancelled)
-            result = _result("succeeded", "", "Workspace file moved.")
+            result = workspace_tool_result("succeeded", "", "Workspace file moved.")
             result.update({"path": str(args["path"]), "movedFrom": str(args["path"]),
                            "tag": tag_of_bytes(data), "header": section_header(str(args["path"]), tag_of_bytes(data)),
                            "ops": ops, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
             result["path"] = str(destination.relative_to(root))
         else:
             _atomic_edit_replace(path, expected_snapshot, data, cancelled)
-            result = _result("succeeded", "", "Workspace file edited.")
+            result = workspace_tool_result("succeeded", "", "Workspace file edited.")
             result.update({"tag": tag_of_bytes(data), "header": section_header(str(args["path"]), tag_of_bytes(data)),
                            "ops": ops, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
     except UnknownWriteOutcome:
-        result = unknown if "unknown" in locals() else _result("unknown_outcome", "TOOL_UNKNOWN_OUTCOME", "Unknown Outcome: Edit may have occurred. Do not replay this operation.")
+        result = unknown if "unknown" in locals() else workspace_tool_result("unknown_outcome", "TOOL_UNKNOWN_OUTCOME", "Unknown Outcome: Edit may have occurred. Do not replay this operation.")
     except InterruptedError:
-        result = _result("cancelled", "TOOL_ABORTED", "Edit cancelled before file replacement.")
+        result = workspace_tool_result("cancelled", "TOOL_ABORTED", "Edit cancelled before file replacement.")
     except EditError as error:
-        result = _result("failed", error.code, str(error))
+        result = workspace_tool_result("failed", error.code, str(error))
     except (OSError, UnicodeError):
-        result = _result("failed", "TOOL_FAILED", "Edit failed before file replacement.")
+        result = workspace_tool_result("failed", "TOOL_FAILED", "Edit failed before file replacement.")
     with store._lock, store._connection:
         store._connection.execute("BEGIN IMMEDIATE")
         if result["status"] == "succeeded" and "tag" in result:
@@ -631,6 +633,3 @@ def execute_edit(
     return result
 
 
-def _result(status: str, code: str, text: str) -> dict:
-    return {"status": status, "errorCode": code, "content": [{"kind": "text", "text": text}],
-            "truncated": False, "sha256": ""}
