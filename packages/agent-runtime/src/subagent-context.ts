@@ -51,7 +51,7 @@ import { createCompactionSummaryMessage, type CompactionSummaryMessage } from ".
 import type { CompactionSettings, Entry, MessageEntry } from "./pi-runtime-types.js";
 import type { UsageObserver } from "./request-usage.js";
 import { ESTIMATED_TEXT_CHARS_PER_TOKEN } from "./pi-runtime-estimates.js";
-import { pruneOrphanToolResults } from "./compaction-tail.js";
+import { pruneOrphanToolResults, userMessageTextForCheckpoint } from "./compaction-tail.js";
 import { withCompactionRequestHeaders } from "./compaction-request.js";
 import {
   DEFAULT_MAX_TOKENS,
@@ -453,7 +453,7 @@ function truncateDelegateUserMessage(
   message: UserMessage,
   tokenBudget: number,
 ): UserMessage {
-  const text = delegateUserMessageText(message);
+  const text = userMessageTextForCheckpoint(message);
   const maxChars = Math.max(
     1,
     Math.floor(tokenBudget * ESTIMATED_TEXT_CHARS_PER_TOKEN),
@@ -477,17 +477,6 @@ function truncateDelegateUserMessage(
 }
 
 /** Flatten a user message the way the session's checkpoint truncation does. */
-function delegateUserMessageText(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .map((block) =>
-      block.type === "text"
-        ? block.text
-        : `[${block.type} content omitted from checkpoint]`,
-    )
-    .join("\n");
-}
-
 /** The summary prompt must fit beside the model's own output budget. */
 function delegateSummaryInputExceedsBudget(
   input: CompactionSummaryInput,

@@ -295,6 +295,7 @@ import {
   COMPACTION_RETAINED_TAIL_SHAPE,
   replayRetainedTail,
   selectRecentTail,
+  userMessageTextForCheckpoint,
 } from "./compaction-tail.js";
 import {
   mergeProviderHeaders,
@@ -1302,17 +1303,6 @@ function truncateTextForCheckpoint(text: string, maxChars: number): string {
  * budget. Images and other non-text blocks are named rather than kept: a
  * checkpoint that carried them would spend its whole budget on one of them.
  */
-function userMessageTextForCheckpoint(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .map((block) =>
-      block.type === "text"
-        ? block.text
-        : `[${block.type} content omitted from checkpoint]`,
-    )
-    .join("\n");
-}
-
 function truncateUserMessageForCheckpoint(
   message: UserMessage,
   tokenBudget: number,
