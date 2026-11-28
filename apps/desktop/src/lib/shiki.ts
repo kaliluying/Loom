@@ -1,3 +1,4 @@
+import { subscribeStore } from "./store-subscription.ts";
 import type {
   GrammarState,
   HighlighterCore,
@@ -156,10 +157,7 @@ function notify() {
 }
 
 export function subscribeHighlighter(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return subscribeStore(listeners, listener);
 }
 
 /** Monotonic readiness counter — snapshot for useSyncExternalStore. */
