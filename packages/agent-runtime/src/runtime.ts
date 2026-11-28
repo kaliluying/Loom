@@ -182,12 +182,13 @@ import {
   estimateTokens,
 } from "./pi-runtime-estimates.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
-import type {
-  CompactionEntry,
-  CompactionPreparation,
-  CompactionSettings,
-  Entry,
-  MessageEntry,
+import {
+  emptyFileOperations,
+  type CompactionEntry,
+  type CompactionPreparation,
+  type CompactionSettings,
+  type Entry,
+  type MessageEntry,
 } from "./pi-runtime-types.js";
 import {
   initialSystemTranscript,
@@ -539,9 +540,6 @@ function stripCompactionFallbackNotice(
  * file lists: the last chunk carries the real ones, so a chained summary names
  * each file once.
  */
-function emptyFileOps(): CompactionPreparation["fileOps"] {
-  return { read: new Set(), written: new Set(), edited: new Set() };
-}
 /** Path-scoped rules are best-effort and must not stall a file tool turn. */
 export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = 2_000;
 const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
@@ -7340,7 +7338,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           turnPrefixMessages: [],
           isSplitTurn: false,
           previousSummary: summary,
-          fileOps: last ? preparation.fileOps : emptyFileOps(),
+          fileOps: last ? preparation.fileOps : emptyFileOperations(),
         },
         signal,
       );

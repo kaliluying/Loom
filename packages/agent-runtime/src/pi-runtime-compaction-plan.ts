@@ -8,14 +8,15 @@ import {
   buildContextEntries,
   sessionEntryToContextMessages,
 } from "./session-context.js";
-import type {
-  CompactionPreparation,
-  CompactionSettings,
-  Entry,
-  FileOperations,
-  Result,
+import {
+  CompactionError,
+  emptyFileOperations,
+  type CompactionPreparation,
+  type CompactionSettings,
+  type Entry,
+  type FileOperations,
+  type Result,
 } from "./pi-runtime-types.js";
-import { CompactionError } from "./pi-runtime-types.js";
 
 export type CutPoint = {
   firstKeptEntryIndex: number;
@@ -109,10 +110,6 @@ export function findCutPoint(
   };
 }
 
-function createFileOperations(): FileOperations {
-  return { read: new Set(), written: new Set(), edited: new Set() };
-}
-
 function collectMessageFileOperations(message: AgentMessage, fileOps: FileOperations): void {
   if (message.role !== "assistant" || !Array.isArray(message.content)) return;
   for (const block of message.content) {
@@ -133,7 +130,7 @@ function collectFileOperations(
   entries: Entry[],
   previousCompactionIndex: number,
 ): FileOperations {
-  const fileOps = createFileOperations();
+  const fileOps = emptyFileOperations();
   if (previousCompactionIndex >= 0) {
     const previous = entries[previousCompactionIndex];
     const details = previous?.type === "compaction" ? previous.details : undefined;
