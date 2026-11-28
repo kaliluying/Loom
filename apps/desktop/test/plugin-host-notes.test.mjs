@@ -5,6 +5,7 @@ import {
   childExitLabel,
   childExitUnsigned,
   netFetchAuditEntry,
+  rateWindowExceeded,
 } from "../electron/main/plugin-host-notes.ts";
 
 test("a Windows fault prints as the unsigned code and hex", () => {
@@ -13,6 +14,14 @@ test("a Windows fault prints as the unsigned code and hex", () => {
   assert.equal(childExitLabel(-1073741819), "exit code 3221225477 (0xC0000005)");
   assert.equal(childExitHex(1), undefined);
   assert.equal(childExitLabel(Number.NaN), "exit code unknown");
+});
+
+test("a rate window opens once, then refuses past its budget", () => {
+  const windows = new Map();
+  assert.equal(rateWindowExceeded(windows, "p", 1_000, 10_000, 2), false);
+  assert.equal(rateWindowExceeded(windows, "p", 1_100, 10_000, 2), false);
+  assert.equal(rateWindowExceeded(windows, "p", 1_200, 10_000, 2), true);
+  assert.equal(rateWindowExceeded(windows, "p", 12_000, 10_000, 2), false);
 });
 
 test("retry-after is recorded only on a failed fetch", () => {

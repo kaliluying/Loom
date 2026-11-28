@@ -72,3 +72,21 @@ export function childExitLabel(code: number): string {
   return `exit code ${unsigned}${hex ? ` (${hex})` : ""}`;
 }
 
+export type RateWindow = { windowStart: number; count: number };
+
+/** True once a rolling window has passed its budget. The map is updated in place. */
+export function rateWindowExceeded(
+  windows: Map<string, RateWindow>,
+  key: string,
+  now: number,
+  windowMs: number,
+  maxCount: number,
+): boolean {
+  const current = windows.get(key);
+  if (!current || now - current.windowStart >= windowMs) {
+    windows.set(key, { windowStart: now, count: 1 });
+    return false;
+  }
+  current.count += 1;
+  return current.count > maxCount;
+}

@@ -175,7 +175,7 @@ import {
   resolveWindowBackground,
   resolveWindowCornerRadius,
 } from "./plugin-paths.js";
-import { childExitHex, childExitLabel, childExitUnsigned, netFetchAuditEntry } from "./plugin-host-notes.js";
+import { childExitHex, childExitLabel, childExitUnsigned, netFetchAuditEntry, rateWindowExceeded } from "./plugin-host-notes.js";
 import { validatePluginSettingValue } from "./plugin-settings.js";
 export { readDevPluginDeclaration, resolveInsidePlugin, widenedFsScope } from "./plugin-paths.js";
 
@@ -3392,14 +3392,13 @@ export class PluginRuntime {
 
   /** Rolling publish window per plugin; the first publish opens the window. */
   private busRateExceeded(pluginId: string): boolean {
-    const now = Date.now();
-    const record = this.busRate.get(pluginId);
-    if (!record || now - record.windowStart >= BUS_RATE_WINDOW_MS) {
-      this.busRate.set(pluginId, { windowStart: now, count: 1 });
-      return false;
-    }
-    record.count += 1;
-    return record.count > MAX_BUS_PUBLISH_PER_WINDOW;
+    return rateWindowExceeded(
+      this.busRate,
+      pluginId,
+      Date.now(),
+      BUS_RATE_WINDOW_MS,
+      MAX_BUS_PUBLISH_PER_WINDOW,
+    );
   }
 
   private auditBus(
@@ -3527,14 +3526,13 @@ export class PluginRuntime {
   }
 
   private completeRateExceeded(pluginId: string): boolean {
-    const now = Date.now();
-    const current = this.completeRate.get(pluginId);
-    if (!current || now - current.windowStart >= COMPLETE_RATE_WINDOW_MS) {
-      this.completeRate.set(pluginId, { windowStart: now, count: 1 });
-      return false;
-    }
-    current.count += 1;
-    return current.count > MAX_COMPLETES_PER_WINDOW;
+    return rateWindowExceeded(
+      this.completeRate,
+      pluginId,
+      Date.now(),
+      COMPLETE_RATE_WINDOW_MS,
+      MAX_COMPLETES_PER_WINDOW,
+    );
   }
 
   /**
