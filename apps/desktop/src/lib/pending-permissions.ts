@@ -1,3 +1,4 @@
+import { replaceSessionQueue } from "./session-queue.ts";
 import type { ToolPermissionRequest } from "@pi-desktop/shared";
 
 export type PendingPermission = ToolPermissionRequest;
@@ -16,17 +17,6 @@ export type PendingPermission = ToolPermissionRequest;
  */
 export type PermissionQueues = Record<string, PendingPermission[]>;
 
-function withQueue(
-  queues: PermissionQueues,
-  sessionId: string,
-  queue: PendingPermission[],
-): PermissionQueues {
-  const next = { ...queues };
-  if (queue.length === 0) delete next[sessionId];
-  else next[sessionId] = queue;
-  return next;
-}
-
 /** Append a request, ignoring a duplicate delivery of one already queued. */
 export function enqueuePermission(
   queues: PermissionQueues,
@@ -34,7 +24,7 @@ export function enqueuePermission(
 ): PermissionQueues {
   const queue = queues[permission.sessionId] ?? [];
   if (queue.some((entry) => entry.requestId === permission.requestId)) return queues;
-  return withQueue(queues, permission.sessionId, [...queue, permission]);
+  return replaceSessionQueue(queues, permission.sessionId, [...queue, permission]);
 }
 
 /** The request the session is currently asking about. */
@@ -73,7 +63,7 @@ export function removePermission(
   if (!queue) return queues;
   const remaining = queue.filter((entry) => entry.requestId !== requestId);
   if (remaining.length === queue.length) return queues;
-  return withQueue(queues, sessionId, remaining);
+  return replaceSessionQueue(queues, sessionId, remaining);
 }
 
 /**
@@ -90,7 +80,7 @@ export function removePermissionForToolCall(
   if (!queue) return queues;
   const remaining = queue.filter((entry) => entry.toolCallId !== toolCallId);
   if (remaining.length === queue.length) return queues;
-  return withQueue(queues, sessionId, remaining);
+  return replaceSessionQueue(queues, sessionId, remaining);
 }
 
 /** Forget everything a session had pending (turn ended, session deleted). */

@@ -1,3 +1,4 @@
+import { replaceSessionQueue } from "./session-queue.ts";
 import type { ComposerDraftSnapshot } from "./composer-smart-stop";
 
 export type QueuedPrompt = {
@@ -18,23 +19,12 @@ export type QueuedPromptDirection = "up" | "down";
 
 export type QueuedPrompts = Record<string, QueuedPrompt[]>;
 
-function withSessionQueue(
-  queues: QueuedPrompts,
-  sessionId: string,
-  queue: QueuedPrompt[],
-): QueuedPrompts {
-  const next = { ...queues };
-  if (queue.length === 0) delete next[sessionId];
-  else next[sessionId] = queue;
-  return next;
-}
-
 export function enqueueQueuedPrompt(
   queues: QueuedPrompts,
   item: QueuedPrompt,
 ): QueuedPrompts {
   const queue = queues[item.sessionId] ?? [];
-  return withSessionQueue(queues, item.sessionId, [...queue, item]);
+  return replaceSessionQueue(queues, item.sessionId, [...queue, item]);
 }
 
 export function removeQueuedPrompt(
@@ -47,7 +37,7 @@ export function removeQueuedPrompt(
   const remaining = queue.filter((item) => item.id !== promptId);
   return remaining.length === queue.length
     ? queues
-    : withSessionQueue(queues, sessionId, remaining);
+    : replaceSessionQueue(queues, sessionId, remaining);
 }
 
 /** Optimistic rows the Host has not acknowledged yet. */
@@ -95,7 +85,7 @@ export function promoteQueuedPrompt(
     (max, candidate) => Math.max(max, candidate.priority),
     -1,
   );
-  return withSessionQueue(queues, sessionId, [
+  return replaceSessionQueue(queues, sessionId, [
     ...promoted,
     { ...item, priority: highest + 1 },
     ...waiting,
@@ -123,7 +113,7 @@ export function reorderQueuedPrompt(
   const next = [...queue];
   next[index] = target;
   next[targetIndex] = item;
-  return withSessionQueue(queues, sessionId, next);
+  return replaceSessionQueue(queues, sessionId, next);
 }
 
 export function queuedPromptForSession(
