@@ -6,10 +6,17 @@ import {
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { DelegationRegistry, type DelegationRecord } from "./delegation-registry.js";
 import {
+  DELEGATION_RESUME_PROMPT,
+  MAX_RETAINED_DELEGATIONS,
+  TASKWAIT_DEFAULT_TIMEOUT_SECONDS,
+  TASKWAIT_MAX_TIMEOUT_SECONDS,
+  agentActivityEqual,
   buildDelegationListTool,
   buildDelegationStopTool,
   delegationSummary,
   formatDelegationHeartbeat,
+  formatDelegationResults,
+  waitingSubagentsActivity,
   type DelegationToolContext,
 } from "./delegation-tools.js";
 import {
@@ -457,96 +464,6 @@ type ToolStartEvent = {
 };
 
 export const ASK_TOOL_NAME = "asktool";
-/**
- * Delegation lifecycle (ADR 0089): `Task` starts a subagent in the background
- * and returns immediately; `TaskWait` converges on running delegations;
- * `TaskList` reports on them; `TaskStop` stops them. Records are kept for the
- * session's lifetime (bounded by pruning below), so a settled delegation can
- * be re-read by id without re-running it.
- */
-const MAX_RETAINED_DELEGATIONS = 100;
-/**
- * `TaskWait` blocks the turn, and the model picks the timeout, so the ceiling
- * is what bounds how long a session can look hung with no way to intervene.
- * Expiry is not a failure and does not stop the delegates (D328) — the wait
- * returns a heartbeat plus any finished reports, and the runtime delivers the
- * rest when they finish even if the parent already stopped calling tools.
- */
-const TASKWAIT_DEFAULT_TIMEOUT_SECONDS = 600;
-const TASKWAIT_MAX_TIMEOUT_SECONDS = 900;
-/**
- * A `TaskWait` result is the parent's context; like a delegate's report, it
- * must not become the context problem delegation exists to avoid.
- */
-const MAX_TASKWAIT_RESULT_CHARS = 50_000;
-
-export type { DelegationRecord, DelegationStatus } from "./delegation-registry.js";
-
-
-function agentActivityEqual(
-  left?: AgentActivity,
-  right?: AgentActivity,
-): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function waitingSubagentSnapshot(
-  record: DelegationRecord,
-): AgentActivityAgent {
-  return {
-    name: record.agentName,
-    ...(record.lastPhase ? { lastPhase: record.lastPhase } : {}),
-    ...(record.lastToolName ? { lastToolName: record.lastToolName } : {}),
-  };
-}
-
-function waitingSubagentsActivity(
-  targets: DelegationRecord[],
-  since: number,
-): Extract<AgentActivity, { phase: "waiting-subagents" }> {
-  const running = targets.filter((record) => record.status === "running");
-  return {
-    phase: "waiting-subagents",
-    since,
-    subagentCount: running.length,
-    ...(running.length > 0
-      ? { agents: running.map(waitingSubagentSnapshot) }
-      : {}),
-  };
-}
-
-const DELEGATION_RESUME_PROMPT =
-  "The following subagents have finished. Integrate their reports and continue the user's original task. Call TaskStop only if you have decided a still-running delegate should not continue.";
-
-/** Join delegation results into one bounded text block for the model. */
-function formatDelegationResults(
-  results: Array<{ delegationId: string; agent: string; status: string; report: string }>,
-  note?: string,
-): { text: string; includedDelegationIds: Set<string> } {
-  const parts: string[] = [];
-  const includedDelegationIds = new Set<string>();
-  let total = 0;
-  let omitted = 0;
-  for (const result of results) {
-    const block = `## ${result.agent} (${result.delegationId}) — ${result.status}\n${result.report}`;
-    if (total + block.length > MAX_TASKWAIT_RESULT_CHARS) {
-      omitted += 1;
-      continue;
-    }
-    parts.push(block);
-    includedDelegationIds.add(result.delegationId);
-    total += block.length + 2;
-  }
-  if (omitted > 0) {
-    parts.push(
-      `[${omitted} more result${omitted === 1 ? "" : "s"} omitted to protect this context; call TaskWait with their delegationIds to re-read one.]`,
-    );
-  }
-  return {
-    text: [note, ...parts].filter((part) => part?.trim()).join("\n\n"),
-    includedDelegationIds,
-  };
-}
 /** Path-scoped rules are best-effort and must not stall a file tool turn. */
 export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = 2_000;
 const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([

@@ -9,6 +9,99 @@ import type {
 } from "./delegation-registry.js";
 import { SUBAGENT_LIST_TOOL_NAME, SUBAGENT_STOP_TOOL_NAME } from "./subagent.js";
 
+import type { AgentActivity, AgentActivityAgent } from "@pi-desktop/shared";
+
+/**
+ * Delegation lifecycle (ADR 0089): `Task` starts a subagent in the background
+ * and returns immediately; `TaskWait` converges on running delegations;
+ * `TaskList` reports on them; `TaskStop` stops them. Records are kept for the
+ * session's lifetime (bounded by pruning below), so a settled delegation can
+ * be re-read by id without re-running it.
+ */
+export const MAX_RETAINED_DELEGATIONS = 100;
+/**
+ * `TaskWait` blocks the turn, and the model picks the timeout, so the ceiling
+ * is what bounds how long a session can look hung with no way to intervene.
+ * Expiry is not a failure and does not stop the delegates (D328) — the wait
+ * returns a heartbeat plus any finished reports, and the runtime delivers the
+ * rest when they finish even if the parent already stopped calling tools.
+ */
+export const TASKWAIT_DEFAULT_TIMEOUT_SECONDS = 600;
+export const TASKWAIT_MAX_TIMEOUT_SECONDS = 900;
+/**
+ * A `TaskWait` result is the parent's context; like a delegate's report, it
+ * must not become the context problem delegation exists to avoid.
+ */
+const MAX_TASKWAIT_RESULT_CHARS = 50_000;
+
+export type { DelegationRecord, DelegationStatus } from "./delegation-registry.js";
+
+
+export function agentActivityEqual(
+  left?: AgentActivity,
+  right?: AgentActivity,
+): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function waitingSubagentSnapshot(
+  record: DelegationRecord,
+): AgentActivityAgent {
+  return {
+    name: record.agentName,
+    ...(record.lastPhase ? { lastPhase: record.lastPhase } : {}),
+    ...(record.lastToolName ? { lastToolName: record.lastToolName } : {}),
+  };
+}
+
+export function waitingSubagentsActivity(
+  targets: DelegationRecord[],
+  since: number,
+): Extract<AgentActivity, { phase: "waiting-subagents" }> {
+  const running = targets.filter((record) => record.status === "running");
+  return {
+    phase: "waiting-subagents",
+    since,
+    subagentCount: running.length,
+    ...(running.length > 0
+      ? { agents: running.map(waitingSubagentSnapshot) }
+      : {}),
+  };
+}
+
+export const DELEGATION_RESUME_PROMPT =
+  "The following subagents have finished. Integrate their reports and continue the user's original task. Call TaskStop only if you have decided a still-running delegate should not continue.";
+
+/** Join delegation results into one bounded text block for the model. */
+export function formatDelegationResults(
+  results: Array<{ delegationId: string; agent: string; status: string; report: string }>,
+  note?: string,
+): { text: string; includedDelegationIds: Set<string> } {
+  const parts: string[] = [];
+  const includedDelegationIds = new Set<string>();
+  let total = 0;
+  let omitted = 0;
+  for (const result of results) {
+    const block = `## ${result.agent} (${result.delegationId}) — ${result.status}\n${result.report}`;
+    if (total + block.length > MAX_TASKWAIT_RESULT_CHARS) {
+      omitted += 1;
+      continue;
+    }
+    parts.push(block);
+    includedDelegationIds.add(result.delegationId);
+    total += block.length + 2;
+  }
+  if (omitted > 0) {
+    parts.push(
+      `[${omitted} more result${omitted === 1 ? "" : "s"} omitted to protect this context; call TaskWait with their delegationIds to re-read one.]`,
+    );
+  }
+  return {
+    text: [note, ...parts].filter((part) => part?.trim()).join("\n\n"),
+    includedDelegationIds,
+  };
+}
+
 /** What the delegation tools read from the session runtime. */
 export type DelegationToolContext = {
   delegations: DelegationRegistry;
