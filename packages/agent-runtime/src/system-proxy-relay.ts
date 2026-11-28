@@ -1,3 +1,4 @@
+import { pipeSockets } from "./proxy-socket-pipe.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
@@ -402,15 +403,4 @@ function isProxyPolicyRejection(error: unknown): boolean {
   );
 }
 
-function pipeSockets(left: Socket, right: Socket): void {
-  const closeBoth = () => {
-    left.destroy();
-    right.destroy();
-  };
-  left.once("error", closeBoth);
-  right.once("error", closeBoth);
-  left.once("close", () => right.destroy());
-  right.once("close", () => left.destroy());
-  left.pipe(right);
-  right.pipe(left);
-}
+
