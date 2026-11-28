@@ -1,3 +1,5 @@
+import { pointerDragShouldArm } from "./pointer-drag.ts";
+
 export const WORK_PANEL_TAB_REORDER_ARM_PX = 8;
 export const WORK_PANEL_TAB_REORDER_EDGE_PX = 32;
 export const WORK_PANEL_TAB_REORDER_MAX_SCROLL_PX = 12;
@@ -7,7 +9,7 @@ export function workPanelTabReorderShouldArm(
   dy: number,
   thresholdPx = WORK_PANEL_TAB_REORDER_ARM_PX,
 ): boolean {
-  return dx * dx + dy * dy > thresholdPx * thresholdPx;
+  return pointerDragShouldArm(dx, dy, thresholdPx);
 }
 
 export function workPanelTabReorderInsertAfter(

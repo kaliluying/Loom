@@ -1,3 +1,5 @@
+import { pointerDragShouldArm } from "./pointer-drag.ts";
+
 /** Pointer travel that arms a title drag (click vs ChatGPT-style press-and-move). */
 export const PROJECT_REORDER_ARM_PX = 8;
 
@@ -6,7 +8,7 @@ export function projectReorderShouldArm(
   dy: number,
   thresholdPx = PROJECT_REORDER_ARM_PX,
 ): boolean {
-  return dx * dx + dy * dy > thresholdPx * thresholdPx;
+  return pointerDragShouldArm(dx, dy, thresholdPx);
 }
 
 export function projectReorderInsertAfter(
