@@ -4,14 +4,7 @@
  * a Chromium header conversion or a closed TTY is not a reason to lose them.
  */
 
-import { redactValue } from "./logger.ts";
-
-/** Matches `isBrokenPipeError` in logger.ts without importing that module. */
-function isBrokenPipeError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const code = (error as { code?: unknown }).code;
-  return code === "EPIPE" || code === "EIO";
-}
+import { isBrokenPipeError, redactValue } from "./logger.ts";
 
 export type MainProcessErrorKind = "uncaughtException" | "unhandledRejection";
 
