@@ -1,3 +1,4 @@
+import { asRecord } from "./plain-record.ts";
 import { nonNegativeNumber } from "./non-negative.ts";
 import type { UiMessage } from "@pi-desktop/shared";
 import type { AssistantActivityItem } from "./assistant-turns";
@@ -79,12 +80,6 @@ function ingestLifecycleStatuses(
     // settled by the TaskWait/TaskStop that follows it.
     if (typeof id === "string" && id && status) statuses.set(id, status);
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function addTiming(
