@@ -1,3 +1,4 @@
+import { isLoopbackHost } from "@pi-desktop/plugin-sdk";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -96,9 +97,7 @@ function oauthErrorSummary(body: string): Record<string, string> {
 export const LOOPBACK_REDIRECT_PORTLESS = "http://127.0.0.1/callback";
 
 export function isLoopbackHostname(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (host === "localhost" || host === "::1" || host === "0:0:0:0:0:0:0:1") return true;
-  return /^127(?:\.\d{1,3}){3}$/.test(host);
+  return isLoopbackHost(hostname);
 }
 
 /**
