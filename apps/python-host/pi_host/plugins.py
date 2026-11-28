@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .utc_time import utc_iso, utc_now_iso
 
 import hashlib
 import ipaddress
@@ -26,9 +27,6 @@ OFFICIAL_CATALOG_URL = "https://plugins.aiuo.net/catalog.json"
 class PluginStoreError(ValueError):
     pass
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _sanitize_id(value: str) -> str:
@@ -134,7 +132,7 @@ def _manifest_summary(manifest: dict[str, Any], *, locale: str, path: str, enabl
             setting["enum"] = item["enum"]
         settings.append(setting)
 
-    now = _now()
+    now = utc_now_iso()
     row = {
         "id": manifest["id"],
         "name": _localized(manifest.get("i18n"), locale, "name", manifest["name"]),
@@ -298,7 +296,7 @@ class PluginStore:
             return None
         row["enabled"] = enabled
         row["status"] = "ready" if enabled else "disabled"
-        row["updatedAt"] = _now()
+        row["updatedAt"] = utc_now_iso()
         self._save()
         return {"plugin": self._row(row)}
 
@@ -320,7 +318,7 @@ class PluginStore:
         if row is None:
             return None
         row["autoUpdate"] = enabled
-        row["updatedAt"] = _now()
+        row["updatedAt"] = utc_now_iso()
         self._save()
         return {"plugin": self._row(row)}
 
@@ -329,7 +327,7 @@ class PluginStore:
         if row is None:
             return None
         row["scope"] = scope if isinstance(scope, dict) else {"mode": "global", "projects": []}
-        row["updatedAt"] = _now()
+        row["updatedAt"] = utc_now_iso()
         self._save()
         return {"plugin": self._row(row)}
 
@@ -496,7 +494,7 @@ class PluginStore:
                 if isinstance(version, dict) and isinstance(version.get("url"), str) and not urllib.parse.urlparse(version["url"]).scheme:
                     version["url"] = urllib.parse.urljoin(base if base else catalog_url, version["url"])
         self.catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
-        meta = {"sourceUrl": source, "providerId": catalog.get("providerId", "official"), "fetchedAt": _now(), "pluginCount": len(catalog["plugins"])}
+        meta = {"sourceUrl": source, "providerId": catalog.get("providerId", "official"), "fetchedAt": utc_now_iso(), "pluginCount": len(catalog["plugins"])}
         self.cache_meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
         return {**meta, "name": catalog.get("name"), "homepage": catalog.get("homepage"), "updatedAt": catalog.get("updatedAt"), "sourceUrl": source}
 
@@ -526,7 +524,7 @@ class PluginStore:
             "id": entry.get("id", ""), "name": _localized(entry.get("i18n"), self.locale, "name", entry.get("name", "")),
             "description": _localized(entry.get("i18n"), self.locale, "description", entry.get("description", "")),
             "author": entry.get("author", ""), "iconUrl": entry.get("iconUrl"), "latestVersion": latest.get("version", "0.0.0"),
-            "downloads": entry.get("downloads"), "updatedAt": latest.get("publishedAt", _now()), "categories": entry.get("categories", []),
+            "downloads": entry.get("downloads"), "updatedAt": latest.get("publishedAt", utc_now_iso()), "categories": entry.get("categories", []),
             "permissionSummary": latest.get("permissions", []),
             "verified": _resolved_trust(entry, self._catalog_url()) == "verified",
             "trust": _resolved_trust(entry, self._catalog_url()),

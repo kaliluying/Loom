@@ -1,3 +1,4 @@
+from .utc_time import utc_iso, utc_now_iso
 """Scheduled tasks and their run history.
 
 The cadence math, the row projections, and the store methods that create,
@@ -17,7 +18,7 @@ import sqlite3
 def _ms_to_iso(ms: int | None) -> str | None:
     if ms is None:
         return None
-    return datetime.fromtimestamp(ms / 1000.0, timezone.utc).isoformat().replace("+00:00", "Z")
+    return utc_iso(datetime.fromtimestamp(ms / 1000.0, timezone.utc))
 
 
 CADENCES = ("manual", "hourly", "interval", "daily", "weekly")

@@ -1,3 +1,4 @@
+from .utc_time import utc_iso
 """Contract-mode plans: entering, submitting, approving, and executing them.
 
 A plan outlives the turn that proposed it, so its approval timeout, artifact
@@ -555,10 +556,10 @@ def _proposal_dict_from_row(row: sqlite3.Row) -> dict[str, Any]:
             "sha256": row["artifact_sha256"],
             "size_bytes": max(0, row["artifact_size_bytes"]),
         }
-    created_iso = datetime.fromtimestamp(row["created_at"] / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
-    updated_iso = datetime.fromtimestamp(row["updated_at"] / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
-    expires_iso = datetime.fromtimestamp(row["expires_at"] / 1000, timezone.utc).isoformat().replace("+00:00", "Z") if row["expires_at"] else None
-    resolved_iso = datetime.fromtimestamp(row["resolved_at"] / 1000, timezone.utc).isoformat().replace("+00:00", "Z") if row["resolved_at"] else None
+    created_iso = utc_iso(datetime.fromtimestamp(row["created_at"] / 1000, timezone.utc))
+    updated_iso = utc_iso(datetime.fromtimestamp(row["updated_at"] / 1000, timezone.utc))
+    expires_iso = utc_iso(datetime.fromtimestamp(row["expires_at"] / 1000, timezone.utc)) if row["expires_at"] else None
+    resolved_iso = utc_iso(datetime.fromtimestamp(row["resolved_at"] / 1000, timezone.utc)) if row["resolved_at"] else None
     return {
         "id": row["request_id"],
         "session_id": row["session_id"],

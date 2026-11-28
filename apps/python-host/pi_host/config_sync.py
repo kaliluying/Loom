@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .utc_time import utc_iso, utc_now_iso
 
 import base64
 import hashlib
@@ -75,9 +76,6 @@ MAX_ITERATIONS = 12
 MIN_LANES = 1
 MAX_LANES = 8
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _error(code: str, message: str) -> ValueError:
@@ -742,7 +740,7 @@ class ConfigSync:
             "version": 1,
             "revisionId": revision_id,
             "parents": [],
-            "createdAt": _now(),
+            "createdAt": utc_now_iso(),
             "entities": entities,
             "resourceIds": sorted(resources),
         }
@@ -945,7 +943,7 @@ class ConfigSync:
                 "version": 1,
                 "revisionId": revision_id,
                 "parents": [local["manifest"].get("revisionId", ""), remote["manifest"].get("revisionId", "")],
-                "createdAt": _now(),
+                "createdAt": utc_now_iso(),
                 "entities": merged,
                 "resourceIds": sorted(resources),
             },
@@ -1045,7 +1043,7 @@ class ConfigSync:
                     "id": str(uuid.uuid4()),
                     "entity": entity,
                     "reason": self._approval_reason(entity, conflict, base is None and remote_entity is not None),
-                    "createdAt": _now(),
+                    "createdAt": utc_now_iso(),
                     "mappingKey": next((entity.get("payload", {}).get(key) for key in ("projectGroupLogicalId", "projectLogicalId", "workspaceProjectLogicalId", "logicalId") if entity.get("payload", {}).get(key)), None),
                 })
         return approvals
@@ -1078,7 +1076,7 @@ class ConfigSync:
                 approvals.append({
                     "id": item["id"], "domain": item["entity"]["domain"], "entityId": item["entity"]["entityId"],
                     "label": item["entity"]["label"], "reason": item["reason"], "digest": item["entity"]["digest"],
-                    "createdAt": item.get("createdAt", _now()), "mappingKey": item.get("mappingKey"),
+                    "createdAt": item.get("createdAt", utc_now_iso()), "mappingKey": item.get("mappingKey"),
                 })
         status = "syncing" if config.get("syncing") else "paused" if config.get("paused") else "locked" if key is None else "offline" if str(config.get("lastError") or "").startswith(("CONFIG_SYNC_SERVER", "CONFIG_SYNC_NETWORK", "CONFIG_SYNC_REMOTE")) else "conflict" if pending and pending.get("conflicts") else "upToDate"
         return {
@@ -1262,7 +1260,7 @@ class ConfigSync:
             if config.get("lastLocalDigest") != digest:
                 seen = config.get("localChangeSeenAt")
                 if not seen:
-                    config["localChangeSeenAt"] = _now()
+                    config["localChangeSeenAt"] = utc_now_iso()
                     self._save_config(config)
                     return self.state()
                 try:
@@ -1292,7 +1290,7 @@ class ConfigSync:
                 raise _error("CONFIG_SYNC_LOCKED", "S3 sync is not configured")
             key = self._vault(config)
             transport = self._transport(config)
-            config["lastRunAt"] = _now()
+            config["lastRunAt"] = utc_now_iso()
             base = self._local(config, key)
             self._progress("capture", 0, 0)
             local = self.capture(config, key, base)
@@ -1301,7 +1299,7 @@ class ConfigSync:
             remote = self._remote_revision(transport, config, key, head_result[0]["revisionId"]) if head_result else None
             self._progress("download", 1 if remote else 0, 1)
             if config.get("mode") == "backup" and remote and base is not None and not self._snapshots_equal(local, remote):
-                config["lastRunAt"] = _now()
+                config["lastRunAt"] = utc_now_iso()
                 self._save_config(config)
                 return self.state()
             if remote:
@@ -1366,7 +1364,7 @@ class ConfigSync:
             else:
                 self._save_pending(config, key, None)
                 self._save_local(config, key, snapshot)
-            config["lastSuccessAt"] = _now()
+            config["lastSuccessAt"] = utc_now_iso()
             config["lastRevisionId"] = snapshot["manifest"]["revisionId"]
             config["lastLocalDigest"] = self._snapshot_digest(local)
             if not approvals:
@@ -1481,7 +1479,7 @@ class ConfigSync:
                 self._apply_entity(entity, snapshot.get("resources", {}), config)
             self._save_local(config, key, snapshot)
             config["lastRevisionId"] = snapshot["manifest"]["revisionId"]
-            config["lastSuccessAt"] = _now()
+            config["lastSuccessAt"] = utc_now_iso()
             self._save_config(config)
             return self.state()
         current = self.capture(config, key, self._local(config, key))
@@ -1495,7 +1493,7 @@ class ConfigSync:
                 **snapshot["manifest"],
                 "revisionId": f"rev-{uuid.uuid4()}",
                 "parents": [original_revision_id],
-                "createdAt": _now(),
+                "createdAt": utc_now_iso(),
             },
             "resources": snapshot.get("resources", {}),
         }
@@ -1513,7 +1511,7 @@ class ConfigSync:
             raise _error("CONFIG_SYNC_CONFLICT", "remote head already exists")
         self._save_local(config, key, snapshot)
         config["lastRevisionId"] = snapshot["manifest"]["revisionId"]
-        config["lastSuccessAt"] = _now()
+        config["lastSuccessAt"] = utc_now_iso()
         self._save_config(config)
         return self.state()
 
