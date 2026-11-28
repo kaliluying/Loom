@@ -1,5 +1,10 @@
 import { browserStorage } from "./browser-storage.ts";
-import type { ProjectWorkspace, SessionSort } from "@pi-desktop/shared";
+import {
+  compareOptionalNumber,
+  manualOrder,
+  type ProjectWorkspace,
+  type SessionSort,
+} from "@pi-desktop/shared";
 export type { SessionSort } from "@pi-desktop/shared";
 export { sortSessions, sessionIsPinned, sessionIsArchived } from "@pi-desktop/shared";
 
@@ -82,11 +87,6 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 function bool(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
-}
-function manualOrder(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? value
-    : undefined;
 }
 export function normalizeProjectName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -238,18 +238,7 @@ export type SidebarProject = Pick<ProjectWorkspace, "path" | "name" | "branch"> 
   openedAt?: number;
   createdAt?: number;
 };
-function compareOptionalNumber(
-  a: number | undefined,
-  b: number | undefined,
-  descending: boolean,
-): number {
-  const hasA = typeof a === "number" && Number.isFinite(a);
-  const hasB = typeof b === "number" && Number.isFinite(b);
-  if (!hasA && !hasB) return 0;
-  if (!hasA) return 1;
-  if (!hasB) return -1;
-  return descending ? (b as number) - (a as number) : (a as number) - (b as number);
-}
+
 export function sortProjects<T extends SidebarProject>(
   projects: T[],
   meta: Record<string, ProjectMeta>,
