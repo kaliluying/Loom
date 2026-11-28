@@ -1,5 +1,5 @@
 import { nonNegativeNumber } from "../../src/lib/non-negative.ts";
-import { normalizedVendorKey } from "@pi-desktop/shared";
+import { asRecord, normalizedVendorKey } from "@pi-desktop/shared";
 import { readFile } from "node:fs/promises";
 import {
   createModels,
@@ -156,11 +156,6 @@ type CatalogTarget = {
   modelId: string;
 };
 
-function asRecord(value: unknown): JsonRecord | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as JsonRecord)
-    : null;
-}
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
