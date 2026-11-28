@@ -191,6 +191,22 @@ import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.
 import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
 import { classifyAgentError } from "./agent-errors.js";
+export {
+  ASK_TOOL_NAME,
+  PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
+} from "./tool-catalog.js";
+import {
+  ASK_TOOL_NAME,
+  AGENT_CORE_TOOL_NAMES,
+  CHAT_CORE_TOOL_NAMES,
+  MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES,
+  MAX_TOOL_SEARCH_RESULT_NAMES,
+  PATH_MUTATING_TOOLS,
+  PATH_SCOPED_INSTRUCTION_TOOLS,
+  pathInstructionScope,
+  type PathInstructionResolution,
+  type ToolCatalogEntry,
+} from "./tool-catalog.js";
 import { isProgressOnlyAssistantTurn, messageRequestsTools } from "./progress-turn.js";
 import {
   assistantContent,
@@ -466,53 +482,6 @@ type ToolStartEvent = {
   toolName: string;
   args?: unknown;
 };
-
-export const ASK_TOOL_NAME = "asktool";
-/** Path-scoped rules are best-effort and must not stall a file tool turn. */
-export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = 2_000;
-const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
-  "Read",
-  "Write",
-  "Edit",
-  "BrowserPreview",
-]);
-/** Tools whose `path` argument is rewritten, and which therefore must not run
- * concurrently against the same file (see `PathMutex`). */
-const PATH_MUTATING_TOOLS = new Set(["Write", "Edit"]);
-const CHAT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", ASK_TOOL_NAME]);
-const AGENT_CORE_TOOL_NAMES = new Set([
-  "Read",
-  "Glob",
-  "Grep",
-  "Write",
-  "Edit",
-  "Bash",
-  ASK_TOOL_NAME,
-  // The slash menu answers a user-invoked `/skill:<skill-id>` with an instruction to
-  // call `Skill { id }` on the first turn (ADR 0219), and a capability the
-  // model has to go looking for is one it will not use. Registration keeps its
-  // own gate: the tool only exists when the catalog is non-empty.
-  SKILL_TOOL_NAME,
-]);
-const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
-const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
-
-
-type ToolCatalogEntry = {
-  name: string;
-  description: string;
-};
-
-type PathInstructionResolution = {
-  instructions?: ProjectInstructions;
-  fallback: boolean;
-};
-
-function pathInstructionScope(path: string): string {
-  const normalized = path.replaceAll("\\", "/");
-  const slash = normalized.lastIndexOf("/");
-  return slash >= 0 ? normalized.slice(0, slash) || "/" : ".";
-}
 
 export type PluginToolDef = {
   /** Present only on tools resolved from a user MCP server by Electron main. */
@@ -5201,8 +5170,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             path,
             ...(this.projectPath ? { projectPath: this.projectPath } : {}),
           },
-          PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
-        )
+                )
         .then((instructions) => ({ instructions, fallback: false }))
         .catch(() => ({
           // Path-scoped rules are best-effort. Do not carry a sibling path's
