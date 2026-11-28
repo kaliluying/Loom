@@ -1,3 +1,4 @@
+import { providerAlias } from "@pi-desktop/shared";
 import { subagentModelKey, type SubagentDefinition } from "@pi-desktop/shared";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
@@ -27,10 +28,6 @@ export function subagentProviderFor(
   return models.pinned[subagentModelKey(definition.model)];
 }
 
-function comparableProvider(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
-}
-
 /**
  * An explicit override that names the session's own provider/model is
  * semantically the same as omitting `Task.model`. Models sometimes echo the
@@ -44,14 +41,14 @@ export function isSessionModelOverride(
 ): boolean {
   const slash = key.indexOf("/");
   if (slash < 1) return false;
-  const requestedProvider = comparableProvider(key.slice(0, slash));
+  const requestedProvider = providerAlias(key.slice(0, slash));
   const requestedModel = key.slice(slash + 1).trim().toLowerCase();
   if (!requestedProvider || requestedModel !== provider.modelId.toLowerCase()) {
     return false;
   }
   return [provider.id, provider.vendorKey, provider.name]
     .filter((value): value is string => Boolean(value))
-    .some((value) => comparableProvider(value) === requestedProvider);
+    .some((value) => providerAlias(value) === requestedProvider);
 }
 
 /**
@@ -66,11 +63,11 @@ export function isDefinitionPinOverride(
   if (key === subagentModelKey(definition.model)) return true;
   const slash = key.indexOf("/");
   if (slash < 1) return false;
-  const requestedProvider = comparableProvider(key.slice(0, slash));
+  const requestedProvider = providerAlias(key.slice(0, slash));
   const requestedModel = key.slice(slash + 1).trim().toLowerCase();
   return (
     Boolean(requestedProvider) &&
-    requestedProvider === comparableProvider(definition.model.providerId) &&
+    requestedProvider === providerAlias(definition.model.providerId) &&
     requestedModel === definition.model.modelId.toLowerCase()
   );
 }
