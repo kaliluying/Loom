@@ -84,9 +84,6 @@ import {
   type PluginThemeVariableContrib,
 } from "@pi-desktop/plugin-sdk";
 import {
-  isAllowedKeybinding,
-  isReservedKeybinding,
-  normalizeKeybinding,
   type PluginRendererDescriptor,
   type PluginServiceStatus,
   type PluginSettingDefinition,
@@ -179,6 +176,7 @@ import {
   resolveWindowCornerRadius,
 } from "./plugin-paths.js";
 import { childExitHex, childExitLabel, childExitUnsigned, netFetchAuditEntry } from "./plugin-host-notes.js";
+import { validatePluginSettingValue } from "./plugin-settings.js";
 export { readDevPluginDeclaration, resolveInsidePlugin, widenedFsScope } from "./plugin-paths.js";
 
 const HOST_API_ALLOWLIST = new Set([
@@ -1033,46 +1031,7 @@ export class PluginRuntime {
     setting: PluginSettingContrib,
     value: unknown,
   ): void {
-    switch (setting.type) {
-      case "string":
-        if (typeof value !== "string") throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a string`);
-        return;
-      case "number":
-        if (typeof value !== "number" || !Number.isFinite(value)) {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a finite number`);
-        }
-        return;
-      case "boolean":
-        if (typeof value !== "boolean") throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a boolean`);
-        return;
-      case "json":
-        try {
-          if (JSON.stringify(value) === undefined) {
-            throw new Error("not JSON serializable");
-          }
-        } catch {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be JSON serializable`);
-        }
-        return;
-      case "select":
-        if (!setting.enum?.some((option) => Object.is(option.value, value))) {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} has an invalid option`);
-        }
-        return;
-      case "shortcut": {
-        if (typeof value !== "string") {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a shortcut`);
-        }
-        const normalized = normalizeKeybinding(value);
-        const platform = process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux";
-        if (!normalized || !isAllowedKeybinding(normalized) || isReservedKeybinding(normalized, platform)) {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} has an invalid shortcut`);
-        }
-        return;
-      }
-      default:
-        throw apiError("INVALID_ARGUMENT", `setting ${setting.key} has an unsupported type`);
-    }
+    validatePluginSettingValue(setting, value);
   }
 
   listLoaded(): LoadedPlugin[] {
