@@ -997,7 +997,7 @@ export class PluginRuntime {
     for (const [key, value] of Object.entries(partial)) {
       const definition = definitionByKey.get(key);
       if (!definition) throw apiError("INVALID_ARGUMENT", `unknown plugin setting: ${key}`);
-      this.validateSettingValue(definition, value);
+      validatePluginSettingValue(definition, value);
     }
     const current = await this.hostApi(loaded).plugin.getSettings();
     const next = { ...current, ...partial };
@@ -1025,13 +1025,6 @@ export class PluginRuntime {
       scope: "plugin",
       value: values[setting.key] ?? setting.default,
     }));
-  }
-
-  private validateSettingValue(
-    setting: PluginSettingContrib,
-    value: unknown,
-  ): void {
-    validatePluginSettingValue(setting, value);
   }
 
   listLoaded(): LoadedPlugin[] {
