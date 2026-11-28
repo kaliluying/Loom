@@ -29,7 +29,7 @@ function stringMap(value: unknown): Record<string, string> | undefined {
   return out;
 }
 
-function stringList(value: unknown): string[] | undefined {
+export function stringList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((entry): entry is string => typeof entry === "string");
 }

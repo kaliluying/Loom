@@ -9,7 +9,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mcpImportId } from "@pi-desktop/shared";
+import { mcpImportId, stringList } from "@pi-desktop/shared";
 
 export type McpSourceKind =
   | "claude-desktop"
@@ -80,11 +80,6 @@ function stringMap(value: unknown): Record<string, string> | undefined {
     else if (typeof v === "number" || typeof v === "boolean") out[k] = String(v);
   }
   return out;
-}
-
-function stringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((entry): entry is string => typeof entry === "string");
 }
 
 /**
