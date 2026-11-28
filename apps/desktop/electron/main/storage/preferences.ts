@@ -1,3 +1,4 @@
+import { isRecord } from "@pi-desktop/shared";
 import { mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -14,29 +15,26 @@ export type StoragePreferences = {
   failedMigration?: StorageJob;
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function roots(value: unknown): value is StorageRoots {
-  return record(value) && typeof value.data === "string" && isAbsolute(value.data)
+  return isRecord(value) && typeof value.data === "string" && isAbsolute(value.data)
     && typeof value.browser === "string" && isAbsolute(value.browser);
 }
 export function readStoragePreferences(file: string, defaults: StorageRoots): StoragePreferences {
   let raw: string;
   try { raw = readFileSync(file, "utf8"); }
   catch (error) {
-    if (record(error) && error.code === "ENOENT") return { version: 1, roots: defaults, backups: [] };
+    if (isRecord(error) && error.code === "ENOENT") return { version: 1, roots: defaults, backups: [] };
     throw error;
   }
   const value: unknown = JSON.parse(raw);
-  if (!record(value) || value.version !== 1 || !roots(value.roots)
+  if (!isRecord(value) || value.version !== 1 || !roots(value.roots)
     || !Array.isArray(value.backups) || !value.backups.every(roots)
     || (value.lastError !== undefined && typeof value.lastError !== "string")) {
     throw new Error("Invalid storage preferences. Restore storage-location.json before starting.");
   }
   for (const job of [value.pending, value.failedMigration]) {
     if (job === undefined) continue;
-    if (!record(job) || typeof job.id !== "string" || !/^[a-f0-9-]{36}$/.test(job.id)
+    if (!isRecord(job) || typeof job.id !== "string" || !/^[a-f0-9-]{36}$/.test(job.id)
       || !["migrate", "cache", "backup"].includes(String(job.kind))
       || typeof job.language !== "string"
       || (job.kind === "migrate" && (typeof job.target !== "string" || !isAbsolute(job.target)))) {
