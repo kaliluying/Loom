@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMPACTION_FALLBACK_MARKER,
   COMPACTION_FALLBACK_NO_SUMMARY,
+  boundedText,
   compactionEnabled,
   contextBudgetReminder,
   contextFallbackReminder,
@@ -20,6 +21,15 @@ describe("compaction policy", () => {
       ),
     ).toBeUndefined();
     expect(stripCompactionFallbackNotice("plain summary")).toBe("plain summary");
+  });
+
+  it("shortens a carried summary from both ends", () => {
+    const text = "HEAD" + "x".repeat(200) + "TAIL";
+    const shortened = boundedText(text, 80);
+    expect(shortened.startsWith("HEAD")).toBe(true);
+    expect(shortened.endsWith("TAIL")).toBe(true);
+    expect(shortened).toContain("[context recovery summary shortened]");
+    expect(boundedText("short", 20)).toBe("short");
   });
 
   it("enables compaction unless a caller turns it off", () => {

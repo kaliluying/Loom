@@ -193,3 +193,13 @@ export function contextFallbackReminder(): string {
 }
 
 
+
+export function boundedText(value: string, maxChars: number): string {
+  const text = value.trim();
+  if (text.length <= maxChars) return text;
+  const marker = "\n\n[context recovery summary shortened]\n\n";
+  const available = Math.max(2, maxChars - marker.length);
+  const headChars = Math.ceil(available / 2);
+  const tailChars = Math.floor(available / 2);
+  return `${text.slice(0, headChars)}${marker}${text.slice(-tailChars)}`;
+}
