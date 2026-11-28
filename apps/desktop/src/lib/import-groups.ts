@@ -1,3 +1,4 @@
+import { projectName } from "./session-projects.ts";
 import type { ImportCandidate } from "./api";
 
 export type ImportGroupLabels = {
@@ -18,9 +19,7 @@ export type ImportGroup = {
 };
 
 export function projectNameOf(projectPath: string | null): string {
-  if (!projectPath) return "";
-  const parts = projectPath.replace(/[\\/]+$/, "").split(/[\\/]/);
-  return parts[parts.length - 1] || projectPath;
+  return projectPath ? projectName(projectPath) : "";
 }
 
 export function groupImportCandidates(
