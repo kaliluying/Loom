@@ -1,5 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { PlanProposal } from "@pi-desktop/shared";
+import { subscribeStore } from "./store-subscription.ts";
 import { headAsk, type AskQueues } from "./pending-asks";
 import { headPermission, type PermissionQueues } from "./pending-permissions";
 
@@ -12,10 +13,8 @@ import { headPermission, type PermissionQueues } from "./pending-permissions";
 const owners = new Set<symbol>();
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
-export const subscribeHostSafetySurfaces = (listener: () => void) => {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-};
+export const subscribeHostSafetySurfaces = (listener: () => void) =>
+  subscribeStore(listeners, listener);
 export const isHostSafetySurfaceMounted = () => owners.size > 0;
 
 /** Holds a host decision surface up until the returned release is called. */
