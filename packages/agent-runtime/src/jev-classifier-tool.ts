@@ -1,3 +1,4 @@
+import { isRecord } from "./agent-messages.js";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { TYPESAFE_CLASSIFIER_MODELS } from "@earendil-works/pi-ai/providers/typesafe.models";
 import { typesafeProvider } from "@earendil-works/pi-ai/providers/typesafe";
@@ -48,10 +49,6 @@ const boolQuestionSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isJsonValue(value: unknown, depth = 0): value is JsonValue {
   if (depth > MAX_JSON_DEPTH) return false;
