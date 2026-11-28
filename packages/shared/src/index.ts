@@ -3,6 +3,7 @@ export * from "./protocol.js";
 export * from "./errors.js";
 export * from "./records.js";
 export * from "./path-containment.js";
+export * from "./catalog-merge.js";
 export * from "./rpc-error.js";
 export * from "./certificate-errors.js";
 export * from "./types.js";
