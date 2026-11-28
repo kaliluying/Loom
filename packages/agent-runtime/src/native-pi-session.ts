@@ -1,3 +1,4 @@
+import { pathInside } from "@pi-desktop/shared";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -114,11 +115,6 @@ function stableId(path: string, nativeId: string): string {
     .update(`${path}\0${nativeId}`)
     .digest("base64url")
     .slice(0, 24)}`;
-}
-
-function inside(root: string, candidate: string): boolean {
-  const child = relative(root, candidate);
-  return child === "" || (!child.startsWith("..") && !isAbsolute(child));
 }
 
 const MAX_NATIVE_PROJECT_PATHS = 500;
@@ -640,7 +636,7 @@ export class NativePiSessionService {
     for (const dir of this.configuredSessionDirs(projectPaths)) {
       try {
         const real = realpathSync(dir);
-        if (defaultRoot && (real === defaultRoot || inside(defaultRoot, real))) continue;
+        if (defaultRoot && (real === defaultRoot || pathInside(defaultRoot, real))) continue;
         if (!extraRoots.includes(real)) extraRoots.push(real);
       } catch {
         // The configured directory does not exist yet.
@@ -669,7 +665,7 @@ export class NativePiSessionService {
         try {
           const path = realpathSync(candidate);
           observed.add(path);
-          if (!allowed.some((root) => inside(root, path)) || lstatSync(path).isSymbolicLink()) return undefined;
+          if (!allowed.some((root) => pathInside(root, path)) || lstatSync(path).isSymbolicLink()) return undefined;
           const projection = this.projectSession(path);
           if (!projection) return undefined;
           const { nativeId, cwd } = projection;
@@ -985,7 +981,7 @@ export class NativePiSessionService {
     try {
       const directory = realpathSync(dirname(record.path));
       const roots = this.sessionRoots();
-      if (!roots.some((root) => inside(root, directory))) {
+      if (!roots.some((root) => pathInside(root, directory))) {
         throw Object.assign(new Error("Native Pi session path is outside the allowed root"), {
           errorCode: "PERMISSION_DENIED",
         });
@@ -1079,7 +1075,7 @@ export class NativePiSessionService {
         throw new Error("Native Pi fork produced an invalid session file");
       }
       const resolvedChild = realpathSync(childPath);
-      if (resolvedChild !== childPath || !roots.some((root) => inside(root, resolvedChild))) {
+      if (resolvedChild !== childPath || !roots.some((root) => pathInside(root, resolvedChild))) {
         throw Object.assign(new Error("Native Pi fork path is outside the session root"), {
           errorCode: "PERMISSION_DENIED",
         });
@@ -1238,7 +1234,7 @@ export class NativePiSessionService {
       throw Object.assign(new Error("Native Pi session not found; refresh sessions and try again"), { errorCode: "NOT_FOUND" });
     }
     const path = realpathSync(record.path);
-    if (!this.sessionRoots().some((root) => inside(root, path)) || lstatSync(path).isSymbolicLink()) {
+    if (!this.sessionRoots().some((root) => pathInside(root, path)) || lstatSync(path).isSymbolicLink()) {
       throw Object.assign(new Error("Native Pi session path is outside the allowed root"), { errorCode: "PERMISSION_DENIED" });
     }
     return { ...record, path };
