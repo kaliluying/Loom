@@ -92,7 +92,7 @@ function isLikelyFilePath(path: string): boolean {
   return KNOWN_EXTS.has(baseExt);
 }
 
-function isAbsoluteFilePath(path: string): boolean {
+export function isAbsoluteFilePath(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
