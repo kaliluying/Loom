@@ -22,6 +22,8 @@ const MAX_ERROR_EXCERPT_CHARS = 300;
  * `gpt-6.1-sol`, 2026-09-30). Bump it to a newer Codex CLI release when a
  * model the account can use is missing from this list.
  */
+import { asRecord } from "@pi-desktop/shared";
+
 export const CODEX_MODELS_CLIENT_VERSION = "0.159.2";
 
 const NON_CONVERSATION_MODEL =
@@ -88,12 +90,6 @@ export type PinnedWire = {
 export function isConversationModelId(modelId: string): boolean {
   const id = modelId.trim();
   return id.length > 0 && !NON_CONVERSATION_MODEL.test(id);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function trimBase(url: string | undefined, fallback: string): string {
