@@ -1,3 +1,4 @@
+import { browserStorage } from "./browser-storage.ts";
 import type { GlobalPermissionMode } from "@pi-desktop/shared";
 
 export const PLAN_APPROVAL_MODE_STORAGE_KEY = "pi.desktop.planApprovalMode";
@@ -7,18 +8,8 @@ function isApprovalMode(value: unknown): value is GlobalPermissionMode {
   return value === "ask" || value === "accept-edits" || value === "auto";
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export function readPlanApprovalMode(): GlobalPermissionMode {
-  const store = storage();
+  const store = browserStorage();
   if (!store) return PLAN_APPROVAL_FALLBACK_MODE;
   try {
     const value = store.getItem(PLAN_APPROVAL_MODE_STORAGE_KEY);
@@ -29,7 +20,7 @@ export function readPlanApprovalMode(): GlobalPermissionMode {
 }
 
 export function rememberPlanApprovalMode(mode: GlobalPermissionMode): void {
-  const store = storage();
+  const store = browserStorage();
   if (!store) return;
   try {
     store.setItem(PLAN_APPROVAL_MODE_STORAGE_KEY, mode);

@@ -1,3 +1,4 @@
+import { browserStorage } from "./browser-storage.ts";
 export type PluginLaunchRecord = {
   id: string;
   usedAt: number;
@@ -6,18 +7,8 @@ export type PluginLaunchRecord = {
 const KEY = "pi.desktop.pluginLaunchHistory";
 const MAX = 24;
 
-function historyStorage(): Storage | null {
-  try {
-    return typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export function loadPluginLaunchHistory(): PluginLaunchRecord[] {
-  const storage = historyStorage();
+  const storage = browserStorage();
   if (!storage) return [];
   try {
     const raw = storage.getItem(KEY);
@@ -43,7 +34,7 @@ export function rememberPluginLaunch(id: string): PluginLaunchRecord[] {
     { id, usedAt: Date.now() },
     ...loadPluginLaunchHistory().filter((record) => record.id !== id),
   ].slice(0, MAX);
-  const storage = historyStorage();
+  const storage = browserStorage();
   if (storage) {
     try {
       storage.setItem(KEY, JSON.stringify(next));

@@ -1,3 +1,4 @@
+import { browserStorage } from "./browser-storage.ts";
 import type { ProjectWorkspace, SessionSort } from "@pi-desktop/shared";
 export type { SessionSort } from "@pi-desktop/shared";
 export { sortSessions, sessionIsPinned, sessionIsArchived } from "@pi-desktop/shared";
@@ -56,17 +57,9 @@ export function clampSidebarWidth(value: number, max = SIDEBAR_WIDTH_MAX): numbe
   return Math.round(Math.min(upper, Math.max(SIDEBAR_WIDTH_MIN, value)));
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
-}
+
 function read(key: string): unknown {
-  const store = storage();
+  const store = browserStorage();
   if (!store) return undefined;
   try {
     const value = store.getItem(key);
@@ -76,7 +69,7 @@ function read(key: string): unknown {
   }
 }
 function write(key: string, value: unknown): void {
-  const store = storage();
+  const store = browserStorage();
   if (!store) return;
   try {
     store.setItem(key, JSON.stringify(value));
