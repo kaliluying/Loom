@@ -1,3 +1,21 @@
+/** The item a session is currently waiting on. */
+export function sessionQueueHead<T>(queues: Record<string, readonly T[]>, sessionId?: string): T | undefined {
+  return sessionId ? queues[sessionId]?.[0] : undefined;
+}
+
+/** Items still waiting behind the current one. */
+export function sessionQueueWaiting<T>(queues: Record<string, readonly T[]>, sessionId?: string): number {
+  return Math.max(0, (sessionId ? (queues[sessionId]?.length ?? 0) : 0) - 1);
+}
+
+/** Drop a session's queue. Missing sessions stay untouched. */
+export function clearSessionQueue<T>(queues: Record<string, T[]>, sessionId: string): Record<string, T[]> {
+  if (!queues[sessionId]) return queues;
+  const next = { ...queues };
+  delete next[sessionId];
+  return next;
+}
+
 /** Replace one session's queue. An empty queue removes the session key. */
 export function replaceSessionQueue<T>(
   queues: Record<string, T[]>,

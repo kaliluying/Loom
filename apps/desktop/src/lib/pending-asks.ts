@@ -1,4 +1,4 @@
-import { replaceSessionQueue } from "./session-queue.ts";
+import { clearSessionQueue, replaceSessionQueue, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
 import type { AskToolQuestion, AskToolRequest } from "@pi-desktop/shared";
 
 export type PendingAsk = AskToolRequest;
@@ -11,11 +11,11 @@ export function enqueueAsk(queues: AskQueues, request: PendingAsk): AskQueues {
 }
 
 export function headAsk(queues: AskQueues, sessionId?: string): PendingAsk | undefined {
-  return sessionId ? queues[sessionId]?.[0] : undefined;
+  return sessionQueueHead(queues, sessionId);
 }
 
 export function queuedAskCount(queues: AskQueues, sessionId?: string): number {
-  return Math.max(0, (sessionId ? (queues[sessionId]?.length ?? 0) : 0) - 1);
+  return sessionQueueWaiting(queues, sessionId);
 }
 
 export function removeAsk(
@@ -45,10 +45,7 @@ export function removeAskForToolCall(
 }
 
 export function clearSessionAsks(queues: AskQueues, sessionId: string): AskQueues {
-  if (!queues[sessionId]) return queues;
-  const next = { ...queues };
-  delete next[sessionId];
-  return next;
+  return clearSessionQueue(queues, sessionId);
 }
 
 /** One question's in-progress answer, owned by the store so a remount is harmless. */

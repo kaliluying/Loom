@@ -1,4 +1,4 @@
-import { replaceSessionQueue } from "./session-queue.ts";
+import { clearSessionQueue, replaceSessionQueue, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
 import type { ToolPermissionRequest } from "@pi-desktop/shared";
 
 export type PendingPermission = ToolPermissionRequest;
@@ -32,7 +32,7 @@ export function headPermission(
   queues: PermissionQueues,
   sessionId: string | undefined,
 ): PendingPermission | undefined {
-  return sessionId ? queues[sessionId]?.[0] : undefined;
+  return sessionQueueHead(queues, sessionId);
 }
 
 /** How many requests wait behind the one on screen. */
@@ -40,7 +40,7 @@ export function queuedPermissionCount(
   queues: PermissionQueues,
   sessionId: string | undefined,
 ): number {
-  return Math.max(0, (sessionId ? (queues[sessionId]?.length ?? 0) : 0) - 1);
+  return sessionQueueWaiting(queues, sessionId);
 }
 
 export function sessionPermissions(
@@ -88,8 +88,5 @@ export function clearSessionPermissions(
   queues: PermissionQueues,
   sessionId: string,
 ): PermissionQueues {
-  if (!queues[sessionId]) return queues;
-  const next = { ...queues };
-  delete next[sessionId];
-  return next;
+  return clearSessionQueue(queues, sessionId);
 }
