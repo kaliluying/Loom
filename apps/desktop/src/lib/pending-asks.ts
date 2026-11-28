@@ -1,4 +1,4 @@
-import { clearSessionQueue, replaceSessionQueue, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
+import { clearSessionQueue, replaceSessionQueue, removeSessionQueueEntry, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
 import type { AskToolQuestion, AskToolRequest } from "@pi-desktop/shared";
 
 export type PendingAsk = AskToolRequest;
@@ -23,12 +23,7 @@ export function removeAsk(
   sessionId: string,
   requestId: string,
 ): AskQueues {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((entry) => entry.requestId !== requestId);
-  return remaining.length === queue.length
-    ? queues
-    : replaceSessionQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "requestId", requestId);
 }
 
 export function removeAskForToolCall(
@@ -36,12 +31,7 @@ export function removeAskForToolCall(
   sessionId: string,
   toolCallId: string,
 ): AskQueues {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((entry) => entry.toolCallId !== toolCallId);
-  return remaining.length === queue.length
-    ? queues
-    : replaceSessionQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "toolCallId", toolCallId);
 }
 
 export function clearSessionAsks(queues: AskQueues, sessionId: string): AskQueues {

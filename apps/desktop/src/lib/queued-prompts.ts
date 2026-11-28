@@ -1,4 +1,4 @@
-import { replaceSessionQueue } from "./session-queue.ts";
+import { removeSessionQueueEntry, replaceSessionQueue } from "./session-queue.ts";
 import type { ComposerDraftSnapshot } from "./composer-smart-stop";
 
 export type QueuedPrompt = {
@@ -32,12 +32,7 @@ export function removeQueuedPrompt(
   sessionId: string,
   promptId: string,
 ): QueuedPrompts {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((item) => item.id !== promptId);
-  return remaining.length === queue.length
-    ? queues
-    : replaceSessionQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "id", promptId);
 }
 
 /** Optimistic rows the Host has not acknowledged yet. */

@@ -1,4 +1,4 @@
-import { clearSessionQueue, replaceSessionQueue, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
+import { clearSessionQueue, replaceSessionQueue, removeSessionQueueEntry, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
 import type { ToolPermissionRequest } from "@pi-desktop/shared";
 
 export type PendingPermission = ToolPermissionRequest;
@@ -59,11 +59,7 @@ export function removePermission(
   sessionId: string,
   requestId: string,
 ): PermissionQueues {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((entry) => entry.requestId !== requestId);
-  if (remaining.length === queue.length) return queues;
-  return replaceSessionQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "requestId", requestId);
 }
 
 /**
@@ -76,11 +72,7 @@ export function removePermissionForToolCall(
   sessionId: string,
   toolCallId: string,
 ): PermissionQueues {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((entry) => entry.toolCallId !== toolCallId);
-  if (remaining.length === queue.length) return queues;
-  return replaceSessionQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "toolCallId", toolCallId);
 }
 
 /** Forget everything a session had pending (turn ended, session deleted). */

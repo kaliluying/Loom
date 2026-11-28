@@ -16,6 +16,19 @@ export function clearSessionQueue<T>(queues: Record<string, T[]>, sessionId: str
   return next;
 }
 
+/** Drop entries whose field equals the value. An unchanged queue is returned as given. */
+export function removeSessionQueueEntry<T>(
+  queues: Record<string, T[]>,
+  sessionId: string,
+  field: keyof T,
+  value: unknown,
+): Record<string, T[]> {
+  const queue = queues[sessionId];
+  if (!queue) return queues;
+  const remaining = queue.filter((entry) => entry[field] !== value);
+  return remaining.length === queue.length ? queues : replaceSessionQueue(queues, sessionId, remaining);
+}
+
 /** Replace one session's queue. An empty queue removes the session key. */
 export function replaceSessionQueue<T>(
   queues: Record<string, T[]>,
