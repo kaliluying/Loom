@@ -1,3 +1,4 @@
+import { invalidArgument } from "./errors.js";
 import { modelWireIdsEqual } from "./types/models.js";
 /** Image bindings use complete wire ids; catalog alias matching is not identity. */
 /** A single host-owned binding, independent of the default conversation model. */
@@ -54,19 +55,15 @@ export type GeneratedImageResult = {
   errorCode?: string;
 };
 
-function invalid(message: string): never {
-  throw Object.assign(new Error(message), { errorCode: "INVALID_ARGUMENT" });
-}
-
 export function parseImageGenerationBinding(value: unknown): ImageGenerationBinding | null {
   if (value == null) return null;
   if (typeof value !== "object" || Array.isArray(value))
-    invalid("imageGeneration must be an object");
+    invalidArgument("imageGeneration must be an object");
   const record = value as Record<string, unknown>;
   const field = (name: string, max: number) => {
     const raw = record[name];
     if (typeof raw !== "string" || !raw.trim() || raw.length > max)
-      invalid(`imageGeneration.${name} is invalid`);
+      invalidArgument(`imageGeneration.${name} is invalid`);
     return raw.trim();
   };
   return { providerId: field("providerId", 128), modelId: field("modelId", 256) };
@@ -78,43 +75,43 @@ export function parseImageGenerationBindings(
   value: unknown,
 ): ImageGenerationBinding[] | null {
   if (value == null) return null;
-  if (!Array.isArray(value)) invalid("imageGenerationModels must be an array");
+  if (!Array.isArray(value)) invalidArgument("imageGenerationModels must be an array");
   if (value.length > MAX_IMAGE_GENERATION_MODELS) {
-    invalid(`imageGenerationModels must contain at most ${MAX_IMAGE_GENERATION_MODELS} models`);
+    invalidArgument(`imageGenerationModels must contain at most ${MAX_IMAGE_GENERATION_MODELS} models`);
   }
   return value.map((entry) => {
     const binding = parseImageGenerationBinding(entry);
-    if (!binding) invalid("imageGenerationModels contains an invalid binding");
+    if (!binding) invalidArgument("imageGenerationModels contains an invalid binding");
     return binding;
   });
 }
 
 /** Expand variants into individually accountable requests; never silently truncate. */
 export function imageGenerationItems(value: unknown): ImageGenerationItem[] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid("items are required");
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalidArgument("items are required");
   const items = (value as Record<string, unknown>).items;
   if (!Array.isArray(items) || !items.length || items.length > MAX_GENERATED_IMAGES)
-    invalid("items must contain 1–10 entries");
+    invalidArgument("items must contain 1–10 entries");
   const prompts: ImageGenerationItem[] = [];
   for (const item of items) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) invalid("invalid image item");
+    if (!item || typeof item !== "object" || Array.isArray(item)) invalidArgument("invalid image item");
     const { prompt, count = 1, images } = item as Record<string, unknown>;
     if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 32_000)
-      invalid("prompt must contain 1–32000 characters");
+      invalidArgument("prompt must contain 1–32000 characters");
     if (
       typeof count !== "number" ||
       !Number.isInteger(count) ||
       count < 1 ||
       count > MAX_GENERATED_IMAGES
     )
-      invalid("count must be an integer from 1 to 10");
+      invalidArgument("count must be an integer from 1 to 10");
     if (
       images != null &&
       (!Array.isArray(images) ||
         images.length > 4 ||
         images.some((path) => typeof path !== "string" || !path.trim() || path.length > 4096))
     )
-      invalid("images must contain at most 4 local image paths");
+      invalidArgument("images must contain at most 4 local image paths");
     for (let i = 0; i < count; i++)
       prompts.push({
         prompt: prompt.trim(),
@@ -123,7 +120,7 @@ export function imageGenerationItems(value: unknown): ImageGenerationItem[] {
           : {}),
       });
     if (prompts.length > MAX_GENERATED_IMAGES)
-      invalid("at most 10 images may be generated per batch");
+      invalidArgument("at most 10 images may be generated per batch");
   }
   return prompts;
 }

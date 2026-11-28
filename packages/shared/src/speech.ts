@@ -1,4 +1,5 @@
 /** Validation and catalog helpers for host speech bindings. */
+import { invalidArgument } from "./errors.js";
 import {
   BUILTIN_SPEECH_PROTOCOLS,
   MAX_SPEECH_INPUT_BYTES,
@@ -40,23 +41,19 @@ const MAX_PATH = 256;
 const MAX_EXTRA_KEYS = 16;
 const MAX_EXTRA_VALUE = 256;
 
-function invalid(message: string): never {
-  throw Object.assign(new Error(message), { errorCode: "INVALID_ARGUMENT" });
-}
-
 function asTrimmed(value: unknown, field: string, max: number): string {
-  if (typeof value !== "string" || !value.trim()) invalid(`${field} is required`);
+  if (typeof value !== "string" || !value.trim()) invalidArgument(`${field} is required`);
   const trimmed = value.trim();
-  if (trimmed.length > max) invalid(`${field} is too long`);
+  if (trimmed.length > max) invalidArgument(`${field} is too long`);
   return trimmed;
 }
 
 function asOptionalString(value: unknown, field: string, max: number): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string") invalid(`${field} must be a string`);
+  if (typeof value !== "string") invalidArgument(`${field} must be a string`);
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (trimmed.length > max) invalid(`${field} is too long`);
+  if (trimmed.length > max) invalidArgument(`${field} is too long`);
   return trimmed;
 }
 
@@ -75,23 +72,23 @@ export function builtinSpeechProtocols(): SpeechProtocolInfo[] {
 
 export function parseSpeechBinding(value: unknown, role: SpeechRole): SpeechBinding {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    invalid(`speech.${role} must be an object`);
+    invalidArgument(`speech.${role} must be an object`);
   }
   const record = value as Record<string, unknown>;
   const protocol = asTrimmed(record.protocol, `speech.${role}.protocol`, 64);
-  if (!isSpeechProtocolId(protocol)) invalid(`speech.${role}.protocol is invalid`);
+  if (!isSpeechProtocolId(protocol)) invalidArgument(`speech.${role}.protocol is invalid`);
   const extraRaw = record.extra;
   let extra: Record<string, string> | undefined;
   if (extraRaw !== undefined && extraRaw !== null) {
     if (!extraRaw || typeof extraRaw !== "object" || Array.isArray(extraRaw)) {
-      invalid(`speech.${role}.extra must be an object`);
+      invalidArgument(`speech.${role}.extra must be an object`);
     }
     const entries = Object.entries(extraRaw as Record<string, unknown>);
-    if (entries.length > MAX_EXTRA_KEYS) invalid(`speech.${role}.extra has too many keys`);
+    if (entries.length > MAX_EXTRA_KEYS) invalidArgument(`speech.${role}.extra has too many keys`);
     extra = {};
     for (const [key, item] of entries) {
       if (!isSpeechProtocolId(key) && !/^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(key)) {
-        invalid(`speech.${role}.extra key is invalid`);
+        invalidArgument(`speech.${role}.extra key is invalid`);
       }
       extra[key] = asTrimmed(item, `speech.${role}.extra.${key}`, MAX_EXTRA_VALUE);
     }
@@ -113,7 +110,7 @@ export function parseSpeechBinding(value: unknown, role: SpeechRole): SpeechBind
 /** Reject malformed `settings.speech`. Absent/empty is a valid unconfigured state. */
 export function validateSpeechSettings(value: unknown): SpeechSettings | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== "object" || Array.isArray(value)) invalid("speech must be an object");
+  if (typeof value !== "object" || Array.isArray(value)) invalidArgument("speech must be an object");
   const record = value as Record<string, unknown>;
   const next: SpeechSettings = {};
   for (const role of SPEECH_ROLES) {
@@ -126,7 +123,7 @@ export function validateSpeechSettings(value: unknown): SpeechSettings | undefin
 }
 
 export function assertSpeechInputSize(bytes: number): void {
-  if (!Number.isFinite(bytes) || bytes < 0) invalid("speech input size is invalid");
+  if (!Number.isFinite(bytes) || bytes < 0) invalidArgument("speech input size is invalid");
   if (bytes > MAX_SPEECH_INPUT_BYTES) {
     throw Object.assign(new Error("speech input is too large"), {
       errorCode: "SPEECH_INPUT_TOO_LARGE",
