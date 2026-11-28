@@ -13,6 +13,7 @@
  * the wire instead of retaining same-model replay.
  */
 
+import { isRecord } from "./agent-messages.js";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 
@@ -58,10 +59,6 @@ export type RetainedReasoningTurn = {
   provider?: string;
   model?: string;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function truncateField(value: string): string {
   if (value.length <= MAX_RETAINED_REASONING_FIELD_CHARS) return value;

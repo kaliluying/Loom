@@ -8,6 +8,7 @@
  * `~/.pi/agent/prompts/*.md` (user-global); project wins name conflicts.
  */
 
+import { isRecord } from "./agent-messages.js";
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -71,10 +72,6 @@ export function composerTemplateDirs(
     ...(workspaceRoot ? { project: join(workspaceRoot, ".pi", "prompts") } : {}),
     user: join(homedir(), ".pi", "agent", "prompts"),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parsePrompt(raw: string): ParsedPrompt {
