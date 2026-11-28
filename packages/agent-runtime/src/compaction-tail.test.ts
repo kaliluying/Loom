@@ -4,9 +4,12 @@ import { estimateTokens } from "./pi-runtime-estimates.js";
 import {
   CHECKPOINT_TRUNCATION_MARKER,
   COMPACTION_RETAINED_TAIL_SHAPE,
+  compactionRetentionMode,
   isRetainedTailMessage,
   replayRetainedTail,
+  retainedTailForContext,
   selectRecentTail,
+  selectRetainedUserMessages,
   stripDanglingToolCalls,
   truncateMessageToTail,
 } from "./compaction-tail.js";
@@ -75,6 +78,41 @@ function toolResult(id: string, body: string, timestamp = 4): AgentMessage {
 }
 
 const body = (chars: number) => "x".repeat(chars);
+
+describe("successful checkpoint user tail", () => {
+  const user = (text: string) =>
+    ({ role: "user", content: text, timestamp: 1 }) as AgentMessage;
+
+  it("keeps the newest user message that fits and truncates the one that crosses", () => {
+    const older = user("older request");
+    const newest = user("newest request");
+    expect(selectRetainedUserMessages([older, newest] as never, tokensOf(newest))).toEqual([
+      newest,
+    ]);
+    expect(
+      selectRetainedUserMessages([older, newest] as never, tokensOf(older) + tokensOf(newest)),
+    ).toEqual([older, newest]);
+    const truncated = selectRetainedUserMessages(
+      [user("x".repeat(2_000))] as never,
+      40,
+    );
+    expect(String(truncated[0]?.content)).toContain(
+      CHECKPOINT_TRUNCATION_MARKER.trim(),
+    );
+  });
+
+  it("replays one user message unless the turn is complete or the window is marked", () => {
+    const tail = [user("old"), user("latest")];
+    expect(retainedTailForContext(tail)).toEqual([tail[1]]);
+    expect(compactionRetentionMode({ retainedTailMode: "completed_turn" })).toBe(
+      "completed_turn",
+    );
+    expect(retainedTailForContext(tail, { retainedTailMode: "completed_turn" })).toEqual([]);
+    expect(
+      retainedTailForContext(tail, { retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE }),
+    ).toEqual(tail);
+  });
+});
 
 describe("selectRecentTail", () => {
   it("keeps the newest messages that fit the tail budget", () => {
