@@ -1,3 +1,4 @@
+import { normalizedVendorKey } from "@pi-desktop/shared";
 import { readFile } from "node:fs/promises";
 import {
   createModels,
@@ -549,10 +550,6 @@ export function parseModelsDevCatalog(body: unknown): ModelsDevProvider[] {
   return providers;
 }
 
-function normalizedProviderKey(value: string | undefined): string {
-  return (value ?? "").trim().toLowerCase().replace(/_/g, "-");
-}
-
 function normalizedModelId(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -562,7 +559,7 @@ function modelVendorPrefixes(model: ModelsDevModel): string[] {
   const prefixes = new Set<string>();
   const add = (value: unknown) => {
     if (typeof value !== "string") return;
-    const normalized = normalizedProviderKey(value);
+    const normalized = normalizedVendorKey(value);
     if (normalized) prefixes.add(normalized);
   };
   add(model.providerKey);
@@ -650,7 +647,7 @@ const PROVIDER_ALIASES: Record<string, string[]> = {
 };
 
 function providerKeyCandidates(value: string | undefined): string[] {
-  const key = normalizedProviderKey(value);
+  const key = normalizedVendorKey(value);
   return [...new Set([key, ...(PROVIDER_ALIASES[key] ?? [])])].filter(Boolean);
 }
 
@@ -684,11 +681,11 @@ const RELAY_OWNER_ALIASES: Readonly<Record<string, readonly string[]>> = {
  */
 function relayOwnerKeyTiers(publisher: string): Set<string>[] {
   const normalize = (keys: readonly string[]) =>
-    new Set(keys.map((key) => normalizedProviderKey(key)).filter(Boolean));
+    new Set(keys.map((key) => normalizedVendorKey(key)).filter(Boolean));
   const primary = normalize(providerKeyCandidates(publisher));
   const widened = normalize([
     ...primary,
-    ...(RELAY_OWNER_ALIASES[normalizedProviderKey(publisher)] ?? []),
+    ...(RELAY_OWNER_ALIASES[normalizedVendorKey(publisher)] ?? []),
   ]);
   return widened.size > primary.size ? [primary, widened] : [primary];
 }
@@ -1028,7 +1025,7 @@ function explicitModelSourceFamily(modelId: string): OfficialProviderFamily | un
 }
 
 function isOfficialSourceProvider(entry: IndexedModel): boolean {
-  const providerFamily = OFFICIAL_PROVIDER_FAMILIES[normalizedProviderKey(entry.provider.providerKey)];
+  const providerFamily = OFFICIAL_PROVIDER_FAMILIES[normalizedVendorKey(entry.provider.providerKey)];
   if (!providerFamily) return false;
   const explicitSource = explicitModelSourceFamily(entry.model.modelId);
   return !explicitSource || explicitSource === providerFamily;
@@ -1186,7 +1183,7 @@ function borrowPool(
     return id === requested || closestId(id) === requestedClosest;
   };
   const supported = (entry: IndexedModel) =>
-    SUPPORTED_PUBLISHER_KEYS.has(normalizedProviderKey(entry.provider.providerKey));
+    SUPPORTED_PUBLISHER_KEYS.has(normalizedVendorKey(entry.provider.providerKey));
   const tiers = [
     entries.filter((entry) => supported(entry) && exact(entry)),
     entries.filter(supported),
@@ -1580,7 +1577,7 @@ export class ModelsDevCatalog {
       // A shared API endpoint does not identify which publisher owns a custom
       // model. Never pick the first provider simply because it was indexed first.
       return apiProviders.find((provider) =>
-        candidates.has(normalizedProviderKey(provider.providerKey)),
+        candidates.has(normalizedVendorKey(provider.providerKey)),
       ) ?? (apiProviders.length === 1 ? apiProviders[0] : undefined);
     }
     const knownKey = Object.entries(KNOWN_PROVIDER_BASE_URLS).find(([, urls]) =>
@@ -1589,12 +1586,12 @@ export class ModelsDevCatalog {
     if (knownKey) {
       const knownCandidates = new Set(providerKeyCandidates(knownKey));
       const knownProvider = [...this.providers.values()].find((provider) =>
-        knownCandidates.has(normalizedProviderKey(provider.providerKey)),
+        knownCandidates.has(normalizedVendorKey(provider.providerKey)),
       );
       if (knownProvider) return knownProvider;
     }
     const byKey = [...this.providers.values()].find((provider) =>
-      candidates.has(normalizedProviderKey(provider.providerKey)),
+      candidates.has(normalizedVendorKey(provider.providerKey)),
     );
     return byKey ?? this.providerForUniqueHost(input.baseUrl);
   }
@@ -1865,7 +1862,7 @@ export class ModelsDevCatalog {
         .filter(
           ({ model, provider }) =>
             normalizedModelId(model.modelId) === id &&
-            ownerKeys.has(normalizedProviderKey(provider.providerKey)),
+            ownerKeys.has(normalizedVendorKey(provider.providerKey)),
         )
         .map((entry) => entry.model);
     // Notation aliases and one whitelisted deployment label, each checked as
@@ -1894,7 +1891,7 @@ export class ModelsDevCatalog {
   ): ModelsDevModel[] {
     const records = new Map<string, ModelsDevModel>();
     for (const provider of this.providers.values()) {
-      if (!ownerKeys.has(normalizedProviderKey(provider.providerKey))) continue;
+      if (!ownerKeys.has(normalizedVendorKey(provider.providerKey))) continue;
       for (const model of provider.models) {
         if (!accept(model)) continue;
         records.set(`${provider.providerKey}\u0000${model.modelId}`, model);
@@ -1960,9 +1957,9 @@ export class ModelsDevCatalog {
         const target = leafKey(canonical);
         if (served.has(target)) continue;
         const prefix = normalizedModelId(canonical).split("/")[0] ?? "";
-        if (!prefix || !ownerKeys.has(normalizedProviderKey(prefix))) continue;
+        if (!prefix || !ownerKeys.has(normalizedVendorKey(prefix))) continue;
         const seen = declarers.get(target) ?? new Set<string>();
-        seen.add(normalizedProviderKey(provider.providerKey));
+        seen.add(normalizedVendorKey(provider.providerKey));
         declarers.set(target, seen);
       }
     }
