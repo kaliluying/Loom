@@ -7,14 +7,6 @@ import pytest
 from pi_host.store import HostStore
 
 
-@pytest.fixture
-def store(tmp_path: Path) -> HostStore:
-    db = tmp_path / "host.sqlite"
-    s = HostStore(db)
-    yield s
-    s.close()
-
-
 def test_mcp_server_crud_and_validation(store: HostStore):
     # 1. Stdio server validation
     with pytest.raises(ValueError, match="id must be a non-empty string"):

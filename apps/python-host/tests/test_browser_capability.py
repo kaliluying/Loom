@@ -7,14 +7,6 @@ import pytest
 from pi_host.store import HostStore
 
 
-@pytest.fixture
-def store(tmp_path: Path) -> HostStore:
-    db = tmp_path / "host.sqlite"
-    s = HostStore(db)
-    yield s
-    s.close()
-
-
 def test_browser_capabilities_independent(store: HostStore, tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
