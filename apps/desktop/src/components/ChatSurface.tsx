@@ -1,3 +1,4 @@
+import { projectDisplayName } from "../lib/sidebar-session-groups";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -21,13 +22,6 @@ const StableComposer = memo(Composer);
 function i18nHasError(t: (key: string) => string, code: string) {
   const key = `errors.${code}`;
   return t(key) !== key;
-}
-
-function projectName(path?: string | null, name?: string | null) {
-  if (name) return name;
-  if (!path) return null;
-  const parts = path.split(/[/\\]/).filter(Boolean);
-  return parts[parts.length - 1] || path;
 }
 
 /**
@@ -94,7 +88,7 @@ export const ChatSurface = memo(function ChatSurface({
     const path = activeSession
       ? activeSession.projectPath?.trim()
       : workspace?.path?.trim();
-    return path ? projectName(path, workspace?.name) : null;
+    return path ? projectDisplayName(path, workspace?.name) : null;
   }, [activeSession, workspace?.path, workspace?.name]);
   const isTemporarySession = Boolean(activeSessionId && activeSession && !activeSession.projectPath?.trim());
   const emptyTitleParts = useMemo(() => {

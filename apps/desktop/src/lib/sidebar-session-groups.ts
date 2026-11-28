@@ -7,6 +7,14 @@ import {
 
 export { normalizeProjectPath } from "./sidebar-preferences.ts";
 
+/** The saved name, otherwise the last path segment. */
+export function projectDisplayName(path?: string | null, name?: string | null): string | null {
+  if (name) return name;
+  if (!path) return null;
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  return parts[parts.length - 1] || path;
+}
+
 export function sessionMatchesProject(
   session: Pick<SessionSummary, "projectPath">,
   projectPath?: string | null,

@@ -4,7 +4,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { normalizeProjectPath } from "../lib/sidebar-session-groups";
+import { normalizeProjectPath, projectDisplayName } from "../lib/sidebar-session-groups";
 import {
   KEYBOARD_SHORTCUTS,
   MAX_SESSION_TITLE_LENGTH,
@@ -26,13 +26,6 @@ import {
   IconSearch,
 } from "./icons";
 import { TooltipButton } from "./ui";
-
-function projectName(path?: string | null, name?: string | null) {
-  if (name) return name;
-  if (!path) return null;
-  const parts = path.split(/[/\\]/).filter(Boolean);
-  return parts[parts.length - 1] || path;
-}
 
 function isDefaultSessionTitle(title?: string | null) {
   const trimmed = (title || "").trim().toLowerCase();
@@ -211,10 +204,10 @@ export function ConversationTopbar({
     ? normalizeProjectPath(sessionProjectPath)
     : null;
   const project = projectKey
-    ? projectMeta[projectKey]?.name?.trim() || projectName(sessionProjectPath)
+    ? projectMeta[projectKey]?.name?.trim() || projectDisplayName(sessionProjectPath)
     : activeSession
       ? null
-      : projectName(workspace?.path, workspace?.name);
+      : projectDisplayName(workspace?.path, workspace?.name);
   const breadcrumbTitle = project
     ? `${project} · ${fullTaskTitle}`
     : fullTaskTitle;
