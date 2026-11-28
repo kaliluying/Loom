@@ -4,6 +4,7 @@
  * Catalog JSON sources and GitHub repo auto-scans share one request function
  * (the public-HTTPS client). One failing source only costs itself.
  */
+import { insecureUserEndpointsAllowed } from "./endpoint-policy.ts";
 import {
   PUBLIC_NETWORK_POLICY_ERROR,
   isProxyFakeIpAddress,
@@ -212,11 +213,6 @@ export function createSkillMarketAggregator(
   }
 
   /** Whether the stored policy accepts a plaintext hop to the user's own host. */
-  function insecureUserEndpointsAllowed(): boolean {
-    return typeof policy.allowInsecureUserEndpoints === "function"
-      ? policy.allowInsecureUserEndpoints()
-      : policy.allowInsecureUserEndpoints === true;
-  }
 
   async function loadCatalog(source: SkillMarketSource): Promise<SourcedSkillEntry[]> {
     const hit = catalogCache.get(source.url);
@@ -313,7 +309,7 @@ export function createSkillMarketAggregator(
     const trimmed = query.trim().toLocaleLowerCase();
     // A source URL the user typed may be a LAN or loopback catalog; plain http
     // needs the stored opt-in. Plaintext never reaches a document URL.
-    const sourceOptions = { allowInsecureHttp: insecureUserEndpointsAllowed() };
+    const sourceOptions = { allowInsecureHttp: insecureUserEndpointsAllowed(policy.allowInsecureUserEndpoints) };
     const usable = sources.filter((source) => isSafeSkillSourceUrl(source.url, sourceOptions));
     // A source the syntactic guard never let out is a policy refusal, not a
     // transport failure, and it must not be reported as an unreachable host.

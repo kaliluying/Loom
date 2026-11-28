@@ -54,6 +54,11 @@ export function allowInsecureUserEndpointsEnabled(): boolean {
   return relaxedNetworkPolicyEnabled();
 }
 
+/** A boolean or a function that returns one, both meaning the same switch. */
+export function insecureUserEndpointsAllowed(value: boolean | (() => boolean) | undefined): boolean {
+  return typeof value === "function" ? value() : value === true;
+}
+
 /**
  * Whether the relaxed mode is in force. The same answer as
  * {@link allowInsecureUserEndpointsEnabled}, named for the decisions the mode

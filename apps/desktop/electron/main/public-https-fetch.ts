@@ -1,3 +1,4 @@
+import { insecureUserEndpointsAllowed } from "./endpoint-policy.ts";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import {
@@ -193,11 +194,6 @@ export function createPublicHttpsClient(options: {
     }
   }
 
-  function insecureUserEndpointsAllowed(): boolean {
-    return typeof options.allowInsecureUserEndpoints === "function"
-      ? options.allowInsecureUserEndpoints()
-      : options.allowInsecureUserEndpoints === true;
-  }
 
   /**
    * Judge one hop for the origin that chose it. `user` is an endpoint the person
@@ -213,7 +209,7 @@ export function createPublicHttpsClient(options: {
   ): Promise<{ route: PublicNetworkRoute; address?: PinnedNetworkAddress }> {
     const userSupplied = origin === "user";
     const accepted = userSupplied
-      ? isSafeUserEndpointUrl(url, { allowInsecureHttp: insecureUserEndpointsAllowed() })
+      ? isSafeUserEndpointUrl(url, { allowInsecureHttp: insecureUserEndpointsAllowed(options.allowInsecureUserEndpoints) })
       : isSafePublicHttpsUrl(url);
     if (!accepted) {
       throw new PublicNetworkPolicyError(`url rejected by the public-network policy: ${url}`, {
