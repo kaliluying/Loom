@@ -191,6 +191,14 @@ import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.
 import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
 import { classifyAgentError } from "./agent-errors.js";
+import {
+  isMissingToolResultPlaceholder,
+  MISSING_TOOL_RESULT_PLACEHOLDER,
+  TOOL_SEARCH_NAME,
+  toolNameList,
+  toolSearchActivatedNames,
+} from "./tool-search-markers.js";
+export { TOOL_SEARCH_NAME } from "./tool-search-markers.js";
 import { hostContentBlockText, withoutInlineBinary } from "./tool-result-blocks.js";
 export {
   ASK_TOOL_NAME,
@@ -424,49 +432,6 @@ import {
 // pi-ai's adapter retry is disabled here so setup and mid-stream 429s share
 // one runtime-owned budget instead of multiplying nested retry loops.
 const PROVIDER_REQUEST_MAX_RETRIES = 0;
-export const TOOL_SEARCH_NAME = "ToolSearch";
-/** Stands in for a persisted tool row that never recorded a result. */
-const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
-
-function toolNameList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value.filter(
-        (name: unknown): name is string =>
-          typeof name === "string" && name.length > 0,
-      ),
-    ),
-  ];
-}
-
-/** Read canonical and historical activation markers from a ToolSearch row. */
-function toolSearchActivatedNames(
-  details: unknown,
-  legacyAddedToolNames?: unknown,
-): string[] {
-  const record = isRecord(details) ? details : undefined;
-  const candidates = [
-    record?.addedToolNames,
-    record?.activated,
-    legacyAddedToolNames,
-  ];
-  for (const candidate of candidates) {
-    const names = toolNameList(candidate);
-    if (names.length > 0) return names;
-  }
-  return [];
-}
-
-function isMissingToolResultPlaceholder(
-  content: ToolResultMessage["content"],
-): boolean {
-  return (
-    content.length === 1 &&
-    content[0].type === "text" &&
-    content[0].text === MISSING_TOOL_RESULT_PLACEHOLDER
-  );
-}
 
 /** Narrow view of the `tool_end` agent event; the envelope carries the rest. */
 type ToolEndEvent = {
