@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asRecord } from "./records.js";
+import { asRecord, isRecord } from "./records.js";
 
 describe("asRecord", () => {
   it("keeps plain objects and rejects arrays and scalars", () => {
@@ -7,5 +7,7 @@ describe("asRecord", () => {
     expect(asRecord([])).toBeNull();
     expect(asRecord(null)).toBeNull();
     expect(asRecord("x")).toBeNull();
+    expect(isRecord({ a: 1 })).toBe(true);
+    expect(isRecord([])).toBe(false);
   });
 });
