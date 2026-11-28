@@ -44,6 +44,7 @@ import type {
 import {
   NativePiSessionLease,
   guardNativePiSessionManager,
+  hashNativePiBytes,
   nativePiSnapshot,
   type NativePiSnapshot,
 } from "./native-pi-session-lease.js";
@@ -313,10 +314,6 @@ type CompleteOwnedFile = OwnedFile & {
   hash: string;
 };
 
-function hashBytes(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 /**
  * Stage a branch the SDK built in memory (private non-jsonl temp, mode 0600).
  * `wx` guarantees this never overwrites a file that appeared at the same path.
@@ -344,7 +341,7 @@ function stageNativeBranchFile(path: string, fileEntries: unknown[]): CompleteOw
     removeOwnedPartialFile(owned, payload);
     throw error;
   }
-  return { ...owned, size: payload.length, hash: hashBytes(payload) };
+  return { ...owned, size: payload.length, hash: hashNativePiBytes(payload) };
 }
 
 /**
@@ -359,7 +356,7 @@ function ownsCompleteFile(file: CompleteOwnedFile): boolean {
     if (stats.dev !== file.dev || stats.ino !== file.ino || stats.size !== file.size) {
       return false;
     }
-    return hashBytes(readFileSync(file.path)) === file.hash;
+    return hashNativePiBytes(readFileSync(file.path)) === file.hash;
   } catch {
     return false;
   }
