@@ -1,3 +1,4 @@
+import { asRecord } from "../../../lib/plain-record.ts";
 import { decodePcm16, encodePcm16, StreamingPcmResampler } from "@pi-desktop/voice-runtime/live";
 import type { LivePlaybackCursor } from "@pi-desktop/shared";
 import { liveError } from "./live-voice-api";
@@ -294,8 +295,3 @@ export class LivePcmSession {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
