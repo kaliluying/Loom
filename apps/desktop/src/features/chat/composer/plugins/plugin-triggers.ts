@@ -3,6 +3,7 @@
  * trigger is active in the draft, and what of a plugin's answer the host
  * keeps. Pure, so the completion hook and logic tests share it.
  */
+import { utf8ByteLength } from "@pi-desktop/shared";
 import {
   PLUGIN_MARK_LABEL_MAX_CHARS,
   PLUGIN_MARK_SEND_MAX_BYTES,
@@ -54,10 +55,6 @@ export function detectPluginTrigger(
   return { trigger, query, tokenStart: start, tokenEnd: cursor };
 }
 
-function utf8Bytes(text: string): number {
-  return new TextEncoder().encode(text).length;
-}
-
 /**
  * One item as the host keeps it (`send` defaulted to `label`), or `null` when
  * it breaks a limit. Marks a plugin writes into the draft pass the same test.
@@ -70,7 +67,7 @@ export function sanitizeTriggerItem(item: unknown): PluginTriggerRow | null {
   if (RESERVED_CHARS.test(label) || LINE_BREAK.test(label)) return null;
   const sent = send === undefined ? label : send;
   if (typeof sent !== "string" || !sent.trim()) return null;
-  if (RESERVED_CHARS.test(sent) || utf8Bytes(sent) > PLUGIN_MARK_SEND_MAX_BYTES) return null;
+  if (RESERVED_CHARS.test(sent) || utf8ByteLength(sent) > PLUGIN_MARK_SEND_MAX_BYTES) return null;
   if (detail === undefined) return { label, send: sent };
   if (typeof detail !== "string") return null;
   if (Array.from(detail).length > PLUGIN_TRIGGER_DETAIL_MAX_CHARS) return null;
