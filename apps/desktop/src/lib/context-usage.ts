@@ -1,3 +1,4 @@
+import { nonNegativeNumber } from "./non-negative.ts";
 import {
   effectiveContextWindow,
   modelWireIdsEqual,
@@ -270,12 +271,6 @@ export type ToolTokenUsageSummary = {
   estimated: true;
 };
 
-function toolDuration(value: number | undefined): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
-}
-
 /** Group repeated tool calls while preserving first-seen execution order. */
 export function aggregateToolTokenUsage(
   messages: UiMessage[],
@@ -286,7 +281,7 @@ export function aggregateToolTokenUsage(
     const toolName = message.toolName?.trim() || undefined;
     const key = toolName ?? "__unknown_tool__";
     const usage = toolTokenUsage(message);
-    const durationMs = toolDuration(message.toolDurationMs);
+    const durationMs = nonNegativeNumber(message.toolDurationMs);
     const existing = groups.get(key);
 
     if (existing) {

@@ -1,3 +1,4 @@
+import { nonNegativeNumber } from "../../src/lib/non-negative.ts";
 import { normalizedVendorKey } from "@pi-desktop/shared";
 import { readFile } from "node:fs/promises";
 import {
@@ -184,12 +185,6 @@ function publishedMetadata(value: unknown): ModelProviderMetadata | undefined {
 function publishedExperimental(value: unknown): ModelExperimentalMetadata | undefined {
   if (typeof value === "boolean") return value;
   return asRecord(value) ?? undefined;
-}
-
-function nonNegativeNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
 }
 
 function nonNegativeInteger(value: unknown): number | undefined {

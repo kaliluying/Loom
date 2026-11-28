@@ -1,3 +1,4 @@
+import { nonNegativeNumber } from "./non-negative.ts";
 import type { UiMessage } from "@pi-desktop/shared";
 
 export type SessionTimingMessage = Pick<
@@ -69,12 +70,6 @@ export function sumModelResponseDuration(
   }, 0);
 }
 
-function finiteDuration(value: number | undefined): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
-}
-
 function emptySessionTimingTotals(): SessionTimingTotals {
   return {
     providerWaitMs: 0,
@@ -118,15 +113,15 @@ export function sumSessionTiming(
     if (isNested) continue;
 
     if (message.role === "assistant") {
-      const providerWaitMs = finiteDuration(message.providerWaitMs);
+      const providerWaitMs = nonNegativeNumber(message.providerWaitMs);
       if (providerWaitMs !== undefined) {
         totals.providerWaitMs += providerWaitMs;
         totals.hasProviderWait = true;
       }
 
       const modelResponseMs =
-        finiteDuration(message.modelStreamDurationMs) ??
-        finiteDuration(message.responseDurationMs);
+        nonNegativeNumber(message.modelStreamDurationMs) ??
+        nonNegativeNumber(message.responseDurationMs);
       if (modelResponseMs !== undefined) {
         totals.modelResponseMs += modelResponseMs;
         totals.hasModelResponse = true;
@@ -144,7 +139,7 @@ export function sumSessionTiming(
 
     if (message.role !== "tool") continue;
     totals.toolMessageCount += 1;
-    const storedDurationMs = finiteDuration(message.toolDurationMs);
+    const storedDurationMs = nonNegativeNumber(message.toolDurationMs);
     const startedAt = Date.parse(message.createdAt);
     const isRunning = message.toolStatus === "running" || message.status === "streaming";
     const durationMs =
