@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { LiveVoiceWidgetAction } from "@pi-desktop/shared";
+import { IconClose, IconExternal } from "../../../components/icons";
+import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
+import { Button, Panel, TooltipButton } from "../../../components/ui";
 import { useAppStore } from "../../../stores/app-store";
+import { formatWorkSessionLabel } from "./live-voice-presentation";
 import { getLiveCallController } from "./live-call-controller";
 import { liveVoiceApi } from "./live-voice-api";
 import { openLiveVoiceSettings } from "./live-voice-navigation";
@@ -134,6 +138,22 @@ export function LiveVoiceStatusHost() {
           onClose={() => setDetailsOpen(false)}
           onResumePlayback={() => runAction(() => controller.resumePlayback(), "playback")}
           anchorRef={anchorRef}
+          activeSessionId={useAppStore.getState().activeSessionId}
+          viewingLabel={(() => { const session = useAppStore.getState().sessions.find((item) => item.id === useAppStore.getState().activeSessionId); return session ? formatWorkSessionLabel(session.projectPath, session.title, t("liveVoice.untitledWorkSession")) : null; })()}
+          selectSession={(sessionId) => useAppStore.getState().selectSession(sessionId)}
+          createSession={(input) => useAppStore.getState().newSession(input)}
+          planCheckpoints={useAppStore.getState().planCheckpoints}
+          pendingPermissions={useAppStore.getState().pendingPermissions}
+          pendingAsks={useAppStore.getState().pendingAsks}
+          frame={({ open: menuOpen, onClose, anchorRef: menuAnchor, label, children }) => (
+            <AnchoredMenu open={menuOpen} onClose={onClose} anchorRef={menuAnchor} trigger={() => null} role="dialog" label={label} side="top" align="end" menuClassName="live-voice-popup live-voice-details-popup">
+              <Panel className="live-voice-details">{children}</Panel>
+            </AnchoredMenu>
+          )}
+          resumeButton={(onClick, label) => <Button size="sm" variant="secondary" onClick={onClick}>{label}</Button>}
+          closeButton={<TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.close")} onClick={() => setDetailsOpen(false)}><IconClose size={15} aria-hidden="true" /></TooltipButton>}
+          viewSessionButton={(onClick) => <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("liveVoice.viewWorkSession")} onClick={onClick}><IconExternal size={15} aria-hidden="true" /></TooltipButton>}
+          button={({ disabled, onClick, label }) => <Button size="sm" variant="secondary" disabled={disabled} onClick={onClick}>{label}</Button>}
         />
       ) : null}
     </>

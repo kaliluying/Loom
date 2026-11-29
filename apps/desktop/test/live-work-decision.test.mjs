@@ -125,6 +125,8 @@ test("a bound work session's pending decision reaches the voice surfaces", async
       detailsRef: { current: null },
       actionPending: null,
       onCancel() {}, onMute() {}, onEnd() {}, onDetails() {}, onResume() {}, onSettings() {}, onDismiss() {},
+      icon: (name) => React.createElement("span", { "data-icon": name }),
+      iconButton: ({ tooltip, onClick, icon }) => React.createElement("button", { type: "button", "aria-label": tooltip, onClick }, icon),
     }));
   };
   const seed = ({ asks = {}, permissions = {}, plans = {} }) => {

@@ -1,17 +1,12 @@
-import { useMemo, useState, type RefObject } from "react";
+import { useMemo, useState, type ReactNode, type RefObject } from "react";
 import type { TFunction } from "i18next";
 import type { LiveCallView, LiveStatus, LiveTranscriptSegment } from "@pi-desktop/shared";
-import { IconClose, IconExternal } from "../../../components/icons";
-import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
-import { Button, Panel, TooltipButton } from "../../../components/ui";
-import { useAppStore } from "../../../stores/app-store";
 import { liveVoiceApi } from "./live-voice-api";
-import { formatWorkSessionLabel } from "./live-voice-presentation";
 import { liveWorkDecision, operationAwaitsDecision } from "./live-work-decision";
 import { LiveWorkDecisionNotice } from "./LiveWorkDecisionNotice";
 import { LiveWorkOperations } from "./LiveWorkOperations";
 
-export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, onResumePlayback, anchorRef }: {
+export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, onResumePlayback, anchorRef, activeSessionId, viewingLabel, selectSession, createSession, planCheckpoints, pendingPermissions, pendingAsks, frame, resumeButton, closeButton, viewSessionButton, button }: {
   t: TFunction;
   call: LiveCallView;
   status: LiveStatus | null;
@@ -20,19 +15,24 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
   onClose: () => void;
   onResumePlayback: () => void;
   anchorRef: RefObject<HTMLElement | null>;
+  activeSessionId: string | null;
+  viewingLabel: string | null;
+  selectSession: (sessionId: string) => Promise<unknown>;
+  createSession: (input: { projectPath: string }) => Promise<unknown>;
+  planCheckpoints: Record<string, unknown>;
+  pendingPermissions: Record<string, unknown>;
+  pendingAsks: Record<string, unknown>;
+  frame: (input: { open: boolean; onClose: () => void; anchorRef: RefObject<HTMLElement | null>; label: string; children: ReactNode }) => ReactNode;
+  resumeButton: (onClick: () => void, label: string) => ReactNode;
+  closeButton: ReactNode;
+  viewSessionButton: (onClick: () => void) => ReactNode;
+  button: (input: { disabled: boolean; onClick: () => void; label: string }) => ReactNode;
 }) {
-  const activeSessionId = useAppStore((state) => state.activeSessionId);
-  const sessions = useAppStore((state) => state.sessions);
-  const selectSession = useAppStore((state) => state.selectSession);
-  const createSession = useAppStore((state) => state.newSession);
-  const planCheckpoints = useAppStore((state) => state.planCheckpoints);
-  const pendingPermissions = useAppStore((state) => state.pendingPermissions);
-  const pendingAsks = useAppStore((state) => state.pendingAsks);
   const [message, setMessage] = useState<string | null>(null);
   const [busyOperationId, setBusyOperationId] = useState<string | null>(null);
   const [decisionPending, setDecisionPending] = useState(false);
   const provider = status?.bindings.find((binding) => binding.bindingId === call.bindingId);
-  const viewingSession = sessions.find((session) => session.id === activeSessionId);
+
   const workBinding = call.workBinding;
   const boundSessionId = workBinding?.workSessionId;
   // The work session can wait on the user while the call is connected and the
@@ -73,28 +73,13 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
   };
 
   return (
-    <AnchoredMenu
-      open={open}
-      onClose={onClose}
-      anchorRef={anchorRef}
-      trigger={() => null}
-      role="dialog"
-      label={t("liveVoice.details")}
-      side="top"
-      align="end"
-      menuClassName="live-voice-popup live-voice-details-popup"
-    >
-      <Panel className="live-voice-details">
+    <>{frame({
+      open, onClose, anchorRef, label: t("liveVoice.details"),
+      children: <section className="live-voice-details">
         <div className="live-voice-panel-heading">
           <strong>{t("liveVoice.details")}</strong>
-          {call.playbackBlocked ? (
-            <Button size="sm" variant="secondary" onClick={onResumePlayback}>
-              {t("liveVoice.resumePlayback")}
-            </Button>
-          ) : null}
-          <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.close")} onClick={onClose}>
-            <IconClose size={15} aria-hidden="true" />
-          </TooltipButton>
+          {call.playbackBlocked ? resumeButton(onResumePlayback, t("liveVoice.resumePlayback")) : null}
+          {closeButton}
         </div>
         <div className="live-voice-service-label">
           <span className="live-voice-hint">{t("liveVoice.provider")}</span>
@@ -107,21 +92,12 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
               <div className="live-voice-service-row">
                 <span>{t("liveVoice.boundWorkSession", { label: workBinding.label || t("liveVoice.untitledWorkSession") })}</span>
                 {workBinding.sessionSource ? <span className="live-voice-hint">{t(`liveVoice.sessionSource.${workBinding.sessionSource}`)}</span> : null}
-                <TooltipButton
-                  type="button"
-                  className="icon-btn icon-btn-square"
-                  tooltip={t("liveVoice.viewWorkSession")}
-                  onClick={() => void selectSession(workBinding.workSessionId).catch(() => setMessage(t("liveVoice.sessionOpenFailed")))}
-                >
-                  <IconExternal size={15} aria-hidden="true" />
-                </TooltipButton>
+                {viewSessionButton(() => void selectSession(workBinding.workSessionId).catch(() => setMessage(t("liveVoice.sessionOpenFailed"))))}
               </div>
               <p className="live-voice-hint">{t(workBinding.contextEnabled ? "liveVoice.contextShared" : "liveVoice.contextNotShared")}</p>
               {activeSessionId !== workBinding.workSessionId ? (
                 <p className="live-voice-hint">{t("liveVoice.viewingDifferentSession", {
-                  label: viewingSession
-                    ? formatWorkSessionLabel(viewingSession.projectPath, viewingSession.title, t("liveVoice.untitledWorkSession"))
-                    : t("liveVoice.unknownSession"),
+                  label: viewingLabel ?? t("liveVoice.unknownSession"),
                 })}</p>
               ) : null}
               {decision ? (
@@ -169,6 +145,7 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
           ) : <p className="live-voice-hint">{t("liveVoice.transcriptEmpty")}</p>}
         </section>
       </Panel>
-    </AnchoredMenu>
+      </section>,
+    })}</>
   );
 }
