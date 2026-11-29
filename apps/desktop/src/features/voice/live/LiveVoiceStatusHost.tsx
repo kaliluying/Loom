@@ -10,11 +10,10 @@ import { useAppStore } from "../../../stores/app-store";
 import { formatWorkSessionLabel } from "@pi-desktop/voice/ui";
 import { getLiveCallController } from "./live-call-controller";
 import { liveVoiceApi } from "@pi-desktop/voice/ui";
-import { openLiveVoiceSettings } from "./live-voice-navigation";
 import { liveWorkDecision, operationAwaitsDecision } from "@pi-desktop/voice/ui";
 import { liveVoiceIssue, liveVoiceMode } from "@pi-desktop/voice/ui";
 import { LiveVoiceDetails } from "@pi-desktop/voice/ui";
-import "../../../styles/voice.css";
+import "@pi-desktop/voice/voice.css";
 
 /**
  * The main window's half of the call chrome.
@@ -27,7 +26,7 @@ import "../../../styles/voice.css";
  * details surface, whose provider, transcript and work targets come from this
  * window's store.
  */
-export function LiveVoiceStatusHost() {
+export function LiveVoiceStatusHost({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { t } = useTranslation();
   const controller = getLiveCallController();
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
@@ -118,10 +117,10 @@ export function LiveVoiceStatusHost() {
         setDetailsOpen(true);
         break;
       case "settings":
-        openLiveVoiceSettings();
+        onOpenSettings();
         break;
     }
-  }), [controller, runAction]);
+  }), [controller, onOpenSettings, runAction]);
 
   return (
     <>
@@ -140,7 +139,7 @@ export function LiveVoiceStatusHost() {
           onClose={() => setDetailsOpen(false)}
           onResumePlayback={() => runAction(() => controller.resumePlayback(), "playback")}
           anchorRef={anchorRef}
-          activeSessionId={useAppStore.getState().activeSessionId}
+          activeSessionId={useAppStore.getState().activeSessionId ?? null}
           viewingLabel={(() => { const session = useAppStore.getState().sessions.find((item) => item.id === useAppStore.getState().activeSessionId); return session ? formatWorkSessionLabel(session.projectPath, session.title, t("liveVoice.untitledWorkSession")) : null; })()}
           selectSession={(sessionId) => useAppStore.getState().selectSession(sessionId)}
           createSession={(input) => useAppStore.getState().newSession(input)}

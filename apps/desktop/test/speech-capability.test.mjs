@@ -12,11 +12,12 @@ register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-test("speech IPC is on the typed whitelist and renderer API", async () => {
-  const [protocol, api, registerSrc] = await Promise.all([
+test("speech IPC contracts are available to a voice host and unregistered in the skeleton", async () => {
+  const [protocol, api, registerSrc, speechIpc] = await Promise.all([
     read("../../../packages/shared/src/protocol.ts"),
     read("../src/lib/api.ts"),
     read("../electron/main/ipc/register.ts"),
+    read("../electron/main/ipc/speech-ipc.ts"),
   ]);
   assert.match(protocol, /speechTranscribe: "pi-desktop\/speech\/transcribe"/);
   assert.match(protocol, /speechSynthesize: "pi-desktop\/speech\/synthesize"/);
@@ -24,7 +25,8 @@ test("speech IPC is on the typed whitelist and renderer API", async () => {
   assert.match(api, /IPC\.invoke\.speechGetStatus/);
   assert.match(api, /IPC\.invoke\.speechTranscribe/);
   assert.match(api, /validateSpeechSettings/);
-  assert.match(registerSrc, /registerSpeechIpc/);
+  assert.match(speechIpc, /registerSpeechIpc/);
+  assert.doesNotMatch(registerSrc, /registerSpeechIpc/);
 });
 
 
@@ -67,7 +69,7 @@ function speechHarness({ transcribeProtocol = "openai_audio", synthesizeProtocol
 }
 
 test("speech-service keeps transcription inside session scratch", async () => {
-  const { createSpeechService } = await import("../electron/main/services/speech-service.ts");
+  const { createSpeechService } = await import("@pi-desktop/voice");
   const { dataDir, host } = speechHarness();
   const outside = join(dataDir, "outside.wav");
   writeFileSync(outside, "RIFF");
@@ -88,7 +90,7 @@ test("speech-service keeps transcription inside session scratch", async () => {
 });
 
 test("speech-service rejects a protocol that cannot transcribe", async () => {
-  const { createSpeechService } = await import("../electron/main/services/speech-service.ts");
+  const { createSpeechService } = await import("@pi-desktop/voice");
   const { dataDir, scratch, host } = speechHarness({ transcribeProtocol: "openai_chat_audio" });
   const speech = createSpeechService({
     dataDir,

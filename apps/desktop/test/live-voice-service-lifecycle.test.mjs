@@ -22,9 +22,9 @@ function trackTimers(t) {
   return scheduled;
 }
 
-async function prepare(service, workTarget) {
+async function prepare(service, workTarget, callOwner = owner) {
   const status = await service.status();
-  return service.prepare(owner, {
+  return service.prepare(callOwner, {
     requestId: randomUUID(),
     bindingId: binding.id,
     expectedSettingsRevision: status.settingsRevision,
@@ -32,6 +32,81 @@ async function prepare(service, workTarget) {
     ...(workTarget ? { workTarget } : {}),
   });
 }
+
+test("a destroyed WebContents releases its quarantined microphone for a new window", async (t) => {
+  const { LiveCallService, MicrophoneLeaseRegistry } = await loadModules(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lease = new MicrophoneLeaseRegistry(() => false);
+  const { deps } = dependencies({ acquireMicrophone: (callId) => lease.acquire("live", callId) });
+  const service = new LiveCallService(deps);
+  const nextOwner = { ...owner, webContentsId: owner.webContentsId + 1 };
+  t.after(() => service.endForLifecycle("app-quit", nextOwner, true));
+  const first = await prepare(service);
+  const end = service.endForLifecycle("app-suspended");
+  t.mock.timers.tick(1_000);
+  await end;
+  assert.equal((await service.status()).call?.mediaRelease, "unconfirmed");
+  assert.equal(lease.isHeld(), true);
+  await service.endForWebContents(nextOwner.webContentsId, "renderer-gone", true);
+  await assert.rejects(prepare(service, undefined, nextOwner), { errorCode: "LIVE_MEDIA_RELEASE_UNCONFIRMED" });
+  await service.endForWebContents(owner.webContentsId, "renderer-gone", true);
+  assert.equal(lease.isHeld(), false);
+  assert.equal((await service.status()).call, null);
+  assert.notEqual((await prepare(service, undefined, nextOwner)).callId, first.callId);
+});
+
+test("overlapping hangup and window cleanup cannot quarantine a destroyed owner's microphone again", async (t) => {
+  const { LiveCallService, MicrophoneLeaseRegistry } = await loadModules();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lease = new MicrophoneLeaseRegistry(() => false);
+  const { deps, state } = dependencies({ acquireMicrophone: (callId) => lease.acquire("live", callId) });
+  const service = new LiveCallService(deps);
+  const nextOwner = { ...owner, webContentsId: owner.webContentsId + 1 };
+  t.after(() => service.endForLifecycle("app-quit", nextOwner, true));
+  const first = await prepare(service);
+  const hangup = service.end(owner, { callId: first.callId, reason: "user-ended" });
+  t.mock.timers.tick(500);
+  const hidden = service.endForWebContents(owner.webContentsId, "window-hidden");
+  t.mock.timers.tick(500);
+  await hangup;
+  assert.equal((await service.status()).call?.mediaRelease, "unconfirmed");
+
+  await service.endForWebContents(owner.webContentsId, "renderer-gone", true);
+  t.mock.timers.tick(500);
+  await hidden;
+  assert.equal(lease.isHeld(), false);
+  assert.equal((await service.status()).call, null);
+  assert.equal(state.controls.filter((event) => event.kind === "release-media").length, 1);
+  assert.notEqual((await prepare(service, undefined, nextOwner)).callId, first.callId);
+});
+
+test("losing renderer URL trust keeps the microphone leased during startup and connected calls", async (t) => {
+  const { LiveCallService, MicrophoneLeaseRegistry } = await loadModules(t);
+  const lease = new MicrophoneLeaseRegistry(() => false);
+  let trusted = true;
+  const { deps, state } = dependencies({
+    ownerAlive: () => trusted,
+    acquireMicrophone: (callId) => lease.acquire("live", callId),
+  });
+  const service = new LiveCallService(deps);
+  t.after(() => service.endForWebContents(owner.webContentsId, "renderer-gone", true));
+  for (const connected of [false, true]) {
+    trusted = true;
+    const call = await prepare(service);
+    if (connected) {
+      await service.connect(owner, { callId: call.callId, offerSdp: "v=0\r\n" });
+      service.reportMedia(owner, { callId: call.callId, kind: "microphone-active", active: true });
+      service.reportMedia(owner, { callId: call.callId, kind: "phase", phase: "connected" });
+    }
+    trusted = false;
+    await service.endForLifecycle("disabled");
+    assert.equal(state.controls.some((event) => event.kind === "release-media"), false);
+    assert.equal((await service.status()).call?.mediaRelease, "unconfirmed");
+    assert.equal(lease.isHeld(), true);
+    await service.endForWebContents(owner.webContentsId, "renderer-gone", true);
+    assert.equal(lease.isHeld(), false);
+  }
+});
 
 test("twenty connect, failure, owner-loss and disable cycles release Main resources and pending controls", async (t) => {
   const { LiveCallService, MicrophoneLeaseRegistry } = await loadModules(t);

@@ -57,6 +57,13 @@
   `test:e2e:hosted-search` 和 `test:e2e:trusted-extensions` 命令。具体范围与候选验证记录见英文源及
   `docs/project/pi-150-adoption.md`。
 
+### E2E-VOICE-standalone-package
+
+- **前提：** 构建 `@pi-desktop/voice` 并生成独立 npm 归档，使用已有 Electron 工具链和隔离的测试 profile。
+- **步骤：** 在仓库外的空项目中安装归档，先在没有 Electron peer 的环境生成 UI 声明，再编译 Main 和 preload 入口。通过包提供的 IPC 注册、preload 桥和通话控制器打开沙箱 Renderer。加载两份样式表，以合成音轨和 fixture adapter 发起 PCM 通话，切换静音并挂断。再次发起通话，并在通话期间等待 IPC 注销完成。尝试畸形请求、无关通道、来自非受信 Renderer URL 的调用以及浮窗重定向。
+- **预期：** Voice 是唯一安装的 `@pi-desktop` 包。挂断和注销 IPC 均使 Renderer 进入 `ended`、关闭音轨与 adapter 并释放麦克风租约。无效请求、无关通道与非受信浮窗重定向被拒绝。桌面骨架在缺少语音包目录时仍可构建。
+- **覆盖：** `pnpm --filter @pi-desktop/voice test:standalone <archive>`。测试不使用真实账号、录音设备或外部语音 Provider。
+
 ### E2E-LEGACY-DICTATION-idle-model-release
 
 - **前提：** 通过 `VoiceService` 接口测试保留的本地 Dictation 服务，使用确定性的
@@ -98,7 +105,7 @@
 - **前提：** 生产 Renderer 构建、真实 Electron/Main/Host、隔离数据和测试项目、关闭开发者模式、本地 TLS Realtime fixture 及合成麦克风。仅在测试子进程中信任 fixture CA，不关闭 TLS、sender、沙盒或麦克风权限校验。
 - **步骤：** 在功能关闭时从 Composer 打开 Live，点击“打开设置”。通过设置搜索找到 Voice，绑定测试账号并启用；连接、取消静音、接收音频和字幕、静音并挂断。取消延迟启动，断开服务后显式重连；使用同一隔离配置重启，检查持久化设置并关闭功能。
 - **预期：** 普通用户可以到达入口；启用设置不会开始采集。真实构建中的 Renderer 通过精确主 frame 所有者校验。只使用所选账号，静音停止输入，每次结束释放媒体/socket，失败不会自动发起新通话。重启保留设置但不重连；旧 Dictation 设置不变，纯通话不创建 Agent 会话。
-- **覆盖：** `pnpm test:e2e:live-voice` 驱动真实构建及具体 Realtime GA adapter，连接本地 WSS；`live-voice-owner.test.mjs` 打包生产 owner 模块并验证其他文件/frame 被拒绝。合成音频不代表物理设备或真实 Provider 验收；命令和结果见 `docs/implementation/live-voice-public-readiness.md`。
+- **覆盖：** 已接入 Voice 的桌面构建可运行 `pnpm test:e2e:live-voice`，通过 Realtime GA adapter 连接本地 WSS；桌面骨架省略该入口。`live-voice-owner.test.mjs` 打包生产 owner 模块并验证其他文件/frame 被拒绝。合成音频不代表物理设备或真实 Provider 验收；命令和结果见 `docs/implementation/live-voice-public-readiness.md`。
 - **规格：** [实时语音](../03-runtime/live-voice.md)。
 
 ### E2E-LIVE-WORK-session-admission

@@ -177,7 +177,9 @@ async function preparationScenario() {
   await check("unavailable exact selection explains failure despite another ready account",
     `${button("Start Live voice", prep)}?.disabled && document.querySelector(${JSON.stringify(prep)})?.textContent.includes('Credentials missing') && s.snapshot.status.bindings[1].selectable && ${noMedia}`);
   await capture("preparation-unavailable");
-  await key("Escape");
+  await click(button("Open settings", prep));
+  await check("Voice opens the settings destination supplied by the host without acquiring media",
+    `${noDialog} && document.querySelector('[data-fixture-settings]') && ${noMedia}`);
   await clean();
 }
 

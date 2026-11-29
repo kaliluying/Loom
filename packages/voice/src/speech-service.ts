@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { codedError } from "../coded-error.ts";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -15,18 +14,8 @@ import {
   type SpeechSynthesizeResult,
   type SpeechTranscribeResult,
 } from "@pi-desktop/shared";
-import {
-  assertSameOrigin,
-  executeSpeechHttp,
-  runBuiltinSpeech,
-  type SpeechEndpoint,
-  type SpeechHttpCall,
-  type SpeechHttpResult,
-  type SpeechJob,
-} from "@pi-desktop/voice";
-import type { HostProcess } from "../host-process";
-import type { Logger } from "../logger";
-import type { PluginRuntime } from "../plugin-runtime";
+import { runBuiltinSpeech, type SpeechEndpoint, type SpeechJob } from "./adapters.js";
+import { assertSameOrigin, executeSpeechHttp, type SpeechHttpCall, type SpeechHttpResult } from "./http.js";
 
 const AUDIO_EXT_MIME: Record<string, string> = {
   ".wav": "audio/wav",
@@ -38,7 +27,7 @@ const AUDIO_EXT_MIME: Record<string, string> = {
 };
 
 function fail(code: string, message: string): never {
-  throw codedError(code, message);
+  throw Object.assign(new Error(message), { errorCode: code });
 }
 
 function mimeFor(path: string, fallback?: string): string {
@@ -69,12 +58,26 @@ export type SpeechService = {
   }): Promise<SpeechSynthesizeResult>;
 };
 
-export function createSpeechService(options: {
+export type SpeechServiceOptions = {
   dataDir: string;
-  getHost: () => HostProcess | null;
-  plugins: PluginRuntime;
-  logger: Pick<Logger, "app">;
-}): SpeechService {
+  getHost: () => { call<T>(method: string, params?: unknown): Promise<T> } | null;
+  plugins: {
+    listSpeechAdapters(): SpeechProtocolInfo[];
+    getSpeechAdapter(protocol: string): { roles: readonly SpeechRole[] } | undefined;
+    runSpeechAdapter(job: SpeechJob, payload: Record<string, unknown>): Promise<{
+      kind: "text" | "audio" | "http";
+      text?: string;
+      mimeType?: string;
+      data?: string;
+      call?: Record<string, unknown>;
+    }>;
+  };
+  logger: {
+    app(category: "provider", level: "info", message: string, details: { data: { protocol: string; providerId: string } }): void;
+  };
+};
+
+export function createSpeechService(options: SpeechServiceOptions): SpeechService {
   const { dataDir, getHost, plugins, logger } = options;
 
   const hostOrThrow = () => {

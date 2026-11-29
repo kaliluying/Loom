@@ -1,7 +1,10 @@
 import { app, BrowserWindow, screen, type Rectangle } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { IPC, type LiveCallView, type LiveVoiceWidgetAction } from "@pi-desktop/shared";
+import { pathToFileURL } from "node:url";
+import type { LiveCallView, LiveVoiceWidgetAction } from "@pi-desktop/shared";
+import { LIVE_VOICE_CHANNELS } from "../protocol.js";
+import { isTrustedRendererUrl, liveOwnerFromWebContents, type LiveRendererTarget } from "./owner.js";
 
 /**
  * The docked Live Voice widget: the call chrome as a desktop-level window.
@@ -31,7 +34,7 @@ import {
   parseLiveVoiceWidgetPosition,
   type LiveVoiceWidgetPosition,
   type LiveVoiceWidgetSize,
-} from "./index.js";
+} from "./widget-geometry.js";
 
 export type LiveVoiceWidget = {
   /** Push the authoritative call view; the window appears on the first call. */
@@ -56,11 +59,16 @@ export function createLiveVoiceWidget(input: {
   getMainWindow: () => BrowserWindow | null;
   dataDir: string;
   preloadPath: string;
-  rendererHtmlPath: string;
+  rendererTarget: LiveRendererTarget;
   suppressSystemMenu: (window: BrowserWindow) => void;
   safeOpenExternal: (rawUrl: unknown) => Promise<void>;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): LiveVoiceWidget {
+  const { devUrl, htmlPath } = input.rendererTarget;
+  const renderer = devUrl ? new URL(devUrl) : pathToFileURL(htmlPath);
+  if (!isTrustedRendererUrl(renderer.href, input.rendererTarget)) throw new Error("Invalid Live Voice widget renderer URL");
+  renderer.searchParams.set("surface", "live-voice-widget");
+  const widgetUrl = renderer.href;
   let window: BrowserWindow | null = null;
   let creation: Promise<BrowserWindow | null> | null = null;
   let loaded = false;
@@ -124,8 +132,8 @@ export function createLiveVoiceWidget(input: {
 
   function sendView(): void {
     const current = window;
-    if (!current || current.isDestroyed() || !loaded || !lastView) return;
-    current.webContents.send(IPC.event.liveVoiceWidgetState, {
+    if (!current || current.isDestroyed() || !loaded || !lastView || current.webContents.getURL() !== widgetUrl) return;
+    current.webContents.mainFrame.send(LIVE_VOICE_CHANNELS.event.liveVoiceWidgetState, {
       call: lastView,
       ...(lastErrorCode ? { errorCode: lastErrorCode } : {}),
       ...(lastDecisionWaiting ? { decisionWaiting: true } : {}),
@@ -181,10 +189,11 @@ export function createLiveVoiceWidget(input: {
         void input.safeOpenExternal(url).catch(() => undefined);
         return { action: "deny" };
       });
-      created.webContents.on("will-navigate", (event, url) => {
-        const devOrigin = process.env.ELECTRON_RENDERER_URL;
-        if (devOrigin && url.startsWith(devOrigin)) return;
-        event.preventDefault();
+      created.webContents.on("will-navigate", (event) => {
+        if (event.url !== widgetUrl) event.preventDefault();
+      });
+      created.webContents.on("will-redirect", (event) => {
+        if (!event.isMainFrame || event.url !== widgetUrl) event.preventDefault();
       });
       created.webContents.on("did-finish-load", () => {
         loaded = true;
@@ -197,16 +206,7 @@ export function createLiveVoiceWidget(input: {
       });
 
       try {
-        if (process.env.ELECTRON_RENDERER_URL) {
-          const url = new URL(process.env.ELECTRON_RENDERER_URL);
-          url.searchParams.set("surface", "live-voice-widget");
-          await created.loadURL(url.toString());
-        } else {
-          await created.loadFile(
-            input.rendererHtmlPath,
-            { query: { surface: "live-voice-widget" } },
-          );
-        }
+        await created.loadURL(widgetUrl);
         return created;
       } catch (error) {
         if (!created.isDestroyed()) created.destroy();
@@ -248,7 +248,7 @@ export function createLiveVoiceWidget(input: {
       sendView();
     },
     owns(webContentsId) {
-      return Boolean(window && !window.isDestroyed() && window.webContents.id === webContentsId);
+      return Boolean(window && !window.isDestroyed() && window.webContents.id === webContentsId && window.webContents.getURL() === widgetUrl);
     },
     setPresentation(nextVisible, nextSize) {
       visible = nextVisible;
@@ -290,7 +290,7 @@ export function createLiveVoiceWidget(input: {
     },
     requestAction(action) {
       const main = input.getMainWindow();
-      if (!main || main.isDestroyed()) return;
+      if (!main || main.isDestroyed() || !liveOwnerFromWebContents(main, main.webContents, input.rendererTarget)) return;
       if (action === "details" || action === "settings" || action === "resume") {
         // The details surface and the Settings route live in the main window,
         // so the action has to hand the user over to it.
@@ -298,7 +298,7 @@ export function createLiveVoiceWidget(input: {
         if (!main.isVisible()) main.show();
         main.focus();
       }
-      main.webContents.send(IPC.event.liveVoiceWidgetAction, { action });
+      main.webContents.mainFrame.send(LIVE_VOICE_CHANNELS.event.liveVoiceWidgetAction, { action });
     },
     close() {
       if (saveTimer) {

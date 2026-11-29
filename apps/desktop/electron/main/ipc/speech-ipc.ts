@@ -1,5 +1,5 @@
 import { IPC } from "@pi-desktop/shared";
-import type { SpeechService } from "../services/speech-service";
+import type { SpeechService } from "@pi-desktop/voice";
 import type { IpcRegistrar } from "./types";
 
 export function registerSpeechIpc({

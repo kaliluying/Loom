@@ -1,11 +1,14 @@
 # 20. Host speech
 
 > Source of truth: `packages/shared/src/types/speech.ts`,
-> `packages/agent-runtime/src/speech/`,
-> `apps/desktop/electron/main/services/speech-service.ts`.
+> `packages/voice/src/speech-service.ts`, and `packages/voice/src/adapters.ts`.
 > ADR: [0281-host-speech-capability](../../adr/0281-host-speech-capability.md).
 
 ## 1. Capability
+
+Hosts opt in through `@pi-desktop/voice`. The desktop skeleton does not
+register the speech IPC handlers. See the voice package guide (`packages/voice/README.md`)
+for build and installation instructions.
 
 Independent of chat streams and the model picker:
 

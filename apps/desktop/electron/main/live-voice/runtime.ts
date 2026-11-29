@@ -4,19 +4,14 @@ import type { VendorOAuth } from "../oauth";
 import type { HostProcess } from "../host-process";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
-import { LiveCallService } from "../../../../../packages/voice/src/live/index.ts";
-import { LiveAuthResolver } from "../../../../../packages/voice/src/live/index.ts";
-import { createLivePcmBridge } from "../../../../../packages/voice/src/live/index.ts";
-import { createCodexAdapter } from "../../../../../packages/voice/src/live/index.ts";
-import { createGeminiAdapter } from "../../../../../packages/voice/src/live/index.ts";
-import { createOpenAIRealtimeAdapter } from "../../../../../packages/voice/src/live/index.ts";
-import { liveOwnerFrame } from "../../../../../packages/voice/src/live/index.ts";
-import { assertLiveHttpsEndpoint } from "../../../../../packages/voice/src/live/index.ts";
+import {
+  createCodexAdapter, LiveAuthResolver, LiveCallService, liveOwnerFrame,
+  type LiveOwner, type LiveRendererTarget, type MicrophoneLeaseRegistry,
+} from "@pi-desktop/voice/live";
+import { assertLiveHttpsEndpoint, createGeminiAdapter, createLivePcmBridge, createOpenAIRealtimeAdapter } from "@pi-desktop/voice/live/electron";
 import { createPublicHttpsClient } from "../public-https-fetch";
 import { allowInsecureUserEndpointsEnabled, noteInsecureUserEndpoint, relaxedNetworkPolicyEnabled } from "../endpoint-policy";
 import { session } from "electron";
-import type { MicrophoneLeaseRegistry } from "../../../../../packages/voice/src/live/index.ts";
-import type { LiveOwner } from "../../../../../packages/voice/src/live/index.ts";
 import { createLiveWorkBridge } from "./work-bridge";
 import { listLiveWorkSessions, requireLiveWorkSession, type LiveWorkSessionRecord } from "./live-work-backend-port";
 import type { ThinkingLevel } from "@pi-desktop/shared";
@@ -26,6 +21,7 @@ type BackgroundLease = { webContents: WebContents; previous: boolean; count: num
 
 export function createLiveCallService(input: {
   getHost: () => HostProcess | null;
+  rendererTarget: LiveRendererTarget;
   getMainWindow: () => BrowserWindow | null;
   getAgentHostBridge: () => AgentHostBridge | null;
   getSidecar?: () => AgentSidecar | null;
@@ -158,7 +154,7 @@ export function createLiveCallService(input: {
       }
     },
     createPcmBridge: (bridgeInput) => {
-      const frame = liveOwnerFrame(input.getMainWindow(), bridgeInput.owner);
+      const frame = liveOwnerFrame(input.getMainWindow(), bridgeInput.owner, input.rendererTarget);
       if (!frame) throw Object.assign(new Error("Live Voice owner frame is unavailable"), { errorCode: "LIVE_INVALID_OWNER" });
       return createLivePcmBridge({
         ...bridgeInput,
@@ -166,12 +162,12 @@ export function createLiveCallService(input: {
       });
     },
     sendView: (owner, view) => {
-      sendToOwner(input.getMainWindow(), owner, IPC.event.liveVoiceChanged, view);
+      sendToOwner(input.getMainWindow(), owner, input.rendererTarget, IPC.event.liveVoiceChanged, view);
       input.onCallView?.(view);
     },
-    sendControl: (owner, event) => sendToOwner(input.getMainWindow(), owner, IPC.event.liveVoiceControl, event),
-    sendTranscript: (owner, event) => sendToOwner(input.getMainWindow(), owner, IPC.event.liveVoiceTranscript, event),
-    ownerAlive: (owner) => liveOwnerFrame(input.getMainWindow(), owner) !== null,
+    sendControl: (owner, event) => sendToOwner(input.getMainWindow(), owner, input.rendererTarget, IPC.event.liveVoiceControl, event),
+    sendTranscript: (owner, event) => sendToOwner(input.getMainWindow(), owner, input.rendererTarget, IPC.event.liveVoiceTranscript, event),
+    ownerAlive: (owner) => liveOwnerFrame(input.getMainWindow(), owner, input.rendererTarget) !== null,
     acquireMicrophone: (callId) => input.microphoneLeases.acquire("live", callId),
     acquireBackgroundThrottlingLease: (callId) => acquireBackgroundLease(input.getMainWindow(), callId, backgroundLeases),
   });
@@ -188,8 +184,8 @@ function formatWorkSessionLabel(session: LiveWorkSessionRecord): string {
   return [source, workspace, title].filter(Boolean).join(" / ").slice(0, 180);
 }
 
-function sendToOwner(window: BrowserWindow | null, owner: LiveOwner, channel: string, payload: unknown): void {
-  const frame = liveOwnerFrame(window, owner);
+function sendToOwner(window: BrowserWindow | null, owner: LiveOwner, target: LiveRendererTarget, channel: string, payload: unknown): void {
+  const frame = liveOwnerFrame(window, owner, target);
   if (!frame || !window || window.isDestroyed()) return;
   frame.send(channel, payload);
 }

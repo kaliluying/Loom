@@ -16,8 +16,8 @@ import type {
 } from "@pi-desktop/shared";
 import { validateLiveVoiceSettings } from "@pi-desktop/shared";
 import type { LiveWorkFeedbackScheduler } from "@pi-desktop/host-runtime";
-import type { LivePcmBridge } from "./audio-port";
-import type { LiveAdapter, LiveAdapterContext, LiveReceiptDelivery } from "./types";
+import type { LivePcmBridge } from "./audio-port.js";
+import type { LiveAdapter, LiveAdapterContext, LiveReceiptDelivery } from "./types.js";
 
 export type LiveOwner = {
   webContentsId: number;
@@ -28,8 +28,8 @@ export type LiveOwner = {
 
 export type LiveCallServiceDeps = {
   socketGuard: import("./websocket-transport.js").LiveSocketGuard;
-  loadSettings: () => Promise<AppSettings>;
-  authResolver: import("./auth-resolver").LiveAuthResolver;
+  loadSettings: () => Promise<Pick<AppSettings, "liveVoice">>;
+  authResolver: import("./auth-resolver.js").LiveAuthResolver;
   createAdapter: (context: LiveAdapterContext) => LiveAdapter;
   createPcmBridge: (input: {
     callId: string;
@@ -120,6 +120,7 @@ export type Slot = {
   reservationTimer?: ReturnType<typeof setTimeout>;
   connectPromise?: Promise<{ answerSdp?: string; revision: number }>;
   connectFingerprint?: string;
+  endPromise?: Promise<void>;
   delegationInstructions: Map<string, string>;
   pendingControls: Map<string, {
     timer: ReturnType<typeof setTimeout>;

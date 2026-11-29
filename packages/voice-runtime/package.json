@@ -5,11 +5,11 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
+      "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./live": {
-      "types": "./src/live/index.ts",
+      "types": "./dist/live/index.d.ts",
       "import": "./dist/live/index.js"
     }
   },

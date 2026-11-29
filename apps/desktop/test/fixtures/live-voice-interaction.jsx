@@ -264,7 +264,7 @@ function SimulatedShell() {
       const platform = window.piDesktop.platform;
       const shortcut = KEYBOARD_SHORTCUTS.find((item) => ["voiceToggle", "voiceCancel"].includes(item.id)
         && keybindingMatchesEvent(resolveKeybinding(item, settings.keybindings, platform), event, platform));
-      if (shortcut && runLiveVoiceShortcut(shortcut.id)) event.preventDefault();
+      if (shortcut && runLiveVoiceShortcut(shortcut.id, getLiveCallController())) event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -281,11 +281,11 @@ function SimulatedShell() {
       {route === "chat" ? (
         <PortalVisibilityProvider visible={!hidden}>
           <div data-fixture-composer hidden={hidden} style={{ position: "absolute", bottom: 72, left: 64 }}>
-            <LiveVoiceControls t={i18n.t.bind(i18n)} workSessionId={activeSessionId} workSessionLabel="Fixture project / Alpha" />
+            <LiveVoiceControls t={i18n.t.bind(i18n)} workSessionId={activeSessionId} onOpenSettings={() => setRoute("settings")} />
           </div>
         </PortalVisibilityProvider>
       ) : <p data-fixture-settings>Settings route: composer unmounted</p>}
-      <LiveVoiceStatusHost />
+      <LiveVoiceStatusHost onOpenSettings={() => setRoute("settings")} />
       {/* The docked widget window, mounted in the same document: it is the call
           chrome now, and its presses travel through the widget IPC channels.
           The wrapper is the fixed-width surface the real window is: without it a

@@ -1,23 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LiveWorkOperations } from "@pi-desktop/voice/ui";
 
-test("Live work status renders the exact terminal summary as escaped text", async (t) => {
-  const server = await createServer({
-    root: fileURLToPath(new URL("..", import.meta.url)),
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
-  t.after(() => server.close());
-
-  const React = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { LiveWorkOperations } = await server.ssrLoadModule("/src/features/voice/live/LiveWorkOperations.tsx");
+test("Live work status renders the exact terminal summary as escaped text", () => {
   const html = renderToStaticMarkup(React.createElement(LiveWorkOperations, {
-    sessionId: "session-a",
+    currentSessionId: "session-a",
     callId: "call-1",
     operations: [{
       operationId: "operation-1",
@@ -31,6 +20,7 @@ test("Live work status renders the exact terminal summary as escaped text", asyn
     setMessage() {},
     onOpenSelection: async () => {},
     onCreateSession: async () => {},
+    button: ({ label, ...props }) => React.createElement("button", props, label),
   }));
 
   assert.match(html, /liveVoice\.workStatus\.completed/);
@@ -39,21 +29,9 @@ test("Live work status renders the exact terminal summary as escaped text", asyn
   assert.doesNotMatch(html, /<script>/);
 });
 
-test("Live work selection actions render from opaque references", async (t) => {
-  const server = await createServer({
-    root: fileURLToPath(new URL("..", import.meta.url)),
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
-  t.after(() => server.close());
-
-  const React = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { LiveWorkOperations } = await server.ssrLoadModule("/src/features/voice/live/LiveWorkOperations.tsx");
+test("Live work selection actions render from opaque references", () => {
   const html = renderToStaticMarkup(React.createElement(LiveWorkOperations, {
-    sessionId: "session-a",
+    currentSessionId: "session-a",
     callId: "call-1",
     operations: [{
       operationId: "operation-2",
@@ -70,6 +48,7 @@ test("Live work selection actions render from opaque references", async (t) => {
     setMessage() {},
     onOpenSelection: async () => {},
     onCreateSession: async () => {},
+    button: ({ label, ...props }) => React.createElement("button", props, label),
   }));
 
   assert.match(html, /liveVoice\.openSelectedSession/);

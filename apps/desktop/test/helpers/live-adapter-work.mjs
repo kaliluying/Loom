@@ -56,13 +56,13 @@ export async function createAdapterWorkHarness(t, profile) {
     root: fileURLToPath(new URL("../..", import.meta.url)),
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom", resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
+    appType: "custom", resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
     plugins: [{
       name: "live-provider-external-transport-fixture",
       enforce: "pre",
       resolveId(source) {
-        if (source === "./websocket-transport" || /\/live-voice\/websocket-transport(?:\.ts)?$/.test(source)) return "\0live-socket-fixture";
+        if (source === "./websocket-transport.js" || /\/live-voice\/websocket-transport(?:\.ts)?$/.test(source)) return "\0live-socket-fixture";
       },
       load(id) {
         if (id === "\0live-socket-fixture") return `export const openLiveWebSocket = (input) => globalThis[${JSON.stringify(key)}](input);`;

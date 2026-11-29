@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { ErrorCodes, type LiveBinding } from "@pi-desktop/shared";
-import type { LiveAdapter, LiveAdapterContext } from "./types";
-import { responseCodeError } from "./websocket-errors";
-import { extractCodexSdpAnswer, normalizeCodexSdp, readResponseTextBounded } from "./codex-sdp";
+import type { LiveAdapter, LiveAdapterContext } from "./types.js";
+import { responseCodeError } from "./websocket-errors.js";
+import { extractCodexSdpAnswer, normalizeCodexSdp, readResponseTextBounded } from "./codex-sdp.js";
 
 const CODEX_LIVE_BASE = "https://chatgpt.com/backend-api/codex";
 const CODEX_MODEL = "gpt-live-1-codex";

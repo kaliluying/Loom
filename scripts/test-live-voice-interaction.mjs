@@ -55,7 +55,7 @@ try {
       }
       let file;
       if (["/fixture.js", "/fixture.css"].includes(pathname)) file = join(temp, pathname.slice(1));
-      else if (pathname === "/pcm-worklet.js") file = join(root, "apps/desktop/src/features/voice/live/pcm-worklet.js");
+      else if (pathname === "/pcm-worklet.js") file = join(root, "packages/voice/assets/pcm-worklet.js");
       else if (pathname.startsWith("/assets/")) {
         file = resolve(assets, decodeURIComponent(pathname.slice("/assets/".length)));
         if (!file.startsWith(assets + "/") && !file.startsWith(assets + "\\")) file = undefined;

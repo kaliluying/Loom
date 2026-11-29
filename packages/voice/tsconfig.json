@@ -22,6 +22,12 @@
     },
     {
       "path": "../host-runtime"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../voice-runtime"
     }
   ]
 }

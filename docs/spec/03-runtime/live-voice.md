@@ -2,9 +2,13 @@
 
 ## Scope
 
-Live Voice is an optional, app-owned real-time audio path. It is separate
-from local Dictation and Host Speech, and is disabled by default. v1 supports
-three explicit bindings:
+Live Voice is an optional real-time audio path in
+`@pi-desktop/voice`. An Electron host
+installs the package and wires its settings, preload, owner window and media
+lifecycle. The desktop skeleton does not ship these entry points. The
+interaction and settings below apply when a host enables the integration.
+Live Voice is separate from local Dictation and Host Speech, and is disabled
+by default. v1 supports three explicit bindings:
 
 | Adapter | Credential owner | Transport |
 |---|---|---|
@@ -39,11 +43,13 @@ provider invalidation, capture lease, cancellation, protocol adapters, network
 transport and terminal cleanup. Renderer owns user interaction, WebRTC/PCM
 media and transient transcript display. IPC derives ownership from the invoking
 trusted main frame; payloads cannot provide an owner identity. Live events are
-sent only to the frame that owns the call.
+sent only to the frame that owns the call. The host supplies the trusted window
+and the exact renderer HTML path or development URL. The widget accepts actions
+and receives call views only at its configured renderer URL.
 
 OAuth tokens and API keys remain in Main. SDP, audio and transcript content are
 not logged. Main WebSocket endpoints are validated before connection and use
-the configured desktop network proxy. Unsupported proxy routes fail closed.
+the configured Electron session's network proxy. Unsupported proxy routes fail closed.
 Codex SDP negotiation stays HTTPS-only and the Gemini endpoint is third-party
 and requires `wss`. The OpenAI Realtime Provider base URL is user-supplied
 (ADR 0304): an `https` base URL connects over `wss`, and an `http` base URL
@@ -60,7 +66,7 @@ capture before the IPC request; Main independently rejects muted or stale
 capture epochs. Ending, renderer loss, window hide/navigation/crash, system
 suspend/lock, provider change, disable and app quit stop media and close the
 adapter. If renderer media release is not confirmed, Main quarantines the
-microphone lease instead of reusing it blindly.
+microphone lease until the owning frame or its WebContents is destroyed.
 
 ## Interaction states
 
@@ -205,8 +211,10 @@ Automated coverage exercises PCM encoding/resampling, provider message
 parsing, owner checks, prepare/connect/mute/end, request cancellation,
 active-binding write protection, transcript bounds, reject-only delegation,
 and mutual exclusion with Dictation. Desktop UI tests and targeted Electron
-process tests cover the user path when available. A green fixture suite does
-not certify real provider access or account entitlement.
+process tests cover the user path when available. The standalone archive test
+installs the package in a separate Electron host and covers its exported
+types, renderer assets, IPC ownership and call lifecycle. A green fixture
+suite does not certify real provider access or account entitlement.
 
 Codex endpoint/model/voice details follow the referenced Piwin snapshot and
 are not a public API stability promise. Gemini and OpenAI Realtime require a

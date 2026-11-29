@@ -46,8 +46,8 @@ async function loadTransport(t, proxyRoute = "DIRECT") {
   return server.ssrLoadModule("/packages/voice/src/live/websocket-transport.ts");
 }
 
-test("Live transport connects to a user-supplied loopback ws endpoint", async (t) => {
-  const { openLiveWebSocket } = await loadTransport(t);
+test("Live transport uses the supplied session proxy policy for a user loopback endpoint", async (t) => {
+  const { openLiveWebSocket } = await loadTransport(t, "PROXY 127.0.0.1:8080");
   const { WebSocketServer } = createRequire(new URL("../package.json", import.meta.url))("ws");
   const server = createHttpServer();
   const fixture = new WebSocketServer({ server });
@@ -74,6 +74,7 @@ test("Live transport connects to a user-supplied loopback ws endpoint", async (t
     signal: new AbortController().signal,
     endpointOrigin: "user",
     guard: { async assertPublicUrl() {} },
+    proxySession: { async resolveProxy() { return "DIRECT"; } },
   });
   assert.equal(connections, 1);
   assert.ok(request);

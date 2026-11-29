@@ -1,5 +1,6 @@
 import { decodePcm16, encodePcm16, StreamingPcmResampler } from "@pi-desktop/voice-runtime/live";
-import { asRecord, type LivePlaybackCursor } from "@pi-desktop/shared";
+import type { LivePlaybackCursor } from "@pi-desktop/shared";
+import { asRecord } from "@pi-desktop/shared/records";
 import { liveError } from "./live-voice-api.js";
 
 const MAX_INPUT_CREDITS = 10;

@@ -1,19 +1,19 @@
-import {
-  IPC,
-  type LiveConnectRequest,
-  type LiveConnectResult,
-  type LiveControlEvent,
-  type LiveDelegationRequest,
-  type LiveEndRequest,
-  type LiveMediaReport,
-  type LivePlaybackCursor,
-  type LivePrepareRequest,
-  type LivePreparedCall,
-  type LiveStatus,
-  type LiveTranscriptEvent,
-  type LiveWorkCancelQueuedOperationResult,
-  type LiveWorkStopOperationResult,
-  type LiveVoiceWidgetAction,
+import { LIVE_VOICE_CHANNELS } from "../protocol.js";
+import type {
+  LiveConnectRequest,
+  LiveConnectResult,
+  LiveControlEvent,
+  LiveDelegationRequest,
+  LiveEndRequest,
+  LiveMediaReport,
+  LivePlaybackCursor,
+  LivePrepareRequest,
+  LivePreparedCall,
+  LiveStatus,
+  LiveTranscriptEvent,
+  LiveWorkCancelQueuedOperationResult,
+  LiveWorkStopOperationResult,
+  LiveVoiceWidgetAction,
 } from "@pi-desktop/shared";
 import type { LiveCallView } from "@pi-desktop/shared";
 
@@ -22,8 +22,10 @@ export type LiveVoiceBridge = {
   on(channel: string, listener: (value: unknown) => void): () => void;
 };
 
-export let bridgeReader: () => LiveVoiceBridge | null = () =>
-  (globalThis as { piDesktop?: LiveVoiceBridge }).piDesktop ?? null;
+export let bridgeReader: () => LiveVoiceBridge | null = () => {
+  const renderer = typeof window === "undefined" ? globalThis : window;
+  return (renderer as { piDesktop?: LiveVoiceBridge }).piDesktop ?? null;
+};
 
 export function setLiveVoiceBridgeReader(reader: () => LiveVoiceBridge | null): void {
   bridgeReader = reader;
@@ -40,37 +42,37 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 }
 
 export const liveVoiceApi = {
-  status: () => invoke<LiveStatus>(IPC.invoke.liveVoiceStatus),
-  prepare: (request: LivePrepareRequest) => invoke<LivePreparedCall>(IPC.invoke.liveVoicePrepare, request),
-  connect: (request: LiveConnectRequest) => invoke<LiveConnectResult>(IPC.invoke.liveVoiceConnect, request),
-  setMuted: (request: { callId: string; muted: boolean; captureEpoch: number }) => invoke<LiveCallView>(IPC.invoke.liveVoiceSetMuted, request),
-  reportMedia: (report: LiveMediaReport) => invoke<LiveCallView>(IPC.invoke.liveVoiceReportMedia, report),
-  reportPlayback: (input: { callId: string; cursors: LivePlaybackCursor[] }) => invoke<{ ok: true }>(IPC.invoke.liveVoiceReportPlayback, input),
-  reportDelegation: (request: LiveDelegationRequest) => invoke<{ accepted: boolean }>(IPC.invoke.liveVoiceReportDelegation, request),
-  reportControlApplied: (input: { callId: string; actionId: string; applied: boolean; errorCode?: string }) => invoke<{ ok: true }>(IPC.invoke.liveVoiceReportControlApplied, input),
-  end: (request: LiveEndRequest) => invoke<{ ok: true }>(IPC.invoke.liveVoiceEnd, request),
-  heartbeat: (callId: string) => invoke<{ ok: true }>(IPC.invoke.liveVoiceHeartbeat, { callId }),
+  status: () => invoke<LiveStatus>(LIVE_VOICE_CHANNELS.invoke.liveVoiceStatus),
+  prepare: (request: LivePrepareRequest) => invoke<LivePreparedCall>(LIVE_VOICE_CHANNELS.invoke.liveVoicePrepare, request),
+  connect: (request: LiveConnectRequest) => invoke<LiveConnectResult>(LIVE_VOICE_CHANNELS.invoke.liveVoiceConnect, request),
+  setMuted: (request: { callId: string; muted: boolean; captureEpoch: number }) => invoke<LiveCallView>(LIVE_VOICE_CHANNELS.invoke.liveVoiceSetMuted, request),
+  reportMedia: (report: LiveMediaReport) => invoke<LiveCallView>(LIVE_VOICE_CHANNELS.invoke.liveVoiceReportMedia, report),
+  reportPlayback: (input: { callId: string; cursors: LivePlaybackCursor[] }) => invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceReportPlayback, input),
+  reportDelegation: (request: LiveDelegationRequest) => invoke<{ accepted: boolean }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceReportDelegation, request),
+  reportControlApplied: (input: { callId: string; actionId: string; applied: boolean; errorCode?: string }) => invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceReportControlApplied, input),
+  end: (request: LiveEndRequest) => invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceEnd, request),
+  heartbeat: (callId: string) => invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceHeartbeat, { callId }),
   resolveWorkSelection: (input: { callId: string; selectionRef: string }) => invoke<
     | { kind: "session"; sessionId: string }
     | { kind: "project"; projectPath: string }
-  >(IPC.invoke.liveVoiceResolveWorkSelection, input),
-  stopWorkOperation: (input: { callId: string; operationId: string }) => invoke<LiveWorkStopOperationResult>(IPC.invoke.liveVoiceStopWorkOperation, input),
-  cancelQueuedWorkOperation: (input: { callId: string; operationId: string }) => invoke<LiveWorkCancelQueuedOperationResult>(IPC.invoke.liveVoiceCancelQueuedOperation, input),
+  >(LIVE_VOICE_CHANNELS.invoke.liveVoiceResolveWorkSelection, input),
+  stopWorkOperation: (input: { callId: string; operationId: string }) => invoke<LiveWorkStopOperationResult>(LIVE_VOICE_CHANNELS.invoke.liveVoiceStopWorkOperation, input),
+  cancelQueuedWorkOperation: (input: { callId: string; operationId: string }) => invoke<LiveWorkCancelQueuedOperationResult>(LIVE_VOICE_CHANNELS.invoke.liveVoiceCancelQueuedOperation, input),
   // The docked widget window: main pushes the owner's call view in, and the
   // widget asks the owner frame (through main) to run the actions it owns.
   setWidgetPresentation: (input: { visible: boolean; width: number; height: number }) =>
-    invoke<{ ok: true }>(IPC.invoke.liveVoiceWidgetVisibility, input),
+    invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceWidgetVisibility, input),
   requestWidgetAction: (action: LiveVoiceWidgetAction) =>
-    invoke<{ ok: true }>(IPC.invoke.liveVoiceWidgetAction, { action }),
+    invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceWidgetAction, { action }),
   reportWidgetOwnerState: (input: { callId: string; errorCode: string | null; decisionWaiting: boolean }) =>
-    invoke<{ ok: true }>(IPC.invoke.liveVoiceWidgetOwnerState, input),
-  onView: (listener: (view: LiveCallView) => void) => subscribe(IPC.event.liveVoiceChanged, listener),
-  onControl: (listener: (event: LiveControlEvent) => void) => subscribe(IPC.event.liveVoiceControl, listener),
-  onTranscript: (listener: (event: LiveTranscriptEvent) => void) => subscribe(IPC.event.liveVoiceTranscript, listener),
+    invoke<{ ok: true }>(LIVE_VOICE_CHANNELS.invoke.liveVoiceWidgetOwnerState, input),
+  onView: (listener: (view: LiveCallView) => void) => subscribe(LIVE_VOICE_CHANNELS.event.liveVoiceChanged, listener),
+  onControl: (listener: (event: LiveControlEvent) => void) => subscribe(LIVE_VOICE_CHANNELS.event.liveVoiceControl, listener),
+  onTranscript: (listener: (event: LiveTranscriptEvent) => void) => subscribe(LIVE_VOICE_CHANNELS.event.liveVoiceTranscript, listener),
   onWidgetState: (listener: (state: { call: LiveCallView | null; errorCode?: string; decisionWaiting?: boolean }) => void) =>
-    subscribe(IPC.event.liveVoiceWidgetState, listener),
+    subscribe(LIVE_VOICE_CHANNELS.event.liveVoiceWidgetState, listener),
   onWidgetAction: (listener: (event: { action: LiveVoiceWidgetAction }) => void) =>
-    subscribe(IPC.event.liveVoiceWidgetAction, listener),
+    subscribe(LIVE_VOICE_CHANNELS.event.liveVoiceWidgetAction, listener),
 };
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {

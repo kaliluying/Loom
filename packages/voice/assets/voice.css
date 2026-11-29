@@ -1,9 +1,7 @@
-/* Voice input styles. Every colour rides a --ds-* token: the old --color-*
-   aliases never existed in tokens.css, so each value below used to fall back
-   to a hardcoded literal that no contributed theme could reach. */
+/* Host theme tokens override the standalone defaults. */
 
 .voice-active {
-  color: var(--ds-error) !important;
+  color: var(--ds-error, #e02e2a) !important;
 }
 
 .voice-mic-active {
@@ -31,10 +29,10 @@
   align-items: center;
   justify-content: space-between;
   padding: 6px 12px;
-  border-radius: var(--radius-xs);
-  background: var(--ds-bg-elevated-opaque);
-  border: 1px solid var(--ds-border-default);
-  font-size: var(--text-md);
+  border-radius: var(--radius-xs, 8px);
+  background: var(--ds-bg-elevated-opaque, #fff);
+  border: 1px solid var(--ds-border-default, rgb(26 28 31 / 8%));
+  font-size: var(--text-md, 13px);
   gap: 12px;
 }
 
@@ -53,8 +51,8 @@
 .voice-recording-dot {
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-round);
-  background: var(--ds-error);
+  border-radius: var(--radius-round, 50%);
+  background: var(--ds-error, #e02e2a);
   animation: voice-pulse 1.2s ease-in-out infinite;
 }
 
@@ -66,9 +64,9 @@
 .voice-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid var(--ds-border-strong);
-  border-top-color: var(--ds-text-primary);
-  border-radius: var(--radius-round);
+  border: 2px solid var(--ds-border-strong, rgb(26 28 31 / 12%));
+  border-top-color: var(--ds-text-primary, #1a1c1f);
+  border-radius: var(--radius-round, 50%);
   animation: voice-spin 0.8s linear infinite;
 }
 
@@ -79,35 +77,35 @@
 .voice-volume-bar {
   width: 80px;
   height: 4px;
-  border-radius: var(--radius-3xs);
-  background: var(--ds-bg-active);
+  border-radius: var(--radius-3xs, 4px);
+  background: var(--ds-bg-active, rgb(26 28 31 / 8%));
   overflow: hidden;
 }
 
 .voice-volume-fill {
   height: 100%;
-  background: var(--ds-accent);
-  border-radius: var(--radius-3xs);
+  background: var(--ds-accent, #1a1c1f);
+  border-radius: var(--radius-3xs, 4px);
   transition: width 100ms ease-out;
 }
 
 .voice-cancel-btn {
   padding: 2px 8px;
-  border-radius: var(--radius-3xs);
-  font-size: var(--text-sm);
+  border-radius: var(--radius-3xs, 4px);
+  font-size: var(--text-sm, 12px);
   background: transparent;
-  color: var(--ds-text-secondary);
-  border: 1px solid var(--ds-border-strong);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
+  border: 1px solid var(--ds-border-strong, rgb(26 28 31 / 12%));
   cursor: pointer;
   transition: background 150ms;
 }
 
 .voice-cancel-btn:hover {
-  background: var(--ds-bg-hover);
+  background: var(--ds-bg-hover, rgb(26 28 31 / 5%));
 }
 
 .voice-error {
-  color: var(--ds-error);
+  color: var(--ds-error, #e02e2a);
 }
 
 /* ---- Voice settings: wider control column ---- */
@@ -127,11 +125,11 @@
   max-height: min(560px, calc(100dvh - 32px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--ds-border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ds-bg-elevated-opaque);
-  box-shadow: var(--ds-shadow-dialog);
-  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-border-subtle, rgb(26 28 31 / 5%));
+  border-radius: var(--radius-sm, 10px);
+  background: var(--ds-bg-elevated-opaque, #fff);
+  box-shadow: var(--ds-shadow-dialog, 0 16px 48px rgb(0 0 0 / 12%));
+  color: var(--ds-text-primary, #1a1c1f);
 }
 
 .live-voice-popup.is-open {
@@ -163,8 +161,8 @@
 
 .live-voice-panel-heading strong,
 .live-voice-service-label strong {
-  color: var(--ds-text-primary);
-  font-size: var(--text-md);
+  color: var(--ds-text-primary, #1a1c1f);
+  font-size: var(--text-md, 13px);
 }
 
 .live-voice-service-label,
@@ -179,7 +177,7 @@
   justify-content: flex-start;
   gap: 8px;
   padding-inline: 0;
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
 }
 
 .live-voice-work-disclosure svg:last-child {
@@ -209,12 +207,12 @@
 .live-voice-call-bar {
   max-width: 480px;
   padding: 6px 8px;
-  border: 1px solid var(--ds-border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ds-bg-elevated-opaque);
-  box-shadow: var(--ds-shadow-dialog);
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm);
+  border: 1px solid var(--ds-border-subtle, rgb(26 28 31 / 5%));
+  border-radius: var(--radius-sm, 10px);
+  background: var(--ds-bg-elevated-opaque, #fff);
+  box-shadow: var(--ds-shadow-dialog, 0 16px 48px rgb(0 0 0 / 12%));
+  color: var(--ds-text-primary, #1a1c1f);
+  font-size: var(--text-sm, 12px);
 }
 
 .live-voice-call-row,
@@ -241,7 +239,7 @@
 }
 
 .live-voice-status-text {
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
 }
 
 .live-voice-call-actions {
@@ -249,16 +247,16 @@
 }
 
 .live-voice-call-actions .live-voice-end {
-  color: var(--ds-error);
+  color: var(--ds-error, #e02e2a);
 }
 
 .live-voice-call-actions .live-voice-muted {
-  color: var(--ds-text-secondary);
-  background: var(--ds-bg-active);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
+  background: var(--ds-bg-active, rgb(26 28 31 / 8%));
 }
 
 .live-voice-call-actions .live-voice-resume {
-  color: var(--ds-warning);
+  color: var(--ds-warning, #e25507);
 }
 
 .live-voice-feedback {
@@ -279,8 +277,8 @@
 }
 
 .live-voice-hint {
-  color: var(--ds-text-secondary);
-  font-size: var(--text-sm);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
+  font-size: var(--text-sm, 12px);
   overflow-wrap: anywhere;
 }
 
@@ -295,8 +293,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm);
+  color: var(--ds-text-primary, #1a1c1f);
+  font-size: var(--text-sm, 12px);
 }
 
 .live-voice-work-operation-content {
@@ -311,14 +309,14 @@
   gap: 6px;
   justify-items: start;
   padding: 8px 10px;
-  border: 1px solid color-mix(in oklab, var(--ds-warning) 35%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--ds-warning) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--ds-warning, #e25507) 35%, transparent);
+  border-radius: var(--radius-md, 12px);
+  background: color-mix(in oklab, var(--ds-warning, #e25507) 12%, transparent);
 }
 
 .live-voice-decision-title {
-  color: var(--ds-warning);
-  font-size: var(--text-sm);
+  color: var(--ds-warning, #e25507);
+  font-size: var(--text-sm, 12px);
 }
 
 .live-voice-work-selections {
@@ -336,13 +334,13 @@
 }
 
 .live-voice-work-summary {
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
   overflow-wrap: anywhere;
 }
 
 .live-voice-error {
-  color: var(--ds-error);
-  font-size: var(--text-sm);
+  color: var(--ds-error, #e02e2a);
+  font-size: var(--text-sm, 12px);
 }
 
 /* The error code stays verbatim: it is what a log line or bug report needs,
@@ -350,9 +348,9 @@
 .live-voice-error-code {
   display: block;
   margin-top: 2px;
-  color: var(--ds-text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-xs, 11px);
   -webkit-user-select: text;
   user-select: text;
 }
@@ -363,10 +361,10 @@
   max-height: 180px;
   overflow: auto;
   padding: 8px;
-  border-radius: var(--radius-sm);
-  background: var(--ds-tile);
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--ds-tile, rgb(26 28 31 / 3.5%));
+  color: var(--ds-text-primary, #1a1c1f);
+  font-size: var(--text-sm, 12px);
   white-space: pre-wrap;
 }
 
@@ -375,5 +373,5 @@
 }
 
 .live-voice-transcripts p[data-role="user"] {
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-secondary, rgb(26 28 31 / 74%));
 }

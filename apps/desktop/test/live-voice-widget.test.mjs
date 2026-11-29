@@ -114,13 +114,12 @@ test("widget IPC handlers enforce renderer ownership", async (t) => {
   const handlers = new Map();
   const mainId = 11;
   const widgetId = 22;
-  const registrar = {
-    ipcMain: {},
-    handle() {},
-    handleWithEvent(channel, handler) { handlers.set(channel, handler); },
-    assertMainWindowSender(event) {
-      if (event.sender.id !== mainId) throw Object.assign(new Error("wrong sender"), { errorCode: "PERMISSION_DENIED" });
+  const ipcMain = {
+    handle(channel, handler) {
+      if (handlers.has(channel)) throw new Error("handler already registered");
+      handlers.set(channel, handler);
     },
+    removeHandler(channel) { handlers.delete(channel); },
   };
   const actions = [];
   const ownerStates = [];
@@ -129,21 +128,56 @@ test("widget IPC handlers enforce renderer ownership", async (t) => {
     requestAction: (action) => actions.push(action),
     setOwnerState: (state) => ownerStates.push(state),
   };
-  const service = new Proxy({}, { get: () => async () => ({}) });
-  registerLiveVoiceIpc({ registrar, service, getMainWindow: () => ({ webContents: { id: mainId } }), widget });
-  const invoke = (channel, senderId, value) => handlers.get(channel)({ sender: { id: senderId } }, value);
-  await invoke("pi-desktop/voice/live/widget/action", widgetId, { action: "mute" });
+  const cleanup = Promise.withResolvers();
+  const lifecycle = [];
+  const service = {
+    endForLifecycle(reason) {
+      lifecycle.push(reason);
+      return cleanup.promise;
+    },
+    async prepare() { throw new Error("Unexpected call preparation while removing Voice"); },
+    async reportMedia(_owner, report) { return report; },
+  };
+  const htmlPath = "/app/renderer/index.html";
+  const url = `file://${htmlPath}`;
+  const contents = (id) => ({ id, mainFrame: { url, processId: 7, routingId: 9 }, getURL: () => url, isDestroyed: () => false });
+  const main = contents(mainId);
+  const registration = { ipcMain, service, rendererTarget: { htmlPath }, getMainWindow: () => ({ isDestroyed: () => false, webContents: main }), widget };
+  const occupied = "pi-desktop/voice/live/connect";
+  const priorHandler = () => undefined;
+  ipcMain.handle(occupied, priorHandler);
+  assert.throws(() => registerLiveVoiceIpc(registration), /handler already registered/);
+  assert.deepEqual([...handlers], [[occupied, priorHandler]]);
+  ipcMain.removeHandler(occupied);
+  const dispose = registerLiveVoiceIpc(registration);
+  const invoke = (channel, senderId, value, subframe = false) => {
+    const sender = senderId === mainId ? main : contents(senderId);
+    return handlers.get(channel)({ sender, senderFrame: subframe ? { ...sender.mainFrame } : sender.mainFrame }, value);
+  };
+  const result = await invoke("pi-desktop/voice/live/widget/action", widgetId, { action: "mute" });
+  assert.equal(result.ok, true);
   assert.deepEqual(actions, ["mute"]);
-  await assert.rejects(() => invoke("pi-desktop/voice/live/widget/action", mainId, { action: "mute" }), { errorCode: "PERMISSION_DENIED" });
-  await assert.rejects(() => invoke("pi-desktop/voice/live/widget/visibility", mainId, { visible: true, width: 380, height: 60 }), { errorCode: "PERMISSION_DENIED" });
-  await assert.rejects(() => invoke("pi-desktop/voice/live/widget/action", 33, { action: "end" }), { errorCode: "PERMISSION_DENIED" });
+  assert.equal((await invoke("pi-desktop/voice/live/widget/action", mainId, { action: "mute" })).error.code, "PERMISSION_DENIED");
+  assert.equal((await invoke("pi-desktop/voice/live/widget/visibility", mainId, { visible: true, width: 380, height: 60 })).error.code, "PERMISSION_DENIED");
+  assert.equal((await invoke("pi-desktop/voice/live/widget/action", 33, { action: "end" })).error.code, "PERMISSION_DENIED");
+  assert.equal((await invoke("pi-desktop/voice/live/widget/action", widgetId, { action: "end" }, true)).error.code, "PERMISSION_DENIED");
   // The owner frame reports its own view; the widget window may not forge it.
   await invoke("pi-desktop/voice/live/widget/ownerState", mainId, { callId: "call-a", errorCode: null, decisionWaiting: true });
   assert.deepEqual(ownerStates, [{ callId: "call-a", errorCode: null, decisionWaiting: true }]);
-  await assert.rejects(
-    () => invoke("pi-desktop/voice/live/widget/ownerState", widgetId, { callId: "call-a", errorCode: null, decisionWaiting: true }),
-    { errorCode: "PERMISSION_DENIED" },
-  );
+  const wrongOwner = await invoke("pi-desktop/voice/live/widget/ownerState", widgetId, { callId: "call-a", errorCode: null, decisionWaiting: true });
+  assert.equal(wrongOwner.error.code, "LIVE_INVALID_OWNER");
+  const disposal = dispose();
+  assert.equal(dispose(), disposal);
+  const prepare = await invoke("pi-desktop/voice/live/prepare", mainId, {
+    requestId: "request-a", bindingId: "binding-a", expectedSettingsRevision: 1, initialMuted: true,
+  });
+  assert.equal(prepare.error.code, "LIVE_DISABLED");
+  assert.deepEqual(lifecycle, ["disabled"]);
+  const release = await invoke("pi-desktop/voice/live/reportMedia", mainId, { callId: "call-a", kind: "released" });
+  assert.equal(release.ok, true);
+  cleanup.resolve();
+  await disposal;
+  assert.equal(handlers.size, 0);
 });
 
 test("the owner frame's own view of the call is validated before the widget sees it", async (t) => {

@@ -17,6 +17,8 @@ import type {
   VoiceState,
 } from "@pi-desktop/voice-runtime";
 
+export type { AudioInputDevice, ModelState, VoiceResult, VoiceSettings, VoiceState } from "@pi-desktop/voice-runtime";
+
 // Lazy-loaded runtime classes
 type VoiceControllerT = import("@pi-desktop/voice-runtime").VoiceController;
 type TranscriptionEngineT = import("@pi-desktop/voice-runtime").TranscriptionEngine;

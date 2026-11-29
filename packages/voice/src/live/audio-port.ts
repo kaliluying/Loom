@@ -1,7 +1,7 @@
 import { MessageChannelMain, type MessagePortMain, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import type { LivePlaybackCursor } from "@pi-desktop/shared";
-import { IPC } from "@pi-desktop/shared";
+import { LIVE_VOICE_CHANNELS } from "../protocol.js";
 
 export type LivePcmBridge = {
   readonly portNonce: string;
@@ -186,7 +186,7 @@ export function createLivePcmBridge(options: LivePcmBridgeOptions): LivePcmBridg
   port.on("message", (event: { data: unknown }) => handleMessage(event.data));
   port.start();
   try {
-    options.ownerFrame.postMessage(IPC.event.liveVoicePort, { callId: options.callId, nonce: portNonce }, [channel.port2]);
+    options.ownerFrame.postMessage(LIVE_VOICE_CHANNELS.event.liveVoicePort, { callId: options.callId, nonce: portNonce }, [channel.port2]);
   } catch {
     close();
     throw Object.assign(new Error("Live audio port could not be transferred to the owner frame"), { errorCode: "LIVE_INVALID_OWNER" });

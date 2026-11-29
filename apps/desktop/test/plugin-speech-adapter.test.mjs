@@ -148,7 +148,7 @@ test("http plans require a parseable call", async (t) => {
 test("http plans must stay on the provider origin", async (t) => {
   const runtime = createRuntime(t);
   await runtime.loadFromPath(writePlugin(t, { permissions: ["speech.adapter.register"], main: REGISTER_MAIN }));
-  const { createSpeechService } = await import("../electron/main/services/speech-service.ts");
+  const { createSpeechService } = await import("@pi-desktop/voice");
   const svcDataDir = mkdtempSync(join(tmpdir(), "pi-speech-origin-"));
   t.after(() => rmSync(svcDataDir, { recursive: true, force: true }));
   const scratch = join(svcDataDir, "scratch", "sess");

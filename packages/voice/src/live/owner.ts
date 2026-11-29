@@ -1,22 +1,18 @@
 import type { BrowserWindow, IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { fileURLToPath } from "node:url";
-import { basename, dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { WebContents } from "electron";
-import type { LiveOwner } from "./index.js";
+import type { LiveOwner } from "./call-service-internals.js";
 
-function moduleDirectory(moduleUrl: string): string {
-  let directory = dirname(fileURLToPath(moduleUrl));
-  while (basename(directory) === "chunks") directory = dirname(directory);
-  return directory;
-}
+export type LiveRendererTarget = { htmlPath: string; devUrl?: string };
 
-export function liveOwnerFromInvoke(event: IpcMainInvokeEvent, mainWindow: BrowserWindow | null): LiveOwner {
+export function liveOwnerFromInvoke(event: IpcMainInvokeEvent, mainWindow: BrowserWindow | null, target: LiveRendererTarget): LiveOwner {
   const frame = event.senderFrame;
   if (
     !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed() ||
     event.sender !== mainWindow.webContents || !frame || frame !== event.sender.mainFrame ||
     frame !== mainWindow.webContents.mainFrame || frame.url !== event.sender.getURL() ||
-    !isTrustedRendererUrl(frame.url)
+    !isTrustedRendererUrl(frame.url, target)
   ) {
     throw Object.assign(new Error("Live Voice is available only in the trusted main window"), { errorCode: "LIVE_INVALID_OWNER" });
   }
@@ -28,7 +24,7 @@ export function liveOwnerFromInvoke(event: IpcMainInvokeEvent, mainWindow: Brows
   };
 }
 
-export function liveOwnerFrame(mainWindow: BrowserWindow | null, owner: LiveOwner): WebFrameMain | null {
+export function liveOwnerFrame(mainWindow: BrowserWindow | null, owner: LiveOwner, target: LiveRendererTarget): WebFrameMain | null {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return null;
   const frame = mainWindow.webContents.mainFrame;
   if (
@@ -36,15 +32,15 @@ export function liveOwnerFrame(mainWindow: BrowserWindow | null, owner: LiveOwne
     frame.processId !== owner.frameProcessId ||
     frame.routingId !== owner.frameRoutingId ||
     frame.url !== mainWindow.webContents.getURL() ||
-    !isTrustedRendererUrl(frame.url)
+    !isTrustedRendererUrl(frame.url, target)
   ) return null;
   return frame;
 }
 
-export function liveOwnerFromWebContents(mainWindow: BrowserWindow | null, contents: WebContents): LiveOwner | null {
+export function liveOwnerFromWebContents(mainWindow: BrowserWindow | null, contents: WebContents, target: LiveRendererTarget): LiveOwner | null {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed() || contents !== mainWindow.webContents || contents.isDestroyed()) return null;
   const frame = contents.mainFrame;
-  if (frame.url !== contents.getURL() || !isTrustedRendererUrl(frame.url)) return null;
+  if (frame.url !== contents.getURL() || !isTrustedRendererUrl(frame.url, target)) return null;
   return {
     webContentsId: contents.id,
     frameProcessId: frame.processId,
@@ -53,22 +49,22 @@ export function liveOwnerFromWebContents(mainWindow: BrowserWindow | null, conte
   };
 }
 
-export function isTrustedRendererUrl(value: string): boolean {
+export function isTrustedRendererUrl(value: string, target: LiveRendererTarget): boolean {
   try {
     const url = new URL(value);
     if (url.protocol === "file:") {
       if (url.search || url.hash) return false;
       return (
         resolve(fileURLToPath(url)) ===
-        resolve(moduleDirectory(import.meta.url), "../renderer/index.html")
+        resolve(target.htmlPath)
       );
     }
     if (url.protocol !== "http:") return false;
-    const configured = process.env.ELECTRON_RENDERER_URL;
+    const configured = target.devUrl;
     if (!configured) return false;
     const expected = new URL(configured);
     return expected.protocol === "http:" && !expected.username && !expected.password &&
-      url.origin === expected.origin && url.pathname === expected.pathname && !url.username && !url.password;
+      url.href === expected.href && !url.username && !url.password;
   } catch {
     return false;
   }

@@ -3,11 +3,13 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/20-speech) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 > 事实来源：`packages/shared/src/types/speech.ts`、
-> `packages/agent-runtime/src/speech/`、
-> `apps/desktop/electron/main/services/speech-service.ts`。
+> `packages/voice/src/speech-service.ts` 和 `packages/voice/src/adapters.ts`。
 > ADR：[0281-host-speech-capability](/adr/0281-host-speech-capability)。
 
 ## 1. 能力
+
+宿主通过 `@pi-desktop/voice` 接入此能力。桌面骨架不注册语音 IPC。
+构建与安装步骤见语音包指南（`packages/voice/README.md`）。
 
 独立于聊天流和模型选择器：
 

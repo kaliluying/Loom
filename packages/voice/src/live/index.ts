@@ -1,4 +1,3 @@
-export * from "./audio-port.js";
 export * from "./auth-resolver.js";
 export * from "./call-service-feedback.js";
 export * from "./call-service-internals.js";
@@ -19,10 +18,34 @@ export * from "./work-profile.js";
 export * from "./work-scope.js";
 export * from "./work-selections.js";
 export * from "./owner.js";
+export * from "./ipc.js";
 export * from "./microphone-permissions.js";
 export * from "./live-session-events.js";
 export * from "./call-service.js";
-export * from "./gemini-adapter.js";
-export * from "./openai-realtime-adapter.js";
-export * from "./websocket-transport.js";
-export * from "./widget-window.js";
+export type {
+  AppSettings,
+  LiveBinding,
+  LiveCallView,
+  LiveConnectRequest,
+  LiveControlEvent,
+  LiveDelegationRequest,
+  LiveEndReason,
+  LiveEndRequest,
+  LiveMediaReport,
+  LivePhase,
+  LivePrepareRequest,
+  LivePreparedCall,
+  LiveProviderReceipt,
+  LiveStatus,
+  LiveTranscriptEvent,
+  LiveVoiceSettings,
+  LiveWorkBinding,
+  LiveWorkCancelQueuedOperationResult,
+  LiveWorkFeedback,
+  LiveWorkOperationView,
+  LiveWorkSelectionOption,
+  LiveWorkStopOperationResult,
+  ProviderPublic,
+  SessionSource,
+} from "@pi-desktop/shared";
+export type { LiveWireEvent } from "@pi-desktop/voice-runtime/live";

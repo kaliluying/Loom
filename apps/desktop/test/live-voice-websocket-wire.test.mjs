@@ -110,7 +110,7 @@ test("Gemini Live does not send setup when cancellation follows WebSocket open",
       name: "live-gemini-open-cancel-fixture",
       enforce: "pre",
       resolveId(source) {
-        if (source === "./websocket-transport" || /\/live-voice\/websocket-transport(?:\.ts)?$/.test(source)) return "\0live-gemini-socket-fixture";
+        if (source === "./websocket-transport.js" || /\/live-voice\/websocket-transport(?:\.ts)?$/.test(source)) return "\0live-gemini-socket-fixture";
       },
       load(id) {
         if (id === "\0live-gemini-socket-fixture") return `export const openLiveWebSocket = (input) => globalThis[${JSON.stringify(key)}](input);`;

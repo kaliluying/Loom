@@ -1,5 +1,5 @@
 import type { LiveCallView } from "@pi-desktop/shared";
-import type { Slot } from "./call-service-internals";
+import type { Slot } from "./call-service-internals.js";
 
 export function toLiveCallView(slot: Slot): LiveCallView {
   return {

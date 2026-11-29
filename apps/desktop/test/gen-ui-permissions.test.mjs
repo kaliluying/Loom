@@ -31,18 +31,26 @@ test("visualization frames get no permission from the default-session handlers",
     mainFrame: { url: trustedUrl, processId: 5, routingId: 6 },
   };
   const window = { isDestroyed: () => false, webContents: contents };
+  const secondary = { ...contents, id: 7 };
   const handlers = {};
-  installLiveMicrophonePermissionHandlers({
+  const hostCheck = (sender, permission) => sender === secondary &&
+    (permission === "clipboard-sanitized-write" || permission === "fileSystem");
+  const removeVoiceAccess = installLiveMicrophonePermissionHandlers({
     targetSession: {
       setPermissionRequestHandler: (handler) => { handlers.request = handler; },
       setPermissionCheckHandler: (handler) => { handlers.check = handler; },
     },
     getMainWindow: () => window,
+    rendererTarget: { htmlPath: "/app/renderer/index.html", devUrl: trustedUrl },
     hasReservation: () => true,
+    otherPermissions: {
+      request: (sender, permission, callback) => callback(sender === secondary && permission === "clipboard-sanitized-write"),
+      check: hostCheck,
+    },
   });
-  const request = (permission, details) => {
+  const request = (permission, details, sender = contents) => {
     let decision = null;
-    handlers.request(contents, permission, (value) => { decision = value; }, details);
+    handlers.request(sender, permission, (value) => { decision = value; }, details);
     return decision;
   };
 
@@ -56,8 +64,24 @@ test("visualization frames get no permission from the default-session handlers",
   assert.equal(isGenUiPermissionRequester("PI-GENUI://session/x/y.html"), true);
   assert.equal(isGenUiPermissionRequester(undefined, "http://localhost:5173/"), false);
 
-  // Existing behavior for the app itself is unchanged.
-  assert.equal(request("clipboard-sanitized-write", { requestingUrl: trustedUrl, isMainFrame: true }), true);
-  assert.equal(handlers.check(contents, "clipboard-sanitized-write", "http://localhost:5173", {}), true);
-  assert.equal(request("media", { requestingUrl: trustedUrl, isMainFrame: true, mediaTypes: ["audio"] }), true);
+  const trustedFrame = { requestingUrl: trustedUrl, isMainFrame: true };
+  assert.equal(request("clipboard-sanitized-write", trustedFrame, secondary), true);
+  assert.equal(handlers.check(secondary, "clipboard-sanitized-write", "http://localhost:5173", trustedFrame), true);
+  // Chromium reports false even when a fileSystem check comes from the top level.
+  const fileCheck = { isMainFrame: false, filePath: "/fixture/document.txt" };
+  assert.equal(handlers.check(secondary, "fileSystem", "http://localhost:5173", fileCheck), true);
+  assert.equal(handlers.check(contents, "fileSystem", "http://localhost:5173", fileCheck), false);
+  assert.equal(handlers.check(secondary, "fileSystem", "http://localhost:5173", { ...fileCheck, requestingUrl: genUiUrl }), false);
+  assert.equal(handlers.check(secondary, "fileSystem", "http://localhost:5173", { ...fileCheck, embeddingOrigin: "https://other.example" }), false);
+  assert.equal(handlers.check(secondary, "fileSystem", "null", fileCheck), false);
+  assert.equal(request("clipboard-sanitized-write", { ...trustedFrame, requestingUrl: genUiUrl }, secondary), false);
+  assert.equal(handlers.check(secondary, "clipboard-sanitized-write", "null", { ...trustedFrame, requestingUrl: genUiUrl }), false);
+  const audio = { ...trustedFrame, mediaTypes: ["audio"] };
+  assert.equal(request("media", audio), true);
+  assert.equal(request("media", audio, secondary), false);
+  removeVoiceAccess();
+  assert.equal(request("media", audio), false);
+  assert.equal(handlers.check(contents, "media", "http://localhost:5173", { ...trustedFrame, mediaType: "audio" }), false);
+  assert.equal(request("clipboard-sanitized-write", trustedFrame, secondary), true);
+  assert.equal(handlers.check(secondary, "fileSystem", "http://localhost:5173", fileCheck), true);
 });

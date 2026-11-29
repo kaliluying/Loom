@@ -22,10 +22,10 @@ import {
 } from "@pi-desktop/shared";
 import { LiveWorkFeedbackScheduler, liveWorkUnselectedSessionId, type LiveWorkIntent, type LiveWorkPendingQuestion } from "@pi-desktop/host-runtime";
 import { LIVE_WORK_TOOL_NAME, parseLiveWorkArguments, type LiveWireEvent } from "@pi-desktop/voice-runtime/live";
-import { LiveAuthResolver } from "./index.js";
-import type { LivePcmBridge } from "./index.js";
-import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "./index.js";
-import { createLiveWorkProfile } from "./index.js";
+import { LiveAuthResolver } from "./auth-resolver.js";
+import type { LivePcmBridge } from "./audio-port.js";
+import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "./types.js";
+import { createLiveWorkProfile } from "./work-profile.js";
 import {
   AUTH_TIMEOUT_MS,
   CONNECT_TIMEOUT_MS,
@@ -48,12 +48,12 @@ import {
   type RequestEntry,
   type SettingsSnapshot,
   type Slot,
-} from "./index.js";
-import { createLiveCallWorkHandlers } from "./index.js";
-import { LiveWorkFeedbackManager } from "./index.js";
-import { createLiveCallSlot } from "./index.js";
-import { toLiveCallView } from "./index.js";
-import { pushLiveTranscript } from "./index.js";
+} from "./call-service-internals.js";
+import { createLiveCallWorkHandlers } from "./call-service-work.js";
+import { LiveWorkFeedbackManager } from "./call-service-feedback.js";
+import { createLiveCallSlot } from "./call-service-slot.js";
+import { toLiveCallView } from "./call-service-view.js";
+import { pushLiveTranscript } from "./call-service-transcript.js";
 
 export class LiveCallService {
   private current: Slot | null = null;
@@ -397,20 +397,18 @@ export class LiveCallService {
 
   ownerDestroyed(owner: LiveOwner): void {
     const slot = this.current;
-    if (slot && ownerKey(slot.owner) === ownerKey(owner)) {
-      slot.microphoneActive = false;
-      slot.mediaRelease = "confirmed";
-      slot.resolveMediaReleased?.();
-      slot.resolveMediaReleased = null;
-    }
+    if (slot && ownerKey(slot.owner) === ownerKey(owner)) this.confirmMediaReleased(slot);
     if (this.quarantine && ownerKey(this.quarantine.owner) === ownerKey(owner)) {
       this.quarantine.releaseMicrophone?.();
       this.quarantine = null;
+      this.terminal = null;
     }
   }
 
   async endForWebContents(webContentsId: number, reason: LiveEndReason, ownerGone = false): Promise<void> {
     const slot = this.current;
+    const quarantinedOwner = this.quarantine?.owner;
+    if (ownerGone && quarantinedOwner?.webContentsId === webContentsId) this.ownerDestroyed(quarantinedOwner);
     if (!slot || slot.owner.webContentsId !== webContentsId) return;
     if (ownerGone) this.ownerDestroyed(slot.owner);
     await this.endSlot(slot, reason, ownerGone);
@@ -651,9 +649,18 @@ export class LiveCallService {
     }
   }
 
-  private async endSlot(slot: Slot, reason: LiveEndReason, ownerGone = false): Promise<void> {
-    if (slot.phase === "ended" || slot.phase === "failed") return;
-    if (slot.phase !== "closing") transition(slot, "closing");
+  private endSlot(slot: Slot, reason: LiveEndReason, ownerGone = false): Promise<void> {
+    if (ownerGone) this.confirmMediaReleased(slot);
+    if (slot.endPromise) return slot.endPromise;
+    // Publish the shared completion before teardown invokes host callbacks.
+    let settle!: (cleanup: Promise<void>) => void;
+    slot.endPromise = new Promise<void>((resolve) => { settle = resolve; });
+    settle(this.finishSlot(slot, reason));
+    return slot.endPromise;
+  }
+
+  private async finishSlot(slot: Slot, reason: LiveEndReason): Promise<void> {
+    transition(slot, "closing");
     slot.muted = true;
     slot.desiredMuted = true;
     this.publish(slot);
@@ -663,13 +670,14 @@ export class LiveCallService {
     }
     slot.abort.abort(new Error(reason));
     this.clearTimers(slot);
-    if (!ownerGone && this.deps.ownerAlive(slot.owner)) {
+    // Losing IPC access to a frame does not prove Electron stopped its capture.
+    if (!slot.resolveMediaReleased) {
+      this.confirmMediaReleased(slot);
+    } else if (this.deps.ownerAlive(slot.owner)) {
       slot.mediaRelease = "pending";
       this.publish(slot);
       this.deps.sendControl(slot.owner, { callId: slot.callId, kind: "release-media" });
       await this.withDeadline(slot.mediaReleased, 1_000, "cleanup").catch(() => undefined);
-    } else {
-      this.confirmMediaReleased(slot);
     }
     const adapterClose = slot.adapter?.close(reason) ?? Promise.resolve();
     slot.bridge?.close();
@@ -681,7 +689,7 @@ export class LiveCallService {
     slot.pendingControls.clear();
     slot.releaseBackgroundLease?.();
     slot.releaseBackgroundLease = null;
-    if (slot.mediaRelease === "confirmed") {
+    if (!slot.resolveMediaReleased) {
       slot.releaseMicrophone?.();
       slot.releaseMicrophone = null;
     } else {

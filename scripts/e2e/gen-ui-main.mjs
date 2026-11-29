@@ -10,7 +10,7 @@ import {
   resolveGenUiAssetRequest, genUiAssetResponse,
 } from "../../apps/desktop/electron/main/gen-ui-protocol.ts";
 import { genUiAssetFileFromUrl, loadGenUiKit } from "../../apps/desktop/electron/main/gen-ui-kit.ts";
-import { installLiveMicrophonePermissionHandlers } from "../../apps/desktop/electron/main/live-voice/microphone-permissions.ts";
+import { installLiveMicrophonePermissionHandlers } from "../../packages/voice/src/live/microphone-permissions.ts";
 import { createGenUiFragmentReader } from "../../apps/desktop/electron/main/gen-ui-files.ts";
 
 const root = process.env.PI_GEN_UI_E2E_ROOT;
@@ -66,7 +66,13 @@ async function run() {
     show: false, width: 900, height: 700,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
-  installLiveMicrophonePermissionHandlers({ targetSession: session.defaultSession, getMainWindow: () => window, hasReservation: () => false });
+  const htmlPath = join(directory, "index.html");
+  installLiveMicrophonePermissionHandlers({
+    targetSession: session.defaultSession,
+    getMainWindow: () => window,
+    rendererTarget: { htmlPath },
+    hasReservation: () => false,
+  });
   const host = async (expression) => {
     try { return await window.webContents.executeJavaScript(expression); }
     catch (error) { throw new Error(`Host probe ${expression}: ${error.message}`, { cause: error }); }
@@ -77,7 +83,7 @@ async function run() {
   checks.push("real native Host reads bounded two-megabyte fragments");
   const timeout = setTimeout(() => { console.error("GenUI E2E timed out"); app.exit(1); }, 90_000);
   try {
-    await window.loadFile(join(directory, "index.html"));
+    await window.loadFile(htmlPath);
     await host("window.genUiProbe.ready");
     await host(`window.genUiProbe.mount(${JSON.stringify(message(0))},true)`);
     assert.equal(await host('document.querySelectorAll("iframe").length'), 0);

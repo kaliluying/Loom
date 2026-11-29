@@ -1,7 +1,7 @@
 import type { BrowserWindow, Session, WebContents } from "electron";
 import { GEN_UI_SCHEME } from "@pi-desktop/shared";
-import { liveOwnerFromWebContents, isTrustedRendererUrl } from "./owner.js";
-import type { LiveOwner } from "./index.js";
+import { liveOwnerFromWebContents, type LiveRendererTarget } from "./owner.js";
+import type { LiveOwner } from "./call-service-internals.js";
 
 type PermissionDecision = {
   permission: string;
@@ -36,46 +36,58 @@ export function isGenUiPermissionRequester(...urls: ReadonlyArray<string | undef
 export function installLiveMicrophonePermissionHandlers(input: {
   targetSession: Session;
   getMainWindow: () => BrowserWindow | null;
+  rendererTarget: LiveRendererTarget;
   hasReservation: (owner: LiveOwner) => boolean;
-}): void {
-  input.targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (isGenUiPermissionRequester(details.requestingUrl)) {
+  otherPermissions?: {
+    request?: NonNullable<Parameters<Session["setPermissionRequestHandler"]>[0]>;
+    check?: NonNullable<Parameters<Session["setPermissionCheckHandler"]>[0]>;
+  };
+}): () => void {
+  const { targetSession, otherPermissions } = input;
+  let mediaPolicy: Pick<typeof input, "getMainWindow" | "rendererTarget" | "hasReservation"> | null = {
+    getMainWindow: input.getMainWindow,
+    rendererTarget: input.rendererTarget,
+    hasReservation: input.hasReservation,
+  };
+  targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (!details.isMainFrame || isGenUiPermissionRequester(details.requestingUrl)) {
       callback(false);
       return;
     }
-    // Installing a handler replaces the platform default for every permission on
-    // the session, and this session also carries the main renderer. Keep the
-    // microphone policy to `media` so unrelated web APIs keep working: denying
-    // the rest silently broke the app's own copy buttons, which need
-    // `clipboard-sanitized-write`.
     if (permission !== "media") {
-      callback(true);
+      if (otherPermissions?.request) otherPermissions.request(contents, permission, callback, details);
+      else callback(false);
       return;
     }
-    const owner = requestOwner(input.getMainWindow(), contents, details.requestingUrl, details.isMainFrame);
+    const policy = mediaPolicy;
+    const owner = policy && requestOwner(policy.getMainWindow(), contents, details.requestingUrl, details.isMainFrame, policy.rendererTarget);
     const allowed = allowsLiveMicrophonePermission({
       permission,
       ownerValid: owner !== null,
-      leaseActive: owner !== null && input.hasReservation(owner),
+      leaseActive: Boolean(policy && owner && policy.hasReservation(owner)),
       requestKind: "request",
       mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
     });
     callback(allowed);
   });
 
-  input.targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
-    if (isGenUiPermissionRequester(requestingOrigin, details.requestingUrl)) return false;
-    // Same scope rule as the request handler above.
-    if (permission !== "media") return true;
-    const owner = contents ? checkOwner(input.getMainWindow(), contents, requestingOrigin) : null;
+  targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+    if (isGenUiPermissionRequester(requestingOrigin, details.requestingUrl, details.embeddingOrigin)) return false;
+    // Chromium always reports isMainFrame=false for fileSystem checks. Leave
+    // origin-scoped checks to the host policy when Electron reports no embedder.
+    if (!details.isMainFrame && (permission !== "fileSystem" || details.embeddingOrigin || !requestingOrigin || requestingOrigin === "null")) return false;
+    if (permission !== "media") return otherPermissions?.check?.(contents, permission, requestingOrigin, details) ?? false;
+    const policy = mediaPolicy;
+    const owner = contents && policy ? checkOwner(policy.getMainWindow(), contents, requestingOrigin, policy.rendererTarget) : null;
     return allowsLiveMicrophonePermission({
       permission,
       ownerValid: owner !== null,
-      leaseActive: owner !== null && input.hasReservation(owner),
+      leaseActive: Boolean(policy && owner && policy.hasReservation(owner)),
       requestKind: "check",
       mediaType: details.mediaType,
     });
   });
+  return () => { mediaPolicy = null; };
 }
 
 function requestOwner(
@@ -83,15 +95,16 @@ function requestOwner(
   contents: WebContents,
   requestingUrl: string,
   isMainFrame: boolean,
+  target: LiveRendererTarget,
 ): LiveOwner | null {
   if (!isMainFrame) return null;
-  const owner = liveOwnerFromWebContents(window, contents);
+  const owner = liveOwnerFromWebContents(window, contents, target);
   return owner && owner.url === requestingUrl ? owner : null;
 }
 
-function checkOwner(window: BrowserWindow | null, contents: WebContents, requestingOrigin: string): LiveOwner | null {
-  const owner = liveOwnerFromWebContents(window, contents);
-  if (!owner || !isTrustedRendererUrl(owner.url)) return null;
+function checkOwner(window: BrowserWindow | null, contents: WebContents, requestingOrigin: string, target: LiveRendererTarget): LiveOwner | null {
+  const owner = liveOwnerFromWebContents(window, contents, target);
+  if (!owner) return null;
   let protocol: string;
   let origin: string;
   try {

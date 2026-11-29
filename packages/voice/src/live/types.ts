@@ -1,7 +1,6 @@
 import type { LiveBinding, LiveEndReason, LivePlaybackCursor, LiveProviderReceipt, LiveRealtimeWireProfile } from "@pi-desktop/shared";
 import type { LiveWorkFeedback } from "@pi-desktop/shared";
 import type { ProviderPublic } from "@pi-desktop/shared";
-import type { ModelAuth } from "@earendil-works/pi-ai";
 import type { LiveWireEvent } from "@pi-desktop/voice-runtime/live";
 
 export type LiveResolvedProvider = {
@@ -53,5 +52,5 @@ export type LiveProviderDescriptor = {
   provider: ProviderPublic;
 };
 
-export type CodexModelAuth = ModelAuth;
+export type CodexModelAuth = { apiKey?: string; headers?: Record<string, unknown> };
 export type LiveBindingProfile = LiveRealtimeWireProfile;

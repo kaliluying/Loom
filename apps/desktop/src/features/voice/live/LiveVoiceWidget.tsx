@@ -7,8 +7,8 @@ import { LiveVoiceCallBar } from "@pi-desktop/voice/ui";
 import { liveVoiceApi } from "@pi-desktop/voice/ui";
 import { applyAppLanguage } from "../../../lib/app-language";
 import { liveVoiceIssue, liveVoiceWidgetSnapshot, liveVoiceWidgetVisible } from "@pi-desktop/voice/ui";
-import "../../../styles/voice.css";
-import "../../../styles/live-voice-widget.css";
+import "@pi-desktop/voice/voice.css";
+import "@pi-desktop/voice/live-voice-widget.css";
 
 type WidgetState = { call: LiveCallView | null; errorCode?: string; decisionWaiting?: boolean };
 

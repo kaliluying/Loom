@@ -6,13 +6,13 @@ import { Button, Checkbox, TooltipButton } from "../../../components/ui";
 import { PortalVisibilityContext } from "../../../lib/portal-visibility";
 import { getLiveCallController } from "./live-call-controller";
 import { hasUnconfirmedMediaRelease, liveVoiceMode } from "@pi-desktop/voice/ui";
-import { openLiveVoiceSettings } from "./live-voice-navigation";
 import { LiveVoicePreparation } from "@pi-desktop/voice/ui";
-import "../../../styles/voice.css";
+import "@pi-desktop/voice/voice.css";
 
-export function LiveVoiceControls({ t, workSessionId }: {
+export function LiveVoiceControls({ t, workSessionId, onOpenSettings }: {
   t: TFunction;
   workSessionId?: string;
+  onOpenSettings: () => void;
 }) {
   const controller = getLiveCallController();
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
@@ -64,7 +64,7 @@ export function LiveVoiceControls({ t, workSessionId }: {
         status={snapshot.status}
         workSessionId={workSessionId}
         onClose={close}
-        onOpenSettings={openLiveVoiceSettings}
+        onOpenSettings={onOpenSettings}
         onStart={(input) => { void getLiveCallController().start({ ...(input.workSessionId ? { workTarget: { workSessionId: input.workSessionId } } : {}), shareSelectedSessionContext: input.shareSelectedSessionContext }).catch(() => undefined); }}
         closeButton={<TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.close")} onClick={close}><IconClose size={15} aria-hidden="true" /></TooltipButton>}
         settingsButton={(onClick) => <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("errors.action.openSettings")} onClick={onClick}><IconSettings size={16} aria-hidden="true" /></TooltipButton>}

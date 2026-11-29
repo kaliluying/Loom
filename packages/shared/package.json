@@ -25,6 +25,10 @@
     "./changelog-loader": {
       "types": "./dist/changelog-loader.d.ts",
       "import": "./dist/changelog-loader.js"
+    },
+    "./records": {
+      "types": "./dist/records.d.ts",
+      "import": "./dist/records.js"
     }
   },
   "scripts": {

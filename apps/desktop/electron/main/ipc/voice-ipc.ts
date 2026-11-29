@@ -5,7 +5,7 @@
 
 import { IPC } from "@pi-desktop/shared";
 import type { IpcRegistrar } from "./types";
-import type { VoiceService } from "@pi-desktop/voice";
+import type { VoiceService } from "@pi-desktop/voice/dictation";
 
 export function registerVoiceIpc({
   registrar,

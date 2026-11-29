@@ -9,3 +9,26 @@ export * from "./live-voice-error.js";
 export * from "./live-voice-presentation.js";
 export * from "./live-voice-shortcuts.js";
 export * from "./live-work-decision.js";
+export * from "./live-call-controller.js";
+export type {
+  AppSettings,
+  GlobalPermissionMode,
+  LiveBindingReadiness,
+  LiveCallView,
+  LiveConnectRequest,
+  LiveConnectResult,
+  LiveControlEvent,
+  LiveDelegationRequest,
+  LiveEndRequest,
+  LiveMediaReport,
+  LivePlaybackCursor,
+  LivePrepareRequest,
+  LivePreparedCall,
+  LiveStatus,
+  LiveTranscriptEvent,
+  LiveTranscriptSegment,
+  LiveVoiceWidgetAction,
+  LiveWorkCancelQueuedOperationResult,
+  LiveWorkOperationView,
+  LiveWorkStopOperationResult,
+} from "@pi-desktop/shared";

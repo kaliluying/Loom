@@ -25,7 +25,7 @@ async function fixture(t, respond) {
     plugins: [{
       name: "gemini-transport-fixture", enforce: "pre",
       resolveId(source) {
-        if (source === "./websocket-transport") return "\0gemini-transport-fixture";
+        if (source === "./websocket-transport.js") return "\0gemini-transport-fixture";
       },
       load(id) {
         if (id === "\0gemini-transport-fixture") return `export const openLiveWebSocket = () => globalThis[${JSON.stringify(key)}]();`;

@@ -3,13 +3,14 @@ import { parseProxyUrl, type ParsedProxyUrl } from "@pi-desktop/shared";
 import { Agent as HttpsAgent } from "node:https";
 import { Duplex } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
-import { net, session } from "electron";
+import { net, session, type Session } from "electron";
 import { WebSocket } from "ws";
 export type LiveSocketGuard = {
   assertPublicUrl(url: string, origin: "user" | "third-party"): Promise<void>;
 };
-import { liveSocketGuardUrl } from "./index.js";
-import { responseCodeError } from "./index.js";
+export type LiveSocketOptions = { proxySession?: Pick<Session, "resolveProxy"> };
+import { liveSocketGuardUrl } from "./websocket-endpoint.js";
+import { responseCodeError } from "./websocket-errors.js";
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const SOCKET_MAX_PAYLOAD = 2 * 1024 * 1024;
@@ -73,11 +74,11 @@ export async function openLiveWebSocket(input: {
   signal: AbortSignal;
   endpointOrigin: "user" | "third-party";
   guard: LiveSocketGuard;
-}): Promise<WebSocket> {
+} & LiveSocketOptions): Promise<WebSocket> {
   const guardUrl = liveSocketGuardUrl(input.url, input.endpointOrigin);
   await input.guard.assertPublicUrl(guardUrl, input.endpointOrigin);
   if (input.signal.aborted) throw input.signal.reason;
-  const route = await session.defaultSession.resolveProxy(input.url);
+  const route = await (input.proxySession ?? session.defaultSession).resolveProxy(input.url);
   if (input.signal.aborted) {
     throw Object.assign(new Error("Live provider connection was cancelled"), { errorCode: "LIVE_STALE_CALL" });
   }

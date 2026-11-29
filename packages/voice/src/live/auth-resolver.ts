@@ -1,11 +1,10 @@
 import { Buffer } from "node:buffer";
 import { OAUTH_AUTH_KIND, type LiveBinding, type ProviderPublic } from "@pi-desktop/shared";
-import type { ModelAuth } from "@earendil-works/pi-ai";
-import type { LiveResolvedAuth } from "./types.js";
+import type { CodexModelAuth, LiveResolvedAuth } from "./types.js";
 
 export type LiveAuthResolverDeps = {
   callHost: <T>(method: string, params?: unknown) => Promise<T>;
-  vendorOAuth: { resolveAuth(providerId: string): Promise<ModelAuth> };
+  vendorOAuth: { resolveAuth(providerId: string): Promise<CodexModelAuth> };
 };
 
 export type LiveProviderRecord = {
@@ -41,10 +40,7 @@ function bearerToken(value: string | undefined): string | null {
   return (match?.[1] ?? value).trim() || null;
 }
 
-export function resolveCodexRequestAuth(auth: {
-  apiKey?: string;
-  headers?: Record<string, unknown>;
-}): { accessToken: string; accountId: string } {
+export function resolveCodexRequestAuth(auth: CodexModelAuth): { accessToken: string; accountId: string } {
   const fromApiKey = bearerToken(auth.apiKey);
   const fromHeader = bearerToken(headerValue(auth.headers, "authorization") ?? undefined);
   if (fromApiKey && fromHeader && fromApiKey !== fromHeader) {

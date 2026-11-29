@@ -7,7 +7,7 @@ import { createServer } from "vite";
 // The widget window draws the bar; the owner frame (the main window) runs the
 // actions and owns the toast surface, so both sources are read here.
 const callBarSource = readFileSync(
-  new URL("../src/features/voice/live/LiveVoiceCallBar.tsx", import.meta.url),
+  new URL("../../../packages/voice/src/ui/LiveVoiceCallBar.tsx", import.meta.url),
   "utf8",
 );
 const hostSource = readFileSync(
@@ -57,9 +57,9 @@ test("Live Voice separates idle entry and compact call presentation", async (t) 
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { LiveVoiceControls } = await server.ssrLoadModule("/src/features/voice/live/LiveVoiceControls.tsx");
-  const { LiveVoiceCallBar } = await server.ssrLoadModule("/src/features/voice/live/LiveVoiceCallBar.tsx");
+  const { LiveVoiceCallBar } = await import("@pi-desktop/voice/ui");
   const { getLiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
-  const { liveVoiceMode, liveVoiceIssue, liveReadinessMessage, hasUnconfirmedMediaRelease, liveVoiceWidgetSnapshot, liveVoiceWidgetVisible } = await server.ssrLoadModule("/src/features/voice/live/live-voice-presentation.ts");
+  const { liveVoiceMode, liveVoiceIssue, liveReadinessMessage, hasUnconfirmedMediaRelease, liveVoiceWidgetSnapshot, liveVoiceWidgetVisible } = await import("@pi-desktop/voice/ui");
   const translate = (key) => key;
   const controller = getLiveCallController();
   const renderEntry = () => renderToStaticMarkup(React.createElement(LiveVoiceControls, { t: translate, workSessionId: "work-a" }));

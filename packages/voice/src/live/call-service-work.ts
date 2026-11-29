@@ -10,7 +10,7 @@ import {
   type LiveCallServiceDeps,
   type LiveOwner,
   type Slot,
-} from "./call-service-internals";
+} from "./call-service-internals.js";
 
 type Dependencies = Pick<LiveCallServiceDeps, "ownerAlive" | "sendControl" | "receiveWorkCandidate"> & {
   current: () => Slot | null;
@@ -103,7 +103,7 @@ export function createLiveCallWorkHandlers(deps: Dependencies) {
       deps.publish(slot);
     },
 
-    navigateSession(slot: Slot, sessionId: string): Promise<import("./types").LiveReceiptDelivery> {
+    navigateSession(slot: Slot, sessionId: string): Promise<import("./types.js").LiveReceiptDelivery> {
       const actionId = randomUUID();
       if (!sessionId.trim() || sessionId.length > 256 || deps.current() !== slot || !deps.ownerAlive(slot.owner)) {
         return Promise.resolve({ status: "not-sent", deliveryId: actionId, code: "LIVE_OWNER_UNAVAILABLE" });
@@ -125,7 +125,7 @@ export function createLiveCallWorkHandlers(deps: Dependencies) {
       });
     },
 
-    sendWorkFeedback(slot: Slot, delegationId: string, feedback: LiveWorkFeedback): Promise<import("./types").LiveReceiptDelivery> {
+    sendWorkFeedback(slot: Slot, delegationId: string, feedback: LiveWorkFeedback): Promise<import("./types.js").LiveReceiptDelivery> {
       const actionId = randomUUID();
       if (
         !delegationId.trim() || delegationId.length > 256 || !slot.workScopeOpened ||
@@ -159,7 +159,7 @@ function deliverReceipt(
   delegationId: string,
   receipt: LiveProviderReceipt,
   deps: Dependencies,
-): Promise<import("./types").LiveReceiptDelivery> {
+): Promise<import("./types.js").LiveReceiptDelivery> {
   const actionId = randomUUID();
   if (deps.current() !== slot || !deps.ownerAlive(slot.owner)) {
     return Promise.resolve({ status: "not-sent", deliveryId: actionId, code: "LIVE_OWNER_UNAVAILABLE" });

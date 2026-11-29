@@ -12,29 +12,57 @@
       "types": "./dist/live/index.d.ts",
       "import": "./dist/live/index.js"
     },
+    "./live/electron": {
+      "types": "./dist/live/electron.d.ts",
+      "import": "./dist/live/electron.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
+    "./preload": {
+      "types": "./dist/preload.d.ts",
+      "import": "./dist/preload.js"
+    },
     "./ui": {
       "types": "./dist/ui/index.d.ts",
       "import": "./dist/ui/index.js"
+    },
+    "./voice.css": "./assets/voice.css",
+    "./live-voice-widget.css": "./assets/live-voice-widget.css",
+    "./pcm-worklet.js": "./assets/pcm-worklet.js",
+    "./dictation": {
+      "types": "./dist/voice-service.d.ts",
+      "import": "./dist/voice-service.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "pack:standalone": "node scripts/pack-standalone.mjs",
+    "test:standalone": "node scripts/test-standalone.mjs"
   },
   "dependencies": {
+    "@pi-desktop/agent-runtime": "workspace:*",
+    "@pi-desktop/host-runtime": "workspace:*",
     "@pi-desktop/shared": "workspace:*",
     "@pi-desktop/voice-runtime": "workspace:*",
-    "@pi-desktop/host-runtime": "workspace:*",
-    "ws": "^8.21.0"
+    "ws": "8.21.1"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.11",
+    "@types/react": "^19.2.18",
+    "@types/ws": "^8.18.1",
     "electron": "^43.4.1",
-    "@types/ws": "^8.18.1"
+    "esbuild": "^0.25.12",
+    "i18next": "^26.3.6",
+    "react": "^19.2.8",
+    "rollup": "4.62.2",
+    "rollup-plugin-dts": "6.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
   },
   "optionalDependencies": {
     "@picovoice/pvrecorder-node": "1.2.9"

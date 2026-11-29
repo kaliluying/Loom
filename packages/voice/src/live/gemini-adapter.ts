@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { LiveBinding } from "@pi-desktop/shared";
 import { geminiAudioEndMessage, geminiAudioMessage, geminiSetupMessage, geminiToolResponseMessage, geminiWorkFeedbackMessage, geminiWorkToolDeclaration, MAX_LIVE_AUDIO_BYTES, MAX_LIVE_JSON_BYTES, parseGeminiMessage, parseLiveWorkArguments, LIVE_WORK_TOOL_NAME } from "@pi-desktop/voice-runtime/live";
-import type { LiveAdapter, LiveAdapterContext, LiveReceiptDelivery } from "./index.js";
+import type { LiveAdapter, LiveAdapterContext, LiveReceiptDelivery } from "./types.js";
 import type { LiveWorkFeedback } from "@pi-desktop/shared";
-import { openLiveWebSocket } from "./websocket-transport";
-import { sendJsonBounded, sendJsonConfirmed, waitForReady, waitForSocketReady, websocketJson } from "./index.js";
+import { openLiveWebSocket, type LiveSocketOptions } from "./websocket-transport.js";
+import { sendJsonBounded, sendJsonConfirmed, waitForReady, waitForSocketReady, websocketJson } from "./websocket-wire.js";
 import { WebSocket } from "ws";
 
 const GEMINI_LIVE_ENDPOINT = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const MAX_FRAME_BYTES = 16000 * 2 / 10;
 
-export function createGeminiAdapter(context: LiveAdapterContext): LiveAdapter {
+export function createGeminiAdapter(context: LiveAdapterContext, options?: LiveSocketOptions): LiveAdapter {
   const binding = context.binding as Extract<LiveBinding, { adapterId: "gemini-live" }>;
   if (context.auth.kind !== "api-key") {
     throw Object.assign(new Error("Gemini Live requires a Provider API key"), { errorCode: "LIVE_AUTH_KIND_UNSUPPORTED" });
@@ -130,7 +130,7 @@ export function createGeminiAdapter(context: LiveAdapterContext): LiveAdapter {
       if (closed || context.signal.aborted) throw Object.assign(new Error("Live call was cancelled"), { errorCode: "LIVE_STALE_CALL" });
       const url = new URL(GEMINI_LIVE_ENDPOINT);
       url.searchParams.set("key", apiKey);
-      const liveSocket = await openLiveWebSocket({ url: url.toString(), signal: context.signal, endpointOrigin: "third-party", guard: context.socketGuard });
+      const liveSocket = await openLiveWebSocket({ ...options, url: url.toString(), signal: context.signal, endpointOrigin: "third-party", guard: context.socketGuard });
       if (closed || context.signal.aborted) {
         liveSocket.terminate();
         throw Object.assign(new Error("Live call was cancelled"), { errorCode: "LIVE_STALE_CALL" });

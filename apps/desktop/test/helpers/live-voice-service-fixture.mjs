@@ -1,26 +1,12 @@
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
 
 export const owner = { webContentsId: 4, frameProcessId: 1, frameRoutingId: 2, url: "file:///app/index.html" };
 export const otherOwner = { ...owner, frameRoutingId: 3 };
 export const binding = { id: "codex-main", adapterId: "codex-live", providerId: "codex-account-a", voice: "cove" };
 export const requestId = "3d7d68a1-6283-4cfb-a40e-2dd1a74fd19f";
 
-export async function loadModules(t) {
-  const server = await createServer({
-    root: fileURLToPath(new URL("../..", import.meta.url)),
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom",
-    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
-  t.after(() => server.close());
-  return {
-    ...(await server.ssrLoadModule("/packages/voice/src/live/call-service.ts")),
-    ...(await server.ssrLoadModule("/packages/voice/src/live/microphone-lease.ts")),
-  };
+export function loadModules() {
+  return import("@pi-desktop/voice/live");
 }
 
 export function dependencies(overrides = {}) {

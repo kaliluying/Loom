@@ -79,7 +79,7 @@ async function codexHarness(t) {
   t.after(() => server.close());
   const { LiveCallService } = await server.ssrLoadModule("/packages/voice/src/live/call-service.ts");
   const { createCodexAdapter } = await server.ssrLoadModule("/packages/voice/src/live/codex-adapter.ts");
-  const { LiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
+  const { getLiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
   const production = await createProductionWorkHarness(t, server, {
     onOperation(callId, update) { const op = update.operation; service.notifyWorkOperation(callId, op, op.providerRequestId, op.resultSummary, update.intent); },
   });
@@ -107,7 +107,7 @@ async function codexHarness(t) {
       wake = () => { clearTimeout(timer); callback(); }; return timer;
     },
   });
-  const controller = new LiveCallController();
+  const controller = getLiveCallController();
   t.after(async () => {
     await controller.end();
     const status = await service.status();

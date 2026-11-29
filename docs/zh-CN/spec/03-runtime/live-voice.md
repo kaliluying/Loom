@@ -4,7 +4,7 @@
 
 ## 范围
 
-实时语音是可选、由应用管理的实时音频通路，与本地听写和 Host Speech 分开，默认关闭。v1 支持三种明确绑定：
+实时语音是 `@pi-desktop/voice` 的可选能力。Electron 宿主安装语音包后接入设置、preload、所有者窗口和媒体生命周期。桌面骨架不包含这些入口，下文交互与设置适用于已接入的宿主。实时语音与本地听写和 Host Speech 分开，默认关闭。v1 支持三种明确绑定：
 
 | Adapter | 凭证所有者 | 传输方式 |
 |---|---|---|
@@ -21,10 +21,11 @@
 ## 所有权与安全
 
 Electron Main 管理唯一通话槽位、所选账号、凭证解析、Provider 撤销、麦克风租约、取消、协议适配器、网络传输和终态清理。Renderer 管理用户交互、WebRTC/PCM 媒体和临时字幕显示。IPC 从调用它的受信主 frame 推导所有者，payload 不能自行声明 owner。Live 事件只发送给拥有通话的 frame。
+宿主提供受信窗口以及确切的 Renderer HTML 路径或开发 URL。浮窗只在指定的 Renderer URL 接收通话状态和提交操作。
 
-OAuth token 和 API key 留在 Main。SDP、音频和字幕内容不写入日志。Main 的 WebSocket endpoint 在连接前校验，并使用桌面网络代理配置；不支持的代理路由会被拒绝。PCM 端口仅属于一个已准备的通话，帧大小和 credit 都有上限，且不携带凭证。
+OAuth token 和 API key 留在 Main。SDP、音频和字幕内容不写入日志。Main 的 WebSocket endpoint 在连接前校验，并使用指定 Electron Session 的网络代理配置；不支持的代理路由会被拒绝。PCM 端口仅属于一个已准备的通话，帧大小和 credit 都有上限，且不携带凭证。
 
-Live 与 Dictation 共用 Main 进程的麦克风租约。本地 mute 会在 IPC 请求前门控采集；Main 也会独立拒绝静音或过期的采集 epoch。通话结束、Renderer 丢失、窗口隐藏/导航/崩溃、系统挂起/锁定、Provider 变更、功能关闭或应用退出时，都会停止媒体并关闭 adapter。如果无法确认 Renderer 已释放媒体，Main 会隔离麦克风租约，不会盲目复用。
+Live 与 Dictation 共用 Main 进程的麦克风租约。本地 mute 会在 IPC 请求前门控采集；Main 也会独立拒绝静音或过期的采集 epoch。通话结束、Renderer 丢失、窗口隐藏/导航/崩溃、系统挂起/锁定、Provider 变更、功能关闭或应用退出时，都会停止媒体并关闭 adapter。如果无法确认 Renderer 已释放媒体，Main 会隔离麦克风租约，直至所属 frame 或 WebContents 销毁。
 
 ## 通话与媒体
 

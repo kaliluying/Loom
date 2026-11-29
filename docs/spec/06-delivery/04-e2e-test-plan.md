@@ -640,6 +640,26 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   and path/filesystem boundaries.
 
 
+### E2E-VOICE-standalone-package
+
+- **Preconditions:** Build `@pi-desktop/voice` and create its standalone npm
+  archive. Use the installed Electron toolchain and an isolated user profile.
+- **Steps:** Install the archive into an empty project outside the workspace.
+  Emit UI declarations before installing the Electron peer, then compile the
+  Main and preload imports. Open a sandboxed renderer using the package's
+  IPC registrar, preload bridge and call controller. Load both stylesheets,
+  start a PCM call with a synthetic stream and fixture adapter, toggle mute
+  and end the call. Start another call and await IPC disposal while the call
+  is active. Try a malformed request, an unrelated channel, a call
+  from an untrusted renderer URL and a widget navigation that redirects.
+- **Expected:** Voice is the only installed `@pi-desktop` package. The renderer
+  reaches `ended`, the audio track and adapter close, and the microphone lease
+  is released on hangup and on IPC disposal. Invalid requests, unrelated
+  channels and untrusted widget redirects are refused. The desktop skeleton
+  builds without the voice package directories.
+- **Coverage:** `pnpm --filter @pi-desktop/voice test:standalone <archive>`.
+  The fixture uses no account, recording device or external voice provider.
+
 ### E2E-LEGACY-DICTATION-idle-model-release
 
 - **Preconditions:** Exercise the retained local Dictation service through its
@@ -699,9 +719,9 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   closes media/socket resources, and failures never trigger an automatic new
   call. Settings survive restart without reconnecting. Legacy Dictation
   settings are unchanged; a voice-only call creates no Agent session.
-- **Coverage:** `pnpm test:e2e:live-voice` drives the built app and its concrete
-  Realtime GA adapter against local WSS; `pnpm test:e2e:live-voice --
-  --plain-http` repeats the call flow against a loopback `ws://` endpoint.
+- **Coverage:** A desktop build with Voice integrated can run
+  `pnpm test:e2e:live-voice` against local WSS or pass `--plain-http` to repeat
+  the call flow over loopback `ws://`. The desktop skeleton omits this surface.
   `live-voice-websocket-endpoint.test.mjs` connects the production transport to
   a local loopback WebSocket and verifies proxy refusal; `live-voice-owner.test.mjs`
   bundles the production owner module and rejects other files/frames. Fixture
