@@ -152,6 +152,9 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
             setMessage={setMessage}
             onOpenSelection={openSelection}
             onCreateSession={createSessionForProject}
+            button={({ disabled, onClick, label }) => (
+              <Button size="sm" variant="secondary" disabled={disabled} onClick={onClick}>{label}</Button>
+            )}
           />
         </section>
         {message ? <p className="live-voice-hint" role="status">{message}</p> : null}
