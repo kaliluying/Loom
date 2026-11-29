@@ -7,7 +7,7 @@
 
 import { app, BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
-import { PvRecorderBackend, checkMicrophonePermission, requestMicrophonePermission } from "./audio-backend";
+import { PvRecorderBackend, checkMicrophonePermission, requestMicrophonePermission } from "./audio-backend.js";
 import type {
   AudioCaptureFactory,
   AudioInputDevice,

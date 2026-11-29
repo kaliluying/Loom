@@ -10,7 +10,7 @@ register(
   new URL("./helpers/voice-service-stubs-hook.mjs", import.meta.url).href,
 );
 
-const { VoiceService } = await import("../electron/main/voice-service.ts");
+const { VoiceService } = await import("../../../packages/voice/src/voice-service.ts");
 
 const MODEL_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 

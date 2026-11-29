@@ -8,6 +8,7 @@ export {
   type SpeechHttpParse,
   type SpeechHttpResult,
 } from "./http.js";
+export { VoiceService } from "./voice-service.js";
 export {
   builtinSpeechCall,
   openaiAudioCall,

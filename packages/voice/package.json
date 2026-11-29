@@ -16,11 +16,16 @@
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@pi-desktop/shared": "workspace:*"
+    "@pi-desktop/shared": "workspace:*",
+    "@pi-desktop/voice-runtime": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "electron": "^43.4.1"
+  },
+  "optionalDependencies": {
+    "@picovoice/pvrecorder-node": "1.2.9"
   }
 }

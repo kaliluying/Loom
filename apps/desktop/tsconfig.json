@@ -23,7 +23,6 @@
     "src/features/voice/**/*",
     "src/features/settings/voice/**/*",
     "electron/main/live-voice/**/*",
-    "electron/main/voice-service.ts",
     "electron/main/services/speech-service.ts",
     "electron/main/ipc/voice-ipc.ts",
     "electron/main/ipc/live-voice-ipc.ts",
