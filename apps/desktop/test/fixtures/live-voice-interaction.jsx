@@ -11,7 +11,7 @@ import { ToastHost } from "../../src/components/Toast";
 import { LiveVoiceStatusHost } from "../../src/features/voice/live/LiveVoiceStatusHost";
 import { LiveVoiceWidget } from "../../src/features/voice/live/LiveVoiceWidget";
 import { getLiveCallController } from "../../src/features/voice/live/live-call-controller";
-import { runLiveVoiceShortcut } from "../../src/features/voice/live/live-voice-shortcuts";
+import { runLiveVoiceShortcut } from "@pi-desktop/voice/ui";
 
 // Only external IPC/provider/media edges are fake. No controller or UI method is replaced.
 const listeners = new Map();

@@ -29,10 +29,11 @@ const server = await createServer({
   configFile: false,
   server: { middlewareMode: true, hmr: false, ws: false },
   appType: "custom",
-  optimizeDeps: { noDiscovery: true, include: [] },
+  resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
+    optimizeDeps: { noDiscovery: true, include: [] },
 });
 const { runLiveVoiceShortcut } = await server.ssrLoadModule(
-  "/src/features/voice/live/live-voice-shortcuts.ts",
+  "/packages/voice/src/ui/live-voice-shortcuts.ts",
 );
 
 test.after(async () => {

@@ -7,4 +7,5 @@ export * from "./live-pcm-session.js";
 export * from "./live-voice-api.js";
 export * from "./live-voice-error.js";
 export * from "./live-voice-presentation.js";
+export * from "./live-voice-shortcuts.js";
 export * from "./live-work-decision.js";
