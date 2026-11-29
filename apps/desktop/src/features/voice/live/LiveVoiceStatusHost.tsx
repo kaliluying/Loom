@@ -4,6 +4,8 @@ import type { LiveVoiceWidgetAction } from "@pi-desktop/shared";
 import { IconClose, IconExternal } from "../../../components/icons";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { Button, Panel, TooltipButton } from "../../../components/ui";
+import { headAsk } from "../../../lib/pending-asks";
+import { headPermission } from "../../../lib/pending-permissions";
 import { useAppStore } from "../../../stores/app-store";
 import { formatWorkSessionLabel } from "./live-voice-presentation";
 import { getLiveCallController } from "./live-call-controller";
@@ -63,8 +65,8 @@ export function LiveVoiceStatusHost() {
     () => Boolean(liveWorkDecision({
       sessionId: boundSessionId,
       awaiting: operationAwaitsDecision(snapshot.call?.workOperations, boundSessionId),
-      asks: pendingAsks,
-      permissions: pendingPermissions,
+      ask: headAsk(pendingAsks, boundSessionId),
+      permission: headPermission(pendingPermissions, boundSessionId),
       planCheckpoints,
     })),
     [boundSessionId, snapshot.call?.workOperations, pendingAsks, pendingPermissions, planCheckpoints],

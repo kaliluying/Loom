@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { headAsk } from "../src/lib/pending-asks.ts";
+import { headPermission } from "../src/lib/pending-permissions.ts";
 
 // The Live panel and the call bar are the only surfaces a voice user has while
 // the bound session waits on an ask/permission/plan decision. These checks use
@@ -109,8 +111,8 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     return Boolean(liveWorkDecision({
       sessionId: nextCall?.workBinding?.workSessionId,
       awaiting: operationAwaitsDecision(nextCall?.workOperations, nextCall?.workBinding?.workSessionId),
-      asks: state.pendingAsks,
-      permissions: state.pendingPermissions,
+      ask: headAsk(state.pendingAsks, "work-a"),
+      permission: headPermission(state.pendingPermissions, "work-a"),
       planCheckpoints: state.planCheckpoints,
     }));
   };
@@ -154,8 +156,8 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     const decision = liveWorkDecision({
       sessionId: workBinding.workSessionId,
       awaiting: true,
-      asks: { "work-a": [askRequest] },
-      permissions: {},
+      ask: askRequest,
+      permission: undefined,
       planCheckpoints: {},
     });
     assert.equal(decision.kind, "ask");
@@ -171,17 +173,17 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     assert.equal(renderBar({ ...call, workOperations: [operation("running")] }), renderBar(call));
     assert.doesNotMatch(renderBar(call), /liveVoice\.decisionWaiting/);
     assert.equal(liveWorkDecision({
-      sessionId: "work-b",
+      sessionId: "work-a",
       awaiting: false,
-      asks: { "work-a": [askRequest] },
-      permissions: {},
+      ask: undefined,
+      permission: undefined,
       planCheckpoints: {},
     }), undefined);
     assert.equal(liveWorkDecision({
       sessionId: undefined,
       awaiting: true,
-      asks: { "work-a": [askRequest] },
-      permissions: {},
+      ask: askRequest,
+      permission: undefined,
       planCheckpoints: {},
     }), undefined);
     assert.equal(operationAwaitsDecision([operation("waiting-input", "work-b")], "work-a"), false);
@@ -194,17 +196,15 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     const permission = liveWorkDecision({
       sessionId: "work-a",
       awaiting: true,
-      asks: {},
-      permissions: {
-        "work-a": [{
-          requestId: "perm-1",
-          sessionId: "work-a",
-          toolCallId: "call_bash",
-          toolName: "Bash",
-          argsPreview: "rm -rf build",
-          risk: "high",
-          reason: "writes outside the workspace",
-        }],
+      ask: undefined,
+      permission: {
+        requestId: "perm-1",
+        sessionId: "work-a",
+        toolCallId: "call_bash",
+        toolName: "Bash",
+        argsPreview: "rm -rf build",
+        risk: "high",
+        reason: "writes outside the workspace",
       },
       planCheckpoints: {},
     });
@@ -213,8 +213,8 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     const plan = liveWorkDecision({
       sessionId: "work-a",
       awaiting: true,
-      asks: {},
-      permissions: {},
+      ask: undefined,
+      permission: undefined,
       planCheckpoints: {
         "work-a": { id: "plan-1", sessionId: "work-a", status: "pending", title: "Ship 0.16.0" },
       },
@@ -233,10 +233,8 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     const decision = liveWorkDecision({
       sessionId: "work-a",
       awaiting: false,
-      asks: {
-        "work-a": [{ ...askRequest, questions: [{ question: long, options: [{ label: "a" }] }] }],
-      },
-      permissions: {},
+      ask: { ...askRequest, questions: [{ question: long, options: [{ label: "a" }] }] },
+      permission: undefined,
       planCheckpoints: {},
     });
     assert.equal(decision.question, question);
@@ -260,7 +258,7 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     assert.match(detailsSource, /liveWorkDecision\(/);
     assert.match(detailsSource, /operationAwaitsDecision\(call\.workOperations, boundSessionId\)/);
     assert.match(detailsSource, /<LiveWorkDecisionNotice/);
-    assert.match(detailsSource, /onClick=\{\(\) => openDecision\(decision\.sessionId\)\}/);
+    assert.match(detailsSource, /open=\{decisionOpen\}/);
     assert.match(detailsSource, /void selectSession\(sessionId\)\.then\(/);
     assert.match(detailsSource, /\(\) => onClose\(\),/);
     assert.doesNotMatch(detailsSource, /resolveAsk|resolvePermission|resolvePlan/);

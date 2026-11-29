@@ -1,6 +1,4 @@
 import type { PlanProposal } from "@pi-desktop/shared";
-import { headAsk, type AskQueues } from "../../../lib/pending-asks";
-import { headPermission, type PermissionQueues } from "../../../lib/pending-permissions";
 
 /**
  * A decision the bound Live work session is waiting for.
@@ -35,26 +33,24 @@ function boundedText(value: string | undefined): string {
 export function liveWorkDecision(input: {
   sessionId: string | undefined;
   awaiting: boolean;
-  asks: AskQueues;
-  permissions: PermissionQueues;
+  ask: { questions: Array<{ question?: string }> } | undefined;
+  permission: { toolName?: string } | undefined;
   planCheckpoints: Record<string, PlanProposal>;
 }): LiveWorkDecision | undefined {
   const sessionId = input.sessionId?.trim();
   if (!sessionId) return undefined;
 
-  const ask = headAsk(input.asks, sessionId);
-  if (ask) {
+  if (input.ask) {
     return {
       kind: "ask",
       sessionId,
-      question: boundedText(ask.questions[0]?.question),
-      additionalQuestions: Math.max(0, ask.questions.length - 1),
+      question: boundedText(input.ask.questions[0]?.question),
+      additionalQuestions: Math.max(0, input.ask.questions.length - 1),
     };
   }
 
-  const permission = headPermission(input.permissions, sessionId);
-  if (permission) {
-    return { kind: "permission", sessionId, toolName: boundedText(permission.toolName) || "tool" };
+  if (input.permission) {
+    return { kind: "permission", sessionId, toolName: boundedText(input.permission.toolName) || "tool" };
   }
 
   const plan = input.planCheckpoints[sessionId];

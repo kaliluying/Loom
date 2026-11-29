@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode, type RefObject } from "react";
 import type { TFunction } from "i18next";
 import type { LiveCallView, LiveStatus, LiveTranscriptSegment } from "@pi-desktop/shared";
+import { headAsk } from "../../../lib/pending-asks";
+import { headPermission } from "../../../lib/pending-permissions";
 import { liveVoiceApi } from "./live-voice-api";
 import { liveWorkDecision, operationAwaitsDecision } from "./live-work-decision";
 import { LiveWorkDecisionNotice } from "./LiveWorkDecisionNotice";
@@ -43,8 +45,8 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
     () => liveWorkDecision({
       sessionId: boundSessionId,
       awaiting: operationAwaitsDecision(call.workOperations, boundSessionId),
-      asks: pendingAsks,
-      permissions: pendingPermissions,
+      ask: headAsk(pendingAsks, boundSessionId),
+      permission: headPermission(pendingPermissions, boundSessionId),
       planCheckpoints,
     }),
     [boundSessionId, call.workOperations, pendingAsks, pendingPermissions, planCheckpoints],
