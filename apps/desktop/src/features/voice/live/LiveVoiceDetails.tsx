@@ -6,7 +6,7 @@ import { liveWorkDecision, operationAwaitsDecision } from "./live-work-decision"
 import { LiveWorkDecisionNotice } from "./LiveWorkDecisionNotice";
 import { LiveWorkOperations } from "./LiveWorkOperations";
 
-export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, onResumePlayback, anchorRef, activeSessionId, viewingLabel, selectSession, createSession, planCheckpoints, pendingPermissions, pendingAsks, frame, resumeButton, closeButton, viewSessionButton, button }: {
+export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, onResumePlayback, anchorRef, activeSessionId, viewingLabel, selectSession, createSession, planCheckpoints, pendingPermissions, pendingAsks, frame, resumeButton, closeButton, viewSessionButton, decisionOpen, button }: {
   t: TFunction;
   call: LiveCallView;
   status: LiveStatus | null;
@@ -26,6 +26,7 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
   resumeButton: (onClick: () => void, label: string) => ReactNode;
   closeButton: ReactNode;
   viewSessionButton: (onClick: () => void) => ReactNode;
+  decisionOpen: ReactNode;
   button: (input: { disabled: boolean; onClick: () => void; label: string }) => ReactNode;
 }) {
   const [message, setMessage] = useState<string | null>(null);
@@ -104,16 +105,7 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
                 <LiveWorkDecisionNotice
                   decision={decision}
                   t={t}
-                  open={
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={decisionPending}
-                      onClick={() => openDecision(decision.sessionId)}
-                    >
-                      {t("liveVoice.decisionOpen")}
-                    </Button>
-                  }
+                  open={decisionOpen}
                 />
               ) : null}
             </>
@@ -128,9 +120,7 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
             setMessage={setMessage}
             onOpenSelection={openSelection}
             onCreateSession={createSessionForProject}
-            button={({ disabled, onClick, label }) => (
-              <Button size="sm" variant="secondary" disabled={disabled} onClick={onClick}>{label}</Button>
-            )}
+            button={button}
           />
         </section>
         {message ? <p className="live-voice-hint" role="status">{message}</p> : null}

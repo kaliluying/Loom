@@ -16,14 +16,8 @@ import { liveVoiceApi, liveError } from "./live-voice-api";
 import { LivePcmSession } from "./live-pcm-session";
 import pcmWorkletUrl from "./pcm-worklet.js?url";
 
-export type LiveVoiceSnapshot = {
-  status: LiveStatus | null;
-  call: LiveCallView | null;
-  transcripts: LiveTranscriptSegment[];
-  starting: boolean;
-  stopping: boolean;
-  errorCode?: string;
-};
+import type { LiveVoiceSnapshot } from "./live-voice-presentation";
+export type { LiveVoiceSnapshot };
 
 const EMPTY_SNAPSHOT: LiveVoiceSnapshot = {
   status: null,

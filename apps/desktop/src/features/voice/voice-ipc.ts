@@ -5,9 +5,10 @@
  */
 
 import { IPC } from "@pi-desktop/shared";
+import { bridgeReader } from "./live/live-voice-api";
 
 async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
-  const bridge = window.piDesktop;
+  const bridge = bridgeReader();
   if (!bridge) throw new Error("piDesktop bridge unavailable");
   const result = await bridge.invoke<T>(channel, ...args);
   if (!(result as any).ok) {
@@ -46,13 +47,13 @@ export const voiceIpc = {
     invoke<boolean>(IPC.invoke.voiceRequestPermission),
 
   onStateChanged: (callback: (state: unknown) => void) => {
-    const bridge = window.piDesktop;
+    const bridge = bridgeReader();
     if (!bridge) return () => {};
     return bridge.on(IPC.event.voiceStateChanged, callback);
   },
 
   onModelProgress: (callback: (data: { modelId: string; progress: number }) => void) => {
-    const bridge = window.piDesktop;
+    const bridge = bridgeReader();
     if (!bridge) return () => {};
     return bridge.on(IPC.event.voiceModelProgress, callback as (...args: unknown[]) => void);
   },

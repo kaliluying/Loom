@@ -153,6 +153,7 @@ export function LiveVoiceStatusHost() {
           resumeButton={(onClick, label) => <Button size="sm" variant="secondary" onClick={onClick}>{label}</Button>}
           closeButton={<TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.close")} onClick={() => setDetailsOpen(false)}><IconClose size={15} aria-hidden="true" /></TooltipButton>}
           viewSessionButton={(onClick) => <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("liveVoice.viewWorkSession")} onClick={onClick}><IconExternal size={15} aria-hidden="true" /></TooltipButton>}
+          decisionOpen={<Button size="sm" variant="secondary">{t("liveVoice.decisionOpen")}</Button>}
           button={({ disabled, onClick, label }) => <Button size="sm" variant="secondary" disabled={disabled} onClick={onClick}>{label}</Button>}
         />
       ) : null}

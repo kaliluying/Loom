@@ -1,5 +1,12 @@
 import type { LiveCallView, LiveStatus } from "@pi-desktop/shared";
-import type { LiveVoiceSnapshot } from "./live-call-controller";
+export type LiveVoiceSnapshot = {
+  status: LiveStatus | null;
+  call: LiveCallView | null;
+  transcripts: LiveTranscriptSegment[];
+  starting: boolean;
+  stopping: boolean;
+  errorCode?: string;
+};
 import { liveVoiceErrorKey } from "./live-voice-error";
 
 export type LiveVoiceMode = "idle" | "connecting" | "reconnecting" | "connected" | "stopping";

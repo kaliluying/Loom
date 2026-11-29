@@ -22,7 +22,7 @@ export type LiveVoiceBridge = {
   on(channel: string, listener: (value: unknown) => void): () => void;
 };
 
-let bridgeReader: () => LiveVoiceBridge | null = () =>
+export let bridgeReader: () => LiveVoiceBridge | null = () =>
   (globalThis as { piDesktop?: LiveVoiceBridge }).piDesktop ?? null;
 
 export function setLiveVoiceBridgeReader(reader: () => LiveVoiceBridge | null): void {
