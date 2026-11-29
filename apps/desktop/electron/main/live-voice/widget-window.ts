@@ -33,7 +33,7 @@ import {
   parseLiveVoiceWidgetPosition,
   type LiveVoiceWidgetPosition,
   type LiveVoiceWidgetSize,
-} from "./widget-geometry";
+} from "../../../../../packages/voice/src/live/index.ts";
 
 export type LiveVoiceWidget = {
   /** Push the authoritative call view; the window appears on the first call. */

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { LiveBinding } from "@pi-desktop/shared";
 import { LIVE_WORK_TOOL_NAME, MAX_LIVE_AUDIO_BYTES, MAX_LIVE_JSON_BYTES, parseLiveWorkArguments, parseRealtimeMessage, RealtimeResponseTracker, realtimeAudioMessage, realtimeSessionMatches, realtimeSessionUpdateMessage, realtimeToolReceiptMessage, realtimeTruncateMessages, realtimeWorkFeedbackMessages } from "@pi-desktop/voice-runtime/live";
-import type { LiveAdapter, LiveAdapterContext, LivePlaybackCursor, LiveReceiptDelivery } from "./types";
+import type { LiveAdapter, LiveAdapterContext, LivePlaybackCursor, LiveReceiptDelivery } from "../../../../../packages/voice/src/live/index.ts";
 import type { LiveWorkFeedback } from "@pi-desktop/shared";
-import { realtimeSocketUrl } from "./websocket-endpoint";
+import { realtimeSocketUrl } from "../../../../../packages/voice/src/live/index.ts";
 import { openLiveWebSocket } from "./websocket-transport";
-import { sendJsonBounded, sendJsonConfirmed, waitForReady, waitForSocketReady, websocketJson } from "./websocket-wire";
+import { sendJsonBounded, sendJsonConfirmed, waitForReady, waitForSocketReady, websocketJson } from "../../../../../packages/voice/src/live/index.ts";
 import { WebSocket } from "ws";
 
 const MAX_FRAME_BYTES = 24000 * 2 / 10;

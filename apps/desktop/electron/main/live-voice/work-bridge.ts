@@ -22,7 +22,7 @@ import {
   type LiveWorkPendingQuestion,
   type WorkSnapshot,
 } from "@pi-desktop/host-runtime";
-import { buildSpokenAnswers, toPendingQuestion } from "./spoken-answer";
+import { buildSpokenAnswers, toPendingQuestion } from "../../../../../packages/voice/src/live/index.ts";
 import {
   ErrorCodes,
   IPC,
@@ -38,7 +38,7 @@ import type { AgentSidecar } from "../agent-sidecar";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { DESKTOP_PRINCIPAL } from "../agent-host-bridge";
 import type { VendorOAuth } from "../oauth";
-import { LiveWorkSelectionRegistry, type LiveWorkSelectionEntry } from "./work-selections";
+import { LiveWorkSelectionRegistry, type LiveWorkSelectionEntry } from "../../../../../packages/voice/src/live/index.ts";
 import { subscribeLiveSessionEvents, type LiveSessionWorkEvent } from "./live-session-events";
 
 type LaunchResult = {

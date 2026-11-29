@@ -16,11 +16,12 @@ async function desktopModules(t) {
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
   return {
-    placement: await server.ssrLoadModule("/electron/main/live-voice/widget-geometry.ts"),
+    placement: await server.ssrLoadModule("/packages/voice/src/live/widget-geometry.ts"),
     ipc: await server.ssrLoadModule("/electron/main/ipc/live-voice-ipc.ts"),
   };
 }
@@ -105,6 +106,7 @@ test("widget IPC handlers enforce renderer ownership", async (t) => {
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());

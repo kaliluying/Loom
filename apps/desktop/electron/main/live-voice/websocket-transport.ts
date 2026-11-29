@@ -7,8 +7,8 @@ import { net, session } from "electron";
 import { WebSocket } from "ws";
 import { allowInsecureUserEndpointsEnabled, noteInsecureUserEndpoint, relaxedNetworkPolicyEnabled } from "../endpoint-policy";
 import { createPublicHttpsClient } from "../public-https-fetch";
-import { liveSocketGuardUrl } from "./websocket-endpoint";
-import { responseCodeError } from "./websocket-errors";
+import { liveSocketGuardUrl } from "../../../../../packages/voice/src/live/index.ts";
+import { responseCodeError } from "../../../../../packages/voice/src/live/index.ts";
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const SOCKET_MAX_PAYLOAD = 2 * 1024 * 1024;

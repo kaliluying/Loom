@@ -22,10 +22,10 @@ import {
 } from "@pi-desktop/shared";
 import { LiveWorkFeedbackScheduler, liveWorkUnselectedSessionId, type LiveWorkIntent, type LiveWorkPendingQuestion } from "@pi-desktop/host-runtime";
 import { LIVE_WORK_TOOL_NAME, parseLiveWorkArguments, type LiveWireEvent } from "@pi-desktop/voice-runtime/live";
-import { LiveAuthResolver } from "./auth-resolver";
-import type { LivePcmBridge } from "./audio-port";
-import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "./types";
-import { createLiveWorkProfile } from "./work-profile";
+import { LiveAuthResolver } from "../../../../../packages/voice/src/live/index.ts";
+import type { LivePcmBridge } from "../../../../../packages/voice/src/live/index.ts";
+import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "../../../../../packages/voice/src/live/index.ts";
+import { createLiveWorkProfile } from "../../../../../packages/voice/src/live/index.ts";
 import {
   AUTH_TIMEOUT_MS,
   CONNECT_TIMEOUT_MS,
@@ -48,14 +48,14 @@ import {
   type RequestEntry,
   type SettingsSnapshot,
   type Slot,
-} from "./call-service-internals";
-import { createLiveCallWorkHandlers } from "./call-service-work";
-import { LiveWorkFeedbackManager } from "./call-service-feedback";
-import { createLiveCallSlot } from "./call-service-slot";
-import { toLiveCallView } from "./call-service-view";
-import { pushLiveTranscript } from "./call-service-transcript";
+} from "../../../../../packages/voice/src/live/index.ts";
+import { createLiveCallWorkHandlers } from "../../../../../packages/voice/src/live/index.ts";
+import { LiveWorkFeedbackManager } from "../../../../../packages/voice/src/live/index.ts";
+import { createLiveCallSlot } from "../../../../../packages/voice/src/live/index.ts";
+import { toLiveCallView } from "../../../../../packages/voice/src/live/index.ts";
+import { pushLiveTranscript } from "../../../../../packages/voice/src/live/index.ts";
 
-export type { LiveCallServiceDeps, LiveOwner } from "./call-service-internals";
+export type { LiveCallServiceDeps, LiveOwner } from "../../../../../packages/voice/src/live/index.ts";
 
 export class LiveCallService {
   private current: Slot | null = null;

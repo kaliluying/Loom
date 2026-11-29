@@ -9,11 +9,12 @@ test("Codex Live validates and bounds SDP negotiation payloads", async (t) => {
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  const { extractCodexSdpAnswer, normalizeCodexSdp, readResponseTextBounded } = await server.ssrLoadModule("/electron/main/live-voice/codex-sdp.ts");
-  const { responseCodeError } = await server.ssrLoadModule("/electron/main/live-voice/websocket-errors.ts");
+  const { extractCodexSdpAnswer, normalizeCodexSdp, readResponseTextBounded } = await server.ssrLoadModule("/packages/voice/src/live/codex-sdp.ts");
+  const { responseCodeError } = await server.ssrLoadModule("/packages/voice/src/live/websocket-errors.ts");
 
   assert.equal(normalizeCodexSdp("v=0\r\n"), "v=0\r\n");
   assert.equal(extractCodexSdpAnswer('{"sdp":"v=0\\r\\n"}'), "v=0\r\n");
@@ -41,10 +42,11 @@ test("Codex Live does not POST when cancellation happens during endpoint validat
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  const { createCodexAdapter } = await server.ssrLoadModule("/electron/main/live-voice/codex-adapter.ts");
+  const { createCodexAdapter } = await server.ssrLoadModule("/packages/voice/src/live/codex-adapter.ts");
   let releaseEndpoint;
   let endpointStarted;
   const endpointGate = new Promise((resolve) => { releaseEndpoint = resolve; });

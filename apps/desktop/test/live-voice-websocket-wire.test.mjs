@@ -8,10 +8,11 @@ async function fixture(t) {
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  const { sendJsonConfirmed, waitForSocketReady } = await server.ssrLoadModule("/electron/main/live-voice/websocket-wire.ts");
+  const { sendJsonConfirmed, waitForSocketReady } = await server.ssrLoadModule("/packages/voice/src/live/websocket-wire.ts");
   const socket = new EventEmitter();
   socket.readyState = 1;
   socket.bufferedAmount = 0;
@@ -103,6 +104,7 @@ test("Gemini Live does not send setup when cancellation follows WebSocket open",
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
     plugins: [{
       name: "live-gemini-open-cancel-fixture",

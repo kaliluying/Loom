@@ -73,11 +73,12 @@ async function codexHarness(t) {
   } });
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
+    optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
   const { LiveCallService } = await server.ssrLoadModule("/electron/main/live-voice/call-service.ts");
-  const { createCodexAdapter } = await server.ssrLoadModule("/electron/main/live-voice/codex-adapter.ts");
+  const { createCodexAdapter } = await server.ssrLoadModule("/packages/voice/src/live/codex-adapter.ts");
   const { LiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
   const production = await createProductionWorkHarness(t, server, {
     onOperation(callId, update) { const op = update.operation; service.notifyWorkOperation(callId, op, op.providerRequestId, op.resultSummary, update.intent); },

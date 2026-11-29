@@ -1,11 +1,11 @@
 import { Buffer } from "node:buffer";
 import { OAUTH_AUTH_KIND, type LiveBinding, type ProviderPublic } from "@pi-desktop/shared";
-import type { VendorOAuth } from "../oauth";
-import type { LiveResolvedAuth } from "./types";
+import type { ModelAuth } from "@earendil-works/pi-ai";
+import type { LiveResolvedAuth } from "./types.js";
 
 export type LiveAuthResolverDeps = {
   callHost: <T>(method: string, params?: unknown) => Promise<T>;
-  vendorOAuth: Pick<VendorOAuth, "resolveAuth">;
+  vendorOAuth: { resolveAuth(providerId: string): Promise<ModelAuth> };
 };
 
 export type LiveProviderRecord = {

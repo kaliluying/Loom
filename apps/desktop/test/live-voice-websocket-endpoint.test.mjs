@@ -12,10 +12,11 @@ async function loadEndpoint(t) {
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  return server.ssrLoadModule("/electron/main/live-voice/websocket-endpoint.ts");
+  return server.ssrLoadModule("/packages/voice/src/live/websocket-endpoint.ts");
 }
 
 async function loadTransport(t, proxyRoute = "DIRECT") {
@@ -38,6 +39,7 @@ async function loadTransport(t, proxyRoute = "DIRECT") {
     ssr: { noExternal: ["electron"] },
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());

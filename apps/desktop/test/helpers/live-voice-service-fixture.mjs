@@ -13,12 +13,13 @@ export async function loadModules(t) {
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
   return {
     ...(await server.ssrLoadModule("/electron/main/live-voice/call-service.ts")),
-    ...(await server.ssrLoadModule("/electron/main/live-voice/microphone-lease.ts")),
+    ...(await server.ssrLoadModule("/packages/voice/src/live/microphone-lease.ts")),
   };
 }
 

@@ -9,10 +9,11 @@ async function loadScope(t) {
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  return server.ssrLoadModule("/electron/main/live-voice/work-scope.ts");
+  return server.ssrLoadModule("/packages/voice/src/live/work-scope.ts");
 }
 
 test("work scope requires the still-active call binding and a supported local session", async (t) => {
@@ -88,10 +89,11 @@ test("selection references are opaque, call-scoped, short-lived, and removed wit
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  const { LiveWorkSelectionRegistry } = await server.ssrLoadModule("/electron/main/live-voice/work-selections.ts");
+  const { LiveWorkSelectionRegistry } = await server.ssrLoadModule("/packages/voice/src/live/work-selections.ts");
   let now = 10;
   let nextId = 0;
   const registry = new LiveWorkSelectionRegistry(() => now, () => `ref-${++nextId}`);
@@ -124,6 +126,7 @@ test("live work backend port keeps prompt, stop, queue, and capability calls on 
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
@@ -192,6 +195,7 @@ test("initial Native Pi targets subscribe without a local AgentHost bridge", asy
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
@@ -228,6 +232,7 @@ test("fresh live work catalog resolves local Composer targets and rejects ambigu
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
@@ -271,6 +276,7 @@ test("live work attaches the desktop list before projects.list settles (#1732)",
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());

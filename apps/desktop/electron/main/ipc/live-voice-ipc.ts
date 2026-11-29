@@ -4,7 +4,7 @@ import type { LiveCallService as LiveCallServiceImpl, LiveOwner } from "../live-
 import { liveOwnerFromInvoke } from "../live-voice/owner";
 import type { IpcRegistrar } from "./types";
 import type { LiveVoiceWidget } from "../live-voice/widget-window";
-import type { LiveVoiceWidgetSize } from "../live-voice/widget-geometry";
+import type { LiveVoiceWidgetSize } from "@pi-desktop/voice/live";
 
 const END_REASONS = new Set([
   "user-ended", "user-cancelled-start", "window-hidden", "window-navigated", "renderer-gone",

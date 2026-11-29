@@ -12,6 +12,7 @@ test("a spoken answer can only select the question's own options", async (t) => 
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
@@ -23,7 +24,7 @@ test("a spoken answer can only select the question's own options", async (t) => 
     buildSpokenAnswers,
     spokenQuestion,
     toPendingQuestion,
-  } = await server.ssrLoadModule("/electron/main/live-voice/spoken-answer.ts");
+  } = await server.ssrLoadModule("/packages/voice/src/live/spoken-answer.ts");
 
   const questions = [
     { question: "Which version should ship?", options: [{ label: "0.16.0-beta.1" }, "0.15.11-beta.1"] },
