@@ -15,12 +15,11 @@ import { formatSessionMessage, type SessionMessageOrigin } from "@pi-desktop/sha
 import { estimateContextTokens as estimateTranscriptTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { buildSessionContext } from "./session-context.js";
 import { estimateContextTokens as estimateAgentContextTokens, estimateTokens } from "./pi-runtime-estimates.js";
+import { delegateWorktreeNote, isolatedWorkspaceGuidance } from "./delegate-worktree.js";
 import {
   COMPACTION_FALLBACK_MARKER,
   DesktopAgentRuntime,
   PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
-  isolatedWorkspaceGuidance,
-  delegateWorktreeNote,
   looksLikePseudoToolCall,
   toolResultFromUi,
   type CompactionStrategy,

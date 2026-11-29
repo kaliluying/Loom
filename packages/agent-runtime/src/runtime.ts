@@ -6,10 +6,17 @@ import {
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { DelegationRegistry, type DelegationRecord } from "./delegation-registry.js";
 import {
+  DELEGATION_RESUME_PROMPT,
+  MAX_RETAINED_DELEGATIONS,
+  TASKWAIT_DEFAULT_TIMEOUT_SECONDS,
+  TASKWAIT_MAX_TIMEOUT_SECONDS,
+  agentActivityEqual,
   buildDelegationListTool,
   buildDelegationStopTool,
   delegationSummary,
   formatDelegationHeartbeat,
+  formatDelegationResults,
+  waitingSubagentsActivity,
   type DelegationToolContext,
 } from "./delegation-tools.js";
 import {
@@ -45,6 +52,29 @@ import { requestExtensionUi } from "./extensions/ui-request.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import { isValidToolCall, recoverMalformedToolCalls } from "./tool-call-recovery.js";
 import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
+import {
+  delegateWorktreeNote,
+  isolatedWorkspaceGuidance,
+  type DelegateWorktreeSettlement,
+} from "./delegate-worktree.js";
+import {
+  MAX_ACCEPTED_COMMAND_TIMEOUT,
+  MAX_COMMAND_TIMEOUT_SECONDS,
+  MIN_COMMAND_TIMEOUT_SECONDS,
+  READ_ONLY_CORE_TOOLS,
+  TOOL_ABORT_GRACE_MS,
+  TOOL_OUTPUT_UPDATE_THROTTLE_MS,
+  aliasParam,
+  appendToolProgress,
+  commandShellGuidance,
+  commandShellToolDescription,
+  commandTimeoutMs,
+  formatScratchDirForShell,
+  normalizeToolParams,
+  pathParam,
+  requireAliasedParams,
+  shellScratchVariable,
+} from "./tool-call-shaping.js";
 import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
 import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
@@ -162,6 +192,32 @@ import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from 
 import type { RuntimeHost } from "./host-client.js";
 import { classifyAgentError } from "./agent-errors.js";
 import {
+  isMissingToolResultPlaceholder,
+  MISSING_TOOL_RESULT_PLACEHOLDER,
+  TOOL_SEARCH_NAME,
+  toolNameList,
+  toolSearchActivatedNames,
+} from "./tool-search-markers.js";
+export { TOOL_SEARCH_NAME } from "./tool-search-markers.js";
+import { hostContentBlockText, withoutInlineBinary } from "./tool-result-blocks.js";
+export {
+  ASK_TOOL_NAME,
+  PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
+} from "./tool-catalog.js";
+import {
+  ASK_TOOL_NAME,
+  AGENT_CORE_TOOL_NAMES,
+  CHAT_CORE_TOOL_NAMES,
+  MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES,
+  MAX_TOOL_SEARCH_RESULT_NAMES,
+  PATH_MUTATING_TOOLS,
+  PATH_SCOPED_INSTRUCTION_TOOLS,
+  pathInstructionScope,
+  type PathInstructionResolution,
+  type ToolCatalogEntry,
+} from "./tool-catalog.js";
+import { isProgressOnlyAssistantTurn, messageRequestsTools } from "./progress-turn.js";
+import {
   assistantContent,
   isRecord,
   nowIso,
@@ -177,18 +233,49 @@ import { buildSessionContext } from "./session-context.js";
 import { prepareCompaction } from "./pi-runtime-compaction-plan.js";
 import { compact } from "./pi-runtime-compaction-summary.js";
 import {
+  COMPACTION_FALLBACK_KEEP_RECENT_RATIO,
+  COMPACTION_FALLBACK_MARKER,
+  COMPACTION_FALLBACK_MAX_SUMMARY_CHARS,
+  COMPACTION_FALLBACK_NOTICE_TOKENS,
+  COMPACTION_FALLBACK_NO_SUMMARY,
+  CONTEXT_COMPACTION_TOOL_DESCRIPTION,
+  CONTEXT_COMPACTION_TOOL_NAME,
+  CONTEXT_COMPACTION_TOOL_REPLY,
+  CONTEXT_FALLBACK_REMINDER_TOKENS,
+  CONTEXT_REMINDER_MAX_TOKENS,
+  CONTEXT_REMINDER_MIN_TOKENS,
+  CONTEXT_REMINDER_RATIO,
+  CONTEXT_ROLLOVER_SUMMARY,
+  PROGRESS_TURN_NUDGE,
+  SILENT_TURN_NUDGE,
+  compactionEnabled,
+  contextBudgetReminder,
+  contextFallbackReminder,
+  boundedText,
+  emptyFileOps,
+  resolveCompactionStrategy,
+  looksLikePseudoToolCall,
+  stripCompactionFallbackNotice,
+  turnAbortedError,
+  type CompactionStrategy,
+} from "./compaction-policy.js";
+export {
+  COMPACTION_FALLBACK_MARKER,
+  looksLikePseudoToolCall,
+  type CompactionStrategy,
+} from "./compaction-policy.js";
+import {
   ESTIMATED_TEXT_CHARS_PER_TOKEN,
   estimateContextTokens,
   estimateTokens,
 } from "./pi-runtime-estimates.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
-import {
-  emptyFileOperations,
-  type CompactionEntry,
-  type CompactionPreparation,
-  type CompactionSettings,
-  type Entry,
-  type MessageEntry,
+import type {
+  CompactionEntry,
+  CompactionPreparation,
+  CompactionSettings,
+  Entry,
+  MessageEntry,
 } from "./pi-runtime-types.js";
 import {
   initialSystemTranscript,
@@ -294,9 +381,11 @@ import {
 import {
   CHECKPOINT_TRUNCATION_MARKER,
   COMPACTION_RETAINED_TAIL_SHAPE,
-  replayRetainedTail,
+  compactionRetentionMode,
+  retainedTailForContext,
   selectRecentTail,
-  userMessageTextForCheckpoint,
+  selectRetainedUserMessages,
+  type CompactionRetentionMode,
 } from "./compaction-tail.js";
 import {
   mergeProviderHeaders,
@@ -344,49 +433,6 @@ import {
 // pi-ai's adapter retry is disabled here so setup and mid-stream 429s share
 // one runtime-owned budget instead of multiplying nested retry loops.
 const PROVIDER_REQUEST_MAX_RETRIES = 0;
-export const TOOL_SEARCH_NAME = "ToolSearch";
-/** Stands in for a persisted tool row that never recorded a result. */
-const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
-
-function toolNameList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value.filter(
-        (name: unknown): name is string =>
-          typeof name === "string" && name.length > 0,
-      ),
-    ),
-  ];
-}
-
-/** Read canonical and historical activation markers from a ToolSearch row. */
-function toolSearchActivatedNames(
-  details: unknown,
-  legacyAddedToolNames?: unknown,
-): string[] {
-  const record = isRecord(details) ? details : undefined;
-  const candidates = [
-    record?.addedToolNames,
-    record?.activated,
-    legacyAddedToolNames,
-  ];
-  for (const candidate of candidates) {
-    const names = toolNameList(candidate);
-    if (names.length > 0) return names;
-  }
-  return [];
-}
-
-function isMissingToolResultPlaceholder(
-  content: ToolResultMessage["content"],
-): boolean {
-  return (
-    content.length === 1 &&
-    content[0].type === "text" &&
-    content[0].text === MISSING_TOOL_RESULT_PLACEHOLDER
-  );
-}
 
 /** Narrow view of the `tool_end` agent event; the envelope carries the rest. */
 type ToolEndEvent = {
@@ -403,328 +449,6 @@ type ToolStartEvent = {
   toolName: string;
   args?: unknown;
 };
-
-export const ASK_TOOL_NAME = "asktool";
-/**
- * Delegation lifecycle (ADR 0089): `Task` starts a subagent in the background
- * and returns immediately; `TaskWait` converges on running delegations;
- * `TaskList` reports on them; `TaskStop` stops them. Records are kept for the
- * session's lifetime (bounded by pruning below), so a settled delegation can
- * be re-read by id without re-running it.
- */
-const MAX_RETAINED_DELEGATIONS = 100;
-/**
- * `TaskWait` blocks the turn, and the model picks the timeout, so the ceiling
- * is what bounds how long a session can look hung with no way to intervene.
- * Expiry is not a failure and does not stop the delegates (D328) — the wait
- * returns a heartbeat plus any finished reports, and the runtime delivers the
- * rest when they finish even if the parent already stopped calling tools.
- */
-const TASKWAIT_DEFAULT_TIMEOUT_SECONDS = 600;
-const TASKWAIT_MAX_TIMEOUT_SECONDS = 900;
-/**
- * A `TaskWait` result is the parent's context; like a delegate's report, it
- * must not become the context problem delegation exists to avoid.
- */
-const MAX_TASKWAIT_RESULT_CHARS = 50_000;
-
-export type { DelegationRecord, DelegationStatus } from "./delegation-registry.js";
-
-
-function agentActivityEqual(
-  left?: AgentActivity,
-  right?: AgentActivity,
-): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function waitingSubagentSnapshot(
-  record: DelegationRecord,
-): AgentActivityAgent {
-  return {
-    name: record.agentName,
-    ...(record.lastPhase ? { lastPhase: record.lastPhase } : {}),
-    ...(record.lastToolName ? { lastToolName: record.lastToolName } : {}),
-  };
-}
-
-function waitingSubagentsActivity(
-  targets: DelegationRecord[],
-  since: number,
-): Extract<AgentActivity, { phase: "waiting-subagents" }> {
-  const running = targets.filter((record) => record.status === "running");
-  return {
-    phase: "waiting-subagents",
-    since,
-    subagentCount: running.length,
-    ...(running.length > 0
-      ? { agents: running.map(waitingSubagentSnapshot) }
-      : {}),
-  };
-}
-
-const DELEGATION_RESUME_PROMPT =
-  "The following subagents have finished. Integrate their reports and continue the user's original task. Call TaskStop only if you have decided a still-running delegate should not continue.";
-
-/** Join delegation results into one bounded text block for the model. */
-function formatDelegationResults(
-  results: Array<{ delegationId: string; agent: string; status: string; report: string }>,
-  note?: string,
-): { text: string; includedDelegationIds: Set<string> } {
-  const parts: string[] = [];
-  const includedDelegationIds = new Set<string>();
-  let total = 0;
-  let omitted = 0;
-  for (const result of results) {
-    const block = `## ${result.agent} (${result.delegationId}) — ${result.status}\n${result.report}`;
-    if (total + block.length > MAX_TASKWAIT_RESULT_CHARS) {
-      omitted += 1;
-      continue;
-    }
-    parts.push(block);
-    includedDelegationIds.add(result.delegationId);
-    total += block.length + 2;
-  }
-  if (omitted > 0) {
-    parts.push(
-      `[${omitted} more result${omitted === 1 ? "" : "s"} omitted to protect this context; call TaskWait with their delegationIds to re-read one.]`,
-    );
-  }
-  return {
-    text: [note, ...parts].filter((part) => part?.trim()).join("\n\n"),
-    includedDelegationIds,
-  };
-}
-const COMPACTION_FALLBACK_MAX_SUMMARY_CHARS = 12_000;
-/**
- * Room held back from a fallback's tail for the recovery notice the checkpoint
- * appends after the carried-forward summary.
- */
-const COMPACTION_FALLBACK_NOTICE_TOKENS = 512;
-/**
- * Share of the safe budget a failure's retained window may occupy. The window
- * is bounded by the keep-recent target as well, so it never carries more
- * history than a successful checkpoint would (`fallbackRetainedTail`).
- */
-const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
-export const COMPACTION_FALLBACK_MARKER =
-  "[automatic context recovery: older context was omitted after summary generation failed]";
-/** Stored in place of a carried-forward summary when a fallback had none. */
-const COMPACTION_FALLBACK_NO_SUMMARY =
-  "No previous context checkpoint is available.";
-
-/**
- * A retained-tail fallback stores any carried-forward summary ahead of the
- * recovery notice, separated by `COMPACTION_FALLBACK_MARKER` (see
- * `createFallbackCheckpoint`). Only the notice is synthetic: the text before
- * the marker is the real summary the failed compaction was carrying forward.
- * Strip the notice — and the "no previous summary" placeholder — so the next
- * summarization rebuilds from that real summary instead of updating a notice
- * that never was a summary (#224), without discarding the history it carried.
- */
-function stripCompactionFallbackNotice(
-  summary: string | undefined,
-): string | undefined {
-  if (!summary) return undefined;
-  const markerIndex = summary.indexOf(COMPACTION_FALLBACK_MARKER);
-  if (markerIndex === -1) return summary;
-  const carried = summary.slice(0, markerIndex).trim();
-  if (carried.length === 0 || carried === COMPACTION_FALLBACK_NO_SUMMARY) {
-    return undefined;
-  }
-  return carried;
-}
-
-/**
- * File operations for a summary chunk that must not re-append the checkpoint's
- * file lists: the last chunk carries the real ones, so a chained summary names
- * each file once.
- */
-/** Path-scoped rules are best-effort and must not stall a file tool turn. */
-export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = 2_000;
-const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
-  "Read",
-  "Write",
-  "Edit",
-  "BrowserPreview",
-]);
-/** Tools whose `path` argument is rewritten, and which therefore must not run
- * concurrently against the same file (see `PathMutex`). */
-const PATH_MUTATING_TOOLS = new Set(["Write", "Edit"]);
-const CHAT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", ASK_TOOL_NAME]);
-const AGENT_CORE_TOOL_NAMES = new Set([
-  "Read",
-  "Glob",
-  "Grep",
-  "Write",
-  "Edit",
-  "Bash",
-  ASK_TOOL_NAME,
-  // The slash menu answers a user-invoked `/skill:<skill-id>` with an instruction to
-  // call `Skill { id }` on the first turn (ADR 0219), and a capability the
-  // model has to go looking for is one it will not use. Registration keeps its
-  // own gate: the tool only exists when the catalog is non-empty.
-  SKILL_TOOL_NAME,
-]);
-const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
-const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
-
-
-type ToolCatalogEntry = {
-  name: string;
-  description: string;
-};
-
-type PathInstructionResolution = {
-  instructions?: ProjectInstructions;
-  fallback: boolean;
-};
-
-function pathInstructionScope(path: string): string {
-  const normalized = path.replaceAll("\\", "/");
-  const slash = normalized.lastIndexOf("/");
-  return slash >= 0 ? normalized.slice(0, slash) || "/" : ".";
-}
-
-/**
- * Appended for one automatic re-run after a turn that produced nothing the
- * user can see. Two shapes were observed: a wholly empty response, and a
- * finished conclusion written into reasoning while the visible text stayed
- * empty. The same nudge covers both, because both need the same next move.
- */
-const SILENT_TURN_NUDGE = [
-  "<no_output_recovery>",
-  "Your previous turn ended with no visible text and no tool call, so the user saw nothing happen.",
-  "Your reasoning is never shown to the user. If you already reached the answer, state it now in plain text.",
-  "Otherwise continue the unfinished work, starting with one sentence about what you are doing.",
-  "</no_output_recovery>",
-].join("\n");
-
-/**
- * Autonomous plan/goal execution: collaboration prompts ask the model to
- * narrate progress ("Writing it now.") then call a tool. Models often emit
- * that narration as a finished assistant message with `finish_reason: stop`
- * and no toolCall, so the runtime treats it as the final answer and ends the
- * run mid-task (#43). One automatic continue with this nudge, then stop.
- */
-const PROGRESS_TURN_NUDGE = [
-  "<progress_only_recovery>",
-  "Your last message announced next steps but contained no tool call, so the autonomous run would have stopped mid-task.",
-  "Continue the approved plan now: either call the tools for the work you just described, or write the final self-contained completion report.",
-  "Do not announce intent without a tool call in the same message.",
-  "</progress_only_recovery>",
-].join("\n");
-
-/**
- * Some OpenAI-style models emit their internal parallel-call wrapper as
- * assistant text (`to=multi_tool_use.parallel code:{"tool_uses":[…]}`) instead
- * of real tool calls. PI-Desktop has no such tool, so the whole batch lands as
- * prose and silently does nothing — the turn looks finished while no work ran.
- * Rare (2 occurrences across 255 recorded sessions) but indistinguishable from
- * a stuck agent when it happens.
- */
-export function looksLikePseudoToolCall(text: string): boolean {
-  return (
-    text.includes("multi_tool_use.parallel") || text.includes('{"tool_uses":')
-  );
-}
-
-/**
- * Automatic protection is on unless a caller explicitly disables it. The token
- * thresholds carried by the legacy settings shape are ignored: they are derived
- * from the active model's context window in `contextBudget`, because no single
- * configured number fits both a 32K and a 1M window.
- */
-function compactionEnabled(value?: Partial<ContextCompactionSettings>): boolean {
-  return value?.enabled !== false;
-}
-
-/**
- * The two compaction families Codex has. `summary` spends a model request on a
- * structured summary of the boundary range; `fresh_window` rolls the context
- * over without summarizing it, the way Codex's token-budget compaction calls
- * `start_new_context_window()`.
- *
- * This is not a user-facing setting — Codex does not expose it either, and a
- * user cannot judge the trade-off from the UI. It exists so the no-summary
- * family is implemented and reachable, not configurable.
- */
-export type CompactionStrategy = "summary" | "fresh_window";
-
-function resolveCompactionStrategy(
-  option?: CompactionStrategy,
-): CompactionStrategy {
-  if (option) return option;
-  return process.env.PI_DESKTOP_COMPACTION_STRATEGY === "fresh_window"
-    ? "fresh_window"
-    : "summary";
-}
-
-/**
- * Stands in for the summary a rollover deliberately does not generate. The
- * host rejects an empty checkpoint summary, and a silent placeholder would
- * leave the model guessing why its context changed, so the rollover says so.
- */
-const CONTEXT_ROLLOVER_SUMMARY = [
-  "[context rollover: a new context window was started without summarizing conversation history]",
-  "Earlier messages in this session are not part of this request. The complete transcript is still available to the user, and the environment is unchanged.",
-  "Ask before assuming anything about work that is not visible here.",
-].join("\n\n");
-
-/**
- * Codex's model-facing compaction tool: no parameters, and the description is
- * its wording verbatim. The model cannot know how much room is left, so the
- * tool is only useful together with the budget reminders below.
- */
-/** An abort the error classifier recognizes structurally, not by message. */
-function turnAbortedError(message: string): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
-  return error;
-}
-
-const CONTEXT_COMPACTION_TOOL_NAME = "new_context";
-const CONTEXT_COMPACTION_TOOL_DESCRIPTION =
-  "Start a new context window. Does not clear, reset, or otherwise affect environment state.";
-/** Codex's `NEW_CONTEXT_WINDOW_MESSAGE`, one per family. */
-const CONTEXT_COMPACTION_TOOL_REPLY: Record<CompactionStrategy, string> = {
-  fresh_window:
-    "A new context window will start without summarizing conversation history.",
-  summary:
-    "A new context window will start with a summary of the conversation history.",
-};
-
-/**
- * Two-tier budget reminder, matching Codex's `TokenBudgetReminder` and
- * `AutoCompactFallbackPrompt`. Codex reads both thresholds and both texts from
- * per-model metadata; we have no such feed, so the thresholds are derived from
- * the same hard limit the compaction guard uses and the texts are ours.
- */
-const CONTEXT_REMINDER_MIN_TOKENS = 8_000;
-const CONTEXT_REMINDER_MAX_TOKENS = 32_000;
-const CONTEXT_REMINDER_RATIO = 0.15;
-/** Close enough to the boundary that the next turn is likely to cross it. */
-const CONTEXT_FALLBACK_REMINDER_TOKENS = 2_000;
-
-function contextBudgetReminder(remaining: number): string {
-  return [
-    "<context_budget>",
-    `About ${remaining.toLocaleString("en-US")} tokens of working context remain before this conversation is compacted.`,
-    "Start closing out: write anything durable to files, and prefer targeted reads over broad exploration.",
-    `You may call ${CONTEXT_COMPACTION_TOOL_NAME} to start the new window yourself once the current step is at a clean stopping point.`,
-    "</context_budget>",
-  ].join("\n");
-}
-
-function contextFallbackReminder(): string {
-  return [
-    "<context_budget>",
-    "The working context is at its limit: the next request compacts this conversation automatically.",
-    "Write down now, in this turn, whatever must survive — file paths, decisions, and the exact next step — because unsummarized detail will not be available afterwards.",
-    "</context_budget>",
-  ].join("\n");
-}
-
 
 export type PluginToolDef = {
   /** Present only on tools resolved from a user MCP server by Electron main. */
@@ -854,60 +578,12 @@ export type RuntimeMatchConfig = {
   subagentModelKeys?: string[];
 };
 
-/** Tool calls ride in the assistant content array as `type: "toolCall"`. A
- * message that requested any is never a silent turn: the loop keeps going and
- * the user sees the tool activity. */
 function trustedExtensionIds(specs: TrustedExtensionSpec[]): string {
   return specs.map((spec) => spec.id).sort().join("\n");
 }
 
-function messageRequestsTools(message: unknown): boolean {
-  const content = isRecord(message) ? message.content : undefined;
-  return (
-    Array.isArray(content) &&
-    content.some((part) => isRecord(part) && part.type === "toolCall")
-  );
-}
-
-const PROGRESS_FORWARD_INTENT_PATTERNS = [
-  /\b(?:about to|going to|will|next|then|still(?: need| have to)?|remaining|left to|working on|writing|reading|updating|implementing|checking|running|creating|fixing|reviewing|proceed(?:ing)?|continu(?:e|ing)|starting|moving on)\b/i,
-  /(?:接下来|下一步|还需要|仍需|剩下|正在|将要|继续|开始)/i,
-];
-const PROGRESS_TERMINAL_LEAD =
-  /^(?:done|all done|complete(?:d)?|finished|implemented|resolved|verified|successful(?:ly)?|the (?:approved )?(?:plan|goal) is complete)\b/i;
-
-function hasProgressForwardIntent(text: string): boolean {
-  return PROGRESS_FORWARD_INTENT_PATTERNS.some((pattern) => pattern.test(text));
-}
-
-/** Clearly forward-looking visible assistant text without a toolCall. */
-export function isProgressOnlyAssistantTurn(message: unknown): boolean {
-  if (!isRecord(message) || message.role !== "assistant") return false;
-  if (messageRequestsTools(message)) return false;
-  const content = isRecord(message) ? message.content : undefined;
-  const text = assistantContent(content).text.trim();
-  if (!text || !hasProgressForwardIntent(text)) return false;
-  if (!PROGRESS_TERMINAL_LEAD.test(text)) return true;
-
-  // A report can mention a completed step and still announce the next one.
-  // Only recover a terminal-looking lead when a later clause carries the
-  // forward intent that distinguishes it from a normal final report.
-  return hasProgressForwardIntent(text.replace(PROGRESS_TERMINAL_LEAD, ""));
-}
-
-function boundedText(value: string, maxChars: number): string {
-  const text = value.trim();
-  if (text.length <= maxChars) return text;
-  const marker = "\n\n[context recovery summary shortened]\n\n";
-  const available = Math.max(2, maxChars - marker.length);
-  const headChars = Math.ceil(available / 2);
-  const tailChars = Math.floor(available / 2);
-  return `${text.slice(0, headChars)}${marker}${text.slice(-tailChars)}`;
-}
-
 type CheckpointPersistResult = "persisted" | "oversized" | "failed";
 
-type CompactionRetentionMode = "active_turn" | "completed_turn";
 
 /**
  * A pi preparation plus the anchor the checkpoint is filed against.
@@ -962,47 +638,6 @@ type CheckpointBuildFailure = {
 
 type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
 
-function compactionRetentionMode(details: unknown): CompactionRetentionMode {
-  // Checkpoints written before the task-boundary fix did not record whether
-  // their retained users belonged to an in-progress turn. Treat those
-  // records as active, but still reduce them to one latest user message so a
-  // restart cannot restore a sequence of executable-looking old requests.
-  return isRecord(details) && details.retainedTailMode === "completed_turn"
-    ? "completed_turn"
-    : "active_turn";
-}
-
-/**
- * The messages a stored checkpoint replays as real context after its summary.
- *
- * A checkpoint that recorded {@link COMPACTION_RETAINED_TAIL_SHAPE} keeps the
- * whole window it stored: it is a failed compaction's only record of the range
- * behind it, so narrowing the tail back to one user message would reinstate
- * exactly the amnesia the window fixes (#827). Records written before that
- * marker existed — and every successful checkpoint — keep the older
- * normalization: at most the latest user message, and none at all once the turn
- * is complete, so a restart cannot restore a sequence of executable-looking old
- * requests.
- */
-function retainedTailForContext(
-  value: unknown,
-  details?: unknown,
-): AgentMessage[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  if (
-    isRecord(details) &&
-    details.retainedTailShape === COMPACTION_RETAINED_TAIL_SHAPE
-  ) {
-    return replayRetainedTail(value) ?? [];
-  }
-  const messages = value
-    .filter(isRecord)
-    .filter((message) => message.role === "user") as unknown as AgentMessage[];
-  if (compactionRetentionMode(details) === "completed_turn") return [];
-  const latestUser = messages.at(-1);
-  return latestUser ? [latestUser] : [];
-}
-
 function safeJson(value: unknown): string {
   try {
     return JSON.stringify(value) ?? String(value);
@@ -1011,386 +646,7 @@ function safeJson(value: unknown): string {
   }
 }
 
-const MIN_COMMAND_TIMEOUT_SECONDS = 1;
-/** Host safety bound so every spawn still has a finite deadline (D329). */
-const MAX_COMMAND_TIMEOUT_SECONDS = 21_600;
-/**
- * Schema ceiling for `Bash.timeout`, not an honoured duration. It has to admit
- * millisecond values models send, then the runtime reads those as seconds and
- * clamps to {@link MAX_COMMAND_TIMEOUT_SECONDS} (D273 / D329).
- */
-const MAX_ACCEPTED_COMMAND_TIMEOUT = 100_000_000;
-/**
- * Argument names models reach for instead of ours, mapped to the canonical
- * name. Every strong model has `file_path`/`query` burned in from pretraining
- * and sends them regardless of what the schema says, so the schema accepts both
- * spellings and {@link normalizeToolParams} folds the alias away before the
- * host sees the call (D273). Weaker models — issue #454 pinned longcat 2.0 —
- * reach for `filepath` / `filename` / `filePath` / `file` instead; folding
- * those the same way rescues the turn before the model gives up on the tool
- * and silently falls back to Bash.
- */
-const PATH_ARG_ALIASES = {
-  file_path: "path",
-  filepath: "path",
-  filePath: "path",
-  filename: "path",
-  fileName: "path",
-  file: "path",
-} as const;
-const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
-  Read: { ...PATH_ARG_ALIASES },
-  Write: { ...PATH_ARG_ALIASES },
-  Edit: { ...PATH_ARG_ALIASES },
-  BrowserPreview: { ...PATH_ARG_ALIASES },
-  Glob: { query: "pattern" },
-  Grep: { query: "pattern" },
-};
-const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
-const READ_ONLY_CORE_TOOLS = new Set(["Read", "Glob", "Grep"]);
-/**
- * How long a stop request waits for a tool that the Python Host can actually
- * interrupt (`Bash`, `GenerateImages`) to hand back the output it collected
- * before the kill (#1767). Tools without host-side cancellation do not wait at
- * all: the runtime stops waiting the moment the signal fires.
- */
-const TOOL_ABORT_GRACE_MS = 10_000;
-const MAX_TOOL_PROGRESS_CHARS = 64 * 1024;
-const TOOL_PROGRESS_TRUNCATION_MARKER =
-  "\n\n[tool output progress truncated]\n\n";
 
-function shellScratchVariable(shell: CommandShellOption): string {
-  switch (shell.dialect) {
-    case "powershell":
-      return "$env:PI_SCRATCH_DIR";
-    case "cmd":
-      return "%PI_SCRATCH_DIR%";
-    case "posix":
-      return "$PI_SCRATCH_DIR";
-  }
-}
-
-function shellSyntaxGuidance(shell: CommandShellOption): string {
-  switch (shell.dialect) {
-    case "powershell":
-      return "Use native Windows PowerShell syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
-    case "cmd":
-      return "Use native cmd.exe syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
-    case "posix":
-      return "Use native POSIX shell syntax and forward-slash paths such as `/work/file.txt` or `./file.txt`.";
-  }
-}
-
-export function formatScratchDirForShell(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string | undefined {
-  if (!scratchDir) return undefined;
-  if (shell.dialect === "posix") {
-    // POSIX shells (including Git Bash on Windows) require forward slashes.
-    return scratchDir.replaceAll("\\", "/");
-  }
-  return scratchDir;
-}
-
-export function commandShellGuidance(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string {
-  const scratchVariable = shellScratchVariable(shell);
-  const formattedScratch = formatScratchDirForShell(shell, scratchDir);
-  const scratch = formattedScratch
-    ? `The session scratch directory is \`${formattedScratch}\`; use ${scratchVariable} for it and keep temporary files there.`
-    : `When PI_SCRATCH_DIR is available, use ${scratchVariable} for the session scratch directory and keep temporary files there.`;
-  return [
-    `Shell commands run through ${shell.label} (${shell.id}). The protocol tool remains named Bash for compatibility, even when the active shell is PowerShell or cmd.`,
-    shellSyntaxGuidance(shell),
-    scratch,
-  ].join(" ");
-}
-
-function commandShellToolDescription(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string {
-  const formattedScratch = formatScratchDirForShell(shell, scratchDir);
-  return [
-    `Run a non-interactive command through ${shell.label} in the workspace root.`,
-    "The protocol tool remains named Bash for compatibility; write commands for the active shell dialect.",
-    shellSyntaxGuidance(shell),
-    `The session scratch directory variable is ${shellScratchVariable(shell)}.`,
-    `An optional timeout from 1 to ${MAX_COMMAND_TIMEOUT_SECONDS} seconds may be supplied; without it, the command defaults to a 60-second timeout.`,
-    `Set runInBackground: true for long-lived processes the user needs after the turn ends (dev servers, watchers, builds). A background call returns a backgroundTaskId immediately, survives turn aborts and timeouts, and its output is visible in the composer's running-tasks bar; do not set it for commands whose output the current turn depends on.`,
-    ...(formattedScratch ? [`The session scratch directory is ${formattedScratch}.`] : []),
-  ].join(" ");
-}
-
-/**
- * A canonical argument that an alias can stand in for. It has to be optional in
- * the schema — the alias satisfies it — so {@link requireAliasedParams} enforces
- * "exactly one spelling" after {@link normalizeToolParams} has run.
- */
-function pathParam(description: string) {
-  return Type.Optional(Type.String({ description }));
-}
-
-/** The alias spelling of `canonical`, accepted but never advertised as first choice. */
-function aliasParam(canonical: string) {
-  return Type.Optional(
-    Type.String({ description: `Alias for \`${canonical}\`.` }),
-  );
-}
-
-/**
- * Fails a call that named neither the canonical argument nor its alias. Without
- * this the now-optional canonical argument would reach the host as `undefined`
- * and surface as a confusing host-side error instead of a schema one.
- */
-function requireAliasedParams(toolName: string, params: unknown): void {
-  const aliases = TOOL_PARAM_ALIASES[toolName];
-  if (!aliases || !isRecord(params)) return;
-  for (const canonical of new Set(Object.values(aliases))) {
-    if (params[canonical] !== undefined) continue;
-    // A weaker model that keeps hitting this error gives up on the tool and
-    // silently switches to Bash (issue #454). Naming the accepted spellings and
-    // showing a minimal example lets the next call self-correct instead of the
-    // whole turn falling back to shell.
-    const acceptedAliases = Object.keys(aliases).filter(
-      (alias) => aliases[alias] === canonical,
-    );
-    const aliasHint =
-      acceptedAliases.length > 0
-        ? ` (the alias${acceptedAliases.length > 1 ? "es" : ""} ${acceptedAliases
-            .map((name) => `\`${name}\``)
-            .join(", ")} ${acceptedAliases.length > 1 ? "are" : "is"} also accepted)`
-        : "";
-    throw Object.assign(
-      new Error(
-        `Invalid arguments for ${toolName}: \`${canonical}\` is required${aliasHint}. Example: {"${canonical}": "..."}.`,
-      ),
-      { errorCode: "INVALID_ARGUMENT" },
-    );
-  }
-}
-
-/**
- * Folds aliased argument names onto the canonical ones and reads a Bash
- * `timeout` that arrived in milliseconds as seconds (D273). Both rewrites are
- * silent: the call succeeds as the model intended rather than costing a turn on
- * a validation error the model cannot see. Returns `params` unchanged when
- * there is nothing to rewrite so the common path allocates nothing.
- */
-function normalizeToolParams(toolName: string, params: unknown): unknown {
-  if (!isRecord(params)) return params;
-  const aliases = TOOL_PARAM_ALIASES[toolName];
-  // A value above the honoured seconds ceiling is the millisecond habit (D273 /
-  // D329). In-range values, including 600 and 1800, are seconds the agent chose.
-  const timeoutIsMs =
-    toolName === "Bash" &&
-    typeof params.timeout === "number" &&
-    Number.isFinite(params.timeout) &&
-    params.timeout > MAX_COMMAND_TIMEOUT_SECONDS;
-  const aliased = aliases
-    ? Object.keys(aliases).filter((alias) => params[alias] !== undefined)
-    : [];
-  if (aliased.length === 0 && !timeoutIsMs) return params;
-  const next = { ...params };
-  for (const alias of aliased) {
-    const canonical = aliases![alias];
-    // The canonical spelling wins if a call carries both; either way the alias
-    // is dropped so the host and the transcript never see it.
-    if (next[canonical] === undefined) next[canonical] = next[alias];
-    delete next[alias];
-  }
-  if (timeoutIsMs) {
-    // Above the honoured seconds ceiling is milliseconds (D273 / D329).
-    next.timeout = Math.min(
-      MAX_COMMAND_TIMEOUT_SECONDS,
-      Math.max(
-        MIN_COMMAND_TIMEOUT_SECONDS,
-        Math.round((params.timeout as number) / 1000),
-      ),
-    );
-  }
-  return next;
-}
-
-function commandTimeoutMs(params: unknown): number {
-  const timeout = isRecord(params) ? params.timeout : undefined;
-  if (timeout === undefined) return DEFAULT_COMMAND_TIMEOUT_MS;
-  if (
-    typeof timeout !== "number" ||
-    !Number.isFinite(timeout) ||
-    timeout < MIN_COMMAND_TIMEOUT_SECONDS
-  ) {
-    throw Object.assign(
-      new Error(
-        `Invalid timeout: must be a finite number of seconds between ${MIN_COMMAND_TIMEOUT_SECONDS} and ${MAX_COMMAND_TIMEOUT_SECONDS}`,
-      ),
-      { errorCode: "INVALID_ARGUMENT" },
-    );
-  }
-  if (timeout > MAX_COMMAND_TIMEOUT_SECONDS) {
-    throw Object.assign(
-      new Error(
-        `Invalid timeout: maximum is ${MAX_COMMAND_TIMEOUT_SECONDS} seconds`,
-      ),
-      { errorCode: "INVALID_ARGUMENT" },
-    );
-  }
-  const timeoutMs = Math.ceil(timeout * 1000);
-  return timeoutMs;
-}
-
-/**
- * A supplementary-plane character is one code point and two UTF-16 code units.
- * The progress cap counts code units, so a point that does not fit is left out
- * whole instead of being sliced through the middle of its surrogate pair.
- */
-function takePrefixCodeUnits(text: string, budget: number): string {
-  let used = 0;
-  let end = 0;
-  for (const point of text) {
-    if (used + point.length > budget) break;
-    used += point.length;
-    end += point.length;
-  }
-  return text.slice(0, end);
-}
-
-function takeSuffixCodeUnits(text: string, budget: number): string {
-  let used = 0;
-  let start = text.length;
-  while (start > 0 && used < budget) {
-    const low = text.charCodeAt(start - 1);
-    const high = start >= 2 ? text.charCodeAt(start - 2) : 0;
-    const pair =
-      low >= 0xdc00 &&
-      low <= 0xdfff &&
-      high >= 0xd800 &&
-      high <= 0xdbff;
-    const size = pair ? 2 : 1;
-    if (used + size > budget) break;
-    used += size;
-    start -= size;
-  }
-  return text.slice(start);
-}
-
-function appendToolProgress(current: string, chunk: string): string {
-  const combined = `${current}${chunk}`;
-  if (combined.length <= MAX_TOOL_PROGRESS_CHARS) return combined;
-  const remaining = Math.max(
-    0,
-    MAX_TOOL_PROGRESS_CHARS - TOOL_PROGRESS_TRUNCATION_MARKER.length,
-  );
-  const headBudget = Math.ceil(remaining * 0.6);
-  const tailBudget = remaining - headBudget;
-  const head = takePrefixCodeUnits(combined, headBudget);
-  const tail = tailBudget > 0 ? takeSuffixCodeUnits(combined, tailBudget) : "";
-  return `${head}${TOOL_PROGRESS_TRUNCATION_MARKER}${tail}`;
-}
-
-/** Bound a checkpoint message's text, naming the cut the way pi's tail does. */
-function truncateTextForCheckpoint(text: string, maxChars: number): string {
-  return truncateTextWithMarker(text, maxChars, CHECKPOINT_TRUNCATION_MARKER);
-}
-
-/**
- * Flatten a user message to plain text so it can be truncated at a token
- * budget. Images and other non-text blocks are named rather than kept: a
- * checkpoint that carried them would spend its whole budget on one of them.
- */
-function truncateUserMessageForCheckpoint(
-  message: UserMessage,
-  tokenBudget: number,
-): UserMessage {
-  return {
-    ...message,
-    content: truncateTextForCheckpoint(
-      userMessageTextForCheckpoint(message),
-      Math.max(1, Math.floor(tokenBudget * ESTIMATED_TEXT_CHARS_PER_TOKEN)),
-    ),
-  };
-}
-
-/**
- * Choose the user messages that survive a compaction boundary: newest first up
- * to `maxTokens`, truncating the one that crosses the budget instead of
- * dropping it, then restored to chronological order. This is Codex's
- * `build_compacted_history_with_limit` selection.
- */
-function selectRetainedUserMessages(
-  candidates: UserMessage[],
-  maxTokens: number,
-): UserMessage[] {
-  const selected: UserMessage[] = [];
-  let remaining = Math.max(0, maxTokens);
-  for (let index = candidates.length - 1; index >= 0 && remaining > 0; index -= 1) {
-    const message = candidates[index];
-    const tokens = estimateTokens(message);
-    if (tokens <= remaining) {
-      selected.push(message);
-      remaining -= tokens;
-      continue;
-    }
-    selected.push(truncateUserMessageForCheckpoint(message, remaining));
-    break;
-  }
-  return selected.reverse();
-}
-
-/**
- * Model-visible text for one host tool content block. Besides plain `text`
- * blocks, MCP servers return file bodies as embedded text resources and large
- * payloads as resource links (github-mcp-server `get_file_contents` sends a
- * status line plus one of these), so dropping them next to a sibling text
- * block hides the actual result from the model. Binary resources and other
- * block kinds have no text to show and stay out of the text channel.
- */
-function hostContentBlockText(block: unknown): string | undefined {
-  if (!isRecord(block)) return undefined;
-  if (block.type === "text" && typeof block.text === "string") return block.text;
-  if (
-    block.type === "resource" &&
-    isRecord(block.resource) &&
-    typeof block.resource.text === "string"
-  ) {
-    return block.resource.text;
-  }
-  if (block.type === "resource_link" && typeof block.uri === "string") {
-    const name = typeof block.name === "string" && block.name.trim()
-      ? `${block.name.trim()}: `
-      : "";
-    return `[resource link] ${name}${block.uri}`;
-  }
-  return undefined;
-}
-
-/**
- * JSON text fallback for a host result that produced no text blocks. Image
- * `data` and resource `blob` bytes stay off the text channel; type, mimeType,
- * and uri remain so the model still sees what was attached.
- */
-function withoutInlineBinary(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((entry) => withoutInlineBinary(entry));
-  if (!isRecord(value)) return value;
-  const next: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (key === "data" && value.type === "image") continue;
-    if (key === "resource" && value.type === "resource" && isRecord(entry)) {
-      const resource: Record<string, unknown> = {};
-      for (const [resourceKey, resourceValue] of Object.entries(entry)) {
-        if (resourceKey === "blob") continue;
-        resource[resourceKey] = withoutInlineBinary(resourceValue);
-      }
-      next.resource = resource;
-      continue;
-    }
-    next[key] = withoutInlineBinary(entry);
-  }
-  return next;
-}
 
 /** Rebuild a pi-ai tool result from a persisted tool row. Rows that never
  * finished (app quit / abort mid-tool) restore as errored results so the
@@ -1557,50 +813,6 @@ function estimateVisibleResponseOutputTokens(
   const visible = `${message.thinking ?? ""}\n${message.content}`.trim();
   if (!visible) return undefined;
   return Math.max(1, Math.ceil(Array.from(visible).length / 4));
-}
-
-/** Python Host's `worktree.delegate.settle` result (ADR 0329). */
-export type DelegateWorktreeSettlement =
-  | { result: "none" }
-  | { result: "noChanges" }
-  | { result: "merged"; commits: number }
-  | { result: "conflict"; files: string[] }
-  | { result: "notMerged"; reason: string }
-  | { result: "kept" };
-
-/** The line appended to a delegate's report about its worktree. */
-export function delegateWorktreeNote(settlement: DelegateWorktreeSettlement, resume: string): string {
-  switch (settlement.result) {
-    case "merged":
-      return `Isolated worktree: merged ${settlement.commits} commit(s) into the session workspace.`;
-    case "noChanges":
-      return "Isolated worktree: no file changes; the worktree was removed.";
-    case "conflict":
-      return `Isolated worktree: NOT merged. These files conflict with the session workspace: ${settlement.files.join(", ")}. Continue with ${resume} to resolve them in the subagent's worktree; the merge is retried when it ends.`;
-    case "notMerged":
-      return `Isolated worktree: not merged yet (${settlement.reason}). Continue with ${resume} to retry.`;
-    case "kept":
-      return `Isolated worktree: the run did not complete, so its changes were kept unmerged. Continue with ${resume} to finish them.`;
-    default:
-      return "";
-  }
-}
-
-/**
- * System-prompt rules for an isolated session (ADR 0329): the workspace is a
- * separate git worktree that the user merges from the app.
- */
-export function isolatedWorkspaceGuidance(): string {
-  return [
-    "Isolated session: the advertised workspace is a separate git worktree on its own branch; the user's main project checkout is outside it.",
-    "Edit, build, and test only inside this workspace and never change files in the main checkout.",
-    "The worktree is a fresh checkout, so install dependencies first when a build or test needs them.",
-    "Start dev servers only on the 10 ports beginning at the PI_PORT environment variable.",
-    "Do not switch branches, rebase, or reset in this worktree; the user merges its branch into the project from the app.",
-    "To resolve a merge conflict here, remove the conflict markers from text files, and stage binary or deleted files with git add or git rm.",
-    "MCP tools act on the main project, not on this workspace.",
-    "Subagents that can Write or Edit work in their own worktrees and are merged back when they finish; their report states the merge result.",
-  ].join(" ");
 }
 
 export class DesktopAgentRuntime {
@@ -5863,8 +5075,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             path,
             ...(this.projectPath ? { projectPath: this.projectPath } : {}),
           },
-          PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
-        )
+                )
         .then((instructions) => ({ instructions, fallback: false }))
         .catch(() => ({
           // Path-scoped rules are best-effort. Do not carry a sibling path's
@@ -7338,7 +6549,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           turnPrefixMessages: [],
           isSplitTurn: false,
           previousSummary: summary,
-          fileOps: last ? preparation.fileOps : emptyFileOperations(),
+          fileOps: last ? preparation.fileOps : emptyFileOps(),
         },
         signal,
       );

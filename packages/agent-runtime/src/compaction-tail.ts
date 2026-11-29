@@ -29,7 +29,7 @@ import {
   ESTIMATED_TEXT_CHARS_PER_TOKEN,
   estimateTokens,
 } from "./pi-runtime-estimates.js";
-import { isRecord, truncateMessageText } from "./agent-messages.js";
+import { isRecord, truncateMessageText, truncateTextWithMarker } from "./agent-messages.js";
 
 /**
  * `details` marker for a tail holding the real recent window rather than the
@@ -266,4 +266,92 @@ export function selectRecentTail(
   // restore something the provider accepts, so keep one message of its own.
   const solo = soleReplayableMessage(messages, options);
   return solo ? [truncateMessageToTail(solo, budget)] : [];
+}
+
+export type CompactionRetentionMode = "active_turn" | "completed_turn";
+
+export function compactionRetentionMode(details: unknown): CompactionRetentionMode {
+  // Checkpoints written before the task-boundary fix did not record whether
+  // their retained users belonged to an in-progress turn. Treat those
+  // records as active, but still reduce them to one latest user message so a
+  // restart cannot restore a sequence of executable-looking old requests.
+  return isRecord(details) && details.retainedTailMode === "completed_turn"
+    ? "completed_turn"
+    : "active_turn";
+}
+
+/**
+ * The messages a stored checkpoint replays as real context after its summary.
+ *
+ * A checkpoint that recorded {@link COMPACTION_RETAINED_TAIL_SHAPE} keeps the
+ * whole window it stored: it is a failed compaction's only record of the range
+ * behind it, so narrowing the tail back to one user message would reinstate
+ * exactly the amnesia the window fixes (#827). Records written before that
+ * marker existed — and every successful checkpoint — keep the older
+ * normalization: at most the latest user message, and none at all once the turn
+ * is complete, so a restart cannot restore a sequence of executable-looking old
+ * requests.
+ */
+export function retainedTailForContext(
+  value: unknown,
+  details?: unknown,
+): AgentMessage[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (
+    isRecord(details) &&
+    details.retainedTailShape === COMPACTION_RETAINED_TAIL_SHAPE
+  ) {
+    return replayRetainedTail(value) ?? [];
+  }
+  const messages = value
+    .filter(isRecord)
+    .filter((message) => message.role === "user") as unknown as AgentMessage[];
+  if (compactionRetentionMode(details) === "completed_turn") return [];
+  const latestUser = messages.at(-1);
+  return latestUser ? [latestUser] : [];
+}
+
+
+/** Bound a checkpoint message's text, naming the cut the way pi's tail does. */
+function truncateTextForCheckpoint(text: string, maxChars: number): string {
+  return truncateTextWithMarker(text, maxChars, CHECKPOINT_TRUNCATION_MARKER);
+}
+
+function truncateUserMessageForCheckpoint(
+  message: UserMessage,
+  tokenBudget: number,
+): UserMessage {
+  return {
+    ...message,
+    content: truncateTextForCheckpoint(
+      userMessageTextForCheckpoint(message),
+      Math.max(1, Math.floor(tokenBudget * ESTIMATED_TEXT_CHARS_PER_TOKEN)),
+    ),
+  };
+}
+
+/**
+ * Choose the user messages that survive a compaction boundary: newest first up
+ * to `maxTokens`, truncating the one that crosses the budget instead of
+ * dropping it, then restored to chronological order. This is Codex's
+ * `build_compacted_history_with_limit` selection.
+ */
+export function selectRetainedUserMessages(
+  candidates: UserMessage[],
+  maxTokens: number,
+): UserMessage[] {
+  const selected: UserMessage[] = [];
+  let remaining = Math.max(0, maxTokens);
+  for (let index = candidates.length - 1; index >= 0 && remaining > 0; index -= 1) {
+    const message = candidates[index];
+    const tokens = estimateTokens(message);
+    if (tokens <= remaining) {
+      selected.push(message);
+      remaining -= tokens;
+      continue;
+    }
+    selected.push(truncateUserMessageForCheckpoint(message, remaining));
+    break;
+  }
+  return selected.reverse();
 }
