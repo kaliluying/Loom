@@ -1,16 +1,20 @@
-import { getLiveCallController, type LiveCallController } from "./live-call-controller";
-
-type LiveVoiceShortcutController = Pick<
-  LiveCallController,
-  "getSnapshot" | "start" | "end" | "cancelStart"
->;
+type LiveVoiceShortcutController = {
+  getSnapshot(): {
+    starting: boolean;
+    call: { phase: string } | null;
+    status: { enabled?: boolean; bindings: Array<{ selectable: boolean }> } | null;
+  };
+  start(): Promise<unknown>;
+  end(): Promise<unknown>;
+  cancelStart(): Promise<unknown>;
+};
 
 const TERMINAL_PHASES = new Set(["ended", "failed", "idle"]);
 
 /** Run the existing configurable Live Voice shortcut actions. */
 export function runLiveVoiceShortcut(
   shortcutId: "voiceToggle" | "voiceCancel",
-  controller: LiveVoiceShortcutController = getLiveCallController(),
+  controller: LiveVoiceShortcutController,
 ): boolean {
   const snapshot = controller.getSnapshot();
 
