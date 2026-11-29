@@ -19,6 +19,7 @@ export type LiveReceiptDelivery =
 
 export type LiveAdapterContext = {
   callId: string;
+  socketGuard: import("./websocket-transport.js").LiveSocketGuard;
   binding: Readonly<LiveBinding>;
   provider: ProviderPublic;
   auth: LiveResolvedAuth;

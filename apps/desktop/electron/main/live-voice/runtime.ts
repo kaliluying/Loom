@@ -4,16 +4,19 @@ import type { VendorOAuth } from "../oauth";
 import type { HostProcess } from "../host-process";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
-import { LiveCallService } from "./call-service";
+import { LiveCallService } from "../../../../../packages/voice/src/live/index.ts";
 import { LiveAuthResolver } from "../../../../../packages/voice/src/live/index.ts";
 import { createLivePcmBridge } from "../../../../../packages/voice/src/live/index.ts";
 import { createCodexAdapter } from "../../../../../packages/voice/src/live/index.ts";
-import { createGeminiAdapter } from "./gemini-adapter";
-import { createOpenAIRealtimeAdapter } from "./openai-realtime-adapter";
+import { createGeminiAdapter } from "../../../../../packages/voice/src/live/index.ts";
+import { createOpenAIRealtimeAdapter } from "../../../../../packages/voice/src/live/index.ts";
 import { liveOwnerFrame } from "../../../../../packages/voice/src/live/index.ts";
-import { assertLiveHttpsEndpoint } from "./websocket-transport";
+import { assertLiveHttpsEndpoint } from "../../../../../packages/voice/src/live/index.ts";
+import { createPublicHttpsClient } from "../public-https-fetch";
+import { allowInsecureUserEndpointsEnabled, noteInsecureUserEndpoint, relaxedNetworkPolicyEnabled } from "../endpoint-policy";
+import { session } from "electron";
 import type { MicrophoneLeaseRegistry } from "../../../../../packages/voice/src/live/index.ts";
-import type { LiveOwner } from "./call-service";
+import type { LiveOwner } from "../../../../../packages/voice/src/live/index.ts";
 import { createLiveWorkBridge } from "./work-bridge";
 import { listLiveWorkSessions, requireLiveWorkSession, type LiveWorkSessionRecord } from "./live-work-backend-port";
 import type { ThinkingLevel } from "@pi-desktop/shared";
@@ -46,6 +49,13 @@ export function createLiveCallService(input: {
   /** Terminal call failures land in the `provider` log channel (see spec 09). */
   log?: (level: "warn" | "error", message: string, data: Record<string, unknown>) => void;
 }): LiveCallService {
+  const socketGuard = createPublicHttpsClient({
+    fetchImpl: (url, init) => net.fetch(url, init),
+    routeImpl: (url) => session.defaultSession.resolveProxy(url),
+    allowFakeIp: () => relaxedNetworkPolicyEnabled(),
+    allowInsecureUserEndpoints: () => allowInsecureUserEndpointsEnabled(),
+    onInsecureUserEndpoint: (host) => noteInsecureUserEndpoint(host),
+  });
   const backgroundLeases = new Map<number, BackgroundLease>();
   const authorizedWorkspaces = new WeakMap<object, string | null>();
   const authResolver = new LiveAuthResolver({
@@ -98,6 +108,7 @@ export function createLiveCallService(input: {
       if (!host) throw Object.assign(new Error("host unavailable"), { errorCode: "LIVE_PROVIDER_NOT_FOUND" });
       return host.call<AppSettings>("settings.get");
     },
+    socketGuard,
     authResolver,
     log: input.log,
     resolveWorkBinding: async (target) => {
@@ -138,7 +149,7 @@ export function createLiveCallService(input: {
         case "codex-live":
           return createCodexAdapter(context, {
             fetchImpl: (url, init) => net.fetch(url instanceof URL ? url.toString() : url, init),
-            assertEndpoint: (url) => assertLiveHttpsEndpoint(url, "third-party"),
+            assertEndpoint: (url) => assertLiveHttpsEndpoint(socketGuard, url, "third-party"),
           });
         case "gemini-live":
           return createGeminiAdapter(context);

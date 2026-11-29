@@ -20,6 +20,7 @@ async function fixture(t, respond) {
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
     plugins: [{
       name: "gemini-transport-fixture", enforce: "pre",
@@ -31,7 +32,7 @@ async function fixture(t, respond) {
       },
     }],
   });
-  const { createGeminiAdapter } = await server.ssrLoadModule("/electron/main/live-voice/gemini-adapter.ts");
+  const { createGeminiAdapter } = await server.ssrLoadModule("/packages/voice/src/live/gemini-adapter.ts");
   const events = [];
   const abort = new AbortController();
   const adapter = createGeminiAdapter({

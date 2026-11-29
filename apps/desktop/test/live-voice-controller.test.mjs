@@ -120,12 +120,13 @@ test("renderer and Main complete a Codex Live user path without invoking an Agen
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
   let controller;
   try {
-    const { LiveCallService } = await server.ssrLoadModule("/electron/main/live-voice/call-service.ts");
+    const { LiveCallService } = await server.ssrLoadModule("/packages/voice/src/live/call-service.ts");
     const { getLiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
     service = new LiveCallService({
       loadSettings: async () => settings,

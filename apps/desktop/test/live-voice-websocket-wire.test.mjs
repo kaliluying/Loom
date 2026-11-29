@@ -121,7 +121,7 @@ test("Gemini Live does not send setup when cancellation follows WebSocket open",
     delete globalThis[key];
     await server.close();
   });
-  const { createGeminiAdapter } = await server.ssrLoadModule("/electron/main/live-voice/gemini-adapter.ts");
+  const { createGeminiAdapter } = await server.ssrLoadModule("/packages/voice/src/live/gemini-adapter.ts");
   const abort = new AbortController();
   const adapter = createGeminiAdapter({
     callId: "call-cancelled-after-open",

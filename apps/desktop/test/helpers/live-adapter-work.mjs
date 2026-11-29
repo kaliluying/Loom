@@ -56,7 +56,8 @@ export async function createAdapterWorkHarness(t, profile) {
     root: fileURLToPath(new URL("../..", import.meta.url)),
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom", optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom", resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
+    optimizeDeps: { noDiscovery: true, include: [] },
     plugins: [{
       name: "live-provider-external-transport-fixture",
       enforce: "pre",
@@ -69,9 +70,9 @@ export async function createAdapterWorkHarness(t, profile) {
     }],
   });
   t.after(async () => { delete globalThis[key]; await server.close(); });
-  const { LiveCallService } = await server.ssrLoadModule("/electron/main/live-voice/call-service.ts");
-  const { createGeminiAdapter } = await server.ssrLoadModule("/electron/main/live-voice/gemini-adapter.ts");
-  const { createOpenAIRealtimeAdapter } = await server.ssrLoadModule("/electron/main/live-voice/openai-realtime-adapter.ts");
+  const { LiveCallService } = await server.ssrLoadModule("/packages/voice/src/live/call-service.ts");
+  const { createGeminiAdapter } = await server.ssrLoadModule("/packages/voice/src/live/gemini-adapter.ts");
+  const { createOpenAIRealtimeAdapter } = await server.ssrLoadModule("/packages/voice/src/live/openai-realtime-adapter.ts");
   let service;
   const production = await createProductionWorkHarness(t, server, {
     onOperation(callId, update) {

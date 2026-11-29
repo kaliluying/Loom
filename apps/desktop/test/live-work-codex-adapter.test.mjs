@@ -77,7 +77,7 @@ async function codexHarness(t) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  const { LiveCallService } = await server.ssrLoadModule("/electron/main/live-voice/call-service.ts");
+  const { LiveCallService } = await server.ssrLoadModule("/packages/voice/src/live/call-service.ts");
   const { createCodexAdapter } = await server.ssrLoadModule("/packages/voice/src/live/codex-adapter.ts");
   const { LiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
   const production = await createProductionWorkHarness(t, server, {

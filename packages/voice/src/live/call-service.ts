@@ -22,10 +22,10 @@ import {
 } from "@pi-desktop/shared";
 import { LiveWorkFeedbackScheduler, liveWorkUnselectedSessionId, type LiveWorkIntent, type LiveWorkPendingQuestion } from "@pi-desktop/host-runtime";
 import { LIVE_WORK_TOOL_NAME, parseLiveWorkArguments, type LiveWireEvent } from "@pi-desktop/voice-runtime/live";
-import { LiveAuthResolver } from "../../../../../packages/voice/src/live/index.ts";
-import type { LivePcmBridge } from "../../../../../packages/voice/src/live/index.ts";
-import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "../../../../../packages/voice/src/live/index.ts";
-import { createLiveWorkProfile } from "../../../../../packages/voice/src/live/index.ts";
+import { LiveAuthResolver } from "./index.js";
+import type { LivePcmBridge } from "./index.js";
+import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "./index.js";
+import { createLiveWorkProfile } from "./index.js";
 import {
   AUTH_TIMEOUT_MS,
   CONNECT_TIMEOUT_MS,
@@ -48,14 +48,12 @@ import {
   type RequestEntry,
   type SettingsSnapshot,
   type Slot,
-} from "../../../../../packages/voice/src/live/index.ts";
-import { createLiveCallWorkHandlers } from "../../../../../packages/voice/src/live/index.ts";
-import { LiveWorkFeedbackManager } from "../../../../../packages/voice/src/live/index.ts";
-import { createLiveCallSlot } from "../../../../../packages/voice/src/live/index.ts";
-import { toLiveCallView } from "../../../../../packages/voice/src/live/index.ts";
-import { pushLiveTranscript } from "../../../../../packages/voice/src/live/index.ts";
-
-export type { LiveCallServiceDeps, LiveOwner } from "../../../../../packages/voice/src/live/index.ts";
+} from "./index.js";
+import { createLiveCallWorkHandlers } from "./index.js";
+import { LiveWorkFeedbackManager } from "./index.js";
+import { createLiveCallSlot } from "./index.js";
+import { toLiveCallView } from "./index.js";
+import { pushLiveTranscript } from "./index.js";
 
 export class LiveCallService {
   private current: Slot | null = null;
@@ -513,6 +511,7 @@ export class LiveCallService {
       const workEnabled = slot.workScopeOpened && Boolean(this.deps.receiveWorkCandidate);
       const context: LiveAdapterContext = {
         callId: slot.callId,
+        socketGuard: this.deps.socketGuard,
         binding: slot.binding,
         provider: result.provider,
         auth: result.auth as LiveResolvedAuth,

@@ -43,7 +43,7 @@ async function loadTransport(t, proxyRoute = "DIRECT") {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  return server.ssrLoadModule("/electron/main/live-voice/websocket-transport.ts");
+  return server.ssrLoadModule("/packages/voice/src/live/websocket-transport.ts");
 }
 
 test("Live transport connects to a user-supplied loopback ws endpoint", async (t) => {
@@ -73,6 +73,7 @@ test("Live transport connects to a user-supplied loopback ws endpoint", async (t
     headers: { Authorization: "Bearer local-fixture-key" },
     signal: new AbortController().signal,
     endpointOrigin: "user",
+    guard: { async assertPublicUrl() {} },
   });
   assert.equal(connections, 1);
   assert.ok(request);
@@ -91,6 +92,7 @@ test("Live transport refuses plain ws when Electron routes it through a proxy", 
       url: "ws://127.0.0.1:8010/v1/realtime?model=fixture",
       signal: new AbortController().signal,
       endpointOrigin: "user",
+    guard: { async assertPublicUrl() {} },
     }),
     { errorCode: "LIVE_NETWORK_POLICY_UNSUPPORTED" },
   );

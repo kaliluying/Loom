@@ -27,6 +27,7 @@ export type LiveOwner = {
 };
 
 export type LiveCallServiceDeps = {
+  socketGuard: import("./websocket-transport.js").LiveSocketGuard;
   loadSettings: () => Promise<AppSettings>;
   authResolver: import("./auth-resolver").LiveAuthResolver;
   createAdapter: (context: LiveAdapterContext) => LiveAdapter;

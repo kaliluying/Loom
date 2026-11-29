@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { LiveBinding } from "@pi-desktop/shared";
 import { LIVE_WORK_TOOL_NAME, MAX_LIVE_AUDIO_BYTES, MAX_LIVE_JSON_BYTES, parseLiveWorkArguments, parseRealtimeMessage, RealtimeResponseTracker, realtimeAudioMessage, realtimeSessionMatches, realtimeSessionUpdateMessage, realtimeToolReceiptMessage, realtimeTruncateMessages, realtimeWorkFeedbackMessages } from "@pi-desktop/voice-runtime/live";
-import type { LiveAdapter, LiveAdapterContext, LivePlaybackCursor, LiveReceiptDelivery } from "../../../../../packages/voice/src/live/index.ts";
+import type { LiveAdapter, LiveAdapterContext, LivePlaybackCursor, LiveReceiptDelivery } from "./index.js";
 import type { LiveWorkFeedback } from "@pi-desktop/shared";
-import { realtimeSocketUrl } from "../../../../../packages/voice/src/live/index.ts";
+import { realtimeSocketUrl } from "./index.js";
 import { openLiveWebSocket } from "./websocket-transport";
-import { sendJsonBounded, sendJsonConfirmed, waitForReady, waitForSocketReady, websocketJson } from "../../../../../packages/voice/src/live/index.ts";
+import { sendJsonBounded, sendJsonConfirmed, waitForReady, waitForSocketReady, websocketJson } from "./index.js";
 import { WebSocket } from "ws";
 
 const MAX_FRAME_BYTES = 24000 * 2 / 10;
@@ -158,7 +158,7 @@ export function createOpenAIRealtimeAdapter(context: LiveAdapterContext): LiveAd
     async connect() {
       if (closed || context.signal.aborted) throw Object.assign(new Error("Live call was cancelled"), { errorCode: "LIVE_STALE_CALL" });
       const url = realtimeSocketUrl(baseUrl, binding.modelId);
-      const liveSocket = await openLiveWebSocket({ url, headers: { Authorization: `Bearer ${apiKey}`, ...(binding.wireProfile === "realtime-compat-v1" ? { "OpenAI-Beta": "realtime=v1" } : {}) }, signal: context.signal, endpointOrigin: "user" });
+      const liveSocket = await openLiveWebSocket({ url, headers: { Authorization: `Bearer ${apiKey}`, ...(binding.wireProfile === "realtime-compat-v1" ? { "OpenAI-Beta": "realtime=v1" } : {}) }, signal: context.signal, endpointOrigin: "user", guard: context.socketGuard });
       socket = liveSocket;
       liveSocket.on("message", onSocketMessage);
       liveSocket.once("close", onSocketFailure);

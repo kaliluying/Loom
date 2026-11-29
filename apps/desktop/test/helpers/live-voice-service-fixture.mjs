@@ -18,7 +18,7 @@ export async function loadModules(t) {
   });
   t.after(() => server.close());
   return {
-    ...(await server.ssrLoadModule("/electron/main/live-voice/call-service.ts")),
+    ...(await server.ssrLoadModule("/packages/voice/src/live/call-service.ts")),
     ...(await server.ssrLoadModule("/packages/voice/src/live/microphone-lease.ts")),
   };
 }

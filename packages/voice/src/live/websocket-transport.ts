@@ -5,21 +5,14 @@ import { Duplex } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
 import { net, session } from "electron";
 import { WebSocket } from "ws";
-import { allowInsecureUserEndpointsEnabled, noteInsecureUserEndpoint, relaxedNetworkPolicyEnabled } from "../endpoint-policy";
-import { createPublicHttpsClient } from "../public-https-fetch";
-import { liveSocketGuardUrl } from "../../../../../packages/voice/src/live/index.ts";
-import { responseCodeError } from "../../../../../packages/voice/src/live/index.ts";
+export type LiveSocketGuard = {
+  assertPublicUrl(url: string, origin: "user" | "third-party"): Promise<void>;
+};
+import { liveSocketGuardUrl } from "./index.js";
+import { responseCodeError } from "./index.js";
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const SOCKET_MAX_PAYLOAD = 2 * 1024 * 1024;
-
-const endpointGuard = createPublicHttpsClient({
-  fetchImpl: (url, init) => net.fetch(url, init),
-  routeImpl: (url) => session.defaultSession.resolveProxy(url),
-  allowFakeIp: () => relaxedNetworkPolicyEnabled(),
-  allowInsecureUserEndpoints: () => allowInsecureUserEndpointsEnabled(),
-  onInsecureUserEndpoint: (host) => noteInsecureUserEndpoint(host),
-});
 
 class ProxyTunnelAgent extends HttpsAgent {
   constructor(private readonly proxy: ParsedProxyUrl) {
@@ -79,9 +72,10 @@ export async function openLiveWebSocket(input: {
   headers?: Record<string, string>;
   signal: AbortSignal;
   endpointOrigin: "user" | "third-party";
+  guard: LiveSocketGuard;
 }): Promise<WebSocket> {
   const guardUrl = liveSocketGuardUrl(input.url, input.endpointOrigin);
-  await endpointGuard.assertPublicUrl(guardUrl, input.endpointOrigin);
+  await input.guard.assertPublicUrl(guardUrl, input.endpointOrigin);
   if (input.signal.aborted) throw input.signal.reason;
   const route = await session.defaultSession.resolveProxy(input.url);
   if (input.signal.aborted) {
@@ -164,6 +158,10 @@ export async function openLiveWebSocket(input: {
   }
 }
 
-export async function assertLiveHttpsEndpoint(url: string, origin: "user" | "third-party"): Promise<void> {
-  await endpointGuard.assertPublicUrl(url, origin);
+export async function assertLiveHttpsEndpoint(
+  guard: LiveSocketGuard,
+  url: string,
+  origin: "user" | "third-party",
+): Promise<void> {
+  await guard.assertPublicUrl(url, origin);
 }

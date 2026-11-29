@@ -1,6 +1,6 @@
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import { IPC, type LiveEndReason, type LiveVoiceWidgetAction } from "@pi-desktop/shared";
-import type { LiveCallService as LiveCallServiceImpl, LiveOwner } from "../live-voice/call-service";
+import type { LiveCallService as LiveCallServiceImpl, LiveOwner } from "../../../../../packages/voice/src/live/index.ts";
 import { liveOwnerFromInvoke } from "../../../../../packages/voice/src/live/index.ts";
 import type { IpcRegistrar } from "./types";
 import type { LiveVoiceWidget } from "../live-voice/widget-window";
