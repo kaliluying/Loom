@@ -18,3 +18,5 @@ export * from "./widget-geometry.js";
 export * from "./work-profile.js";
 export * from "./work-scope.js";
 export * from "./work-selections.js";
+export * from "./owner.js";
+export * from "./microphone-permissions.js";

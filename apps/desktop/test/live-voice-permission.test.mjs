@@ -15,10 +15,11 @@ test("Live Voice media permission requires the trusted main frame and an active 
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
-  const { installLiveMicrophonePermissionHandlers } = await server.ssrLoadModule("/electron/main/live-voice/microphone-permissions.ts");
+  const { installLiveMicrophonePermissionHandlers } = await server.ssrLoadModule("/packages/voice/src/live/microphone-permissions.ts");
 
   const trustedUrl = "http://localhost:5173/";
   const contents = {

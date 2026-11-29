@@ -1,7 +1,7 @@
 import type { BrowserWindow, Session, WebContents } from "electron";
 import { GEN_UI_SCHEME } from "@pi-desktop/shared";
-import { liveOwnerFromWebContents, isTrustedRendererUrl } from "./owner";
-import type { LiveOwner } from "./call-service";
+import { liveOwnerFromWebContents, isTrustedRendererUrl } from "./owner.js";
+import type { LiveOwner } from "./index.js";
 
 type PermissionDecision = {
   permission: string;

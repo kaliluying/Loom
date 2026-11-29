@@ -14,7 +14,7 @@ test("built Live Voice trusts only the main window's actual packaged renderer en
   t.after(() => rm(root, { recursive: true, force: true }));
   const output = join(root, "out/main/index.mjs");
   await build({
-    entryPoints: [fileURLToPath(new URL("../electron/main/live-voice/owner.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../../../packages/voice/src/live/owner.ts", import.meta.url))],
     outfile: output,
     bundle: true,
     platform: "node",

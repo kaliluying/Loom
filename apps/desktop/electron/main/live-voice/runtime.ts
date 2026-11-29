@@ -10,7 +10,7 @@ import { createLivePcmBridge } from "../../../../../packages/voice/src/live/inde
 import { createCodexAdapter } from "../../../../../packages/voice/src/live/index.ts";
 import { createGeminiAdapter } from "./gemini-adapter";
 import { createOpenAIRealtimeAdapter } from "./openai-realtime-adapter";
-import { liveOwnerFrame } from "./owner";
+import { liveOwnerFrame } from "../../../../../packages/voice/src/live/index.ts";
 import { assertLiveHttpsEndpoint } from "./websocket-transport";
 import type { MicrophoneLeaseRegistry } from "../../../../../packages/voice/src/live/index.ts";
 import type { LiveOwner } from "./call-service";

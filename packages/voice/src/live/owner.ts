@@ -1,9 +1,14 @@
 import type { BrowserWindow, IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import type { WebContents } from "electron";
-import type { LiveOwner } from "./call-service";
-import { getModuleDirectory } from "../module-path";
+import type { LiveOwner } from "./index.js";
+
+function moduleDirectory(moduleUrl: string): string {
+  let directory = dirname(fileURLToPath(moduleUrl));
+  while (basename(directory) === "chunks") directory = dirname(directory);
+  return directory;
+}
 
 export function liveOwnerFromInvoke(event: IpcMainInvokeEvent, mainWindow: BrowserWindow | null): LiveOwner {
   const frame = event.senderFrame;
@@ -55,7 +60,7 @@ export function isTrustedRendererUrl(value: string): boolean {
       if (url.search || url.hash) return false;
       return (
         resolve(fileURLToPath(url)) ===
-        resolve(getModuleDirectory(import.meta.url), "../renderer/index.html")
+        resolve(moduleDirectory(import.meta.url), "../renderer/index.html")
       );
     }
     if (url.protocol !== "http:") return false;

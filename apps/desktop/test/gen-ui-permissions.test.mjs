@@ -15,11 +15,12 @@ test("visualization frames get no permission from the default-session handlers",
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
   const { installLiveMicrophonePermissionHandlers, isGenUiPermissionRequester } = await server.ssrLoadModule(
-    "/electron/main/live-voice/microphone-permissions.ts",
+    "/packages/voice/src/live/microphone-permissions.ts",
   );
 
   const trustedUrl = "http://localhost:5173/";
