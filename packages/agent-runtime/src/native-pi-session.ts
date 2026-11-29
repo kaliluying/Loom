@@ -1,4 +1,4 @@
-import { pathInside } from "@pi-desktop/shared";
+import { pathInside } from "@pi-desktop/shared/path-containment";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,

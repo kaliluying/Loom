@@ -1,5 +1,5 @@
 /** Session-root-confined attachment hydration for restored user messages. */
-import { pathInside } from "@pi-desktop/shared";
+import { pathInside } from "@pi-desktop/shared/path-containment";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, mkdir, open, realpath, stat } from "node:fs/promises";

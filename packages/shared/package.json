@@ -14,6 +14,10 @@
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
     },
+    "./path-containment": {
+      "types": "./dist/path-containment.d.ts",
+      "import": "./dist/path-containment.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "import": "./dist/theme.js"
