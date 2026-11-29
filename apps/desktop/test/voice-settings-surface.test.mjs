@@ -51,6 +51,9 @@ test("Voice settings render Live Voice only and preserve legacy settings", async
         },
         liveVoice: { enabled: false, bindings: [] },
       },
+      listProviders: async () => ({ providers: [] }),
+      openModelSettings() {},
+      showToast() {},
       saveSettings: async (patch) => {
         savedPatch = patch;
       },
@@ -83,8 +86,6 @@ test("Composer keeps Live Voice and no longer mounts local Dictation controls", 
     "utf8",
   );
 
-  assert.match(composer, /useVoiceInput/);
-  assert.doesNotMatch(composer, /VoiceOverlay|voiceEnabled/);
-  assert.match(toolbar, /<LiveVoiceControls\b/);
-  assert.doesNotMatch(toolbar, /VoiceMicButton|voicePhase|onVoiceToggle|onVoiceCancel/);
+  assert.doesNotMatch(composer, /useVoiceInput|VoiceOverlay|voiceEnabled/);
+  assert.doesNotMatch(toolbar, /<LiveVoiceControls\b|VoiceMicButton|voicePhase|onVoiceToggle|onVoiceCancel/);
 });

@@ -6,8 +6,7 @@ import { OAUTH_AUTH_KIND } from "@pi-desktop/shared";
 import { Badge, Button, Input, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
 import { SettingsCard, SettingsRow } from "../primitives";
-import { api } from "../../../lib/api";
-import { useAppStore } from "../../../stores/app-store";
+
 import { getLiveCallController } from "../../voice/live/live-call-controller";
 
 type Adapter = LiveBinding["adapterId"];
@@ -16,10 +15,16 @@ export function LiveVoiceSettings({
   t,
   settings,
   saveSettings,
+  listProviders,
+  openModelSettings,
+  showToast,
 }: {
   t: TFunction;
   settings: AppSettings;
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  listProviders: () => Promise<{ providers: ProviderPublic[] }>;
+  openModelSettings: () => void;
+  showToast: (message: string) => void;
 }) {
   const live: LiveVoiceSettings = settings.liveVoice ?? { enabled: false, bindings: [] };
   const controller = getLiveCallController();
@@ -28,8 +33,6 @@ export function LiveVoiceSettings({
   const [providersLoading, setProvidersLoading] = useState(true);
   const [providersLoadFailed, setProvidersLoadFailed] = useState(false);
   const [providersRequest, setProvidersRequest] = useState(0);
-  const setSettingsTab = useAppStore((state) => state.setSettingsTab);
-  const showToast = useAppStore((state) => state.showToast);
   const [saving, setSaving] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, { modelId?: string; voice?: string }>>({});
   const bindingByAdapter = useMemo(() => {
@@ -42,7 +45,7 @@ export function LiveVoiceSettings({
     let cancelled = false;
     setProvidersLoading(true);
     setProvidersLoadFailed(false);
-    void api.listProviders().then((result) => {
+    void listProviders().then((result) => {
       if (!cancelled) setProviders(result.providers);
     }).catch(() => {
       if (!cancelled) setProvidersLoadFailed(true);
@@ -65,7 +68,7 @@ export function LiveVoiceSettings({
       await saveSettings({ liveVoice: next });
       await controller.refreshStatus();
     } catch {
-      showToast(t("liveVoice.saveFailed"), { variant: "error" });
+      showToast(t("liveVoice.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -219,7 +222,7 @@ export function LiveVoiceSettings({
           <Button
             variant="ghost"
             className="settings-text-action"
-            onClick={() => setSettingsTab("agent")}
+            onClick={openModelSettings}
           >
             {t("settings.configuration")}
           </Button>
