@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IPC, type AppSettings, type LiveCallView, type LiveVoiceWidgetAction } from "@pi-desktop/shared";
+import { IconClose, IconInfo, IconMic, IconMicOff, IconPhoneOff, IconSettings, IconVolume, IconWaveform } from "../../../components/icons";
+import { TooltipButton } from "../../../components/ui";
 import { LiveVoiceCallBar } from "./LiveVoiceCallBar";
 import { liveVoiceApi } from "./live-voice-api";
 import { applyAppLanguage } from "../../../lib/app-language";
@@ -109,6 +111,22 @@ export function LiveVoiceWidget() {
           onResume={() => request("resume")}
           onSettings={() => request("settings")}
           onDismiss={() => setDismissedIssue(issue?.key ?? null)}
+          icon={(name, active) => {
+            const className = active ? "voice-mic-active" : undefined;
+            if (name === "waveform") return <IconWaveform size={17} className={className} aria-hidden="true" />;
+            if (name === "close") return <IconClose size={17} aria-hidden="true" />;
+            if (name === "volume") return <IconVolume size={17} aria-hidden="true" />;
+            if (name === "mic") return <IconMic size={17} aria-hidden="true" />;
+            if (name === "micOff") return <IconMicOff size={17} aria-hidden="true" />;
+            if (name === "phoneOff") return <IconPhoneOff size={17} aria-hidden="true" />;
+            if (name === "info") return <IconInfo size={17} aria-hidden="true" />;
+            return <IconSettings size={16} aria-hidden="true" />;
+          }}
+          iconButton={({ tooltip, className, disabled, pressed, expanded, buttonRef, onClick, icon }) => (
+            <TooltipButton ref={buttonRef} type="button" className={`icon-btn icon-btn-square${className ? ` ${className}` : ""}`} tooltip={tooltip} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} onClick={onClick}>
+              {icon}
+            </TooltipButton>
+          )}
         />
       ) : null}
     </div>

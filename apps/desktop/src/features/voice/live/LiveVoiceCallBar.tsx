@@ -1,7 +1,5 @@
-import { type RefObject } from "react";
+import { type ReactNode, type RefObject } from "react";
 import type { TFunction } from "i18next";
-import { IconClose, IconInfo, IconMic, IconMicOff, IconPhoneOff, IconSettings, IconVolume, IconWaveform } from "../../../components/icons";
-import { TooltipButton } from "../../../components/ui";
 import type { LiveVoiceSnapshot } from "./live-call-controller";
 import { liveVoiceMode, type liveVoiceIssue } from "./live-voice-presentation";
 
@@ -25,6 +23,8 @@ type CallBarProps = {
   onResume: () => void;
   onSettings: () => void;
   onDismiss: () => void;
+  icon: (name: "waveform" | "close" | "volume" | "mic" | "micOff" | "phoneOff" | "info" | "settings", active?: boolean) => ReactNode;
+  iconButton: (input: { tooltip: string; className?: string; disabled?: boolean; pressed?: boolean; expanded?: boolean; buttonRef?: RefObject<HTMLButtonElement | null>; onClick: () => void; icon: ReactNode }) => ReactNode;
 };
 
 /**
@@ -38,6 +38,7 @@ type CallBarProps = {
 export function LiveVoiceCallBar({
   t, snapshot, issue, decisionWaiting, detailsOpen, detailsRef, actionPending,
   onCancel, onMute, onEnd, onDetails, onResume, onSettings, onDismiss,
+  icon, iconButton,
 }: CallBarProps) {
   const mode = liveVoiceMode(snapshot);
   const call = snapshot.call;
@@ -57,53 +58,32 @@ export function LiveVoiceCallBar({
         <div className="live-voice-call-status" role="status" aria-live="polite" aria-atomic="true">
           {mode === "connecting" || mode === "reconnecting" || mode === "stopping"
             ? <span className="voice-spinner" aria-hidden="true" />
-            : <IconWaveform size={17} className={speaking ? "voice-mic-active" : undefined} aria-hidden="true" />}
+             : icon("waveform", speaking)}
           <span><strong>{t("liveVoice.title")}</strong><span className="live-voice-status-text"> · {t(status)}</span></span>
         </div>
         <div className="live-voice-call-actions">
           {mode === "connecting" ? (
-            <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.cancel")} onClick={onCancel}>
-              <IconClose size={17} aria-hidden="true" />
-            </TooltipButton>
+            {iconButton({ tooltip: t("common.cancel"), onClick: onCancel, icon: icon("close") })}
           ) : null}
           {mode === "connected" || mode === "reconnecting" ? (
             <>
               {call?.playbackBlocked ? (
-                <TooltipButton type="button" className="icon-btn icon-btn-square live-voice-resume" tooltip={t("liveVoice.resumePlayback")} disabled={actionPending === "playback"} onClick={onResume}>
-                  <IconVolume size={17} aria-hidden="true" />
-                </TooltipButton>
+                {iconButton({ tooltip: t("liveVoice.resumePlayback"), className: "live-voice-resume", disabled: actionPending === "playback", onClick: onResume, icon: icon("volume") })}
               ) : null}
               {mode === "connected" ? (
-                <TooltipButton
-                  type="button"
-                  className={`icon-btn icon-btn-square${unmute ? " live-voice-muted" : ""}`}
-                  tooltip={t(unmute ? "liveVoice.unmute" : "liveVoice.mute")}
-                  aria-pressed={call?.muted ?? true}
-                  disabled={actionPending === "mute"}
-                  onClick={onMute}
-                >
-                  {unmute ? <IconMicOff size={17} aria-hidden="true" /> : <IconMic size={17} aria-hidden="true" />}
-                </TooltipButton>
+                {iconButton({ tooltip: t(unmute ? "liveVoice.unmute" : "liveVoice.mute"), className: unmute ? "live-voice-muted" : undefined, pressed: call?.muted ?? true, disabled: actionPending === "mute", onClick: onMute, icon: icon(unmute ? "micOff" : "mic") })}
               ) : null}
-              <TooltipButton type="button" className="icon-btn icon-btn-square live-voice-end" tooltip={t("liveVoice.end")} onClick={onEnd}>
-                <IconPhoneOff size={17} aria-hidden="true" />
-              </TooltipButton>
+              {iconButton({ tooltip: t("liveVoice.end"), className: "live-voice-end", onClick: onEnd, icon: icon("phoneOff") })}
             </>
           ) : null}
           {(mode === "connected" || mode === "reconnecting" || mode === "idle") && call ? (
-            <TooltipButton ref={detailsRef} type="button" className="icon-btn icon-btn-square" tooltip={t("liveVoice.details")} aria-haspopup="dialog" aria-expanded={detailsOpen} onClick={onDetails}>
-              <IconInfo size={17} aria-hidden="true" />
-            </TooltipButton>
+            {iconButton({ tooltip: t("liveVoice.details"), buttonRef: detailsRef, expanded: detailsOpen, onClick: onDetails, icon: icon("info") })}
           ) : null}
           {mode === "idle" ? (
             <>
-              <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("errors.action.openSettings")} onClick={onSettings}>
-                <IconSettings size={16} aria-hidden="true" />
-              </TooltipButton>
+              {iconButton({ tooltip: t("errors.action.openSettings"), onClick: onSettings, icon: icon("settings") })}
               {issue?.code !== "LIVE_MEDIA_RELEASE_UNCONFIRMED" ? (
-                <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("errors.action.dismiss")} onClick={onDismiss}>
-                  <IconClose size={16} aria-hidden="true" />
-                </TooltipButton>
+                {iconButton({ tooltip: t("errors.action.dismiss"), onClick: onDismiss, icon: icon("close") })}
               ) : null}
             </>
           ) : null}
