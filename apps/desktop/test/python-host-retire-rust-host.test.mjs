@@ -58,7 +58,12 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
       deleteState: async (namespace, key) => ({ deleted: storedState.delete(`${namespace}:${key}`) }),
       listProviders: async (includeDisabled) => {
         clientCalls.push({ method: "listProviders", includeDisabled });
-        return { providers: [{ id: "mock-p1", name: "Mock Provider", enabled: true }] };
+        return { providers: [{
+          id: "mock-p1",
+          name: "Mock Provider",
+          enabled: true,
+          modelsJson: JSON.stringify([{ id: " gpt-4 " }, ["not-a-model"], { name: "missing id" }]),
+        }] };
       },
       listSessions: async () => {
         return { sessions: [{ id: "s1", projectRoot: "/test/project" }] };
@@ -165,6 +170,7 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
     // providers.list delegates to pythonClient
     const provList = await bridge.call("providers.list", { includeDisabled: false });
     assert.equal(provList.providers[0]?.id, "mock-p1");
+    assert.deepEqual(provList.providers[0]?.models.map((model) => model.id), ["gpt-4"]);
 
     // providers.getSecret delegates to resolveProviderSecret
     const secret = await bridge.call("providers.getSecret", { id: "mock-p1" });

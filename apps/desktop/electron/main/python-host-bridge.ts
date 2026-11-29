@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { CATALOG_DEFAULT_CONTEXT_WINDOW } from "@pi-desktop/shared";
+import { CATALOG_DEFAULT_CONTEXT_WINDOW, isRecord } from "@pi-desktop/shared";
 import type {
   PythonHostClient,
   HostProviderRecord,
@@ -24,10 +24,6 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
 
 type ProviderWarning = (message: string, providerId: string) => void;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function toRuntimeProvider(p: HostProviderRecord, warn?: ProviderWarning) {
   let parsed: unknown = [];
   try {
@@ -36,19 +32,23 @@ function toRuntimeProvider(p: HostProviderRecord, warn?: ProviderWarning) {
     warn?.("provider modelsJson is not valid JSON", p.id);
   }
   const models = Array.isArray(parsed)
-    ? parsed.filter(isRecord).map((m) => ({
-        ...m,
-        contextWindow:
-          typeof m.contextWindow === "number" ? m.contextWindow : CATALOG_DEFAULT_CONTEXT_WINDOW,
-        maxTokens:
-          typeof m.maxTokens === "number"
-            ? m.maxTokens
-            : typeof m.maxOutputTokens === "number"
-              ? m.maxOutputTokens
-              : 4_096,
-        thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels : [],
-        defaultThinkingLevel: m.defaultThinkingLevel ?? null,
-      }))
+    ? parsed.filter(isRecord).flatMap((m) => {
+        if (typeof m.id !== "string" || m.id.trim() === "") return [];
+        return [{
+          ...m,
+          id: m.id.trim(),
+          contextWindow:
+            typeof m.contextWindow === "number" ? m.contextWindow : CATALOG_DEFAULT_CONTEXT_WINDOW,
+          maxTokens:
+            typeof m.maxTokens === "number"
+              ? m.maxTokens
+              : typeof m.maxOutputTokens === "number"
+                ? m.maxOutputTokens
+                : 4_096,
+          thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels : [],
+          defaultThinkingLevel: m.defaultThinkingLevel ?? null,
+        }];
+      })
     : [];
   let config: Record<string, unknown> = {};
   try {

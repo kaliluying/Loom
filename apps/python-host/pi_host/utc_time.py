@@ -9,5 +9,7 @@ def utc_now_iso() -> str:
 
 
 def utc_iso(value: datetime) -> str:
-    """An aware datetime as an ISO string ending in Z."""
+    """A UTC datetime as an ISO string ending in Z."""
+    if value.tzinfo != timezone.utc:
+        raise ValueError("utc_iso requires a UTC datetime")
     return value.isoformat().replace("+00:00", "Z")

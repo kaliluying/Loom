@@ -77,7 +77,7 @@ This branch holds 63 behavior-preserving refactors. Each commit moves one duplic
 - voice-runtime does not depend on shared. Its four-line record check stays.
 - Enum membership checks each name a different set. A shared helper would only forward.
 - Byte formatting differs at the MB precision and at the zero case.
-- The runtime extractions live on the other branch. Do not merge the branches to share them.
+- Both refactor branches are on main: plugin-runtime-notes at e991d0d, tool-call-shaping at 4432937.
 
 ## Not done
 

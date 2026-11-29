@@ -17,7 +17,7 @@ import {
   type Stats,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, dirname } from "node:path";
+import { isAbsolute, join, resolve, dirname } from "node:path";
 import {
   CURRENT_SESSION_VERSION,
   DefaultResourceLoader,

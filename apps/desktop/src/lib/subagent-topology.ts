@@ -1,6 +1,5 @@
-import { asRecord } from "./plain-record.ts";
+import { asRecord, type UiMessage } from "@pi-desktop/shared";
 import { nonNegativeNumber } from "./non-negative.ts";
-import type { UiMessage } from "@pi-desktop/shared";
 import type { AssistantActivityItem } from "./assistant-turns";
 import {
   delegationLifecycleKind,

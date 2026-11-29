@@ -1,10 +1,10 @@
-import { asRecord } from "./plain-record.ts";
-import type {
-  DiffHunk,
-  ReviewChange,
-  ReviewChangeState,
-  ReviewChangeStatus,
-  UiMessage,
+import {
+  asRecord,
+  type DiffHunk,
+  type ReviewChange,
+  type ReviewChangeState,
+  type ReviewChangeStatus,
+  type UiMessage,
 } from "@pi-desktop/shared";
 
 const REVIEW_CHANGE_TOOLS = new Set(["Write", "Edit"]);
