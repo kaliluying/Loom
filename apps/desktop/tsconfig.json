@@ -3,10 +3,14 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"],
+    "types": [
+      "vite/client"
+    ],
     "baseUrl": ".",
     "paths": {
-      "@renderer/*": ["src/*"]
+      "@renderer/*": [
+        "src/*"
+      ]
     },
     "noEmit": true
   },
@@ -14,5 +18,15 @@
     "src/**/*",
     "electron/**/*",
     "electron.vite.config.ts"
+  ],
+  "exclude": [
+    "src/features/voice/**/*",
+    "src/features/settings/voice/**/*",
+    "electron/main/live-voice/**/*",
+    "electron/main/voice-service.ts",
+    "electron/main/services/speech-service.ts",
+    "electron/main/ipc/voice-ipc.ts",
+    "electron/main/ipc/live-voice-ipc.ts",
+    "electron/main/ipc/speech-ipc.ts"
   ]
 }

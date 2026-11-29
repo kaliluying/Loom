@@ -48,7 +48,7 @@ import { ProjectsPage } from "../../pages/ProjectsPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
-import { VoiceSettingsSection } from "./voice/VoiceSettingsSection";
+
 import {
   CommandShellRow,
   ContextUsageDisplayRow,
@@ -241,7 +241,6 @@ export function SettingsPage() {
       subagents: <IconBot size={14} />,
       projects: <IconArchive size={14} />,
       sync: <IconCloudDown size={14} />,
-      voice: <IconMic size={14} />,
       about: <IconInfo size={14} />,
     };
     return navEntries.map((entry) => ({
@@ -606,14 +605,6 @@ export function SettingsPage() {
               </SettingsCard>
 
             </div>
-          )}
-
-          {tab === "voice" && !tabHidden && settings && (
-            <VoiceSettingsSection
-              t={t}
-              settings={settings}
-              saveSettings={saveSettings}
-            />
           )}
 
           {tab === "shortcuts" && settings && (

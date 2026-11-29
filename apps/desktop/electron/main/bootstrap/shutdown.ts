@@ -15,7 +15,6 @@ import type { AppUpdaterController } from "../updater";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { McpControlServer } from "../mcp-control";
 import type { McpOAuthManager } from "../mcp-oauth";
-import type { LiveCallService } from "../live-voice/call-service";
 
 const QUIT_TURN_SETTLE_BUDGET_MS = 2_000;
 
@@ -54,7 +53,6 @@ export type ShutdownDependencies = {
   logger: Pick<Logger, "app">;
   confirmQuitDialog: () => Promise<boolean>;
   disposePowerSaveBlockers: () => void;
-  liveCallService?: Pick<LiveCallService, "endForLifecycle">;
   disposeSystemProxyRelay?: () => Promise<void>;
 };
 
@@ -82,7 +80,6 @@ export function registerShutdownHandlers({
   logger,
   confirmQuitDialog,
   disposePowerSaveBlockers,
-  liveCallService,
   disposeSystemProxyRelay,
 }: ShutdownDependencies): void {
   let quitConfirmationPending = false;
@@ -160,7 +157,6 @@ export function registerShutdownHandlers({
       state.toggleWindowAccelerator = null;
     }
     state.shutdownPromise = (async () => {
-      await liveCallService?.endForLifecycle("app-quit");
       // Replies still streaming are stopped through the sidecar first so their
       // aborted final rows can reach the transcript while the Python Host is alive;
       // whatever does not make it in time is covered by the last checkpoint
