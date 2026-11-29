@@ -11,7 +11,7 @@ import { headPermission } from "../src/lib/pending-permissions.ts";
 // the real components and the real store, so "the decision is surfaced for the
 // bound session" is asserted on the rendered output rather than on a helper.
 const detailsSource = readFileSync(
-  new URL("../src/features/voice/live/LiveVoiceDetails.tsx", import.meta.url),
+  new URL("../../../packages/voice/src/ui/LiveVoiceDetails.tsx", import.meta.url),
   "utf8",
 );
 
@@ -82,21 +82,22 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
+    resolve: { alias: { "/packages/voice": fileURLToPath(new URL("../../../packages/voice", import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   t.after(() => server.close());
 
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { LiveVoiceCallBar } = await server.ssrLoadModule("/src/features/voice/live/LiveVoiceCallBar.tsx");
+  const { LiveVoiceCallBar } = await server.ssrLoadModule("/packages/voice/src/ui/LiveVoiceCallBar.tsx");
   const { LiveWorkDecisionNotice, liveWorkDecisionText } = await server.ssrLoadModule(
-    "/src/features/voice/live/LiveWorkDecisionNotice.tsx",
+    "/packages/voice/src/ui/LiveWorkDecisionNotice.tsx",
   );
   const { liveWorkDecision, operationAwaitsDecision, LIVE_WORK_DECISION_TEXT_LIMIT } = await server.ssrLoadModule(
-    "/src/features/voice/live/live-work-decision.ts",
+    "/packages/voice/src/ui/live-work-decision.ts",
   );
   const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
-  const { liveVoiceIssue } = await server.ssrLoadModule("/src/features/voice/live/live-voice-presentation.ts");
+  const { liveVoiceIssue } = await server.ssrLoadModule("/packages/voice/src/ui/live-voice-presentation.ts");
 
   const translate = (key, options) => {
     if (!options) return key;

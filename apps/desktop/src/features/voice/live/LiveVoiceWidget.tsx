@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { IPC, type AppSettings, type LiveCallView, type LiveVoiceWidgetAction } from "@pi-desktop/shared";
 import { IconClose, IconInfo, IconMic, IconMicOff, IconPhoneOff, IconSettings, IconVolume, IconWaveform } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
-import { LiveVoiceCallBar } from "./LiveVoiceCallBar";
-import { liveVoiceApi } from "./live-voice-api";
+import { LiveVoiceCallBar } from "@pi-desktop/voice/ui";
+import { liveVoiceApi } from "@pi-desktop/voice/ui";
 import { applyAppLanguage } from "../../../lib/app-language";
-import { liveVoiceIssue, liveVoiceWidgetSnapshot, liveVoiceWidgetVisible } from "./live-voice-presentation";
+import { liveVoiceIssue, liveVoiceWidgetSnapshot, liveVoiceWidgetVisible } from "@pi-desktop/voice/ui";
 import "../../../styles/voice.css";
 import "../../../styles/live-voice-widget.css";
 

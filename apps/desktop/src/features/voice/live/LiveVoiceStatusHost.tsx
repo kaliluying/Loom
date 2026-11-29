@@ -7,13 +7,13 @@ import { Button, Panel, TooltipButton } from "../../../components/ui";
 import { headAsk } from "../../../lib/pending-asks";
 import { headPermission } from "../../../lib/pending-permissions";
 import { useAppStore } from "../../../stores/app-store";
-import { formatWorkSessionLabel } from "./live-voice-presentation";
+import { formatWorkSessionLabel } from "@pi-desktop/voice/ui";
 import { getLiveCallController } from "./live-call-controller";
-import { liveVoiceApi } from "./live-voice-api";
+import { liveVoiceApi } from "@pi-desktop/voice/ui";
 import { openLiveVoiceSettings } from "./live-voice-navigation";
-import { liveWorkDecision, operationAwaitsDecision } from "./live-work-decision";
-import { liveVoiceIssue, liveVoiceMode } from "./live-voice-presentation";
-import { LiveVoiceDetails } from "./LiveVoiceDetails";
+import { liveWorkDecision, operationAwaitsDecision } from "@pi-desktop/voice/ui";
+import { liveVoiceIssue, liveVoiceMode } from "@pi-desktop/voice/ui";
+import { LiveVoiceDetails } from "@pi-desktop/voice/ui";
 import "../../../styles/voice.css";
 
 /**
@@ -145,8 +145,8 @@ export function LiveVoiceStatusHost() {
           selectSession={(sessionId) => useAppStore.getState().selectSession(sessionId)}
           createSession={(input) => useAppStore.getState().newSession(input)}
           planCheckpoints={useAppStore.getState().planCheckpoints}
-          pendingPermissions={useAppStore.getState().pendingPermissions}
-          pendingAsks={useAppStore.getState().pendingAsks}
+          ask={headAsk(useAppStore.getState().pendingAsks, snapshot.call?.workBinding?.workSessionId)}
+          permission={headPermission(useAppStore.getState().pendingPermissions, snapshot.call?.workBinding?.workSessionId)}
           frame={({ open: menuOpen, onClose, anchorRef: menuAnchor, label, children }) => (
             <AnchoredMenu open={menuOpen} onClose={onClose} anchorRef={menuAnchor} trigger={() => null} role="dialog" label={label} side="top" align="end" menuClassName="live-voice-popup live-voice-details-popup">
               <Panel className="live-voice-details">{children}</Panel>

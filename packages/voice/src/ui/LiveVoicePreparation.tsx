@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { LiveStatus } from "@pi-desktop/shared";
-import { liveReadinessMessage, selectedLiveBinding } from "./live-voice-presentation";
+import { liveReadinessMessage, selectedLiveBinding } from "./live-voice-presentation.js";
 
 export function LiveVoicePreparation({ t, status, workSessionId, onClose, onOpenSettings, onStart, closeButton, settingsButton, checkbox, startButton }: {
   t: TFunction;

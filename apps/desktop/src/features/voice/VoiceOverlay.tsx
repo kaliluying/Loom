@@ -3,7 +3,7 @@
  */
 
 import type { TFunction } from "i18next";
-import type { VoiceState } from "./useVoiceInput";
+import type { VoiceState } from "./useVoiceInput.js";
 
 interface VoiceOverlayProps {
   t: TFunction;

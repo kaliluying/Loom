@@ -5,7 +5,7 @@
  */
 
 import { IPC } from "@pi-desktop/shared";
-import { bridgeReader } from "./live/live-voice-api";
+import { bridgeReader } from "@pi-desktop/voice/ui";
 
 async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
   const bridge = bridgeReader();

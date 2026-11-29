@@ -3,7 +3,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { voiceIpc } from "./voice-ipc";
+import { voiceIpc } from "./voice-ipc.js";
 
 export type VoicePhase =
   | "idle"

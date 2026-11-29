@@ -1,14 +1,12 @@
 import { useMemo, useState, type ReactNode, type RefObject } from "react";
 import type { TFunction } from "i18next";
 import type { LiveCallView, LiveStatus, LiveTranscriptSegment } from "@pi-desktop/shared";
-import { headAsk } from "../../../lib/pending-asks";
-import { headPermission } from "../../../lib/pending-permissions";
-import { liveVoiceApi } from "./live-voice-api";
-import { liveWorkDecision, operationAwaitsDecision } from "./live-work-decision";
-import { LiveWorkDecisionNotice } from "./LiveWorkDecisionNotice";
-import { LiveWorkOperations } from "./LiveWorkOperations";
+import { liveVoiceApi } from "./live-voice-api.js";
+import { liveWorkDecision, operationAwaitsDecision } from "./live-work-decision.js";
+import { LiveWorkDecisionNotice } from "./LiveWorkDecisionNotice.js";
+import { LiveWorkOperations } from "./LiveWorkOperations.js";
 
-export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, onResumePlayback, anchorRef, activeSessionId, viewingLabel, selectSession, createSession, planCheckpoints, pendingPermissions, pendingAsks, frame, resumeButton, closeButton, viewSessionButton, decisionOpen, button }: {
+export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, onResumePlayback, anchorRef, activeSessionId, viewingLabel, selectSession, createSession, planCheckpoints, ask, permission, frame, resumeButton, closeButton, viewSessionButton, decisionOpen, button }: {
   t: TFunction;
   call: LiveCallView;
   status: LiveStatus | null;
@@ -21,9 +19,9 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
   viewingLabel: string | null;
   selectSession: (sessionId: string) => Promise<unknown>;
   createSession: (input: { projectPath: string }) => Promise<unknown>;
-  planCheckpoints: Record<string, unknown>;
-  pendingPermissions: Record<string, unknown>;
-  pendingAsks: Record<string, unknown>;
+  planCheckpoints: Record<string, import("@pi-desktop/shared").PlanProposal>;
+  ask: { questions: Array<{ question?: string }> } | undefined;
+  permission: { toolName?: string } | undefined;
   frame: (input: { open: boolean; onClose: () => void; anchorRef: RefObject<HTMLElement | null>; label: string; children: ReactNode }) => ReactNode;
   resumeButton: (onClick: () => void, label: string) => ReactNode;
   closeButton: ReactNode;
@@ -45,11 +43,11 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
     () => liveWorkDecision({
       sessionId: boundSessionId,
       awaiting: operationAwaitsDecision(call.workOperations, boundSessionId),
-      ask: headAsk(pendingAsks, boundSessionId),
-      permission: headPermission(pendingPermissions, boundSessionId),
+      ask,
+      permission,
       planCheckpoints,
     }),
-    [boundSessionId, call.workOperations, pendingAsks, pendingPermissions, planCheckpoints],
+    [boundSessionId, call.workOperations, ask, permission, planCheckpoints],
   );
 
   const openDecision = (sessionId: string) => {
@@ -136,7 +134,6 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
             </div>
           ) : <p className="live-voice-hint">{t("liveVoice.transcriptEmpty")}</p>}
         </section>
-      </Panel>
       </section>,
     })}</>
   );

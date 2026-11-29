@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject } from "react";
 import type { TFunction } from "i18next";
-import type { LiveVoiceSnapshot } from "./live-voice-presentation";
-import { liveVoiceMode, type liveVoiceIssue } from "./live-voice-presentation";
+import type { LiveVoiceSnapshot } from "./live-voice-presentation.js";
+import { liveVoiceMode, type liveVoiceIssue } from "./live-voice-presentation.js";
 
 type CallBarProps = {
   t: TFunction;

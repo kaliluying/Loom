@@ -1,4 +1,4 @@
-import type { LiveCallView, LiveStatus } from "@pi-desktop/shared";
+import type { LiveCallView, LiveStatus, LiveTranscriptSegment } from "@pi-desktop/shared";
 export type LiveVoiceSnapshot = {
   status: LiveStatus | null;
   call: LiveCallView | null;
@@ -7,7 +7,7 @@ export type LiveVoiceSnapshot = {
   stopping: boolean;
   errorCode?: string;
 };
-import { liveVoiceErrorKey } from "./live-voice-error";
+import { liveVoiceErrorKey } from "./live-voice-error.js";
 
 export type LiveVoiceMode = "idle" | "connecting" | "reconnecting" | "connected" | "stopping";
 

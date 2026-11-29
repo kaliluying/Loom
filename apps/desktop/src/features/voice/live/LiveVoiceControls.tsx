@@ -5,9 +5,9 @@ import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { Button, Checkbox, TooltipButton } from "../../../components/ui";
 import { PortalVisibilityContext } from "../../../lib/portal-visibility";
 import { getLiveCallController } from "./live-call-controller";
-import { hasUnconfirmedMediaRelease, liveVoiceMode } from "./live-voice-presentation";
+import { hasUnconfirmedMediaRelease, liveVoiceMode } from "@pi-desktop/voice/ui";
 import { openLiveVoiceSettings } from "./live-voice-navigation";
-import { LiveVoicePreparation } from "./LiveVoicePreparation";
+import { LiveVoicePreparation } from "@pi-desktop/voice/ui";
 import "../../../styles/voice.css";
 
 export function LiveVoiceControls({ t, workSessionId }: {

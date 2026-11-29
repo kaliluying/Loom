@@ -4,7 +4,7 @@
 
 import type { TFunction } from "i18next";
 import { TooltipButton } from "../../components/ui";
-import type { VoicePhase } from "./useVoiceInput";
+import type { VoicePhase } from "./useVoiceInput.js";
 
 interface VoiceMicButtonProps {
   t: TFunction;

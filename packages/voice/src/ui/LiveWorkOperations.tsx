@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { LiveWorkOperationView } from "@pi-desktop/shared";
-import { liveVoiceApi } from "./live-voice-api";
+import { liveVoiceApi } from "./live-voice-api.js";
 
 export function LiveWorkOperations({
   callId,
@@ -54,7 +54,7 @@ export function LiveWorkOperations({
                   <div className="live-voice-work-selection" key={selection.selectionRef}>
                     <span>{selection.label || t("liveVoice.untitledWorkSession")}{selection.duplicateLabel ? ` · ${t("liveVoice.duplicateSessionLabel")}` : ""}</span>
                     {selection.action === "open" ? (
-                      {button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
+                      button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
                           setBusyOperationId(operation.operationId);
                           setMessage(null);
                           try {
@@ -64,12 +64,11 @@ export function LiveWorkOperations({
                           } finally {
                             setBusyOperationId(null);
                           }
-                        })()}
-                      >
-                        {t("liveVoice.openSelectedSession"), label: t("liveVoice.openSelectedSession") })}
+                        })(),
+                          label: t("liveVoice.openSelectedSession") })
                     ) : null}
                     {selection.action === "create" ? (
-                      {button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
+                      button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
                           setBusyOperationId(operation.operationId);
                           setMessage(null);
                           try {
@@ -79,16 +78,15 @@ export function LiveWorkOperations({
                           } finally {
                             setBusyOperationId(null);
                           }
-                        })()}
-                      >
-                        {t("liveVoice.createInProject", { label: selection.label || t("liveVoice.unknownProject") }), label: t("liveVoice.createInProject", { label: selection.label || t("liveVoice.unknownProject") }) })}
+                        })(),
+                          label: t("liveVoice.createInProject", { label: selection.label || t("liveVoice.unknownProject") }) })
                     ) : null}
                   </div>
                 ))}
               </div>
             ) : null}
             {operation.workSessionId && operation.turnId && ["running", "waiting-permission", "waiting-input"].includes(operation.execution) ? (
-              {button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
+              button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
                   setBusyOperationId(operation.operationId);
                   setMessage(null);
                   try {
@@ -103,12 +101,11 @@ export function LiveWorkOperations({
                   } finally {
                     setBusyOperationId(null);
                   }
-                })()}
-              >
-                {t("liveVoice.stopWork"), label: t("liveVoice.stopWork") })}
+                })(),
+                  label: t("liveVoice.stopWork") })
             ) : null}
             {operation.execution === "queued" && operation.queueEntryId && operation.workSessionId ? (
-              {button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
+              button({ disabled: busyOperationId === operation.operationId, onClick: () => void (async () => {
                   setBusyOperationId(operation.operationId);
                   setMessage(null);
                   try {
@@ -123,9 +120,8 @@ export function LiveWorkOperations({
                   } finally {
                     setBusyOperationId(null);
                   }
-                })()}
-              >
-                {t("liveVoice.cancelQueued"), label: t("liveVoice.cancelQueued") })}
+                })(),
+                  label: t("liveVoice.cancelQueued") })
             ) : null}
           </div>
         );

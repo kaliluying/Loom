@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
-import type { LiveWorkDecision } from "./live-work-decision";
+import type { LiveWorkDecision } from "./live-work-decision.js";
 
 /** The question/permission/plan sentence for one pending work decision. */
 export function liveWorkDecisionText(decision: LiveWorkDecision, t: TFunction): string {

@@ -12,11 +12,11 @@ import type {
 } from "@pi-desktop/shared";
 import { api } from "../../../lib/api";
 import { useAppStore } from "../../../stores/app-store";
-import { liveVoiceApi, liveError } from "./live-voice-api";
-import { LivePcmSession } from "./live-pcm-session";
+import { liveVoiceApi, liveError } from "@pi-desktop/voice/ui";
+import { LivePcmSession } from "@pi-desktop/voice/ui";
 import pcmWorkletUrl from "./pcm-worklet.js?url";
 
-import type { LiveVoiceSnapshot } from "./live-voice-presentation";
+import type { LiveVoiceSnapshot } from "@pi-desktop/voice/ui";
 export type { LiveVoiceSnapshot };
 
 const EMPTY_SNAPSHOT: LiveVoiceSnapshot = {
