@@ -39,7 +39,7 @@ import type { AgentHostBridge } from "../agent-host-bridge";
 import { DESKTOP_PRINCIPAL } from "../agent-host-bridge";
 import type { VendorOAuth } from "../oauth";
 import { LiveWorkSelectionRegistry, type LiveWorkSelectionEntry } from "../../../../../packages/voice/src/live/index.ts";
-import { subscribeLiveSessionEvents, type LiveSessionWorkEvent } from "./live-session-events";
+import { subscribeLiveSessionEvents, type LiveSessionWorkEvent } from "../../../../../packages/voice/src/live/index.ts";
 
 type LaunchResult = {
   providerId: string;

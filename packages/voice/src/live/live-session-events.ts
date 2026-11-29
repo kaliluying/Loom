@@ -1,7 +1,7 @@
 import { isRecord, type AgentEvent, type SessionSource } from "@pi-desktop/shared";
-import type { AgentSidecar } from "../agent-sidecar";
-
-type SidecarPort = Pick<AgentSidecar, "onNotification">;
+type SidecarPort = {
+  onNotification(handler: (method: string, params: unknown) => void): () => void;
+};
 
 export type LiveSessionWorkEvent =
   | { kind: "started"; sessionId: string; turnId: string; idempotencyKey?: string }
