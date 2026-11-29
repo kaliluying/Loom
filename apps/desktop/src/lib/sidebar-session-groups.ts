@@ -1,18 +1,18 @@
 import type { SessionSummary } from "@pi-desktop/shared";
-import type { ProjectMeta, SessionMeta } from "./sidebar-preferences";
+import {
+  normalizeProjectPath,
+  type ProjectMeta,
+  type SessionMeta,
+} from "./sidebar-preferences.ts";
 
-export function normalizeProjectPath(projectPath?: string | null): string | null {
-  const value = projectPath?.trim();
-  if (!value) return null;
+export { normalizeProjectPath } from "./sidebar-preferences.ts";
 
-  let normalized = value.replace(/\\/g, "/");
-  // Strip the Windows extended-length prefix (`//?/C:/...` → `C:/...`)
-  if (/^\/\/\?\/[A-Za-z]:\//.test(normalized)) {
-    normalized = normalized.slice(4);
-  }
-  // Remove trailing slashes but keep the one after a drive letter (e.g. `C:/`)
-  normalized = normalized.replace(/(?<![A-Za-z]:)\/+$/, "");
-  return normalized || "/";
+/** The saved name, otherwise the last path segment. */
+export function projectDisplayName(path?: string | null, name?: string | null): string | null {
+  if (name) return name;
+  if (!path) return null;
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  return parts[parts.length - 1] || path;
 }
 
 export function sessionMatchesProject(

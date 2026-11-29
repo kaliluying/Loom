@@ -61,6 +61,11 @@ export type FileOperations = {
   edited: Set<string>;
 };
 
+/** No files touched. Callers fill the sets they observe. */
+export function emptyFileOperations(): FileOperations {
+  return { read: new Set(), written: new Set(), edited: new Set() };
+}
+
 export type CompactionPreparation = {
   messagesToSummarize: AgentMessage[];
   turnPrefixMessages: AgentMessage[];

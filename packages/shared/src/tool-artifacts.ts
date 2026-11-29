@@ -1,3 +1,4 @@
+import { asRecord } from "./records.js";
 export const TOOL_ARTIFACT_CHUNK_MAX_BYTES = 65_536;
 export const TOOL_ARTIFACT_PREVIEW_MAX_BYTES = 8_192;
 
@@ -23,12 +24,6 @@ export type ToolArtifactReadResult = {
   eof: boolean;
 };
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
 function identifier(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 &&
     value.length <= 512 && !/[\u0000-\u001f\u007f]/.test(value);
@@ -39,7 +34,7 @@ function byteOffset(value: unknown): value is number {
 }
 
 export function isToolArtifactMetadata(value: unknown): value is ToolArtifactMetadata {
-  const item = record(value);
+  const item = asRecord(value);
   return !!item && identifier(item.id) && identifier(item.sessionId) &&
     byteOffset(item.size) && typeof item.sha256 === "string" &&
     /^[a-fA-F0-9]{64}$/.test(item.sha256) &&
@@ -48,7 +43,7 @@ export function isToolArtifactMetadata(value: unknown): value is ToolArtifactMet
 }
 
 export function isToolArtifactReadInput(value: unknown): value is ToolArtifactReadInput {
-  const input = record(value);
+  const input = asRecord(value);
   return !!input && identifier(input.sessionId) && identifier(input.artifactId) &&
     byteOffset(input.offset) && byteOffset(input.length) &&
     input.length > 0 && input.length <= TOOL_ARTIFACT_CHUNK_MAX_BYTES;
@@ -59,7 +54,7 @@ export function isToolArtifactReadResult(
   value: unknown,
   input: ToolArtifactReadInput,
 ): value is ToolArtifactReadResult {
-  const result = record(value);
+  const result = asRecord(value);
   if (!result || !isToolArtifactMetadata(result.artifact) ||
     result.artifact.id !== input.artifactId ||
     result.artifact.sessionId !== input.sessionId ||

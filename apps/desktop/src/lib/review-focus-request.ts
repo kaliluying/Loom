@@ -1,3 +1,4 @@
+import { subscribeStore } from "./store-subscription.ts";
 import { useSyncExternalStore } from "react";
 
 /**
@@ -34,10 +35,7 @@ export function currentReviewFocusRequest(): ReviewFocusRequest | null {
 }
 
 function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return subscribeStore(listeners, listener);
 }
 
 export function useReviewFocusRequest(): ReviewFocusRequest | null {

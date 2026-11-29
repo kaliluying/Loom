@@ -4,6 +4,7 @@
  * username/password is not a Chromium proxy-auth scheme, so Electron main
  * points sessions at this loopback relay (issue #490).
  */
+import { pipeSockets } from "./proxy-socket-pipe.js";
 import { createServer, type Server, type Socket } from "node:net";
 import type { ParsedProxyUrl } from "@pi-desktop/shared";
 import { connectViaProxy, SocketReader } from "./socks5.js";
@@ -135,15 +136,4 @@ async function readSocksAddress(
   throw new Error("SOCKS5: unknown address type");
 }
 
-function pipeSockets(left: Socket, right: Socket): void {
-  const closeBoth = () => {
-    left.destroy();
-    right.destroy();
-  };
-  left.once("error", closeBoth);
-  right.once("error", closeBoth);
-  left.once("close", () => right.destroy());
-  right.once("close", () => left.destroy());
-  left.pipe(right);
-  right.pipe(left);
-}
+

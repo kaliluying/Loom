@@ -50,7 +50,7 @@ const DEPLOYMENT_SUFFIXES = new Set([
   "test", "staging", "canary", "dev",
   "1m", "2m", "4m", "32k", "64k", "128k", "200k", "256k", "512k",
 ]);
-function withoutDeploymentSuffix(id: string): string | undefined {
+export function withoutDeploymentSuffix(id: string): string | undefined {
   const match = /^(.*)[-_:]([a-z0-9]+)$/i.exec(id);
   if (!match || !DEPLOYMENT_SUFFIXES.has(match[2].toLowerCase())) return undefined;
   return match[1];

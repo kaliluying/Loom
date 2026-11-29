@@ -1,3 +1,4 @@
+from .utc_time import utc_iso
 """Turn messages: appending, usage, and compaction.
 
 A turn's messages are written while the agent streams and rewritten when
@@ -115,7 +116,7 @@ class TurnMessageMixin:
                     seq,
                 ),
             )
-            created_iso = datetime.fromtimestamp(created_at_ms / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
+            created_iso = utc_iso(datetime.fromtimestamp(created_at_ms / 1000, timezone.utc))
             record: dict[str, Any] = {
                 "id": compaction_id,
                 "sessionId": session_id,
@@ -156,7 +157,7 @@ class TurnMessageMixin:
             ).fetchall()
             compactions = []
             for row in rows:
-                created_iso = datetime.fromtimestamp(row["created_at_ms"] / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
+                created_iso = utc_iso(datetime.fromtimestamp(row["created_at_ms"] / 1000, timezone.utc))
                 record: dict[str, Any] = {
                     "id": row["id"],
                     "sessionId": row["session_id"],

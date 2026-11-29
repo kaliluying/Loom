@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .workspace_result import workspace_tool_result
+
 import hashlib
 import json
 import os
@@ -233,14 +235,6 @@ def _run_shell_process(
     return exit_code, stdout_text, stderr_text, timed_out, was_cancelled, truncated
 
 
-def _result(status: str, code: str, text: str) -> dict[str, Any]:
-    return {
-        "status": status,
-        "errorCode": code,
-        "content": [{"kind": "text", "text": text}],
-        "truncated": False,
-        "sha256": "",
-    }
 
 
 def execute_shell(
@@ -347,7 +341,7 @@ def execute_shell(
                 "toolCallId": tool_call_id,
                 "requestHash": request_hash,
             }
-            unknown = _result(
+            unknown = workspace_tool_result(
                 "unknown_outcome",
                 "TOOL_UNKNOWN_OUTCOME",
                 "Unknown Outcome: Bash may have executed. Do not replay this operation.",
@@ -368,10 +362,10 @@ def execute_shell(
     cwd = store._session_workspace(session)
     if run_in_background:
         started = store.start_background_task(session_id, command, command_shell_id)
-        result = _result("succeeded", "", "Background command started.")
+        result = workspace_tool_result("succeeded", "", "Background command started.")
         result.update({**started, "exitCode": None, "stdout": "", "stderr": ""})
     elif cancelled():
-        result = _result("cancelled", "TOOL_ABORTED", "Command cancelled before execution.")
+        result = workspace_tool_result("cancelled", "TOOL_ABORTED", "Command cancelled before execution.")
         result["exitCode"] = None
         result["commandShellId"] = command_shell_id
         result["stdout"] = ""
@@ -382,15 +376,15 @@ def execute_shell(
                 command, command_shell_id, cwd, timeout_ms / 1000.0, cancelled
             )
             if was_cancelled:
-                result = _result("cancelled", "TOOL_ABORTED", "Command cancelled.")
+                result = workspace_tool_result("cancelled", "TOOL_ABORTED", "Command cancelled.")
             elif timed_out:
-                result = _result("failed", "TOOL_TIMEOUT", "Command timed out.")
+                result = workspace_tool_result("failed", "TOOL_TIMEOUT", "Command timed out.")
             elif exit_code != 0:
                 summary = stdout_text or stderr_text or f"Command exited with status {exit_code}."
-                result = _result("failed", "TOOL_FAILED", summary)
+                result = workspace_tool_result("failed", "TOOL_FAILED", summary)
             else:
                 summary = stdout_text or stderr_text or "Command finished."
-                result = _result("succeeded", "", summary)
+                result = workspace_tool_result("succeeded", "", summary)
 
             result["exitCode"] = exit_code
             result["commandShellId"] = command_shell_id

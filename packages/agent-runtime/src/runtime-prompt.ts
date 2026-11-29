@@ -1,3 +1,4 @@
+import { escapeHtml } from "@pi-desktop/shared";
 import type { ImageContent, UserMessage } from "@earendil-works/pi-ai";
 import {
   splitInlineContent,
@@ -104,14 +105,6 @@ export function runtimeAttachmentFromMessage(
 }
 
 /** Attribute-safe text: a session title may contain quotes or angle brackets. */
-function escapeAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 /**
  * A referenced conversation travels with the user's message as one delimited
  * block: it is quoted context, not the user's own words (a session link in the
@@ -120,6 +113,6 @@ function escapeAttribute(value: string): string {
 export function sessionReferenceBlock(attachment: RuntimePromptAttachment): string | null {
   const text = attachment.text?.trim();
   if (!text) return null;
-  const title = escapeAttribute(attachment.name || attachment.path);
-  return `<session_reference name="${title}" session="${escapeAttribute(attachment.path)}">\n${text}\n</session_reference>`;
+  const title = escapeHtml(attachment.name || attachment.path);
+  return `<session_reference name="${title}" session="${escapeHtml(attachment.path)}">\n${text}\n</session_reference>`;
 }

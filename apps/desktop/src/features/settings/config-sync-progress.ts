@@ -9,6 +9,9 @@
  * lives here rather than in the page that owns the subscription.
  */
 import type { ConfigSyncPhase, ConfigSyncProgress } from "@pi-desktop/shared";
+import { formatTransfer } from "../plugins/install-progress.ts";
+
+export { formatTransfer as formatBytes };
 
 /** The catalog key naming each phase. */
 export const CONFIG_SYNC_PHASE_KEYS: Record<ConfigSyncPhase, string> = {
@@ -43,14 +46,6 @@ export type ConfigSyncProgressView = {
  * count and as a total, so unlike a catalog size this has no "unknown"
  * reading: a phase that has moved nothing has moved zero bytes.
  */
-export function formatBytes(bytes: number): string {
-  const value = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
-  if (value < 1024) return `${Math.round(value)} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(2)} MB`;
-  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
 /** A report's own count, or 0 when the host sent nothing usable. */
 function count(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -78,7 +73,7 @@ export function configSyncProgressView(
 
   const bytes =
     bytesTotal > 0
-      ? { done: formatBytes(bytesDone), total: formatBytes(bytesTotal) }
+      ? { done: formatTransfer(bytesDone), total: formatTransfer(bytesTotal) }
       : null;
   const objects = unitTotal > 0 ? { done: unitDone, total: unitTotal } : null;
   const percent =

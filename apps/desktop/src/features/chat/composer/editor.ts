@@ -2,6 +2,7 @@ import {
   fileReferenceLabel,
   formatFileInsert,
 } from "@pi-desktop/shared";
+import { isAbsoluteFilePath } from "../../../lib/chat-links.ts";
 import type { ComposerPluginPart } from "../../../lib/composer-smart-stop";
 import type { ComposerFileReference } from "./model";
 
@@ -18,7 +19,7 @@ const VIDEO_FILE_PATTERN = /\.(avi|mkv|m4v|mov|mp4|webm)$/i;
 
 /** Paste/scratch files keep absolute paths; `@` entries are workspace-relative. */
 export function isPersistedScratchReference(path: string): boolean {
-  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+  return isAbsoluteFilePath(path);
 }
 
 export function isImageFilePath(path: string): boolean {

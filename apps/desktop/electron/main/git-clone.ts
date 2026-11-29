@@ -1,3 +1,4 @@
+import { codedError } from "./coded-error.ts";
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -13,10 +14,6 @@ import {
 export { parseGitCloneUrl } from "../../src/lib/git-clone-url.ts";
 
 export const GIT_CLONE_TIMEOUT_MS = 10 * 60 * 1000;
-
-function codedError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { errorCode: code });
-}
 
 export type GitCloneRunResult = {
   code: number;

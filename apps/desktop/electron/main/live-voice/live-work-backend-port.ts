@@ -1,3 +1,4 @@
+import { codedError } from "../coded-error.ts";
 import {
   type AgentStatus,
   type SessionSource,
@@ -91,12 +92,8 @@ export async function listLiveWorkSessions(input: {
 
 export function requireLiveWorkSession(sessions: LiveWorkSessionRecord[], sessionId: string): LiveWorkSessionRecord {
   const matches = sessions.filter((session) => session.id === sessionId);
-  if (matches.length !== 1) throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The current work session is unavailable or ambiguous.");
+  if (matches.length !== 1) throw codedError("LIVE_WORK_SESSION_UNAVAILABLE", "The current work session is unavailable or ambiguous.");
   return matches[0];
-}
-
-function workError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { errorCode: code });
 }
 
 function sessionStatus(status: AgentStatus, record: LiveWorkSessionRecord): WorkSnapshot["state"] {
@@ -111,7 +108,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
 > {
   const requireHost = (): HostRpc => {
     const host = input.getHost();
-    if (!host) throw workError("LIVE_WORK_NOT_READY", "Local Host is unavailable.");
+    if (!host) throw codedError("LIVE_WORK_NOT_READY", "Local Host is unavailable.");
     return host;
   };
 
@@ -120,7 +117,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
       const record = await input.requireSelectedSession(sessionId);
       if (record.source === "desktop") {
         const bridge = input.getAgentHostBridge();
-        if (!bridge) throw workError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
+        if (!bridge) throw codedError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
         const snapshot = await bridge.agentHost.workSnapshot(sessionId);
         return {
           sessionId,
@@ -135,10 +132,10 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
       }
       if (record.source === "pi-native") {
         const sidecar = input.getSidecar();
-        if (!sidecar) throw workError("LIVE_WORK_NOT_READY", "Native Pi runtime is unavailable.");
+        if (!sidecar) throw codedError("LIVE_WORK_NOT_READY", "Native Pi runtime is unavailable.");
         const result = await sidecar.call<{ status?: AgentStatus }>("agent.getStatus", { sessionId });
         const status = result.status;
-        if (!status) throw workError("LIVE_WORK_STATUS_UNKNOWN", "Native Pi status is unavailable.");
+        if (!status) throw codedError("LIVE_WORK_STATUS_UNKNOWN", "Native Pi status is unavailable.");
         return {
           sessionId,
           mode: record.mode,
@@ -150,7 +147,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
           capabilities: { steer: false, queue: false, cancelQueued: false },
         };
       }
-      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
+      throw codedError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     observeTurnTarget(sessionId) {
@@ -183,10 +180,10 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
     async submit(request) {
       const scope = input.requireCallScope(request.voiceOrigin.callId, request.sessionId);
       const record = await input.requireSelectedSession(request.sessionId, request.voiceOrigin.callId);
-      if (record.mode !== "agent") throw workError("LIVE_WORK_BACKEND_UNSUPPORTED", "Live work is available only in Agent sessions.");
+      if (record.mode !== "agent") throw codedError("LIVE_WORK_BACKEND_UNSUPPORTED", "Live work is available only in Agent sessions.");
       if (record.source === "desktop") {
         const bridge = input.getAgentHostBridge();
-        if (!bridge) throw workError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
+        if (!bridge) throw codedError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
         const result = await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
           sessionId: request.sessionId,
           expectedWorkspaceIdentity: scope.workspaceIdentity,
@@ -199,27 +196,27 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
           : { status: "started", turnId: result.turn.id };
       }
       if (record.source === "pi-native") {
-        if (record.canPrompt !== true) throw workError("LIVE_WORK_BACKEND_UNSUPPORTED", record.readOnlyReason ?? "This Native Pi session is read-only.");
+        if (record.canPrompt !== true) throw codedError("LIVE_WORK_BACKEND_UNSUPPORTED", record.readOnlyReason ?? "This Native Pi session is read-only.");
         const sidecar = input.getSidecar();
-        if (!sidecar) throw workError("LIVE_WORK_NOT_READY", "Native Pi runtime is unavailable.");
+        if (!sidecar) throw codedError("LIVE_WORK_NOT_READY", "Native Pi runtime is unavailable.");
         const result = await sidecar.call<{ accepted?: unknown; turnId?: unknown }>("agent.prompt", {
           sessionId: request.sessionId,
           content: request.text,
           userMessageId: request.userMessageId,
         });
         if (result.accepted !== true || typeof result.turnId !== "string" || !result.turnId) {
-          throw workError("LIVE_WORK_ADMISSION_UNKNOWN", "Native Pi did not confirm the work admission.");
+          throw codedError("LIVE_WORK_ADMISSION_UNKNOWN", "Native Pi did not confirm the work admission.");
         }
         return { status: "started", turnId: result.turnId };
       }
-      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
+      throw codedError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     async steer(request) {
       const record = await input.requireSelectedSession(request.sessionId, request.voiceOrigin.callId);
       if (record.source !== "desktop") return { accepted: false };
       const bridge = input.getAgentHostBridge();
-      if (!bridge) throw workError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
+      if (!bridge) throw codedError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
       return {
         accepted: await bridge.steerWorkSession({
           sessionId: request.sessionId,
@@ -234,10 +231,10 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
     async enqueue(request) {
       const scope = input.requireCallScope(request.voiceOrigin.callId, request.sessionId);
       const record = await input.requireSelectedSession(request.sessionId, request.voiceOrigin.callId);
-      if (record.source === "pi-native") throw workError("LIVE_WORK_BACKEND_UNSUPPORTED", "Native Pi sessions do not support a Host queue.");
+      if (record.source === "pi-native") throw codedError("LIVE_WORK_BACKEND_UNSUPPORTED", "Native Pi sessions do not support a Host queue.");
       if (record.source === "desktop") {
         const bridge = input.getAgentHostBridge();
-        if (!bridge) throw workError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
+        if (!bridge) throw codedError("LIVE_WORK_NOT_READY", "Agent Host is unavailable.");
         const result = await bridge.agentHost.enqueueTurn(DESKTOP_PRINCIPAL, {
           sessionId: request.sessionId,
           expectedWorkspaceIdentity: scope.workspaceIdentity,
@@ -247,14 +244,14 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
         });
         return { queueEntryId: result.turn.id };
       }
-      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
+      throw codedError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     async stop(request) {
       const record = await input.requireSelectedSession(request.sessionId, request.callId);
       if (record.source === "pi-native") {
         const sidecar = input.getSidecar();
-        if (!sidecar) throw workError("LIVE_WORK_NOT_READY", "Native Pi runtime is unavailable.");
+        if (!sidecar) throw codedError("LIVE_WORK_NOT_READY", "Native Pi runtime is unavailable.");
         const result = await sidecar.call<{ ok?: unknown }>("agent.abort", { sessionId: request.sessionId, turnId: request.expectedTurnId });
         return result.ok === true
           ? { status: "requested", message: "Native Pi can only interrupt immediately; the selected turn was interrupted." }
@@ -265,7 +262,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
         if (!bridge) return { status: "stale-target" };
         return bridge.stopWorkSession({ sessionId: request.sessionId, expectedTurnId: request.expectedTurnId, urgency: request.urgency });
       }
-      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
+      throw codedError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
 
     async cancelQueued(request) {
@@ -280,7 +277,7 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
           return { status: "canceled" };
         } catch { return { status: "unknown" }; }
       }
-      throw workError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
+      throw codedError("LIVE_WORK_SESSION_UNAVAILABLE", "The selected work session is unavailable.");
     },
   };
 }
@@ -310,5 +307,5 @@ export function statusSnapshot(input: { sessionId: string; record: LiveWorkSessi
 }
 
 export function assertHostReady(host: HostRpc | null): HostRpc {
-  return host ?? (() => { throw workError("LIVE_WORK_NOT_READY", "Local Host is unavailable."); })();
+  return host ?? (() => { throw codedError("LIVE_WORK_NOT_READY", "Local Host is unavailable."); })();
 }

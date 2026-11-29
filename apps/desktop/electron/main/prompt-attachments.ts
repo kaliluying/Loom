@@ -6,6 +6,7 @@
  * bytes as content-addressed blobs, and decides whether an image is inlined
  * for a vision-capable model or handed to the agent as a file reference.
  */
+import { pathInside } from "@pi-desktop/shared";
 import { createHash } from "node:crypto";
 import {
   constants as fsConstants,
@@ -78,11 +79,6 @@ export type PreparedPromptAttachment = {
   fallbackPath: string;
   inlineData?: string;
 };
-
-function pathInside(root: string, candidate: string): boolean {
-  const child = relative(root, candidate);
-  return child === "" || (!child.startsWith("..") && !isAbsolute(child));
-}
 
 function canonicalPath(path: string): string | undefined {
   try {

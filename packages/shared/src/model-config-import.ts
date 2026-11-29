@@ -6,6 +6,7 @@
  * Explicit import only — D007 still forbids auto-import of `~/.pi`.
  */
 
+import { asRecord } from "./records.js";
 import {
   apiStyleForAdapter,
   bindingForCustomModel,
@@ -867,12 +868,6 @@ function uniqueModelIds(values: Array<string | undefined | null>): string[] {
     out.push(id);
   }
   return out;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function stringMap(value: unknown): Record<string, string> {

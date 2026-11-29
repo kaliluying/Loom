@@ -1,4 +1,4 @@
-import type { AgentEvent, SessionSource } from "@pi-desktop/shared";
+import { isRecord, type AgentEvent, type SessionSource } from "@pi-desktop/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 
 type SidecarPort = Pick<AgentSidecar, "onNotification">;
@@ -56,10 +56,6 @@ export function subscribeLiveSessionEvents(input: {
   }
 
   return null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

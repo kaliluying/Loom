@@ -1,3 +1,4 @@
+import { clearSessionQueue, replaceSessionQueue, removeSessionQueueEntry, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
 import type { ToolPermissionRequest } from "@pi-desktop/shared";
 
 export type PendingPermission = ToolPermissionRequest;
@@ -16,17 +17,6 @@ export type PendingPermission = ToolPermissionRequest;
  */
 export type PermissionQueues = Record<string, PendingPermission[]>;
 
-function withQueue(
-  queues: PermissionQueues,
-  sessionId: string,
-  queue: PendingPermission[],
-): PermissionQueues {
-  const next = { ...queues };
-  if (queue.length === 0) delete next[sessionId];
-  else next[sessionId] = queue;
-  return next;
-}
-
 /** Append a request, ignoring a duplicate delivery of one already queued. */
 export function enqueuePermission(
   queues: PermissionQueues,
@@ -34,7 +24,7 @@ export function enqueuePermission(
 ): PermissionQueues {
   const queue = queues[permission.sessionId] ?? [];
   if (queue.some((entry) => entry.requestId === permission.requestId)) return queues;
-  return withQueue(queues, permission.sessionId, [...queue, permission]);
+  return replaceSessionQueue(queues, permission.sessionId, [...queue, permission]);
 }
 
 /** The request the session is currently asking about. */
@@ -42,7 +32,7 @@ export function headPermission(
   queues: PermissionQueues,
   sessionId: string | undefined,
 ): PendingPermission | undefined {
-  return sessionId ? queues[sessionId]?.[0] : undefined;
+  return sessionQueueHead(queues, sessionId);
 }
 
 /** How many requests wait behind the one on screen. */
@@ -50,7 +40,7 @@ export function queuedPermissionCount(
   queues: PermissionQueues,
   sessionId: string | undefined,
 ): number {
-  return Math.max(0, (sessionId ? (queues[sessionId]?.length ?? 0) : 0) - 1);
+  return sessionQueueWaiting(queues, sessionId);
 }
 
 export function sessionPermissions(
@@ -69,11 +59,7 @@ export function removePermission(
   sessionId: string,
   requestId: string,
 ): PermissionQueues {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((entry) => entry.requestId !== requestId);
-  if (remaining.length === queue.length) return queues;
-  return withQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "requestId", requestId);
 }
 
 /**
@@ -86,11 +72,7 @@ export function removePermissionForToolCall(
   sessionId: string,
   toolCallId: string,
 ): PermissionQueues {
-  const queue = queues[sessionId];
-  if (!queue) return queues;
-  const remaining = queue.filter((entry) => entry.toolCallId !== toolCallId);
-  if (remaining.length === queue.length) return queues;
-  return withQueue(queues, sessionId, remaining);
+  return removeSessionQueueEntry(queues, sessionId, "toolCallId", toolCallId);
 }
 
 /** Forget everything a session had pending (turn ended, session deleted). */
@@ -98,8 +80,5 @@ export function clearSessionPermissions(
   queues: PermissionQueues,
   sessionId: string,
 ): PermissionQueues {
-  if (!queues[sessionId]) return queues;
-  const next = { ...queues };
-  delete next[sessionId];
-  return next;
+  return clearSessionQueue(queues, sessionId);
 }

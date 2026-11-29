@@ -1,4 +1,11 @@
-import type { ProjectWorkspace, SessionSort } from "@pi-desktop/shared";
+import { browserStorage } from "./browser-storage.ts";
+import {
+  compareOptionalNumber,
+  isRecord,
+  manualOrder,
+  type ProjectWorkspace,
+  type SessionSort,
+} from "@pi-desktop/shared";
 export type { SessionSort } from "@pi-desktop/shared";
 export { sortSessions, sessionIsPinned, sessionIsArchived } from "@pi-desktop/shared";
 
@@ -56,17 +63,9 @@ export function clampSidebarWidth(value: number, max = SIDEBAR_WIDTH_MAX): numbe
   return Math.round(Math.min(upper, Math.max(SIDEBAR_WIDTH_MIN, value)));
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
-}
+
 function read(key: string): unknown {
-  const store = storage();
+  const store = browserStorage();
   if (!store) return undefined;
   try {
     const value = store.getItem(key);
@@ -76,7 +75,7 @@ function read(key: string): unknown {
   }
 }
 function write(key: string, value: unknown): void {
-  const store = storage();
+  const store = browserStorage();
   if (!store) return;
   try {
     store.setItem(key, JSON.stringify(value));
@@ -84,16 +83,8 @@ function write(key: string, value: unknown): void {
     // Preferences are best effort and must never block the app.
   }
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 function bool(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
-}
-function manualOrder(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? value
-    : undefined;
 }
 export function normalizeProjectName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -102,10 +93,10 @@ export function normalizeProjectName(value: unknown): string | undefined {
   return name;
 }
 function cleanSessionMeta(value: unknown): Record<string, SessionMeta> {
-  if (!object(value)) return {};
+  if (!isRecord(value)) return {};
   const output: Record<string, SessionMeta> = {};
   for (const [id, raw] of Object.entries(value)) {
-    if (!id || !object(raw)) continue;
+    if (!id || !isRecord(raw)) continue;
     const item: SessionMeta = {};
     const pinned = bool(raw.pinned);
     const archived = bool(raw.archived);
@@ -120,11 +111,11 @@ function cleanSessionMeta(value: unknown): Record<string, SessionMeta> {
   return output;
 }
 function cleanProjectMeta(value: unknown): Record<string, ProjectMeta> {
-  if (!object(value)) return {};
+  if (!isRecord(value)) return {};
   const output: Record<string, ProjectMeta> = {};
   for (const [rawPath, raw] of Object.entries(value)) {
     const path = normalizeProjectPath(rawPath);
-    if (!path || !object(raw)) continue;
+    if (!path || !isRecord(raw)) continue;
     const item: ProjectMeta = {};
     const name = normalizeProjectName(raw.name);
     const pinned = bool(raw.pinned);
@@ -166,8 +157,8 @@ function projectSort(value: unknown): ProjectSort {
 
 export function loadSidebarPreferences(): SidebarPreferences {
   const raw = read(SIDEBAR_PREFERENCES_KEY);
-  const root = object(raw) ? raw : {};
-  const view = object(root.sessionView) ? root.sessionView : {};
+  const root = isRecord(raw) ? raw : {};
+  const view = isRecord(root.sessionView) ? root.sessionView : {};
   const result: SidebarPreferences = {
     sessionMeta: cleanSessionMeta(root.sessionMeta),
     projectMeta: cleanProjectMeta(root.projectMeta),
@@ -185,7 +176,7 @@ export function loadSidebarPreferences(): SidebarPreferences {
   };
   // Migrate the old pin-only preferences once. Do not re-apply them after
   // the new record has been written, otherwise an explicit unpin is lost.
-  if (!object(raw)) {
+  if (!isRecord(raw)) {
     const oldSessionPins = read("pi.desktop.pinnedSessions");
     if (Array.isArray(oldSessionPins)) {
       for (const id of oldSessionPins) {
@@ -245,18 +236,7 @@ export type SidebarProject = Pick<ProjectWorkspace, "path" | "name" | "branch"> 
   openedAt?: number;
   createdAt?: number;
 };
-function compareOptionalNumber(
-  a: number | undefined,
-  b: number | undefined,
-  descending: boolean,
-): number {
-  const hasA = typeof a === "number" && Number.isFinite(a);
-  const hasB = typeof b === "number" && Number.isFinite(b);
-  if (!hasA && !hasB) return 0;
-  if (!hasA) return 1;
-  if (!hasB) return -1;
-  return descending ? (b as number) - (a as number) : (a as number) - (b as number);
-}
+
 export function sortProjects<T extends SidebarProject>(
   projects: T[],
   meta: Record<string, ProjectMeta>,

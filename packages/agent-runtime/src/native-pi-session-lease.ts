@@ -29,7 +29,7 @@ type LeaseRecord = {
   target: Pick<NativePiSnapshot, "dev" | "ino" | "size" | "hash" | "leafId">;
 };
 
-function hash(bytes: Buffer): string {
+export function hashNativePiBytes(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
@@ -52,7 +52,7 @@ export function nativePiSnapshot(path: string): NativePiSnapshot {
   }
   return {
     bytes,
-    hash: hash(bytes),
+    hash: hashNativePiBytes(bytes),
     dev: stats.dev,
     ino: stats.ino,
     size: stats.size,
@@ -70,7 +70,7 @@ function isCompleteAppendOnlyExtension(
     previous.dev !== current.dev ||
     previous.ino !== current.ino ||
     current.size < previous.size ||
-    hash(current.bytes.subarray(0, previous.size)) !== previous.hash ||
+    hashNativePiBytes(current.bytes.subarray(0, previous.size)) !== previous.hash ||
     current.bytes.at(-1) !== 0x0a
   ) {
     return false;

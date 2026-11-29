@@ -1,3 +1,4 @@
+import { isRecord } from "./records.js";
 import { HEADER_VALUE_ALLOWED } from "./header-value.js";
 import { THINKING_LEVELS, type ModelBinding } from "./types/models.js";
 import type { ProviderCreateInput, ProviderPublic } from "./types/providers.js";
@@ -29,11 +30,8 @@ function invalid(): never {
   // Never include input values, unknown field names, parser diagnostics or causes.
   throw Object.assign(new Error("Invalid provider import payload"), { errorCode: "INVALID_ARGUMENT" });
 }
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function fields(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown> {
-  if (!record(value) || Object.keys(value).some((key) => !allowed.includes(key))) invalid();
+  if (!isRecord(value) || Object.keys(value).some((key) => !allowed.includes(key))) invalid();
 }
 function text(value: unknown, max = 256): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= max && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value);
@@ -106,7 +104,7 @@ function validateInput(value: unknown): ProviderCreateInput {
   if (new Set(models.map((model) => model.id)).size !== models.length) invalid();
   if (value.defaultModelId !== undefined && !models.some((model) => model.id === value.defaultModelId)) invalid();
   if (value.headers !== undefined) {
-    if (!record(value.headers) || Object.keys(value.headers).length > 32) invalid();
+    if (!isRecord(value.headers) || Object.keys(value.headers).length > 32) invalid();
     const seen = new Set<string>();
     for (const [key, header] of Object.entries(value.headers)) {
       const lower = key.toLowerCase();

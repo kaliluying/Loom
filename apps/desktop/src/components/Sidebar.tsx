@@ -1,3 +1,4 @@
+import { projectName as projectNameFromPath } from "../lib/session-projects";
 import { IconClock } from "./icons";
 import { sessionAllows } from "../lib/session-capabilities";
 import {
@@ -174,9 +175,7 @@ function clearSidebarResizeStyles(): void {
 
 function projectName(path: string, fallback?: string) {
   if (fallback?.trim()) return fallback.trim();
-  const clean = path.replace(/[\\/]+$/, "");
-  const parts = clean.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || path;
+  return projectNameFromPath(path);
 }
 
 function timestamp(value?: string) {

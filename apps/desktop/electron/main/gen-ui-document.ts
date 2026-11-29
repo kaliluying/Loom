@@ -1,3 +1,4 @@
+import { escapeHtml } from "@pi-desktop/shared";
 import {
   GEN_UI_ERROR_MESSAGE,
   GEN_UI_KEY_MESSAGE,
@@ -227,14 +228,6 @@ const DOCUMENT_START = /^<(?:!doctype|html|head|body)(?=[\s>/])/i;
 export function isFullHtmlDocument(source: string): boolean {
   const rest = source.replace(LEADING_TRIVIA, "");
   return DOCUMENT_START.test(rest);
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 function shell(styles: string, head: string, body: string): string {

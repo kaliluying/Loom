@@ -378,7 +378,7 @@ export function normalizeEndpointUrl(value: string | undefined): string | undefi
   }
 }
 
-function normalizedVendorKey(value: string | undefined): string {
+export function normalizedVendorKey(value: string | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/_/g, "-");
 }
 

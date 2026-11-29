@@ -19,7 +19,7 @@
  */
 
 import type { CatalogApiStyle, DiscoveryStyle } from "./model-catalog.js";
-import { NAMED_ENDPOINT_PRESETS } from "./provider-presets.js";
+import { NAMED_ENDPOINT_PRESETS, normalizeEndpointUrl } from "./provider-presets.js";
 
 /** Where a resolved value came from, strongest first in the confidence table. */
 export type EndpointEvidenceType =
@@ -194,15 +194,7 @@ export function providerEndpointDefinitionForUrl(
 
 /** Canonical comparison form of an endpoint: scheme, host and path, no trailing slash. */
 export function canonicalEndpointUrl(value: string | undefined): string {
-  const raw = value?.trim();
-  if (!raw) return "";
-  try {
-    const parsed = new URL(raw);
-    const pathname = parsed.pathname.replace(/\/+$/, "");
-    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${pathname}`;
-  } catch {
-    return raw.replace(/\/+$/, "").toLowerCase();
-  }
+  return normalizeEndpointUrl(value) ?? "";
 }
 
 /**

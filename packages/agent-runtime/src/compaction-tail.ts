@@ -24,6 +24,7 @@
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { UserMessage } from "@earendil-works/pi-ai";
 import {
   ESTIMATED_TEXT_CHARS_PER_TOKEN,
   estimateTokens,
@@ -35,6 +36,18 @@ import { isRecord, truncateMessageText } from "./agent-messages.js";
  * one-user-message list older checkpoints stored.
  */
 export const COMPACTION_RETAINED_TAIL_SHAPE = "recent_window";
+
+/** Visible text of a user message. Non-text blocks become a marker. */
+export function userMessageTextForCheckpoint(message: UserMessage): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .map((block) =>
+      block.type === "text"
+        ? block.text
+        : `[${block.type} content omitted from checkpoint]`,
+    )
+    .join("\n");
+}
 
 /** Appended when one message alone exceeds the tail budget. */
 export const CHECKPOINT_TRUNCATION_MARKER =

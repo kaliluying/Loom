@@ -14,7 +14,7 @@ export function sessionIsArchived(id: string, meta: Record<string, SessionPresen
   return meta[id]?.archived === true;
 }
 
-function manualOrder(value: unknown): number | undefined {
+export function manualOrder(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     ? value
     : undefined;
@@ -75,7 +75,7 @@ export function sortSessions(
   });
 }
 
-function compareOptionalNumber(
+export function compareOptionalNumber(
   a: number | undefined,
   b: number | undefined,
   descending: boolean,

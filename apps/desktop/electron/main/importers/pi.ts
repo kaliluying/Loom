@@ -1,3 +1,4 @@
+import { importerContentText } from "./content-text.ts";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,16 +34,6 @@ interface PiEntry {
 interface ParsedPiFile {
   header: PiEntry;
   entries: PiEntry[];
-}
-
-function contentText(content: string | Array<Record<string, any>> | undefined): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((b) => b.type === "text" && typeof b.text === "string")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
 }
 
 async function parseFile(filePath: string): Promise<ParsedPiFile | null> {
@@ -102,7 +93,7 @@ export const piImporter: SessionImporter = {
           .map((e) => e.name!)
           .pop();
         const firstUser = messageEntries.find(
-          (e) => e.message?.role === "user" && contentText(e.message.content),
+          (e) => e.message?.role === "user" && importerContentText(e.message.content),
         );
         const lastTs =
           messageEntries[messageEntries.length - 1]?.timestamp ?? parsed.header.timestamp;
@@ -110,7 +101,7 @@ export const piImporter: SessionImporter = {
           source: "pi",
           externalId: parsed.header.id!,
           title:
-            truncateTitle(sessionName ?? contentText(firstUser?.message?.content) ?? "") ||
+            truncateTitle(sessionName ?? importerContentText(firstUser?.message?.content) ?? "") ||
             parsed.header.id!,
           projectPath: parsed.header.cwd ?? null,
           model:
@@ -139,14 +130,14 @@ export const piImporter: SessionImporter = {
       const createdAt = toIso(msg.timestamp ?? entry.timestamp, summary.createdAt);
 
       if (msg.role === "user") {
-        const text = contentText(msg.content);
+        const text = importerContentText(msg.content);
         if (text) {
           messages.push({ id: crypto.randomUUID(), role: "user", content: text, createdAt });
         }
       } else if (msg.role === "assistant") {
         providerId = msg.provider ?? providerId;
         modelId = msg.model ?? modelId;
-        const text = contentText(msg.content);
+        const text = importerContentText(msg.content);
         if (text) {
           messages.push({
             id: crypto.randomUUID(),
@@ -164,7 +155,7 @@ export const piImporter: SessionImporter = {
       } else if (msg.role === "toolResult" && msg.toolCallId) {
         const pending = pendingCalls.get(msg.toolCallId);
         pendingCalls.delete(msg.toolCallId);
-        const resultText = contentText(msg.content);
+        const resultText = importerContentText(msg.content);
         messages.push({
           id: crypto.randomUUID(),
           role: "tool",

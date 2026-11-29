@@ -3,6 +3,7 @@ import {
   assertSameOrigin,
   executeSpeechHttp,
   joinProviderUrl,
+  speechHttpError,
   type SpeechHttpCall,
   type SpeechHttpContext,
   type SpeechHttpResult,
@@ -21,10 +22,6 @@ export type SpeechEndpoint = {
   apiKey?: string;
   fetchImpl?: typeof fetch;
 };
-
-function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { errorCode: code });
-}
 
 function endpointUrl(endpoint: SpeechEndpoint, binding: SpeechBinding, fallback: string): string {
   const url = joinProviderUrl(endpoint.baseUrl, binding.path || fallback);
@@ -68,7 +65,7 @@ export function openaiAudioCall(job: SpeechJob, endpoint: SpeechEndpoint): Speec
 
 export function openaiChatAudioCall(job: SpeechJob, endpoint: SpeechEndpoint): SpeechHttpCall {
   if (job.role !== "synthesize") {
-    fail(ErrorCodes.SPEECH_PROTOCOL_UNSUPPORTED, "openai_chat_audio does not transcribe");
+    speechHttpError(ErrorCodes.SPEECH_PROTOCOL_UNSUPPORTED, "openai_chat_audio does not transcribe");
   }
   const format = job.binding.format || "wav";
   const voice = job.binding.voice || "alloy";
@@ -100,7 +97,7 @@ export function builtinSpeechCall(job: SpeechJob, endpoint: SpeechEndpoint): Spe
     case "openai_chat_audio":
       return openaiChatAudioCall(job, endpoint);
     default:
-      fail(ErrorCodes.SPEECH_PROTOCOL_UNSUPPORTED, `unknown speech protocol: ${job.binding.protocol}`);
+      speechHttpError(ErrorCodes.SPEECH_PROTOCOL_UNSUPPORTED, `unknown speech protocol: ${job.binding.protocol}`);
   }
 }
 

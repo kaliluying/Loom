@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel } from "@pi-desktop/shared";
 import { clampThinkingLevel as clampPiThinkingLevel, type Api, type Model, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type {
   ModelCost,
@@ -97,7 +98,7 @@ const THINKING_LEVELS: ThinkingLevel[] = [
 
 /** Agent bookkeeping value: omit is stored as off so pi-ai does not synthesize a level. */
 export function agentThinkingLevel(level: SessionThinkingLevel): ThinkingLevel {
-  return level === "omit" ? "off" : level;
+  return canonicalThinkingLevel(level);
 }
 
 /** Null the Responses/simple-stream `off` fallback so omit sends no thinking field. */

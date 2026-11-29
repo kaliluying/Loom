@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { codedError } from "../coded-error.ts";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -37,7 +38,7 @@ const AUDIO_EXT_MIME: Record<string, string> = {
 };
 
 function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { errorCode: code });
+  throw codedError(code, message);
 }
 
 function mimeFor(path: string, fallback?: string): string {

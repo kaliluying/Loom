@@ -6,7 +6,7 @@ export type SessionProject = {
   updatedAt: number;
 };
 
-function projectName(path: string): string {
+export function projectName(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] || path;
 }

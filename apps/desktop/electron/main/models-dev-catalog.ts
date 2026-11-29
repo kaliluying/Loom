@@ -1,3 +1,5 @@
+import { nonNegativeNumber } from "../../src/lib/non-negative.ts";
+import { asRecord, normalizedVendorKey } from "@pi-desktop/shared";
 import { readFile } from "node:fs/promises";
 import {
   createModels,
@@ -9,7 +11,7 @@ import {
   type Provider,
 } from "@earendil-works/pi-ai";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import { PI_VENDOR_ALIASES, relayFamilyPublisher, settingsOperationMetadata } from "./pi-model-metadata.ts";
+import { PI_VENDOR_ALIASES, relayFamilyPublisher, settingsOperationMetadata, withoutDeploymentSuffix } from "./pi-model-metadata.ts";
 import {
   MODEL_VENDOR_PREFIXES,
   NAMED_ENDPOINT_PRESETS,
@@ -154,11 +156,6 @@ type CatalogTarget = {
   modelId: string;
 };
 
-function asRecord(value: unknown): JsonRecord | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as JsonRecord)
-    : null;
-}
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -183,12 +180,6 @@ function publishedMetadata(value: unknown): ModelProviderMetadata | undefined {
 function publishedExperimental(value: unknown): ModelExperimentalMetadata | undefined {
   if (typeof value === "boolean") return value;
   return asRecord(value) ?? undefined;
-}
-
-function nonNegativeNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
 }
 
 function nonNegativeInteger(value: unknown): number | undefined {
@@ -549,10 +540,6 @@ export function parseModelsDevCatalog(body: unknown): ModelsDevProvider[] {
   return providers;
 }
 
-function normalizedProviderKey(value: string | undefined): string {
-  return (value ?? "").trim().toLowerCase().replace(/_/g, "-");
-}
-
 function normalizedModelId(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -562,7 +549,7 @@ function modelVendorPrefixes(model: ModelsDevModel): string[] {
   const prefixes = new Set<string>();
   const add = (value: unknown) => {
     if (typeof value !== "string") return;
-    const normalized = normalizedProviderKey(value);
+    const normalized = normalizedVendorKey(value);
     if (normalized) prefixes.add(normalized);
   };
   add(model.providerKey);
@@ -650,7 +637,7 @@ const PROVIDER_ALIASES: Record<string, string[]> = {
 };
 
 function providerKeyCandidates(value: string | undefined): string[] {
-  const key = normalizedProviderKey(value);
+  const key = normalizedVendorKey(value);
   return [...new Set([key, ...(PROVIDER_ALIASES[key] ?? [])])].filter(Boolean);
 }
 
@@ -684,11 +671,11 @@ const RELAY_OWNER_ALIASES: Readonly<Record<string, readonly string[]>> = {
  */
 function relayOwnerKeyTiers(publisher: string): Set<string>[] {
   const normalize = (keys: readonly string[]) =>
-    new Set(keys.map((key) => normalizedProviderKey(key)).filter(Boolean));
+    new Set(keys.map((key) => normalizedVendorKey(key)).filter(Boolean));
   const primary = normalize(providerKeyCandidates(publisher));
   const widened = normalize([
     ...primary,
-    ...(RELAY_OWNER_ALIASES[normalizedProviderKey(publisher)] ?? []),
+    ...(RELAY_OWNER_ALIASES[normalizedVendorKey(publisher)] ?? []),
   ]);
   return widened.size > primary.size ? [primary, widened] : [primary];
 }
@@ -1028,7 +1015,7 @@ function explicitModelSourceFamily(modelId: string): OfficialProviderFamily | un
 }
 
 function isOfficialSourceProvider(entry: IndexedModel): boolean {
-  const providerFamily = OFFICIAL_PROVIDER_FAMILIES[normalizedProviderKey(entry.provider.providerKey)];
+  const providerFamily = OFFICIAL_PROVIDER_FAMILIES[normalizedVendorKey(entry.provider.providerKey)];
   if (!providerFamily) return false;
   const explicitSource = explicitModelSourceFamily(entry.model.modelId);
   return !explicitSource || explicitSource === providerFamily;
@@ -1186,7 +1173,7 @@ function borrowPool(
     return id === requested || closestId(id) === requestedClosest;
   };
   const supported = (entry: IndexedModel) =>
-    SUPPORTED_PUBLISHER_KEYS.has(normalizedProviderKey(entry.provider.providerKey));
+    SUPPORTED_PUBLISHER_KEYS.has(normalizedVendorKey(entry.provider.providerKey));
   const tiers = [
     entries.filter((entry) => supported(entry) && exact(entry)),
     entries.filter(supported),
@@ -1262,29 +1249,6 @@ function leafKey(id: string): string {
  * dated releases, `asr` or `pro` name distinct models and are deliberately
  * absent: they must keep their own records or stay unmatched.
  */
-const RELAY_DEPLOYMENT_SUFFIXES: ReadonlySet<string> = new Set([
-  "test",
-  "staging",
-  "canary",
-  "dev",
-  "1m",
-  "2m",
-  "4m",
-  "32k",
-  "64k",
-  "128k",
-  "200k",
-  "256k",
-  "512k",
-]);
-
-/** The id without one whitelisted trailing label, or undefined when it has none. */
-function relayDeploymentSuffixStrip(value: string): string | undefined {
-  const match = /^(.*)[-_:]([a-z0-9]+)$/i.exec(value);
-  if (!match || !RELAY_DEPLOYMENT_SUFFIXES.has(match[2].toLowerCase())) return undefined;
-  return match[1];
-}
-
 /**
  * Notation aliases of a versioned leaf: `4.5` reads as `4-5` and back. A relay
  * may name a generation in either spelling; each alias is checked as a whole
@@ -1316,7 +1280,7 @@ function relayNotationCandidates(requested: string): string[] {
   push(leaf);
   push(dotsToDashes(leaf));
   push(dashesToDots(leaf));
-  const base = relayDeploymentSuffixStrip(leaf);
+  const base = withoutDeploymentSuffix(leaf);
   if (base) {
     push(base);
     push(dotsToDashes(base));
@@ -1580,7 +1544,7 @@ export class ModelsDevCatalog {
       // A shared API endpoint does not identify which publisher owns a custom
       // model. Never pick the first provider simply because it was indexed first.
       return apiProviders.find((provider) =>
-        candidates.has(normalizedProviderKey(provider.providerKey)),
+        candidates.has(normalizedVendorKey(provider.providerKey)),
       ) ?? (apiProviders.length === 1 ? apiProviders[0] : undefined);
     }
     const knownKey = Object.entries(KNOWN_PROVIDER_BASE_URLS).find(([, urls]) =>
@@ -1589,12 +1553,12 @@ export class ModelsDevCatalog {
     if (knownKey) {
       const knownCandidates = new Set(providerKeyCandidates(knownKey));
       const knownProvider = [...this.providers.values()].find((provider) =>
-        knownCandidates.has(normalizedProviderKey(provider.providerKey)),
+        knownCandidates.has(normalizedVendorKey(provider.providerKey)),
       );
       if (knownProvider) return knownProvider;
     }
     const byKey = [...this.providers.values()].find((provider) =>
-      candidates.has(normalizedProviderKey(provider.providerKey)),
+      candidates.has(normalizedVendorKey(provider.providerKey)),
     );
     return byKey ?? this.providerForUniqueHost(input.baseUrl);
   }
@@ -1865,7 +1829,7 @@ export class ModelsDevCatalog {
         .filter(
           ({ model, provider }) =>
             normalizedModelId(model.modelId) === id &&
-            ownerKeys.has(normalizedProviderKey(provider.providerKey)),
+            ownerKeys.has(normalizedVendorKey(provider.providerKey)),
         )
         .map((entry) => entry.model);
     // Notation aliases and one whitelisted deployment label, each checked as
@@ -1894,7 +1858,7 @@ export class ModelsDevCatalog {
   ): ModelsDevModel[] {
     const records = new Map<string, ModelsDevModel>();
     for (const provider of this.providers.values()) {
-      if (!ownerKeys.has(normalizedProviderKey(provider.providerKey))) continue;
+      if (!ownerKeys.has(normalizedVendorKey(provider.providerKey))) continue;
       for (const model of provider.models) {
         if (!accept(model)) continue;
         records.set(`${provider.providerKey}\u0000${model.modelId}`, model);
@@ -1960,9 +1924,9 @@ export class ModelsDevCatalog {
         const target = leafKey(canonical);
         if (served.has(target)) continue;
         const prefix = normalizedModelId(canonical).split("/")[0] ?? "";
-        if (!prefix || !ownerKeys.has(normalizedProviderKey(prefix))) continue;
+        if (!prefix || !ownerKeys.has(normalizedVendorKey(prefix))) continue;
         const seen = declarers.get(target) ?? new Set<string>();
-        seen.add(normalizedProviderKey(provider.providerKey));
+        seen.add(normalizedVendorKey(provider.providerKey));
         declarers.set(target, seen);
       }
     }

@@ -18,6 +18,7 @@
 import { fetchProviderMetadata } from "./provider-metadata-fetch.ts";
 
 import {
+  asRecord,
   discoveryProbeUrl,
   discoveryStyleForApiStyle,
   type DiscoveryStyle,
@@ -76,12 +77,6 @@ function withCustomHeaders(
     next[key] = value;
   }
   return next;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function dedupeSort(models: DiscoveredModel[]): DiscoveredModel[] {

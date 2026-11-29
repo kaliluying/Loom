@@ -1,3 +1,5 @@
+import { asRecord } from "./plain-record.ts";
+import { nonNegativeNumber } from "./non-negative.ts";
 import type { UiMessage } from "@pi-desktop/shared";
 import type { AssistantActivityItem } from "./assistant-turns";
 import {
@@ -80,18 +82,6 @@ function ingestLifecycleStatuses(
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function timestamp(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : undefined;
-}
-
 function addTiming(
   timings: Map<string, SubagentTiming>,
   value: unknown,
@@ -99,8 +89,8 @@ function addTiming(
   const record = asRecord(value);
   const delegationId = record?.delegationId;
   if (typeof delegationId !== "string" || !delegationId) return;
-  const startedAt = timestamp(record?.startedAt);
-  const completedAt = timestamp(record?.completedAt);
+  const startedAt = nonNegativeNumber(record?.startedAt);
+  const completedAt = nonNegativeNumber(record?.completedAt);
   if (startedAt === undefined && completedAt === undefined) return;
   const previous = timings.get(delegationId);
   timings.set(delegationId, {
@@ -158,8 +148,8 @@ export function delegationTimingBounds(
     const id = payload?.delegationId;
     if (typeof id !== "string" || !id) continue;
     const timing = timings.get(id);
-    const start = timing?.startedAt ?? timestamp(payload?.startedAt);
-    const end = timing?.completedAt ?? timestamp(payload?.completedAt);
+    const start = timing?.startedAt ?? nonNegativeNumber(payload?.startedAt);
+    const end = timing?.completedAt ?? nonNegativeNumber(payload?.completedAt);
     if (start !== undefined) {
       startedAt = startedAt === undefined ? start : Math.min(startedAt, start);
     }
@@ -326,8 +316,8 @@ export function delegationRoster(
       const delegationId = record?.delegationId;
       if (typeof delegationId !== "string" || !delegationId) continue;
       const agent = record?.agent;
-      const startedAt = timestamp(record?.startedAt);
-      const completedAt = timestamp(record?.completedAt);
+      const startedAt = nonNegativeNumber(record?.startedAt);
+      const completedAt = nonNegativeNumber(record?.completedAt);
       roster.push({
         delegationId,
         agentName: typeof agent === "string" ? agent : "",

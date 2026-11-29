@@ -84,9 +84,6 @@ import {
   type PluginThemeVariableContrib,
 } from "@pi-desktop/plugin-sdk";
 import {
-  isAllowedKeybinding,
-  isReservedKeybinding,
-  normalizeKeybinding,
   type PluginRendererDescriptor,
   type PluginServiceStatus,
   type PluginSettingDefinition,
@@ -178,6 +175,8 @@ import {
   resolveWindowBackground,
   resolveWindowCornerRadius,
 } from "./plugin-paths.js";
+import { childExitHex, childExitLabel, childExitUnsigned, netFetchAuditEntry, rateWindowExceeded } from "./plugin-host-notes.js";
+import { validatePluginSettingValue } from "./plugin-settings.js";
 export { readDevPluginDeclaration, resolveInsidePlugin, widenedFsScope } from "./plugin-paths.js";
 
 const HOST_API_ALLOWLIST = new Set([
@@ -310,48 +309,6 @@ const PANEL_SKILL_CHANNELS = new Set([
 /** A plugin may teach at most this many skills; the rest are ignored. */
 const MAX_SKILLS_PER_PLUGIN = 32;
 
-/**
- * The delay a response advertises, verbatim — the value a plugin has to parse
- * itself. `retry-after-ms` wins over `retry-after`, the same precedence the
- * runtime's provider retry uses.
- */
-function retryAfterHeader(headers: Record<string, string>): string | undefined {
-  let seconds: string | undefined;
-  for (const [name, value] of Object.entries(headers)) {
-    const lower = name.toLowerCase();
-    if (lower === "retry-after-ms") return value;
-    if (lower === "retry-after") seconds ??= value;
-  }
-  return seconds;
-}
-
-/**
- * The audit entry for one completed `pi.net.fetch`. The response itself is
- * passed to the plugin untouched, so the entry reports the upstream status
- * verbatim: a 4xx/5xx is a failed call (`ok: false`), and that failed call
- * records the delay it advertised instead of a bare `429`. The host never
- * retries the plugin's request — retry and backoff are the plugin's own policy
- * (`docs/spec/07-plugins/03-plugin-api.md` §7) — so this is observability, not
- * a behaviour change: no field beyond these, and never a header set or a body.
- */
-function netFetchAuditEntry(
-  pluginId: string,
-  url: string,
-  status: number,
-  headers: Record<string, string>,
-): Record<string, unknown> {
-  const retryAfter = status < 400 ? undefined : retryAfterHeader(headers);
-  return {
-    pluginId,
-    api: "net.fetch",
-    ok: status < 400,
-    ts: Date.now(),
-    url,
-    status,
-    ...(retryAfter === undefined ? {} : { retryAfter }),
-  };
-}
-
 /** Skill documents above this size are refused (prompt budget, not disk). */
 const MAX_SKILL_BYTES = 128 * 1024;
 /** Catalog lines stay short — the body carries the detail. */
@@ -373,34 +330,6 @@ const SERVICE_RESTART_MAX_DELAY_MS = 30_000;
 const MAX_SERVICE_RESTARTS = 5;
 /** A host process that stays up this long is healthy; the backoff resets. */
 const SERVICE_HEALTHY_MS = 60_000;
-/** Convert Electron's signed Windows status into the process's unsigned code. */
-function childExitUnsigned(code: number): number {
-  if (!Number.isFinite(code)) return code;
-  return code < 0 ? code + 0x1_0000_0000 : code;
-}
-
-/** Hex form for Windows hard-fault codes, when the status is in that range. */
-function childExitHex(code: number): string | undefined {
-  const unsigned = childExitUnsigned(code);
-  if (!Number.isFinite(unsigned) || unsigned < 0x8000_0000 || unsigned > 0xffff_ffff) {
-    return undefined;
-  }
-  return `0x${unsigned.toString(16).toUpperCase()}`;
-}
-
-/**
- * `exit code N`, plus the unsigned hex form in the range a Windows process
- * reports for a hard fault. Electron hands `code` through as a signed int, so
- * `-1073741819` is the same value as `0xC0000005`; printing both keeps the
- * number usable without interpreting what it means.
- */
-function childExitLabel(code: number): string {
-  if (!Number.isFinite(code)) return "exit code unknown";
-  const unsigned = childExitUnsigned(code);
-  const hex = childExitHex(code);
-  return `exit code ${unsigned}${hex ? ` (${hex})` : ""}`;
-}
-
 /** Bus payloads are messages, not file transfers. */
 const MAX_BUS_PAYLOAD_BYTES = 64 * 1024;
 /** A plugin may hold at most this many live subscriptions. */
@@ -1068,7 +997,7 @@ export class PluginRuntime {
     for (const [key, value] of Object.entries(partial)) {
       const definition = definitionByKey.get(key);
       if (!definition) throw apiError("INVALID_ARGUMENT", `unknown plugin setting: ${key}`);
-      this.validateSettingValue(definition, value);
+      validatePluginSettingValue(definition, value);
     }
     const current = await this.hostApi(loaded).plugin.getSettings();
     const next = { ...current, ...partial };
@@ -1096,52 +1025,6 @@ export class PluginRuntime {
       scope: "plugin",
       value: values[setting.key] ?? setting.default,
     }));
-  }
-
-  private validateSettingValue(
-    setting: PluginSettingContrib,
-    value: unknown,
-  ): void {
-    switch (setting.type) {
-      case "string":
-        if (typeof value !== "string") throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a string`);
-        return;
-      case "number":
-        if (typeof value !== "number" || !Number.isFinite(value)) {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a finite number`);
-        }
-        return;
-      case "boolean":
-        if (typeof value !== "boolean") throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a boolean`);
-        return;
-      case "json":
-        try {
-          if (JSON.stringify(value) === undefined) {
-            throw new Error("not JSON serializable");
-          }
-        } catch {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be JSON serializable`);
-        }
-        return;
-      case "select":
-        if (!setting.enum?.some((option) => Object.is(option.value, value))) {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} has an invalid option`);
-        }
-        return;
-      case "shortcut": {
-        if (typeof value !== "string") {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} must be a shortcut`);
-        }
-        const normalized = normalizeKeybinding(value);
-        const platform = process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux";
-        if (!normalized || !isAllowedKeybinding(normalized) || isReservedKeybinding(normalized, platform)) {
-          throw apiError("INVALID_ARGUMENT", `setting ${setting.key} has an invalid shortcut`);
-        }
-        return;
-      }
-      default:
-        throw apiError("INVALID_ARGUMENT", `setting ${setting.key} has an unsupported type`);
-    }
   }
 
   listLoaded(): LoadedPlugin[] {
@@ -3502,14 +3385,13 @@ export class PluginRuntime {
 
   /** Rolling publish window per plugin; the first publish opens the window. */
   private busRateExceeded(pluginId: string): boolean {
-    const now = Date.now();
-    const record = this.busRate.get(pluginId);
-    if (!record || now - record.windowStart >= BUS_RATE_WINDOW_MS) {
-      this.busRate.set(pluginId, { windowStart: now, count: 1 });
-      return false;
-    }
-    record.count += 1;
-    return record.count > MAX_BUS_PUBLISH_PER_WINDOW;
+    return rateWindowExceeded(
+      this.busRate,
+      pluginId,
+      Date.now(),
+      BUS_RATE_WINDOW_MS,
+      MAX_BUS_PUBLISH_PER_WINDOW,
+    );
   }
 
   private auditBus(
@@ -3637,14 +3519,13 @@ export class PluginRuntime {
   }
 
   private completeRateExceeded(pluginId: string): boolean {
-    const now = Date.now();
-    const current = this.completeRate.get(pluginId);
-    if (!current || now - current.windowStart >= COMPLETE_RATE_WINDOW_MS) {
-      this.completeRate.set(pluginId, { windowStart: now, count: 1 });
-      return false;
-    }
-    current.count += 1;
-    return current.count > MAX_COMPLETES_PER_WINDOW;
+    return rateWindowExceeded(
+      this.completeRate,
+      pluginId,
+      Date.now(),
+      COMPLETE_RATE_WINDOW_MS,
+      MAX_COMPLETES_PER_WINDOW,
+    );
   }
 
   /**

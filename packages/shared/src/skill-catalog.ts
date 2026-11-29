@@ -8,6 +8,7 @@
  * reformat. Nothing here performs I/O; catalog JSON sources and the built-in
  * picks share these rules.
  */
+import { mergeCatalogEntries } from "./catalog-merge.js";
 import type { UserSkillInput } from "./types.js";
 import { isSafeUserEndpointUrl } from "./public-network.js";
 
@@ -178,14 +179,7 @@ export function mergeSkillEntries(
   builtin: SkillCatalogEntry[],
   remote: SkillCatalogEntry[],
 ): SkillCatalogEntry[] {
-  const seen = new Set(builtin.map((entry) => entry.id));
-  const merged = [...builtin];
-  for (const entry of remote) {
-    if (seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    merged.push(entry);
-  }
-  return merged;
+  return mergeCatalogEntries(builtin, remote);
 }
 
 /** Repair whatever the renderer persisted into a usable source list. */

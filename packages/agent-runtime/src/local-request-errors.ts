@@ -31,11 +31,6 @@ const SAFE_CAUSE_NAMES = new Set([
   "URIError", "EvalError", "AggregateError", "AbortError", "LocalRequestError",
 ]);
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object"
-    ? value as Record<string, unknown>
-    : undefined;
-}
 
 function isLocalRequestPhase(value: unknown): value is LocalRequestPhase {
   return (
@@ -52,14 +47,14 @@ function isLocalRequestPhase(value: unknown): value is LocalRequestPhase {
  * second-guessed. Everything else in the payload is ignored, not interpreted.
  */
 function readDetails(value: unknown): LocalRequestErrorDetails | undefined {
-  const detail = record(value);
+  const detail = asRecord(value);
   if (
     detail?.code !== "LOCAL_REQUEST_ERROR" ||
     !isLocalRequestPhase(detail.phase)
   ) return undefined;
   // Upstream carries the wrapped failure as `cause` (an Error) on the raw
   // marker and as the flat `causeName` once normalized; both name one original.
-  const causeName = detail.causeName ?? record(detail.cause)?.name;
+  const causeName = detail.causeName ?? asRecord(detail.cause)?.name;
   return {
     code: "LOCAL_REQUEST_ERROR",
     phase: detail.phase,
@@ -77,13 +72,14 @@ function readDetails(value: unknown): LocalRequestErrorDetails | undefined {
  * ever interpreting an arbitrary provider response body.
  */
 export function readLocalRequestErrorDetails(error: unknown): LocalRequestErrorDetails | undefined {
-  let current = record(error);
+  let current = asRecord(error);
   const seen = new Set<object>();
   for (let depth = 0; current && depth < 6 && !seen.has(current); depth += 1) {
     seen.add(current);
     const details = readDetails(current.errorDetails) ?? readDetails(current);
     if (details) return details;
-    current = record(current.cause);
+    current = asRecord(current.cause);
   }
   return undefined;
 }
+import { asRecord } from "@pi-desktop/shared";

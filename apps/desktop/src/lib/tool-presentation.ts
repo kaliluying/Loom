@@ -1,8 +1,9 @@
-import type { UiMessage } from "@pi-desktop/shared";
 import {
+  asRecord,
   isToolArtifactMetadata,
   TOOL_ARTIFACT_PREVIEW_MAX_BYTES,
   type ToolArtifactMetadata,
+  type UiMessage,
 } from "@pi-desktop/shared";
 import {
   delegationLifecycleKind,
@@ -118,12 +119,6 @@ export type ToolPresentationOptions = {
    */
   hideDelegateReport?: boolean;
 };
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 function stringAt(
   record: Record<string, unknown> | null,

@@ -7,6 +7,7 @@
  * runnable form (no npm/pypi package and no https remote) maps to null: the
  * market never saves a template it could not start.
  */
+import { mergeCatalogEntries } from "./catalog-merge.js";
 import {
   catalogEntryError,
   type McpCatalogCategory,
@@ -320,14 +321,7 @@ export function mergeRegistryEntries(
   builtin: McpCatalogEntry[],
   remote: McpCatalogEntry[],
 ): McpCatalogEntry[] {
-  const seen = new Set(builtin.map((entry) => entry.id));
-  const merged = [...builtin];
-  for (const entry of remote) {
-    if (seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    merged.push(entry);
-  }
-  return merged;
+  return mergeCatalogEntries(builtin, remote);
 }
 
 /** One user-configurable market source. */

@@ -31,7 +31,7 @@ export type SpeechHttpResult =
   | { kind: "text"; text: string }
   | { kind: "audio"; mimeType: string; bytes: Uint8Array };
 
-function fail(code: string, message: string): never {
+export function speechHttpError(code: string, message: string): never {
   throw Object.assign(new Error(message), { errorCode: code });
 }
 
@@ -48,10 +48,10 @@ export function assertSameOrigin(baseUrl: string, url: string): void {
     expected = new URL(baseUrl);
     actual = new URL(url);
   } catch {
-    fail(ErrorCodes.INVALID_ARGUMENT, "speech request URL is invalid");
+    speechHttpError(ErrorCodes.INVALID_ARGUMENT, "speech request URL is invalid");
   }
   if (expected.protocol !== actual.protocol || expected.host !== actual.host) {
-    fail(ErrorCodes.INVALID_ARGUMENT, "speech request URL must stay on the provider origin");
+    speechHttpError(ErrorCodes.INVALID_ARGUMENT, "speech request URL must stay on the provider origin");
   }
 }
 
@@ -104,21 +104,21 @@ async function parseBody(
         : typeof (json as { transcript?: unknown })?.transcript === "string"
           ? (json as { transcript: string }).transcript
           : undefined;
-    if (!text?.trim()) fail(ErrorCodes.PROVIDER_ERROR, "speech response had no text");
+    if (!text?.trim()) speechHttpError(ErrorCodes.PROVIDER_ERROR, "speech response had no text");
     return { kind: "text", text: text.trim() };
   }
   if (call.parse === "json-path") {
     const path = call.jsonPath?.trim();
-    if (!path) fail(ErrorCodes.INVALID_ARGUMENT, "speech jsonPath is required");
+    if (!path) speechHttpError(ErrorCodes.INVALID_ARGUMENT, "speech jsonPath is required");
     const found = readPath(json, path);
     if (typeof found !== "string" || !found.trim()) {
-      fail(ErrorCodes.PROVIDER_ERROR, "speech response path was empty");
+      speechHttpError(ErrorCodes.PROVIDER_ERROR, "speech response path was empty");
     }
     return { kind: "text", text: found.trim() };
   }
   const data = readPath(json, call.jsonPath?.trim() || "choices.0.message.audio.data");
   if (typeof data !== "string" || !data.trim()) {
-    fail(ErrorCodes.PROVIDER_ERROR, "speech response had no audio");
+    speechHttpError(ErrorCodes.PROVIDER_ERROR, "speech response had no audio");
   }
   return { kind: "audio", mimeType: "audio/wav", bytes: decodeBase64(data.trim()) };
 }
@@ -147,7 +147,7 @@ export async function executeSpeechHttp(
     for (const [key, value] of Object.entries(spec.fields ?? {})) form.append(key, value);
     if (spec.fileField) {
       const audio = context.audio;
-      if (!audio) fail(ErrorCodes.INVALID_ARGUMENT, "speech audio file is required");
+      if (!audio) speechHttpError(ErrorCodes.INVALID_ARGUMENT, "speech audio file is required");
       form.append(
         spec.fileField,
         new Blob([asBodyBytes(audio.bytes)], { type: audio.mimeType || "application/octet-stream" }),
@@ -167,14 +167,14 @@ export async function executeSpeechHttp(
       body,
     });
   } catch (error) {
-    fail(ErrorCodes.NETWORK_ERROR, error instanceof Error ? error.message : "speech request failed");
+    speechHttpError(ErrorCodes.NETWORK_ERROR, error instanceof Error ? error.message : "speech request failed");
   }
   if (response.status === 401 || response.status === 403) {
-    fail(ErrorCodes.PROVIDER_UNAUTHORIZED, `speech provider returned ${response.status}`);
+    speechHttpError(ErrorCodes.PROVIDER_UNAUTHORIZED, `speech provider returned ${response.status}`);
   }
   if (!response.ok) {
     const detail = (await response.text().catch(() => "")).slice(0, 300);
-    fail(ErrorCodes.PROVIDER_ERROR, detail || `speech provider returned ${response.status}`);
+    speechHttpError(ErrorCodes.PROVIDER_ERROR, detail || `speech provider returned ${response.status}`);
   }
   return parseBody(response, call);
 }

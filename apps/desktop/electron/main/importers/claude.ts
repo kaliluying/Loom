@@ -1,3 +1,4 @@
+import { importerContentText } from "./content-text.ts";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,16 +48,6 @@ function isConversationLine(line: ClaudeLine): boolean {
   );
 }
 
-function blockText(content: string | Array<Record<string, any>> | undefined): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((b) => b.type === "text" && typeof b.text === "string")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
-}
-
 // Claude Code injects synthetic user lines (command caveats, system reminders,
 // slash-command transcripts) that all start with an XML-ish tag.
 function isSyntheticUserText(text: string): boolean {
@@ -90,7 +81,7 @@ export const claudeImporter: SessionImporter = {
           if (convo.length === 0) continue;
           const firstUser = convo.find((l) => {
             if (l.type !== "user") return false;
-            const text = blockText(l.message?.content);
+            const text = importerContentText(l.message?.content);
             return !!text && !isSyntheticUserText(text);
           });
           const model =
@@ -100,7 +91,7 @@ export const claudeImporter: SessionImporter = {
             source: "claude-code",
             externalId: path.basename(file, ".jsonl"),
             title:
-              truncateTitle(blockText(firstUser?.message?.content) || "") ||
+              truncateTitle(importerContentText(firstUser?.message?.content) || "") ||
               path.basename(file, ".jsonl"),
             projectPath: convo[0]?.cwd ?? null,
             model,
@@ -131,7 +122,7 @@ export const claudeImporter: SessionImporter = {
       const blocks = Array.isArray(content) ? content : null;
 
       if (line.type === "assistant") {
-        const text = blockText(content);
+        const text = importerContentText(content);
         if (text) {
           messages.push({
             id: crypto.randomUUID(),
@@ -153,7 +144,7 @@ export const claudeImporter: SessionImporter = {
             const pending = pendingTools.get(b.tool_use_id);
             pendingTools.delete(b.tool_use_id);
             const resultText =
-              typeof b.content === "string" ? b.content : blockText(b.content);
+              typeof b.content === "string" ? b.content : importerContentText(b.content);
             messages.push({
               id: crypto.randomUUID(),
               role: "tool",
@@ -169,7 +160,7 @@ export const claudeImporter: SessionImporter = {
             });
           }
         } else {
-          const text = blockText(content);
+          const text = importerContentText(content);
           if (text && !isSyntheticUserText(text)) {
             messages.push({
               id: crypto.randomUUID(),

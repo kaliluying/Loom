@@ -9,7 +9,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mcpImportId } from "@pi-desktop/shared";
+import { isRecord, mcpImportId, stringList } from "@pi-desktop/shared";
 
 export type McpSourceKind =
   | "claude-desktop"
@@ -68,10 +68,6 @@ async function readText(filePath: string): Promise<{ text: string | null; error?
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
 function stringMap(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
   const out: Record<string, string> = {};
@@ -80,11 +76,6 @@ function stringMap(value: unknown): Record<string, string> | undefined {
     else if (typeof v === "number" || typeof v === "boolean") out[k] = String(v);
   }
   return out;
-}
-
-function stringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((entry): entry is string => typeof entry === "string");
 }
 
 /**

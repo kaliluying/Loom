@@ -182,12 +182,13 @@ import {
   estimateTokens,
 } from "./pi-runtime-estimates.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
-import type {
-  CompactionEntry,
-  CompactionPreparation,
-  CompactionSettings,
-  Entry,
-  MessageEntry,
+import {
+  emptyFileOperations,
+  type CompactionEntry,
+  type CompactionPreparation,
+  type CompactionSettings,
+  type Entry,
+  type MessageEntry,
 } from "./pi-runtime-types.js";
 import {
   initialSystemTranscript,
@@ -295,6 +296,7 @@ import {
   COMPACTION_RETAINED_TAIL_SHAPE,
   replayRetainedTail,
   selectRecentTail,
+  userMessageTextForCheckpoint,
 } from "./compaction-tail.js";
 import {
   mergeProviderHeaders,
@@ -538,9 +540,6 @@ function stripCompactionFallbackNotice(
  * file lists: the last chunk carries the real ones, so a chained summary names
  * each file once.
  */
-function emptyFileOps(): CompactionPreparation["fileOps"] {
-  return { read: new Set(), written: new Set(), edited: new Set() };
-}
 /** Path-scoped rules are best-effort and must not stall a file tool turn. */
 export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = 2_000;
 const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
@@ -1302,17 +1301,6 @@ function truncateTextForCheckpoint(text: string, maxChars: number): string {
  * budget. Images and other non-text blocks are named rather than kept: a
  * checkpoint that carried them would spend its whole budget on one of them.
  */
-function userMessageTextForCheckpoint(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .map((block) =>
-      block.type === "text"
-        ? block.text
-        : `[${block.type} content omitted from checkpoint]`,
-    )
-    .join("\n");
-}
-
 function truncateUserMessageForCheckpoint(
   message: UserMessage,
   tokenBudget: number,
@@ -7350,7 +7338,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           turnPrefixMessages: [],
           isSplitTurn: false,
           previousSummary: summary,
-          fileOps: last ? preparation.fileOps : emptyFileOps(),
+          fileOps: last ? preparation.fileOps : emptyFileOperations(),
         },
         signal,
       );

@@ -13,6 +13,7 @@
  * constant.
  */
 
+import { providerAlias } from "@pi-desktop/shared";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -380,10 +381,6 @@ export type SubagentProviderSource = {
 };
 
 /** Loose spelling used when matching a pin against a provider name. */
-function providerAlias(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
-}
-
 /**
  * Match a pin's `providerId` against configured providers.
  *

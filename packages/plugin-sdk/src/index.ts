@@ -5,7 +5,7 @@ import {
   PLUGIN_FS_MODES,
   type PluginFsPolicy,
 } from "./fs-policy.js";
-import { validateMcpServer } from "./mcp-config.js";
+import { checkRelativePath, validateMcpServer } from "./mcp-config.js";
 import { parseNetDomains, type PluginNetDomain } from "./net-policy.js";
 import {
   isThemeAssetPath,
@@ -1640,7 +1640,7 @@ export function validateManifest(raw: unknown): {
   if (typeof m.main !== "string" || !m.main) {
     return { ok: false, error: "manifest.main is required" };
   }
-  const mainError = relativePathError(m.main, "manifest.main");
+  const mainError = checkRelativePath(m.main, "manifest.main");
   if (mainError) return { ok: false, error: mainError };
   const rendererError = manifestRendererError(m);
   if (rendererError) return { ok: false, error: rendererError };
@@ -1680,7 +1680,7 @@ export function validateManifest(raw: unknown): {
       if (typeof ui.panel !== "string" || !ui.panel.trim()) {
         return { ok: false, error: "manifest.ui.panel must be a non-empty string" };
       }
-      const panelError = relativePathError(ui.panel, "manifest.ui.panel");
+      const panelError = checkRelativePath(ui.panel, "manifest.ui.panel");
       if (panelError) return { ok: false, error: panelError };
     }
     if (ui.shape !== undefined && ui.shape !== "panel" && ui.shape !== "widget") {
@@ -1943,7 +1943,7 @@ export function validateContributions(
     if (typeof path !== "string" || !path.trim()) {
       return "contributes.skills entries need a path";
     }
-    const pathError = relativePathError(path, "contributes.skills path");
+    const pathError = checkRelativePath(path, "contributes.skills path");
     if (pathError) return pathError;
   }
 
@@ -1956,7 +1956,7 @@ export function validateContributions(
     if (typeof entry !== "string" || !entry.trim()) {
       return "contributes.agentExtensions entries must be paths";
     }
-    const pathError = relativePathError(entry, "contributes.agentExtensions path");
+    const pathError = checkRelativePath(entry, "contributes.agentExtensions path");
     if (pathError) return pathError;
     if (!/\.(ts|mts|js|mjs)$/.test(entry)) {
       return "contributes.agentExtensions entries must be .ts or .js files";
@@ -2143,7 +2143,7 @@ export function validateContributions(
     if (typeof theme.path !== "string" || !theme.path.endsWith(".css")) {
       return `theme "${theme.id}" path must be a .css file`;
     }
-    const pathError = relativePathError(theme.path, `theme "${theme.id}" path`);
+    const pathError = checkRelativePath(theme.path, `theme "${theme.id}" path`);
     if (pathError) return pathError;
     if (theme.base !== undefined && theme.base !== "light" && theme.base !== "dark") {
       return `theme "${theme.id}" base must be "light" or "dark"`;
@@ -2255,7 +2255,7 @@ export function validateContributions(
     if (typeof view.entry !== "string" || !view.entry.trim()) {
       return `view "${view.id}" requires an entry`;
     }
-    const entryError = relativePathError(view.entry, `view "${view.id}" entry`);
+    const entryError = checkRelativePath(view.entry, `view "${view.id}" entry`);
     if (entryError) return entryError;
     if (view.order !== undefined && !Number.isFinite(view.order)) {
       return `view "${view.id}" order must be a number`;
@@ -2435,19 +2435,9 @@ function manifestRendererError(m: Partial<PluginManifest>): string | undefined {
   if (typeof m.renderer !== "string" || !m.renderer.trim()) {
     return "manifest.renderer must be a non-empty string";
   }
-  const pathError = relativePathError(m.renderer, "manifest.renderer");
+  const pathError = checkRelativePath(m.renderer, "manifest.renderer");
   if (pathError) return pathError;
   if (!/\.m?js$/.test(m.renderer)) return "manifest.renderer must be a .js or .mjs module";
-  return undefined;
-}
-
-function relativePathError(value: string, field: string): string | undefined {
-  if (/^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("/") || value.startsWith("\\")) {
-    return `${field} must not be an absolute path`;
-  }
-  if (value.split(/[\\/]/).includes("..")) {
-    return `${field} must not contain ".."`;
-  }
   return undefined;
 }
 
@@ -2525,6 +2515,7 @@ export {
   BUS_TOPIC_MAX_SEGMENTS,
 } from "./bus-topics.js";
 export {
+  checkRelativePath,
   isLoopbackHost,
   resolveMcpRefs,
   validateMcpServer,

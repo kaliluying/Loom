@@ -26,6 +26,11 @@ export function err<T = never>(
   };
 }
 
+/** Throw an invalid-argument error. Callers attach no other fields. */
+export function invalidArgument(message: string): never {
+  throw Object.assign(new Error(message), { errorCode: "INVALID_ARGUMENT" });
+}
+
 export const ErrorCodes = {
   PROTOCOL_MISMATCH: "PROTOCOL_MISMATCH",
   HOST_UNAVAILABLE: "HOST_UNAVAILABLE",

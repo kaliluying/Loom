@@ -1,3 +1,4 @@
+import { asRecord } from "./plain-record.ts";
 import type {
   DiffHunk,
   ReviewChange,
@@ -31,12 +32,6 @@ export type ReviewChangesSummary = {
   deletions: number;
 };
 
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
@@ -48,17 +43,17 @@ function nonNegativeInteger(value: unknown): number | null {
 }
 
 function toolResultDetails(message: UiMessage): Record<string, unknown> | null {
-  return recordValue(recordValue(message.toolResult)?.details);
+  return asRecord(asRecord(message.toolResult)?.details);
 }
 
 function parseHunks(value: unknown): DiffHunk[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((hunk) => {
-    const record = recordValue(hunk);
+    const record = asRecord(hunk);
     const header = nonEmptyString(record?.header);
     if (!header || !Array.isArray(record?.lines)) return [];
     const lines: DiffHunk["lines"] = record.lines.flatMap((line) => {
-      const lineRecord = recordValue(line);
+      const lineRecord = asRecord(line);
       const type = lineRecord?.type;
       const text = typeof lineRecord?.text === "string" ? lineRecord.text : null;
       const lineType =
@@ -90,7 +85,7 @@ export function reviewChangeFromMessage(message: UiMessage): ReviewChange | null
 
   const details = toolResultDetails(message);
   if (details?.root !== "workspace") return null;
-  const review = recordValue(details.review);
+  const review = asRecord(details.review);
   if (!review || review.version !== 1) return null;
 
   const snapshotId = nonEmptyString(review.snapshotId);
@@ -171,9 +166,9 @@ export function withReviewChangeState(
   message: UiMessage,
   state: ReviewChangeState,
 ): UiMessage {
-  const toolResult = recordValue(message.toolResult);
-  const details = recordValue(toolResult?.details);
-  const review = recordValue(details?.review);
+  const toolResult = asRecord(message.toolResult);
+  const details = asRecord(toolResult?.details);
+  const review = asRecord(details?.review);
   if (!toolResult || !details || !review) return message;
   return {
     ...message,

@@ -159,6 +159,4 @@ export const LIVE_WORK_INTENT_SCHEMA = {
   ],
 } as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+import { isRecord } from "@pi-desktop/shared";

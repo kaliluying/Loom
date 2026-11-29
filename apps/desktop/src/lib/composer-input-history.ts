@@ -1,3 +1,4 @@
+import { browserStorage } from "./browser-storage.ts";
 import type { ComposerDraftSnapshot } from "./composer-smart-stop";
 
 /**
@@ -24,16 +25,6 @@ const KEY = "pi.desktop.composerInputHistory";
 export const COMPOSER_INPUT_HISTORY_MAX = 100;
 /** Conversations with retained history; the oldest written bucket is dropped. */
 export const COMPOSER_INPUT_HISTORY_SESSIONS_MAX = 20;
-
-function historyStorage(): Storage | null {
-  try {
-    return typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 function readReference(value: unknown): HistoryReference | null {
   if (!value || typeof value !== "object") return null;
@@ -65,7 +56,7 @@ function readEntry(value: unknown): ComposerHistoryEntry | null {
 
 /** Tolerant read: malformed buckets, entries, and rows are dropped, not fatal. */
 function readBuckets(): HistoryBucket[] {
-  const storage = historyStorage();
+  const storage = browserStorage();
   if (!storage) return [];
   try {
     const raw = storage.getItem(KEY);
@@ -96,7 +87,7 @@ function readBuckets(): HistoryBucket[] {
 }
 
 function writeBuckets(buckets: readonly HistoryBucket[]): void {
-  const storage = historyStorage();
+  const storage = browserStorage();
   if (!storage) return;
   try {
     storage.setItem(KEY, JSON.stringify({ sessions: buckets }));

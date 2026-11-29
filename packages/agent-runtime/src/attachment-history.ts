@@ -1,8 +1,9 @@
 /** Session-root-confined attachment hydration for restored user messages. */
+import { pathInside } from "@pi-desktop/shared";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, mkdir, open, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import {
   formatFileInsert,
   imageExceedsInlineDimensions,
@@ -35,11 +36,6 @@ export type AttachmentHistoryContext = {
    */
   maxInlinedImageBytes?: number;
 };
-
-function pathInside(root: string, candidate: string): boolean {
-  const child = relative(root, candidate);
-  return child === "" || (!child.startsWith("..") && !isAbsolute(child));
-}
 
 async function replayedAttachmentPath(
   params: AttachmentHistoryContext,
