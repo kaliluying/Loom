@@ -2,8 +2,6 @@ import { app, BrowserWindow, screen, type Rectangle } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { IPC, type LiveCallView, type LiveVoiceWidgetAction } from "@pi-desktop/shared";
-import { getModuleDirectory } from "../module-path";
-import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
 
 /**
  * The docked Live Voice widget: the call chrome as a desktop-level window.
@@ -33,7 +31,7 @@ import {
   parseLiveVoiceWidgetPosition,
   type LiveVoiceWidgetPosition,
   type LiveVoiceWidgetSize,
-} from "../../../../../packages/voice/src/live/index.ts";
+} from "./index.js";
 
 export type LiveVoiceWidget = {
   /** Push the authoritative call view; the window appears on the first call. */
@@ -57,6 +55,9 @@ export type LiveVoiceWidget = {
 export function createLiveVoiceWidget(input: {
   getMainWindow: () => BrowserWindow | null;
   dataDir: string;
+  preloadPath: string;
+  rendererHtmlPath: string;
+  suppressSystemMenu: (window: BrowserWindow) => void;
   safeOpenExternal: (rawUrl: unknown) => Promise<void>;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): LiveVoiceWidget {
@@ -157,7 +158,7 @@ export function createLiveVoiceWidget(input: {
         useContentSize: true,
         ...(process.platform === "darwin" ? { type: "panel" as const } : {}),
         webPreferences: {
-          preload: join(getModuleDirectory(import.meta.url), "../preload/index.cjs"),
+          preload: input.preloadPath,
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
@@ -165,7 +166,7 @@ export function createLiveVoiceWidget(input: {
         },
       });
       window = created;
-      suppressLinuxFramelessSystemMenu(created);
+      input.suppressSystemMenu(created);
 
       if (process.platform === "darwin") {
         // Follow the launcher (ADR 0086): join every Space and float above this
@@ -202,7 +203,7 @@ export function createLiveVoiceWidget(input: {
           await created.loadURL(url.toString());
         } else {
           await created.loadFile(
-            join(getModuleDirectory(import.meta.url), "../renderer/index.html"),
+            input.rendererHtmlPath,
             { query: { surface: "live-voice-widget" } },
           );
         }

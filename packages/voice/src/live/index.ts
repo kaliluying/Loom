@@ -25,3 +25,4 @@ export * from "./call-service.js";
 export * from "./gemini-adapter.js";
 export * from "./openai-realtime-adapter.js";
 export * from "./websocket-transport.js";
+export * from "./widget-window.js";
