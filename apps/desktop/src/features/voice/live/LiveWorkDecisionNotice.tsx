@@ -1,5 +1,5 @@
+import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
-import { Button } from "../../../components/ui";
 import type { LiveWorkDecision } from "./live-work-decision";
 
 /** The question/permission/plan sentence for one pending work decision. */
@@ -31,27 +31,18 @@ export function liveWorkDecisionText(decision: LiveWorkDecision, t: TFunction): 
 export function LiveWorkDecisionNotice({
   decision,
   t,
-  busy = false,
-  onOpen,
+  open,
 }: {
   decision: LiveWorkDecision;
   t: TFunction;
-  busy?: boolean;
-  onOpen: () => void;
+  open: ReactNode;
 }) {
   return (
     <div className="live-voice-decision" role="status">
       <strong className="live-voice-decision-title">{t("liveVoice.decisionTitle")}</strong>
       <p className="live-voice-work-summary">{liveWorkDecisionText(decision, t)}</p>
       <p className="live-voice-hint">{t("liveVoice.decisionHint")}</p>
-      <Button
-        size="sm"
-        variant="secondary"
-        disabled={busy}
-        onClick={onOpen}
-      >
-        {t("liveVoice.decisionOpen")}
-      </Button>
+      {open}
     </div>
   );
 }

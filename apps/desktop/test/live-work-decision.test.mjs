@@ -242,7 +242,7 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     const html = renderToStaticMarkup(React.createElement(LiveWorkDecisionNotice, {
       decision: { kind: "ask", sessionId: "work-a", question: "a<b>b</b>", additionalQuestions: 0 },
       t: translate,
-      onOpen() {},
+      open: React.createElement("button", { type: "button" }, "liveVoice.decisionOpen"),
     }));
     assert.match(html, /liveVoice\.decisionAsk\|question=a/);
     assert.match(html, /&lt;b&gt;/);
@@ -258,7 +258,7 @@ test("a bound work session's pending decision reaches the voice surfaces", async
     assert.match(detailsSource, /liveWorkDecision\(/);
     assert.match(detailsSource, /operationAwaitsDecision\(call\.workOperations, boundSessionId\)/);
     assert.match(detailsSource, /<LiveWorkDecisionNotice/);
-    assert.match(detailsSource, /onOpen=\{\(\) => openDecision\(decision\.sessionId\)\}/);
+    assert.match(detailsSource, /onClick=\{\(\) => openDecision\(decision\.sessionId\)\}/);
     assert.match(detailsSource, /void selectSession\(sessionId\)\.then\(/);
     assert.match(detailsSource, /\(\) => onClose\(\),/);
     assert.doesNotMatch(detailsSource, /resolveAsk|resolvePermission|resolvePlan/);

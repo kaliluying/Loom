@@ -128,8 +128,16 @@ export function LiveVoiceDetails({ t, call, status, transcripts, open, onClose, 
                 <LiveWorkDecisionNotice
                   decision={decision}
                   t={t}
-                  busy={decisionPending}
-                  onOpen={() => openDecision(decision.sessionId)}
+                  open={
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={decisionPending}
+                      onClick={() => openDecision(decision.sessionId)}
+                    >
+                      {t("liveVoice.decisionOpen")}
+                    </Button>
+                  }
                 />
               ) : null}
             </>
