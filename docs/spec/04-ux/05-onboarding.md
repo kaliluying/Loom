@@ -49,7 +49,6 @@ Example:
 ## 6. Non-goals
 
 - account signup
-- cloud sync setup
 - long product tour overlays
 - forced tutorial for returning users
 

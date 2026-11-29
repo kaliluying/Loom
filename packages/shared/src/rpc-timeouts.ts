@@ -61,14 +61,6 @@ export const AGENT_COMPACT_RPC_TIMEOUT_MS =
 export const WORKTREE_DELEGATE_RPC_TIMEOUT_MS = 10 * 60_000;
 
 /**
- * `configSync.syncNow` is a Host-owned multi-step operation. It has no
- * whole-request deadline: individual S3 requests retain their own bounds, and
- * navigating away from Settings only detaches the renderer from the request.
- * Host/process shutdown remains the lifecycle boundary.
- */
-
-
-/**
  * Whether an error came from a transport deadline rather than from the peer.
  * `host-process`, `agent-sidecar`, and `parent host proxy` are the only
  * producers of these messages.
@@ -78,13 +70,6 @@ export function isRpcTimeoutError(error: unknown): boolean {
   return /^(?:host|sidecar|parent host proxy) RPC timeout: /.test(message);
 }
 
-/**
- * Return the transport deadline for an RPC call. `configSync.syncNow` is
- * Host-owned and has no aggregate deadline; individual S3 requests keep their
- * own bounds. Renderer navigation does not cancel the Main/Host request, while
- * process shutdown remains the lifecycle boundary. Other methods keep their
- * explicit ceilings.
- */
 export function rpcTimeoutMs(
   method: string,
   _params: unknown,
@@ -93,7 +78,6 @@ export function rpcTimeoutMs(
   if (method === "worktree.delegate.create" || method === "worktree.delegate.settle") {
     return WORKTREE_DELEGATE_RPC_TIMEOUT_MS;
   }
-  if (method === "configSync.syncNow") return undefined;
   if (method === "tools.execute") return undefined;
   return DEFAULT_RPC_TIMEOUT_MS;
 }

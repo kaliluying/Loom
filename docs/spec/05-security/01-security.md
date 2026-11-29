@@ -186,34 +186,8 @@ policy above.
 
 ## 4.3 Portable configuration sync
 
-S3 configuration backup/sync is a Host Core network boundary. The renderer
-supplies connection secrets and the vault password only as transient IPC
-inputs, receives redacted status, and never owns the transport or vault key.
-Agent Runtime has no sync implementation. Host validates origin-only endpoints,
-rejects redirects and public plaintext HTTP, constrains paths, bounds streamed
-objects and KDF parameters, and requires strong conditional writes. LAN HTTP
-follows the shared relaxed network policy. There is no WebDAV or append-only
-fallback; only GET 404 is absence, never 403 or 502.
-
-Vault contents are authenticated ciphertext. S3 never receives the backup
-password or machine key. SigV4 uses scoped S3 credentials; bucket identity,
-request timing and object sizes remain visible. Credential export and import
-require opt-in. Raw exported secrets are absent from status, preview, conflict
-labels and logs. Provider/MCP secrets use the Host secret store; OAuth sessions
-and cookies are not portable. The local secret store uses encrypted files plus
-a colocated `.machine-key`, not an OS Keychain backend.
-
-Imported commands, endpoints, scripts, skills, plugins, and automations are
-staged behind a digest-bound local approval. Local paths and approvals are
-overlays, not shared entities. A new device therefore cannot execute a
-synchronized capability merely because its desired enabled flag was imported.
-Both operating modes preserve approval and mapping requirements. A backup run
-does not apply remote configuration. Password rewrapping does not revoke
-previously unlocked devices. Immutable objects are retained indefinitely; a
-30-entry history index is not a cloud storage limit. A server can still deny
-service or replay an old valid head to a fresh device with no trusted history.
-Per-file atomic replacement and import journaling do not constitute a
-whole-filesystem transaction.
+The [Cloud sync retirement](../03-runtime/22-config-sync.md) removes the S3
+transport. Existing encrypted credentials and backups remain stored in place.
 
 ## 5. Command execution
 

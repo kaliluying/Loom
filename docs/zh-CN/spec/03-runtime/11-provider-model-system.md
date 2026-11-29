@@ -666,7 +666,6 @@ OpenAI Responses 适配器会把 `response.completed` 和
 - 超越模型功能标志的完整多模式附件工作室
 - 自动发现每个供应商门户的付费计划
 - 不支持 pi-ai 的专有非 HTTP SDK
-- 云同步的提供商配置文件
 
 ## 托管搜索消息与预算契约
 

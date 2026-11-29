@@ -2607,40 +2607,7 @@ unchanged. See [provider configuration](12-provider-config-schema.md).
 
 ## 15. Cloud configuration sync
 
-The Settings → Cloud sync page uses the following renderer-to-Main channels;
-all are forwarded to the Host-owned `configSync.*` RPC methods. The page is
-available in all builds and carries an Experimental badge. Channel names stay
-stable; connection inputs
-and results use the S3-only contract in `types/config-sync.ts`:
-
-| IPC channel | Host method | contract |
-|---|---|---|
-| `pi-desktop/configSync/getState` | `configSync.getState` | redacted status, category selections, preview counts, and pending approval summaries |
-| `pi-desktop/configSync/test` | `configSync.test` | S3 conditional-write probe and verified cleanup; returns `{ ok: true, conditionalWrites: true }` without persisting configuration |
-| `pi-desktop/configSync/configure` | `configSync.configure` | validates the endpoint, stores encrypted local sync metadata, and enables the vault |
-| `pi-desktop/configSync/syncNow` | `configSync.syncNow` | runs one Host-owned two-way sync or local-snapshot backup, according to the saved mode |
-| `pi-desktop/configSync/pause` | `configSync.pause` | pauses or resumes this device only |
-| `pi-desktop/configSync/unlock` | `configSync.unlock` | unlocks the local vault for the current process/device |
-| `pi-desktop/configSync/approve` / `reject` | `configSync.approve` / `configSync.reject` | records a digest-bound local activation decision |
-| `pi-desktop/configSync/mapProject` | `configSync.mapProject` | binds one opaque project/group identity to one or more explicitly selected local folders, preserving primary-root order |
-| `pi-desktop/configSync/listHistory` | `configSync.listHistory` | lists the saved mode's latest 30 indexed revisions; never emitted as a state-change event |
-| `pi-desktop/configSync/restore` | `configSync.restore` | sync publishes a new shared revision with propagation acknowledgment; backup restores locally without changing cloud history; both retain recovery/approvals |
-| `pi-desktop/configSync/changePassword` | `configSync.changePassword` | CAS-rewraps the vault key header without returning keys or secret values |
-| `pi-desktop/configSync/disconnect` | `configSync.disconnect` | removes local sync metadata and keys; it does not delete remote vault data |
-
-Input passwords are accepted only for the operation that needs them. No raw
-secret, vault key, decrypted resource, or remote archive crosses back to the
-renderer. The `configSync.changed` event carries the same redacted state and
-is emitted by Host-originated changes, including the Host scheduler. Main is a
-transport/lifecycle coordinator and does not schedule, merge, encrypt, or
-apply configuration.
-
-A manual sync reports `configSync.progress` while it runs: the phase
-(`capture`, `download`, `merge`, `upload`, or `apply`), the units
-done and total for that phase, and the bytes when they are known. A long upload
-of many resource objects is therefore not an interface with nothing to show.
-Background polls report nothing, since only the manual path has a caller
-watching.
+The dedicated Renderer-to-Main channels were removed with [Cloud sync](22-config-sync.md).
 
 ## 16. Live Voice API
 

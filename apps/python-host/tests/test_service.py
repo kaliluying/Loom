@@ -173,6 +173,57 @@ def test_settings_round_trip_is_authenticated_and_requires_an_object():
         asyncio.run(run(Path(folder)))
 
 
+def test_retired_config_sync_leaves_existing_data_and_local_settings_available():
+    async def run(root):
+        state_id = "legacy-state"
+        old_config = {"stateId": state_id, "enabled": True, "automaticSync": True}
+        secret_ref = f"secret:config-sync:s3:{state_id}:connection"
+        sqlite_file = root / "host.sqlite"
+        store = HostStore(sqlite_file)
+        try:
+            store.set_setting("app", {"theme": "light"})
+            store.set_setting("configSyncS3", old_config, "config")
+            store.set_secret(secret_ref, "legacy-test-credential")
+        finally:
+            store.close()
+
+        sync_dir = root / "config-sync" / "s3" / state_id
+        sync_dir.mkdir(parents=True)
+        (sync_dir / "base.bin").write_bytes(b"legacy-base")
+        (sync_dir / "pending.bin").write_bytes(b"legacy-pending")
+
+        async with running_host(root) as client:
+            handshake = await client.Handshake(
+                pb.HandshakeRequest(protocol_version=1, principal="electron-main"), metadata=AUTH
+            )
+            assert "config-sync" not in handshake.capabilities
+            async with grpc.aio.insecure_channel(f"unix://{root / 'host.sock'}") as channel:
+                sync_now = channel.unary_unary("/agent_host.v1.HostControl/ConfigSyncSyncNow")
+                with pytest.raises(grpc.aio.AioRpcError) as unavailable:
+                    await sync_now(b"", metadata=AUTH, timeout=3)
+                assert unavailable.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+            initial = await client.GetSettings(pb.GetSettingsRequest(), metadata=AUTH)
+            assert json.loads(initial.settings_json) == {"theme": "light"}
+            written = await client.SetSettings(
+                pb.SetSettingsRequest(settings_json='{"language":"en"}'), metadata=AUTH
+            )
+            assert json.loads(written.settings_json) == {"theme": "light", "language": "en"}
+
+        store = HostStore(sqlite_file)
+        try:
+            assert store.get_setting("app") == {"theme": "light", "language": "en"}
+            assert store.get_setting("configSyncS3", "config") == old_config
+            assert store.get_secret(secret_ref) == "legacy-test-credential"
+        finally:
+            store.close()
+        assert (sync_dir / "base.bin").read_bytes() == b"legacy-base"
+        assert (sync_dir / "pending.bin").read_bytes() == b"legacy-pending"
+
+    with TemporaryDirectory(prefix="ph-settings-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+
 def test_state_rpcs_round_trip_and_merge_atomically():
     async def run(root):
         async with running_host(root) as client:

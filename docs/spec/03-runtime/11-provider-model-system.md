@@ -805,7 +805,6 @@ reapply the old 0.99.1 terminal-event hunk.
 - Full multi-modal attachment studio beyond model capability flags
 - Automatic paid-plan discovery for every vendor portal
 - Proprietary non-HTTP SDKs without pi-ai support
-- Cloud-synced provider profiles
 
 ### Search setup guidance
 

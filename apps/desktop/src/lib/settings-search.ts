@@ -15,7 +15,6 @@ export type SettingsTabId =
   | "mcp"
   | "subagents"
   | "projects"
-  | "sync"
   | "about";
 
 export type SettingsNavGroupId =
@@ -262,22 +261,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "project.archive",
       "project.restore",
       "project.delete",
-    ],
-  },
-  {
-    id: "sync",
-    labelKey: "settings.nav.sync",
-    titleKey: "settings.configSync.title",
-    group: "system",
-    experimentalBadgeKey: "settings.configSync.experimental",
-    keywordKeys: [
-      "settings.configSync.experimental",
-      "settings.configSync.connectionTitle",
-      "settings.configSync.endpoint",
-      "settings.configSync.statusTitle",
-      "settings.configSync.categoriesTitle",
-      "settings.configSync.approvalsTitle",
-      "settings.configSync.syncNow",
     ],
   },
   {

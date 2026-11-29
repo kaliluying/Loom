@@ -96,11 +96,6 @@ Renderer uses provider methods that accept optional `secretValue` on create/upda
 5. Uninstall/reset app deletes secrets unless future explicit migrate tool says otherwise
 6. Provider delete defaults to deleting linked secret — both the API key and the OAuth credential
 7. An OAuth refresh token never crosses a process boundary: only Electron main reads it, and only to mint request auth
-8. Portable configuration sync exports provider API keys or MCP
-   environment/header values only after explicit credential opt-in. Values
-   remain inside host-owned encrypted staging and are restored through the
-   receiving device's local secret store. S3 connection credentials, machine
-   encryption keys, OAuth sessions, and cookies are never portable.
 
 ## 7. Redaction policy
 
@@ -150,7 +145,7 @@ persists it through Host secrets under `secret:installation:oauth-device-id`
 before exposing it to the flow. It is independent of provider accounts and
 survives cancellation, account deletion, and service restart. Initialization
 failures remain retryable and use a redacted error. The identity never enters
-provider rows, portable configuration, renderer events, or ordinary diagnostics.
+provider rows, renderer events, or ordinary diagnostics.
 
 Anthropic login uses pi-ai's browser or copy-code choice through the existing
 Main-to-renderer `select` prompt bridge. Copy-code login returns through the
@@ -167,8 +162,7 @@ plugin unload, or timeout. The host validates and bounds callback results,
 serializes refresh per provider row, and passes only the access token through
 the normal per-request auth resolver. The refresh token never reaches the
 renderer or Agent Runtime. One credential is stored per manifest contribution;
-sign out clears that secret without deleting the provider row. Plugin-owned
-provider rows are omitted from portable configuration and credential capture.
+sign out clears that secret without deleting the provider row.
 
 Request auth flows one way only:
 

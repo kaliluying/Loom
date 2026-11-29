@@ -57,7 +57,7 @@ Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
   Chromium 主进程与 `ELECTRON_RUN_AS_NODE` 的 agent sidecar；否则主进程的
   Test Provider 能过，但 sidecar 走局域网请求会以 `EHOSTUNREACH` 失败
   （issue #573）。
-- `Resources/python-host/` — 捆绑的 Python Host 运行时和包。本地 Desktop 持久化及已迁移的 Config Sync 通过该已认证的 gRPC 服务运行。
+- `Resources/python-host/` — 捆绑的 Python Host 运行时和包。本地 Desktop 持久化通过该已认证的 gRPC 服务运行。
 - `Resources/agent-runtime/` — 捆绑的 sidecar，执行
   `ELECTRON_RUN_AS_NODE=1`（未发货单独的 Node）。
 - `Resources/licenses/` — 通知必须在以下情况下保持可分发：

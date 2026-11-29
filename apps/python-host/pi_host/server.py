@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import json
 import os
 import secrets
@@ -308,7 +307,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "events.subscribe", "project.groups", "turn.lease", "turn.queue", "turn.cancel", "task.lease", "artifacts.read",
                 "providers", "credentials.provider", "provider.secret", "credentials.user", "credentials.mcp", "network.outbound",
                 "browser", "mcp", "mcp.servers", "mcp.call", "plugin", "plugin.call", "credentials.plugin",
-                "config-sync", "turn.durable-prompt", "sessions.history-window",
+                "turn.durable-prompt", "sessions.history-window",
             ],
         )
 
@@ -685,107 +684,6 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             )
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
-
-    async def _config_sync_call(self, method: str, request, context):
-        await self._authorize(context)
-        try:
-            params = _strict_json_loads(request.params_json or "{}")
-        except (TypeError, ValueError, json.JSONDecodeError):
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid config sync parameters")
-        if not isinstance(params, dict):
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "config sync parameters must be an object")
-        try:
-            if method == "configSync.getState":
-                result = await asyncio.to_thread(self._store.config_sync.state)
-            elif method == "configSync.test":
-                result = await asyncio.to_thread(self._store.config_sync.test, params)
-            elif method == "configSync.configure":
-                result = await asyncio.to_thread(self._store.config_sync.configure, params)
-            elif method == "configSync.syncNow":
-                result = await asyncio.to_thread(self._store.config_sync.sync_now)
-            elif method == "configSync.pause":
-                result = await asyncio.to_thread(self._store.config_sync.pause, bool(params.get("paused", True)))
-            elif method == "configSync.unlock":
-                result = await asyncio.to_thread(self._store.config_sync.unlock, params)
-            elif method == "configSync.approve":
-                result = await asyncio.to_thread(self._store.config_sync.approve, params)
-            elif method == "configSync.reject":
-                result = await asyncio.to_thread(self._store.config_sync.reject, params)
-            elif method == "configSync.mapProject":
-                result = await asyncio.to_thread(self._store.config_sync.map_project, params)
-            elif method == "configSync.listHistory":
-                result = await asyncio.to_thread(self._store.config_sync.list_history)
-            elif method == "configSync.restore":
-                result = await asyncio.to_thread(self._store.config_sync.restore, params)
-            elif method == "configSync.changePassword":
-                result = await asyncio.to_thread(self._store.config_sync.change_password, params)
-            elif method == "configSync.disconnect":
-                result = await asyncio.to_thread(self._store.config_sync.disconnect)
-            else:
-                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "unknown config sync method")
-            return host_pb2.ConfigSyncResponse(
-                result_json=json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False)
-            )
-        except KeyError as error:
-            await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
-        except PermissionError as error:
-            await context.abort(grpc.StatusCode.PERMISSION_DENIED, str(error))
-        except ValueError as error:
-            message = str(error)
-            if message.startswith("CONFIG_SYNC_AUTH"):
-                code = grpc.StatusCode.UNAUTHENTICATED
-            elif message.startswith("CONFIG_SYNC_NETWORK") or message.startswith("CONFIG_SYNC_REMOTE"):
-                code = grpc.StatusCode.UNAVAILABLE
-            elif message.startswith("CONFIG_SYNC_LIMIT_EXCEEDED"):
-                code = grpc.StatusCode.RESOURCE_EXHAUSTED
-            elif message.startswith("CONFIG_SYNC_LOCKED"):
-                code = grpc.StatusCode.FAILED_PRECONDITION
-            elif message.startswith("CONFIG_SYNC_CONFLICT"):
-                code = grpc.StatusCode.ABORTED
-            elif message.startswith("CONFIG_SYNC_TIMEOUT"):
-                code = grpc.StatusCode.DEADLINE_EXCEEDED
-            else:
-                code = grpc.StatusCode.INVALID_ARGUMENT
-            await context.abort(code, message)
-
-    async def ConfigSyncGetState(self, request, context):
-        return await self._config_sync_call("configSync.getState", request, context)
-
-    async def ConfigSyncTest(self, request, context):
-        return await self._config_sync_call("configSync.test", request, context)
-
-    async def ConfigSyncConfigure(self, request, context):
-        return await self._config_sync_call("configSync.configure", request, context)
-
-    async def ConfigSyncSyncNow(self, request, context):
-        return await self._config_sync_call("configSync.syncNow", request, context)
-
-    async def ConfigSyncPause(self, request, context):
-        return await self._config_sync_call("configSync.pause", request, context)
-
-    async def ConfigSyncUnlock(self, request, context):
-        return await self._config_sync_call("configSync.unlock", request, context)
-
-    async def ConfigSyncApprove(self, request, context):
-        return await self._config_sync_call("configSync.approve", request, context)
-
-    async def ConfigSyncReject(self, request, context):
-        return await self._config_sync_call("configSync.reject", request, context)
-
-    async def ConfigSyncMapProject(self, request, context):
-        return await self._config_sync_call("configSync.mapProject", request, context)
-
-    async def ConfigSyncListHistory(self, request, context):
-        return await self._config_sync_call("configSync.listHistory", request, context)
-
-    async def ConfigSyncRestore(self, request, context):
-        return await self._config_sync_call("configSync.restore", request, context)
-
-    async def ConfigSyncChangePassword(self, request, context):
-        return await self._config_sync_call("configSync.changePassword", request, context)
-
-    async def ConfigSyncDisconnect(self, request, context):
-        return await self._config_sync_call("configSync.disconnect", request, context)
 
     async def ExecuteDesktopRpc(self, request, context):
         await self._authorize(context)
@@ -2371,7 +2269,6 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
     socket_identity = None
     loop = asyncio.get_running_loop()
     handlers = []
-    sync_scheduler = None
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         database = Path(db_path).resolve()
@@ -2402,21 +2299,11 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
             auth_token,
             fail_commit_once=os.environ.get("PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE") == "1",
         )
-        store.config_sync.emit = servicer.notify
         host_pb2_grpc.add_HostControlServicer_to_server(servicer, server)
         server.add_insecure_port(f"unix://{socket}")
         await server.start()
         socket_identity = socket.stat().st_ino
         os.chmod(socket, 0o600)
-        async def run_config_sync_scheduler():
-            while True:
-                try:
-                    await asyncio.to_thread(store.config_sync.sync_if_enabled)
-                except Exception as error:
-                    print(f"config sync scheduler failed: {error}", file=sys.stderr)
-                await asyncio.sleep(30)
-
-        sync_scheduler = asyncio.create_task(run_config_sync_scheduler())
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda: asyncio.create_task(server.stop(1)))
             handlers.append(sig)
@@ -2427,10 +2314,6 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
         try:
             if server is not None:
                 await server.stop(0)
-            if sync_scheduler is not None:
-                sync_scheduler.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await sync_scheduler
         finally:
             try:
                 if store is not None:

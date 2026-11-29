@@ -23,7 +23,7 @@ PI-Desktop.app
 |---|---|
 | Electron 主要 | 窗口生命周期、跨平台托盘集成、IPC fan-in/out、子进程监控、固定源应用程序更新生命周期 |
 | Renderer | 仅用户界面 |
-| Python Host | 本地 SQLite、会话、工具、权限、Plan/Goal artifacts、shell 目录、插件主机服务、机密适配器及已迁移的 Config Sync |
+| Python Host | 本地 SQLite、会话、工具、权限、Plan/Goal artifacts、shell 目录、插件主机服务及机密适配器 |
 | Node pi sidecar | pi 代理循环、提供商流、工具调用规划 |
 
 ## 3. 启动顺序
@@ -210,8 +210,7 @@ sidecar/host 关闭序列在更新程序替换应用程序之前运行。
   `updatePreference`。自动模式在受支持的包上保持现有应用内下载/安装流程；手动模式
   继续检查固定稳定版更新，但不自动下载或退出安装，并对每个可用版本只提醒一次。
   已打包 macOS 和 Linux AppImage 默认自动；不支持自动安装的包默认手动。偏好和最近提醒
-  版本保存在 Host 所有的应用设置 JSON 中，且不会
-  进入便携配置同步。
+  版本保存在 Host 所有的应用设置 JSON 中。
 
 ## 8. 验收
 

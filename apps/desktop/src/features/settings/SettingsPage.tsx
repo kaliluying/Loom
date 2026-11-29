@@ -28,7 +28,6 @@ import {
   IconServer,
   IconSliders,
   IconSparkles,
-  IconCloudDown,
   IconMic,
 } from "../../components/icons";
 import { Badge, Button, cx, SegmentedControl, SettingsToggle } from "../../components/ui";
@@ -60,7 +59,6 @@ import {
 import { AgentInstructionsSection, UpdatesRow } from "./agent-sections";
 import { CloseBehaviorSection, DeveloperSection } from "./developer-sections";
 import { PluginScenicThemesDestination } from "../../components/settings/PluginScenicThemesDestination";
-import { ConfigSyncPage } from "../../components/settings/ConfigSyncPage";
 import { StorageSettingsSection } from "./StorageSettingsSection";
 
 type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
@@ -144,9 +142,7 @@ export function SettingsPage() {
     }
   }, [activeExtension, extensions, setSettingsTab]);
 
-  // A hidden destination must not keep rendering: leave the page the rail no
-  // longer offers (for example Cloud sync after developer mode is switched
-  // off) and fall back to General.
+  // Fall back to General when a destination is hidden or has been removed.
   useEffect(() => {
     if (!settings || !tabHidden) return;
     setSettingsTab("general");
@@ -240,7 +236,6 @@ export function SettingsPage() {
       mcp: <IconServer size={14} />,
       subagents: <IconBot size={14} />,
       projects: <IconArchive size={14} />,
-      sync: <IconCloudDown size={14} />,
       about: <IconInfo size={14} />,
     };
     return navEntries.map((entry) => ({
@@ -630,7 +625,6 @@ export function SettingsPage() {
 
           {tab === "projects" && <ProjectsPage />}
 
-          {tab === "sync" && !tabHidden && <ConfigSyncPage />}
 
           {tab === "about" && (
             <div className="settings-stack">

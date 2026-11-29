@@ -10,16 +10,14 @@
 
 The macOS/Linux desktop starts the Python Host and Node Agent Runtime. The local
 Windows desktop path is unsupported; the Python Host is shipped only for the
-supported macOS/Linux Desktop path. All thirteen `configSync.*` RPCs are
-served by the Python Host
-through the current Python Host Bridge.
+supported macOS/Linux Desktop path.
 The Python Host owns its SQLite database (schema version 18) and opens only
 `python-host/host.sqlite`. Existing Python schemas upgrade in place; v18
 preserves current Python data and removes retired import bookkeeping. A
 data-root `pi.sqlite`, its transcripts, and legacy secret files are ignored and
 left untouched. Unknown schema versions, databases with unrelated tables, and
 v18 databases with residual retired migration metadata are rejected before
-schema writes. No renderer entry or existing renderer IPC contract changes.
+schema writes. This database migration requires no changes to the renderer contract.
 
 Electron Main is the sole direct production client in the target architecture.
 The development Node runner uses the same client and scenario for diagnostics;
@@ -63,17 +61,6 @@ failure leaves the capability unavailable and clears the workspace snapshot
 until the Host lifecycle recovers it. There is no Rust import, ownership marker,
 or local fallback path. The Python runtime is the only local macOS/Linux desktop
 entry.
-
-The current macOS/Linux migration inventory records the Config Sync Host RPC
-group as Python-owned:
-
-| RPC group | Methods | Current state |
-| --- | --- | --- |
-| Config Sync | `configSync.getState`, `test`, `configure`, `syncNow`, `pause`, `unlock`, `approve`, `reject`, `mapProject`, `listHistory`, `restore`, `changePassword`, `disconnect` | Python Host implementation complete; Rust local implementation removed |
-
-The inventory is derived from the Electron Main `callHost`/`host.call` paths.
-The Config Sync migration is covered by Python unit tests and the desktop bridge
-contract tests; no local Rust implementation remains in the runtime.
 
 The gRPC boundary explicitly maps desktop `createdAt`, `updatedAt` and
 `lastOpenedAt` milliseconds to protobuf `createdAtMs`, `updatedAtMs` and

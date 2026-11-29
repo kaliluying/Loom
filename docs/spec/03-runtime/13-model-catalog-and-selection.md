@@ -461,7 +461,7 @@ Only accepted message submission updates history, using that submission's
 provider/model pair. Selecting a model, changing reasoning, or applying deferred
 configuration alone does not count as usage. Rejected submissions do not replace
 the preference. Sending in an older chat does update the recent usage order. This preference survives renderer reload and app
-restart and is not part of cloud configuration sync.
+restart.
 
 Inheritance skips deleted, disabled, unauthenticated and image-generation
 bindings. With no usable history it uses a valid legacy app selection, otherwise

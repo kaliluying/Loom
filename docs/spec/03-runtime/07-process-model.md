@@ -21,7 +21,7 @@ for the supported macOS/Linux Desktop path.
 |---|---|
 | Electron Main | window lifecycle, cross-platform tray integration, IPC fan-in/out, child process supervision, fixed-feed app update lifecycle |
 | Renderer | UI only |
-| Python Host | local SQLite, sessions, tools, permissions, Plan/Goal artifacts, shell catalog, plugin host services, secrets adapters, and migrated Config Sync |
+| Python Host | local SQLite, sessions, tools, permissions, Plan/Goal artifacts, shell catalog, plugin host services, and secrets adapters |
 | Node pi sidecar | pi agent loop, provider streaming, tool-call planning |
 
 ## 3. Boot order
@@ -316,8 +316,7 @@ the product topology.
   once per available version. Defaults are Automatic for packaged macOS and
   Linux AppImage; packages without automatic-install support default to Manual.
   Preference and last-reminded version use the
-  existing host-owned app settings JSON; neither is included in portable
-  configuration sync.
+  existing host-owned app settings JSON.
 
 ## 8. Acceptance
 

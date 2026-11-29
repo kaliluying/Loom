@@ -25,4 +25,4 @@
 | [live-voice.md](live-voice.md) | App-owned real-time voice calls |
 
 - [Image generation and editing](21-image-generation.md)
-- [Portable configuration sync](22-config-sync.md)
+- [Cloud sync retirement](22-config-sync.md)

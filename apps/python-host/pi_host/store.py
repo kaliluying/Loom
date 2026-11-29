@@ -71,7 +71,6 @@ from .workspace_edit import execute_edit
 from .workspace_write import execute_write
 from .workspace_shell import execute_shell
 from .plugins import PluginStore
-from .config_sync import ConfigSync
 
 TURN_LEASE_DURATION_MS = 30_000
 TASK_SESSION_MODES = ("perRun", "reuse")
@@ -149,7 +148,6 @@ class HostStore(
             plugin_data_dir,
             Path(builtin_plugins_dir) if builtin_plugins_dir else None,
         )
-        self.config_sync = ConfigSync(self)
         self.secrets = SecretStore(database.parent)
         self._protected_paths = (
             database, Path(f"{database}-wal"), Path(f"{database}-shm"), Path(f"{database}.lock"),

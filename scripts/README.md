@@ -62,33 +62,9 @@ The scenarios are specified in
 | `e2e-transcript-render.mjs` | `pnpm test:e2e:transcript` | Production transcript render boundaries, runtime status geometry, and deterministic smooth-text cadence |
 | `e2e-gen-ui.mjs` | `pnpm test:e2e:gen-ui` | Offline production GenUI card/protocol journey: slider, theme, expand/Escape, viewport cleanup, global frame quota, and response-level cross-session sandbox |
 | `e2e-renderer-responsiveness.mjs` | `pnpm test:e2e:renderer-responsiveness` | Native Electron click, typing, session switching, disclosure, and scroll while an isolated child process streams large transcript deltas |
-| `e2e-config-sync-multidevice.mjs` | `pnpm test:e2e:config-sync` | Four isolated Python Host processes against a SigV4-validating local S3 fixture; covers credential opt-out, approvals, concurrent edits/conflict resolution, mapped skill resources, deletion, sync/backup restore, restart, password rewrap, encrypted storage and cleanup |
 | `e2e-supervision.mjs` | `pnpm test:e2e:supervision` | Process supervision and restart behavior |
 | `e2e-subagents.mjs` | `pnpm test:e2e:subagents` | Subagent registry over RPC, then through the real loader (D202) |
 | `e2e-send-now-subagents.mjs` | `pnpm test:e2e:send-now-subagents` | Production Composer queue and Main IPC with Python Host/agent sidecar and a local SSE fixture; Send now wakes TaskWait, preserves two live delegates and reports, and retains ordinary FIFO input. Uses temporary HOME/data. |
-
-### Configuration-sync live S3 opt-in
-
-Build the shared package and Python Host environment first, reusing the existing
-development toolchain. The default command uses only local S3 and temporary Host profiles.
-With explicit authorization, run:
-
-```bash
-node scripts/e2e-config-sync-multidevice.mjs --live-s3 --env-file /authorized/path/.env
-```
-
-Live administration needs an existing Python 3 + boto3 environment. The file
-must provide `S3_HOST`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`,
-`S3_SECRET_KEY`, `S3_DOMAIN_MODE` (`false` = path-style), and optionally
-`S3_SESSION_TOKEN`. Credentials stay in memory/stdin, never arguments or logs.
-The harness creates its own UUID prefix under `pi-desktop-tests/`, checks
-initial emptiness, then runs the same actual Host journey. It needs scoped
-list/get/put/delete and bucket-versioning read permission; versioned buckets
-also need version listing/deletion. It stops every Host before deleting only
-the exact test-prefix inventory, including versions/delete markers, and checks
-final emptiness. Failed preflight never grants cleanup ownership. No production
-Desktop profile, model call or executable capability is used. Output records
-the candidate/base and Host binary hash; uncommitted task changes are explicit.
 
 ## Continuous integration
 

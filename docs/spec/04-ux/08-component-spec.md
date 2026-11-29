@@ -4375,7 +4375,7 @@ Sidebar footer                                        Popover (360px max)
   are intentionally silent.
 - At most 200 newest rows are retained globally. There is no pagination,
   scheduled notification source, durable permission-notification source,
-  preferences page, notification permission prompt, or cloud sync. Interactive
+  preferences page, or notification permission prompt. Interactive
   prompt banners are transient native surfaces outside the inbox.
 
 ---

@@ -201,9 +201,7 @@ but keep the manifest-owned row id `plugin:<pluginId>:<declaredId>`. The
 `provider.oauth` callback handles login and refresh for that row, and one
 credential is stored per declared provider contribution. Signing out deletes
 only its OAuth secret; the provider row remains until the plugin is disabled,
-uninstalled, or removes the declaration. Plugin-owned rows and their secrets
-are excluded from portable configuration capture because the plugin manifest
-recreates the row on the destination host.
+uninstalled, or removes the declaration.
 
 `models` is the provider's selected model binding array. Each binding owns its
 context/output limits and explicit thinking configuration. Published catalog

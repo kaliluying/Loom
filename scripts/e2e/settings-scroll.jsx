@@ -63,22 +63,6 @@ window.piDesktop = {
       case IPC.invoke.sessionList: data = { sessions: [] }; break;
       case IPC.invoke.appGetOnboarding: data = {}; break;
       case IPC.invoke.updatesGetState: data = updateState; break;
-      case IPC.invoke.configSyncGetState:
-        data = {
-          configured: false,
-          enabled: false,
-          paused: false,
-          locked: false,
-          status: "notConfigured",
-          remoteMode: "strict",
-          categories: {},
-          includeSecrets: false,
-          includeMemory: false,
-          automaticSync: false,
-          pendingApprovals: [],
-          mappings: [],
-        };
-        break;
       case IPC.invoke.commandShellList: data = { choices: [], effective: null }; break;
       default: throw new Error(`Unexpected fixture IPC: ${channel}`);
     }
@@ -121,37 +105,15 @@ async function setSettingsSearch(value) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
   await settle();
 }
-async function checkCloudSyncVisibility() {
-  // The isolated renderer is a development build; packaged-build visibility is
-  // asserted by settings-developer-only-destinations.test.mjs.
+async function checkCloudSyncRemoval() {
+  assert(!navButton("Cloud sync"), "Settings must omit the retired destination");
   await setSettingsSearch("Cloud sync");
-  const syncButton = navButton("Cloud sync");
-  assert(syncButton, "Cloud sync must appear in Settings search");
-  assert(
-    syncButton.querySelector(".settings-nav-experimental")?.textContent?.trim() === "Experimental",
-    "Cloud sync's rail entry must carry the Experimental badge",
-  );
-
-  flushSync(() => syncButton.click());
-  await settle();
-  assert(useAppStore.getState().settingsTab === "sync", "Cloud sync must open its page");
-  assert(
-    document.querySelector(".settings-section-title")?.textContent?.includes("Experimental"),
-    "Cloud sync's page title must carry the Experimental badge",
-  );
+  assert(document.querySelector(".settings-nav-empty"), "Settings search must omit Cloud sync");
   await setSettingsSearch("");
 
-  // Developer mode does not gate Cloud sync.
-  settings = { ...settings, developerMode: true };
-  flushSync(() => useAppStore.setState({ settings }));
+  flushSync(() => useAppStore.setState({ settingsTab: "sync" }));
   await settle();
-  assert(navButton("Cloud sync"), "Cloud sync must stay in the rail with developer mode on");
-  settings = { ...settings, developerMode: false };
-  flushSync(() => useAppStore.setState({ settings }));
-  await settle();
-  assert(useAppStore.getState().settingsTab === "sync", "Cloud sync must stay selected");
-  assert(navButton("Cloud sync"), "Cloud sync must stay in the rail without developer mode");
-
+  assert(useAppStore.getState().settingsTab === "general", "The retired route must land on General");
 }
 async function scroll() {
   pane().scrollTop = 220;
@@ -281,7 +243,7 @@ window.settingsScrollProbe = async () => {
   );
   const checks = [];
   checks.push(await exerciseProxyDraftRestoration());
-  await checkCloudSyncVisibility();
+  await checkCloudSyncRemoval();
   for (const theme of ["light", "dark"]) {
     document.documentElement.dataset.theme = theme;
     await select("AI");

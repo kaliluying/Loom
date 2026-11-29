@@ -87,7 +87,7 @@ export class PythonHost {
         connectTimeoutMs: 45_000,
       });
       await client.connect();
-      await client.handshake("electron-main", "pi-desktop-config-sync");
+      await client.handshake("electron-main", "pi-desktop-e2e");
       this.client = client;
       this.bridge = new PythonHostBridge(this.dataDir, client, {
         onExit: (handler) => {

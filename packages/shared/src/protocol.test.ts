@@ -298,14 +298,9 @@ describe("Plan protocol contracts", () => {
     expect(rpcTimeoutMs("agent.getStatus", { sessionId: "s" })).toBe(130_000);
   });
 
-  it("leaves a whole cloud sync unbounded and observable after navigation", () => {
-    // The Host owns sync execution; progress is supplementary, and navigating
-    // away from Settings must not impose a transport deadline on that request.
-    expect(IPC.event.configSyncProgress).toBe(
-      "pi-desktop/configSync/event/progress",
-    );
-    expect(IPC_WHITELIST.has(IPC.event.configSyncProgress)).toBe(true);
-    expect(rpcTimeoutMs("configSync.syncNow", {})).toBeUndefined();
-    expect(rpcTimeoutMs("configSync.getState", {})).toBe(130_000);
+  it("keeps local settings available without Cloud sync IPC channels", () => {
+    expect(IPC_WHITELIST.has(IPC.invoke.settingsGet)).toBe(true);
+    expect(IPC_WHITELIST.has(IPC.invoke.settingsSet)).toBe(true);
+    expect([...IPC_WHITELIST].some((channel) => channel.startsWith("pi-desktop/configSync/"))).toBe(false);
   });
 });

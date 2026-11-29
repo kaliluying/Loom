@@ -66,7 +66,7 @@ when macOS `iconutil` is available, without overwriting the canonical source.
   `EHOSTUNREACH` even though the main process's Test Provider fetch succeeds
   (issue #573).
 - `Resources/python-host/` — bundled Python Host runtime and package. Local
-  Desktop persistence and migrated Config Sync run through this authenticated
+  Desktop persistence runs through this authenticated
   gRPC service.
 - `Resources/agent-runtime/` — bundled sidecar, executed with
   `ELECTRON_RUN_AS_NODE=1` (no separate Node shipped).

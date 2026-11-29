@@ -111,7 +111,7 @@ profile. An explicit `PI_DESKTOP_DATA_DIR` still overrides the default and disab
 settings-driven maintenance, since such profiles opt out of the installation lock.
 A managed relaunch discards only the environment root published for child services
 through the internal `--pi-managed-storage` argument before reacquiring the lock.
-The location is machine-local and never part of cloud configuration sync.
+The location is machine-local.
 
 Migration is cold: the accepted settings action journals pending work, then uses
 existing ordered shutdown to settle turns/outbox and stop writers. The next launch
@@ -207,7 +207,7 @@ to an absolute path before it reaches Python Host as a child-process variable.
  │   └── secrets/         # encrypted secret blobs + .machine-key
  ├── session-message-outbox.json        # current durable append queue
  ├── session-message-outbox.dead-letter.json
- ├── config-sync/         # encrypted sync base/pending bundles
+ ├── config-sync/         # legacy profiles only; retained encrypted sync bundles
  ├── attachments/         # content-addressed blobs (sha256 name), refs from messages
  ├── plugins/             # code + data + registry.json (unchanged, spec 07-11)
  ├── logs/                # NDJSON app/<category>, host/<category>, agent/<category> logs
@@ -241,15 +241,8 @@ relocation does not copy them.
 
 ### 1.3 Portable configuration sync
 
-Host Core stores S3 configuration at `configSyncS3/config` in the key-value
-store. Credentials and the vault key use existing encrypted secret storage.
-`config-sync/s3/<state-id>/base.bin` stores shared and observed baselines;
-`pending.bin` and local recovery points are also authenticated encrypted
-bundles replaced through temp-file rename. Connection or mode changes create
-a fresh state ID. The legacy `configSync` namespace, old credentials and old
-files are preserved, not migrated or deleted. Remote immutable objects remain
-indefinitely; only the mode-specific history index is capped at 30 revisions.
-This does not change the SQLite schema or transcript retention.
+Upgraded profiles retain the local records, encrypted credentials, and files
+from [Cloud sync](22-config-sync.md). No schema migration is needed.
 
 ### 2.0 Message-owned review snapshots (ADR 0043)
 
@@ -464,8 +457,7 @@ CREATE TABLE kv (
 | `projectMemory` | durable user-authored context keyed by canonical project path; structured values contain `format: "entries-v1"`, visual `entries`, derived `content`, and `updatedAt` |
 
 The app settings JSON optionally stores `showThinking` (boolean) for transcript
-reasoning visibility. It is a portable application preference and synchronizes
-across devices like the legacy field. Missing values fall back to the legacy
+reasoning visibility. Missing values fall back to the legacy
 `thinkingDisplayMode` field (`compact` hides, `detailed`/unknown/absent shows),
 which is retained only for persisted-settings compatibility and as that
 fallback. The app settings JSON also optionally stores `transcriptDisplayMode`

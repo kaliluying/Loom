@@ -106,19 +106,6 @@ service HostControl {
   rpc GetDueScheduledTasks(GetDueScheduledTasksRequest) returns (GetDueScheduledTasksResponse);
   rpc FinishScheduledTaskRun(FinishScheduledTaskRunRequest) returns (FinishScheduledTaskRunResponse);
   rpc ListScheduledTaskRuns(ListScheduledTaskRunsRequest) returns (ListScheduledTaskRunsResponse);
-  rpc ConfigSyncGetState(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncTest(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncConfigure(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncSyncNow(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncPause(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncUnlock(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncApprove(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncReject(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncMapProject(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncListHistory(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncRestore(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncChangePassword(ConfigSyncRequest) returns (ConfigSyncResponse);
-  rpc ConfigSyncDisconnect(ConfigSyncRequest) returns (ConfigSyncResponse);
   rpc ExecuteDesktopRpc(DesktopRpcRequest) returns (DesktopRpcResponse);
 }
 
@@ -133,14 +120,6 @@ message DesktopRpcRequest {
 }
 
 message DesktopRpcResponse {
-  string result_json = 1;
-}
-
-message ConfigSyncRequest {
-  string params_json = 1;
-}
-
-message ConfigSyncResponse {
   string result_json = 1;
 }
 

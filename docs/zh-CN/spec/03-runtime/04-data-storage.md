@@ -1283,14 +1283,13 @@ outbox 排空。渲染器侧的停止绝不重写已有已开始回复的转录
 1–1,000,000 的整数范围。因此现有数据库会在读取时延迟获得默认值，不需要破坏性
 迁移或第二个设置存储。
 
-应用设置 JSON 还可选存储布尔值 `showThinking`，用于转录中的推理可见性。它是可移植的
-应用偏好，会像旧字段一样跨设备同步。缺失值回退到旧版 `thinkingDisplayMode` 字段
+应用设置 JSON 还可选存储布尔值 `showThinking`，用于转录中的推理可见性。缺失值回退到旧版 `thinkingDisplayMode` 字段
 （`compact` 隐藏，`detailed`／未知／缺失显示）；该旧字段仅为持久化设置兼容性保留，
 并作为该回退来源。应用设置 JSON 还可选存储 `transcriptDisplayMode`
 （`flat` | `command-first` | `fully-folded`），用于转录中的过程分组：`flat` 不渲染
 嵌套活动组，`command-first` 将 `Bash`／run 行作为活动组旁的独立行，`fully-folded`
 让每条命令留在其周围的组内。缺失或未知值在渲染层与主进程设置规范化中都归一化为
-`fully-folded`。它是可移植的应用偏好，只改变展示。已弃用的 `keepCommandsExpanded`
+`fully-folded`。它只改变展示。已弃用的 `keepCommandsExpanded`
 布尔值仅为持久化设置兼容性保留；它不再在设置中暴露，也不再参与渲染读取。这些新增展示
 偏好既不重写已存推理，也不改变数据库 schema。
 

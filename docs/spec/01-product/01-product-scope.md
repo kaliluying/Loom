@@ -51,12 +51,6 @@ Import sessions from other local agents, prepare file references in the
 composer, use the work panel for review/browser/files, manage
 notifications, and run scheduled prompts manually or on a remembered cadence.
 
-### H. Portable configuration sync
-
-Configure an encrypted S3 vault for portable preferences and user-owned
-capabilities, review category and credential inclusion, and reconcile changes
-across devices without synchronizing conversation history or source files.
-
 ## 4. Current shipped scope
 
 - Electron desktop app for macOS arm64 and Intel x64 and Linux x64 and arm64 release lanes; local Windows Desktop is unsupported
@@ -78,8 +72,6 @@ across devices without synchronizing conversation history or source files.
 - Extensions page: local plugins, marketplace packages, MCP, Skills, and
   Subagents with activation scopes
 - Scheduled task records with manual execution and cadence metadata
-- Host-owned encrypted S3 configuration backup/sync with category selection,
-  conditional-write probing, three-way merge, and local activation review
 - Python Host for local privileged operations
 
 ## 5. Out of scope (current phase)

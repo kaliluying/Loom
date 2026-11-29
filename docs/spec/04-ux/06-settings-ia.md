@@ -54,15 +54,14 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   7. **MCP** — Lucide `Server` (agent connections)
   8. **Subagents / 子智能体** — Lucide `Bot` (built-in and personal parallel agents)
   9. **Projects / 项目** — Lucide `Archive` (durable project index)
-  10. **Cloud sync / 云同步** — Lucide `CloudDownload` (encrypted portable configuration backup and bidirectional sync; Experimental, all builds)
-  12. **Info / 信息** — Lucide `Info` (versions, logs, updates, developer)
+  10. **Info / 信息** — Lucide `Info` (versions, logs, updates, developer)
   Icons are decorative (`aria-hidden` via the SVG default) and stay monochrome
   with the rail label; do not reuse refresh/rotate glyphs here.
 - The directory remains a flat searchable list in the same exact order. For
   scanability, the destinations are shown in four titled visual clusters:
   `Preferences` / `偏好` (General, AI, Shortcuts), `Agent` / `智能体`
   (Instructions, Models, Skills, MCP, Subagents), `Workspace` / `工作区`
-  (Projects), and `System` / `系统` (Cloud sync and Info). Headings are
+  (Projects), and `System` / `系统` (Info). Headings are
   muted, non-interactive labels and use whitespace for separation; no divider
   lines are rendered. These are visual landmarks only, not a second navigation
   level.
@@ -72,11 +71,6 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   requirement. Its rail row, page, search hits, and idle Composer entry are
   available to all users.
   It is the only place to enable Live Voice. See the Voice section below.
-- **Cloud sync / 云同步** is an Experimental `System` / `系统` destination
-  available in development and packaged builds. Its rail row, page, and
-  settings-search hits are available in every build, and both the row and page
-  title carry `settings.configSync.experimental`. Developer mode does not gate
-  it; sync behavior itself is unchanged.
 - Loaded plugin Settings entries may appear only in a final **Extensions** group
   after all core groups. The host owns their ordering, search result, titlebar
   and fallback to General. The rail icon is the destination's host token
@@ -210,53 +204,6 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   application-window behavior rather than agent behavior.
 - File-open target, menu-bar behavior, and bottom-panel behavior are not
   rendered until their host-backed settings schemas and runtime effects exist.
-
-### Cloud sync
-
-- **Status first**: saved devices show current state, destination, last success
-  and manual run above settings. Pause and inline password unlock remain
-  reachable without expanding connection settings; errors, manual progress and
-  pending activation are never hidden behind a disclosure.
-- **Connection**: initial setup exposes endpoint, private bucket, access key
-  ID, secret key and vault password. Mode uses the shared settings picker;
-  automatic runs use `SettingsToggle`. Advanced settings (region, object
-  prefix, addressing, device label and optional session token) start collapsed
-  with unchanged defaults. Saved connections reopen collapsed, while unfinished
-  drafts reopen for editing. Test and Save remain together at the form footer.
-  Connection testing requires reliable conditional writes; no fallback exists.
-- **Portable configuration**: a disclosure inside the same connection form
-  allows category selection before initial setup and later edits. Supported
-  categories are selected by default; credentials and memory remain explicit
-  opt-ins, with the credential warning shown when selected. All checkboxes use
-  the styled shared `Checkbox`, including disabled and mixed states.
-- **Secondary tools**: history/restore, preview, mappings and security/connection
-  maintenance start collapsed. Expanding does not perform a sync, save, or reset
-  entered values. The preview retains its complete counts.
-- **Safety**: exported secrets and vault keys are never returned to the page.
-  Connection secrets exist only in transient password controls. Imported
-  executable/security-sensitive content keeps local approval and mapping.
-  Public HTTP and redirects are rejected; LAN HTTP follows the shared Host
-  network policy, not a page-specific checkbox. Disconnect preserves local
-  configuration and remote objects. Only the new S3 format is supported;
-  there is no legacy-data detection, migration or compatibility notice.
-- **State and recovery**: show distinct configured, locked, syncing, offline,
-  unsupported-server, conflict, awaiting-activation, paused, and error states.
-  Users can sync now, unlock, pause this device, approve/reject staged items,
-  and disconnect. The page does not imply convergence from an old successful
-  run while a pending state remains.
-- **Fast revisit and drafts**: cache redacted status/history and typed,
-  non-sensitive connection choices. S3 uses a versioned draft key; old drafts
-  are ignored. Secret keys, session tokens and vault passwords never enter
-  renderer persistence. Blank credentials reuse Host storage only for the exact
-  same connection; an explicit token-clear checkbox and new secret replacement
-  can clear the saved session token. Connection/mode changes invalidate history,
-  including late responses from the previous connection.
-- **History and restore**: show the latest 30 revisions for the saved mode and
-  disclose indefinite object retention without automatic cloud cleanup. Sync
-  restore confirms immediate propagation; backup restore confirms local-only
-  application and permits the current backup. Unsaved mode edits do not change
-  these semantics. Both retain local recovery and approval requirements.
-  Password changes are key rewrapping, not revocation of unlocked devices.
 
 ### 全局 AI (`ai` tab)
 - **Permissions** card: the global permission-mode control
@@ -517,7 +464,7 @@ a usage tab.
   - Chat Completions model settings include a reasoning effort parameter menu:
     **Auto**, **Send**, and **Do not send**. Auto restores compatibility defaults;
     the other choices persist an explicit per-model `supportsReasoningEffort`
-    boolean. The selection survives save/reopen, copying, and configuration sync.
+    boolean. The selection survives save/reopen and copying.
     Other API formats hide this control without deleting the saved preference.
   - the context-window field states its provenance: while the number still
     follows the published models.dev limit, a faint hint under the input says so
@@ -940,8 +887,7 @@ system while preserving their different data ownership:
   sidebar destination or standalone global-search page
 - Back to app returns to chat shell from the rail's pinned footer action
 - Developer-only destinations, where declared, join and leave the rail, page,
-  and search as one unit. Cloud sync is Experimental but not developer-only, so
-  it remains available in packaged builds and is not hidden when developer mode changes.
+  and search as one unit.
 
 ## 4. Acceptance
 
@@ -949,7 +895,7 @@ system while preserving their different data ownership:
 2. Rail shows the search pill at the top, the back-to-app action pinned at the
    foot on the main sidebar's footer icon line, and exactly General / 常规, AI,
    Shortcuts / 快捷键, Instructions / 指令, Models / 模型, Skills / 技能, MCP,
-   Subagents / 子智能体, Projects / 项目, Cloud sync / 云同步, and Info / 信息 in that
+   Subagents / 子智能体, Projects / 项目, and Info / 信息 in that
    order. Voice
    appears between AI and Shortcuts only in development builds with developer
    mode on. The rows are grouped under Preferences / 偏好,

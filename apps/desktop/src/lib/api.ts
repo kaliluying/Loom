@@ -6,8 +6,6 @@ import {
   type ToolArtifactReadResult,
 } from "@pi-desktop/shared";
 import type {
-  ConfigSyncTestInput,
-  ConfigSyncTestResult,
   ScheduledTaskRun,
   ActivationScope,
   AgentCapabilityMove,
@@ -132,14 +130,6 @@ import type {
   LifecycleDialogChoice,
   LifecycleDialogKind,
   LifecycleDialogRequest,
-  ConfigSyncApprovalInput,
-  ConfigSyncChangePasswordInput,
-  ConfigSyncHistoryEntry,
-  ConfigSyncMapProjectInput,
-  ConfigSyncConfigureInput,
-  ConfigSyncRestoreInput,
-  ConfigSyncProgress,
-  ConfigSyncState,
   TrustedExtensionStatusEvent,
   TrustedExtensionUiPrompt,
   TrustedExtensionUiPromptResponse,
@@ -853,29 +843,6 @@ export const api = {
       listener((payload ?? {}) as { version?: number }),
     );
   },
-  configSyncGetState: () => invoke<ConfigSyncState>(IPC.invoke.configSyncGetState),
-  configSyncConfigure: (input: ConfigSyncConfigureInput) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncConfigure, input),
-  configSyncTest: (input: ConfigSyncTestInput) =>
-    invoke<ConfigSyncTestResult>(IPC.invoke.configSyncTest, input),
-  configSyncSyncNow: () => invoke<ConfigSyncState>(IPC.invoke.configSyncSyncNow),
-  configSyncPause: (paused: boolean) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncPause, { paused }),
-  configSyncUnlock: (backupPassword: string) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncUnlock, { backupPassword }),
-  configSyncApprove: (input: ConfigSyncApprovalInput) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncApprove, input),
-  configSyncReject: (input: ConfigSyncApprovalInput) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncReject, input),
-  configSyncMapProject: (input: ConfigSyncMapProjectInput) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncMapProject, input),
-  configSyncListHistory: () =>
-    invoke<ConfigSyncHistoryEntry[]>(IPC.invoke.configSyncListHistory),
-  configSyncRestore: (input: ConfigSyncRestoreInput) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncRestore, input),
-  configSyncChangePassword: (input: ConfigSyncChangePasswordInput) =>
-    invoke<ConfigSyncState>(IPC.invoke.configSyncChangePassword, input),
-  configSyncDisconnect: () => invoke<ConfigSyncState>(IPC.invoke.configSyncDisconnect),
   testNetworkProxy: (settings: unknown) =>
     invoke<{ ok: boolean; error?: string }>(IPC.invoke.networkProxyTest, settings),
   /** Installed system font families (Electron main, cached briefly). */
@@ -2041,18 +2008,6 @@ export const api = {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.settingsChanged, (payload) =>
       listener((payload ?? {}) as Record<string, unknown>),
-    );
-  },
-  onConfigSyncChanged: (listener: (state: ConfigSyncState) => void) => {
-    if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.configSyncChanged, (payload) =>
-      listener(payload as ConfigSyncState),
-    );
-  },
-  onConfigSyncProgress: (listener: (progress: ConfigSyncProgress) => void) => {
-    if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.configSyncProgress, (payload) =>
-      listener(payload as ConfigSyncProgress),
     );
   },
   onPluginLauncherShown: (listener: () => void) => {

@@ -599,19 +599,6 @@ type HostStub = grpc.Client & {
   getDueScheduledTasks: UnaryMethod;
   finishScheduledTaskRun: UnaryMethod;
   listScheduledTaskRuns: UnaryMethod;
-  configSyncGetState: UnaryMethod;
-  configSyncTest: UnaryMethod;
-  configSyncConfigure: UnaryMethod;
-  configSyncSyncNow: UnaryMethod;
-  configSyncPause: UnaryMethod;
-  configSyncUnlock: UnaryMethod;
-  configSyncApprove: UnaryMethod;
-  configSyncReject: UnaryMethod;
-  configSyncMapProject: UnaryMethod;
-  configSyncListHistory: UnaryMethod;
-  configSyncRestore: UnaryMethod;
-  configSyncChangePassword: UnaryMethod;
-  configSyncDisconnect: UnaryMethod;
   executeDesktopRpc: UnaryMethod;
   subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
   subscribeNotifications(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostTransportNotification>;
@@ -1630,75 +1617,9 @@ export class PythonHostClient {
     });
   }
 
-  async configSyncGetState<T = unknown>(): Promise<T> {
-    return this.configSyncCall<T>("configSyncGetState");
-  }
-
-  async configSyncTest<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncTest", params);
-  }
-
-  async configSyncConfigure<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncConfigure", params);
-  }
-
-  async configSyncSyncNow<T = unknown>(): Promise<T> {
-    return this.configSyncCall<T>("configSyncSyncNow");
-  }
-
-  async configSyncPause<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncPause", params);
-  }
-
-  async configSyncUnlock<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncUnlock", params);
-  }
-
-  async configSyncApprove<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncApprove", params);
-  }
-
-  async configSyncReject<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncReject", params);
-  }
-
-  async configSyncMapProject<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncMapProject", params);
-  }
-
-  async configSyncListHistory<T = unknown>(): Promise<T> {
-    return this.configSyncCall<T>("configSyncListHistory");
-  }
-
-  async configSyncRestore<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncRestore", params);
-  }
-
-  async configSyncChangePassword<T = unknown>(params: Record<string, unknown>): Promise<T> {
-    return this.configSyncCall<T>("configSyncChangePassword", params);
-  }
-
-  async configSyncDisconnect<T = unknown>(): Promise<T> {
-    return this.configSyncCall<T>("configSyncDisconnect");
-  }
-
   async executeDesktopRpc<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     const response = await this.call<{ resultJson: string }>("executeDesktopRpc", {
       method,
-      paramsJson: JSON.stringify(params),
-    }, undefined, 0);
-    return JSON.parse(response.resultJson) as T;
-  }
-
-  private async configSyncCall<T>(
-    method: keyof Pick<HostStub,
-      "configSyncGetState" | "configSyncTest" | "configSyncConfigure" | "configSyncSyncNow" |
-      "configSyncPause" | "configSyncUnlock" | "configSyncApprove" | "configSyncReject" |
-      "configSyncMapProject" | "configSyncListHistory" | "configSyncRestore" |
-      "configSyncChangePassword" | "configSyncDisconnect">,
-    params: Record<string, unknown> = {},
-  ): Promise<T> {
-    const response = await this.call<{ resultJson: string }>(method, {
       paramsJson: JSON.stringify(params),
     }, undefined, 0);
     return JSON.parse(response.resultJson) as T;
@@ -1727,7 +1648,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "configSyncGetState" | "configSyncTest" | "configSyncConfigure" | "configSyncSyncNow" | "configSyncPause" | "configSyncUnlock" | "configSyncApprove" | "configSyncReject" | "configSyncMapProject" | "configSyncListHistory" | "configSyncRestore" | "configSyncChangePassword" | "configSyncDisconnect" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutMs): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutMs): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const options = timeoutMs > 0 ? { deadline: deadline(timeoutMs) } : {};
       const call = this.client[method](request, this.metadata, options, (error, response) => {

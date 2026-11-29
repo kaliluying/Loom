@@ -1183,7 +1183,7 @@ Running turns and pending approvals continue to gate the controls.
 | Manual context checkpoint failure | Error | 8s | Direct feedback for explicit `/compact`; automatic terminal failures stay inline |
 | Settings or dialog action failure (save, JSON import, endpoint probe) | Error | 8s | Result of an explicit action; the surface keeps the fields to correct and, when it owns one, the retry control |
 | Vendor sign-in failure | Error | 8s | Result of an explicit sign-in; the dialog keeps its status, link, and Cancel |
-| Config-sync or plugin-settings action result | Success / Warning / Error | 4s/8s | Confirmation or failure of an explicit action |
+| Plugin-settings action result | Success / Warning / Error | 4s/8s | Confirmation or failure of an explicit action |
 | Live Voice session or settings failure | Error | 8s | Result of an explicit action; the retry control stays on the surface |
 | Model-list probe result (connected, catalog, refused) | Success / Info / Error | 4s/8s | One answer per settled probe; idle, in flight, and cache-only results are not announced |
 

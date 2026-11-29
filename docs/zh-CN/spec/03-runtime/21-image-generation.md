@@ -2,7 +2,7 @@
 
 > **翻译说明：** 本页对应 [英文源规格](/spec/03-runtime/21-image-generation)。代码、协议字段和标识符保持原文；如有歧义，以英文版本为准。
 
-桌面通过 `AppSettings.imageGeneration` 保存当前默认生图绑定，并通过可选的 `AppSettings.imageGenerationModels` 保存已标记的生图模型列表。缺省候选列表时兼容旧数据，把单绑定视为唯一候选；`providerId` 和 `modelId` 仍是每个绑定的字段。Python Host 使用现有设置存储校验并持久化，无需数据库版本升级。引用不再对应任何服务商行的绑定不会被持久化：Python Host 在每次设置读取和写入时丢弃该当前绑定与对应候选，与配置同步应用捆绑包时的引用规则一致，因此被删除的服务商不会留下运行时必须拒绝的默认值。每个候选独立于默认对话模型，引用已启用的 API-key 或免认证服务商及其已配置模型。
+桌面通过 `AppSettings.imageGeneration` 保存当前默认生图绑定，并通过可选的 `AppSettings.imageGenerationModels` 保存已标记的生图模型列表。缺省候选列表时兼容旧数据，把单绑定视为唯一候选；`providerId` 和 `modelId` 仍是每个绑定的字段。Python Host 使用现有设置存储校验并持久化，无需数据库版本升级。引用不再对应任何服务商行的绑定不会被持久化：Python Host 在每次设置读取和写入时丢弃该当前绑定与对应候选，因此被删除的服务商不会留下运行时必须拒绝的默认值。每个候选独立于默认对话模型，引用已启用的 API-key 或免认证服务商及其已配置模型。
 
 ## 配置
 

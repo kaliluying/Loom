@@ -515,33 +515,6 @@ export class PythonHostBridge {
       case "backgroundTasks.stop":
         return await this.client.executeDesktopRpc<T>(method, params);
 
-      case "configSync.getState":
-        return await this.client.configSyncGetState<T>();
-      case "configSync.test":
-        return await this.client.configSyncTest<T>(params);
-      case "configSync.configure":
-        return await this.client.configSyncConfigure<T>(params);
-      case "configSync.syncNow":
-        return await this.client.configSyncSyncNow<T>();
-      case "configSync.pause":
-        return await this.client.configSyncPause<T>(params);
-      case "configSync.unlock":
-        return await this.client.configSyncUnlock<T>(params);
-      case "configSync.approve":
-        return await this.client.configSyncApprove<T>(params);
-      case "configSync.reject":
-        return await this.client.configSyncReject<T>(params);
-      case "configSync.mapProject":
-        return await this.client.configSyncMapProject<T>(params);
-      case "configSync.listHistory":
-        return await this.client.configSyncListHistory<T>();
-      case "configSync.restore":
-        return await this.client.configSyncRestore<T>(params);
-      case "configSync.changePassword":
-        return await this.client.configSyncChangePassword<T>(params);
-      case "configSync.disconnect":
-        return await this.client.configSyncDisconnect<T>();
-
       case "plans.enter":
         return this.client.enterPlan(params) as T;
       case "plans.submit":

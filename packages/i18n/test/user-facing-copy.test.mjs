@@ -68,33 +68,16 @@ test("common setup and marketplace copy avoid developer jargon", () => {
   assert.equal(korean["nav.temporarySessions"], "임시 대화");
 });
 
-test("Turkish cloud sync recovery copy stays localized", () => {
-  const keys = [
-    "settings.configSync.errorTitle",
-    "settings.configSync.errorDetails",
-    "settings.configSync.backupPasswordOptional",
-    "settings.configSync.passwordTooShort",
-    "settings.configSync.previewPending",
-    "settings.configSync.previewConflicts",
-    "settings.configSync.errors.auth",
-    "settings.configSync.errors.permission",
-    "settings.configSync.errors.notFound",
-    "settings.configSync.errors.conflict",
-    "settings.configSync.errors.quota",
-    "settings.configSync.errors.rateLimit",
-    "settings.configSync.errors.server",
-    "settings.configSync.errors.network",
-    "settings.configSync.errors.redirect",
-    "settings.configSync.errors.unsupported",
-    "settings.configSync.errors.locked",
-    "settings.configSync.errors.invalid",
-    "settings.configSync.errors.password",
-    "settings.configSync.errors.limit",
-    "settings.configSync.errors.unknown",
-  ];
-
-  for (const key of keys) {
-    assert.notEqual(turkish[key], english[key], `${key} must not fall back to English`);
+test("Jev password visibility labels stay localized", () => {
+  assert.equal(english["settings.showPassword"], "Show password");
+  assert.equal(english["settings.hidePassword"], "Hide password");
+  assert.equal(turkish["settings.showPassword"], "Parolayı göster");
+  assert.equal(turkish["settings.hidePassword"], "Parolayı gizle");
+  for (const catalog of Object.values(catalogs)) {
+    const messages = flattenCatalog(catalog);
+    assert.ok(messages["settings.showPassword"]);
+    assert.ok(messages["settings.hidePassword"]);
+    assert.equal(messages["settings.nav.sync"], undefined);
   }
 });
 
