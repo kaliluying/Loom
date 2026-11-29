@@ -1,11 +1,12 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { TFunction } from "i18next";
-import { IconWaveform } from "../../../components/icons";
+import { IconClose, IconPlay, IconSettings, IconWaveform } from "../../../components/icons";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
-import { TooltipButton } from "../../../components/ui";
+import { Button, Checkbox, TooltipButton } from "../../../components/ui";
 import { PortalVisibilityContext } from "../../../lib/portal-visibility";
 import { getLiveCallController } from "./live-call-controller";
 import { hasUnconfirmedMediaRelease, liveVoiceMode } from "./live-voice-presentation";
+import { openLiveVoiceSettings } from "./live-voice-navigation";
 import { LiveVoicePreparation } from "./LiveVoicePreparation";
 import "../../../styles/voice.css";
 
@@ -58,7 +59,18 @@ export function LiveVoiceControls({ t, workSessionId }: {
         </TooltipButton>
       )}
     >
-      <LiveVoicePreparation t={t} status={snapshot.status} workSessionId={workSessionId} onClose={close} />
+      <LiveVoicePreparation
+        t={t}
+        status={snapshot.status}
+        workSessionId={workSessionId}
+        onClose={close}
+        onOpenSettings={openLiveVoiceSettings}
+        onStart={(input) => { void getLiveCallController().start({ ...(input.workSessionId ? { workTarget: { workSessionId: input.workSessionId } } : {}), shareSelectedSessionContext: input.shareSelectedSessionContext }).catch(() => undefined); }}
+        closeButton={<TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.close")} onClick={close}><IconClose size={15} aria-hidden="true" /></TooltipButton>}
+        settingsButton={(onClick) => <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("errors.action.openSettings")} onClick={onClick}><IconSettings size={16} aria-hidden="true" /></TooltipButton>}
+        checkbox={({ checked, label, onChange }) => <Checkbox checked={checked} label={label} onChange={(event) => onChange(event.currentTarget.checked)} />}
+        startButton={({ disabled, onClick, label }) => <Button type="button" variant="primary" className="live-voice-start" disabled={disabled} onClick={onClick}><IconPlay size={16} aria-hidden="true" />{label}</Button>}
+      />
     </AnchoredMenu>
   );
 }

@@ -63,27 +63,27 @@ export function LiveVoiceCallBar({
         </div>
         <div className="live-voice-call-actions">
           {mode === "connecting" ? (
-            {iconButton({ tooltip: t("common.cancel"), onClick: onCancel, icon: icon("close") })}
+            iconButton({ tooltip: t("common.cancel"), onClick: onCancel, icon: icon("close") })
           ) : null}
           {mode === "connected" || mode === "reconnecting" ? (
             <>
               {call?.playbackBlocked ? (
-                {iconButton({ tooltip: t("liveVoice.resumePlayback"), className: "live-voice-resume", disabled: actionPending === "playback", onClick: onResume, icon: icon("volume") })}
+                iconButton({ tooltip: t("liveVoice.resumePlayback"), className: "live-voice-resume", disabled: actionPending === "playback", onClick: onResume, icon: icon("volume") })
               ) : null}
               {mode === "connected" ? (
-                {iconButton({ tooltip: t(unmute ? "liveVoice.unmute" : "liveVoice.mute"), className: unmute ? "live-voice-muted" : undefined, pressed: call?.muted ?? true, disabled: actionPending === "mute", onClick: onMute, icon: icon(unmute ? "micOff" : "mic") })}
+                iconButton({ tooltip: t(unmute ? "liveVoice.unmute" : "liveVoice.mute"), className: unmute ? "live-voice-muted" : undefined, pressed: call?.muted ?? true, disabled: actionPending === "mute", onClick: onMute, icon: icon(unmute ? "micOff" : "mic") })
               ) : null}
               {iconButton({ tooltip: t("liveVoice.end"), className: "live-voice-end", onClick: onEnd, icon: icon("phoneOff") })}
             </>
           ) : null}
           {(mode === "connected" || mode === "reconnecting" || mode === "idle") && call ? (
-            {iconButton({ tooltip: t("liveVoice.details"), buttonRef: detailsRef, expanded: detailsOpen, onClick: onDetails, icon: icon("info") })}
+            iconButton({ tooltip: t("liveVoice.details"), buttonRef: detailsRef, expanded: detailsOpen, onClick: onDetails, icon: icon("info") })
           ) : null}
           {mode === "idle" ? (
             <>
               {iconButton({ tooltip: t("errors.action.openSettings"), onClick: onSettings, icon: icon("settings") })}
               {issue?.code !== "LIVE_MEDIA_RELEASE_UNCONFIRMED" ? (
-                {iconButton({ tooltip: t("errors.action.dismiss"), onClick: onDismiss, icon: icon("close") })}
+                iconButton({ tooltip: t("errors.action.dismiss"), onClick: onDismiss, icon: icon("close") })
               ) : null}
             </>
           ) : null}

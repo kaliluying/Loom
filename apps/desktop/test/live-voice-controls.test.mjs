@@ -66,6 +66,8 @@ test("Live Voice separates idle entry and compact call presentation", async (t) 
   const renderBar = (next, issue = liveVoiceIssue(next)) => renderToStaticMarkup(React.createElement(LiveVoiceCallBar, {
     t: translate, snapshot: next, issue, detailsOpen: false, detailsRef: { current: null }, actionPending: null,
     onCancel() {}, onMute() {}, onEnd() {}, onDetails() {}, onResume() {}, onSettings() {}, onDismiss() {},
+    icon: (name) => React.createElement("span", { "data-icon": name }),
+    iconButton: ({ tooltip, onClick, icon, className, disabled, pressed, expanded }) => React.createElement("button", { type: "button", "aria-label": tooltip, onClick, className, disabled, "aria-pressed": pressed, "aria-expanded": expanded }, icon),
   }));
 
   await t.test("disabled hides both the voice and work entry", async () => {
