@@ -70,8 +70,6 @@ export default defineConfig({
           "electron-updater",
           "jiti",
           "jiti/static",
-          "@picovoice/pvrecorder-node",
-          "transcribe-cpp",
         ],
         input: {
           index: resolve(__dirname, "electron/main/entry.ts"),

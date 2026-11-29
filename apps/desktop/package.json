@@ -31,9 +31,7 @@
     "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
-    "@picovoice/pvrecorder-node": "1.2.9",
-    "electron-updater": "^6.8.9",
-    "transcribe-cpp": "0.2.2"
+    "electron-updater": "^6.8.9"
   },
   "devDependencies": {
     "@grpc/grpc-js": "^1.14.0",
@@ -47,7 +45,6 @@
     "@pi-desktop/plugin-devkit": "workspace:*",
     "@pi-desktop/plugin-sdk": "workspace:*",
     "@pi-desktop/shared": "workspace:*",
-    "@pi-desktop/voice-runtime": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
@@ -242,13 +239,8 @@
       ]
     },
     "asarUnpack": [
-      "node_modules/transcribe-cpp/**/*.node",
-      "node_modules/transcribe-cpp/**/bin/**",
-      "node_modules/@transcribe-cpp/**",
       "node_modules/koffi/**",
-      "node_modules/@koromix/**",
-      "node_modules/@picovoice/pvrecorder-node/**/*.node",
-      "node_modules/@picovoice/pvrecorder-node/**/lib/**"
+      "node_modules/@koromix/**"
     ],
     "asar": {
       "smartUnpack": false
