@@ -23,7 +23,7 @@ import {
   type SpeechHttpCall,
   type SpeechHttpResult,
   type SpeechJob,
-} from "@pi-desktop/agent-runtime";
+} from "@pi-desktop/voice";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
