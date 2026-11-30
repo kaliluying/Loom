@@ -2393,20 +2393,6 @@ speech/synthesize({ sessionId?, text, voice?, format? }) -> { path, mimeType, da
 Host speech is independent of chat. Bindings live on `AppSettings.speech`.
 Audio bytes never enter the renderer. See spec `20-speech.md`.
 
-### app/openFeedback (D313)
-
-```ts
-app/openFeedback() -> { ok: true }
-```
-
-Electron Main builds a fixed GitHub bug-form URL
-(`https://github.com/vastsa/PI-Desktop/issues/new?template=bug_report.yml`)
-and opens it with `shell.openExternal`. Query fields `app-version`, `os`, and
-`environment` are filled from Main-owned version info. The renderer cannot
-supply a URL. Construction that leaves that origin or template is rejected.
-This channel does not cross into Python Host and does not change the host RPC
-protocol version.
-
 ## 13d. Local MCP control API (D370)
 
 PI-Desktop can expose a local automation surface for an external Agent without

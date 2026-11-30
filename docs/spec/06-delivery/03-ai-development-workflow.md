@@ -254,8 +254,7 @@ fields.
 
 - **Bug report** requires: description, reproduction steps, expected behavior,
   actual behavior, app version, and OS. Logs, extra environment, and
-  screenshots are optional. Settings → Info prefills version, OS, and
-  environment when opened from the app (D313).
+  screenshots are optional.
 - **Feature request** requires: problem and proposed change. Alternatives and
   extra context are optional.
 

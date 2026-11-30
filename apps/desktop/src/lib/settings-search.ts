@@ -271,7 +271,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     keywordKeys: [
       "settings.application",
       "settings.logs",
-      "settings.feedback",
       "updates.releaseNotes",
       "settings.developer",
       "settings.developerMode",

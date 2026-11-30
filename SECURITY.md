@@ -5,9 +5,8 @@ security reports seriously and appreciate responsible disclosure.
 
 ## Supported Versions
 
-Security fixes are provided for the latest release published on the
-[GitHub Releases page](https://github.com/vastsa/PI-Desktop/releases). Older
-releases and development builds may not receive security fixes.
+Security fixes are provided for the latest published release. Older releases
+and development builds may not receive security fixes.
 
 ## Reporting a Vulnerability
 

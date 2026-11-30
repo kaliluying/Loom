@@ -54,12 +54,10 @@ const copy = computed(() =>
         localTitle: '本地优先。',
         localBody: '项目、会话、设置默认留在本地。无强制账号，无强制中转。凭据进系统钥匙串，模型请求直达你的供应商。',
         stepsTitle: '四步开始。',
-        steps: ['下载安装', '连接模型', '打开项目', '开始工作'],
+        steps: ['安装', '连接模型', '打开项目', '开始工作'],
         ctaTitle: '把 Agent\n放进工作台。',
         ctaBody: 'macOS · Windows · Linux',
-        download: '立即下载',
         docs: '使用文档',
-        downloadHref: 'https://github.com/vastsa/PI-Desktop/releases/latest',
         docsHref: '/zh-CN/guide/',
       }
     : {
@@ -110,12 +108,10 @@ const copy = computed(() =>
         localBody:
           'Projects, sessions, and settings stay local by default. No mandatory account. No mandatory relay. Credentials live in the OS keychain. Model requests go straight to your provider.',
         stepsTitle: 'Four steps.',
-        steps: ['Download', 'Connect a model', 'Open a project', 'Start working'],
+        steps: ['Install', 'Connect a model', 'Open a project', 'Start working'],
         ctaTitle: 'Put agents\nin a workspace.',
         ctaBody: 'macOS · Windows · Linux',
-        download: 'Download',
         docs: 'Documentation',
-        downloadHref: 'https://github.com/vastsa/PI-Desktop/releases/latest',
         docsHref: '/guide/',
       }
 )
@@ -189,8 +185,7 @@ const copy = computed(() =>
       </h2>
       <p class="finale__body">{{ copy.ctaBody }}</p>
       <div class="finale__actions">
-        <a class="pill pill--solid" :href="copy.downloadHref">{{ copy.download }}</a>
-        <a class="pill pill--ghost" :href="copy.docsHref">{{ copy.docs }}</a>
+        <a class="pill pill--solid" :href="copy.docsHref">{{ copy.docs }}</a>
       </div>
     </section>
   </div>

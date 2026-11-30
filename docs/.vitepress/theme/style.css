@@ -771,16 +771,6 @@ body {
   background: #0077ed;
 }
 
-.pill--ghost {
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: var(--chalk);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.pill--ghost:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
 /* ——— Responsive ——— */
 
 @media (max-width: 959px) {

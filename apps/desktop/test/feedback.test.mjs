@@ -1,32 +1,13 @@
-import { readSettingsSource, readMainSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [
-  bugTemplate,
-  featureTemplate,
-  configTemplate,
-  protocolSource,
-  mainSource,
-  apiSource,
-  settingsSource,
-  settingsSearchSource,
-  enSource,
-  zhSource,
-] = await Promise.all([
+const [bugTemplate, featureTemplate, configTemplate] = await Promise.all([
   read("../../../.github/ISSUE_TEMPLATE/bug_report.yml"),
   read("../../../.github/ISSUE_TEMPLATE/feature_request.yml"),
   read("../../../.github/ISSUE_TEMPLATE/config.yml"),
-  read("../../../packages/shared/src/protocol.ts"),
-  readMainSource(),
-  read("../src/lib/api.ts"),
-  readSettingsSource(),
-  read("../src/lib/settings-search.ts"),
-  read("../../../packages/i18n/src/locales/en/index.ts"),
-  read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
 ]);
 
 function requiredField(source, id) {
@@ -63,19 +44,16 @@ test("feature request form requires a problem and a proposal", () => {
   assert.match(featureTemplate, /labels:\s*\[["']enhancement["']\]/);
 });
 
-test("Settings Info exposes a Main-owned GitHub feedback action", () => {
-  assert.match(protocolSource, /appOpenFeedback:\s*"pi-desktop\/app\/openFeedback"/);
-  assert.match(mainSource, /IPC\.invoke\.appOpenFeedback/);
-  assert.match(mainSource, /buildBugReportUrl\(/);
-  assert.match(mainSource, /assertFeedbackIssueUrl\(/);
-  assert.match(mainSource, /await safeOpenExternal\(url\)/);
-  assert.match(apiSource, /openFeedback:\s*\(\)\s*=>\s*invoke\(IPC\.invoke\.appOpenFeedback\)/);
-  assert.match(settingsSource, /t\("settings\.feedback"\)/);
-  assert.match(settingsSource, /api\.openFeedback\(\)/);
-  assert.match(settingsSearchSource, /"settings\.feedback"/);
-  for (const source of [enSource, zhSource]) {
-    assert.match(source, /feedback:/);
-    assert.match(source, /feedbackDesc:/);
-    assert.match(source, /openFeedback:/);
+test("public project entry points omit upstream downloads and issue reporting", async () => {
+  const paths = [
+    "README.md",
+    "README.zh-CN.md",
+    "docs/index.md",
+    "docs/zh-CN/index.md",
+    "docs/.vitepress/theme/components/HomeModules.vue",
+  ];
+  const sources = await Promise.all(paths.map((path) => read(`../../../${path}`)));
+  for (const [index, source] of sources.entries()) {
+    assert.doesNotMatch(source, /github\.com\/vastsa\/PI-Desktop\/(?:releases|issues)\b/i, paths[index]);
   }
 });

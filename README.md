@@ -12,8 +12,6 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 <br />
 
-[![Release](https://img.shields.io/github/v/release/vastsa/PI-Desktop?label=release)](https://github.com/vastsa/PI-Desktop/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/vastsa/PI-Desktop/total?label=downloads)](https://github.com/vastsa/PI-Desktop/releases)
 [![Stars](https://img.shields.io/github/stars/vastsa/PI-Desktop?style=flat\&label=stars)](https://github.com/vastsa/PI-Desktop/stargazers)
 [![CI](https://github.com/vastsa/PI-Desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/vastsa/PI-Desktop/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/vastsa/PI-Desktop)](LICENSE)
@@ -21,7 +19,6 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 <br />
 
-**[Download](https://github.com/vastsa/PI-Desktop/releases/latest)** ·
 [Documentation](https://pi-docs.aiuo.net/) ·
 [Build a Plugin](docs/plugin-development.md) ·
 [Screenshots](docs/guide/screenshots.md) ·
@@ -521,7 +518,7 @@ Execution
 
 ### 01
 
-**Download**
+**Install**
 
 Install PI-Desktop
 
@@ -559,14 +556,6 @@ Agent / Plan / Goal
 
 </tr>
 </table>
-
-<div align="center">
-
-### [Download PI-Desktop →](https://github.com/vastsa/PI-Desktop/releases/latest)
-
-**macOS · Linux**
-
-</div>
 
 ### Packages
 
@@ -698,8 +687,6 @@ For standalone capabilities, consider one question first:
 
 Keep the Core focused. Let the ecosystem grow.
 
-**[Report an Issue](https://github.com/vastsa/PI-Desktop/issues/new/choose)** ·
-[Open Issues](https://github.com/vastsa/PI-Desktop/issues) ·
 [Build a Plugin](docs/plugin-development.md)
 
 ---
@@ -754,7 +741,6 @@ See [LICENSE](LICENSE) for details.
 
 <br />
 
-**[Download](https://github.com/vastsa/PI-Desktop/releases/latest)** ·
 [Documentation](https://pi-docs.aiuo.net/) ·
 [Build a Plugin](docs/plugin-development.md)
 

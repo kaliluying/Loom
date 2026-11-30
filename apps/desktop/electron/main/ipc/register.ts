@@ -96,7 +96,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     settleComposerSuggestion,
     getPluginLauncherWindow,
     togglePluginLauncher,
-    safeOpenExternal,
     dataDir,
     activeTurns,
     completionNoticeTurns,
@@ -233,7 +232,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     getPluginLauncherWindow,
     togglePluginLauncher,
-    safeOpenExternal,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({

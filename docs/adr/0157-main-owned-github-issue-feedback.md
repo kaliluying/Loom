@@ -1,6 +1,6 @@
 # ADR 0157: Main-owned GitHub issue feedback
 
-- Status: Accepted
+- Status: Historical. Loom retired the in-app feedback action and its IPC channel. The repository issue forms remain available.
 - Date: 2026-09-05
 - Deciders: PI-Desktop core
 - Related: D120, D313, ADR 0022

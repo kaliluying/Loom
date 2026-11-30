@@ -4149,24 +4149,6 @@ IPC 请求无法关闭。
 - **里程碑**：M6+
 - **状态**：工作流脚本/单元已覆盖；每次发布仍需在干净机器上验证（适用变更合入前需在具备条件的环境中运行 E2E）
 
-#### E2E-212：GitHub Release 启动 CNB 镜像流水线
-
-- **前提条件**：`vastsa/PI-Desktop` 已配置仓库密钥 `CNB_MIRROR_TOKEN`；
-  `aixk/Pi-Desktop` 上的 CNB 流水线监听 `api_trigger_mirror`；已有带上传
-  工件的 GitHub Release 标签（例如 `vX.Y.Z`）。
-- **步骤**：1) 发布或编辑该 GitHub Release，或对 `mirror-to-cnb.yml` 传入
-  同一标签手动运行。2) 检查 Actions 日志中的解析标签以及对
-  `api.cnb.cool` 的 POST。3) 确认 CNB 流水线以该标签作为 `MIRROR_TAGS` 启动。
-- **预期**：作业仅在 `vastsa/PI-Desktop` 上运行。没有 `vX.Y.Z` 标签的手动
-  运行会在调用 CNB 之前失败。缺少 `CNB_MIRROR_TOKEN` 时失败退出。JSON
-  请求体由 `jq` 构造（不是 YAML 字符串插值）。GitHub Release 工件和更新源
-  不变；CNB 只是同一标签的镜像。
-- **链接规格**：`06-delivery/06-release-runbook.md`
-- **验收**：质量（发布镜像）
-- **里程碑**：M6+
-- **状态**：源合同已覆盖（`ci-workflow.test.mjs`）；实际启动 CNB 仍为操作
-  验证（除非明确要求，否则不要在本地跑 E2E）
-
 #### E2E-092：打包的运行时是独立的，没有重复的依赖项
 
 - **先决条件**：本机 macOS arm64 和 Intel x64 及 Linux x64
@@ -5990,7 +5972,7 @@ eleven-tool-round desktop paths are verified by
 | M2（输入法斜杠别名） | E2E-255 |
 | M5（Skill 常驻） | E2E-254 |
 | M6 | E2E-104、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-111、E2E-112、E2E-113、E2E-114、E2E-115、E2E-116、E2E-117、 E2E-118、E2E-119、E2E-120、E2E-103 |
-| M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-212、E2E-213、E2E-214、E2E-215、E2E-216、E2E-257、E2E-SETTINGS-inline-capability-imports、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-213、E2E-214、E2E-215、E2E-216、E2E-257、E2E-SETTINGS-inline-capability-imports、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
 | M6+（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+（已选模型顺序） | E2E-MODEL-selected-order-persists |
 | M6+（MCP 服务器超时覆盖） | E2E-261 |
@@ -7503,16 +7485,15 @@ eleven-tool-round desktop paths are verified by
 - **里程碑**：M5
 - **状态**：单元已覆盖（Python Host `tools` 测试）
 
-#### E2E-176：设置 → 信息打开预填的 GitHub bug 表单
+#### E2E-176：设置 → 信息保留本地诊断入口并移除上游反馈
 
-- **前提条件**：可以打开设置；本机可以启动系统浏览器。
-- **步骤**：1）打开设置 → 信息。2）确认「应用」行显示当前版本。3）用设置搜索查找「问题反馈」。4）点击「打开 GitHub」。
-- **预期**：该行可被设置搜索索引，并停留在信息页。动作调用 `pi-desktop/app/openFeedback`，渲染器不提供 URL。Main 打开 `https://github.com/vastsa/PI-Desktop/issues/new`，带 `template=bug_report.yml`，并预填 `app-version`、`os` 和 `environment`。GitHub bug 表单仍要求描述、复现步骤、预期、实际、版本和操作系统；空白 issue 保持禁用。
-- **链接规格**：`04-ux/06-settings-ia.md`、`03-runtime/01-ipc-protocol.md`、
-  `06-delivery/03-ai-development-workflow.md`、`08-meta/decisions-log.md`（D313）、ADR 0157
+- **前提条件**：可以在隔离桌面测试环境中打开设置。
+- **步骤**：1）打开设置 → 信息。2）确认「打开日志」存在，并打开发版日志。3）在英文设置界面搜索「Report a problem」。
+- **预期**：「打开日志」可用，随包发行记录显示已安装版本。信息页没有上游反馈操作，设置搜索无结果。桌面 IPC 白名单移除了旧反馈通道。
+- **链接规格**：`04-ux/06-settings-ia.md`、`08-meta/decisions-log.md`（D313）。
 - **验收**：H（诊断）、质量
 - **里程碑**：M6+
-- **状态**：单元/源码契约已覆盖（`github-feedback.test.ts`、`feedback.test.mjs`）；渲染桌面旅程仍待补（除非用户明确要求，否则不要在本地跑 E2E）
+- **状态**：由 `test:e2e:settings-scroll` 和 `protocol.test.ts` 覆盖。
 
 #### E2E-177：切换仍在运行的长会话时，最新提示仍留在视野里
 
@@ -7670,7 +7651,7 @@ eleven-tool-round desktop paths are verified by
   `07-plugins/03-plugin-api.md`、ADR 0109、ADR 0168、`08-meta/decisions-log.md`（D330）
 - **验收**：安全
 - **里程碑**：M5
-- **状态**：单元已覆盖（`safe-open-external.test.mjs`、`feedback.test.mjs`）；完整 UI
+- **状态**：单元已覆盖（`safe-open-external.test.mjs`）；完整 UI
   旅程仍为草稿（除非用户明确要求，否则不要在本地跑 E2E）
 
 #### E2E-187：历史附件与本地 Markdown 图片内联显示

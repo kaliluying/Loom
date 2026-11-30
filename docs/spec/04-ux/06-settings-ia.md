@@ -224,7 +224,7 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   browser when set to Default OS browser. Plugin/settings clicks that want
   the work panel return to chat first so the dock is visible, without
   recording a navigation hop; a missing session falls back to the OS
-  browser. Workspace HTML preview, BrowserPreview, OAuth, and Feedback
+  browser. Workspace HTML preview, BrowserPreview, and OAuth
   keep their existing destinations. Context
   usage display controls whether the composer toolbar context ring and its
   popover lead with the remaining or the used capacity figure; the default
@@ -845,10 +845,6 @@ system while preserving their different data ownership:
 
 ### Info
 - app/host/protocol versions + open logs
-- **Report a problem** row: one action opens the GitHub bug issue form in
-  the system browser. Electron Main owns the URL (`pi-desktop/app/openFeedback`),
-  prefills app version, OS, and environment from Main-owned version info, and
-  never accepts a renderer-supplied destination (D313 / ADR 0157)
 - Release notes opens the bundled, localized release history in newest-first
   order and marks the installed version when it has a catalog entry.
 - **Developer** card:
@@ -961,8 +957,8 @@ system while preserving their different data ownership:
 25. Toggling one capability leaves every other row interactive, does not
     replace the list with skeletons, and restores the previous switch position
     if the host rejects the change
-26. Info exposes a Report a problem action that opens the GitHub bug form
-    with version and OS filled in; Settings search indexes the row
+26. Info offers local logs and bundled release notes. The retired upstream
+    feedback action is absent from Info and Settings search.
 27. The Skills page Market view browses public-HTTPS catalogs, previews
     the assembled document, and installs only through `skills.create`; oversized
     expanded documents are refused and source badges follow `sourceId`

@@ -857,7 +857,6 @@ function registerIpc() {
       pluginServices.composerSuggestion.settle(answer),
     getPluginLauncherWindow: () => mainState.pluginLauncherWindow,
     togglePluginLauncher,
-    safeOpenExternal,
     dataDir,
     activeTurns,
     completionNoticeTurns,

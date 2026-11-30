@@ -107,6 +107,13 @@ async function scroll() {
 }
 async function exerciseLocalReleaseNotes() {
   await select("Info");
+  assert(!pane().textContent?.includes("Report a problem"), "Info must omit upstream feedback");
+  assert(!pane().textContent?.includes("Open GitHub"), "Info must omit the upstream GitHub action");
+  assert([...pane().querySelectorAll("button")].some((button) => button.textContent?.trim() === "Open logs"),
+    "Info must still offer local logs");
+  await setSettingsSearch("Report a problem");
+  assert(document.querySelector(".settings-nav-empty"), "Settings search must omit upstream feedback");
+  await setSettingsSearch("");
   assert(!pane().textContent?.includes("Check for updates"), "Info must omit the update check");
   assert(!pane().textContent?.includes("Update behavior"), "Info must omit the update preference");
   const trigger = [...pane().querySelectorAll("button")]
@@ -125,7 +132,7 @@ async function exerciseLocalReleaseNotes() {
   assert(!document.querySelector(".release-notes-dialog"), "Escape must close the release notes");
   assert(document.activeElement === trigger, "Closing release notes must restore focus to the trigger");
   assert(updateChannels.length === 0, `Info must never access updater IPC: ${updateChannels.join(", ")}`);
-  return { localReleaseNotes: true, updateChannels };
+  return { localReleaseNotes: true, upstreamFeedbackRemoved: true, updateChannels };
 }
 
 async function exerciseBrazilianPortuguese() {

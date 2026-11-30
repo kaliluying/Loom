@@ -1650,27 +1650,6 @@ identify the platform validation still needed.
 - **Status**: Workflow script/unit-covered; clean-machine journey required for
   each release (run only in a capable environment when this surface changes)
 
-#### E2E-212: GitHub Release starts the CNB mirror pipeline
-
-- **Preconditions**: Repository secret `CNB_MIRROR_TOKEN` is configured on
-  `vastsa/PI-Desktop`; the CNB pipeline at `aixk/Pi-Desktop` listens for
-  `api_trigger_mirror`; a GitHub Release tag such as `vX.Y.Z` exists with
-  uploaded artifacts.
-- **Steps**: 1) Publish or edit that GitHub Release, or dispatch
-  `mirror-to-cnb.yml` with the same tag. 2) Inspect the Actions log for the
-  resolved tag and the POST to `api.cnb.cool`. 3) Confirm the CNB pipeline
-  starts with `MIRROR_TAGS` equal to that tag.
-- **Expected**: The job runs only on `vastsa/PI-Desktop`. Manual dispatch
-  without a `vX.Y.Z` tag fails before calling CNB. A missing
-  `CNB_MIRROR_TOKEN` fails closed. The JSON body is built with `jq` (not
-  YAML string interpolation). GitHub Release artifacts and updater feeds are
-  unchanged; CNB is a mirror of the same tag.
-- **Specs linked**: `06-delivery/06-release-runbook.md`
-- **Acceptance**: Quality (release mirroring)
-- **Milestone**: M6+
-- **Status**: Source-contract covered (`ci-workflow.test.mjs`); live CNB
-  start remains operator validation (run only in a capable environment when this surface changes)
-
 ### Boot & Healthcheck
 
 #### E2E-001: App launches and shows main window
@@ -11031,7 +11010,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | M2 (IME slash alias) | E2E-255 |
 | M5 (Skill residency) | E2E-254 |
 | M6 | E2E-104, E2E-105, E2E-106, E2E-107, E2E-108, E2E-109, E2E-110, E2E-111, E2E-112, E2E-113, E2E-114, E2E-115, E2E-116, E2E-117, E2E-118, E2E-119, E2E-120, E2E-103, E2E-172 |
-| M6+ | E2E-121, E2E-122, E2E-148, E2E-150, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-160, E2E-161, E2E-162, E2E-163, E2E-166, E2E-168, E2E-173, E2E-174, E2E-176, E2E-179, E2E-196a, E2E-196b, E2E-196c, E2E-198, E2E-199, E2E-200, E2E-202, E2E-203, E2E-205, E2E-209, E2E-SETTINGS-inline-capability-imports, E2E-210, E2E-UPDATE-preference-and-once-only-reminder, E2E-212, E2E-213, E2E-214, E2E-215, E2E-216, E2E-218, E2E-259, E2E-219, E2E-257, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-PLUGIN-fs-root-follows-the-calling-session, E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ | E2E-121, E2E-122, E2E-148, E2E-150, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-160, E2E-161, E2E-162, E2E-163, E2E-166, E2E-168, E2E-173, E2E-174, E2E-176, E2E-179, E2E-196a, E2E-196b, E2E-196c, E2E-198, E2E-199, E2E-200, E2E-202, E2E-203, E2E-205, E2E-209, E2E-SETTINGS-inline-capability-imports, E2E-210, E2E-UPDATE-preference-and-once-only-reminder, E2E-213, E2E-214, E2E-215, E2E-216, E2E-218, E2E-259, E2E-219, E2E-257, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-PLUGIN-fs-root-follows-the-calling-session, E2E-SUBAGENT-resume-a-settled-delegation |
 | M6+ (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+ (Selected model order) | E2E-MODEL-selected-order-persists |
 | M6+ (MCP server timeout override) | E2E-261 |
@@ -14032,27 +14011,18 @@ are withdrawn with ADR 0165.
 - **Milestone**: M5
 - **Status**: Unit-covered (host-core `tools` tests)
 
-#### E2E-176: Settings Info opens a prefilled GitHub bug form
+#### E2E-176: Settings Info shows local diagnostics without upstream feedback
 
-- **Preconditions**: Settings can be opened; the machine can launch a system
-  browser.
-- **Steps**: 1) Open Settings → Info. 2) Confirm the Application row shows the
-  current app version. 3) Search settings for the Report a problem label.
-  4) Activate Open GitHub.
-- **Expected**: The row is indexed by Settings search and stays on Info. The
-  action calls `pi-desktop/app/openFeedback` with no URL from the renderer.
-  Main opens `https://github.com/vastsa/PI-Desktop/issues/new` with
-  `template=bug_report.yml` and prefills `app-version`, `os`, and
-  `environment`. The GitHub bug form still requires description, reproduction
-  steps, expected, actual, version, and OS; blank issues remain disabled.
-- **Specs linked**: `04-ux/06-settings-ia.md`, `03-runtime/01-ipc-protocol.md`,
-  `06-delivery/03-ai-development-workflow.md`, `08-meta/decisions-log.md`
-  (D313), ADR 0157
+- **Preconditions**: Settings can be opened in the isolated desktop fixture.
+- **Steps**: 1) Open Settings → Info. 2) Check for the Open logs action and
+  open Release notes. 3) Search Settings for Report a problem.
+- **Expected**: Open logs is available and bundled release notes show the
+  installed version. Info has no feedback action, and the search has no results.
+  The desktop IPC allowlist excludes the retired feedback channel.
+- **Specs linked**: `04-ux/06-settings-ia.md`, `08-meta/decisions-log.md` (D313).
 - **Acceptance**: H (diagnostics), Quality
 - **Milestone**: M6+
-- **Status**: Unit/source-contract covered (`github-feedback.test.ts`,
-  `feedback.test.mjs`); rendered desktop journey remains pending
-  (run only in a capable environment when this surface changes)
+- **Status**: Covered by `test:e2e:settings-scroll` and `protocol.test.ts`.
 
 #### E2E-177: Switching a long running session keeps the newest prompt in view
 
@@ -14504,8 +14474,7 @@ are withdrawn with ADR 0165.
   ADR 0109, ADR 0168, `08-meta/decisions-log.md` (D330)
 - **Acceptance**: Security
 - **Milestone**: M5
-- **Status**: Unit-covered (`safe-open-external.test.mjs`,
-  `feedback.test.mjs`); full UI journey Draft (run only in a capable environment when this surface changes)
+- **Status**: Unit-covered (`safe-open-external.test.mjs`); full UI journey Draft (run only in a capable environment when this surface changes)
 
 #### E2E-186: Token usage dashboard is plugin-owned; host still stores turn totals
 
@@ -14838,7 +14807,7 @@ are withdrawn with ADR 0165.
   - Plugin/settings clicks that want the work panel return to chat so the
     dock is visible, without recording a navigation hop. A missing session
     falls back to the OS browser.
-  - Workspace HTML preview, BrowserPreview, OAuth, and Feedback keep their
+  - Workspace HTML preview, BrowserPreview, and OAuth keep their
     existing destinations.
 - **Specs linked**: `04-ux/06-settings-ia.md`,
   `04-ux/08-component-spec.md` §8.3, `03-runtime/01-ipc-protocol.md`,
