@@ -347,6 +347,39 @@ def test_desktop_rpc_migrates_core_session_calls_and_rejects_unknown_calls():
             assert json.loads(result.result_json) == {"updated": True}
             assert (await client.GetSession(pb.GetSessionRequest(session_id=session.id), metadata=AUTH)).title == "Migrated"
 
+            for placeholder in ("新建任务", "new task", "New task", "neue aufgabe", "nouvelle tâche"):
+                localized = await client.CreateSession(
+                    pb.CreateSessionRequest(project_root=str(root), title=placeholder),
+                    metadata=AUTH,
+                )
+                derived = await client.ExecuteDesktopRpc(
+                    pb.DesktopRpcRequest(
+                        method="session.deriveTitle",
+                        params_json=json.dumps({"id": localized.id, "title": "Fix login bug"}),
+                    ),
+                    metadata=AUTH,
+                )
+                assert json.loads(derived.result_json) == {"updated": True}, placeholder
+                assert (
+                    await client.GetSession(pb.GetSessionRequest(session_id=localized.id), metadata=AUTH)
+                ).title == "Fix login bug"
+
+            custom = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root), title="Custom Title"),
+                metadata=AUTH,
+            )
+            skipped = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(
+                    method="session.deriveTitle",
+                    params_json=json.dumps({"id": custom.id, "title": "Should not overwrite"}),
+                ),
+                metadata=AUTH,
+            )
+            assert json.loads(skipped.result_json) == {"updated": False}
+            assert (
+                await client.GetSession(pb.GetSessionRequest(session_id=custom.id), metadata=AUTH)
+            ).title == "Custom Title"
+
             todo = await client.ExecuteDesktopRpc(
                 pb.DesktopRpcRequest(method="todos.get", params_json=json.dumps({"sessionId": session.id})),
                 metadata=AUTH,

@@ -22,6 +22,31 @@ GEN_UI_MAX_FRAGMENT_BYTES = 2 * 1024 * 1024
 GEN_UI_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 GEN_UI_FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.html")
 TASK_PERMISSION_MODES = ("ask", "accept-edits", "auto", "inherit")
+# Keep in sync with apps/desktop/src/lib/session-title-utils.ts LEGACY_DEFAULT_TITLES.
+DEFAULT_SESSION_TITLES = frozenset({
+    "",
+    "untitled session",
+    "new session",
+    "新建会话",
+    "new task",
+    "new chat",
+    "新建任务",
+    "新对话",
+    "新建任務",
+    "新對話",
+    "새 작업",
+    "새 채팅",
+    "tarefa sem título",
+    "nova conversa",
+    "yeni görev",
+    "yeni sohbet",
+    "neue aufgabe",
+    "nouvelle tâche",
+    "nueva tarea",
+    "neuer chat",
+    "nuevo chat",
+    "nouvelle discussion",
+})
 
 
 class DesktopRpcMixin:
@@ -380,7 +405,7 @@ class DesktopRpcMixin:
                 raise ValueError("id and title are required")
             with self._lock, self._connection:
                 row = self.get_session(session_id)
-                if row["title"] not in {"Untitled session", "New session", "新建会话"}:
+                if (row["title"] or "").strip().lower() not in DEFAULT_SESSION_TITLES:
                     return {"updated": False}
                 self._connection.execute(
                     "UPDATE sessions SET title = ?, updated_at_ms = ? WHERE id = ?",

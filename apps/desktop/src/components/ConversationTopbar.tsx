@@ -25,13 +25,8 @@ import {
   IconNewSession,
   IconSearch,
 } from "./icons";
+import { isDefaultSessionTitle } from "../lib/session-title-utils";
 import { TooltipButton } from "./ui";
-
-function isDefaultSessionTitle(title?: string | null) {
-  const trimmed = (title || "").trim().toLowerCase();
-  if (!trimmed) return true;
-  return ["new task", "new chat", "新建任务", "新对话"].includes(trimmed);
-}
 
 export function ConversationTopbar({
   sidebarCollapsed,

@@ -57,11 +57,25 @@ test("the fallback only fires for a still-untitled session the owning host can t
   assert.match(queueSlice, /if \(!isDefaultSessionTitle\(nextTitle\)\)/);
 });
 
-test("the fallback travels through the existing IPC bridge", () => {
+test("the fallback travels through the existing IPC bridge", async () => {
   assert.match(protocol, /sessionDeriveTitle: "pi-desktop\/session\/deriveTitle"/);
   assert.match(api, /invoke<\{ updated: boolean \}>\(IPC\.invoke\.sessionDeriveTitle, id, title\)/);
   assert.match(main, /handle\(IPC\.invoke\.sessionDeriveTitle/);
   assert.match(main, /host\.call\("session\.deriveTitle", \{ id, title \}\)/);
+
+  const pythonRpc = await read("../../python-host/pi_host/rpc.py");
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const untitled = String(catalog?.chat?.untitledTask ?? "").trim().toLowerCase();
+    const newChat = String(catalog?.nav?.newChat ?? "").trim().toLowerCase();
+    assert.ok(
+      untitled && pythonRpc.includes(`"${untitled}"`),
+      `python-host rpc.py DEFAULT_SESSION_TITLES missing ${locale} chat.untitledTask (${untitled})`,
+    );
+    assert.ok(
+      newChat && pythonRpc.includes(`"${newChat}"`),
+      `python-host rpc.py DEFAULT_SESSION_TITLES missing ${locale} nav.newChat (${newChat})`,
+    );
+  }
 });
 
 test("automatic AI titles stay plugin-owned", () => {
