@@ -686,10 +686,11 @@
    spaced by its gap. */
 .activity-marker {
   flex: none;
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: var(--radius-round);
-  background: var(--ds-text-secondary);
+  background: var(--ds-silk-accent, var(--ds-text-secondary));
+  box-shadow: 0 0 8px color-mix(in oklab, var(--ds-silk-accent, var(--ds-text-secondary)) 65%, transparent);
   animation: activity-marker-pulse 1s var(--motion-ease-standard) infinite;
 }
 
@@ -1134,7 +1135,7 @@
 }
 
 .permission-card.risk-low {
-  background: var(--ds-tile);
+  background: var(--ds-permission-info-bg);
 }
 
 .permission-card-header,
@@ -2407,6 +2408,7 @@
 .tool-activity-body {
   position: relative;
   margin: 3px 0 6px 7px;
+  border-left: 1.5px solid var(--ds-border-default);
   padding: 2px 0 2px 12px;
 }
 

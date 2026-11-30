@@ -69,6 +69,11 @@
   flex-direction: column;
 }
 
+.chat-surface {
+  background-image: var(--ds-silk-glow, none);
+  background-repeat: no-repeat;
+}
+
 /* Retained session panes (ADR 0137). Every recently visited session keeps one
  * pane stacked here; exactly one is visible. The stack is a single flex column
  * so the visible pane fills the surface exactly as one transcript used to. */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { findLiteralSurfaceColors } from "../../../scripts/style-surface-tokens.mjs";
+import { loadStyles } from "./helpers/styles.mjs";
 
 test("surface guard catches literal fills on base, theme, and focus rules", () => {
   const violations = findLiteralSurfaceColors(`
@@ -110,4 +111,17 @@ test("surface guard rejects static non-token variable references", () => {
       [4, "color"],
     ],
   );
+});
+
+test("obsidian silk palette defines slate dark surfaces, micro-accents, and light fallbacks", async () => {
+  const stylesSource = await loadStyles();
+  assert.match(stylesSource, /--gray-900:\s*#121317;/);
+  assert.match(stylesSource, /--gray-800:\s*#181a20;/);
+  assert.match(stylesSource, /--ds-bg-under:\s*#0c0d10;/);
+  assert.match(stylesSource, /--ds-bg-inset:\s*#0d0e12;/);
+  assert.match(stylesSource, /--ds-silk-accent:\s*#818cf8;/);
+  assert.match(stylesSource, /:root\[data-theme="light"\][\s\S]*?--ds-silk-glow:\s*none;/);
+  assert.match(stylesSource, /:root\[data-theme="light"\][\s\S]*?--ds-code-inline-fg:\s*var\(--ds-text-primary\);/);
+  assert.match(stylesSource, /\.chat-surface\s*\{[\s\S]*?background-image:\s*var\(--ds-silk-glow,\s*none\);/);
+  assert.match(stylesSource, /\.tool-activity-body\s*\{[\s\S]*?border-left:\s*1\.5px solid var\(--ds-border-default\);/);
 });

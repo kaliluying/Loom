@@ -94,6 +94,10 @@
   background: var(--ds-bg-active);
 }
 
+.thread-item.active .thread-item-title {
+  font-weight: var(--font-weight-medium);
+}
+
 .sidebar-session-groups {
   display: flex;
   min-height: 0;

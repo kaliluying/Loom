@@ -327,10 +327,10 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm-plus);
   font-variant-ligatures: none;
-  background: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
+  background: color-mix(in oklab, var(--ds-text-primary) 6.5%, transparent);
   border-radius: var(--radius-3xs);
   padding: 0.14em 0.4em;
-  color: color-mix(in oklab, var(--ds-text-primary) 94%, var(--ds-accent-soft));
+  color: var(--ds-code-inline-fg);
 }
 
 :root[data-theme="light"] .prose-chat code {

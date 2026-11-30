@@ -173,9 +173,11 @@
     transform var(--motion-duration-normal) var(--motion-ease-out);
 }
 
-/* Focus deepens the lift; the shell never gains a stroke (D297). */
+/* Focus deepens the lift with a whisper silk rim; the shell keeps no heavy border. */
 .composer-shell:focus-within {
-  box-shadow: 0 7px 24px color-mix(in oklab, var(--ds-text-primary) 9%, transparent);
+  box-shadow:
+    var(--ds-shadow-composer),
+    0 0 0 1px color-mix(in oklab, var(--ds-silk-accent, var(--ds-accent)) 24%, transparent);
 }
 
 /* Native file-system drops get a target cue without changing shell geometry. */

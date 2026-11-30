@@ -7,33 +7,34 @@
 */
 
 /*
-  Visual system aligned to local Codex desktop (ChatGPT.app / electron-dark).
-  Palette sourced from Codex CSS tokens: gray-0..1000, surface #181818.
-  Accent is neutral gray-scale (not blue) so chrome, markdown, and plugins stay monochrome.
+  Obsidian Silk dark visual system paired with crisp light defaults.
+  Deep cool-slate obsidian plates (#0c0d10 sidebar / #121317 canvas / #181a20 dock)
+  with high-contrast monochrome CTAs (--ds-accent) and subtle pearl-indigo
+  atmospheric micro-accents (--ds-silk-accent).
 */
 
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
   --gray-0: #ffffff;
-  --gray-50: #f9f9f9;
-  --gray-75: #f3f3f3;
-  --gray-100: #ededed;
-  --gray-300: #afafaf;
-  --gray-500: #5d5d5d;
-  --gray-550: #4f4f4f;
-  --gray-600: #414141;
-  --gray-700: #303030;
-  --gray-750: #282828;
-  --gray-800: #212121;
-  --gray-900: #181818;
-  --gray-1000: #0d0d0d;
+  --gray-50: #f7f8fa;
+  --gray-75: #f1f3f6;
+  --gray-100: #eceef2;
+  --gray-300: #9aa0ad;
+  --gray-500: #5d6370;
+  --gray-550: #494f5f;
+  --gray-600: #373c48;
+  --gray-700: #282c36;
+  --gray-750: #1f222a;
+  --gray-800: #181a20;
+  --gray-900: #121317;
+  --gray-1000: #090a0d;
   /* Neutral accent ramp (replaces legacy blue-* accent). */
-  --accent-50: #f3f3f3;
-  --accent-100: #ededed;
-  --accent-300: #afafaf;
+  --accent-50: #f1f3f6;
+  --accent-100: #eceef2;
+  --accent-300: #9aa0ad;
   --accent-400: #ffffff;
-  --accent-900: #303030;
+  --accent-900: #282c36;
 
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
@@ -47,8 +48,8 @@
   --ds-bg-sidebar-image: none;
   --ds-bg-secondary: var(--gray-800);
   --ds-bg-tertiary: var(--gray-750);
-  --ds-bg-inset: var(--gray-1000);
-  --ds-bg-under: #000000;
+  --ds-bg-inset: #0d0e12;
+  --ds-bg-under: #0c0d10;
   /*
    * The dock column and its raised header/chrome strips carry their own tokens
    * so a contributed theme can move them: before D419 the light values were
@@ -58,10 +59,10 @@
   --ds-bg-dock-raised: transparent;
   --ds-bg-elevated: color-mix(in oklab, var(--gray-800) 96%, transparent);
   --ds-bg-elevated-opaque: var(--gray-750);
-  --ds-bg-hover: color-mix(in oklab, var(--gray-0) 6%, transparent);
-  --ds-bg-active: color-mix(in oklab, var(--gray-0) 10%, transparent);
-  /* Codex elevated-primary #212121f5 / color-mix(gray-800 96%, transparent) */
-  --ds-bg-composer: color-mix(in oklab, var(--gray-800) 96%, transparent);
+  --ds-bg-hover: color-mix(in oklab, var(--gray-0) 4.5%, transparent);
+  --ds-bg-active: color-mix(in oklab, var(--gray-0) 7.5%, transparent);
+  /* Obsidian elevated composer surface (#181a20 @ 94%) */
+  --ds-bg-composer: color-mix(in oklab, var(--gray-800) 94%, transparent);
   /*
     macOS sidebar and boot-splash glass (chrome.css). The native sidebar
     vibrancy material carries the blur, so the renderer only adds a thin tint
@@ -69,24 +70,21 @@
     material. Tuned so text-muted still clears 4.5:1 on the brightest backdrop
     the source-list material can produce.
   */
-  --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 40%, transparent);
-  --ds-sidebar-glass-sheen-top: color-mix(in oklab, var(--gray-0) 7%, transparent);
-  --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, var(--gray-0) 4%, transparent);
+  --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 44%, transparent);
+  --ds-sidebar-glass-sheen-top: color-mix(in oklab, var(--gray-0) 6%, transparent);
+  --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, var(--gray-0) 3.5%, transparent);
   --ds-bg-chip: color-mix(in oklab, var(--gray-0) 6%, transparent);
   --ds-text-primary: var(--gray-0);
   /*
-    One white-alpha ramp for the whole secondary/muted/faint tier. gray-500 and
-    gray-600 used to sit here, but those are ink values for a pale surface: on
-    the #181818 plate they land at 2.7:1 and 1.7:1, so mono ids, row meta, tool
-    chips, and inactive scope segments were effectively unreadable. Alpha rather
+    One white-alpha ramp for the whole secondary/muted/faint tier. Alpha rather
     than a flat hex keeps each step consistent over hover and elevated fills too.
   */
-  --ds-text-secondary: color-mix(in oklab, var(--gray-0) 70%, transparent);
-  --ds-text-muted: color-mix(in oklab, var(--gray-0) 52%, transparent);
-  --ds-text-faint: color-mix(in oklab, var(--gray-0) 38%, transparent);
-  --ds-border-default: color-mix(in oklab, var(--gray-0) 8%, transparent);
-  --ds-border-subtle: color-mix(in oklab, var(--gray-0) 5%, transparent);
-  --ds-border-strong: color-mix(in oklab, var(--gray-0) 14%, transparent);
+  --ds-text-secondary: color-mix(in oklab, var(--gray-0) 68%, transparent);
+  --ds-text-muted: color-mix(in oklab, var(--gray-0) 48%, transparent);
+  --ds-text-faint: color-mix(in oklab, var(--gray-0) 34%, transparent);
+  --ds-border-default: color-mix(in oklab, var(--gray-0) 7.5%, transparent);
+  --ds-border-subtle: color-mix(in oklab, var(--gray-0) 4.5%, transparent);
+  --ds-border-strong: color-mix(in oklab, var(--gray-0) 13%, transparent);
   /*
     Divider-free surfaces (D297). In-flow structure is carried by three tonal
     layers instead of strokes: the page, a soft tile mixed from the text colour,
@@ -97,17 +95,20 @@
   */
   --ds-tile: color-mix(in oklab, var(--gray-0) 3.5%, transparent);
   --ds-tile-hover: color-mix(in oklab, var(--gray-0) 6%, transparent);
-  --ds-tile-deep: color-mix(in oklab, var(--gray-0) 8%, transparent);
+  --ds-tile-deep: color-mix(in oklab, var(--gray-0) 8.5%, transparent);
   --ds-raised: var(--gray-750);
-  --ds-raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --ds-raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
   --ds-accent: var(--gray-0);
   --ds-accent-hover: var(--gray-100);
   --ds-accent-soft: var(--gray-300);
+  /* Obsidian Silk atmospheric micro-accent (canvas glow, trace verbs, live pulse). */
+  --ds-silk-accent: #818cf8;
+  --ds-silk-glow: radial-gradient(900px 340px at 50% -40px, rgba(129, 140, 248, 0.055), transparent 70%);
   /* Focus rings / resize affordances. Tied to the accent so themes stay monochrome. */
   --ds-focus: var(--ds-accent);
   /* Settings fields and shared inset searches keep their built-in tones. */
-  --ds-settings-field-bg: #212121;
-  --ds-settings-nav-active: color-mix(in oklab, var(--gray-0) 10%, transparent);
+  --ds-settings-field-bg: #181a20;
+  --ds-settings-nav-active: color-mix(in oklab, var(--gray-0) 8.5%, transparent);
   --ds-field-inset-bg: color-mix(in oklab, var(--ds-text-primary) 5%, transparent);
   --ds-field-inset-focus-bg: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
   /*
@@ -128,9 +129,11 @@
     stay with the Shiki theme (see scripts/style-surface-tokens.mjs).
   */
   --ds-prose-kbd-fg: var(--ds-text-secondary);
+  --ds-code-inline-fg: #c7d2fe;
+  --ds-permission-info-bg: color-mix(in oklab, var(--ds-silk-accent) 7%, transparent);
   --ds-thinking-code-bg: color-mix(in oklab, var(--ds-text-primary) 4.5%, transparent);
   --ds-mermaid-canvas: color-mix(in oklab, var(--ds-bg-primary) 94%, var(--ds-text-primary));
-  --ds-code-head-bg: color-mix(in oklab, #fff 4%, transparent);
+  --ds-code-head-bg: color-mix(in oklab, #fff 3%, transparent);
   --ds-code-hover-bg: color-mix(in oklab, #fff 8%, transparent);
   /* D148: dark keeps the ~45% black veil. */
   --ds-scrim: color-mix(in oklab, #000 45%, transparent);
@@ -139,17 +142,19 @@
   --ds-send-disabled-bg: color-mix(in oklab, var(--ds-text-primary) 18%, transparent);
   --ds-send-disabled-fg: color-mix(in oklab, var(--gray-900) 70%, transparent);
   --ds-placeholder-ink: color-mix(in oklab, var(--gray-0) 42%, transparent);
-  --ds-success: #40c977;
-  --ds-warning: #ff8549;
-  --ds-error: #ff6764;
+  --ds-success: #34d399;
+  --ds-warning: #fbbf24;
+  --ds-error: #f87171;
   --ds-info: var(--gray-300);
-  --ds-purple: #c27aff;
-  --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --ds-purple: #a5b4fc;
+  --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.58);
   --ds-shadow-model-menu: var(--ds-shadow-dialog);
   /* Codex --elevation-prominent (same stroke+lift in dark and light) */
   --ds-elevation-stroke: 0 0 0 0.5px color-mix(in oklab, var(--gray-0) 12%, transparent);
-  /* D297: the composer lifts by shadow alone; the hairline stroke is gone. */
-  --ds-shadow-composer: 0 3px 7.5px #0000000a, 0 0 20px #0000000d;
+  /* Obsidian Silk composer dock: top specular highlight + soft ambient drop shadow. */
+  --ds-shadow-composer:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 36px rgba(0, 0, 0, 0.44);
   --ds-bg-elevated-primary: color-mix(in oklab, var(--gray-800) 96%, transparent);
   --ds-sidebar-width: clamp(240px, 275px, min(520px, calc(100vw - 320px)));
   /* Settings rail border-box width, including its 1px right border. The
@@ -256,12 +261,16 @@
   --ds-accent: #1a1c1f;
   --ds-accent-hover: #303030;
   --ds-accent-soft: #5d5d5d;
+  --ds-silk-accent: #6366f1;
+  --ds-silk-glow: none;
   --ds-focus: var(--ds-accent);
   --ds-settings-field-bg: #ffffff;
   --ds-settings-nav-active: color-mix(in oklab, #1a1c1f 12%, #ffffff);
   --ds-field-inset-bg: #f3f3f3;
   /* Issue #341: the light values these fills used to hardcode in overrides. */
   --ds-prose-kbd-fg: #303030;
+  --ds-code-inline-fg: var(--ds-text-primary);
+  --ds-permission-info-bg: var(--ds-tile);
   --ds-thinking-code-bg: #f0f0f0;
   --ds-mermaid-canvas: #ffffff;
   --ds-code-head-bg: color-mix(in oklab, #1a1c1f 3.5%, transparent);
