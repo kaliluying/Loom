@@ -2766,17 +2766,16 @@ export function Sidebar({
 
         <div className="sidebar-footer no-drag">
           <div className="footer-actions">
-            <TooltipButton
+            <button
               type="button"
-              className={`footer-action ${page === "settings" ? "active" : ""}`}
+              className={cx("footer-action footer-action-settings", page === "settings" && "active")}
               data-nav="settings"
-              tooltip={t("nav.settings")}
-              ariaLabel={t("nav.settings")}
               onClick={() => setPage("settings")}
               aria-pressed={page === "settings"}
             >
-              <IconSettings size={14} aria-hidden />
-            </TooltipButton>
+              <IconSettings size={15} aria-hidden />
+              <span className="footer-action-label">{t("nav.settings")}</span>
+            </button>
           </div>
 
           <span className="footer-build" data-nav="build">{buildLabel}</span>

@@ -54,19 +54,16 @@ test("top nav exposes new task, scheduled tasks, and plugins while footer keeps 
   assert.doesNotMatch(footer, /data-nav="scheduled"/);
   assert.doesNotMatch(sidebarSource, /data-nav="theme"/);
   assert.doesNotMatch(sidebarSource, /NotificationCenter/);
-  // Logs live in Settings → About; the footer stays down to Settings + version.
+  // Logs live in Settings → About; the footer keeps a labeled Settings row + version.
   assert.doesNotMatch(sidebarSource, /openLogs/);
-  // Every footer action is icon-only, so each needs a label for pointer and AT users.
-  const actions = sidebarSource
-    .split("<TooltipButton")
-    .filter((chunk) => /className=(?:"footer-action"|\{`footer-action )/.test(chunk));
-  assert.equal(actions.length, 1);
-  for (const action of actions) {
-    const attrs = action.slice(0, action.indexOf(">"));
-    assert.match(attrs, /tooltip=/);
-    assert.match(attrs, /ariaLabel=/);
-    assert.match(action, /aria-pressed=\{page === "settings"\}/);
-  }
+  const settingsBtn = footer.match(
+    /<button[\s\S]*?data-nav="settings"[\s\S]*?<\/button>/,
+  )?.[0] ?? "";
+  assert.ok(settingsBtn, "footer settings button is missing");
+  assert.match(settingsBtn, /footer-action-settings/);
+  assert.match(settingsBtn, /<IconSettings size=\{15\} aria-hidden \/>/);
+  assert.match(settingsBtn, /t\("nav\.settings"\)/);
+  assert.match(settingsBtn, /aria-pressed=\{page === "settings"\}/);
 });
 
 test("footer sits on the sidebar content grid without a hairline", () => {
@@ -81,9 +78,10 @@ test("footer sits on the sidebar content grid without a hairline", () => {
 
 test("footer action buttons keep consistent hit targets and motion tokens", () => {
   const block = globalStyles.match(/\.footer-action\s*\{[^}]+\}/)?.[0] ?? "";
-  assert.match(block, /width:\s*32px/);
+  assert.match(block, /min-width:\s*32px/);
   assert.match(block, /height:\s*32px/);
   assert.match(block, /transition:[^;]*var\(--motion-duration-fast\)/);
+  assert.match(globalStyles, /\.footer-action-settings\s*\{[\s\S]*?background:\s*var\(--ds-tile\);/);
 });
 
 test("the footer displays the installed version as text", () => {
