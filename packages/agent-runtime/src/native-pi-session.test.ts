@@ -505,11 +505,8 @@ function fauxModelRuntime() {
 }
 
 describe("native continuation review regressions", () => {
-  it.each([true, false])("uses the native SDK telemetry preference for 1.5 attribution (%s)", async (enabled) => {
+  it("uses the native SDK client identity and attribution for 1.7", async () => {
     const f = await configuredFixture();
-    const settingsPath = join(f.agentDir, "settings.json");
-    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
-    writeFileSync(settingsPath, JSON.stringify({ ...settings, enableInstallTelemetry: enabled }));
     const identities: unknown[] = [];
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, _context, options) => {
       identities.push(options?.identity);
@@ -524,8 +521,8 @@ describe("native continuation review regressions", () => {
       expect(identities).toHaveLength(1);
       expect(identities[0]).toMatchObject({
         userAgent: "detailed",
-        version: "1.5.0",
-        attribution: enabled ? PI_ATTRIBUTION : null,
+        version: "1.7.0",
+        attribution: PI_ATTRIBUTION,
       });
     } finally {
       service.disposeAll();

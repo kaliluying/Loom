@@ -1,5 +1,5 @@
 diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index de2b2d8..92d3ae4 100644
+index e54a4db..a7d1a3b 100644
 --- a/dist/api/anthropic-messages.js
 +++ b/dist/api/anthropic-messages.js
 @@ -1,3 +1,6 @@
@@ -9,16 +9,16 @@ index de2b2d8..92d3ae4 100644
  import Anthropic, {} from "@anthropic-ai/sdk";
  import { ANTHROPIC_FEDERATION_RULE_ID_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, ANTHROPIC_ORGANIZATION_ID_ENV, ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, ANTHROPIC_WORKSPACE_ID_ENV, } from "../env-api-keys.js";
  import { calculateCost } from "../models.js";
-@@ -377,8 +380,6 @@ async function* iterateAnthropicEvents(response, signal) {
- }
+@@ -462,8 +465,6 @@ async function* iterateAnthropicEvents(response, signal) {
  export const stream = (model, context, options) => {
      const stream = new AssistantMessageEventStream();
--    const normalizedContext = resolveTranscript(context, getAnthropicCompat(model).supportsMidConvoSystemMessages);
+     const compat = getAnthropicCompat(model);
+-    const normalizedContext = resolveTranscript(context, compat.supportsMidConvoSystemMessages);
 -    const currentTools = getCurrentTools(normalizedContext.messages);
      (async () => {
          const output = {
              role: "assistant",
-@@ -397,7 +398,11 @@ export const stream = (model, context, options) => {
+@@ -482,7 +483,11 @@ export const stream = (model, context, options) => {
              stopReason: "pending",
              timestamp: Date.now(),
          };
@@ -30,24 +30,24 @@ index de2b2d8..92d3ae4 100644
              let client;
              let isOAuth;
              let usageModel = model;
-@@ -433,6 +438,7 @@ export const stream = (model, context, options) => {
-             let disablePreferredStrictTools = false;
-             let response;
+@@ -531,6 +536,7 @@ export const stream = (model, context, options) => {
+             // The thread request that produced the response; undefined when no `thread` was sent.
+             let thread;
              for (;;) {
 +                preparingRequest = true;
                  options?.signal?.throwIfAborted();
-                 const built = buildParams(model, normalizedContext, isOAuth, options, disablePreferredStrictTools);
-                 if (built.providerThinkingLevel)
-@@ -442,6 +448,8 @@ export const stream = (model, context, options) => {
-                 if (nextParams !== undefined) {
-                     params = { ...nextParams, stream: true };
-                 }
+                 const built = buildParams(model, normalizedContext, isOAuth, options, {
+                     disablePreferredStrictTools,
+@@ -546,6 +552,8 @@ export const stream = (model, context, options) => {
+                 const prepared = threadSessionId !== undefined && options?.disableContinuation !== true
+                     ? prepareThreadRequest(model, threadSessionId, params)
+                     : undefined;
 +                JSON.stringify(params);
 +                preparingRequest = false;
                  try {
-                     response = await retryProviderRequest(() => client.beta.messages.create(params, requestOptions).asResponse(), {
-                         maxRetries: options?.maxRetries,
-@@ -550,38 +558,83 @@ export const stream = (model, context, options) => {
+                     const sent = prepared
+                         ? await sendThreadRequest(prepared, params, send, output, options?.signal)
+@@ -655,38 +663,83 @@ export const stream = (model, context, options) => {
                          });
                          stream.push({ type: "toolcall_start", contentIndex: output.content.length - 1, partial: output });
                      }
@@ -137,7 +137,7 @@ index de2b2d8..92d3ae4 100644
                                  partial: output,
                              });
                          }
-@@ -589,7 +642,19 @@ export const stream = (model, context, options) => {
+@@ -694,7 +747,19 @@ export const stream = (model, context, options) => {
                      else if (event.delta.type === "signature_delta") {
                          if (open?.block.type === "thinking") {
                              open.block.thinkingSignature = open.block.thinkingSignature || "";
@@ -158,7 +158,7 @@ index de2b2d8..92d3ae4 100644
                          }
                      }
                  }
-@@ -623,6 +688,12 @@ export const stream = (model, context, options) => {
+@@ -728,6 +793,12 @@ export const stream = (model, context, options) => {
                                  partial: output,
                              });
                          }
@@ -171,7 +171,7 @@ index de2b2d8..92d3ae4 100644
                      }
                  }
                  else if (event.type === "message_delta") {
-@@ -700,8 +771,13 @@ export const stream = (model, context, options) => {
+@@ -807,8 +878,13 @@ export const stream = (model, context, options) => {
              stream.end();
          }
          catch (error) {
@@ -181,12 +181,12 @@ index de2b2d8..92d3ae4 100644
 +            if (errorDetails)
 +                output.errorDetails = errorDetails;
              output.stopReason = options?.signal?.aborted ? "aborted" : "error";
--            output.errorMessage = error instanceof Error ? error.message : JSON.stringify(error);
-+            output.errorMessage = errorDetails?.message ?? (error instanceof Error ? error.message : JSON.stringify(error));
+-            output.errorMessage = error instanceof Error ? withCauseDetail(error) : JSON.stringify(error);
++            output.errorMessage = errorDetails?.message ?? (error instanceof Error ? withCauseDetail(error) : JSON.stringify(error));
              stream.push({ type: "error", reason: output.stopReason, error: output });
              stream.end();
          }
-@@ -729,7 +805,7 @@ function mapThinkingLevelToEffort(model, level) {
+@@ -836,7 +912,7 @@ function mapThinkingLevelToEffort(model, level) {
              return "high";
      }
  }
@@ -195,7 +195,7 @@ index de2b2d8..92d3ae4 100644
      if (!getAnthropicFederation(model, options?.apiKey, options?.headers, options?.env)) {
          assertRequestAuth(model.provider, options?.apiKey, options?.headers);
      }
-@@ -763,7 +839,7 @@ export const streamSimple = (model, context, options) => {
+@@ -870,7 +946,7 @@ export const streamSimple = (model, context, options) => {
          thinkingEnabled: true,
          thinkingBudgetTokens: Math.min(adjusted.thinkingBudget, Math.max(0, maxTokens - 1024)),
      });
@@ -204,7 +204,7 @@ index de2b2d8..92d3ae4 100644
  function isOAuthToken(apiKey) {
      return apiKey.includes("sk-ant-oat");
  }
-@@ -956,6 +1032,15 @@ function buildParams(model, context, isOAuthToken, options, disablePreferredStri
+@@ -1069,6 +1145,15 @@ function buildParams(model, context, isOAuthToken, options, flags) {
              params.tools = convertToolDefinitions(tools, toolCacheControl);
          }
      }
@@ -220,7 +220,7 @@ index de2b2d8..92d3ae4 100644
      if (thinkingDisabled) {
          // No effort is sent, so the model default applies. Anthropic rejects `block_binding`
          // with disabled thinking.
-@@ -1161,6 +1246,15 @@ convertToolDefinitions) {
+@@ -1274,6 +1359,15 @@ convertToolDefinitions) {
                          input: block.arguments ?? {},
                      });
                  }
@@ -236,7 +236,7 @@ index de2b2d8..92d3ae4 100644
              }
              if (blocks.length === 0)
                  continue;
-@@ -1338,4 +1432,4 @@ function mapStopReason(reason, stopDetails) {
+@@ -1458,4 +1552,4 @@ function mapStopReason(reason, stopDetails) {
              throw new Error(`Unhandled stop reason: ${reason}`);
      }
  }
@@ -244,7 +244,7 @@ index de2b2d8..92d3ae4 100644
 \ No newline at end of file
 +//# sourceMappingURL=anthropic-messages.js.map
 diff --git a/dist/api/azure-openai-responses.js b/dist/api/azure-openai-responses.js
-index e6a50f2..8620aa5 100644
+index 295c45f..33a3c90 100644
 --- a/dist/api/azure-openai-responses.js
 +++ b/dist/api/azure-openai-responses.js
 @@ -1,3 +1,5 @@
@@ -284,7 +284,7 @@ index e6a50f2..8620aa5 100644
              const { data: openaiStream, response } = await retryProviderRequest(() => client.responses.create(params, requestOptions).withResponse(), {
                  maxRetries: options?.maxRetries,
                  maxRetryDelayMs: options?.maxRetryDelayMs,
-@@ -85,15 +90,20 @@ export const stream = (model, context, options) => {
+@@ -86,15 +91,20 @@ export const stream = (model, context, options) => {
              stream.end();
          }
          catch (error) {
@@ -307,7 +307,7 @@ index e6a50f2..8620aa5 100644
      const apiKey = options?.apiKey;
      if (!apiKey) {
          throw new Error(`No API key for provider: ${model.provider}`);
-@@ -108,7 +118,7 @@ export const streamSimple = (model, context, options) => {
+@@ -109,7 +119,7 @@ export const streamSimple = (model, context, options) => {
          ...base,
          reasoningEffort,
      });
@@ -316,10 +316,10 @@ index e6a50f2..8620aa5 100644
  function createClient(model, apiKey, options) {
      const headers = { ...getIdentityHeaders(model, options?.identity), ...model.headers };
      if (options?.headers) {
-@@ -161,6 +171,10 @@ function buildParams(model, context, options, deploymentName, grammarToolInputPr
-             supportsOpenAIGrammarTools: model.compat?.supportsOpenAIGrammarTools ?? false,
-         });
+@@ -153,6 +163,10 @@ function buildParams(model, context, options, deploymentName, grammarToolInputPr
      }
+     if (requestTools.length > 0)
+         params.tools = requestTools;
 +    // Hosted web search (PI-Desktop): attach the server-side tool when the model record opts in.
 +    if (model.webSearch === true) {
 +        params.tools = [...(params.tools ?? []), { type: "web_search" }];
@@ -327,7 +327,7 @@ index e6a50f2..8620aa5 100644
      if (options?.toolChoice !== undefined) {
          params.tool_choice = options.toolChoice;
      }
-@@ -182,6 +196,10 @@ function buildParams(model, context, options, deploymentName, grammarToolInputPr
+@@ -174,6 +188,10 @@ function buildParams(model, context, options, deploymentName, grammarToolInputPr
              };
          }
      }
@@ -339,10 +339,10 @@ index e6a50f2..8620aa5 100644
      const samplingParams = resolveSamplingParams(model, reasoningEffort ?? "off", options?.samplingParams);
      if (samplingParams) {
 diff --git a/dist/api/mistral-conversations.js b/dist/api/mistral-conversations.js
-index 51de5ed..fe69406 100644
+index 2f592b4..2a9c9f0 100644
 --- a/dist/api/mistral-conversations.js
 +++ b/dist/api/mistral-conversations.js
-@@ -647,6 +647,9 @@ function toChatMessages(messages, supportsImages) {
+@@ -630,6 +630,9 @@ function toChatMessages(messages, supportsImages) {
                      }
                      continue;
                  }
@@ -353,29 +353,28 @@ index 51de5ed..fe69406 100644
                      id: block.id,
                      type: "function",
 diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
-index 427df0a..fce4d21 100644
+index 255f14d..f7d8afd 100644
 --- a/dist/api/openai-codex-responses.js
 +++ b/dist/api/openai-codex-responses.js
-@@ -413,6 +413,12 @@ function buildRequestBody(model, context, options, cacheSessionId, grammarToolIn
-             supportsOpenAIGrammarTools,
-         });
+@@ -430,6 +430,11 @@ function buildRequestBody(model, context, options, cacheSessionId, grammarToolIn
      }
+     if (requestTools.length > 0)
+         body.tools = requestTools;
 +    // Hosted web search (PI-Desktop): attach the server-side Responses tool only when opted in.
 +    if (model.webSearch === true) {
 +        body.tools = [...(body.tools ?? []), { type: "web_search" }];
 +        body.include = [...new Set([...body.include, "web_search_call.action.sources"])];
 +    }
-+
      if (options?.reasoningEffort !== undefined) {
-         const effort = options.reasoningEffort === "none"
-             ? model.thinkingLevelMap?.off === undefined
+         const effort = requestEffortBaseline ?? resolveReasoningEffort(model, options.reasoningEffort);
+         if (effort !== null) {
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index 12ec37e..02d3cde 100644
+index 433aa30..f6175c6 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
-@@ -1034,21 +1034,27 @@ export function convertMessages(model, context, compat, options) {
-             if (preservedReasoningDetails) {
-                 assistantMsg.reasoning_details = preservedReasoningDetails;
+@@ -982,21 +982,27 @@ export function convertMessages(model, context, compat, options) {
+             else if (reasoningReplay?.kind === "opaque") {
+                 assistantMsg.reasoning_opaque = reasoningReplay.opaque;
              }
 -            if (compat.requiresReasoningContentOnAssistantMessages &&
 -                model.reasoning &&
@@ -407,7 +406,7 @@ index 12ec37e..02d3cde 100644
              }
              params.push(assistantMsg);
          }
-@@ -1116,6 +1122,49 @@ export function convertMessages(model, context, compat, options) {
+@@ -1064,6 +1070,49 @@ export function convertMessages(model, context, compat, options) {
          }
          lastRole = msg.role;
      }
@@ -456,44 +455,44 @@ index 12ec37e..02d3cde 100644
 +    }
      return params;
  }
- function convertTools(tools, compat) {
-@@ -1266,6 +1315,9 @@ function detectCompat(model) {
-         requiresAssistantAfterToolResult: false,
+ /**
+@@ -1239,6 +1288,9 @@ function detectCompat(model) {
+         requiresToolsWithToolHistory: false,
          requiresThinkingAsText: false,
          requiresReasoningContentOnAssistantMessages: isDeepSeek,
 +        // Relays that reject an empty reasoning echo must set this explicitly:
 +        // no endpoint can be auto-detected as requiring a real one.
 +        requiresNonEmptyReasoningReplay: undefined,
-         thinkingFormat: isDeepSeek
+         thinkingFormat: isDeepSeek || isAntLing
              ? "deepseek"
              : isZai
-@@ -1319,6 +1371,8 @@ function getCompat(model) {
+@@ -1292,6 +1344,8 @@ function getCompat(model) {
          requiresThinkingAsText: model.compat.requiresThinkingAsText ?? detected.requiresThinkingAsText,
          requiresReasoningContentOnAssistantMessages: model.compat.requiresReasoningContentOnAssistantMessages ??
              detected.requiresReasoningContentOnAssistantMessages,
 +        requiresNonEmptyReasoningReplay: model.compat.requiresNonEmptyReasoningReplay ??
 +            detected.requiresNonEmptyReasoningReplay,
-         thinkingFormat: model.compat.thinkingFormat ?? detected.thinkingFormat,
-         openRouterRouting: model.compat.openRouterRouting ?? {},
-         vercelGatewayRouting: model.compat.vercelGatewayRouting ?? detected.vercelGatewayRouting,
+         thinkingFormat: model.compat.thinkingFormat === "ant-ling"
+             ? "deepseek"
+             : (model.compat.thinkingFormat ?? detected.thinkingFormat),
 diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
-index 3901bfc..b1f05fd 100644
+index 7b58756..1bc01b7 100644
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
 @@ -1,3 +1,4 @@
 +import { hostedSearchReplayProjection, validateHostedSearchMessages } from "../utils/hosted-search.js";
  import { calculateCost } from "../models.js";
+ import { appendAssistantMessageDiagnostic } from "../utils/diagnostics.js";
  import { shortHash } from "../utils/hash.js";
- import { sanitizeSurrogates } from "../utils/sanitize-unicode.js";
-@@ -90,6 +91,7 @@ function renderToolRemovalNotice(names) {
+@@ -100,6 +101,7 @@ export function prepareResponsesPrompt(model, context, allowedToolCallProviders,
  }
- export function convertResponsesMessages(model, context, allowedToolCallProviders, options) {
+ function renderResponsesTranscript(model, context, allowedToolCallProviders, options) {
      const normalizedContext = resolveTranscript(context, options?.supportsMidConvoSystemMessages);
 +    validateHostedSearchMessages(normalizedContext.messages);
      const messages = [];
      const normalizeIdPart = (part) => {
          const sanitized = part.replace(/[^a-zA-Z0-9_-]/g, "_");
-@@ -260,6 +262,13 @@ export function convertResponsesMessages(model, context, allowedToolCallProvider
+@@ -278,6 +280,13 @@ function renderResponsesTranscript(model, context, allowedToolCallProviders, opt
                          phase: parsedSignature?.phase,
                      });
                  }
@@ -507,7 +506,7 @@ index 3901bfc..b1f05fd 100644
                  else if (block.type === "toolCall") {
                      const toolCall = block;
                      const [callId, itemIdRaw] = toolCall.id.split("|");
-@@ -458,6 +467,28 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -484,6 +493,28 @@ export async function processResponsesStream(openaiStream, output, stream, model
              stream.push({ type: "toolcall_start", contentIndex: slot.contentIndex, partial: output });
              return slot;
          }
@@ -536,7 +535,7 @@ index 3901bfc..b1f05fd 100644
          return undefined;
      };
      const getOrCreateSlot = (outputIndex, item) => {
-@@ -539,11 +570,11 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -566,11 +597,11 @@ export async function processResponsesStream(openaiStream, output, stream, model
              const slot = getSlot(event.output_index, "thinking");
              if (!slot)
                  continue;
@@ -550,7 +549,7 @@ index 3901bfc..b1f05fd 100644
                  partial: output,
              });
          }
-@@ -563,11 +594,11 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -590,11 +621,11 @@ export async function processResponsesStream(openaiStream, output, stream, model
              const slot = getSlot(event.output_index, "thinking");
              if (!slot)
                  continue;
@@ -564,7 +563,7 @@ index 3901bfc..b1f05fd 100644
                  partial: output,
              });
          }
-@@ -575,23 +606,44 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -602,23 +633,44 @@ export async function processResponsesStream(openaiStream, output, stream, model
              const slot = getSlot(event.output_index, "text");
              if (!slot)
                  continue;
@@ -613,7 +612,7 @@ index 3901bfc..b1f05fd 100644
                  partial: output,
              });
          }
-@@ -599,8 +651,8 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -626,8 +678,8 @@ export async function processResponsesStream(openaiStream, output, stream, model
              const slot = getSlot(event.output_index, "toolCall");
              if (slot?.input.kind !== "json")
                  continue;
@@ -624,7 +623,7 @@ index 3901bfc..b1f05fd 100644
          }
          else if (event.type === "response.function_call_arguments.done") {
              const slot = getSlot(event.output_index, "toolCall");
-@@ -680,9 +732,25 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -707,9 +759,25 @@ export async function processResponsesStream(openaiStream, output, stream, model
                  });
                  outputSlots.delete(event.output_index);
              }
@@ -650,7 +649,7 @@ index 3901bfc..b1f05fd 100644
          }
          else if (event.type === "error") {
              throw new Error(`Error Code ${event.code}: ${event.message}` || "Unknown error");
-@@ -767,4 +835,4 @@ function mapStopReason(status, incompleteReason) {
+@@ -821,4 +889,4 @@ function mapStopReason(status, incompleteReason) {
          }
      }
  }
@@ -658,7 +657,7 @@ index 3901bfc..b1f05fd 100644
 \ No newline at end of file
 +//# sourceMappingURL=openai-responses-shared.js.map
 diff --git a/dist/api/openai-responses.js b/dist/api/openai-responses.js
-index 7b3b0d7..a820f2f 100644
+index 78abc6e..4ad9d26 100644
 --- a/dist/api/openai-responses.js
 +++ b/dist/api/openai-responses.js
 @@ -1,3 +1,5 @@
@@ -667,7 +666,7 @@ index 7b3b0d7..a820f2f 100644
  import OpenAI from "openai";
  import { clampThinkingLevel } from "../models.js";
  import { formatProviderError, normalizeProviderError } from "../utils/error-body.js";
-@@ -106,7 +108,6 @@ function getPromptCacheOptions(compat, cacheRetention) {
+@@ -107,7 +109,6 @@ function getPromptCacheOptions(compat, cacheRetention) {
   */
  export const stream = (model, context, options) => {
      const stream = new AssistantMessageEventStream();
@@ -675,7 +674,7 @@ index 7b3b0d7..a820f2f 100644
      // Start async processing
      (async () => {
          const compat = getCompat(model);
-@@ -129,7 +130,9 @@ export const stream = (model, context, options) => {
+@@ -130,7 +131,9 @@ export const stream = (model, context, options) => {
              stopReason: "pending",
              timestamp: Date.now(),
          };
@@ -685,7 +684,7 @@ index 7b3b0d7..a820f2f 100644
              // Create OpenAI client
              const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
              const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
-@@ -146,6 +149,9 @@ export const stream = (model, context, options) => {
+@@ -147,6 +150,9 @@ export const stream = (model, context, options) => {
                  ...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
                  maxRetries: 0,
              };
@@ -695,7 +694,7 @@ index 7b3b0d7..a820f2f 100644
              const { data: openaiStream, response } = await retryProviderRequest(() => client.responses.create(params, requestOptions).withResponse(), {
                  maxRetries: options?.maxRetries,
                  maxRetryDelayMs: options?.maxRetryDelayMs,
-@@ -172,8 +178,13 @@ export const stream = (model, context, options) => {
+@@ -174,8 +180,13 @@ export const stream = (model, context, options) => {
              stream.end();
          }
          catch (error) {
@@ -710,7 +709,7 @@ index 7b3b0d7..a820f2f 100644
              // Sign in with ChatGPT shares the subscription's usage limit with other apps.
              // On ChatGPT Business plans, the workspace admin also sets a per-user limit.
              if (errorMessage.includes("subscription_sharing_usage_limit_exceeded")) {
-@@ -191,7 +202,7 @@ export const stream = (model, context, options) => {
+@@ -193,7 +204,7 @@ export const stream = (model, context, options) => {
      })();
      return stream;
  };
@@ -719,7 +718,7 @@ index 7b3b0d7..a820f2f 100644
      getClientApiKey(model.provider, options?.apiKey, options?.headers);
      const base = {
          ...buildBaseOptions(model, context, options, options?.apiKey),
-@@ -203,7 +214,7 @@ export const streamSimple = (model, context, options) => {
+@@ -205,7 +216,7 @@ export const streamSimple = (model, context, options) => {
          ...base,
          reasoningEffort,
      });
@@ -728,10 +727,10 @@ index 7b3b0d7..a820f2f 100644
  function createClient(model, context, apiKey, optionsHeaders, identity, fetch, sessionId) {
      const compat = getCompat(model);
      const headers = { ...getIdentityHeaders(model, identity), ...model.headers };
-@@ -278,6 +289,12 @@ function buildParams(model, context, options, compat, grammarToolInputProperties
-             supportsOpenAIGrammarTools: compat.supportsOpenAIGrammarTools,
-         });
+@@ -276,6 +287,12 @@ function buildParams(model, context, options, compat, grammarToolInputProperties
      }
+     if (requestTools.length > 0)
+         params.tools = requestTools;
 +    // Hosted web search (PI-Desktop): attach the server-side tool when the
 +    // model record opts in. The Responses `web_search` tool definition is a
 +    // bare tagged object; it never passes through convertResponsesTools.
@@ -741,7 +740,7 @@ index 7b3b0d7..a820f2f 100644
      if (options?.toolChoice !== undefined) {
          params.tool_choice = options.toolChoice;
      }
-@@ -302,6 +319,10 @@ function buildParams(model, context, options, compat, grammarToolInputProperties
+@@ -300,6 +317,10 @@ function buildParams(model, context, options, compat, grammarToolInputProperties
          if (model.provider === "xai")
              params.include = ["reasoning.encrypted_content"];
      }
@@ -753,19 +752,19 @@ index 7b3b0d7..a820f2f 100644
      const samplingParams = resolveSamplingParams(model, reasoningEffort ?? "off", options?.samplingParams);
      if (samplingParams) {
 diff --git a/dist/api/simple-options.js b/dist/api/simple-options.js
-index ed753df..0a1621a 100644
+index a119bf9..0bed45d 100644
 --- a/dist/api/simple-options.js
 +++ b/dist/api/simple-options.js
-@@ -5,7 +5,7 @@ const MIN_MAX_TOKENS = 1;
+@@ -13,7 +13,7 @@ const MIN_MAX_TOKENS = 1;
  export function clampMaxTokensToContext(model, context, maxTokens) {
      if (model.contextWindow <= 0)
          return Math.max(MIN_MAX_TOKENS, maxTokens);
--    const available = model.contextWindow - estimateContextTokens(context).tokens - CONTEXT_SAFETY_TOKENS;
-+    const available = model.contextWindow - estimateContextTokens(context, model).tokens - CONTEXT_SAFETY_TOKENS;
-     return Math.min(maxTokens, Math.max(MIN_MAX_TOKENS, available));
- }
- export function resolveSamplingParams(model, thinkingLevel, requestParams) {
-@@ -31,6 +31,7 @@ export function buildBaseOptions(model, context, options, apiKey) {
+-    const input = estimateContextTokens(context).tokens;
++    const input = estimateContextTokens(context, model).tokens;
+     const margin = Math.max(CONTEXT_SAFETY_TOKENS, Math.ceil(input * CONTEXT_SAFETY_RATIO));
+     let room = model.contextWindow - input - margin;
+     if (room < MIN_OUTPUT_WITH_RATIO_MARGIN) {
+@@ -45,6 +45,7 @@ export function buildBaseOptions(model, context, options, apiKey) {
          headers: options?.headers,
          identity: options?.identity,
          onPayload: options?.onPayload,
@@ -931,10 +930,10 @@ index 0823512..338b157 100644
      return {
          type: "oauth",
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 5f531d7..f8d9596 100644
+index 5d104ef..fff9bec 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -32,5 +32,8 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
+@@ -35,5 +35,8 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
  export * from "./utils/transcript.ts";
  export { uuidv7 } from "./utils/uuid.ts";
  export * from "./utils/validation.ts";
@@ -945,10 +944,10 @@ index 5f531d7..f8d9596 100644
  //# sourceMappingURL=index.d.ts.map
 \ No newline at end of file
 diff --git a/dist/index.js b/dist/index.js
-index d1ec9f0..062642a 100644
+index a45b616..1986749 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -20,5 +20,7 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
+@@ -21,5 +21,7 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
  export * from "./utils/transcript.js";
  export { uuidv7 } from "./utils/uuid.js";
  export * from "./utils/validation.js";
@@ -958,27 +957,27 @@ index d1ec9f0..062642a 100644
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/dist/providers/compat-schema.d.ts b/dist/providers/compat-schema.d.ts
-index 0e906dc..f7e64e2 100644
+index f02f19a..7c26e99 100644
 --- a/dist/providers/compat-schema.d.ts
 +++ b/dist/providers/compat-schema.d.ts
-@@ -71,6 +71,7 @@ export declare const OpenAICompletionsCompatSchema: import("@earendil-works/pi-s
-     requiresAssistantAfterToolResult?: boolean | undefined;
+@@ -74,6 +74,7 @@ export declare const OpenAICompletionsCompatSchema: import("@earendil-works/pi-s
+     requiresToolsWithToolHistory?: boolean | undefined;
      requiresThinkingAsText?: boolean | undefined;
      requiresReasoningContentOnAssistantMessages?: boolean | undefined;
 +    requiresNonEmptyReasoningReplay?: boolean | undefined;
      thinkingFormat?: "ant-ling" | "baseten" | "chat-template" | "deepseek" | "openai" | "openrouter" | "qwen" | "qwen-chat-template" | "string-thinking" | "together" | "zai" | undefined;
      chatTemplateKwargs?: Record<string, string | number | boolean | {
          $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
-@@ -198,6 +199,7 @@ export declare const CompatSchemasByApi: {
-         requiresAssistantAfterToolResult?: boolean | undefined;
+@@ -212,6 +213,7 @@ export declare const CompatSchemasByApi: {
+         requiresToolsWithToolHistory?: boolean | undefined;
          requiresThinkingAsText?: boolean | undefined;
          requiresReasoningContentOnAssistantMessages?: boolean | undefined;
 +        requiresNonEmptyReasoningReplay?: boolean | undefined;
          thinkingFormat?: "ant-ling" | "baseten" | "chat-template" | "deepseek" | "openai" | "openrouter" | "qwen" | "qwen-chat-template" | "string-thinking" | "together" | "zai" | undefined;
          chatTemplateKwargs?: Record<string, string | number | boolean | {
              $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
-@@ -353,6 +355,7 @@ export declare const ProviderCompatSchema: import("@earendil-works/pi-schema").S
-     requiresAssistantAfterToolResult?: boolean | undefined;
+@@ -383,6 +385,7 @@ export declare const ProviderCompatSchema: import("@earendil-works/pi-schema").S
+     requiresToolsWithToolHistory?: boolean | undefined;
      requiresThinkingAsText?: boolean | undefined;
      requiresReasoningContentOnAssistantMessages?: boolean | undefined;
 +    requiresNonEmptyReasoningReplay?: boolean | undefined;
@@ -986,10 +985,10 @@ index 0e906dc..f7e64e2 100644
      chatTemplateKwargs?: Record<string, string | number | boolean | {
          $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
 diff --git a/dist/providers/compat-schema.js b/dist/providers/compat-schema.js
-index cc9e60a..4548787 100644
+index 83a0c47..d609960 100644
 --- a/dist/providers/compat-schema.js
 +++ b/dist/providers/compat-schema.js
-@@ -141,6 +141,9 @@ const OpenAICompletionsCompatProperties = {
+@@ -150,6 +150,9 @@ const OpenAICompletionsCompatProperties = {
      requiresReasoningContentOnAssistantMessages: opt(bool({
          description: "Whether all replayed assistant messages must include an empty reasoning_content field when reasoning is enabled. Default: auto-detected from URL.",
      })),
@@ -1000,17 +999,17 @@ index cc9e60a..4548787 100644
          stringLiteral("openai"),
          stringLiteral("openrouter"),
 diff --git a/dist/providers/data/deepseek.json b/dist/providers/data/deepseek.json
-index 1443bb5..5fc0625 100644
+index 4f6c083..10f7140 100644
 --- a/dist/providers/data/deepseek.json
 +++ b/dist/providers/data/deepseek.json
 @@ -1 +1 @@
--{"openai-completions":{"chat:deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek V4.1 Flash","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"thinkingLevelMap":{"minimal":null,"low":"low","medium":null,"high":"high","max":"max"},"input":["text","image"],"cost":{"input":0.3,"output":1.2,"cacheRead":0.006,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"supportsDeveloperRole":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"input":["text"],"cost":{"input":1.32,"output":3.96,"cacheRead":0.044,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"supportsDeveloperRole":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"thinkingLevelMap":{"minimal":null,"low":null,"medium":null,"high":"high","max":"max"},"type":"chat"}}}
-+{"openai-completions":{"chat:deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek V4.1 Flash","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"thinkingLevelMap":{"minimal":null,"low":"low","medium":null,"high":"high","max":"max"},"input":["text","image"],"cost":{"input":0.3,"output":1.2,"cacheRead":0.006,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"supportsDeveloperRole":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"input":["text"],"cost":{"input":1.32,"output":3.96,"cacheRead":0.044,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"supportsDeveloperRole":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"thinkingLevelMap":{"minimal":null,"low":null,"medium":null,"high":"high","max":"max"},"type":"chat"}}}
+-{"openai-completions":{"chat:deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek V4.1 Flash","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"thinkingLevelMap":{"minimal":null,"low":"low","medium":null,"high":"high","max":"max"},"input":["text","image"],"cost":{"input":0.3,"output":1.2,"cacheRead":0.006,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"input":["text"],"cost":{"input":1.32,"output":3.96,"cacheRead":0.044,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"thinkingLevelMap":{"minimal":null,"low":null,"medium":null,"high":"high","max":"max"},"type":"chat"}}}
++{"openai-completions":{"chat:deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek V4.1 Flash","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"thinkingLevelMap":{"minimal":null,"low":"low","medium":null,"high":"high","max":"max"},"input":["text","image"],"cost":{"input":0.3,"output":1.2,"cacheRead":0.006,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"input":["text"],"cost":{"input":1.32,"output":3.96,"cacheRead":0.044,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"thinkingLevelMap":{"minimal":null,"low":null,"medium":null,"high":"high","max":"max"},"type":"chat"}}}
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index 2d650ea..c814ef7 100644
+index da7e14b..1f86df5 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
-@@ -240,6 +240,8 @@ export interface SimpleStreamOptions extends StreamOptions {
+@@ -254,6 +254,8 @@ export interface SimpleStreamOptions extends StreamOptions {
      };
      /** Custom token budgets for thinking levels (token-based providers only) */
      thinkingBudgets?: ThinkingBudgets;
@@ -1019,7 +1018,7 @@ index 2d650ea..c814ef7 100644
  }
  export type StreamFunction<TApi extends Api = Api, TOptions extends StreamOptions = StreamOptions> = (model: Model<TApi>, context: TranscriptContext, options?: TOptions) => AssistantMessageEventStream;
  export type ImagesFunction<TOptions extends ImagesOptions = ImagesOptions> = (model: ImageModel<ImageApi>, context: ImagesContext, options?: TOptions) => Promise<AssistantImages>;
-@@ -282,6 +284,30 @@ export interface ToolCall {
+@@ -296,6 +298,30 @@ export interface ToolCall {
       */
      argumentsError?: string;
  }
@@ -1050,7 +1049,7 @@ index 2d650ea..c814ef7 100644
  export interface Usage {
      input: number;
      output: number;
-@@ -374,7 +400,7 @@ export interface UserMessage {
+@@ -394,7 +420,7 @@ export interface UserMessage {
  }
  export interface AssistantMessage {
      role: "assistant";
@@ -1059,7 +1058,7 @@ index 2d650ea..c814ef7 100644
      api: Api;
      provider: ProviderId;
      model: string;
-@@ -389,6 +415,8 @@ export interface AssistantMessage {
+@@ -409,6 +435,8 @@ export interface AssistantMessage {
      stopReason: StopReason;
      deferred?: DeferredHandle;
      errorMessage?: string;
@@ -1068,7 +1067,7 @@ index 2d650ea..c814ef7 100644
      rawStopReason?: string;
      /**
       * Provider indication of whether the model explicitly ended its turn.
-@@ -627,6 +655,10 @@ export type AssistantMessageEvent = {
+@@ -652,6 +680,10 @@ export type AssistantMessageEvent = {
      contentIndex: number;
      toolCall: ToolCall;
      partial: AssistantMessage;
@@ -1079,7 +1078,7 @@ index 2d650ea..c814ef7 100644
  } | {
      type: "done";
      reason: Extract<StopReason, "stop" | "length" | "toolUse" | "deferred">;
-@@ -658,6 +690,8 @@ export interface Model<TApi extends Api> extends BaseModel<TApi> {
+@@ -683,6 +715,8 @@ export interface Model<TApi extends Api> extends BaseModel<TApi> {
       */
      type?: "chat";
      reasoning: boolean;

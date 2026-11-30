@@ -10,7 +10,7 @@ JavaScript 包。上游包演进时，必须保持这一职责划分清晰。
 ## 2. 当前职责
 
 Sidecar 将 `@earendil-works/pi-agent-core`、`pi-ai` 与 `pi-coding-agent` 精确固定在
-`1.5.0`；Desktop 的 `pi-ai` 和 `pi-mcp` 开发依赖也使用同一版本。补丁行为与迁移
+`1.7.0`；Desktop 的 `pi-ai` 和 `pi-mcp` 开发依赖也使用同一版本。补丁行为与迁移
 记录见 `docs/project/pi-150-adoption.md`。
 
 - `@earendil-works/pi-agent-core` 提供 Agent 循环，以及稳定的 agent、event、tool
@@ -26,7 +26,7 @@ Sidecar 将 `@earendil-works/pi-agent-core`、`pi-ai` 与 `pi-coding-agent` 精�
 其 session-file manager 中使用；该路径仍使用包内 `AgentSession` 和原生会话行为。
 可信扩展由 `extensions/loader.ts` 提供小型兼容 shim。Desktop 常规 Agent 运行时、
 Python Host 检查点压缩路径和持久会话存储不使用其 `AgentSession`。
-- 原生 Pi 会话使用 pi-coding-agent 的 SDK 身份，其归属请求头遵循该 SDK 的安装遥测设置。
+- 原生 Pi 会话使用 pi-coding-agent 的 SDK 身份。
   Desktop 自有的主 Agent 和委派 Agent 使用上文的显式身份。
 
 不要重新引入已移除的 pi-agent-core harness、session、compaction 或 prompt-template

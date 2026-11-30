@@ -14,9 +14,9 @@
 | 状态 | 祖斯坦 | 稳定 | 用户界面状态 |
 | 主机后端 | **Python** | Python 3.10+；由 `uv.lock` 锁定 | tools/plugins/permissions/persistence 适配器 |
 | 主机 RPC | authenticated local gRPC | `packages/host-protocol` 中的 Protobuf 契约 | Electron 主 ↔ Python Host |
-| Agent engine | `@earendil-works/pi-agent-core` | 1.5.0 | agent loop |
-| Model API | `@earendil-works/pi-ai` | 1.5.0 | provider adapters, OAuth, and stream handling |
-| Model catalog | models.dev + Pi Providers/Models | bundled models.dev + pinned Pi 1.5.0 | models.dev chat metadata; Pi account IDs, wire capabilities, and typed operations |
+| Agent engine | `@earendil-works/pi-agent-core` | 1.7.0 | agent loop |
+| Model API | `@earendil-works/pi-ai` | 1.7.0 | provider adapters, OAuth, and stream handling |
+| Model catalog | models.dev + Pi Providers/Models | bundled models.dev + pinned Pi 1.7.0 | models.dev chat metadata; Pi account IDs, wire capabilities, and typed operations |
 
 > models.dev owns published chat metadata; pi-ai owns transports and auth.
 > Host 持有 Desktop 账户行、凭据和显式绑定覆盖。
