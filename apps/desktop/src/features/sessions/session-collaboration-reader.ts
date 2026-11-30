@@ -25,6 +25,10 @@ export function observeSessionCollaboration({
   onUnavailable: () => void;
   isVisible?: () => boolean;
 }) {
+  if (sessionId.startsWith("native-pi:")) {
+    onUnavailable();
+    return;
+  }
   let disposed = false;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let slowTimer: ReturnType<typeof setTimeout> | undefined;

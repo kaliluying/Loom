@@ -189,7 +189,7 @@ export function createSessionSlice({
     },
 
     restorePendingPlan: async (sessionId) => {
-      if (!sessionId) return "unavailable";
+      if (!sessionId || sessionId.startsWith("native-pi:")) return "unavailable";
       const generation = runtime.nextPlanSyncGeneration(sessionId);
       try {
         const result = await api.pendingPlans(sessionId);

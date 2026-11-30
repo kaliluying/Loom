@@ -48,6 +48,8 @@ test("refresh hides unlisted chat choices and preserves editable configured bind
       if (method === "providers.get") return { provider: row };
       if (method === "providers.listModels") return { models: cachedModels };
       if (method === "providers.cacheModels") {
+        assert.equal(input.expectedBaseUrl, row.baseUrl);
+        assert.equal(input.expectedApiStyle, row.apiStyle);
         const byId = new Map(cachedModels.map(model => [model.modelId, {
           ...model, discoveryState: input.complete ? "unlisted" : model.discoveryState,
         }]));

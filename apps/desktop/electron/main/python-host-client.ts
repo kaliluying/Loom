@@ -1275,9 +1275,14 @@ export class PythonHostClient {
     return { models: JSON.parse(result.modelsJson) as unknown[] };
   }
 
-  async cacheProviderModels(providerId: string, models: unknown[], complete: boolean): Promise<{ models: unknown[]; cached: number }> {
+  async cacheProviderModels(
+    providerId: string,
+    models: unknown[],
+    complete: boolean,
+    endpoint?: { expectedBaseUrl?: string; expectedApiStyle?: string },
+  ): Promise<{ models: unknown[]; cached: number }> {
     const result = await this.call<{ modelsJson: string; cached: number }>("cacheProviderModels", {
-      providerId, modelsJson: JSON.stringify(models), complete,
+      providerId, modelsJson: JSON.stringify(models), complete, ...endpoint,
     });
     return { models: JSON.parse(result.modelsJson) as unknown[], cached: result.cached };
   }

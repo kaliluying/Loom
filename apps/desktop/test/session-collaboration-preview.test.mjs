@@ -27,6 +27,21 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test("a native session shows collaboration as unavailable without reading or polling", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const events = [];
+  const stop = observeSessionCollaboration({
+    sessionId: "native-pi:fixture",
+    read: async () => { events.push("read"); return summary(); },
+    onSummary: () => events.push("summary"),
+    onUnavailable: () => events.push("unavailable"),
+  });
+  t.after(() => stop?.());
+  await setImmediate();
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(events, ["unavailable"]);
+});
+
 test("a visible card reads serially and stops reading after dismissal", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const first = deferred();

@@ -79,6 +79,38 @@ async function startHost(root) {
   }
 }
 
+test("Python Host rejects discovery for a previous saved endpoint or API style", async () => {
+  const root = await mkdtemp(join(tmpdir(), "provider-cache-test-"));
+  let host;
+  try {
+    host = await startHost(root);
+    const id = "model-cache";
+    const previous = { expectedBaseUrl: "https://old.example.test/v1", expectedApiStyle: "chat_completions" };
+    const current = { expectedBaseUrl: "https://new.example.test/v1", expectedApiStyle: "responses" };
+    await host.client.createProvider({
+      id, name: "Cache fixture", authKind: "none", defaultModelId: "bound",
+      baseUrl: previous.expectedBaseUrl, apiStyle: previous.expectedApiStyle,
+    });
+    assert.equal((await host.client.cacheProviderModels(id, [{ id: "old" }], true, previous)).cached, 1);
+    await host.client.updateProvider({ id, baseUrl: `${current.expectedBaseUrl}/`, apiStyle: current.expectedApiStyle });
+    assert.equal((await host.client.cacheProviderModels(id, [{ id: "bound" }], true, current)).cached, 1);
+    for (const endpoint of [
+      { ...current, expectedBaseUrl: previous.expectedBaseUrl },
+      { ...current, expectedApiStyle: previous.expectedApiStyle },
+    ]) {
+      assert.deepEqual(await host.client.cacheProviderModels(id, [{ id: "old" }], true, endpoint), { cached: 0, models: [] });
+    }
+    await host.stop();
+    host = undefined;
+    host = await startHost(root);
+    const { models } = await host.client.listProviderModels(id);
+    assert.deepEqual(models.map(({ modelId, discoveryState }) => [modelId, discoveryState]), [["bound", "published"]]);
+  } finally {
+    await host?.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 async function startProviderFixture({ expectedSecret } = {}) {
   const requests = [];
   const server = createServer(async (request, response) => {

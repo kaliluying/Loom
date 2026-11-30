@@ -528,23 +528,16 @@ export function registerProviderIpc({
           apiStyle === (provider.apiStyle ?? "chat_completions");
         if (!usesSavedEndpoint) return;
         try {
-          const latestProvider = (await listRuntimeProviders()).find(
-            (candidate) => candidate.id === provider.id,
-          );
-          const endpointStillCurrent =
-            (latestProvider?.baseUrl ?? "").trim().replace(/\/+$/, "") ===
-              requestBaseUrl &&
-            (latestProvider?.apiStyle ?? "chat_completions") === apiStyle;
-          if (endpointStillCurrent) {
-            const cached = await host!.call<{ models: CachedModel[] }>("providers.cacheModels", {
-              providerId: provider.id,
-              models,
-              complete,
-            });
-            discoveryStates = new Map((cached.models ?? []).map((model) => [
-              model.modelId.trim().toLowerCase(), model.discoveryState,
-            ]));
-          }
+          const cached = await host!.call<{ models: CachedModel[] }>("providers.cacheModels", {
+            providerId: provider.id,
+            models,
+            complete,
+            expectedBaseUrl: requestBaseUrl,
+            expectedApiStyle: apiStyle,
+          });
+          discoveryStates = new Map((cached.models ?? []).map((model) => [
+            model.modelId.trim().toLowerCase(), model.discoveryState,
+          ]));
         } catch (e) {
           logger.app("provider", "warn", "model cache update failed", {
             data: {

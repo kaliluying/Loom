@@ -1444,6 +1444,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 raise ValueError("models must be an array")
             cached, result = self._store.cache_provider_models(
                 request.provider_id, models, request.complete,
+                expected_base_url=request.expected_base_url if request.HasField("expected_base_url") else None,
+                expected_api_style=request.expected_api_style if request.HasField("expected_api_style") else None,
             )
             return host_pb2.ProviderModelsResponse(
                 models_json=json.dumps(result, separators=(",", ":")), cached=cached,

@@ -274,6 +274,7 @@ export class PythonHostBridge {
           String(params.providerId ?? ""),
           Array.isArray(params.models) ? params.models : [],
           Boolean(params.complete),
+          { expectedBaseUrl: params.expectedBaseUrl, expectedApiStyle: params.expectedApiStyle },
         );
         return result as T;
       }

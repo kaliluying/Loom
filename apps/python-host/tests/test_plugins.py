@@ -1,8 +1,10 @@
 import hashlib
 import http.server
 import json
+import os
 import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -46,6 +48,99 @@ def test_registry_install_enable_uninstall_round_trip(tmp_path):
     assert store.set_enabled("demo.plugin", True)["plugin"]["enabled"] is True
     assert store.uninstall("demo.plugin") == {"ok": True}
     assert store.list() == []
+
+
+def test_overlapping_market_update_checks_preserve_the_registry(tmp_path, monkeypatch):
+    store = PluginStore(tmp_path / "data")
+    store.install_from_path(str(write_plugin(tmp_path / "source")), granted_permissions=["ui.view"])
+    monkeypatch.setattr(store, "_catalog", lambda **kwargs: {"plugins": []})
+    checks_started = threading.Barrier(2, timeout=5)
+    shared_temp_written = threading.Barrier(2, timeout=5)
+    replace = os.replace
+
+    def replace_after_both_writes(source, target):
+        # Force the legacy shared path to be overwritten before either rename.
+        if Path(source).name == "registry.json.tmp":
+            shared_temp_written.wait()
+        return replace(source, target)
+
+    def check_updates():
+        checks_started.wait()
+        return store.check_updates(False)
+
+    monkeypatch.setattr("pi_host.plugins.os.replace", replace_after_both_writes)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(check_updates)
+        second = pool.submit(check_updates)
+        for check in (first, second):
+            assert [plugin["id"] for plugin in check.result(timeout=10)["plugins"]] == ["demo.plugin"]
+    assert [plugin["id"] for plugin in json.loads(store.registry_path.read_text())] == ["demo.plugin"]
+
+
+def test_manual_update_check_preserves_fresh_metadata_during_silent_check(tmp_path, monkeypatch):
+    store = PluginStore(tmp_path / "data")
+    store.install_from_path(str(write_plugin(tmp_path / "source")), granted_permissions=["ui.view"])
+    store.catalog_path.write_text(json.dumps({"plugins": [{"id": "demo.plugin", "versions": []}]}))
+    fresh = {"plugins": [{"id": "demo.plugin", "versions": [{"version": "2.0.0", "permissions": []}]}]}
+    fetching = threading.Event()
+    allow_fetch = threading.Event()
+    write_text = Path.write_text
+
+    def fetch(_url):
+        fetching.set()
+        assert allow_fetch.wait(5)
+        return 200, json.dumps(fresh).encode()
+
+    def expose_partial_catalog(path, data, *args, **kwargs):
+        if path == store.catalog_path:
+            with path.open("w") as handle:
+                handle.write("{")
+                handle.flush()
+                store.check_updates(False)
+        return write_text(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(store, "_request", fetch)
+    monkeypatch.setattr(Path, "write_text", expose_partial_catalog)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        explicit = pool.submit(store.check_updates, True)
+        try:
+            assert fetching.wait(5)
+            silent = pool.submit(store.check_updates, False)
+            assert silent.result(timeout=5)["updates"] == []
+        finally:
+            allow_fetch.set()
+        assert explicit.result(timeout=5)["updates"][0]["version"] == "2.0.0"
+
+    assert store.check_updates(False)["updates"][0]["version"] == "2.0.0"
+    assert json.loads(store.registry_path.read_text())[0]["updateAvailable"]["version"] == "2.0.0"
+
+
+def test_delayed_market_refresh_keeps_the_newer_catalog(tmp_path, monkeypatch):
+    store = PluginStore(tmp_path / "data")
+    store.install_from_path(str(write_plugin(tmp_path / "source")), granted_permissions=["ui.view"])
+    fetching = threading.Event()
+    release = threading.Event()
+
+    def fetch(_url):
+        if not fetching.is_set():
+            fetching.set()
+            assert release.wait(5)
+            versions = []
+        else:
+            versions = [{"version": "2.0.0", "permissions": []}]
+        return 200, json.dumps({"plugins": [{"id": "demo.plugin", "versions": versions}]}).encode()
+
+    monkeypatch.setattr(store, "_request", fetch)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        delayed = pool.submit(store.refresh_market)
+        try:
+            assert fetching.wait(5)
+            assert store.check_updates(True)["updates"][0]["version"] == "2.0.0"
+        finally:
+            release.set()
+        delayed.result(timeout=5)
+
+    assert store.check_updates(False)["updates"][0]["version"] == "2.0.0"
 
 
 def test_package_install_rejects_missing_permission_and_bad_checksum(tmp_path):

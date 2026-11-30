@@ -45,6 +45,53 @@ def test_create_provider_auth_none_clears_secret(store):
     assert p["secret_ref"] is None
 
 
+def test_model_discovery_persists_and_refreshes_the_cached_list(store):
+    provider_id = "model-cache"
+    store.create_provider(id=provider_id, name="Model cache", models_json='[{"id":"First"}]')
+
+    def discovered():
+        return {
+            model["modelId"]: model["discoveryState"]
+            for model in store.list_provider_models(provider_id) if model["source"] == "discovered"
+        }
+
+    count, _ = store.cache_provider_models(provider_id, [{"id": "first"}, {"id": "temporary"}], True)
+    assert count == 2
+    assert discovered() == {"first": "published", "temporary": "published"}
+
+    store.cache_provider_models(provider_id, [{"id": "second"}], False)
+    assert discovered() == {"first": "published", "temporary": "published", "second": "published"}
+
+    store.cache_provider_models(provider_id, [{"id": "second"}], True)
+    assert discovered() == {"first": "unlisted", "second": "published"}
+
+    store.update_provider(id=provider_id, models_json='[]')
+    assert discovered() == {"second": "published"}
+
+
+@pytest.mark.parametrize("change", [{"base_url": "https://other.example.test"}, {"api_style": "responses"}])
+def test_provider_endpoint_change_clears_discovery_but_keeps_bindings(store, change):
+    provider_id = "endpoint-change"
+    store.create_provider(id=provider_id, name="Model cache", models_json='[{"id":"first"}]')
+    store.cache_provider_models(provider_id, [{"id": "first"}], True)
+    store.cache_provider_models(provider_id, [{"id": "second"}], True)
+    store.update_provider(id=provider_id, name="New name")
+    assert any(model["discoveryState"] == "unlisted" for model in store.list_provider_models(provider_id))
+
+    store.update_provider(id=provider_id, **change)
+    assert [(model["modelId"], model["source"], model["discoveryState"])
+            for model in store.list_provider_models(provider_id)] == [("first", "user", None)]
+
+
+def test_complete_discovery_marks_a_missing_legacy_default_unlisted(store):
+    store.create_provider(id="legacy", name="Legacy", default_model_id="First")
+    store.cache_provider_models("legacy", [{"id": "first"}], True)
+    _, models = store.cache_provider_models("legacy", [{"id": "second"}], True)
+    assert {model["modelId"]: model["discoveryState"] for model in models} == {
+        "first": "unlisted", "second": "published",
+    }
+
+
 def test_create_provider_duplicate_and_validation(store):
     store.create_provider(id="p-dup", name="Original")
     with pytest.raises(ValueError, match="already exists"):

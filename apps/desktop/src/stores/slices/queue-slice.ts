@@ -307,6 +307,7 @@ export function createQueueSlice({
     },
 
     refreshQueuedPrompts: async (sessionId) => {
+      if (sessionId.startsWith("native-pi:")) return;
       try {
         const { entries } = await api.listQueuedPrompts(sessionId);
         applyQueueEntries(sessionId, entries);

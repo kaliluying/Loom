@@ -4282,6 +4282,7 @@ identify the platform validation still needed.
 - **Steps**: 1) Install package from the header overflow menu. 2) Enable auto-update from the row overflow menu. 3) Reopen Extensions while the marketplace is slow or unavailable and confirm the Installed surface and Marketplace tab remain usable. 4) Confirm the installed list refreshes update metadata from the local catalog. 5) Run Check for updates, then Apply automatic updates.
 - **Expected**: The Extensions surface does not wait for a remote request during its silent cache-only check; the row moves to Updates available and the update banner reports the count; the highest semantic version is selected even when the catalog version array is not newest-first; the explicit check fetches the current catalog and uses the cached catalog offline; permissions the new version adds are tagged New in the review dialog; auto-update applies only when the permission diff is empty or pre-granted.
 - **Specs linked**: `07-plugins/06-plugin-packaging.md`, `07-plugins/08-plugin-signing-updates.md`
+- **Concurrent checks**: Overlap the silent cache-only check with Check for updates against a fixture catalog. Both calls finish successfully and the on-disk plugin registry remains readable with the installed plugin and its update metadata.
 - **Acceptance**: G (package install + update policy)
 - **Status**: Documented
 
@@ -6290,15 +6291,19 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   6) Reconnect only the provider endpoint with one custom model, then reopen
   the picker. 7) Warm lookups for a known and an unknown model, then refresh
   the catalog fixture with changed metadata and the previously unknown model.
-  8) Repeat after making that catalog refresh fail.
+  8) Repeat after making that catalog refresh fail. 9) Change the saved provider
+  endpoint or API style, then reopen the picker with discovery unavailable.
 - **Expected**: The first picker open renders the configured/provider cache
   without starting from an empty list. On restart, the bundled models.dev
   release snapshot is used without network access. A failed Settings refresh
   preserves that in-memory snapshot; a custom provider then falls back to its
   endpoint only for IDs absent from models.dev and finally the configured
   bindings. Offline refresh preserves every cached/configured entry. A
-  successful provider discovery may persist normalized IDs to Rust-owned SQLite,
-  but it cannot replace models.dev metadata or user-defined bindings.
+  successful provider discovery persists the normalized model list in Python
+  Host SQLite. The list is available after restart and preserves models.dev
+  metadata and user-defined bindings. Complete nonempty results remove obsolete
+  unbound discoveries and mark missing bound discoveries as unlisted. Editing
+  the endpoint or API style clears discovery state and preserves model bindings.
   A successful catalog refresh replaces both cached matches and cached misses;
   a failed refresh keeps the previous results. Editing a model binding or
   changing the default provider/model takes effect without restarting the app.
@@ -16910,8 +16915,8 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   the 0.87 `turn_end` boundary to propose a `context_edit` for the settled
   assistant entry.
 - **Steps:** Start PI-Desktop with fixture-only agent/session directories;
-  refresh sessions; open the native row beside a Desktop row; submit one text
-  prompt; stop or let the faux response settle; send the same text again with
+  refresh sessions; hover over and open the native row beside a Desktop row;
+  submit one text prompt; stop or let the faux response settle; send the same text again with
   a retryable response before success; reselect/refresh repeatedly; reopen through
   a fresh Pi `SessionManager`; invoke native compact and queue push/list.
 - **Expected:** The original fixture JSONL receives native SDK entries whose
@@ -16925,6 +16930,8 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   until one terminal completion; the owned idle lease accepts the second send.
   The `context_edit` is appended under the same lease, affects the next model
   request, and leaves the original assistant row visible in native detail.
+  Opening and hovering over the native row issue no Desktop queue, pending-plan,
+  or collaboration reads. The native collaboration preview shows unavailable.
   Compact and queue push/list reject before host access. Opaque host-turn queue
   remove/prioritize remain Desktop-only because native paths create no entries.
 - **Specs:** runtime §12; storage §12; security §12; ADR 0254.

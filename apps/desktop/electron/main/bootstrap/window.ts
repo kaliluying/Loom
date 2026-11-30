@@ -272,14 +272,14 @@ export async function createWindow({
     );
   }
   suppressLinuxFramelessSystemMenu(window);
-  window.webContents.on("console-message", (_event, level, message, line, sourceId) => {
+  window.webContents.on("console-message", ({ level, message, lineNumber: line, sourceId }) => {
     const text = `[renderer] ${message} (${sourceId}:${line})`;
-    if (level >= 3) {
+    if (level === "error") {
       console.error(text);
       logger.app("runtime", "error", "renderer console error", {
         data: { message, line, sourceId },
       });
-    } else if (level === 2) {
+    } else if (level === "warning") {
       console.warn(text);
       logger.app("runtime", "warn", "renderer console warn", {
         data: { message, line, sourceId },

@@ -28,6 +28,20 @@ class PluginStoreError(ValueError):
     pass
 
 
+def _write_json_atomically(path: Path, value: Any) -> None:
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp", delete=False,
+        ) as handle:
+            temp = Path(handle.name)
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
 
 def _sanitize_id(value: str) -> str:
     return "".join(char if char.isascii() and (char.isalnum() or char in ".-_") else "_" for char in value)
@@ -191,6 +205,9 @@ class PluginStore:
         self.registry_path = self.data_dir / "plugins" / "registry.json"
         self.catalog_path = self.data_dir / "plugins" / "market" / "catalog.json"
         self.cache_meta_path = self.data_dir / "plugins" / "market" / "cache-meta.json"
+        self._registry_lock = threading.RLock()
+        self._market_refresh_sequence = 0
+        self._published_market_refresh: tuple[int, dict[str, Any]] | None = None
         self._install_cancel: threading.Event | None = None
         for relative in ("plugins/installed", "plugins/disabled", "plugins/data", "plugins/logs", "plugins/cache/download", "plugins/cache/backup", "plugins/market"):
             (self.data_dir / relative).mkdir(parents=True, exist_ok=True)
@@ -205,10 +222,9 @@ class PluginStore:
         return [row for row in raw if isinstance(row, dict) and isinstance(row.get("id"), str)] if isinstance(raw, list) else []
 
     def _save(self) -> None:
-        self.registry_path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.registry_path.with_suffix(".json.tmp")
-        temp.write_text(json.dumps(self._rows, ensure_ascii=False, indent=2) + "\n")
-        os.replace(temp, self.registry_path)
+        with self._registry_lock:
+            self.registry_path.parent.mkdir(parents=True, exist_ok=True)
+            _write_json_atomically(self.registry_path, self._rows)
 
     def _manifest(self, root: Path) -> dict[str, Any]:
         try:
@@ -480,6 +496,9 @@ class PluginStore:
                     return meta
             except (OSError, ValueError, json.JSONDecodeError):
                 pass
+        with self._registry_lock:
+            self._market_refresh_sequence += 1
+            sequence = self._market_refresh_sequence
         _, raw = self._request(source)
         try:
             catalog = json.loads(raw)
@@ -493,18 +512,27 @@ class PluginStore:
             for version in entry.get("versions", []) if isinstance(entry, dict) else []:
                 if isinstance(version, dict) and isinstance(version.get("url"), str) and not urllib.parse.urlparse(version["url"]).scheme:
                     version["url"] = urllib.parse.urljoin(base if base else catalog_url, version["url"])
-        self.catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
         meta = {"sourceUrl": source, "providerId": catalog.get("providerId", "official"), "fetchedAt": utc_now_iso(), "pluginCount": len(catalog["plugins"])}
-        self.cache_meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
-        return {**meta, "name": catalog.get("name"), "homepage": catalog.get("homepage"), "updatedAt": catalog.get("updatedAt"), "sourceUrl": source}
+        result = {**meta, "name": catalog.get("name"), "homepage": catalog.get("homepage"), "updatedAt": catalog.get("updatedAt")}
+        with self._registry_lock:
+            published = self._published_market_refresh
+            if published is not None and sequence < published[0]:
+                return published[1].copy()
+            _write_json_atomically(self.catalog_path, catalog)
+            _write_json_atomically(self.cache_meta_path, meta)
+            self._published_market_refresh = (sequence, result.copy())
+        return result
+
+    def _refresh_market_with_fallback(self) -> None:
+        try:
+            self.refresh_market(True)
+        except PluginStoreError:
+            if not self.catalog_path.exists():
+                raise
 
     def _catalog(self, *, refresh: bool = False) -> dict[str, Any]:
         if refresh:
-            try:
-                self.refresh_market(True)
-            except PluginStoreError:
-                if not self.catalog_path.exists():
-                    raise
+            self._refresh_market_with_fallback()
         try:
             catalog = json.loads(self.catalog_path.read_text())
         except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -624,21 +652,36 @@ class PluginStore:
         return {"cancelled": cancelled, "id": plugin_id}
 
     def check_updates(self, refresh_remote: bool) -> dict[str, Any]:
-        catalog = self._catalog(refresh=refresh_remote)
-        updates = []
-        for row in self._rows:
-            entry = next((item for item in catalog.get("plugins", []) if item.get("id") == row.get("id")), None)
-            if not entry:
-                row["updateAvailable"] = None; row["yanked"] = None; continue
-            row["yanked"] = next(({"version": version.get("version"), "reason": version.get("yankedReason")} for version in entry.get("versions", []) if version.get("version") == row.get("version") and version.get("yanked")), None)
-            latest = max((version for version in entry.get("versions", []) if not version.get("yanked")), key=lambda item: _version_key(str(item.get("version", "0"))), default=None)
-            if latest and _version_key(str(latest.get("version", "0"))) > _version_key(str(row.get("version", "0"))):
-                row["updateAvailable"] = {"version": latest.get("version"), "changelog": latest.get("changelog"), "shasum": latest.get("shasum", ""), "url": latest.get("url", ""), "permissionDiff": _permission_diff(row.get("permissions", []), latest.get("permissions", []))}
-                updates.append(row["updateAvailable"])
-            else:
-                row["updateAvailable"] = None
-        self._save()
-        return {"updates": updates, "plugins": self.list()}
+        if refresh_remote:
+            self._refresh_market_with_fallback()
+        with self._registry_lock:
+            # Keep the catalog read and registry publication ordered with cache refreshes.
+            catalog = self._catalog()
+            updates = []
+            for row in self._rows:
+                entry = next((item for item in catalog.get("plugins", []) if item.get("id") == row.get("id")), None)
+                if not entry:
+                    row["updateAvailable"] = None
+                    row["yanked"] = None
+                    continue
+                versions = entry.get("versions", [])
+                row["yanked"] = next((
+                    {"version": version.get("version"), "reason": version.get("yankedReason")}
+                    for version in versions if version.get("version") == row.get("version") and version.get("yanked")
+                ), None)
+                latest = max((version for version in versions if not version.get("yanked")),
+                             key=lambda item: _version_key(str(item.get("version", "0"))), default=None)
+                if latest and _version_key(str(latest.get("version", "0"))) > _version_key(str(row.get("version", "0"))):
+                    row["updateAvailable"] = {
+                        "version": latest.get("version"), "changelog": latest.get("changelog"),
+                        "shasum": latest.get("shasum", ""), "url": latest.get("url", ""),
+                        "permissionDiff": _permission_diff(row.get("permissions", []), latest.get("permissions", [])),
+                    }
+                    updates.append(row["updateAvailable"])
+                else:
+                    row["updateAvailable"] = None
+            self._save()
+            return {"updates": updates, "plugins": self.list()}
 
     def apply_updates(self, only_auto: bool) -> dict[str, Any]:
         pending = [(row, row.get("updateAvailable")) for row in self._rows if isinstance(row.get("updateAvailable"), dict) and (not only_auto or row.get("autoUpdate"))]

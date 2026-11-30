@@ -160,6 +160,23 @@ class ProviderMixin:
             row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
             return self._provider_from_row(row)
 
+    @staticmethod
+    def _configured_models(models_json: str | None) -> list[dict[str, Any]]:
+        try:
+            models = json.loads(models_json or "[]")
+        except (TypeError, ValueError):
+            return []
+        if not isinstance(models, list):
+            return []
+        return [model for model in models if isinstance(model, dict) and str(model.get("id", "")).strip()]
+
+    def _bound_model_ids(self, models_json: str | None, default_model_id: str | None) -> set[str]:
+        ids = {str(model["id"]).strip().lower() for model in self._configured_models(models_json)}
+        default = (default_model_id or "").strip().lower()
+        if not ids and default:
+            ids.add(default)
+        return ids
+
     def update_provider(
         self,
         *,
@@ -221,6 +238,22 @@ class ProviderMixin:
                         new_config_json, 1 if new_enabled else 0, now, id,
                     ),
                 )
+                cache_key = f"models:{id}"
+                if new_base_url != curr["base_url"] or new_api_style != curr["api_style"]:
+                    self._connection.execute("DELETE FROM kv WHERE ns = 'provider_models' AND key = ?", (cache_key,))
+                elif (new_models_json, new_default_model_id) != (curr["models_json"], curr["default_model_id"]):
+                    old_ids = self._bound_model_ids(curr["models_json"], curr["default_model_id"])
+                    new_ids = self._bound_model_ids(new_models_json, new_default_model_id)
+                    removed = old_ids - new_ids
+                    if removed:
+                        cached = self.get_setting(cache_key, "provider_models")
+                        if isinstance(cached, list):
+                            kept = [model for model in cached if isinstance(model, dict)
+                                    and str(model.get("modelId", "")).strip().lower() not in removed]
+                            self._connection.execute(
+                                "UPDATE kv SET value_json = ?, updated_at = ? WHERE ns = 'provider_models' AND key = ?",
+                                (json.dumps(kept, separators=(",", ":")), self._clock(), cache_key),
+                            )
                 if staged_ref:
                     self._forget_provider_secret_cleanup(staged_ref)
             updated = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
@@ -236,6 +269,7 @@ class ProviderMixin:
                     row["secret_ref"], secret_ref_for_provider(id), secret_ref_for_provider_oauth(id),
                 )
                 self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
+                self._connection.execute("DELETE FROM kv WHERE ns = 'provider_models' AND key = ?", (f"models:{id}",))
             return True
 
     def reorder_providers(self, *, id: str, target_id: str, placement: str) -> bool:
@@ -269,33 +303,25 @@ class ProviderMixin:
         selected = [p for p in providers if not provider_id or p["id"] == provider_id]
         result: list[dict[str, Any]] = []
         for provider in selected:
-            try:
-                configured = json.loads(provider.get("models_json") or "[]")
-            except (TypeError, ValueError):
-                configured = []
-            if isinstance(configured, list):
-                for model in configured:
-                    if not isinstance(model, dict) or not str(model.get("id", "")).strip():
-                        continue
-                    result.append({
-                        "providerId": provider["id"],
-                        "modelId": str(model["id"]),
-                        "displayName": str(model.get("name") or model.get("displayName") or model["id"]),
-                        "source": "user",
-                        "capabilities": model.get("capabilities", []),
-                        "contextWindow": model.get("contextWindow"),
-                        "discoveryState": None,
-                    })
+            for model in self._configured_models(provider.get("models_json")):
+                result.append({
+                    "providerId": provider["id"],
+                    "modelId": str(model["id"]),
+                    "displayName": str(model.get("name") or model.get("displayName") or model["id"]),
+                    "source": "user",
+                    "capabilities": model.get("capabilities", []),
+                    "contextWindow": model.get("contextWindow"),
+                    "discoveryState": None,
+                })
             cached = self.get_setting(f"models:{provider['id']}", "provider_models")
             if isinstance(cached, list):
                 result.extend(model for model in cached if isinstance(model, dict))
         return result
 
     def cache_provider_models(
-        self, provider_id: str, models: list[dict[str, Any]], complete: bool
+        self, provider_id: str, models: list[dict[str, Any]], complete: bool, *,
+        expected_base_url: str | None = None, expected_api_style: str | None = None,
     ) -> tuple[int, list[dict[str, Any]]]:
-        if not self.get_provider(provider_id):
-            raise KeyError("provider not found")
         normalized: list[dict[str, Any]] = []
         for model in models:
             if not isinstance(model, dict) or not str(model.get("modelId") or model.get("id") or "").strip():
@@ -310,15 +336,26 @@ class ProviderMixin:
                 "contextWindow": model.get("contextWindow"),
                 "discoveryState": "published",
             })
-        current = self.get_setting(f"models:{provider_id}", "provider_models")
-        current = [model for model in current if isinstance(model, dict)] if isinstance(current, list) else []
-        by_id = {str(model.get("modelId", "")).lower(): model for model in current}
-        if complete and normalized:
-            for model in current:
-                if str(model.get("modelId", "")).lower() not in {item["modelId"].lower() for item in normalized}:
-                    model["discoveryState"] = "unlisted"
-        for model in normalized:
-            by_id[model["modelId"].lower()] = model
-        merged = list(by_id.values())
-        self.update_setting(f"models:{provider_id}", merged, "provider_models")
-        return len(normalized), self.list_provider_models(provider_id)
+        with self._lock:
+            provider = self.get_provider(provider_id)
+            if provider is None:
+                raise KeyError("provider not found")
+            if expected_base_url is not None and expected_base_url != (provider["base_url"] or "").strip().rstrip("/"):
+                return 0, []
+            if expected_api_style is not None and expected_api_style != (provider["api_style"] or "chat_completions"):
+                return 0, []
+            current = self.get_setting(f"models:{provider_id}", "provider_models")
+            current = [model for model in current if isinstance(model, dict)] if isinstance(current, list) else []
+            by_id = {str(model.get("modelId", "")).strip().lower(): model for model in current}
+            if complete and normalized:
+                published_ids = {model["modelId"].lower() for model in normalized}
+                configured_ids = self._bound_model_ids(provider["models_json"], provider["default_model_id"])
+                for model_id in by_id.keys() - published_ids:
+                    if model_id in configured_ids:
+                        by_id[model_id]["discoveryState"] = "unlisted"
+                    else:
+                        del by_id[model_id]
+            for model in normalized:
+                by_id[model["modelId"].lower()] = model
+            self.set_setting(f"models:{provider_id}", list(by_id.values()), "provider_models")
+            return len(normalized), self.list_provider_models(provider_id)

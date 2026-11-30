@@ -50,6 +50,8 @@ const { IPC, isImageGenerationModel, imageGenerationBindings } = await import("@
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { localNativeProjectPaths, searchSessionsAcrossSources } = await import("../electron/main/services/session-search.ts");
 const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
+const { createQueueSlice } = await import("../src/stores/slices/queue-slice.ts");
+const { createSessionSlice } = await import("../src/stores/slices/session-slice.ts");
 const { createTranscriptSlice } = await import("../src/stores/slices/transcript-slice.ts");
 const { api } = await import("../src/lib/api.ts");
 const { mergeLiveSessionMessages, reconcilePersistedUserMessage } = await import("../src/lib/session-transcript.ts");
@@ -71,6 +73,28 @@ const user = (id) => ({ id, role: "user", content: "identical prompt", createdAt
 function stateHarness(state) {
   return { get: () => state, set: (update) => { Object.assign(state, typeof update === "function" ? update(state) : update); } };
 }
+
+test("restoring a native session skips Desktop queue and plan IPC", async (t) => {
+  const nativeId = "native-pi:fixture";
+  const desktopId = "desktop-session";
+  const calls = [];
+  t.mock.method(api, "listQueuedPrompts", async (id) => {
+    calls.push(["queue", id]);
+    throw new Error("fixture failure");
+  });
+  t.mock.method(api, "pendingPlans", async (id) => {
+    calls.push(["plans", id]);
+    throw new Error("fixture failure");
+  });
+  const access = stateHarness({ sessions: [] });
+  const queue = createQueueSlice({ ...access, runtime: {} });
+  const session = createSessionSlice({ ...access, runtime: { nextPlanSyncGeneration: () => 1 } });
+  await queue.refreshQueuedPrompts(nativeId);
+  assert.equal(await session.restorePendingPlan(nativeId), "unavailable");
+  await queue.refreshQueuedPrompts(desktopId);
+  assert.equal(await session.restorePendingPlan(desktopId), "unavailable");
+  assert.deepEqual(calls, [["queue", desktopId], ["plans", desktopId]]);
+});
 
 test("durable user acknowledgement reconciles active, cached and background rows across reselects", () => {
   for (const activeSessionId of ["native-pi:fixture", "desktop-session"]) {

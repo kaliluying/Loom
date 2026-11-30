@@ -904,6 +904,9 @@ message CacheProviderModelsRequest {
   string provider_id = 1;
   string models_json = 2;
   bool complete = 3;
+  // Discovery results apply only to the saved endpoint that was probed.
+  optional string expected_base_url = 4;
+  optional string expected_api_style = 5;
 }
 
 message ProviderModelsResponse {
