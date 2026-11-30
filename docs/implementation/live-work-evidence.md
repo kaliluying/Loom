@@ -238,7 +238,7 @@ state.
 
 | Check | Result |
 |---|---|
-| `node --test test/live-work-provider-integration.test.mjs` (from `apps/desktop`) | 4 passed: Codex Live, Gemini Live, Realtime GA, and Realtime compat-v1. These use real protocol parsers/encoders, the coordinator, and AgentHost admission/terminal APIs; the work port, Runtime prompt, and provider transport are fixtures. |
+| `node --test packages/voice/test/desktop/test/live-work-provider-integration.test.mjs` (from the repository root) | 4 passed: Codex Live, Gemini Live, Realtime GA, and Realtime compat-v1. These use real protocol parsers/encoders, the coordinator, and AgentHost admission/terminal APIs; the work port, Runtime prompt, and provider transport are fixtures. |
 | `pnpm -r --if-present test` | Passed all workspace suites on the current candidate; desktop: 3,173 passed, 0 failed; docs: 11 passed, 0 failed. |
 | `pnpm --filter @pi-desktop/desktop typecheck` | Passed on the current candidate. |
 | `pnpm build:js` | Passed on the current candidate; docs, workspace packages, Electron main, preload, and renderer built. Existing VitePress highlighting and large-chunk warnings remain. |
@@ -254,7 +254,7 @@ The directly exercised W2 behaviors are mapped below. A mapped test proves
 only the named seam and assertions, not a complete provider-to-device journey.
 
 - No-work-scope voice-only behavior and explicit work-scope forwarding:
-  `apps/desktop/test/live-voice-service.test.mjs`.
+  `packages/voice/test/desktop/test/live-voice-service.test.mjs`.
 - Declared tool parsing and provider-specific receipt encoding:
   `packages/voice-runtime/src/live/protocol.test.ts`.
 - Receipt-before-classification, no dispatch after receipt delivery failure,
@@ -269,24 +269,24 @@ only the named seam and assertions, not a complete provider-to-device journey.
 - Durable queue provenance, v19 migration, and malformed provenance reporting:
   `crates/host-core/src/turn_queue.rs` tests.
 - Bound session source/call checks and session deletion during Host lookup:
-  `apps/desktop/test/live-work-scope.test.mjs`.
+  `packages/voice/test/desktop/test/live-work-scope.test.mjs`.
 - Legacy session-wide calls and stale exact-turn rejection at the sidecar run
   owner: `packages/agent-runtime/src/turn-target.test.ts`.
 - Escaped terminal summary rendering:
-  `apps/desktop/test/live-work-operations.test.mjs`.
+  `packages/voice/test/desktop/test/live-work-operations.test.mjs`.
 - Call-scoped, expiring selection references and stale session revalidation:
-  `apps/desktop/test/live-work-scope.test.mjs`; panel actions:
-  `apps/desktop/test/live-work-operations.test.mjs`.
+  `packages/voice/test/desktop/test/live-work-scope.test.mjs`; panel actions:
+  `packages/voice/test/desktop/test/live-work-operations.test.mjs`.
 - Feedback debounce, speech gap, silent mode, stale downgrade, overflow, and
   deduplication: `packages/host-runtime/src/live-work/feedback-scheduler.test.ts`.
 - Provider generation plus local Codex playback gating and shared-turn
-  feedback status: `apps/desktop/test/live-voice-service.test.mjs`.
+  feedback status: `packages/voice/test/desktop/test/live-voice-service.test.mjs`.
 - Codex local output signal threshold and strict playback-activity IPC:
   `packages/voice-runtime/src/live/playback-monitor.test.ts` and
-  `apps/desktop/test/live-voice-ipc-media.test.mjs`.
+  `packages/voice/test/desktop/test/live-voice-ipc-media.test.mjs`.
 - Four-profile parser/encoder → `LiveWorkCoordinator` → actual
   `AgentHost.startTurn` / terminal event → feedback encoder fixture:
-  `apps/desktop/test/live-work-provider-integration.test.mjs`. Its local
+  `packages/voice/test/desktop/test/live-work-provider-integration.test.mjs`. Its local
   `LiveWorkPort` mirrors the production admission shape but is not the
   production `createLiveWorkBridge` mapping.
 

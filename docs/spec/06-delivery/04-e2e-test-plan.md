@@ -674,7 +674,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   A new recording cancels the timer and its terminal phase starts a fresh
   window. A rejected start does not strand the unload. An active phase at the
   callback or service disposal prevents unloading.
-- **Coverage:** `apps/desktop/test/voice-service-idle-unload.test.mjs` runs the
+- **Coverage:** `packages/voice/test/desktop/test/voice-service-idle-unload.test.mjs` runs the
   production `VoiceService` lifecycle with only the runtime and clock mocked.
   The separate Linux RSS measurement verifies that `TranscribeModel.dispose()`
   returns memory to the OS and that the existing lazy-load path reloads it.
@@ -762,7 +762,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   [04-ux/09-interaction-patterns.md](../04-ux/09-interaction-patterns.md).
 - **Acceptance:** Adapter setup and event parsing are local fixtures; Main
   lifecycle, owner, lease and settings behavior are covered by targeted tests.
-  `apps/desktop/test/live-voice-shortcuts.test.mjs` covers the configurable
+  `packages/voice/test/desktop/test/live-voice-shortcuts.test.mjs` covers the configurable
   toggle/cancel actions, including that Escape never ends a connected call.
   The full Electron flow and real-provider/device compatibility remain
   unverified until their respective isolated acceptance environments are run.
@@ -785,7 +785,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   HTTPS-only.
 - **Specs:** [Live Voice](../03-runtime/live-voice.md),
   [ADR 0304](../../adr/0304-user-supplied-endpoint-trust.md).
-- **Acceptance:** `apps/desktop/test/live-voice-websocket-endpoint.test.mjs`
+- **Acceptance:** `packages/voice/test/desktop/test/live-voice-websocket-endpoint.test.mjs`
   covers the scheme mapping, the user/third-party split and the refused base
   URL shapes; the network guard's `relaxed`/`strict` verdict is covered by the
   existing public-network tests. The full Electron flow remains unverified
@@ -846,7 +846,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
 - **Acceptance:** C / E / Security / Quality.
 - **Milestone:** Post-MVP experimental interaction maintenance.
 - **Coverage:** Targeted controller/presentation regression tests and
-  `pnpm test:e2e:live-voice-interaction` cover the mounted production controls,
+  `pnpm --filter @pi-desktop/voice test:interaction` cover the mounted production controls,
   controller, store, shortcuts, i18n, cleanup ordering, work consent, and error
   recovery with simulated shell navigation and fake external edges. This does
   not mount full AppShell/settings/plugin routes or exercise a real provider,
@@ -898,13 +898,13 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   work. Selection references expose no raw paths or IDs and remain call-scoped.
   Automatic feedback and task execution remain separate; a renderer signal is
   not evidence that a person heard the result.
-- **Coverage:** `apps/desktop/test/live-work-scope.test.mjs` covers the fresh
+- **Coverage:** `packages/voice/test/desktop/test/live-work-scope.test.mjs` covers the fresh
   Desktop/Native Pi/Remote catalog, source-specific prompt/stop/queue routing,
   offline Remote failure, initial Native/Remote event subscriptions without a
   local AgentHost bridge, project/workspace identity, opaque refs, and
-  ambiguous-target rejection. `apps/desktop/test/live-voice-ipc-media.test.mjs`
+  ambiguous-target rejection. `packages/voice/test/desktop/test/live-voice-ipc-media.test.mjs`
   covers separate target/context consent and rejects raw operation/session/turn
-  IDs. `apps/desktop/test/live-voice-service.test.mjs` covers owner-scoped
+  IDs. `packages/voice/test/desktop/test/live-voice-service.test.mjs` covers owner-scoped
   stop/cancel routing by call and operation IDs. `packages/host-runtime/src/live-work/coordinator.test.ts`
   covers receipt ordering, routing, stale steer, replay, call close, target
   switching, exact-turn stop and old-session queue cancellation. `packages/host-runtime/src/live-work/context.test.ts`
@@ -916,14 +916,14 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   `LiveWorkFeedbackScheduler` tests cover debounce, speech spacing, silent
   mode, stale downgrade, deduplication, and overflow; desktop service tests
   cover provider/user/local playback gating and separate delivery status.
-  `apps/desktop/test/live-work-scope.test.mjs` covers selection reference
+  `packages/voice/test/desktop/test/live-work-scope.test.mjs` covers selection reference
   scope/expiry, and `live-work-operations.test.mjs` covers the panel actions.
-  `apps/desktop/test/live-work-decision.test.mjs` covers the waiting-decision
+  `packages/voice/test/desktop/test/live-work-decision.test.mjs` covers the waiting-decision
   projection, its session scoping, bounded plain-text rendering and the panel
   action that opens the bound session.
   `packages/host-runtime/src/live-work/ask-answer.test.ts` covers the spoken
   answer intent and its routing (resolved, refused, unknown and never resent),
-  and `apps/desktop/test/spoken-answer.test.mjs` covers the option-only
+  and `packages/voice/test/desktop/test/spoken-answer.test.mjs` covers the option-only
   matching, the bounded read-out and the delivery budget.
   `voice-runtime/src/live/playback-monitor.test.ts` covers local audio signal
   detection. This is targeted automated coverage, not the complete
@@ -956,7 +956,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
 - **Coverage:** `packages/host-runtime/src/live-work/coordinator.test.ts`,
   `packages/host-runtime/src/live-work/operation-ledger.test.ts`,
   `packages/agent-host/src/agent-host.test.ts`,
-  `apps/desktop/test/live-work-production-composition.test.mjs`, and
+  `packages/voice/test/desktop/test/live-work-production-composition.test.mjs`, and
   `apps/desktop/test/agent-host-bridge-work-ack.test.mjs`. The production
   composition fixture instantiates the Live Work bridge, AgentHost bridge,
   registered `agentPrompt` handler, and real AgentHost; Host-core persistence,

@@ -264,12 +264,9 @@ test("macOS DMG remains a two-icon install and artifacts omit first-launch guida
   assert.equal(dmgBackgroundRetina.readUInt32BE(20), 880);
 });
 
-test("packaging keeps native helper payloads unpacked and excludes removed PTY payloads", () => {
+test("packaging excludes removed native voice and PTY payloads", () => {
   assert.deepEqual(packageJson.build.asar, { smartUnpack: false });
-  assert.deepEqual(packageJson.build.asarUnpack, [
-    "node_modules/koffi/**",
-    "node_modules/@koromix/**",
-  ]);
+  assert.doesNotMatch(JSON.stringify(packageJson.build), /koffi|@koromix|voice-runtime/);
   assert.doesNotMatch(JSON.stringify(packageJson.build.files), /node-pty/);
   assert.doesNotMatch(JSON.stringify(packageJson.build.extraResources), /node-pty/);
 });

@@ -39,11 +39,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
+    "test": "vitest run src && pnpm run test:host",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
     "pack:standalone": "node scripts/pack-standalone.mjs",
     "test:desktop": "node test/desktop/e2e-live-voice.mjs",
-    "test:standalone": "node scripts/test-standalone.mjs"
+    "test:standalone": "node scripts/test-standalone.mjs",
+    "test:host": "node --test test/desktop/test/*.test.mjs",
+    "test:interaction": "node test/desktop/test-interaction.mjs"
   },
   "dependencies": {
     "@pi-desktop/agent-runtime": "workspace:*",
@@ -53,6 +55,8 @@
     "ws": "8.21.1"
   },
   "devDependencies": {
+    "@pi-desktop/agent-host": "workspace:*",
+    "@pi-desktop/i18n": "workspace:*",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/ws": "^8.18.1",
@@ -60,9 +64,12 @@
     "esbuild": "^0.25.12",
     "i18next": "^26.3.6",
     "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-i18next": "^15.6.0",
     "rollup": "4.62.2",
     "rollup-plugin-dts": "6.5.1",
     "typescript": "^5.9.3",
+    "vite": "^7.3.6",
     "vitest": "^4.1.11"
   },
   "optionalDependencies": {

@@ -97,13 +97,10 @@
     "test:e2e:session-completion": "node scripts/e2e-session-completion.mjs",
     "test:e2e:shortcut-settings": "node scripts/test-shortcut-settings.mjs",
     "test:e2e:dialog-overflow": "node scripts/test-dialog-overflow.mjs",
-    "test:e2e:overlay-selection": "node scripts/test-overlay-selection.mjs",
-    "test:e2e:live-voice-interaction": "node scripts/test-live-voice-interaction.mjs"
+    "test:e2e:overlay-selection": "node scripts/test-overlay-selection.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.13",
-    "@pi-desktop/plugin-devkit": "workspace:*",
-    "@pi-desktop/voice": "link:packages/voice",
-    "@pi-desktop/voice-runtime": "link:packages/voice-runtime"
+    "@pi-desktop/plugin-devkit": "workspace:*"
   }
 }

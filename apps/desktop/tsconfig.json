@@ -18,12 +18,5 @@
     "src/**/*",
     "electron/**/*",
     "electron.vite.config.ts"
-  ],
-  "exclude": [
-    "src/features/voice/**/*",
-    "src/features/settings/voice/**/*",
-    "electron/main/live-voice/**/*",
-    "electron/main/ipc/live-voice-ipc.ts",
-    "electron/main/ipc/speech-ipc.ts"
   ]
 }

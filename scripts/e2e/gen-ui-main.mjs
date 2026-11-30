@@ -10,7 +10,6 @@ import {
   resolveGenUiAssetRequest, genUiAssetResponse,
 } from "../../apps/desktop/electron/main/gen-ui-protocol.ts";
 import { genUiAssetFileFromUrl, loadGenUiKit } from "../../apps/desktop/electron/main/gen-ui-kit.ts";
-import { installLiveMicrophonePermissionHandlers } from "../../packages/voice/src/live/microphone-permissions.ts";
 import { createGenUiFragmentReader } from "../../apps/desktop/electron/main/gen-ui-files.ts";
 
 const root = process.env.PI_GEN_UI_E2E_ROOT;
@@ -68,12 +67,8 @@ async function run() {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   const htmlPath = join(directory, "index.html");
-  installLiveMicrophonePermissionHandlers({
-    targetSession: session.defaultSession,
-    getMainWindow: () => window,
-    rendererTarget: { htmlPath },
-    hasReservation: () => false,
-  });
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   const host = async (expression) => {
     try { return await window.webContents.executeJavaScript(expression); }
     catch (error) { throw new Error(`Host probe ${expression}: ${error.message}`, { cause: error }); }

@@ -7,7 +7,6 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   esbuild: true
-  node-pty: true
   protobufjs: true
   # koffi (FFI of transcribe-cpp) loads the prebuilt @koromix/koffi-<platform>
   # binary; its from-source install script was never approved and is not needed.

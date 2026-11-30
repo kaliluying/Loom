@@ -85,6 +85,15 @@ archive with:
 pnpm --filter @pi-desktop/voice test:standalone /absolute/path/to/output/pi-desktop-voice-0.21.0.tgz
 ```
 
+The Desktop host examples and their integration tests live under `test/desktop`.
+Run the host tests and the mounted controls fixture from the repository root:
+
+```sh
+pnpm build:js
+pnpm --filter @pi-desktop/voice test:host
+pnpm --filter @pi-desktop/voice test:interaction
+```
+
 To exercise settings, microphone ownership, and the call lifecycle over local
 TLS in a built Desktop checkout that includes the Voice integration, run
 
