@@ -20,6 +20,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { IPC } from "@pi-desktop/shared";
+import { Sidebar } from "../../apps/desktop/src/components/Sidebar";
 import { SidebarMenuPanel } from "../../apps/desktop/src/components/SidebarMenuPanel";
 import { sidebarMenuAction, sidebarMenuSubmenu } from "../../apps/desktop/src/lib/sidebar-menu";
 import { WorktreeBadge, useWorktreeProjectMenuItems, useWorktreeSessionMenuItems } from "../../apps/desktop/src/features/worktree/WorktreeSidebarParts";
@@ -38,9 +39,22 @@ const probes = {
 const pending = [];
 const behind = { stale: 2, current: 0 };
 const synced = [];
+const deleteChecks = [];
+const deletedSessions = [];
 let behindAllCalls = 0;
 window.piDesktop = { platform: "linux", on() { return () => {}; },
   invoke(channel, payload) {
+    if (channel === IPC.invoke.worktreePendingWork) {
+      deleteChecks.push(payload.sessionId);
+      return Promise.resolve(payload.sessionId === "isolated-delete"
+        ? { ok: true, data: { unmergedCommits: 1, uncommittedChanges: false } }
+        : { ok: false, error: { code: "WORKTREE_NOT_ISOLATED", message: "the session has no isolated worktree" } });
+    }
+    if (channel === IPC.invoke.sessionDelete) {
+      deletedSessions.push(payload);
+      return Promise.resolve({ ok: true, data: null });
+    }
+    if (channel === IPC.invoke.pluginViewClose) return Promise.resolve({ ok: true, data: null });
     if (channel === IPC.invoke.worktreeBehind) return Promise.resolve({ ok: true, data: behind[payload.sessionId] });
     if (channel === IPC.invoke.worktreeBehindAll) {
       behindAllCalls += 1;
@@ -286,11 +300,55 @@ window.menuProbe = async () => {
   flushSync(() => submenuRoot.unmount());
   submenuHost.remove();
   flushSync(() => rows.unmount());
+
+  useAppStore.setState({ sessions: [
+    { id: "plain-delete", title: "Ordinary session", createdAt: at, updatedAt: at },
+    { id: "isolated-delete", title: "Isolated session", createdAt: at, updatedAt: at,
+      projectPath: "/repo", worktree: worktreeOf("isolated-delete") },
+  ], openProjectPaths: ["/repo"], openProjects: [], activeSessionId: null, page: "chat" });
+  const sidebar = createRoot(document.getElementById("root"));
+  flushSync(() => sidebar.render(React.createElement(Sidebar, {
+    onToggleSidebar() {}, sidebarToggleShortcut: "", sidebarWidth: 275,
+    onWidthChange() {}, onWidthCommit() {}, onResizeCollapse() {},
+  })));
+  const click = (selector) => {
+    const button = document.querySelector(selector);
+    check(button, "missing sidebar action: " + selector);
+    button.click();
+  };
+  const deleteAction = '[data-action="delete-session"]';
+  const lossNote = () => document.querySelector('[data-sidebar-menu-note="session-delete-loss"]');
+  async function armDelete(id) {
+    click('[data-sidebar-session-row="' + id + '"] [data-action="session-menu"]');
+    await settle();
+    click('[data-submenu-trigger="session-danger"]');
+    await settle();
+    click(deleteAction);
+    await settle();
+    check(document.querySelector(deleteAction)?.textContent.includes(i18n.t("nav.deleteTaskConfirm")),
+      "first click must ask for confirmation");
+    check(!deletedSessions.includes(id), "first click must not delete the session");
+  }
+
+  await armDelete("plain-delete");
+  check(deleteChecks.length === 0, "ordinary session must not request worktree pending work");
+  check(!lossNote(), "ordinary session must not show a worktree loss warning");
+  click(deleteAction);
+  await settle();
+  check(deletedSessions.includes("plain-delete"), "ordinary session was not deleted on confirmation");
+
+  await armDelete("isolated-delete");
+  check(deleteChecks.join(",") === "isolated-delete", "isolated session must request worktree pending work");
+  check(lossNote()?.textContent === i18n.t("worktree.deleteLoss"), "unmerged work warning missing");
+  click(deleteAction);
+  await settle();
+  check(deletedSessions.includes("isolated-delete"), "isolated session was not deleted on confirmation");
+  flushSync(() => sidebar.unmount());
   return { passed: true };
 };
 `;
 
-test("sidebar submenu opens on hover, click, and keyboard; worktree actions still work", {
+test("sidebar submenus, worktree actions, and session delete confirmation work in Electron", {
   skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
 }, async () => {
   const temp = await mkdtemp(join(root, "apps/desktop/.worktree-menu-ui-"));
@@ -298,6 +356,7 @@ test("sidebar submenu opens on hover, click, and keyboard; worktree actions stil
     await build({
       stdin: { contents: fixture, resolveDir: join(root, "scripts/e2e"), loader: "tsx" },
       outfile: join(temp, "renderer.js"), bundle: true, platform: "browser", format: "esm", jsx: "automatic",
+      loader: { ".png": "file" },
       // Development React, like `pnpm dev`: StrictMode double-mounts effects.
       define: { "process.env.NODE_ENV": '"development"' },
       alias: {

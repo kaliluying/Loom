@@ -1045,6 +1045,10 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   (`rpc::worktree_rpc::tests`). `pnpm test:e2e:worktree-live`
   (`scripts/e2e-worktree-live.mjs`) runs the steps above against a real model
   at protocol level, without the renderer.
+  `node --test apps/desktop/test/worktree-menu-user-path.test.mjs` drives the
+  sidebar delete confirmation in Electron with a stubbed host. An ordinary
+  session skips the worktree query. An isolated session with unmerged work
+  shows the loss warning. Both send the delete request on confirmation.
 - **Status:** Partially automated
 
 ### E2E-CONVERSATION-minimap-jump-leaves-follow

@@ -1622,7 +1622,7 @@ export function Sidebar({
     onDone: () => closeMenus(false),
   });
   const sessionDeleteLoss = useWorktreeDeleteLossText(
-    menuSession && armedDelete === menuSession.id ? menuSession.id : "",
+    menuSession?.worktree && armedDelete === menuSession.id ? menuSession.id : "",
   );
   const menuProject = projectMenu
     ? projectEntries.find((item) => item.key === projectMenu)
