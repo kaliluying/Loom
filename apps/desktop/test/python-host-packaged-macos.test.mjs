@@ -69,7 +69,7 @@ test("macOS packaged Python Host launches, runs permissioned Read turn, cancels 
   assert.equal(hostProcess.isAvailable(), true, "Host process must be available after start");
 
   // Verify Handshake
-  const handshake = await client.handshake("electron-main", "pi-desktop", "0.21.0");
+  const handshake = await client.handshake("electron-main", "loom", "0.1.0");
   assert.equal(handshake.serverPrincipal, "python-host");
   assert.equal(handshake.protocolVersion, 1);
 

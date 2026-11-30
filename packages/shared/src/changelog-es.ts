@@ -2,9 +2,9 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
-    version: "0.21.0",
-    date: "2026-10-24",
+    version: "0.1.0",
     highlights: [
+      "La aplicación adopta el nuevo nombre loom y reinicia su numeración de versiones en 0.1.0.",
       "El motor Pi 1.3.0 mejora la validación de llamadas a herramientas y la reproducción segura del historial.",
       "Activa las visualizaciones en línea opcionales en Ajustes → IA para ver tarjetas interactivas aisladas dentro de las conversaciones.",
       "Las páginas del navegador de cada sesión siguen disponibles al ocultar el panel, cambiar de sesión o recargar la interfaz.",

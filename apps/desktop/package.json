@@ -1,9 +1,9 @@
 {
   "name": "@pi-desktop/desktop",
-  "version": "0.21.0",
-  "desktopName": "pi-desktop.desktop",
+  "version": "0.1.0",
+  "desktopName": "loom.desktop",
   "private": true,
-  "description": "PI-Desktop Electron application",
+  "description": "loom Electron application",
   "homepage": "https://github.com/vastsa/PI-Desktop",
   "author": {
     "name": "vastsa",
@@ -76,7 +76,7 @@
   },
   "build": {
     "appId": "net.aiuo.pi-desktop",
-    "productName": "PI-Desktop",
+    "productName": "loom",
     "directories": {
       "output": "release"
     },
@@ -136,7 +136,7 @@
       }
     ],
     "mac": {
-      "artifactName": "PI-Desktop-${version}-${arch}-mac.${ext}",
+      "artifactName": "loom-${version}-${arch}-mac.${ext}",
       "target": [
         {
           "target": "dmg"
@@ -152,8 +152,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "PI-Desktop needs local network access so agents can reach OpenAI-compatible providers, Ollama, and other AI endpoints running on your LAN. / PI-Desktop \u9700\u8981\u672c\u5730\u7f51\u7edc\u8bbf\u95ee\u6743\u9650\uff0c\u4ee5\u4fbf\u52a9\u624b\u8bf7\u6c42\u540c\u4e00\u5c40\u57df\u7f51\u4e2d\u7684 OpenAI \u517c\u5bb9\u670d\u52a1\u3001Ollama \u7b49\u672c\u5730 AI \u7aef\u70b9\u3002",
-        "NSMicrophoneUsageDescription": "PI-Desktop uses the microphone for authorized plugin audio access. / PI-Desktop \u4f7f\u7528\u9ea6\u514b\u98ce\u4f9b\u5df2\u6388\u6743\u7684\u63d2\u4ef6\u8bbf\u95ee\u97f3\u9891\u3002",
+        "NSLocalNetworkUsageDescription": "loom needs local network access so agents can reach OpenAI-compatible providers, Ollama, and other AI endpoints running on your LAN. / loom \u9700\u8981\u672c\u5730\u7f51\u7edc\u8bbf\u95ee\u6743\u9650\uff0c\u4ee5\u4fbf\u52a9\u624b\u8bf7\u6c42\u540c\u4e00\u5c40\u57df\u7f51\u4e2d\u7684 OpenAI \u517c\u5bb9\u670d\u52a1\u3001Ollama \u7b49\u672c\u5730 AI \u7aef\u70b9\u3002",
+        "NSMicrophoneUsageDescription": "loom uses the microphone for authorized plugin audio access. / loom \u4f7f\u7528\u9ea6\u514b\u98ce\u4f9b\u5df2\u6388\u6743\u7684\u63d2\u4ef6\u8bbf\u95ee\u97f3\u9891\u3002",
         "NSBonjourServices": [
           "_http._tcp",
           "_https._tcp"
@@ -172,7 +172,7 @@
     },
     "dmg": {
       "writeUpdateInfo": false,
-      "artifactName": "PI-Desktop-${version}-${arch}.${ext}",
+      "artifactName": "loom-${version}-${arch}.${ext}",
       "background": "build/dmg-background.png",
       "icon": "build/icon.icns",
       "window": {
@@ -195,21 +195,21 @@
       ]
     },
     "deb": {
-      "packageName": "pi-desktop",
-      "artifactName": "pi-desktop_${version}_${arch}.${ext}"
+      "packageName": "loom",
+      "artifactName": "loom_${version}_${arch}.${ext}"
     },
     "rpm": {
-      "packageName": "pi-desktop",
-      "artifactName": "pi-desktop-${version}-${arch}.${ext}",
+      "packageName": "loom",
+      "artifactName": "loom-${version}-${arch}.${ext}",
       "fpm": [
         "--rpm-rpmbuild-define",
         "_build_id_links none"
       ]
     },
     "linux": {
-      "executableName": "pi-desktop",
+      "executableName": "loom",
       "syncDesktopName": true,
-      "artifactName": "PI-Desktop-${version}-linux-${arch}.${ext}",
+      "artifactName": "loom-${version}-linux-${arch}.${ext}",
       "target": [
         {
           "target": "AppImage"

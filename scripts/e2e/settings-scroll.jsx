@@ -64,7 +64,7 @@ await i18n.use(initReactI18next).init({
   },
   interpolation: { escapeValue: false },
 });
-useAppStore.setState({ settings, settingsTab: "ai", page: "settings", version: { version: "0.21.0" } });
+useAppStore.setState({ settings, settingsTab: "ai", page: "settings", version: { version: "0.1.0" } });
 initLanguageSync();
 const root = createRoot(document.getElementById("root"));
 flushSync(() => root.render(<SettingsPage />));
@@ -122,7 +122,7 @@ async function exerciseLocalReleaseNotes() {
   trigger.focus();
   flushSync(() => trigger.click());
   const currentRelease = () => document.querySelector(
-    '[role="dialog"] [data-release-version="0.21.0"]',
+    '[role="dialog"] [data-release-version="0.1.0"]',
   );
   const deadline = performance.now() + 5_000;
   while (!currentRelease()?.querySelector("li") && performance.now() < deadline) await frame();

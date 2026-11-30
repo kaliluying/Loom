@@ -2,9 +2,9 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
-    version: "0.21.0",
-    date: "2026-10-24",
+    version: "0.1.0",
     highlights: [
+      "앱 이름을 loom으로 변경하고 버전을 0.1.0부터 다시 시작합니다.",
       "Pi 1.3.0 엔진으로 업그레이드하여 도구 호출 검증과 기록 재생의 안전성을 개선했습니다.",
       "설정 → AI에서 선택적 인라인 시각화를 켜면 대화 안에서 격리된 대화형 카드를 볼 수 있습니다.",
       "작업 패널을 숨기거나 대화를 전환하거나 인터페이스를 다시 불러와도 대화별 브라우저 페이지를 계속 사용할 수 있습니다.",

@@ -2,9 +2,9 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
-    version: "0.21.0",
-    date: "2026-10-24",
+    version: "0.1.0",
     highlights: [
+      "O aplicativo adota o novo nome loom e reinicia a numeração de versões em 0.1.0.",
       "O motor Pi 1.3.0 melhora a validação de chamadas de ferramentas e a reprodução segura do histórico.",
       "Ative as visualizações inline opcionais em Configurações → IA para ver cartões interativos isolados nas conversas.",
       "As páginas do navegador de cada conversa continuam disponíveis ao ocultar o painel, trocar de conversa ou recarregar a interface.",

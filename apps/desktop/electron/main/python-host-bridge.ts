@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { CATALOG_DEFAULT_CONTEXT_WINDOW, isRecord } from "@pi-desktop/shared";
+import { APP_VERSION, CATALOG_DEFAULT_CONTEXT_WINDOW, isRecord } from "@pi-desktop/shared";
 import { readHostSessionConfiguration, type HostSession } from "./python-host-client.ts";
 import type {
   PythonHostClient,
@@ -616,7 +616,7 @@ export class PythonHostBridge {
       case "app.getVersion":
         return {
           name: "pi-desktop-python-host",
-          version: "0.21.0",
+          version: APP_VERSION,
           protocolVersion: 11,
         } as T;
 

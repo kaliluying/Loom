@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  AppSettings,
-  GlobalPermissionMode,
-  PluginScenicThemesDestinationMeta,
-  ShortcutPlatform,
+import {
+  APP_NAME,
+  type AppSettings,
+  type GlobalPermissionMode,
+  type PluginScenicThemesDestinationMeta,
+  type ShortcutPlatform,
 } from "@pi-desktop/shared";
 import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
@@ -630,7 +631,7 @@ export function SettingsPage() {
             <div className="settings-stack">
               <div className="settings-about-hero">
                 <div className="settings-about-hero-name">
-                  {version?.name || "PI-Desktop"}
+                  {version?.name || APP_NAME}
                 </div>
                 <div className="settings-about-hero-version">
                   {t("settings.aboutVersion", { version: version?.version ?? "" })}

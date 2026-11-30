@@ -24,9 +24,9 @@ const NOTARY_ENV = {
 };
 
 async function writeSignedAppFixture(release) {
-  const app = join(release, "mac-arm64", "PI-Desktop.app");
+  const app = join(release, "mac-arm64", "loom.app");
   const pythonHost = join(app, "Contents", "Resources", "python-host");
-  const dmg = join(release, "PI-Desktop-0.14.2-arm64.dmg");
+  const dmg = join(release, "loom-0.14.2-arm64.dmg");
   await mkdir(pythonHost, { recursive: true });
   await writeFile(join(pythonHost, "bundle-manifest.json"), '{"entry":"pi_host.server"}\n');
   await writeFile(dmg, "fixture");
@@ -34,7 +34,7 @@ async function writeSignedAppFixture(release) {
 }
 
 async function writeDmgFixture(release) {
-  const dmg = join(release, "PI-Desktop-0.15.1-beta.3-arm64.dmg");
+  const dmg = join(release, "loom-0.15.1-beta.3-arm64.dmg");
   await mkdir(release, { recursive: true });
   await writeFile(dmg, "fixture");
   return dmg;
@@ -253,7 +253,7 @@ test("macOS release verification requires a notarized Developer ID app and DMG",
 
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout, /Notarized Developer ID/);
-  assert.match(result.stdout, /PI-Desktop-0\.14\.2-arm64\.dmg/);
+  assert.match(result.stdout, /loom-0\.14\.2-arm64\.dmg/);
   assert.match(result.stdout, /bundled Python Host/);
   assert.equal(
     await readFile(staplerLog, "utf8"),

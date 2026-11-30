@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/image/readme/logo.png" alt="PI-Desktop" width="108" />
+<img src="docs/image/readme/logo.png" alt="loom" width="108" />
 
-# PI-Desktop
+# loom
 
 ### A modular desktop workspace for AI agents
 
@@ -24,7 +24,7 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 <br />
 
-<img src="docs/image/readme/home.webp" alt="PI-Desktop" width="94%" />
+<img src="docs/image/readme/home.webp" alt="loom" width="94%" />
 
 <br />
 
@@ -32,15 +32,15 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 </div>
 
-> **Current release line: 0.21.x (Early Preview).**
+> **Current release line: 0.1.x (Early Preview).**
 
 ---
 
-## Why PI-Desktop?
+## Why loom?
 
 Terminal agents are great at execution. IDE agents are great at living inside an editor.
 
-PI-Desktop goes one step further:
+loom goes one step further:
 
 > **Give AI agents a persistent, independent, and extensible desktop workspace of their own.**
 
@@ -102,7 +102,7 @@ Switch models without rebuilding your workflow.
 
 ## Plugins are part of the workspace, not an afterthought
 
-PI-Desktop keeps the Core focused.
+loom keeps the Core focused.
 
 **Your actual workflow is assembled through extensions.**
 
@@ -203,7 +203,7 @@ Plugins can be distributed as `.piplug` packages or installed through the market
 ## One foundation, many workflows
 
 ```text
-                         PI-Desktop
+                         loom
                              │
           ┌──────────────────┼──────────────────┐
           │                  │                  │
@@ -219,7 +219,7 @@ Plugins can be distributed as `.piplug` packages or installed through the market
                        Your Workflow
 ```
 
-PI-Desktop can simply be your coding agent.
+loom can simply be your coding agent.
 
 Or you can turn it into:
 
@@ -273,7 +273,7 @@ Best for complex and long-running tasks.
 </tr>
 </table>
 
-Privileged operations still pass through PI-Desktop's permission layer.
+Privileged operations still pass through loom's permission layer.
 
 ---
 
@@ -281,7 +281,7 @@ Privileged operations still pass through PI-Desktop's permission layer.
 
 Complex work should not be forced into one context window.
 
-PI-Desktop provides two levels of delegation.
+loom provides two levels of delegation.
 
 ### Subagents
 
@@ -311,7 +311,7 @@ Main Session
     └── Review
 ```
 
-Workers are full PI-Desktop sessions:
+Workers are full loom sessions:
 
 **Independent context · Independent execution · Directly inspectable · Reusable · Full transcript**
 
@@ -347,7 +347,7 @@ Workers are full PI-Desktop sessions:
 
 ## Built for work that lasts
 
-PI-Desktop is organized around:
+loom is organized around:
 
 <div align="center">
 
@@ -381,7 +381,7 @@ You can:
 
 <td width="50%">
 
-<img src="docs/image/readme/chat_en.png" alt="PI-Desktop Session" />
+<img src="docs/image/readme/chat_en.png" alt="loom Session" />
 
 <p align="center"><sub>Persistent Sessions instead of disposable chats</sub></p>
 
@@ -389,7 +389,7 @@ You can:
 
 <td width="50%">
 
-<img src="docs/image/readme/model_en.png" alt="PI-Desktop Model" />
+<img src="docs/image/readme/model_en.png" alt="loom Model" />
 
 <p align="center"><sub>Switch models and reasoning levels inside the Session</sub></p>
 
@@ -401,7 +401,7 @@ You can:
 
 <td width="50%">
 
-<img src="docs/image/readme/plugins_en.png" alt="PI-Desktop Plugins" />
+<img src="docs/image/readme/plugins_en.png" alt="loom Plugins" />
 
 <p align="center"><sub>A plugin marketplace that extends both the agent and the desktop</sub></p>
 
@@ -409,7 +409,7 @@ You can:
 
 <td width="50%">
 
-<img src="docs/image/readme/addmodel_en.png" alt="PI-Desktop Providers" />
+<img src="docs/image/readme/addmodel_en.png" alt="loom Providers" />
 
 <p align="center"><sub>Connect your own provider, gateway, or local model</sub></p>
 
@@ -428,7 +428,7 @@ You can:
 
 ## Swap the model, keep the workflow
 
-PI-Desktop does not tie your workflow to a single model vendor.
+loom does not tie your workflow to a single model vendor.
 
 Use:
 
@@ -457,7 +457,7 @@ Private Task → Local Model
 
 Keep your existing work.
 
-PI-Desktop can import local sessions from:
+loom can import local sessions from:
 
 **Claude Code · Codex · OpenCode · Pi**
 
@@ -465,7 +465,7 @@ PI-Desktop can import local sessions from:
 
 ## Local-first
 
-PI-Desktop does not require you to move your development environment into our cloud.
+loom does not require you to move your development environment into our cloud.
 
 | Data                 | Default behavior                          |
 | -------------------- | ----------------------------------------- |
@@ -474,12 +474,12 @@ PI-Desktop does not require you to move your development environment into our cl
 | Settings             | Local                                     |
 | Logs                 | Local                                     |
 | API credentials      | OS Keychain                               |
-| PI-Desktop telemetry | None                                      |
+| loom telemetry | None                                      |
 | Model requests       | Sent directly to your configured provider |
 
-**No mandatory PI-Desktop account.**
+**No mandatory loom account.**
 
-**No mandatory PI-Desktop relay.**
+**No mandatory loom relay.**
 
 When using a remote model, the context required for the request is sent directly to that provider.
 
@@ -518,7 +518,7 @@ Execution
 
 **Install**
 
-Install PI-Desktop
+Install loom
 
 </td>
 
@@ -590,7 +590,7 @@ ldd --version
 
 ## Built on Pi
 
-PI-Desktop is built on the [pi](https://github.com/badlogic/pi-mono) ecosystem.
+loom is built on the [pi](https://github.com/badlogic/pi-mono) ecosystem.
 
 The Agent Runtime uses:
 
@@ -598,13 +598,13 @@ The Agent Runtime uses:
 * `pi-agent-core`
 * `pi-coding-agent`
 
-> **Pi provides the Agent Engine. PI-Desktop builds the persistent desktop workspace, sessions, permissions, plugins, and agent orchestration around it.**
+> **Pi provides the Agent Engine. loom builds the persistent desktop workspace, sessions, permissions, plugins, and agent orchestration around it.**
 
 ---
 
 ## For Developers
 
-PI-Desktop can also serve as a host platform for building agent products.
+loom can also serve as a host platform for building agent products.
 
 You can build:
 
@@ -695,7 +695,7 @@ Keep the Core focused. Let the ecosystem grow.
 <div align="center">
 
 <a href="https://trendshift.io/repositories/178787?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-178787">
-<img src="https://trendshift.io/api/badge/repositories/178787" alt="PI-Desktop on Trendshift" width="230" height="51" />
+<img src="https://trendshift.io/api/badge/repositories/178787" alt="loom on Trendshift" width="230" height="51" />
 </a>
 
 </div>
@@ -712,7 +712,7 @@ Keep the Core focused. Let the ecosystem grow.
 
 > **Not by a lone genius, but by a token-powered construction crew.**
 
-PI-Desktop has been built with the help of models from multiple providers.
+loom has been built with the help of models from multiple providers.
 
 More than **27 billion tokens** have been used across development, refactoring, review, design, and debugging.
 
@@ -722,7 +722,7 @@ Thanks to every human contributor — and every model that helped us build it.
 
 ## License
 
-PI-Desktop is licensed under the **GNU Lesser General Public License v3.0**.
+loom is licensed under the **GNU Lesser General Public License v3.0**.
 
 See [LICENSE](LICENSE) for details.
 
@@ -730,9 +730,9 @@ See [LICENSE](LICENSE) for details.
 
 <div align="center">
 
-<img src="docs/image/readme/logo.png" alt="PI-Desktop" width="72" />
+<img src="docs/image/readme/logo.png" alt="loom" width="72" />
 
-## PI-Desktop
+## loom
 
 ### Build your own Agent workspace.
 

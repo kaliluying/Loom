@@ -2,7 +2,7 @@ import { app, BrowserWindow, screen, type Rectangle } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { LiveCallView, LiveVoiceWidgetAction } from "@pi-desktop/shared";
+import { APP_NAME, type LiveCallView, type LiveVoiceWidgetAction } from "@pi-desktop/shared";
 import { LIVE_VOICE_CHANNELS } from "../protocol.js";
 import { isTrustedRendererUrl, liveOwnerFromWebContents, type LiveRendererTarget } from "./owner.js";
 
@@ -146,7 +146,7 @@ export function createLiveVoiceWidget(input: {
     const promise = (async () => {
       const created = new BrowserWindow({
         ...initialBounds(),
-        title: "PI-Desktop Live Voice",
+        title: `${APP_NAME} Live Voice`,
         show: false,
         frame: false,
         transparent: true,

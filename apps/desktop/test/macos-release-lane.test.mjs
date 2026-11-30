@@ -39,11 +39,11 @@ async function writeStubs(bin, log, repoRoot) {
 printf 'pnpm %s\\n' "$*" >> "${log}"
 case "$*" in
   *electron-builder*)
-    app="${repoRoot}/apps/desktop/release/mac-arm64/PI-Desktop.app"
+    app="${repoRoot}/apps/desktop/release/mac-arm64/loom.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/python-host"
-    : > "$app/Contents/MacOS/PI-Desktop"
+    : > "$app/Contents/MacOS/loom"
     printf '{"entry":"pi_host.server"}\n' > "$app/Contents/Resources/python-host/bundle-manifest.json"
-    : > "${repoRoot}/apps/desktop/release/PI-Desktop-0.0.0-arm64.dmg"
+    : > "${repoRoot}/apps/desktop/release/loom-0.0.0-arm64.dmg"
     ;;
 esac
 exit 0

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { isRecord, APP_VERSION, inspectHeaderValue } from "@pi-desktop/shared";
+import { isRecord, APP_NAME, APP_VERSION, inspectHeaderValue } from "@pi-desktop/shared";
 import {
   KeyValueRows,
   pairsToRecord,
@@ -18,8 +18,8 @@ type HeaderPreset = {
 
 const HEADER_PRESETS: HeaderPreset[] = [
   { key: "User-Agent", value: `pi-desktop/${APP_VERSION}` },
-  { key: "X-Client-Name", value: "PI-Desktop" },
-  { key: "X-Title", value: "PI-Desktop" },
+  { key: "X-Client-Name", value: APP_NAME },
+  { key: "X-Title", value: APP_NAME },
 ];
 
 function parseImportedHeaders(value: unknown): KeyValuePair[] {

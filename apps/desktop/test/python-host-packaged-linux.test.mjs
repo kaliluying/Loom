@@ -87,7 +87,7 @@ test("Linux packaged Python Host launches, enforces socket privacy, runs Read tu
   assert.equal(stat.mode & 0o777, 0o700, "Python host runtime dir must have 0700 permissions");
 
   // Verify Handshake
-  const handshake = await client.handshake("electron-main", "pi-desktop", "0.21.0");
+  const handshake = await client.handshake("electron-main", "loom", "0.1.0");
   assert.equal(handshake.serverPrincipal, "python-host");
   assert.equal(handshake.protocolVersion, 1);
 

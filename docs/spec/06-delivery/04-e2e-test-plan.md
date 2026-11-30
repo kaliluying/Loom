@@ -4787,11 +4787,11 @@ window; opening a normal panel afterward must still work.
 - **Milestone**: M5
 - **Status**: Unit-covered (`tools::shell::tests`); scenario Documented
 
-#### E2E-044: Development launch uses PI-Desktop Dock branding
+#### E2E-044: Development launch uses loom Dock branding
 
 - **Preconditions**: macOS development checkout with canonical `build/icon_1024.png`.
 - **Steps**: 1) Run `pnpm dev`. 2) Inspect the running application's Dock icon.
-- **Expected**: The Dock shows the PI-Desktop brand icon, not Electron's default icon; packaged builds continue to use `build/icon.icns`.
+- **Expected**: The Dock shows the loom brand icon, not Electron's default icon; packaged builds continue to use `build/icon.icns`.
 - **Specs linked**: `06-delivery/06-release-runbook.md`
 - **Acceptance**: Quality (development shell matches release branding)
 - **Milestone**: M5
@@ -4816,7 +4816,7 @@ window; opening a normal panel afterward must still work.
 - **Milestone**: M5
 - **Status**: Unit-covered (`user-select.test.mjs`); scenario Documented
 
-#### E2E-046: PI-Desktop renderer branding and composer icon boundary
+#### E2E-046: loom renderer branding and composer icon boundary
 
 - **Preconditions**: App running in both English and zh-CN locales, with an
   empty home and a docked transcript available.
@@ -4827,7 +4827,7 @@ window; opening a normal panel afterward must still work.
   frame is shown. 4) Focus the footer Settings and Plugins icons, then each
   project/Temporary session create control. 5) Open Settings and the composer
   input.
-- **Expected**: Visible shell identity reads `PI-Desktop`; the empty-home hero
+- **Expected**: Visible shell identity reads `loom`; the empty-home hero
   renders the theme-matching 100px `HomeMascotLogo` GIF with a short idle hold
   and a looping wave. Pointer hover does not alter the cadence or geometry,
   and reduced motion shows the matching still first frame.

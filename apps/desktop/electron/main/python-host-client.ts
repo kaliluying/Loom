@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getModuleDirectory } from "./module-path.ts";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import { ErrorCodes } from "@pi-desktop/shared";
+import { APP_NAME, APP_VERSION, ErrorCodes } from "@pi-desktop/shared";
 import type {
   ToolArtifactMetadata,
   UiMessage,
@@ -730,7 +730,7 @@ export class PythonHostClient {
     return this.call("deleteState", { namespace, key });
   }
 
-  handshake(principal: string, clientName = "pi-desktop", clientVersion = "0.21.0"): Promise<HostHandshake> {
+  handshake(principal: string, clientName = APP_NAME, clientVersion = APP_VERSION): Promise<HostHandshake> {
     return this.call("handshake", {
       protocolVersion: PROTOCOL_VERSION,
       principal,

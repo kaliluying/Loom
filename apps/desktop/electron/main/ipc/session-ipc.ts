@@ -11,6 +11,7 @@ import {
   isModelConfigImportSource,
   type ModelConfigImportDraft,
   type Mode,
+  APP_NAME,
   type SessionThinkingLevel,
 } from "@pi-desktop/shared";
 import {
@@ -412,7 +413,7 @@ export function registerSessionIpc({
   });
   handle(IPC.invoke.sessionDelete, async (id: string) => {
     if (id.startsWith("native-pi:")) {
-      throw Object.assign(new Error("Native Pi sessions cannot be deleted from PI-Desktop"), {
+      throw Object.assign(new Error(`Native Pi sessions cannot be deleted from ${APP_NAME}`), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }

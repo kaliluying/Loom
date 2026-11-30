@@ -2,9 +2,9 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
-    version: "0.21.0",
-    date: "2026-10-24",
+    version: "0.1.0",
     highlights: [
+      "應用以全新產品名稱 loom 發布，版本號從 0.1.0 重新開始。",
       "升級至 Pi 1.3.0 引擎，改善工具呼叫驗證與歷史重播安全性。",
       "可在設定 → AI 中啟用行內視覺化，在對話中查看互動式沙箱卡片。",
       "工作面板隱藏、切換對話或介面重新載入後，對話瀏覽器頁面仍保持可用。",
