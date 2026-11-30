@@ -120,7 +120,7 @@
 .footer-actions {
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: var(--ds-work-panel-control-gap);
 }
 
 /* Shares the notification trigger's 32px hit target so the row reads as one bar. */

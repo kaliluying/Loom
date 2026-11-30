@@ -232,3 +232,21 @@ test("the preview action lane is derived from the control it reserves room for",
     /--ds-preview-action-lane-width:\s*calc\(\s*2 \* var\(--ds-work-panel-toggle-size\)\s*\+\s*4px\s*\+\s*8px\s*\)/,
   );
 });
+
+test("topbar, sidebar, and composer button groups keep consistent gaps without extra capsules", () => {
+  const ctRight = rulesSelecting(".conversation-topbar .ct-right")
+    .map(ruleBody)
+    .join("\n");
+  assert.match(
+    ctRight,
+    /padding-right:\s*calc\(\s*var\(--ds-work-panel-toggle-size\)\s*\+\s*var\(--ds-work-panel-control-gap\)\s*\)/,
+  );
+  const ctActions = styles.match(/\.conversation-topbar \.ct-actions\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(ctActions, /gap:\s*var\(--ds-work-panel-control-gap\);/);
+  assert.match(ctActions, /background:\s*transparent;/);
+  assert.doesNotMatch(ctActions, /var\(--ds-tile/);
+  assert.match(styles, /\.footer-actions\s*\{[^}]*gap:\s*var\(--ds-work-panel-control-gap\);/);
+  assert.match(styles, /\.sidebar-toolbar-actions\s*\{[^}]*gap:\s*2px;/);
+  assert.match(styles, /\.composer-left,\s*\.composer-right\s*\{[^}]*gap:\s*6px;/);
+  assert.match(styles, /\.composer-right > \.send-btn,\s*\.composer-right > \.stop-btn\s*\{[^}]*margin-left:\s*2px;/);
+});

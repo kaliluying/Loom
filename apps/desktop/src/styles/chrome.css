@@ -561,7 +561,9 @@
 .conversation-topbar .ct-right {
   flex: 0 0 auto;
   justify-content: flex-end;
-  padding-right: 36px;
+  padding-right: calc(
+    var(--ds-work-panel-toggle-size) + var(--ds-work-panel-control-gap)
+  );
 }
 
 .conversation-topbar.ct-work-panel-open .ct-right {
@@ -787,10 +789,9 @@
 .conversation-topbar .ct-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0;
-  padding: 2px;
-  border-radius: var(--radius-md);
-  background: var(--ds-tile);
+  gap: var(--ds-work-panel-control-gap);
+  padding: 0;
+  background: transparent;
 }
 
 /* Keep the sole work-panel toggle anchored to the viewport while the in-flow

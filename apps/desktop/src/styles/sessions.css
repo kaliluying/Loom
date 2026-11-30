@@ -738,7 +738,7 @@
 .sidebar-toolbar-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0;
+  gap: 2px;
 }
 
 .sidebar-section-menu {

@@ -1251,7 +1251,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   min-height: 24px;
   padding-top: 2px;
   opacity: 0;
