@@ -784,3 +784,23 @@ test("TodoWrite has a checklist action and keeps its arguments visible", () => {
   assert.deepEqual(roles(buildToolPresentation(message)), ["input", "notice"]);
   assert.match(byRole(buildToolPresentation(message), "input").text, /Inspect/);
 });
+
+test("codemode renders highlighted JS script, output, and nested call roster", () => {
+  const blocks = buildToolPresentation({
+    toolName: "codemode",
+    toolArgs: { code: "const a = await tools.Read({ path: 'a.ts' });\nreturn a;" },
+    toolResult: {
+      content: [{ type: "text", text: "Script completed.\n\n\"ok\"" }],
+      details: {
+        ok: true,
+        calls: [{ id: "c1/1", name: "Read", args: '{"path":"a.ts"}', status: "ok", durationMs: 12 }],
+      },
+    },
+  });
+  assert.deepEqual(roles(blocks), ["input", "output", "details"]);
+  assert.equal(byRole(blocks, "input").lang, "javascript");
+  assert.equal(byRole(blocks, "input").label, "code");
+  assert.deepEqual(byRole(blocks, "details").rows, [
+    { label: "Read", value: "ok · 12ms" },
+  ]);
+});

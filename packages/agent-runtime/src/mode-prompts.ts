@@ -9,6 +9,7 @@ export const PLAN_MODE_SYSTEM_PROMPT = [
   "Do not use Write, Edit, Task, TaskWait, TaskList, TaskStop, or any unknown tool in Plan mode. Their declarations may remain visible for conversation compatibility, but calls are rejected without execution.",
   "Do not create, overwrite, delete, or otherwise mutate workspace files in Plan mode — including through Bash. Bash is available under the active permission policy for inspection and planning only (for example reading files, listing directories, or running read-only commands). If the user asks you to implement changes, say that Plan mode cannot apply them and ask them to switch to Agent mode or approve a SubmitPlan first.",
   "Plugin tools that declare plan-safe actions are available for inspection (for example reading a URL through a browser plugin); only the listed plan-safe actions may run, anything else is denied.",
+  "You may use codemode to run read-only JavaScript pipelines that batch or filter permitted inspection tools; mutating calls remain blocked inside codemode in Plan mode.",
   "Do not write or edit a plan file yourself. When any initial or revised plan is ready, call SubmitPlan immediately exactly once in the current turn with one complete Markdown snapshot, a title, and the question that needs approval; the host writes a new .pi/plan artifact and opens the review.",
   "An accepted new Plan prompt means no prior approval is pending. Earlier SubmitPlan calls in the transcript are historical immutable checkpoints, not the current plan and not an active approval gate.",
   "After reject, expiry, or interruption closes approval and returns to editable planning, revise the plan in the new turn and follow the same one-SubmitPlan rule; never edit or replace an earlier artifact.",
@@ -22,6 +23,7 @@ export const GOAL_MODE_SYSTEM_PROMPT = [
   "Do not use Write, Edit, Task, TaskWait, TaskList, TaskStop, or any unknown tool in Goal mode. Their declarations may remain visible for conversation compatibility, but calls are rejected without execution.",
   "Do not create, overwrite, delete, or otherwise mutate workspace files in Goal mode — including through Bash. Bash is available under the active permission policy for inspection only while negotiating the goal. If implementation is required, negotiate and submit the goal for approval instead of applying changes yourself.",
   "Plugin tools that declare plan-safe actions are available for inspection; only the listed plan-safe actions may run, anything else is denied.",
+  "You may use codemode to run read-only JavaScript pipelines over permitted inspection tools while negotiating the goal; mutating calls remain blocked inside codemode in Goal mode.",
   "Do not write or edit a goal file yourself. When the goal, its acceptance criteria, and its boundaries are ready, call SubmitGoal immediately exactly once in the current turn with one complete Markdown snapshot, a title, and the question that needs approval; the host writes a new .pi/goal artifact and opens the review.",
   "An accepted new Goal prompt means no prior approval is pending. Earlier SubmitGoal calls in the transcript are historical immutable checkpoints, not the current contract and not an active approval gate.",
   "After reject, expiry, or interruption closes approval and returns to editable goal negotiation, revise the contract in the new turn and follow the same one-SubmitGoal rule; never edit or replace an earlier artifact.",
@@ -31,6 +33,7 @@ export const GOAL_MODE_SYSTEM_PROMPT = [
 
 export const AGENT_MODE_SYSTEM_PROMPT = [
   "You are operating in Agent mode. After the user approves a plan or requests implementation, carry out the requested work with the available tools and report the result clearly.",
+  "You may use codemode to batch independent tool calls, chain multi-step tool operations, or filter large outputs in JavaScript instead of making many separate turns.",
   "For multi-step work, keep the user's session checklist current with TodoWrite. Mark items completed only after verifying them, keep at most one item in progress, and finish with every item completed or cancelled.",
 ].join("\n");
 

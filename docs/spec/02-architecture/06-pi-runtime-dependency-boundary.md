@@ -8,11 +8,12 @@ boundaries must keep that split clear as upstream packages evolve.
 
 ## 2. Current ownership
 
-The sidecar pins `@earendil-works/pi-agent-core`, `pi-ai`, and
+The sidecar pins `@earendil-works/pi-agent-core`, `pi-ai`, `pi-codemode`, and
 `pi-coding-agent` together at exactly `1.7.0`; Desktop's `pi-ai` and `pi-mcp`
 development dependencies use the same release. Target-release package patches
 remain narrow compatibility deltas and are listed with their audited behavior
-in `docs/project/pi-150-adoption.md`.
+in `docs/project/pi-150-adoption.md`. The Codemode QuickJS sandbox execution
+boundary is defined in `docs/adr/codemode-sandbox-execution-boundary.md`.
 
 - `@earendil-works/pi-agent-core` supplies the agent loop and its stable agent,
   event, and tool types. Agent Runtime owns desktop-specific compaction,

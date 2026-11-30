@@ -34,6 +34,7 @@ import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
+import { CODEMODE_EXCLUDED_TOOLS, CODEMODE_TOOL_NAME, createCodemodeTool } from "./codemode-tool.js";
 import { orderSystemRows, SystemTranscriptJournal } from "./system-transcript-journal.js";
 import {
   buildEnterModeTool,
@@ -989,6 +990,8 @@ export class DesktopAgentRuntime {
   private mutationRecoveryGraces = new Set<string>();
   /** Tool-call ownership keeps concurrent delegates' mutation budgets apart. */
   private mutationOwners = new Map<string, string>();
+  /** Session-scoped key/value store backing `store()` and `load()` inside `codemode`. */
+  private codemodeStore = new Map<string, unknown>();
   /** Why the recovery guard ended the turn, pending its visible error row. */
   private pendingMutationTermination?: {
     kind: "edit" | "patch-command";
@@ -3111,6 +3114,57 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       catalog.set(tool.name, catalogTool);
     }
     this.toolCatalog = catalog;
+    const codemodeTool = withModeExecutionGuard(
+      withExplicitRequired({
+        ...createCodemodeTool({
+          getCallableTools: () =>
+            [...this.toolCatalog.values()].filter(
+              (entry) =>
+                !CODEMODE_EXCLUDED_TOOLS.has(entry.name) &&
+                this.isToolAllowedInMode(entry.name),
+            ),
+          isToolAllowedInMode: (name) => this.isToolAllowedInMode(name),
+          prepareToolCall: async (tool, nestedCallId, args) => {
+            const assistantMessage = this.agent?.state.messages.at(-1);
+            const contextPayload = {
+              toolCall: {
+                type: "toolCall",
+                id: nestedCallId,
+                name: tool.name,
+                arguments: isRecord(args) ? args : {},
+              },
+              assistantMessage:
+                assistantMessage ??
+                ({ role: "assistant", content: [], timestamp: Date.now() } as never),
+              args,
+              context: {
+                systemPrompt: "",
+                messages: this.agent?.state.messages ?? [],
+                tools: this.activeTools(),
+              },
+            } as BeforeToolCallContext;
+            if (assistantMessage) {
+              const blocked = await this.extensionToolCall(contextPayload);
+              if (blocked?.block) {
+                throw new Error(blocked.reason || `${tool.name} was blocked by extension hook.`);
+              }
+            }
+            await this.preparePathToolCall(contextPayload);
+          },
+          emitNestedEvent: (event, nestedParentToolCallId) => {
+            this.emit(event, undefined, Date.now(), { nestedParentToolCallId });
+          },
+          store: this.codemodeStore,
+        }),
+        executionMode: toolExecutionMode(CODEMODE_TOOL_NAME),
+      }),
+      () =>
+        this.isToolAllowedInMode(CODEMODE_TOOL_NAME)
+          ? undefined
+          : modeToolDenial(CODEMODE_TOOL_NAME, this.mode),
+    );
+    this.builtinTools.add(codemodeTool);
+    this.toolCatalog.set(CODEMODE_TOOL_NAME, codemodeTool);
     this.deferredToolNames = new Set(
       [...this.toolCatalog.keys()].filter(
         (name) => !this.isCoreTool(name) && name !== TOOL_SEARCH_NAME,
@@ -3173,6 +3227,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       "BrowserPreview",
       "Bash",
       ASK_TOOL_NAME,
+      CODEMODE_TOOL_NAME,
       CONTEXT_COMPACTION_TOOL_NAME,
       submitToolNames[kind],
     ]).has(name);
@@ -3181,6 +3236,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private isCoreTool(name: string): boolean {
     return (
       name === CONTEXT_COMPACTION_TOOL_NAME ||
+      name === CODEMODE_TOOL_NAME ||
       retainModeToolDeclaration(name) ||
       modeTransitionToolNames.has(name) ||
       // The whole delegation lifecycle stays in the core set rather than the
@@ -3200,6 +3256,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               "Bash",
               "BrowserPreview",
               ASK_TOOL_NAME,
+              CODEMODE_TOOL_NAME,
             ]).has(name) || this.isPlanSafePluginTool(name)
           : CHAT_CORE_TOOL_NAMES.has(name))
     );
@@ -3928,7 +3985,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             subagentRun.setSystemPrompt(delegatePrompt(instructions));
           };
           const builtinToolNames = new Set(tools.filter((tool) => this.builtinTools.has(tool)).map((tool) => tool.name));
-          const scopedTools = this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions);
+          const emitDelegateEnvelope = (envelope: AgentEventEnvelope) => {
+            this.noteDelegationActivity(record, envelope);
+            this.onEvent(envelope);
+          };
+          const scopedTools = this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions, {
+            parentToolCallId: toolCallId,
+            builtinToolNames,
+            emitDelegateEvent: emitDelegateEnvelope,
+          });
           subagentRun = new SubagentRun({
             definition,
             sessionId: this.sessionId,
@@ -3964,10 +4029,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               await this.preparePathToolCall(context, applyInstructions, builtinToolNames);
               return undefined;
             },
-            onEvent: (envelope) => {
-              this.noteDelegationActivity(record, envelope);
-              this.onEvent(envelope);
-            },
+            onEvent: emitDelegateEnvelope,
             // A host failure inside a delegate reaches its tool-error channel
             // through the same bookkeeping the parent uses.
             resolveToolOutcome: (context) => this.resolveOwnToolOutcome(context),
@@ -4057,30 +4119,81 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     mutationOwner: string,
     worktreeKeyOrApply?: string | ((instructions: ProjectInstructions | undefined) => void),
     applyInstructions?: (instructions: ProjectInstructions | undefined) => void,
+    delegateCodemode?: {
+      parentToolCallId: string;
+      builtinToolNames: ReadonlySet<string>;
+      emitDelegateEvent: (envelope: AgentEventEnvelope) => void;
+    },
   ): AgentTool[] {
     const worktreeKey = typeof worktreeKeyOrApply === "string" ? worktreeKeyOrApply : undefined;
     const apply = typeof worktreeKeyOrApply === "function" ? worktreeKeyOrApply : applyInstructions;
     const scope = definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
-    return tools.map((tool) => ({
-      ...tool,
-      execute: async (toolCallId, args, signal, onUpdate) => {
-        this.mutationOwners.set(toolCallId, mutationOwner);
-        if (scope !== DEFAULT_SUBAGENT_PERMISSION) {
-          this.delegations.setPermissionScope(toolCallId, scope);
-        }
-        if (worktreeKey) this.delegations.setWorktree(toolCallId, worktreeKey);
-        try {
-          return await this.instructionExecution.run(
-            apply ?? (() => undefined),
-            () => tool.execute(toolCallId, args, signal, onUpdate),
-          );
-        } finally {
-          this.delegations.clearPermissionScope(toolCallId);
-          this.delegations.clearWorktree(toolCallId);
-          this.mutationOwners.delete(toolCallId);
-        }
+    const scopedRegular: AgentTool[] = tools
+      .filter((tool) => tool.name !== CODEMODE_TOOL_NAME)
+      .map((tool) => ({
+        ...tool,
+        execute: async (toolCallId, args, signal, onUpdate) => {
+          this.mutationOwners.set(toolCallId, mutationOwner);
+          if (scope !== DEFAULT_SUBAGENT_PERMISSION) {
+            this.delegations.setPermissionScope(toolCallId, scope);
+          }
+          if (worktreeKey) this.delegations.setWorktree(toolCallId, worktreeKey);
+          try {
+            return await this.instructionExecution.run(
+              apply ?? (() => undefined),
+              () => tool.execute(toolCallId, args, signal, onUpdate),
+            );
+          } finally {
+            this.delegations.clearPermissionScope(toolCallId);
+            this.delegations.clearWorktree(toolCallId);
+            this.mutationOwners.delete(toolCallId);
+          }
+        },
+      }));
+    if (!tools.some((tool) => tool.name === CODEMODE_TOOL_NAME)) {
+      return scopedRegular;
+    }
+    const delegateStore = new Map<string, unknown>();
+    const scopedCodemode = createCodemodeTool({
+      getCallableTools: () =>
+        scopedRegular.filter(
+          (entry) =>
+            !CODEMODE_EXCLUDED_TOOLS.has(entry.name) &&
+            this.isToolAllowedInMode(entry.name),
+        ),
+      isToolAllowedInMode: (name) => this.isToolAllowedInMode(name),
+      prepareToolCall: async (tool, nestedCallId, args) => {
+        if (!delegateCodemode) return;
+        await this.preparePathToolCall(
+          {
+            toolCall: {
+              type: "toolCall",
+              id: nestedCallId,
+              name: tool.name,
+              arguments: isRecord(args) ? args : {},
+            },
+            assistantMessage: { role: "assistant", content: [], timestamp: Date.now() } as never,
+            args,
+            context: { systemPrompt: "", messages: [], tools: scopedRegular },
+          } as BeforeToolCallContext,
+          apply,
+          delegateCodemode.builtinToolNames,
+        );
       },
-    }));
+      emitNestedEvent: (event, nestedParentToolCallId) => {
+        delegateCodemode?.emitDelegateEvent({
+          sessionId: this.sessionId,
+          turnId: this.turnId,
+          ts: Date.now(),
+          parentToolCallId: delegateCodemode.parentToolCallId,
+          nestedParentToolCallId,
+          agentName: definition.name,
+          event,
+        });
+      },
+      store: delegateStore,
+    });
+    return [...scopedRegular, scopedCodemode];
   }
 
   /**
@@ -5126,11 +5239,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     };
   }
 
-  private emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
+  private emit(
+    event: AgentEventEnvelope["event"],
+    turnId?: string,
+    ts = Date.now(),
+    extra?: { nestedParentToolCallId?: string },
+  ) {
     this.onEvent({
       sessionId: this.sessionId,
       turnId: turnId ?? this.turnId,
       ts,
+      ...(extra?.nestedParentToolCallId
+        ? { nestedParentToolCallId: extra.nestedParentToolCallId }
+        : {}),
       event,
     });
   }

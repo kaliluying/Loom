@@ -60,6 +60,8 @@ for (const packageName of [
   assertPin("packages/agent-runtime/package.json", "dependencies", packageName);
   assertInstalled(`packages/agent-runtime/node_modules/${packageName}`, packageName, { patched: true });
 }
+assertPin("packages/agent-runtime/package.json", "dependencies", "@earendil-works/pi-codemode");
+assertInstalled("packages/agent-runtime/node_modules/@earendil-works/pi-codemode", "@earendil-works/pi-codemode");
 for (const packageName of ["@earendil-works/pi-ai", "@earendil-works/pi-mcp"]) {
   assertPin("apps/desktop/package.json", "devDependencies", packageName);
   assertInstalled(`apps/desktop/node_modules/${packageName}`, packageName, {

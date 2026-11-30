@@ -28,6 +28,7 @@ import {
   type RuntimeProviderConfig,
 } from "./runtime.js";
 import { estimateOutputCapInputTokens } from "./output-cap.js";
+import { CONTEXT_CALIBRATION_OVERHEAD_CAP } from "./context-calibration.js";
 
 import { COMPACTION_SUMMARY_MAX_RETRIES } from "./compaction-summary-input.js";
 import { loadInstructionChain, type ProjectInstructions } from "./project-instructions.js";
@@ -3155,6 +3156,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "EnterPlanMode",
       "EnterGoalMode",
       "new_context",
+      "codemode",
       "ToolSearch",
     ]);
     expect((runtime as any).deferredToolNames.has("Glob")).toBe(false);
@@ -11811,7 +11813,7 @@ describe("context estimate calibration", () => {
     // this one, each measuring `3 * raw - raw`.
     (runtime as any).inFlightContextEstimate = { ...parked };
     (runtime as any).recordContextCalibration(report(raw * 3), false);
-    expect(overhead()).toBe(raw * 2);
+    expect(overhead()).toBe(Math.min(raw * 2, CONTEXT_CALIBRATION_OVERHEAD_CAP));
 
     await runtime.dispose();
   });

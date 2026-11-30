@@ -709,8 +709,38 @@ function resultBlocks(
       }
       break;
     }
-    default:
+    default: {
+      if (message.toolName?.toLowerCase() === "codemode") {
+        const script = stringAt(args, "code");
+        if (script !== null && (!options.hideSummaryArg || script.includes("\n"))) {
+          blocks.push(codeBlock("input", script, "javascript", { label: "code" }));
+        }
+        const text = envelopeTextOf(message);
+        if (text) blocks.push(codeBlock("output", text));
+        if (Array.isArray(details?.calls) && details.calls.length > 0) {
+          const rows: ToolFieldRow[] = [];
+          for (const call of details.calls.slice(0, MAX_LIST_ITEMS)) {
+            const entry = asRecord(call);
+            const name = stringAt(entry, "name");
+            if (!name) continue;
+            const status = stringAt(entry, "status") ?? "";
+            const durationMs = numberAt(entry, "durationMs");
+            const callError = stringAt(entry, "error");
+            const parts = [
+              status,
+              durationMs !== null ? `${durationMs}ms` : null,
+              callError,
+            ].filter((part): part is string => Boolean(part));
+            rows.push({ label: name, value: parts.join(" · ") });
+          }
+          if (rows.length > 0) {
+            blocks.push({ kind: "fields", role: "details", rows });
+          }
+        }
+        mapped = true;
+      }
       break;
+    }
   }
 
   // Host-side scoping notes ("results are truncated…", "N long lines were cut")
@@ -773,8 +803,10 @@ export function buildToolPresentation(
     action === "run" &&
     options.hideSummaryArg === true &&
     getToolSummaryKey(message.toolName, args) !== null;
+  const isCodemode = message.toolName?.toLowerCase() === "codemode";
   const wantArgs =
     action !== "delegate" &&
+    !isCodemode &&
     !headHasCommand &&
     (blocks.length === 0 ||
       blocks.every(

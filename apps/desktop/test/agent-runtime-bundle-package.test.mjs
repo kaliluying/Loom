@@ -104,6 +104,9 @@ test(
       );
       assert.match(sidecarSource, /import\(["']\.\/chunks\/native-pi-session-/);
       assert.match(sidecarSource, /import\(["']\.\/chunks\/runner-/);
+      const chunkFiles = await readdir(join(bundleDir, "chunks"));
+      assert.equal(chunkFiles.includes("codemode-worker.js"), true);
+      assert.equal(chunkFiles.includes("quickjs.wasm"), true);
 
       const childEnv = {
         ...process.env,

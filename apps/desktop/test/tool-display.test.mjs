@@ -64,9 +64,15 @@ test("builds a single-line bounded hint from the most useful argument", () => {
     getToolSummary("Read", { filePath: "/work/src/App.tsx", query: "ignored" }),
     "/work/src/App.tsx",
   );
-  assert.ok(
+  assert.equal(
     getToolSummary("custom", { prompt: "x".repeat(300) }).length <= 220,
+    true,
   );
+  assert.equal(
+    getToolSummary("codemode", { code: "const files = await tools.Glob({ pattern: '*.ts' });\nreturn files;" }),
+    "const files = await tools.Glob({ pattern: '*.ts' }); return files;",
+  );
+  assert.equal(getToolSummaryKey("codemode", { code: "return 1;" }), "code");
 });
 
 test("reports which argument the row summary already shows", () => {

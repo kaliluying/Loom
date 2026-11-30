@@ -110,7 +110,9 @@ function workspace({
     dir,
     "packages/agent-runtime/package.json",
     JSON.stringify({
-      dependencies: Object.fromEntries([...PATCHED.map((e) => e.name), "@earendil-works/pi-mcp"].map((n) => [n, TARGET])),
+      dependencies: Object.fromEntries(
+        [...PATCHED.map((e) => e.name), "@earendil-works/pi-codemode", "@earendil-works/pi-mcp"].map((n) => [n, TARGET]),
+      ),
     }),
   );
   write(
@@ -146,6 +148,7 @@ function workspace({
     link(join(dir, "packages/agent-runtime/node_modules", name), entryDir);
   }
   for (const [scope, name] of [
+    ["packages/agent-runtime", "@earendil-works/pi-codemode"],
     ["apps/desktop", "@earendil-works/pi-ai"],
     ["apps/desktop", "@earendil-works/pi-mcp"],
   ]) {

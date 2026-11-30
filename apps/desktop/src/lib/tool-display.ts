@@ -29,6 +29,7 @@ const SUMMARY_KEYS: Record<ToolAction, string[]> = {
   use: [
     "command",
     "cmd",
+    "code",
     "path",
     "file_path",
     "filePath",

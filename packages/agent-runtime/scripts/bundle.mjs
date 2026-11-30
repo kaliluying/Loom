@@ -40,6 +40,29 @@ async function bundleImageResizeAssets(directory) {
   );
 }
 
+async function bundleCodemodeAssets(directory) {
+  const codemodeWorkerEntry = fileURLToPath(
+    import.meta.resolve("@earendil-works/pi-codemode/worker"),
+  );
+  const codemodeRequire = createRequire(codemodeWorkerEntry);
+  const quickjsWasmPath = codemodeRequire.resolve("quickjs-wasi/quickjs.wasm");
+  const chunksDirectory = join(directory, "chunks");
+  await mkdir(chunksDirectory, { recursive: true });
+  await build({
+    entryPoints: [codemodeWorkerEntry],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    minify: true,
+    outfile: join(chunksDirectory, "codemode-worker.js"),
+    banner: { js: banner },
+  });
+  await copyFile(
+    quickjsWasmPath,
+    join(chunksDirectory, "quickjs.wasm"),
+  );
+}
+
 export async function writeBundlePackageManifest(directory) {
   await writeFile(
     join(directory, "package.json"),
@@ -69,6 +92,7 @@ export async function bundleAgentRuntime(outputDir = join(packageRoot, "dist-bun
     });
 
     await bundleImageResizeAssets(stagingDir);
+    await bundleCodemodeAssets(stagingDir);
     await writeBundlePackageManifest(stagingDir);
 
     try {

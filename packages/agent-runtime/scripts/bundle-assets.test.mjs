@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
+import { pathToFileURL } from "node:url";
+import { CodemodeSandbox, loadQuickJSWasm } from "@earendil-works/pi-codemode";
 import { bundleAgentRuntime } from "./bundle.mjs";
 
 function crc32(bytes) {
@@ -71,6 +73,43 @@ it("bundles a runnable image-resize worker and its Photon WASM asset", async () 
       });
     } finally {
       await worker.terminate();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("bundles a runnable codemode QuickJS worker and WASM asset", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-runtime-codemode-"));
+  const bundle = join(root, "bundle");
+
+  try {
+    await bundleAgentRuntime(bundle);
+
+    const workerUrl = pathToFileURL(join(bundle, "chunks", "codemode-worker.js"));
+    const wasmPath = join(bundle, "chunks", "quickjs.wasm");
+    const wasmBytes = await readFile(wasmPath);
+    expect(wasmBytes.byteLength).toBeGreaterThan(8);
+
+    const sandbox = new CodemodeSandbox({
+      workerUrl,
+      wasm: loadQuickJSWasm(wasmPath),
+      tools: [
+        {
+          name: "echo",
+          description: "Echo text",
+          execute: async (args) => `echo:${JSON.stringify(args)}`,
+        },
+      ],
+    });
+    try {
+      const result = await sandbox.execute('return await tools.echo({ ok: true });');
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.value).toBe('echo:{"ok":true}');
+      }
+    } finally {
+      await sandbox.close();
     }
   } finally {
     await rm(root, { recursive: true, force: true });
