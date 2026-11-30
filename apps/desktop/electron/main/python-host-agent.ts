@@ -970,7 +970,8 @@ export class PythonHostAgent {
     onAccepted?: (admission: HostTurnAdmission) => void;
   }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
     const session = await this.getSession(input.sessionId);
-    if (await realpath(input.projectPath) !== session.projectRoot) throw new Error("session project scope mismatch");
+    const projectRoot = input.projectPath ? await realpath(input.projectPath) : "";
+    if (projectRoot !== session.projectRoot) throw new Error("session project scope mismatch");
     const userMessage: UiMessage = {
       id: input.userMessageId ?? randomUUID(),
       role: "user",

@@ -5,8 +5,8 @@ import { writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { resolveElectronBinary } from "./boot.mjs";
-import { waitFor } from "./wait.mjs";
+import { resolveElectronBinary } from "../../../../scripts/e2e/boot.mjs";
+import { waitFor } from "../../../../scripts/e2e/wait.mjs";
 
 async function availablePort() {
   const server = createServer();

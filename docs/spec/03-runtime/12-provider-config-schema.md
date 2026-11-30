@@ -741,6 +741,11 @@ The two refs are independent, so one row may hold a key, a vendor account, or
 both; see [14-secrets-storage](14-secrets-storage.md) §10. Future multi-secret
 providers may add further suffixes (`:client_secret`, etc.).
 
+API-key rotations stage the encrypted value under a distinct reference before
+committing the new provider reference in SQLite. The previous key remains
+usable if that write or commit fails. A durable cleanup record lets the Host
+remove abandoned writes and retired references after an interruption.
+
 ### Endpoint format guidance and native search
 
 A provider keeps one saved service entry. Enabling `ModelBinding.nativeWebSearch`

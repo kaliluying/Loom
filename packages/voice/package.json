@@ -42,6 +42,7 @@
     "test": "vitest run",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
     "pack:standalone": "node scripts/pack-standalone.mjs",
+    "test:desktop": "node test/desktop/e2e-live-voice.mjs",
     "test:standalone": "node scripts/test-standalone.mjs"
   },
   "dependencies": {

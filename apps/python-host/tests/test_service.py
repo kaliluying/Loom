@@ -34,6 +34,35 @@ async def running_host(root):
             await task
 
 
+def test_session_configuration_survives_reopen_and_list():
+    async def exercise(root):
+        metadata = {"providerId": "settings-provider", "modelId": "fixture-model", "thinkingLevel": "high", "fastMode": True}
+        configuration = {**metadata, "mode": "plan", "permissionMode": "accept-edits"}
+        async with running_host(root) as client:
+            session = await client.CreateSession(pb.CreateSessionRequest(
+                title="Configured plan", configuration_json=json.dumps(configuration),
+            ), metadata=AUTH)
+            assert session.mode == "plan" and session.permission_mode == "accept-edits"
+            assert json.loads(session.configuration_json) == metadata
+
+        async with running_host(root) as client:
+            listed = (await client.ListSessions(pb.ListSessionsRequest(), metadata=AUTH)).sessions
+            assert list(listed) == [session]
+            detail = await client.GetSession(pb.GetSessionRequest(session_id=session.id), metadata=AUTH)
+            assert detail.mode == "plan" and detail.permission_mode == "accept-edits"
+            assert json.loads(detail.configuration_json) == metadata
+            await client.ExecuteDesktopRpc(pb.DesktopRpcRequest(
+                method="session.configure",
+                params_json=json.dumps({"id": session.id, "mode": "goal", "permissionMode": "ask", "fastMode": False}),
+            ), metadata=AUTH)
+            detail = await client.GetSession(pb.GetSessionRequest(session_id=session.id), metadata=AUTH)
+            assert detail.mode == "goal" and detail.permission_mode == "ask"
+            assert json.loads(detail.configuration_json) == {**metadata, "fastMode": False}
+
+    with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(exercise(Path(folder)))
+
+
 def test_command_retries_recover_session_and_read_approval_over_grpc():
     async def run(root):
         alias = root / "alias"

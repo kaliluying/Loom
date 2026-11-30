@@ -14,6 +14,7 @@ from pathlib import Path
 import grpc
 
 from agent_host.v1 import host_pb2, host_pb2_grpc
+from .providers import PROVIDER_SECRET_CLEANUP_NS
 from .session_history import project_session_window
 from .store import HostStore, WorktreeError
 from .workspace_edit import EditError
@@ -65,6 +66,7 @@ def _session_message(row, messages=(), compactions=()):
         permission_mode=permission_mode,
         scheduled_run=bool(row["scheduled_run"]) if "scheduled_run" in keys else False,
         worktree_json=json.dumps(worktree, sort_keys=True, separators=(",", ":")) if worktree else "",
+        configuration_json=(row["configuration_json"] or "") if "configuration_json" in keys else "",
     )
 
 
@@ -339,6 +341,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def GetState(self, request, context):
         await self._authorize(context)
+        if request.namespace == PROVIDER_SECRET_CLEANUP_NS:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "internal state namespace")
         found, value = self._store.get_state_entry(request.namespace, request.key)
         return host_pb2.StateResponse(
             found=found,
@@ -347,6 +351,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def UpdateState(self, request, context):
         await self._authorize(context)
+        if request.namespace == PROVIDER_SECRET_CLEANUP_NS:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "internal state namespace")
         try:
             value = _strict_json_loads(request.value_json)
             value = self._store.update_state(
@@ -363,6 +369,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def DeleteState(self, request, context):
         await self._authorize(context)
+        if request.namespace == PROVIDER_SECRET_CLEANUP_NS:
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "internal state namespace")
         return host_pb2.DeleteStateResponse(
             deleted=self._store.delete_state(request.namespace, request.key)
         )
@@ -478,6 +486,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             return _session_message(await asyncio.to_thread(
                 self._store.create_session,
                 request.project_root, request.title, request.idempotency_key, request.isolated,
+                _strict_json_loads(request.configuration_json) if request.configuration_json else None,
             ))
         except WorktreeError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"{error.code}: {error.message}")

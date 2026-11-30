@@ -32,12 +32,12 @@ async function wait(predicate: () => boolean, label: string): Promise<void> {
 Object.assign(window, {
   genUiProbe: {
     ready: i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } }).then(() => true),
-    mount(content: string, streaming = false, remote = false) {
+    mount(content: string, streaming = false) {
       const split = genUiSplitFor(content, streaming);
       flushSync(() => root.render(
         createElement(I18nextProvider, { i18n },
           createElement("p", { id: "prose" }, split.content),
-          createElement(GenUiCards, { references: split.references, sessionId: "probe_session", remote }),
+          createElement(GenUiCards, { references: split.references, sessionId: "probe_session" }),
         ),
       ));
     },

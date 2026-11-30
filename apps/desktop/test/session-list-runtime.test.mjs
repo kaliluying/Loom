@@ -37,11 +37,17 @@ test("session listing returns the current host-owned running IDs after its reads
   } };
   loaded.exports.registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    pythonReadTurn: { listSessions: () => ({ sessions: [] }) },
     getHost: () => host,
-    getSidecar: () => null,
+    getSidecar: () => ({
+      call: async (method) => {
+        assert.equal(method, "native.session.list");
+        return { sessions: [{ id: "native-pi:fixture", updatedAt: "2026-10-28T00:00:00Z" }] };
+      },
+    }),
     activeTurns,
     sessionCapabilityContext: async () => ({ providers: [], defaults: {} }),
-    enrichSession: (session) => session,
+    enrichSession: (session) => ({ ...session, supportsVision: true }),
   });
   const pending = handlers.get(IPC.invoke.sessionList)();
   activeTurns.delete("completed-during-read");
@@ -49,6 +55,8 @@ test("session listing returns the current host-owned running IDs after its reads
   finishListing({ sessions: [{ id: "still-running", updatedAt: "2026-10-27T00:00:00Z" }] });
   const result = await pending;
   assert.deepEqual(result.runningSessionIds, ["still-running"]);
+  assert.deepEqual(result.sessions.map(({ id }) => id), ["native-pi:fixture", "still-running"]);
+  assert.equal(result.sessions[1].supportsVision, true);
   activeTurns.clear();
   assert.deepEqual(result.runningSessionIds, ["still-running"], "the result must be a detached snapshot");
 });

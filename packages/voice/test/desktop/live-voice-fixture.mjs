@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer, WebSocket } from "ws";
+
+const certificates = new URL("../../../../scripts/e2e/fixtures/certificates/", import.meta.url);
 
 /** Local peer only: the app still owns its real socket, media and IPC path. */
-export async function startLiveVoiceFixture(root, { plainHttp = false } = {}) {
-  const { WebSocketServer, WebSocket } = createRequire(join(root, "apps/desktop/package.json"))("ws");
-  const certificates = join(root, "scripts/e2e/fixtures/certificates");
-  const certificate = join(certificates, "localhost-cert.pem");
+export async function startLiveVoiceFixture({ plainHttp = false } = {}) {
+  const certificate = fileURLToPath(new URL("localhost-cert.pem", certificates));
   const requestHandler = (_request, response) => { response.writeHead(404); response.end(); };
   const server = plainHttp
     ? createHttpServer(requestHandler)
     : createHttpsServer({
-      key: await readFile(join(certificates, "localhost-key.pem")),
+      key: await readFile(new URL("localhost-key.pem", certificates)),
       cert: await readFile(certificate),
     }, requestHandler);
   const sockets = new Set();

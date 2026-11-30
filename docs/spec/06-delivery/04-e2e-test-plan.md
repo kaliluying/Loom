@@ -720,7 +720,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   call. Settings survive restart without reconnecting. Legacy Dictation
   settings are unchanged; a voice-only call creates no Agent session.
 - **Coverage:** A desktop build with Voice integrated can run
-  `pnpm test:e2e:live-voice` against local WSS or pass `--plain-http` to repeat
+  `pnpm --filter @pi-desktop/voice test:desktop <voice-enabled-desktop-root>` against local WSS or pass `--plain-http` to repeat
   the call flow over loopback `ws://`. The desktop skeleton omits this surface.
   `live-voice-websocket-endpoint.test.mjs` connects the production transport to
   a local loopback WebSocket and verifies proxy refusal; `live-voice-owner.test.mjs`
@@ -18849,10 +18849,9 @@ host-created files. The full app's file-preview viewer is covered separately.
   re-render, and donut edge cases), a fragment script error shown in the
   card, focus/guest Escape,
   viewport release, and unsandboxed callers through a real isolated Host.
-  Native directory, FIFO, and ABA regressions run in `visualizations/files`;
+  `test_desktop_rpc.py` covers the Python Host's 2 MiB byte boundary and rejects
+  non-regular files and redirected visualization paths.
   `gen-ui-file-safety.test.mjs` validates the private Host-to-Main boundary.
-  Rust visualization RPC/lifecycle/fork tests
-  cover authorization, deletion safety, Windows path spelling, and relocation.
 - **Status**: Automated without a paid provider or a user's running instance.
 
 #### E2E-PROVIDER-reasoning-effort-override: Preserve an explicit gateway reasoning parameter
@@ -19001,3 +19000,22 @@ host-created files. The full app's file-preview viewer is covered separately.
   `apps/desktop/electron/main/python-host-agent.ts`, and the shared Electron
   scenario. No live model or paid API is used.
 - **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-11/`.
+
+### E2E-SESSION-IPC-configuration-and-discovery
+
+- Create an Agent or Plan session with explicit provider, model, thinking and
+  permission selections. Reopen it, then reload the renderer with a turn
+  active and a native PI session in a local project.
+- Create and list return the persisted selection and capability flags. The
+  native session is listed and readable, and the running snapshot identifies
+  active turns. Run `pnpm test:e2e:boot` for the 800-session probe and the
+  session-list and native-session IPC tests for the production routing.
+
+### E2E-PROVIDER-credential-write-failure
+
+- Inject a local database write failure while rotating, clearing or deleting
+  a provider credential. Verify that the previous provider and credential
+  still work. Restart after a committed write interrupted before cleanup and
+  verify the committed credential remains available.
+- Coverage uses isolated SQLite and the encrypted filesystem through
+  `test_providers.py` and the local authenticated Host RPC in `test_service.py`.

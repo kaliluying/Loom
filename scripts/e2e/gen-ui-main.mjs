@@ -19,6 +19,7 @@ if (!root || !directory) throw new Error("GenUI E2E fixture paths are required")
 const dataDir = join(directory, "data");
 app.setPath("userData", join(directory, "profile"));
 app.commandLine.appendSwitch("disable-background-networking");
+app.on("window-all-closed", () => {});
 protocol.registerSchemesAsPrivileged([GEN_UI_SCHEME_PRIVILEGES]);
 let nativeHost;
 process.once("exit", () => nativeHost?.child?.kill());
@@ -166,12 +167,13 @@ async function run() {
     await host('window.scrollTo(0,4000);window.genUiProbe.wait(()=>document.querySelectorAll("iframe").length===0,"release offscreen")');
     await host("window.scrollTo(0,0);window.genUiProbe.waitLoaded(1)");
     checks.push("offscreen release and automatic reload");
-    await host(`window.genUiProbe.mount(${JSON.stringify(message(0))},false,true)`);
+    const outside = message(0).replace("/visualizations/", "/outside/");
+    await host(`window.genUiProbe.mount(${JSON.stringify(outside)})`);
     assert.equal(await host('document.querySelectorAll("iframe").length'), 0);
     assert.equal(await host('!!document.querySelector(".is-unavailable")'), true);
     const missing = message(0).replace("chart0.html", "missing.html");
     await host(`window.genUiProbe.mount(${JSON.stringify(missing)});window.genUiProbe.wait(()=>!!document.querySelector(".is-unavailable"),"missing error shell")`);
-    checks.push("remote and missing files show unavailable cards");
+    checks.push("out-of-directory references and missing files show unavailable cards");
 
     // A fragment that passes a wrong container id to `viz.render` (seen in a
     // real model run) used to leave a blank card with the error only in the

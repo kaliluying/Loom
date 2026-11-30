@@ -15,11 +15,55 @@ from pathlib import Path
 from typing import Any
 
 
+def _initial_session_configuration(value: dict[str, Any] | None) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("session configuration must be an object")
+    choices = {
+        "mode": ("agent", "plan", "goal"),
+        "permissionMode": ("inherit", "ask", "accept-edits", "auto"),
+        "thinkingLevel": ("off", "minimal", "low", "medium", "high", "xhigh", "max", "omit"),
+    }
+    for key, allowed in choices.items():
+        if key in value and value[key] not in allowed:
+            raise ValueError(f"invalid session {key}")
+    for key in ("providerId", "modelId"):
+        if key in value and value[key] is not None and (not isinstance(value[key], str) or len(value[key]) > 1024):
+            raise ValueError(f"invalid session {key}")
+    if "fastMode" in value and not isinstance(value["fastMode"], bool):
+        raise ValueError("invalid session fastMode")
+    keys = (*choices, "providerId", "modelId", "fastMode")
+    return {key: value[key] for key in keys if key in value}
+
+
 class SessionMixin:
     """Session lifecycle and transcript of one Host store."""
 
+    def configure_session(self, session_id: str, value: dict[str, Any]) -> dict[str, Any]:
+        patch = _initial_session_configuration(value)
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            session = self.get_session(session_id)
+            meta = self.get_state("session_meta", session_id)
+            if not isinstance(meta, dict):
+                meta = {}
+            meta.update(patch)
+            mode = meta.pop("mode", session["mode"])
+            permission_mode = meta.pop("permissionMode", session["permission_mode"])
+            self._connection.execute(
+                "UPDATE sessions SET mode = ?, permission_mode = ? WHERE id = ?",
+                (mode, permission_mode, session_id),
+            )
+            self._connection.execute(
+                "INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES ('session_meta', ?, ?, ?)",
+                (session_id, self._json(meta), self._clock()),
+            )
+            return {**meta, "mode": mode, "permissionMode": permission_mode}
+
     def create_session(
-        self, project_root: str, title: str, idempotency_key: str = "", isolated: bool = False
+        self, project_root: str, title: str, idempotency_key: str = "", isolated: bool = False,
+        configuration: dict[str, Any] | None = None
     ) -> sqlite3.Row | dict[str, Any]:
         if len(title) > 256:
             raise ValueError("session title must not exceed 256 characters")
@@ -29,9 +73,11 @@ class SessionMixin:
             raise ValueError("isolated sessions require a project root")
         title = title or "Untitled session"
         stored_root = str(root) if root is not None else ""
+        configuration = _initial_session_configuration(configuration)
         request_hash = self._command_request_hash(
             idempotency_key,
-            {"operation": "CreateSession", "projectRoot": stored_root, "title": title, "isolated": isolated},
+            {"operation": "CreateSession", "projectRoot": stored_root, "title": title, "isolated": isolated,
+             **({"configuration": configuration} if configuration else {})},
         )
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -42,9 +88,17 @@ class SessionMixin:
             session_id = self._id("sess")
             self._connection.execute(
                 "INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms, mode, permission_mode) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'agent', 'inherit')",
-                (session_id, stored_root, title, "active", now, now),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (session_id, stored_root, title, "active", now, now,
+                 configuration.get("mode", "agent"), configuration.get("permissionMode", "inherit")),
             )
+            meta = {key: configuration[key] for key in ("providerId", "modelId", "thinkingLevel", "fastMode")
+                    if key in configuration}
+            if meta:
+                self._connection.execute(
+                    "INSERT INTO kv (ns, key, value_json, updated_at) VALUES ('session_meta', ?, ?, ?)",
+                    (session_id, self._json(meta), now),
+                )
             self._append_event(
                 "session.created",
                 session_id,
@@ -63,7 +117,8 @@ class SessionMixin:
     def get_session(self, session_id: str, *, include_deleted: bool = False) -> sqlite3.Row:
         with self._lock:
             row = self._connection.execute(
-                "SELECT s.*, EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run, "
+                "SELECT s.*, (SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = s.id) AS configuration_json, "
+                "EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run, "
                 "(SELECT branch FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_branch, "
                 "(SELECT status FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_status, "
                 "(SELECT setup_status FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_setup_status "
@@ -84,7 +139,8 @@ class SessionMixin:
         include_deleted: bool = False,
         project_root: str = "",
     ) -> list[sqlite3.Row]:
-        query = """SELECT sessions.*, (
+        query = """SELECT sessions.*,
+        (SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = sessions.id) AS configuration_json, (
             SELECT COUNT(*) FROM turn_messages JOIN turns ON turns.id = turn_messages.turn_id
             WHERE turns.session_id = sessions.id
         ) AS message_count,

@@ -193,9 +193,11 @@ export function registerSessionIpc({
   };
 
   handle(IPC.invoke.sessionSearch, async (input) => {
-    if (pythonReadTurn) return pythonReadTurn.searchSessions(input);
-    if (!host) throw new Error("host unavailable");
-    return searchSessionsAcrossSources(host, sidecar, input);
+    if (!host) {
+      if (pythonReadTurn) return pythonReadTurn.searchSessions(input);
+      throw new Error("host unavailable");
+    }
+    return searchSessionsAcrossSources(host, sidecar, input, pythonReadTurn?.searchSessions.bind(pythonReadTurn));
   });
   handle(IPC.invoke.sessionSearchContext, async (input) => {
     if (!host) throw new Error("host unavailable");
@@ -211,8 +213,10 @@ export function registerSessionIpc({
     return host.call("todos.get", { sessionId: input.sessionId });
   });
   handle(IPC.invoke.sessionList, async () => {
-    if (pythonReadTurn) return pythonReadTurn.listSessions();
-    if (!host) throw new Error("host unavailable");
+    if (!host) {
+      if (pythonReadTurn) return pythonReadTurn.listSessions();
+      throw new Error("host unavailable");
+    }
     const [projectPaths, result, { providers, defaults }] = await Promise.all([
       localNativeProjectPaths(host),
       host.call<{ sessions: RuntimeSession[] }>("session.list"),
@@ -236,8 +240,10 @@ export function registerSessionIpc({
     };
   });
   handle(IPC.invoke.sessionCreate, async (input = {}) => {
-    if (pythonReadTurn) return pythonReadTurn.createSession(input);
-    if (!host) throw new Error("host unavailable");
+    if (!host) {
+      if (pythonReadTurn) return pythonReadTurn.createSession(input);
+      throw new Error("host unavailable");
+    }
     const capabilityPromise = sessionCapabilityContext();
     const res = await host.call<{ session?: (RuntimeSession & { id?: string }) | null }>(
       "session.create",
@@ -351,14 +357,17 @@ export function registerSessionIpc({
           ? { contentLimit: request.contentLimit }
           : {}),
       };
-      if (pythonReadTurn) {
-        return Object.keys(window).length ? pythonReadTurn.getSession(id, window) : pythonReadTurn.getSession(id);
-      }
-      if (!host) throw new Error("host unavailable");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
         return sidecar.call("native.session.get", { id, ...request });
       }
+      if (pythonReadTurn) {
+        const detail = Object.keys(window).length ? pythonReadTurn.getSession(id, window) : pythonReadTurn.getSession(id);
+        if (!host) return detail;
+        const [result, { providers, defaults }] = await Promise.all([detail, sessionCapabilityContext()]);
+        return result.session ? { ...result, session: enrichSession(result.session, providers, defaults) } : result;
+      }
+      if (!host) throw new Error("host unavailable");
       const [result, { providers, defaults }] = await Promise.all([
         host.call<{ session?: RuntimeSession | null }>("session.get", { id, ...window }),
         sessionCapabilityContext(),

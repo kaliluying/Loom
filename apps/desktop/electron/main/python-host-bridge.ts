@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { CATALOG_DEFAULT_CONTEXT_WINDOW, isRecord } from "@pi-desktop/shared";
+import { readHostSessionConfiguration, type HostSession } from "./python-host-client.ts";
 import type {
   PythonHostClient,
   HostProviderRecord,
@@ -81,11 +82,7 @@ function worktreeOf(session: { worktreeJson?: string }): unknown {
   }
 }
 
-function toRuntimeSession(session: {
-  id: string; title: string; projectRoot: string; createdAtMs: number; updatedAtMs: number;
-  mode?: string; permissionMode?: string; messageCount: number; scheduledRun?: boolean;
-  messagesJson?: string[]; worktreeJson?: string;
-}, meta: Record<string, unknown> = {}) {
+function toRuntimeSession(session: HostSession, meta = readHostSessionConfiguration(session)) {
   return {
     id: session.id,
     title: session.title,
@@ -354,21 +351,13 @@ export class PythonHostBridge {
 
       case "session.get": {
         const s = await this.client.getSession(params.id);
-        const meta = (await this.client.getState("session_meta", params.id) ?? {}) as Record<string, unknown>;
-        return {
-          session: toRuntimeSession(s, meta),
-        } as T;
+        return { session: toRuntimeSession(s) } as T;
       }
 
       case "session.configure": {
         const id = String(params?.id ?? "");
         const s = await this.client.getSession(id);
-        const patch = Object.fromEntries(
-          ["providerId", "modelId", "thinkingLevel", "mode", "permissionMode", "fastMode"]
-            .filter((key) => params[key] !== undefined)
-            .map((key) => [key, params[key]]),
-        );
-        const meta = (await this.client.updateState("session_meta", id, patch, true)) as Record<string, unknown>;
+        const meta = await this.client.executeDesktopRpc<Record<string, unknown>>(method, { ...params, id });
 
         return {
           session: toRuntimeSession(s, meta),
@@ -381,6 +370,14 @@ export class PythonHostBridge {
           params.title ?? "",
           undefined,
           params.isolated === true,
+          {
+            mode: params.mode,
+            providerId: params.providerId,
+            modelId: params.modelId,
+            thinkingLevel: params.thinkingLevel,
+            permissionMode: params.permissionMode,
+            fastMode: params.fastMode,
+          },
         );
         return { session: toRuntimeSession(s) } as T;
       }

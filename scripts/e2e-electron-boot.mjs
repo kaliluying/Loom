@@ -9,7 +9,7 @@
  * package/runtime (PI_DESKTOP_PYTHON_HOST_BIN can override its interpreter).
  */
 import { spawn } from "node:child_process";
-import { rmSync, existsSync, readFileSync } from "node:fs";
+import { rmSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createTempDataDir,
@@ -47,12 +47,16 @@ for (const preloadPath of [
 }
 
 const dataDir = createTempDataDir("pi-desktop-boot-");
+const fixtureHome = join(dataDir, "home");
+mkdirSync(fixtureHome);
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const child = spawn(electronBin, ["."], {
   cwd: appDir,
   env: {
     ...env,
+    HOME: fixtureHome,
+    USERPROFILE: fixtureHome,
     PI_DESKTOP_DATA_DIR: dataDir,
     PI_DESKTOP_BOOT_PROBE: "1",
     PI_DESKTOP_START_MAXIMIZED: process.platform === "darwin" ? "0" : "1",

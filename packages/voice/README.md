@@ -84,3 +84,12 @@ archive with:
 ```sh
 pnpm --filter @pi-desktop/voice test:standalone /absolute/path/to/output/pi-desktop-voice-0.21.0.tgz
 ```
+
+To exercise settings, microphone ownership, and the call lifecycle over local
+TLS in a built Desktop checkout that includes the Voice integration, run
+
+```sh
+pnpm --filter @pi-desktop/voice test:desktop /absolute/path/to/voice-enabled-desktop
+```
+
+Append `--plain-http` to use a loopback WebSocket without TLS.

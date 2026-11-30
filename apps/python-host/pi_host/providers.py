@@ -7,14 +7,74 @@ unchanged.
 """
 
 import json
+import logging
 import sqlite3
+import uuid
+from contextlib import contextmanager
 from typing import Any
 
 from .secrets import secret_ref_for_provider, secret_ref_for_provider_oauth
 
 
+PROVIDER_SECRET_CLEANUP_NS = "internal.provider_secret_cleanup"
+_LOG = logging.getLogger(__name__)
+
+
 class ProviderMixin:
     """Provider configuration of one Host store."""
+
+    def _queue_provider_secret_cleanup(self, *refs: str | None) -> None:
+        self._connection.executemany(
+            "INSERT OR IGNORE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, 'true', ?)",
+            [(PROVIDER_SECRET_CLEANUP_NS, ref, self._now_ms()) for ref in refs if ref],
+        )
+
+    def _provider_secret_cleanup_pending(self, ref: str) -> bool:
+        return self._connection.execute(
+            "SELECT 1 FROM kv WHERE ns = ? AND key = ?", (PROVIDER_SECRET_CLEANUP_NS, ref),
+        ).fetchone() is not None
+
+    def _forget_provider_secret_cleanup(self, ref: str) -> None:
+        self._connection.execute("DELETE FROM kv WHERE ns = ? AND key = ?", (PROVIDER_SECRET_CLEANUP_NS, ref))
+
+    def _provider_api_key_reference(self, provider: dict[str, Any]) -> str | None:
+        if provider.get("secret_ref"):
+            return provider["secret_ref"]
+        legacy_ref = secret_ref_for_provider(provider["id"])
+        # A committed clear may still have a ciphertext awaiting cleanup.
+        return None if self._provider_secret_cleanup_pending(legacy_ref) else legacy_ref
+
+    def _recover_provider_secrets(self) -> None:
+        with self._lock, self._connection:
+            rows = self._connection.execute(
+                "SELECT key, EXISTS(SELECT 1 FROM providers WHERE secret_ref = kv.key) AS in_use "
+                "FROM kv WHERE ns = ?", (PROVIDER_SECRET_CLEANUP_NS,),
+            ).fetchall()
+            for ref, in_use in rows:
+                if not in_use:
+                    try:
+                        self.secrets.delete(ref, durable=True)
+                    except OSError:
+                        _LOG.warning("Provider credential cleanup will be retried")
+                        continue
+                self._forget_provider_secret_cleanup(ref)
+
+    @contextmanager
+    def _provider_write(self):
+        with self._lock:
+            try:
+                yield
+            finally:
+                try:
+                    self._recover_provider_secrets()
+                except sqlite3.Error:
+                    _LOG.warning("Provider credential cleanup will be retried")
+
+    def _stage_provider_secret(self, ref: str, value: str) -> None:
+        # Persist the cleanup entry before the separate filesystem write.
+        with self._connection:
+            self._queue_provider_secret_cleanup(ref)
+        self.secrets.set(ref, value, durable=True)
 
     def _provider_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
@@ -71,29 +131,32 @@ class ProviderMixin:
         if len(provider_id) > 128:
             raise ValueError("provider id exceeds maximum length")
         now = self._now_ms()
-        with self._lock, self._connection:
+        with self._provider_write():
             existing = self._connection.execute("SELECT 1 FROM providers WHERE id = ?", (provider_id,)).fetchone()
             if existing:
                 raise ValueError("provider already exists")
             secret_ref = None
             if auth_kind != "none" and secret_value:
                 secret_ref = secret_ref_for_provider(provider_id)
-                self.secrets.set(secret_ref, secret_value)
-            self._connection.execute(
-                """
-                INSERT INTO providers (
-                    id, name, vendor_key, base_url, api_style, auth_kind,
-                    secret_ref, models_json, default_model_id, config_json,
-                    enabled, created_at_ms, updated_at_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    provider_id, name, vendor_key or "custom", base_url or "",
-                    api_style or "", auth_kind or "api_key_and_base_url", secret_ref,
-                    models_json or "[]", default_model_id or "", config_json or "{}",
-                    1 if enabled else 0, now, now,
-                ),
-            )
+                self._stage_provider_secret(secret_ref, secret_value)
+            with self._connection:
+                self._connection.execute(
+                    """
+                    INSERT INTO providers (
+                        id, name, vendor_key, base_url, api_style, auth_kind,
+                        secret_ref, models_json, default_model_id, config_json,
+                        enabled, created_at_ms, updated_at_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        provider_id, name, vendor_key or "custom", base_url or "",
+                        api_style or "", auth_kind or "api_key_and_base_url", secret_ref,
+                        models_json or "[]", default_model_id or "", config_json or "{}",
+                        1 if enabled else 0, now, now,
+                    ),
+                )
+                if secret_ref:
+                    self._forget_provider_secret_cleanup(secret_ref)
             row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
             return self._provider_from_row(row)
 
@@ -112,7 +175,7 @@ class ProviderMixin:
         secret_value: str | None = None,
         enabled: bool | None = None,
     ) -> dict[str, Any]:
-        with self._lock, self._connection:
+        with self._provider_write():
             row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
             if not row:
                 raise KeyError("provider not found")
@@ -129,49 +192,50 @@ class ProviderMixin:
             new_config_json = config_json if config_json is not None else curr["config_json"]
             new_enabled = enabled if enabled is not None else bool(curr["enabled"])
             secret_ref = curr["secret_ref"]
-            if new_auth_kind == "none":
-                if secret_ref:
-                    self.secrets.delete(secret_ref)
-                self.secrets.delete(secret_ref_for_provider(id))
-                self.secrets.delete(secret_ref_for_provider_oauth(id))
+            cleanup = []
+            staged_ref = None
+            if new_auth_kind == "none" or secret_value == "":
+                cleanup = [secret_ref, secret_ref_for_provider(id)]
+                if new_auth_kind == "none":
+                    cleanup.append(secret_ref_for_provider_oauth(id))
                 secret_ref = None
             elif secret_value is not None:
-                if secret_value:
-                    secret_ref = secret_ref_for_provider(id)
-                    self.secrets.set(secret_ref, secret_value)
-                else:
-                    if secret_ref:
-                        self.secrets.delete(secret_ref)
-                    self.secrets.delete(secret_ref_for_provider(id))
-                    secret_ref = None
+                cleanup = [secret_ref, secret_ref_for_provider(id)]
+                secret_ref = f"{secret_ref_for_provider(id)}:{uuid.uuid4().hex}"
+                self._stage_provider_secret(secret_ref, secret_value)
+                staged_ref = secret_ref
             now = self._now_ms()
-            self._connection.execute(
-                """
-                UPDATE providers SET
-                    name = ?, vendor_key = ?, base_url = ?, api_style = ?,
-                    auth_kind = ?, secret_ref = ?, models_json = ?, default_model_id = ?,
-                    config_json = ?, enabled = ?, updated_at_ms = ?
-                WHERE id = ?
-                """,
-                (
-                    new_name, new_vendor_key, new_base_url, new_api_style,
-                    new_auth_kind, secret_ref, new_models_json, new_default_model_id,
-                    new_config_json, 1 if new_enabled else 0, now, id,
-                ),
-            )
+            with self._connection:
+                self._queue_provider_secret_cleanup(*cleanup)
+                self._connection.execute(
+                    """
+                    UPDATE providers SET
+                        name = ?, vendor_key = ?, base_url = ?, api_style = ?,
+                        auth_kind = ?, secret_ref = ?, models_json = ?, default_model_id = ?,
+                        config_json = ?, enabled = ?, updated_at_ms = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        new_name, new_vendor_key, new_base_url, new_api_style,
+                        new_auth_kind, secret_ref, new_models_json, new_default_model_id,
+                        new_config_json, 1 if new_enabled else 0, now, id,
+                    ),
+                )
+                if staged_ref:
+                    self._forget_provider_secret_cleanup(staged_ref)
             updated = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
             return self._provider_from_row(updated)
 
     def delete_provider(self, id: str) -> bool:
-        with self._lock, self._connection:
-            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
-            if not row:
-                return False
-            if row["secret_ref"]:
-                self.secrets.delete(row["secret_ref"])
-            self.secrets.delete(secret_ref_for_provider(id))
-            self.secrets.delete(secret_ref_for_provider_oauth(id))
-            self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
+        with self._provider_write():
+            with self._connection:
+                row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
+                if not row:
+                    return False
+                self._queue_provider_secret_cleanup(
+                    row["secret_ref"], secret_ref_for_provider(id), secret_ref_for_provider_oauth(id),
+                )
+                self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
             return True
 
     def reorder_providers(self, *, id: str, target_id: str, placement: str) -> bool:

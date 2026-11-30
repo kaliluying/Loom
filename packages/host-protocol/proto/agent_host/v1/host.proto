@@ -149,6 +149,7 @@ message CreateSessionRequest {
   // Empty retains legacy non-idempotent creation.
   string idempotency_key = 3;
   bool isolated = 4;
+  string configuration_json = 5;
 }
 
 message GetSessionRequest {
@@ -339,6 +340,7 @@ message Session {
   string navigation_parent_json = 19;
   string active_turn_id = 20;
   string active_turn_status = 21;
+  string configuration_json = 22;
 }
 
 message RenameSessionRequest {

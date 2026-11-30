@@ -5,6 +5,11 @@
 Each session persists exactly one operating mode: `agent | plan | goal`. There
 is one
 pi Agent. Live planning state and execution status are host/runtime projections.
+When Desktop creates a local session, the Host persists its initial mode,
+permission mode, provider and model selection, thinking level, and fast-mode
+setting in the creation transaction. Session list and detail responses restore
+these selections from Host storage after a restart.
+
 Plan and Goal are **contract modes**: both negotiate a proposal before executing
 and share one projection, one approval row, and one hard deny (**D198**). `kind`
 (`plan | goal`) is what distinguishes them, and the diagram below reads the same

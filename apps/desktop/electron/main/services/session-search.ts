@@ -63,6 +63,7 @@ export async function searchSessionsAcrossSources(
   host: RpcClient,
   sidecar: RpcClient | null,
   input: unknown,
+  searchDesktop = (request: unknown) => host.call<SessionSearchPage>("search.sessions", request),
 ): Promise<SessionSearchPage> {
   const request = input && typeof input === "object" ? input : {};
   const rawOffset = Reflect.get(request, "offset");
@@ -82,7 +83,7 @@ export async function searchSessionsAcrossSources(
   const hostHits: SessionSearchPage["hits"] = [];
   let hostNextOffset: number | null = null;
   while (hostHits.length < requiredHostRows) {
-    const page = await host.call<SessionSearchPage>("search.sessions", {
+    const page = await searchDesktop({
       ...request,
       // Rows come back in one stable global order, so the number already
       // accumulated is the offset of the next missing row.

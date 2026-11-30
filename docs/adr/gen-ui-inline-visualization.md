@@ -107,14 +107,10 @@ The card's "unavailable" state is only a fallback for older messages.
    `<body`).
    Main does not open model-written paths. The private
    `visualizations.readFragment` RPC returns bounded base64 bytes for a session
-   and filename only. Unix Host Core opens base/session/leaf relative to pinned
-   directory descriptors with no-follow flags and a nonblocking leaf. Windows
-   opens every canonical ancestor and owned child through `NtCreateFile` with
-   `RootDirectory`, retaining handles through the bounded leaf read. It rejects
-   reparse entries and keeps read-only share masks as additional defense, not
-   the security boundary: attribute handles can mutate reparse points despite
-   those masks. Relative opens stay bound to the pinned directory objects.
-   Ancestor rename, attribute-junction mutation, or ABA cannot redirect the leaf.
+   and filename only. The local Python Host opens each ancestor and the leaf
+   relative to pinned directory descriptors using no-follow flags. It opens
+   the leaf nonblocking, verifies it is regular, and bounds the read to one
+   byte over the 2 MiB limit.
    No renderer IPC or Plugin SDK surface is added.
    This replaces path snapshots, which cannot establish an atomic directory
    capability. Main validates the private reply before constructing the shell.
@@ -181,7 +177,7 @@ visualization cannot replace itself with a remote page outside its own CSP.
 4. Expanding opens a modal with a fresh frame for the same URL. The inline
    frame remains mounted with its existing interactive state. The `expanded`
    view centers the fragment in the dialog; Esc closes the copy.
-5. A missing, invalid, or remote file renders an "unavailable" card with a
+5. A missing or invalid fragment renders an "unavailable" card with a
    localized reason; the rest of the message renders normally. Serving errors
    reach the card as a fixed code (`pi-genui:error`), never as text or paths.
 6. A shared pool bounds inline and expanded frames to eight across all panes.

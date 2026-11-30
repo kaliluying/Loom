@@ -186,10 +186,9 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
-    if (pythonReadTurn) return pythonReadTurn.prompt(req);
-    if (!sidecar) throw new Error("sidecar unavailable");
     const voiceOrigin = parseVoiceOrigin(req.voiceOrigin);
     if (req.sessionId.startsWith("native-pi:")) {
+      if (!sidecar) throw new Error("sidecar unavailable");
       // Desktop-managed MCP servers are not installed in native Pi sessions.
       if (/^\/mcp:\S/.test(req.content)) expandMcpInvocation(req.content, []);
       if (voiceOrigin) {
@@ -209,6 +208,8 @@ export function registerAgentIpc({
         userMessageId: req.messageId,
       });
     }
+    if (pythonReadTurn) return pythonReadTurn.prompt(req);
+    if (!sidecar) throw new Error("sidecar unavailable");
     if (!host) throw new Error("host unavailable");
     const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
     try {
@@ -637,6 +638,10 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentAbort, async (req: { sessionId: string; turnId?: string }) => {
+    if (req.sessionId.startsWith("native-pi:")) {
+      if (!sidecar) throw new Error("sidecar unavailable");
+      return sidecar.call("agent.abort", req);
+    }
     if (pythonReadTurn) return pythonReadTurn.abort(req);
     if (!sidecar) throw new Error("sidecar unavailable");
     // Prompt admission holds this same session operation until the sidecar has
@@ -719,7 +724,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentGetStatus, async (sessionId: string) => {
-    if (pythonReadTurn) return pythonReadTurn.status(sessionId);
+    if (!sessionId.startsWith("native-pi:") && pythonReadTurn) return pythonReadTurn.status(sessionId);
     if (!sidecar) throw new Error("sidecar unavailable");
     return sidecar.call("agent.getStatus", { sessionId });
   });

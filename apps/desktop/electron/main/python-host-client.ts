@@ -66,6 +66,7 @@ export type HostSession = {
   permissionMode?: string;
   scheduledRun?: boolean;
   worktreeJson?: string;
+  configurationJson?: string;
   messageStart?: number;
   messageEnd?: number;
   hasMoreBefore?: boolean;
@@ -74,6 +75,16 @@ export type HostSession = {
   activeTurnId?: string;
   activeTurnStatus?: string;
 };
+
+export function readHostSessionConfiguration(session: Pick<HostSession, "configurationJson">): Record<string, unknown> {
+  if (!session.configurationJson) return {};
+  try {
+    const value: unknown = JSON.parse(session.configurationJson);
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
 
 export type HostSessionMessageMatch = {
   messageId: string;
@@ -728,8 +739,11 @@ export class PythonHostClient {
     });
   }
 
-  createSession(projectRoot: string, title: string, idempotencyKey?: string, isolated = false): Promise<HostSession> {
-    return this.call("createSession", { projectRoot, title, idempotencyKey, isolated });
+  createSession(projectRoot: string, title: string, idempotencyKey?: string, isolated = false, configuration?: Record<string, unknown>): Promise<HostSession> {
+    return this.call("createSession", {
+      projectRoot, title, idempotencyKey, isolated,
+      configurationJson: configuration ? JSON.stringify(configuration) : undefined,
+    });
   }
 
   async getSession(sessionId: string, window?: HostSessionReadWindow): Promise<HostSession> {

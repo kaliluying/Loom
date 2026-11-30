@@ -14,7 +14,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
-from .secrets import secret_ref_for_credential, secret_ref_for_provider
+from .secrets import secret_ref_for_credential
 
 
 class AdmissionMixin:
@@ -23,17 +23,27 @@ class AdmissionMixin:
     def set_secret(self, secret_ref: str, value: str) -> None:
         if not secret_ref:
             raise ValueError("secret_ref required")
-        self.secrets.set(secret_ref, value)
+        with self._lock:
+            pending = self._provider_secret_cleanup_pending(secret_ref)
+            self.secrets.set(secret_ref, value, durable=pending)
+            if pending:
+                # A fixed OAuth reference can be written again after a clear.
+                with self._connection:
+                    self._forget_provider_secret_cleanup(secret_ref)
 
     def get_secret(self, secret_ref: str) -> str | None:
         if not secret_ref:
             raise ValueError("secret_ref required")
-        return self.secrets.get(secret_ref)
+        with self._lock:
+            if self._provider_secret_cleanup_pending(secret_ref):
+                return None
+            return self.secrets.get(secret_ref)
 
     def has_secret(self, secret_ref: str) -> bool:
         if not secret_ref:
             raise ValueError("secret_ref required")
-        return self.secrets.has(secret_ref)
+        with self._lock:
+            return not self._provider_secret_cleanup_pending(secret_ref) and self.secrets.has(secret_ref)
 
     def delete_secret(self, secret_ref: str) -> None:
         if not secret_ref:
@@ -41,26 +51,7 @@ class AdmissionMixin:
         self.secrets.delete(secret_ref)
 
     def set_provider_secret(self, id: str, secret_value: str) -> dict[str, Any]:
-        with self._lock, self._connection:
-            row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
-            if not row:
-                raise KeyError("provider not found")
-            ref = secret_ref_for_provider(id)
-            now = self._now_ms()
-            if secret_value:
-                self.secrets.set(ref, secret_value)
-                self._connection.execute(
-                    "UPDATE providers SET secret_ref = ?, updated_at_ms = ? WHERE id = ?",
-                    (ref, now, id),
-                )
-            else:
-                self.secrets.delete(ref)
-                self._connection.execute(
-                    "UPDATE providers SET secret_ref = NULL, updated_at_ms = ? WHERE id = ?",
-                    (now, id),
-                )
-            updated = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
-            return self._provider_from_row(updated)
+        return self.update_provider(id=id, secret_value=secret_value)
 
     def resolve_provider_secret(
         self,
@@ -151,9 +142,9 @@ class AdmissionMixin:
                                 "api_style": provider.get("api_style") or "",
                             }
                         else:
-                            secret_ref = provider.get("secret_ref") or secret_ref_for_provider(provider_id)
+                            secret_ref = self._provider_api_key_reference(provider)
                             try:
-                                secret_value = self.secrets.get(secret_ref)
+                                secret_value = self.secrets.get(secret_ref) if secret_ref else None
                             except Exception:
                                 secret_value = None
                             if not secret_value:

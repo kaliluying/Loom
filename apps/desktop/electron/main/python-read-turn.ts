@@ -7,11 +7,11 @@ import type {
   PlanExecution, PlanResolveRequest, PlanResolutionResult, PlansPendingResult,
   PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
   ScheduledTask, ScheduledTaskRun,
-  SessionWorktreeSummary,
+  SessionWorktreeSummary, SessionThinkingLevel, PermissionMode,
 } from "@pi-desktop/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
 import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
-import { PythonHostClient, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";
+import { PythonHostClient, readHostSessionConfiguration, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
   let worktree: SessionWorktreeSummary | undefined;
@@ -32,12 +32,17 @@ function sessionSummary(session: HostSession): SessionSummary {
       }
     } catch { worktree = undefined; }
   }
+  const meta = readHostSessionConfiguration(session);
   return {
     id: session.id, title: session.title, projectPath: session.projectRoot,
     createdAt: new Date(session.createdAtMs).toISOString(),
     updatedAt: new Date(session.updatedAtMs).toISOString(),
-    mode: (session.mode as Mode) || "agent", thinkingLevel: "off",
-    permissionMode: (session.permissionMode as GlobalPermissionMode) || "ask",
+    mode: (meta.mode as Mode) ?? (session.mode as Mode) ?? "agent",
+    thinkingLevel: (meta.thinkingLevel as SessionThinkingLevel) ?? "off",
+    permissionMode: (meta.permissionMode as PermissionMode) ?? (session.permissionMode as PermissionMode) ?? "inherit",
+    ...(typeof meta.providerId === "string" ? { providerId: meta.providerId } : {}),
+    ...(typeof meta.modelId === "string" ? { modelId: meta.modelId } : {}),
+    ...(Object.hasOwn(meta, "fastMode") ? { fastMode: Boolean(meta.fastMode) } : {}),
     scheduledRun: Boolean(session.scheduledRun),
     messageCount: session.messageCount,
     ...(worktree ? { worktree } : {}),

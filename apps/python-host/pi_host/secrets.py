@@ -74,7 +74,14 @@ class SecretStore:
         plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream))
         return plaintext.decode("utf-8")
 
-    def set(self, secret_ref: str, value: str) -> None:
+    def _sync_directory(self) -> None:
+        fd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def set(self, secret_ref: str, value: str, *, durable: bool = False) -> None:
         if not secret_ref:
             raise ValueError("secret_ref required")
         plaintext = value.encode("utf-8")
@@ -89,6 +96,8 @@ class SecretStore:
             f.flush()
             os.fsync(fd)
         os.replace(temp_path, path)
+        if durable:
+            self._sync_directory()
 
     def get(self, secret_ref: str) -> str | None:
         path = self._path_for(secret_ref)
@@ -111,9 +120,9 @@ class SecretStore:
     def has(self, secret_ref: str) -> bool:
         return self._path_for(secret_ref).exists()
 
-    def delete(self, secret_ref: str) -> None:
+    def delete(self, secret_ref: str, *, durable: bool = False) -> None:
         path = self._path_for(secret_ref)
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+        path.unlink(missing_ok=True)
+        if durable:
+            path.with_suffix(".tmp").unlink(missing_ok=True)
+            self._sync_directory()

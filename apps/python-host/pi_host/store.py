@@ -142,10 +142,11 @@ class HostStore(
         database = db_path.resolve()
         self._database_path = database
         self._data_dir = database.parent
-        plugin_data_dir = Path(os.environ.get("PI_DESKTOP_DATA_DIR", str(self._data_dir))).expanduser()
+        desktop_data_dir = Path(os.environ.get("PI_DESKTOP_DATA_DIR", str(self._data_dir))).expanduser()
+        self._desktop_data_dir = desktop_data_dir.resolve()
         builtin_plugins_dir = os.environ.get("PI_DESKTOP_BUILTIN_PLUGINS_DIR", "").strip()
         self._plugins = PluginStore(
-            plugin_data_dir,
+            desktop_data_dir,
             Path(builtin_plugins_dir) if builtin_plugins_dir else None,
         )
         self.secrets = SecretStore(database.parent)
@@ -229,6 +230,7 @@ class HostStore(
         self._recover_running_turns()
         self._recover_collaboration()
         self._recover_plan_approvals()
+        self._recover_provider_secrets()
         self._recover_scheduled_runs()
         self._recover_orphaned_worktrees()
 
@@ -643,9 +645,14 @@ class HostStore(
                 os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                 dir_fd=directory,
             )
-            with os.fdopen(fd, "rb") as file:
-                if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise ValueError("Read path must be a regular file")
+                file = os.fdopen(fd, "rb")
+            except BaseException:
+                os.close(fd)
+                raise
+            with file:
                 return file.read(max_bytes + 1)
         finally:
             os.close(directory)

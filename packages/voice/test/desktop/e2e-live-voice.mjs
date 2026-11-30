@@ -1,23 +1,23 @@
 #!/usr/bin/env node
 // Built Electron + real Host + concrete Realtime adapter, using only a local TLS/audio fixture.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { assertDesktopBuild, repositoryRoot } from "./e2e/boot.mjs";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
-import { launchLiveVoiceDesktop } from "./e2e/live-voice-desktop.mjs";
-import { startLiveVoiceFixture } from "./e2e/live-voice-fixture.mjs";
-import { waitFor } from "./e2e/wait.mjs";
+import { assertDesktopBuild } from "../../../../scripts/e2e/boot.mjs";
+import { PythonHost, resolvePythonHostExecutable } from "../../../../scripts/e2e/host.mjs";
+import { launchLiveVoiceDesktop } from "./live-voice-desktop.mjs";
+import { startLiveVoiceFixture } from "./live-voice-fixture.mjs";
+import { waitFor } from "../../../../scripts/e2e/wait.mjs";
 
-const args = process.argv.slice(2);
-if (args.some((arg) => !["--fixture", "--plain-http"].includes(arg))) {
-  throw new Error("Usage: node scripts/e2e-live-voice.mjs [--fixture] [--plain-http]. Real accounts are never used by this suite.");
+const [hostRoot, ...args] = process.argv.slice(2);
+if (!hostRoot || hostRoot.startsWith("-") || args.some((arg) => arg !== "--plain-http")) {
+  throw new Error("Usage: pnpm --filter @pi-desktop/voice test:desktop <voice-enabled-desktop-root> [--plain-http]");
 }
 const plainHttp = args.includes("--plain-http");
-const root = repositoryRoot();
+const root = resolve(hostRoot);
 assertDesktopBuild(root);
 const temp = await mkdtemp(join(tmpdir(), "pi-live-voice-e2e-"));
 const dataDir = join(temp, "data");
@@ -26,7 +26,7 @@ const home = join(temp, "home");
 const project = join(temp, "project");
 const evidence = process.env.PI_LIVE_VOICE_EVIDENCE_DIR || join(temp, "evidence");
 for (const path of [dataDir, profile, home, project, evidence]) await mkdir(path, { recursive: true });
-const fixture = await startLiveVoiceFixture(root, { plainHttp });
+const fixture = await startLiveVoiceFixture({ plainHttp });
 const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
 let desktop;
 const results = [];
@@ -218,9 +218,10 @@ try {
   await desktop.screenshot("live-voice-restored-disabled.png");
   assert.deepEqual(fixture.errors, []);
   pass("restart restores opt-in settings but never resumes a call; disable remains available");
+  const base = spawnSync("git", ["rev-parse", "--verify", "--quiet", "origin/main"], { cwd: root, encoding: "utf8" });
   await writeFile(join(evidence, "result.json"), JSON.stringify({
     candidate: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
-    baseMain: execFileSync("git", ["rev-parse", "origin/main"], { cwd: root, encoding: "utf8" }).trim(),
+    baseMain: base.status === 0 ? base.stdout.trim() : null,
     date: new Date().toISOString(), platform: process.platform, node: process.version,
     boundary: `built Electron, real preload/Main/Host, concrete Realtime GA adapter, local ${plainHttp ? "loopback HTTP" : "trusted TLS"} peer and synthetic audio`,
     notRun: ["real provider accounts", "physical microphone and audible playback", "Live Work tool execution"],

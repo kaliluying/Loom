@@ -6,8 +6,10 @@ the class in and server.py keeps dispatching through it.
 """
 
 import base64
+import errno
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,9 @@ from .capabilities import _capability_path
 from .review import rollback_change
 from .worktrees import WorktreeError
 
+GEN_UI_MAX_FRAGMENT_BYTES = 2 * 1024 * 1024
+GEN_UI_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+GEN_UI_FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.html")
 TASK_PERMISSION_MODES = ("ask", "accept-edits", "auto", "inherit")
 
 
@@ -114,6 +119,9 @@ class DesktopRpcMixin:
                     raise ValueError("project memory content is required")
                 entries = [{"id": "legacy", "title": "", "content": content}] if content.strip() else []
             return {"memory": self.set_project_group_memory(group_id, entries)}
+
+        if method == "session.configure":
+            return self.configure_session(str(params.get("id") or ""), params)
 
         if method == "session.beginTurn":
             session_id = str(params.get("sessionId") or "").strip()
@@ -347,20 +355,21 @@ class DesktopRpcMixin:
             return {"ok": True, "imported": True, "skipped": False}
 
         if method == "visualizations.readFragment":
-            session_id = str(params.get("sessionId") or "")
-            file_name = str(params.get("fileName") or "")
-            if (not session_id or len(session_id) > 256 or
-                    any(not (char.isalnum() or char in "-_") for char in session_id) or
-                    not file_name or len(file_name) > 256 or
-                    Path(file_name).name != file_name or file_name in {".", ".."}):
+            session_id = params.get("sessionId")
+            file_name = params.get("fileName")
+            if (not isinstance(session_id, str) or not GEN_UI_SESSION_ID.fullmatch(session_id) or
+                    not isinstance(file_name, str) or not GEN_UI_FILE_NAME.fullmatch(file_name) or ".." in file_name):
                 raise ValueError("invalid visualization read parameters")
-            fragment = self._data_dir / "visualizations" / session_id / file_name
+            fragment = self._desktop_data_dir / "visualizations" / session_id / file_name
             try:
-                with fragment.open("rb") as handle:
-                    data = handle.read(512 * 1024 + 1)
-            except FileNotFoundError:
+                data = self._read_file(fragment, GEN_UI_MAX_FRAGMENT_BYTES)
+            except ValueError:
                 return {"ok": False, "code": "not-found"}
-            if len(data) > 512 * 1024:
+            except OSError as error:
+                if error.errno not in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                    raise
+                return {"ok": False, "code": "not-found"}
+            if len(data) > GEN_UI_MAX_FRAGMENT_BYTES:
                 return {"ok": False, "code": "too-large"}
             return {"ok": True, "base64": base64.b64encode(data).decode("ascii")}
 

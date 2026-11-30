@@ -391,10 +391,8 @@ test("PythonHostAgent commits turn with PROVIDER_SECRET_MISSING when required se
   }
 });
 
-test("PythonHostAgent succeeds for authKind none without requiring secret", async () => {
+test("PythonHostAgent sends a projectless turn with authKind none", async () => {
   const root = await mkdtemp(join(tmpdir(), "ph-providers-none-"));
-  const project = join(root, "project");
-  await mkdir(project, { recursive: true });
   const fixture = await startProviderFixture();
   let host = await startHost(root);
   let agent;
@@ -408,12 +406,12 @@ test("PythonHostAgent succeeds for authKind none without requiring secret", asyn
       authKind: "none",
     });
 
-    const session = await client.createSession(project, "turn with authKind none");
+    const session = await client.createSession("", "turn with authKind none");
     agent = new PythonHostAgent({ client });
 
     const turn = await agent.runTurn({
       sessionId: session.id,
-      projectPath: project,
+      projectPath: "",
       content: "test auth none turn",
       provider: {
         id: "fixture-none",

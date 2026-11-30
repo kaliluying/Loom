@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -119,5 +120,55 @@ def test_truncate_from_refreshes_the_stamped_revision_without_minting_a_variant(
             "rootUserId": "u1",
         })["revisions"]
         assert [(row["revision_index"], row["message_count"]) for row in revisions] == [(1, 3)]
+    finally:
+        store.close()
+
+
+def test_visualization_read_enforces_the_directory_and_byte_limit(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PI_DESKTOP_DATA_DIR", str(tmp_path))
+    store = HostStore(tmp_path / "python-host" / "host.sqlite")
+    session = tmp_path / "visualizations" / "fixture"
+    session.mkdir(parents=True)
+    path = session / "chart.html"
+
+    def read():
+        return store._desktop_rpc("visualizations.readFragment", {
+            "sessionId": "fixture", "fileName": "chart.html",
+        })
+
+    try:
+        limit = 2 * 1024 * 1024
+        path.write_bytes(b" " * limit)
+        assert read()["ok"] is True
+        path.write_bytes(b" " * (limit + 1))
+        assert read() == {"ok": False, "code": "too-large"}
+        path.unlink()
+        path.mkdir()
+        assert read() == {"ok": False, "code": "not-found"}
+        path.rmdir()
+        os.mkfifo(path)
+        assert read() == {"ok": False, "code": "not-found"}
+        path.unlink()
+        fixture = tmp_path / "fixture.html"
+        fixture.write_text("fixture")
+        path.symlink_to(fixture)
+        assert read() == {"ok": False, "code": "not-found"}
+        path.unlink()
+        session.rmdir()
+        session.symlink_to(tmp_path, target_is_directory=True)
+        assert store._desktop_rpc("visualizations.readFragment", {
+            "sessionId": "fixture", "fileName": "fixture.html",
+        }) == {"ok": False, "code": "not-found"}
+        session.unlink()
+        session.parent.rmdir()
+        outside = tmp_path / "outside"
+        (outside / "fixture").mkdir(parents=True)
+        (outside / "fixture" / "chart.html").write_text("fixture")
+        session.parent.symlink_to(outside, target_is_directory=True)
+        assert read() == {"ok": False, "code": "not-found"}
+        with pytest.raises(ValueError, match="invalid visualization read parameters"):
+            store._desktop_rpc("visualizations.readFragment", {
+                "sessionId": "fixture", "fileName": "chart..html",
+            })
     finally:
         store.close()

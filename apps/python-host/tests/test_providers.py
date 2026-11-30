@@ -1,7 +1,9 @@
 import hashlib
 import json
+import sqlite3
 import pytest
 from pi_host.store import HostStore
+from pi_host.secrets import secret_ref_for_provider_oauth
 
 
 @pytest.fixture
@@ -200,3 +202,80 @@ def test_restart_recovery(tmp_path):
     )
     assert resolved["secret_value"] == "persistent-secret"
     s2.close()
+
+
+@pytest.mark.parametrize("operation", ["rotate", "clear", "set-secret", "delete"])
+def test_provider_write_failure_leaves_the_previous_credential(store, operation):
+    row = store.create_provider(name="Before", secret_value="original-fixture")
+    provider_id = row["id"]
+    command = "DELETE" if operation == "delete" else "UPDATE"
+    store._connection.execute(f"""
+        CREATE TRIGGER reject_provider_write BEFORE {command} ON providers
+        BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END
+    """)
+
+    with pytest.raises(sqlite3.IntegrityError, match="fixture write failure"):
+        if operation == "rotate":
+            store.update_provider(id=provider_id, name="After", secret_value="new-fixture")
+        elif operation == "clear":
+            store.update_provider(id=provider_id, auth_kind="none")
+        elif operation == "set-secret":
+            store.set_provider_secret(provider_id, "new-fixture")
+        else:
+            store.delete_provider(provider_id)
+
+    assert store.get_provider(provider_id) == row
+    assert store.resolve_provider_secret(provider_id=provider_id, session_id="")["secret_value"] == "original-fixture"
+
+
+@pytest.mark.parametrize("replacement", ["replacement-fixture", ""])
+def test_provider_credential_cleanup_recovers_after_restart(tmp_path, monkeypatch, replacement):
+    database = tmp_path / "host.sqlite"
+    original = HostStore(database)
+    try:
+        row = original.create_provider(name="Fixture", secret_value="original-fixture")
+        monkeypatch.setattr(original, "_recover_provider_secrets", lambda: None)
+        updated = original.set_provider_secret(row["id"], replacement)
+        assert original.secrets.has(row["secret_ref"])
+        if not replacement:
+            with pytest.raises(ValueError, match="PROVIDER_SECRET_MISSING"):
+                original.resolve_provider_secret(provider_id=row["id"], session_id="")
+    finally:
+        original.close()
+
+    reopened = HostStore(database)
+    try:
+        assert not reopened.secrets.has(row["secret_ref"])
+        assert reopened.get_provider(row["id"]) == updated
+        if replacement:
+            assert reopened.resolve_provider_secret(provider_id=row["id"], session_id="")["secret_value"] == replacement
+    finally:
+        reopened.close()
+
+
+def test_recreated_provider_oauth_survives_cleanup_retry(tmp_path, monkeypatch):
+    database = tmp_path / "host.sqlite"
+    host = HostStore(database)
+    try:
+        row = host.create_provider(id="fixture", name="Fixture")
+        ref = secret_ref_for_provider_oauth(row["id"])
+        host.set_secret(ref, "retired-fixture")
+
+        def fail_delete(*args, **kwargs):
+            raise OSError("fixture cleanup failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(host.secrets, "delete", fail_delete)
+            assert host.delete_provider(row["id"])
+            host.create_provider(id=row["id"], name="Re-created")
+            assert host.get_secret(ref) is None
+            assert not host.has_secret(ref)
+            host.set_secret(ref, "replacement-fixture")
+    finally:
+        host.close()
+
+    reopened = HostStore(database)
+    try:
+        assert reopened.get_secret(ref) == "replacement-fixture"
+    finally:
+        reopened.close()

@@ -140,20 +140,23 @@ test("queue remove/prioritize preserve the Desktop opaque host turnId contract",
   assert.deepEqual(calls, [["remove", "host-turn"], ["prioritize", "host-turn"]]);
 });
 
-test("native prompt only dispatches sidecar and cannot create a host queue entry", async () => {
+test("native prompt, status and abort dispatch to the sidecar with Python enabled", async () => {
   const handlers = new Map();
   const forbidden = () => assert.fail("native prompt reached Desktop host/queue");
   const backend = new Proxy({}, { get: () => forbidden });
   const calls = [];
   registerAgentIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    pythonReadTurn: { prompt: forbidden, abort: forbidden, status: forbidden },
     getHost: () => backend, getAgentHostBridge: () => backend, setNotificationViewingSessionId() {},
     getSidecar: () => ({ call: async (...args) => { calls.push(args); return { accepted: true, turnId: "native-turn" }; } }),
   });
   await handlers.get(IPC.invoke.agentPrompt)({ sessionId: "native-pi:fixture", content: "prompt", messageId: "optimistic" });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "agent.prompt");
+  await handlers.get(IPC.invoke.agentGetStatus)("native-pi:fixture");
+  await handlers.get(IPC.invoke.agentAbort)({ sessionId: "native-pi:fixture", turnId: "native-turn" });
+  assert.deepEqual(calls.map(([method]) => method), ["agent.prompt", "agent.getStatus", "agent.abort"]);
   assert.equal(calls[0][1].userMessageId, "optimistic");
+  assert.equal(calls[2][1].turnId, "native-turn");
 });
 
 
@@ -213,7 +216,7 @@ function loadSessionIpc(imports) {
   return module.exports;
 }
 
-function forkHarness({ host, sidecar, activeTurns = new Map() }) {
+function forkHarness({ host, sidecar, pythonReadTurn, activeTurns = new Map() }) {
   const handlers = new Map();
   const hostCalls = [];
   const sidecarCalls = [];
@@ -228,6 +231,7 @@ function forkHarness({ host, sidecar, activeTurns = new Map() }) {
   });
   registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    pythonReadTurn,
     getHost: () => host(hostCalls),
     getSidecar: () => sidecar(sidecarCalls),
     dataDir: "/tmp/pi-desktop-test",
@@ -288,6 +292,20 @@ test("global session search merges native sidecar hits with Desktop results", as
     { method: "projects.list", input: undefined },
     { method: "search.sessions", input: { query: "side chat", offset: 0, limit: 30 } },
   ]);
+});
+
+test("global search includes native results when the Python adapter is present", async () => {
+  const nativeHit = searchSession("native-pi:child", "2026-09-14T00:00:02.000Z");
+  const desktopHit = searchSession("desktop-session", "2026-09-14T00:00:01.000Z");
+  const { search } = forkHarness({
+    host: () => ({ call: async (method) => {
+      assert.equal(method, "projects.list");
+      return { projects: [] };
+    } }),
+    sidecar: () => ({ call: async () => ({ hits: [nativeHit], nextOffset: null }) }),
+    pythonReadTurn: { searchSessions: async () => ({ hits: [desktopHit], nextOffset: null }) },
+  });
+  assert.deepEqual((await search({ query: "side chat" })).hits, [nativeHit, desktopHit]);
 });
 
 test("session list forwards local project paths to native discovery (#1732)", async () => {
