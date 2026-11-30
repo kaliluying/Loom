@@ -1007,32 +1007,17 @@ export function useAppShellRuntime() {
   ) : null;
 
   const shortcutPlatform = platform as ShortcutPlatform;
-  const toggleSidebarShortcut = KEYBOARD_SHORTCUTS.find(
-    (shortcut) => shortcut.id === "toggleSidebar",
-  );
-  const sidebarToggleShortcut = toggleSidebarShortcut
-    ? keybindingDisplayParts(
-        resolveKeybinding(
-          toggleSidebarShortcut,
-          settings?.keybindings,
-          shortcutPlatform,
-        ),
-        shortcutPlatform,
-      ).join(shortcutPlatform === "darwin" ? "" : "+")
-    : "";
-  const toggleWorkPanelShortcutDefinition = KEYBOARD_SHORTCUTS.find(
-    (shortcut) => shortcut.id === "openWorkPanel",
-  );
-  const workPanelToggleShortcut = toggleWorkPanelShortcutDefinition
-    ? keybindingDisplayParts(
-        resolveKeybinding(
-          toggleWorkPanelShortcutDefinition,
-          settings?.keybindings,
-          shortcutPlatform,
-        ),
-        shortcutPlatform,
-      ).join(shortcutPlatform === "darwin" ? "" : "+")
-    : "";
+  const formatShortcut = (id: (typeof KEYBOARD_SHORTCUTS)[number]["id"]) => {
+    const definition = KEYBOARD_SHORTCUTS.find((shortcut) => shortcut.id === id);
+    if (!definition) return "";
+    return keybindingDisplayParts(
+      resolveKeybinding(definition, settings?.keybindings, shortcutPlatform),
+      shortcutPlatform,
+    ).join(shortcutPlatform === "darwin" ? "" : "+");
+  };
+  const sidebarToggleShortcut = formatShortcut("toggleSidebar");
+  const workPanelToggleShortcut = formatShortcut("openWorkPanel");
+  const newTaskShortcut = formatShortcut("newTask");
   const workPanelToggleLabel = t("nav.toggleWorkPanel");
   const workPanelToggleTooltip = workPanelToggleShortcut
     ? `${workPanelToggleLabel} ${workPanelToggleShortcut}`
@@ -1097,6 +1082,7 @@ export function useAppShellRuntime() {
     retryStartup,
     startupRetrying,
     sidebarToggleShortcut,
+    newTaskShortcut,
     workPanelToggleTooltip,
   };
 }

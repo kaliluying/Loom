@@ -235,6 +235,8 @@ function compareOptionalDate(
 
 export function Sidebar({
   onToggleSidebar,
+  onNewTask,
+  newTaskShortcut = "",
   sidebarToggleShortcut,
   sidebarWidth,
   widthMax = SIDEBAR_WIDTH_MAX,
@@ -245,6 +247,8 @@ export function Sidebar({
   onAnimationEnd,
 }: {
   onToggleSidebar: () => void;
+  onNewTask?: () => void;
+  newTaskShortcut?: string;
   sidebarToggleShortcut: string;
   sidebarWidth: number;
   widthMax?: number;
@@ -2551,6 +2555,57 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-body no-drag">
+        <nav className="sidebar-top-nav" aria-label={t("nav.home")}>
+          <button
+            type="button"
+            className="nav-item sidebar-top-nav-item"
+            data-nav="new-task"
+            title={
+              newTaskShortcut
+                ? t("nav.actionWithShortcut", {
+                    action: t("nav.newTask"),
+                    shortcut: newTaskShortcut,
+                  })
+                : undefined
+            }
+            onClick={() => {
+              if (onNewTask) onNewTask();
+              else void createSession();
+            }}
+          >
+            <IconNewSession size={15} aria-hidden />
+            <span className="sidebar-top-nav-label">{t("nav.newTask")}</span>
+            {newTaskShortcut ? (
+              <span className="sidebar-top-nav-shortcut" aria-hidden>
+                {newTaskShortcut}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            className={cx("nav-item sidebar-top-nav-item", page === "scheduled" && "active")}
+            data-nav="scheduled"
+            aria-pressed={page === "scheduled"}
+            onClick={() => setPage("scheduled")}
+          >
+            <IconClock size={15} aria-hidden />
+            <span className="sidebar-top-nav-label">{t("scheduled.title")}</span>
+          </button>
+          <button
+            type="button"
+            className={cx("nav-item sidebar-top-nav-item", page === "plugins" && "active")}
+            data-nav="plugins"
+            aria-pressed={page === "plugins"}
+            onClick={() =>
+              page === "plugins"
+                ? (canNavBack() ? navBack() : setPage("chat"))
+                : setPage("plugins")
+            }
+          >
+            <IconPlug size={15} aria-hidden />
+            <span className="sidebar-top-nav-label">{t("nav.plugins")}</span>
+          </button>
+        </nav>
 
         {pinnedSessions.length > 0 ? (
           <section
@@ -2721,30 +2776,6 @@ export function Sidebar({
               aria-pressed={page === "settings"}
             >
               <IconSettings size={14} aria-hidden />
-            </TooltipButton>
-            <TooltipButton
-              type="button"
-              className={`footer-action ${page === "plugins" ? "active" : ""}`}
-              data-nav="plugins"
-              tooltip={t("nav.plugins")}
-              ariaLabel={t("nav.plugins")}
-              onClick={() => page === "plugins"
-                ? (canNavBack() ? navBack() : setPage("chat"))
-                : setPage("plugins")}
-              aria-pressed={page === "plugins"}
-            >
-              <IconPlug size={14} aria-hidden />
-            </TooltipButton>
-            <TooltipButton
-              type="button"
-              className={`footer-action ${page === "scheduled" ? "active" : ""}`}
-              data-nav="scheduled"
-              tooltip={t("scheduled.title")}
-              ariaLabel={t("scheduled.title")}
-              onClick={() => setPage("scheduled")}
-              aria-pressed={page === "scheduled"}
-            >
-              <IconClock size={14} aria-hidden />
             </TooltipButton>
           </div>
 

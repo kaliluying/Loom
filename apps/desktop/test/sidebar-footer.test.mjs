@@ -31,47 +31,42 @@ test("the sidebar footer is an action bar, not a fabricated identity", () => {
   }
 });
 
-test("footer exposes settings, plugins, and scheduled tasks in one row without a notification center", () => {
+test("top nav exposes new task, scheduled tasks, and plugins while footer keeps settings", () => {
+  const topNav = sidebarSource.match(
+    /<nav className="sidebar-top-nav"[\s\S]*?<\/nav>/,
+  )?.[0] ?? "";
+  assert.ok(topNav, "sidebar top nav block is missing");
+  assert.match(topNav, /data-nav="new-task"/);
+  assert.match(topNav, /data-nav="scheduled"/);
+  assert.match(topNav, /data-nav="plugins"/);
+  assert.match(topNav, /<IconNewSession size=\{15\} aria-hidden \/>/);
+  assert.match(topNav, /<IconClock size=\{15\} aria-hidden \/>/);
+  assert.match(topNav, /<IconPlug size=\{15\} aria-hidden \/>/);
+  assert.match(topNav, /data-nav="scheduled"[\s\S]*?aria-pressed=\{page === "scheduled"\}/);
+  assert.match(topNav, /data-nav="plugins"[\s\S]*?aria-pressed=\{page === "plugins"\}/);
+
   assert.match(sidebarSource, /className="footer-actions"/);
   assert.match(sidebarSource, /data-nav="settings"/);
-  assert.match(sidebarSource, /data-nav="plugins"/);
-  const pluginsAction = sidebarSource.match(
-    /<TooltipButton[\s\S]*?data-nav="plugins"[\s\S]*?<\/TooltipButton>/,
+  const footer = sidebarSource.match(
+    /<div className="sidebar-footer no-drag">[\s\S]*?<span className="footer-build"/,
   )?.[0] ?? "";
-  assert.match(pluginsAction, /<IconPlug size=\{14\} aria-hidden \/>/);
+  assert.doesNotMatch(footer, /data-nav="plugins"/);
+  assert.doesNotMatch(footer, /data-nav="scheduled"/);
   assert.doesNotMatch(sidebarSource, /data-nav="theme"/);
   assert.doesNotMatch(sidebarSource, /NotificationCenter/);
-  // Logs live in Settings → About; the footer stays down to daily controls.
+  // Logs live in Settings → About; the footer stays down to Settings + version.
   assert.doesNotMatch(sidebarSource, /openLogs/);
-  // Every action is icon-only, so each needs a label for pointer and AT users.
+  // Every footer action is icon-only, so each needs a label for pointer and AT users.
   const actions = sidebarSource
     .split("<TooltipButton")
     .filter((chunk) => /className=(?:"footer-action"|\{`footer-action )/.test(chunk));
-  assert.equal(actions.length, 3);
+  assert.equal(actions.length, 1);
   for (const action of actions) {
     const attrs = action.slice(0, action.indexOf(">"));
     assert.match(attrs, /tooltip=/);
     assert.match(attrs, /ariaLabel=/);
+    assert.match(action, /aria-pressed=\{page === "settings"\}/);
   }
-  // All footer destinations report their active state to assistive tech; the
-  // Plugins button also reports the Back toggle a second activation performs.
-  const footerAttributes = (marker) => {
-    const at = sidebarSource.indexOf(marker);
-    if (at < 0) return "";
-    return sidebarSource.slice(
-      sidebarSource.lastIndexOf("<TooltipButton", at),
-      sidebarSource.indexOf("</TooltipButton>", at),
-    );
-  };
-  assert.match(
-    footerAttributes('data-nav="settings"'),
-    /aria-pressed=\{page === "settings"\}/,
-  );
-  assert.match(
-    footerAttributes('data-nav="plugins"'),
-    /aria-pressed=\{page === "plugins"\}/,
-  );
-  assert.match(footerAttributes('data-nav="scheduled"'), /aria-pressed=\{page === "scheduled"\}/);
 });
 
 test("footer sits on the sidebar content grid without a hairline", () => {

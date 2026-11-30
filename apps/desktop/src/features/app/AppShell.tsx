@@ -96,6 +96,7 @@ export function AppShell() {
     retryStartup,
     startupRetrying,
     sidebarToggleShortcut,
+    newTaskShortcut,
     workPanelToggleTooltip,
     requestedWorkPanelWidth,
   } = useAppShellRuntime();
@@ -152,6 +153,8 @@ export function AppShell() {
                 className={cx(sidebarEntering && "is-entering", sidebarExiting && "is-exiting")}
                 onAnimationEnd={handleSidebarAnimationEnd}
                 onToggleSidebar={toggleSidebar}
+                onNewTask={() => void runMenuCommand("newTask")}
+                newTaskShortcut={newTaskShortcut}
                 sidebarToggleShortcut={sidebarToggleShortcut}
                 sidebarWidth={sidebarWidth}
                 widthMax={sidebarWidthMax}
