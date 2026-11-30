@@ -31,7 +31,7 @@ test("the sidebar footer is an action bar, not a fabricated identity", () => {
   }
 });
 
-test("footer exposes settings, plugins, scheduled tasks and notifications in one row", () => {
+test("footer exposes settings, plugins, and scheduled tasks in one row without a notification center", () => {
   assert.match(sidebarSource, /className="footer-actions"/);
   assert.match(sidebarSource, /data-nav="settings"/);
   assert.match(sidebarSource, /data-nav="plugins"/);
@@ -40,10 +40,7 @@ test("footer exposes settings, plugins, scheduled tasks and notifications in one
   )?.[0] ?? "";
   assert.match(pluginsAction, /<IconPlug size=\{14\} aria-hidden \/>/);
   assert.doesNotMatch(sidebarSource, /data-nav="theme"/);
-  assert.match(
-    sidebarSource,
-    /<NotificationCenter onBeforeOpen=\{\(\) => closeMenus\(false\)\} \/>/,
-  );
+  assert.doesNotMatch(sidebarSource, /NotificationCenter/);
   // Logs live in Settings → About; the footer stays down to daily controls.
   assert.doesNotMatch(sidebarSource, /openLogs/);
   // Every action is icon-only, so each needs a label for pointer and AT users.
@@ -87,7 +84,7 @@ test("footer sits on the sidebar content grid without a hairline", () => {
   assert.match(globalStyles, /\.footer-build\s*\{[^}]*padding:\s*5px 8px/s);
 });
 
-test("footer action buttons share the notification trigger's hit target", () => {
+test("footer action buttons keep consistent hit targets and motion tokens", () => {
   const block = globalStyles.match(/\.footer-action\s*\{[^}]+\}/)?.[0] ?? "";
   assert.match(block, /width:\s*32px/);
   assert.match(block, /height:\s*32px/);

@@ -67,8 +67,8 @@ test("terminal notifications flow from host completion to the renderer", () => {
   assert.match(storeSource, /receiveNotification:/);
   assert.match(storeSource, /unreadNotificationCount/);
   assert.match(appSource, /api\.onNotificationChanged/);
-  assert.match(sidebarSource, /<NotificationCenter onBeforeOpen=\{\(\) => closeMenus\(false\)\} \/>/);
-  assert.doesNotMatch(appSource, /<NotificationCenter \/>/);
+  assert.doesNotMatch(sidebarSource, /NotificationCenter/);
+  assert.doesNotMatch(appSource, /NotificationCenter/);
   const changedHandler = appSource.match(
     /api\.onNotificationChanged[\s\S]*?\n\s*\}\);/,
   )?.[0] ?? "";

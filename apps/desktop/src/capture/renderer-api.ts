@@ -53,7 +53,6 @@ const CAPTURE_RIG_METHODS = [
   "seedPlugins",
   "seedExtensions",
   "seedPluginThemes",
-  "seedNotifications",
   "seedSidebarStatuses",
   "seedRadialMenu",
   "ensureVisualFixtures",

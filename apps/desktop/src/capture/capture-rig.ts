@@ -39,7 +39,6 @@ export type CaptureRigMethods = {
   seedPlugins: (count?: number) => void;
   seedExtensions: (count?: number) => void;
   seedPluginThemes: (count?: number) => void;
-  seedNotifications: (count?: number) => void;
   seedSidebarStatuses: () => {
     selected: string;
     running: string;
@@ -56,8 +55,6 @@ export type CaptureRig = CaptureRigMethods & {
 };
 
 export function installCaptureRig(): CaptureRig {
-  const originalRefreshNotifications =
-    useAppStore.getState().refreshNotifications;
   const originalListPluginServices = api.listPluginServices;
   const originalMarketSearch = api.marketSearch;
   const originalMarketDetail = api.marketGetDetail;
@@ -1021,43 +1018,6 @@ export function installCaptureRig(): CaptureRig {
       ];
       useAppStore.setState({ pluginThemes: samples.slice(0, count) });
     },
-    seedNotifications: (count = 105) => {
-      // Capture-only notification fixture; count 0 restores an empty inbox.
-      if (!window.__PI_CAPTURE__) return;
-      if (count <= 0) {
-        useAppStore.setState({
-          notifications: [],
-          unreadNotificationCount: 0,
-          refreshNotifications: originalRefreshNotifications,
-        });
-        return;
-      }
-      const now = Date.now();
-      const titles = [
-        "重新设计设置页面插件板块手机端 UI 布局并验证所有断点",
-        "修复 host-core 启动失败并补充错误恢复测试",
-        "同步代码",
-      ];
-      // The inbox lists failures only, so every fixture row is a failure.
-      const notifications = Array.from({ length: count }, (_, index) => ({
-        id: `capture-notification-${index}`,
-        kind: "task.failed" as const,
-        sessionId: `capture-session-${index}`,
-        sessionTitle: titles[index] ?? `后台任务 ${index + 1}`,
-        turnId: `capture-turn-${index}`,
-        ...(index % 2 === 1 ? { errorCode: "MODEL_REQUEST_TIMEOUT" } : {}),
-        createdAt: new Date(now - (index + 1) * 60_000).toISOString(),
-        readAt: index === 2 ? new Date(now - 30_000).toISOString() : null,
-      }));
-      useAppStore.setState({
-        notifications,
-        unreadNotificationCount: notifications.reduce(
-          (total, notification) => total + (notification.readAt ? 0 : 1),
-          0,
-        ),
-        refreshNotifications: async () => undefined,
-      });
-    },
     seedSidebarStatuses: () => {
       if (!window.__PI_CAPTURE__) return null;
       const sessions = useAppStore.getState().sessions.slice(0, 4);
@@ -1176,9 +1136,6 @@ export function installCaptureRig(): CaptureRig {
   return {
     ...methods,
     dispose: () => {
-      useAppStore.setState({
-        refreshNotifications: originalRefreshNotifications,
-      });
       api.listPluginServices = originalListPluginServices;
       api.marketSearch = originalMarketSearch;
       api.marketGetDetail = originalMarketDetail;
