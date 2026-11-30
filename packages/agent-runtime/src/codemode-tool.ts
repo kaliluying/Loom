@@ -17,6 +17,7 @@ import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codem
 import { Type } from "typebox";
 import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { isRecord } from "@pi-desktop/shared";
+import { CONTEXT_COMPACTION_TOOL_NAME } from "./compaction-policy.js";
 
 export const CODEMODE_TOOL_NAME = "codemode";
 export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
@@ -28,7 +29,7 @@ const CODEMODE_PROGRESS_THROTTLE_MS = 120;
 export const CODEMODE_EXCLUDED_TOOLS = new Set([
   CODEMODE_TOOL_NAME,
   "ToolSearch",
-  "ContextCompaction",
+  CONTEXT_COMPACTION_TOOL_NAME,
   "Task",
   "TaskWait",
   "TaskList",

@@ -13,7 +13,7 @@ import {
 } from "../plugin-runtime";
 import { PluginViewHost } from "../plugin-view-host";
 import { rendererCallError } from "../plugin-renderer-extension";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 
 export type PluginIpcDependencies = {
   registrar: IpcRegistrar;
@@ -42,12 +42,9 @@ export function registerPluginIpc({
   logger,
 }: PluginIpcDependencies): void {
   let host: HostProcess | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      return fn(...args);
-    });
-  };
+  const { handle } = scopedRegistrar(registrar, () => {
+    host = getHost();
+  });
 
   /**
    * Register a development plugin folder, load it with the permissions the user

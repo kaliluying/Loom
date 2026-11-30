@@ -263,6 +263,7 @@ export const en = {
     dangerZone: "Danger zone",
     batchSelectionHint: "{{count}} sessions selected",
     viewOptions: "View",
+    nativePiSession: "Native Pi session",
   },
   sessionCollaboration: {
     statusIdle: "Idle",
@@ -1322,7 +1323,7 @@ sklm: {
     largePasteThresholdDesc:
       "Text-only pastes longer than this many characters become a temporary session file.",
     largePasteThresholdSaveError: "Couldn't save the paste threshold.",
-    modeDesc: "Mode for new sessions.",
+    modeDesc: "Mode for new sessions. Plan and Goal are intent boundaries rather than strict read-only security profiles.",
     modeAgent: "Agent",
     modePlan: "Plan",
     modeGoal: "Goal",

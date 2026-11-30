@@ -256,6 +256,7 @@ export const es = {
     "dangerZone": "Zona de riesgo",
     "batchSelectionHint": "{{count}} sesiones seleccionadas",
     "viewOptions": "Vista",
+    "nativePiSession": "Sesión Pi nativa",
   },
   "sessionCollaboration": {
     "statusIdle": "Inactivo",
@@ -1307,7 +1308,7 @@ sklm: {
     "largePasteThreshold": "Umbral de pegado grande",
     "largePasteThresholdDesc": "Los pegados de solo texto de más de esta cantidad de caracteres se convierten en un archivo de sesión temporal.",
     "largePasteThresholdSaveError": "No se pudo guardar el umbral de pegado.",
-    "modeDesc": "Modo para nuevas sesiones.",
+    "modeDesc": "Modo para nuevas sesiones. Plan y Goal son límites de intención, no perfiles de seguridad estrictamente de solo lectura.",
     "modeAgent": "Agente",
     "modePlan": "Plan",
     "modeGoal": "Meta",

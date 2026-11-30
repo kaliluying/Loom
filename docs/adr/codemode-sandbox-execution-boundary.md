@@ -31,11 +31,13 @@ established in `docs/project/pi-coding-agent-design-review.md`.
    - Mode boundaries remain strictly enforced: in `agent` mode scripts may call
      mode-eligible session tools (`Read`, `Glob`, `Grep`, `Write`, `Edit`,
      `Bash`, `BrowserPreview`, `asktool`, `TodoWrite`, `Skill`, plugin/MCP
-     tools, etc.); in read-only `plan` and `goal` modes only read-only and
-     explicitly `planSafeActions`-declared plugin tools are injected into the
-     sandbox and re-checked at nested call execution time.
+     tools, etc.); in `plan` and `goal` modes scripts receive only the
+     contract-mode-eligible tools (`Read`, `Glob`, `Grep`, `BrowserPreview`,
+     `Bash` subject to Plan/Goal confirmation policy per spec `00-baseline.md` §44,
+     `asktool`, and explicitly `planSafeActions`-declared plugin tools),
+     re-checked at nested call execution time.
    - Control-plane, recursion, and meta tools (`codemode`, `ToolSearch`,
-     `ContextCompaction`, `Task`, `TaskWait`, `TaskList`, `TaskStop`,
+     `new_context`, `Task`, `TaskWait`, `TaskList`, `TaskStop`,
      `EnterPlanMode`, `EnterGoalMode`, `SubmitPlan`, `SubmitGoal`) are never
      exposed inside scripts.
    - Model inference (`models.*`) is not exposed inside scripts so provider

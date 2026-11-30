@@ -258,6 +258,7 @@ export const zhTW = {
     dangerZone: "危險操作",
     batchSelectionHint: "已選取 {{count}} 個工作階段",
     viewOptions: "顯示",
+    nativePiSession: "原生 Pi 會話",
   },
   sessionCollaboration: {
     statusIdle: "閒置",
@@ -1308,7 +1309,7 @@ sklm: {
     largePasteThresholdDesc:
       "純文本貼上超過此字元數後，會轉換為當前會話的臨時檔案。",
     largePasteThresholdSaveError: "無法儲存貼上閾值。",
-    modeDesc: "新會話模式。",
+    modeDesc: "新會話預設模式。Plan 與 Goal 為意圖邊界，而非嚴格唯讀安全設定。",
     modeAgent: "智慧體",
     modePlan: "規劃",
     modeGoal: "目標",

@@ -159,7 +159,9 @@ export class PythonHostProcess {
       for (const handler of this.exitHandlers) {
         try {
           handler(info);
-        } catch {}
+        } catch (error) {
+          console.error("[python-host] exit handler threw:", error);
+        }
       }
     });
     child.stdin.write(`${authToken}\n`);

@@ -54,8 +54,11 @@ export function registerScheduledIpc({
       prompt: (sessionId, content) => invoke(IPC.invoke.agentPrompt, [{ sessionId, content }]),
     });
   });
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => fn(getHost(), ...args));
+  const handle = <TArgs extends unknown[], TResult>(
+    channel: string,
+    fn: (host: HostProcess | null, ...args: TArgs) => Promise<TResult>,
+  ) => {
+    registrar.handle(channel, async (...args: TArgs) => fn(getHost(), ...args));
   };
 
   handle(IPC.invoke.scheduledList, async (host: HostProcess | null) => {

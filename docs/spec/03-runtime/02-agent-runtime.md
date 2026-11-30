@@ -120,7 +120,7 @@ assistant reply for a session whose title is still default, then use
 The plugin writes through a host compare-and-set that succeeds only while the
 exact title it read is still current. Manual renames and another generated
 title therefore win concurrent updates. Python Host owns the title source in
-schema v23; this state survives renderer restart and does not expose a general
+schema v19; this state survives renderer restart and does not expose a general
 transcript-read API. The core runs no title completion of its own.
 
 ## 5. Prompt flow

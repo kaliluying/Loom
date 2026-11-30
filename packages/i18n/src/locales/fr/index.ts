@@ -256,6 +256,7 @@ export const fr = {
     "dangerZone": "Zone sensible",
     "batchSelectionHint": "{{count}} sessions sélectionnées",
     "viewOptions": "Affichage",
+    "nativePiSession": "Session Pi native",
   },
   "sessionCollaboration": {
     "statusIdle": "Inactif",
@@ -1307,7 +1308,7 @@ sklm: {
     "largePasteThreshold": "Seuil de collage élevé",
     "largePasteThresholdDesc": "Les collages de texte uniquement dépassant ce nombre de caractères deviennent un fichier de session temporaire.",
     "largePasteThresholdSaveError": "Impossible d'enregistrer le seuil de collage.",
-    "modeDesc": "Mode pour les nouvelles sessions.",
+    "modeDesc": "Mode pour les nouvelles sessions. Plan et Goal sont des limites d'intention plutôt que des profils de sécurité strictement en lecture seule.",
     "modeAgent": "Agent",
     "modePlan": "Plan",
     "modeGoal": "Objectif",

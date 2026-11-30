@@ -551,15 +551,11 @@ export function CapabilityButton({
   // No `size="sm"`: its utilities live in Tailwind's `utilities` layer while the
   // style partials are unlayered, so `.btn` wins regardless. Toolbar buttons get
   // their compact geometry from `.agent-capability-toolbar-actions > .btn`.
-  const className = cx(
-    "btn",
-    variant === "primary" ? "btn-primary" : "btn-secondary",
-  );
   if (title) {
     return (
       <TooltipButton
         tooltip={title}
-        className={className}
+        variant={variant}
         disabled={disabled || busy}
         aria-busy={busy || undefined}
         onClick={onClick}

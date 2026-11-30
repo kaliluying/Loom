@@ -83,4 +83,5 @@ export * from "./session-todos.js";
 export * from "./tool-call-lineage.js";
 export * from "./tool-artifacts.js";
 export * from "./event-usage.js";
+export * from "./external-import.js";
 export * from "./storage.js";

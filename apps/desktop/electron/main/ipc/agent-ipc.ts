@@ -12,7 +12,7 @@ import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 import type { PythonReadTurn } from "../python-read-turn";
 
 export type AgentIpcDependencies = {
@@ -113,14 +113,11 @@ export function registerAgentIpc({
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
   let agentHostBridge: AgentHostBridge | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      sidecar = getSidecar();
-      agentHostBridge = getAgentHostBridge();
-      return fn(...args);
-    });
-  };
+  const { handle } = scopedRegistrar(registrar, () => {
+    host = getHost();
+    sidecar = getSidecar();
+    agentHostBridge = getAgentHostBridge();
+  });
   handle(IPC.invoke.agentSteer, async (req: AgentSteerRequest) => {
     if (!host || !sidecar) throw new Error("backend unavailable");
     if (
@@ -258,6 +255,14 @@ export function registerAgentIpc({
       req.truncateBefore >= 0
         ? Math.floor(req.truncateBefore)
         : undefined;
+    let revisionMeta:
+      | {
+          rootUserId?: string;
+          revisionCount?: number;
+          activeRevision?: number;
+        }
+      | undefined;
+
     if (truncateFromMessageId || truncateBefore !== undefined) {
       cancelSessionTools(req.sessionId, "Session turn was replaced");
       // Host-owned cut: the kept prefix never crosses the JSON-RPC pipe
@@ -299,7 +304,7 @@ export function registerAgentIpc({
           typeof revision.revisionCount === "number" &&
           typeof revision.activeRevision === "number"
         ) {
-          (req as any).__revisionMeta = {
+          revisionMeta = {
             rootUserId: revision.rootUserId,
             revisionCount: revision.revisionCount,
             activeRevision: revision.activeRevision,
@@ -451,14 +456,7 @@ export function registerAgentIpc({
       preparedAttachments,
     );
 
-    // Persist user message
-    const revisionMeta = (req as any).__revisionMeta as
-      | {
-          rootUserId?: string;
-          revisionCount?: number;
-          activeRevision?: number;
-        }
-      | undefined;
+    // Persist user message (carrying revision metadata from truncation above).
     // The renderer already shows this row under its own id (D288); persisting
     // and echoing under the same id lets the echo replace it in place.
     const userMessage = {

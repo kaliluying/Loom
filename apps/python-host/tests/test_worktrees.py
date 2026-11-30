@@ -189,3 +189,18 @@ def test_worktree_preview_token_rejects_changes(tmp_path: Path) -> None:
     with pytest.raises(WorktreeError) as error:
         store._desktop_rpc("worktree.merge", {"sessionId": session["id"], "previewToken": preview["previewToken"]})
     assert error.value.code == "WORKTREE_CHANGED_SINCE_PREVIEW"
+
+
+def test_worktree_setup_stops_cleanly_when_store_closes(tmp_path: Path) -> None:
+    project = repository(tmp_path / "project")
+    store = HostStore(tmp_path / "host.sqlite")
+    store._desktop_rpc(
+        "worktree.setupCommand.set",
+        {"projectPath": str(project), "command": "sleep 5"},
+    )
+    session = store.create_session(str(project), "isolated", isolated=True)
+    assert store.worktree_summary(session["id"])["setupStatus"] == "running"
+
+    store.close()
+    assert not store._worktree_setup_threads
+    assert not store._worktree_setup_procs

@@ -20,20 +20,22 @@ destination, chat as the home surface, tools and permissions inline.
 |                  |  chat home / transcript        |  (optional,      |
 |                  |  or Extensions page            |   resizable      |
 |                  |                                |   ≥244px, dynamic|
-|  Sessions     +↕ |                                | surface          |
-|   Recent rows ↕  |                                |                  |
-|  Projects      + |                                | ◫ | App.tsx  ⌄ × |
-|   Project A      |                                | > |              |
-|   Project B      |                                | ◎ | Active       |
-| Footer [⚙][plug][☾][bell] |  Floating composer (chat) |   | resource     |
+| New/Plugin/Sched |                                | surface          |
+|  Sessions     +↕ |                                |                  |
+|   Recent rows ↕  |                                | ◫ | App.tsx  ⌄ × |
+|  Projects      + |                                | > |              |
+|   Project A      |                                | ◎ | Active       |
+|   Project B      |                                |   | resource     |
+| Footer [⚙ Settings] |  Floating composer (chat) |   |              |
 +------------------+--------------------------------+------------------+
 ```
 
-- **Sidebar**: primary navigation — path-less conversations under a compact
+- **Sidebar**: primary navigation — top utility links (**New task**,
+  **Scheduled**, **Plugins**), path-less conversations under a compact
   **Sessions** section with new-session and sort actions, retained open-project
   groups under a following **Projects** section with a persistent new-project
-  action, and the WorkBuddy-inspired footer. The footer keeps compact Settings,
-  Extensions, Scheduled (clock), and notification icon actions. Each retained
+  action, and a footer carrying the labeled **Settings** action (with no
+  in-app notification bell popover). Each retained
   project is a
   path-keyed tab/group that can be
   collapsed independently. Project and conversation rows expose
@@ -42,7 +44,8 @@ destination, chat as the home surface, tools and permissions inline.
   discoverable through Settings → Project archive.
   Collapsible to an icon rail (Cmd/Ctrl+B). Its expanded column is user-resizable
   from 240px to 520px (default 275px); dragging below 160px collapses it.
-- **Product identity**: runtime shell copy uses `PI-Desktop`; the home hero and
+- **Product identity**: runtime shell copy uses `loom` (`PI-Desktop` remains in
+  internal technical identifiers such as package/protocol names); the home hero and
   sidebar reuse the derived `src/assets/brand/logo-*.png` marks, while composer prompt
   rows have no leading brand icon and session-creation controls use a dedicated
   message-plus icon. On
@@ -82,10 +85,9 @@ destination, chat as the home surface, tools and permissions inline.
   macOS keeps native traffic lights and its existing fullscreen insets.
   Destination history is
   shortcut-first (`Cmd/Ctrl+[` and `Cmd/Ctrl+]`) with no dedicated back/forward
-  chrome; while Extensions is active, the footer Plugins button performs one
-  Back step as the only pointer affordance. The main titlebar has no
-  notification action; the durable local inbox opens from the sidebar footer
-  bell instead (D130/D117). In work-panel preview mode, MainChat is unmounted
+  chrome; while Extensions is active, the sidebar Plugins entry performs one
+  Back step as the only pointer affordance. System notifications and badge counts
+  stay OS-owned without an in-app notification inbox popover. In work-panel preview mode, MainChat is unmounted
   and a window-level 46px chrome row keeps New Task, sidebar, and native window
   controls available without owning a drag or no-drag rectangle across the
   panel. The panel header alone owns dragging in the preview pane; its actual

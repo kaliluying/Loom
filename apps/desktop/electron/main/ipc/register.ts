@@ -180,23 +180,28 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   } = dependencies;
 
 
-  const ipcHandlers = new Map<string, (...args: any[]) => Promise<any>>();
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    const handler = async (...args: any[]) => {
+  const ipcHandlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  const handle = <TArgs extends unknown[], TResult>(
+    channel: string,
+    fn: (...args: TArgs) => Promise<TResult>,
+  ) => {
+    const handler = async (...args: TArgs): Promise<TResult> => {
       const result = await fn(...args);
       traySessions.observeInvoke(channel);
       taskbarUnreadBadge.observeInvoke(channel);
       return result;
     };
-    ipcHandlers.set(channel, handler);
-    ipcMain.handle(channel, async (_event, ...args) => wrap(() => handler(...args)));
+    ipcHandlers.set(channel, (...args: unknown[]) => handler(...(args as TArgs)));
+    ipcMain.handle(channel, async (_event, ...args) =>
+      wrap(() => handler(...(args as TArgs))),
+    );
   };
-  const handleWithEvent = (
+  const handleWithEvent = <TArgs extends unknown[], TResult>(
     channel: string,
-    fn: (event: IpcMainInvokeEvent, ...args: any[]) => Promise<any>,
+    fn: (event: IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult>,
   ) => {
     ipcMain.handle(channel, async (event, ...args) =>
-      wrap(() => fn(event, ...args)),
+      wrap(() => fn(event, ...(args as TArgs))),
     );
   };
   const assertMainWindowSender = (event: IpcMainInvokeEvent): void => {

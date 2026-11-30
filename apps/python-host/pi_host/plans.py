@@ -185,7 +185,7 @@ class PlanMixin:
                 try:
                     if path.exists():
                         path.unlink()
-                except Exception:
+                except OSError:
                     pass
                 raise
             row = self._connection.execute("SELECT * FROM plan_approvals WHERE request_id = ?", (proposal_id,)).fetchone()
@@ -512,7 +512,7 @@ def _publish_plan_artifact(workspace_root: Path, kind: str, title: str, markdown
                 os.fsync(f.fileno())
         except FileExistsError:
             continue
-        except Exception:
+        except OSError:
             raise ValueError("PLAN_ARTIFACT_WRITE_FAILED")
         sha256 = hashlib.sha256(bytes_data).hexdigest()
         relative_path = f".pi/{kind}/{filename}"
@@ -541,7 +541,7 @@ def _verify_plan_artifact(workspace_root: Path, kind: str, artifact: dict[str, A
         raise ValueError("PLAN_ARTIFACT_PATH_UNSAFE")
     try:
         data = target_path.read_bytes()
-    except Exception:
+    except OSError:
         raise ValueError("PLAN_ARTIFACT_NOT_READY")
     if len(data) != artifact.get("size_bytes", 0):
         raise ValueError("PLAN_ARTIFACT_HASH_MISMATCH")

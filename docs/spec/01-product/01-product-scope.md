@@ -2,7 +2,7 @@
 
 ## 1. Positioning
 
-PI-Desktop is for developers and power users who want a local agent that can read/modify projects with visible control.
+loom is for developers and power users who want a local agent that can read/modify projects with visible control.
 
 It combines:
 
@@ -122,10 +122,10 @@ the internal `page = "chat"` route value; that value is not an operating mode.
 
 ## 8. Naming
 
-- Product: `PI-Desktop`
-- Package: `pi-desktop`
+- Product: `loom`
+- Package: `pi-desktop` (retained legacy package identifier)
 - Application ID: `net.aiuo.pi-desktop`
-- Window title: `PI-Desktop`
+- Window title: `loom`
 
 ## 9. Platform strategy
 

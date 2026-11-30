@@ -156,6 +156,9 @@ class HostStore(
         )
         self._edit_registers: dict[str, dict[str, list[str]]] = {}
         self._background_tasks: dict[str, dict[str, Any]] = {}
+        self._worktree_setup_procs: dict[str, Any] = {}
+        self._worktree_setup_threads: set[threading.Thread] = set()
+        self._closed = False
         self._background_lock = threading.RLock()
         self._lock = threading.RLock()
         self._clock = now_ms or self._now_ms
@@ -293,6 +296,7 @@ class HostStore(
 
 
     def close(self) -> None:
+        self._closed = True
         with self._background_lock:
             for task in self._background_tasks.values():
                 process = task["process"]
@@ -301,6 +305,7 @@ class HostStore(
                         os.killpg(process.pid, signal.SIGTERM)
                     except (OSError, ProcessLookupError):
                         process.kill()
+        self._close_worktree_setups()
         with self._lock:
             self._connection.close()
 

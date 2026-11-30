@@ -44,6 +44,7 @@ export function OAuthLoginDialog({
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Callers pass fresh closures on every render, so they are read through a ref
   // rather than re-running the subscription. `settled` keeps a replayed outcome
   // from closing the dialog, or toasting, a second time.
@@ -127,11 +128,26 @@ export function OAuthLoginDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [cancel]);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) {
+        clearTimeout(copyTimer.current);
+        copyTimer.current = null;
+      }
+    };
+  }, []);
+
   const copy = (value: string) => {
     void navigator.clipboard.writeText(value).then(
       () => {
         setCopied(value);
-        setTimeout(() => setCopied((current) => (current === value ? null : current)), 1500);
+        if (copyTimer.current) {
+          clearTimeout(copyTimer.current);
+        }
+        copyTimer.current = setTimeout(() => {
+          copyTimer.current = null;
+          setCopied((current) => (current === value ? null : current));
+        }, 1500);
       },
       () => undefined,
     );

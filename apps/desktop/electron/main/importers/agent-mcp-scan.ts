@@ -9,43 +9,22 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isRecord, mcpImportId, stringList } from "@pi-desktop/shared";
+import {
+  isRecord,
+  mcpImportId,
+  stringList,
+  type ExternalMcpCandidate,
+  type ExternalMcpScanResult,
+  type ExternalMcpSourceKind,
+  type ExternalMcpSourceReport,
+} from "@pi-desktop/shared";
 
-export type McpSourceKind =
-  | "claude-desktop"
-  | "claude-code"
-  | "cursor-global"
-  | "cursor-project"
-  | "codex"
-  | "opencode"
-  | "chatgpt-desktop";
-
-export interface McpCandidate {
-  source: McpSourceKind;
-  sourcePath: string;
-  id: string;
-  rawKey: string;
-  label?: string;
-  description?: string;
-  transport: "stdio" | "http";
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  url?: string;
-  headers?: Record<string, string>;
-  disabled?: boolean;
-  warnings: string[];
-}
-
-export interface McpSourceReport {
+export type McpSourceKind = ExternalMcpSourceKind;
+export type McpCandidate = ExternalMcpCandidate;
+export type McpSourceReport = Omit<ExternalMcpSourceReport, "kind"> & {
   kind: McpSourceKind;
-  path: string;
-  exists: boolean;
-  error?: string;
-  count: number;
-}
-
-export interface McpScanResult {
+};
+export interface McpScanResult extends ExternalMcpScanResult {
   candidates: McpCandidate[];
   sources: McpSourceReport[];
 }

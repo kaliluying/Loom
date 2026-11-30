@@ -21,9 +21,7 @@ export function registerDiagnosticsIpc({
   isDeveloperMode,
   getMainWindow,
 }: DiagnosticsIpcDependencies): void {
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, fn);
-  };
+  const { handle } = registrar;
   handle(IPC.invoke.logOpenFolder, async () => {
     const logs = join(dataDir, "logs");
     mkdirSync(logs, { recursive: true });

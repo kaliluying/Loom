@@ -7,6 +7,7 @@ mixes the class in, and the worktree RPCs keep their call sites.
 
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -107,23 +108,72 @@ class WorktreeMixin:
         ).fetchone()
         return str(row["command"]) if row else None
 
-    def _run_worktree_setup(self, row_id: str, root: Path, project_root: str, command: str) -> None:
+    @staticmethod
+    def _terminate_process_group(process: subprocess.Popen[str]) -> None:
+        if process.poll() is not None:
+            return
         try:
-            result = subprocess.run(
-                ["/bin/sh", "-lc", command], cwd=root, text=True, capture_output=True,
-                timeout=30 * 60, check=False,
-                env={**os.environ, "PI_PROJECT_ROOT": project_root, "PI_WORKTREE_ROOT": str(root)},
-            )
-            log = ((result.stdout or "") + ("\n" if result.stderr else "") + (result.stderr or ""))[-WORKTREE_SETUP_LOG_LIMIT:]
-            status = "ok" if result.returncode == 0 else "failed"
-        except Exception as error:
+            os.killpg(process.pid, signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            process.kill()
+
+    def _close_worktree_setups(self) -> None:
+        with self._background_lock:
+            processes = list(self._worktree_setup_procs.values())
+            threads = list(self._worktree_setup_threads)
+        for process in processes:
+            self._terminate_process_group(process)
+        for thread in threads:
+            thread.join(timeout=2.0)
+
+    def _run_worktree_setup(self, row_id: str, root: Path, project_root: str, command: str) -> None:
+        thread = threading.current_thread()
+        process: subprocess.Popen[str] | None = None
+        try:
+            with self._background_lock:
+                if getattr(self, "_closed", False):
+                    return
+                process = subprocess.Popen(
+                    ["/bin/sh", "-lc", command],
+                    cwd=root,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    start_new_session=True,
+                    env={**os.environ, "PI_PROJECT_ROOT": project_root, "PI_WORKTREE_ROOT": str(root)},
+                )
+                self._worktree_setup_procs[row_id] = process
+            try:
+                stdout, stderr = process.communicate(timeout=30 * 60)
+                log = ((stdout or "") + ("\n" if stderr else "") + (stderr or ""))[-WORKTREE_SETUP_LOG_LIMIT:]
+                status = "ok" if process.returncode == 0 else "failed"
+            except subprocess.TimeoutExpired:
+                self._terminate_process_group(process)
+                stdout, stderr = process.communicate()
+                log = (((stdout or "") + ("\n" if stderr else "") + (stderr or "")) or "worktree setup timed out")[
+                    -WORKTREE_SETUP_LOG_LIMIT:
+                ]
+                status = "failed"
+        except (OSError, subprocess.SubprocessError) as error:
             log = str(error)[-WORKTREE_SETUP_LOG_LIMIT:]
             status = "failed"
-        with self._lock, self._connection:
-            self._connection.execute(
-                "UPDATE worktrees SET setup_status = ?, setup_log = ?, updated_at = ? WHERE id = ?",
-                (status, log, self._now_ms(), row_id),
-            )
+        finally:
+            with self._background_lock:
+                if process is not None:
+                    self._worktree_setup_procs.pop(row_id, None)
+                self._worktree_setup_threads.discard(thread)
+        with self._lock:
+            if getattr(self, "_closed", False):
+                return
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        "UPDATE worktrees SET setup_status = ?, setup_log = ?, updated_at = ? WHERE id = ?",
+                        (status, log, self._now_ms(), row_id),
+                    )
+            except sqlite3.ProgrammingError:
+                # Store closed concurrently during shutdown.
+                return
 
     def _create_worktree(self, session_id: str, project_root: str) -> sqlite3.Row:
         info = self._probe_worktree(project_root)
@@ -159,11 +209,14 @@ class WorktreeMixin:
             )
             row = self._connection.execute("SELECT * FROM worktrees WHERE id = ?", (row_id,)).fetchone()
             if command:
-                threading.Thread(
+                setup_thread = threading.Thread(
                     target=self._run_worktree_setup,
                     args=(row_id, root, str(project), command),
                     daemon=True,
-                ).start()
+                )
+                with self._background_lock:
+                    self._worktree_setup_threads.add(setup_thread)
+                setup_thread.start()
             return row
         except Exception:
             try:

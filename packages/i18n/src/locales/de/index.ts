@@ -256,6 +256,7 @@ export const de = {
     "dangerZone": "Gefahrenbereich",
     "batchSelectionHint": "{{count}} Sitzungen ausgewählt",
     "viewOptions": "Ansicht",
+    "nativePiSession": "Native Pi-Sitzung",
   },
   "sessionCollaboration": {
     "statusIdle": "Inaktiv",
@@ -1307,7 +1308,7 @@ sklm: {
     "largePasteThreshold": "Großer Einfügeschwellenwert",
     "largePasteThresholdDesc": "Nur-Text-Einfügungen, die länger als diese Anzahl von Zeichen sind, werden zu einer temporären Sitzungsdatei.",
     "largePasteThresholdSaveError": "Der Einfügeschwellenwert konnte nicht gespeichert werden.",
-    "modeDesc": "Modus für neue Sitzungen.",
+    "modeDesc": "Modus für neue Sitzungen. Plan und Goal sind Absichtsgrenzen und keine streng schreibgeschützten Sicherheitsprofile.",
     "modeAgent": "Agent",
     "modePlan": "Plan",
     "modeGoal": "Ziel",

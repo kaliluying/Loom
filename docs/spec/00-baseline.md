@@ -5,7 +5,7 @@
 - Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
 - Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
-- Current versions: Python Host SQLite schema **v19**, Python Host gRPC negotiation **v1**, and shared application protocol **v11**. See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md).
+- Current versions: Python Host SQLite schema **v19**, Python Host gRPC negotiation **v1**, and shared application protocol **v11** (note `packages/shared/src/protocol.ts` retains legacy `SCHEMA_VERSION = 16` for historical contract compatibility while `apps/python-host/pi_host/schema.py` owns SQLite `v19`). See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md).
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
 > (D001–D033). `0.4.0` absorbs the Codex visual-parity decision series
@@ -142,10 +142,12 @@
 12. Storage ownership: **Python Host owns its SQLite database exclusively**
 13. MVP domain: **local coding agent**
 14. Default mode: **Agent**
-15. Product operating selector: **Agent | Plan**; the internal `page = "chat"`
+15. Product operating selector: **Agent | Plan | Goal**; the internal `page = "chat"`
     value remains a conversation-surface implementation detail, not an
     operating mode
-16. Agent tools: **Read / Glob / Grep / Write / Edit / Bash**
+16. Agent tools: **Read / Glob / Grep / Write / Edit / Bash / codemode** (with
+    `codemode` running in a QuickJS WASI worker sandbox across Agent, Plan, and
+    Goal modes per ADR `codemode-sandbox-execution-boundary`)
 17. Local permission approvals: **no automatic deadline; explicit decision or cancellation required**
 18. Session grant scope: **by toolName**
 19. `~/.pi` one-shot auto-import: **not in MVP**. ADR 0254 adds read-only

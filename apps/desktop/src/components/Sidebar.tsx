@@ -2185,7 +2185,7 @@ export function Sidebar({
             <IconPin size={11} className="thread-item-pin" aria-hidden />
           ) : null}
           {session.source === "pi-native" ? (
-            <span className="thread-item-source" title="Native Pi session">Pi</span>
+            <span className="thread-item-source" title={t("nav.nativePiSession")}>Pi</span>
           ) : null}
           <WorktreeBadge worktree={session.worktree} sessionId={session.id} />
           <span className="thread-item-title">{taskTitle(session.title)}</span>

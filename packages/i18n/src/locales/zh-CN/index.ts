@@ -258,6 +258,7 @@ export const zhCN = {
     dangerZone: "危险操作",
     batchSelectionHint: "已选择 {{count}} 个会话",
     viewOptions: "显示",
+    nativePiSession: "原生 Pi 会话",
   },
   sessionCollaboration: {
     statusIdle: "空闲",
@@ -1308,7 +1309,7 @@ sklm: {
     largePasteThresholdDesc:
       "纯文本粘贴超过此字符数后，会转换为当前会话的临时文件。",
     largePasteThresholdSaveError: "无法保存粘贴阈值。",
-    modeDesc: "新会话模式。",
+    modeDesc: "新会话默认模式。Plan 与 Goal 为意图边界，而非严格只读安全沙箱。",
     modeAgent: "智能体",
     modePlan: "规划",
     modeGoal: "目标",

@@ -35,7 +35,7 @@ import {
   matchPresetIndex,
 } from "../../lib/model-limit-presets";
 import { api } from "../../lib/api";
-import { Button, Field, HelpIcon, Input, Tooltip, TooltipButton, cx } from "../ui";
+import { Button, Checkbox, Field, HelpIcon, Input, Tooltip, TooltipButton, cx } from "../ui";
 import { IconClose, IconGripVertical, IconHelp, IconPlus, IconRefresh, IconSearch } from "../icons";
 import { ReasoningEffortSelect } from "./ReasoningEffortSelect";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
@@ -514,14 +514,13 @@ export function ModelSelectionPanes({
         <div className="provider-models-head">
           <div className="provider-models-heading">
             {visibleRows.length > 0 ? (
-              <input
-                type="checkbox"
-                className="provider-models-check provider-models-select-all"
+              <Checkbox
+                unstyled
+                className="inline-flex items-center"
+                inputClassName="provider-models-check provider-models-select-all"
                 checked={allVisibleSelected}
                 disabled={busy}
-                ref={(el) => {
-                  if (el) el.indeterminate = someVisibleSelected;
-                }}
+                indeterminate={someVisibleSelected}
                 aria-label={
                   allVisibleSelected
                     ? t("settings.deselectAllVisibleModels")
@@ -975,43 +974,41 @@ export function ModelSelectionPanes({
                           }
                         />
                         {onImageModelChange ? (
-                          <label className="provider-chosen-capability">
-                            <input
-                              type="checkbox"
-                              checked={imageModelSelected}
-                              disabled={busy}
-                              aria-label={t(
-                                imageModelSelected
-                                  ? "settings.imageModelSelected"
-                                  : "settings.setImageModel",
-                              )}
-                              onChange={(event) =>
-                                onImageModelChange(binding.id, event.target.checked)
-                              }
-                            />
-                            <span>
-                              {t(
-                                imageModelSelected
-                                  ? "settings.imageModelSelected"
-                                  : "settings.setImageModel",
-                              )}
-                            </span>
-                          </label>
+                          <Checkbox
+                            unstyled
+                            className="provider-chosen-capability"
+                            inputClassName=""
+                            checked={imageModelSelected}
+                            disabled={busy}
+                            aria-label={t(
+                              imageModelSelected
+                                ? "settings.imageModelSelected"
+                                : "settings.setImageModel",
+                            )}
+                            onChange={(event) =>
+                              onImageModelChange(binding.id, event.target.checked)
+                            }
+                            label={t(
+                              imageModelSelected
+                                ? "settings.imageModelSelected"
+                                : "settings.setImageModel",
+                            )}
+                          />
                         ) : null}
                         <span className="provider-chosen-delegation">
-                          <label className="provider-chosen-capability">
-                            <input
-                              type="checkbox"
-                              checked={binding.availableForSubagents ?? false}
-                              onChange={(event) =>
-                                updateBinding(binding.id, {
-                                  availableForSubagents:
-                                    event.target.checked || undefined,
-                                })
-                              }
-                            />
-                            <span>{t("settings.availableForSubagents")}</span>
-                          </label>
+                          <Checkbox
+                            unstyled
+                            className="provider-chosen-capability"
+                            inputClassName=""
+                            checked={binding.availableForSubagents ?? false}
+                            onChange={(event) =>
+                              updateBinding(binding.id, {
+                                availableForSubagents:
+                                  event.target.checked || undefined,
+                              })
+                            }
+                            label={t("settings.availableForSubagents")}
+                          />
                           <Tooltip
                             className="provider-chosen-delegation-help"
                             label={t("settings.availableForSubagentsHint")}
@@ -1021,19 +1018,19 @@ export function ModelSelectionPanes({
                           </Tooltip>
                         </span>
                         <span className="provider-chosen-delegation">
-                          <label className="provider-chosen-capability">
-                            <input
-                              type="checkbox"
-                              checked={binding.nativeWebSearch === true}
-                              disabled={!nativeWebSearchWireCapable}
-                              onChange={(event) =>
-                                updateBinding(binding.id, {
-                                  nativeWebSearch: event.target.checked || undefined,
-                                })
-                              }
-                            />
-                            <span>{t("settings.nativeWebSearch")}</span>
-                          </label>
+                          <Checkbox
+                            unstyled
+                            className="provider-chosen-capability"
+                            inputClassName=""
+                            checked={binding.nativeWebSearch === true}
+                            disabled={!nativeWebSearchWireCapable}
+                            onChange={(event) =>
+                              updateBinding(binding.id, {
+                                nativeWebSearch: event.target.checked || undefined,
+                              })
+                            }
+                            label={t("settings.nativeWebSearch")}
+                          />
                           <Tooltip
                             className="provider-chosen-delegation-help"
                             label={t(
@@ -1051,19 +1048,19 @@ export function ModelSelectionPanes({
                           </Tooltip>
                         </span>
                         <span className="provider-chosen-delegation">
-                          <label className="provider-chosen-capability">
-                            <input
-                              type="checkbox"
-                              checked={binding.fastModeAllowed === true}
-                              disabled={!fastModeBilling}
-                              onChange={(event) =>
-                                updateBinding(binding.id, {
-                                  fastModeAllowed: event.target.checked || undefined,
-                                })
-                              }
-                            />
-                            <span>{t("settings.fastModeAllowed")}</span>
-                          </label>
+                          <Checkbox
+                            unstyled
+                            className="provider-chosen-capability"
+                            inputClassName=""
+                            checked={binding.fastModeAllowed === true}
+                            disabled={!fastModeBilling}
+                            onChange={(event) =>
+                              updateBinding(binding.id, {
+                                fastModeAllowed: event.target.checked || undefined,
+                              })
+                            }
+                            label={t("settings.fastModeAllowed")}
+                          />
                           <Tooltip
                             className="provider-chosen-delegation-help"
                             label={t(fastModeHint)}
@@ -1133,13 +1130,13 @@ type CapabilityToggleProps = {
 function CapabilityToggle({ label, published, value, onChange }: CapabilityToggleProps) {
   const effective = typeof value === "boolean" ? value : published;
   return (
-    <label className="provider-chosen-capability">
-      <input
-        type="checkbox"
-        checked={effective}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span>{label}</span>
-    </label>
+    <Checkbox
+      unstyled
+      className="provider-chosen-capability"
+      inputClassName=""
+      checked={effective}
+      onChange={(event) => onChange(event.target.checked)}
+      label={label}
+    />
   );
 }

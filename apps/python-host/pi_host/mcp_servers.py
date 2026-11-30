@@ -28,7 +28,7 @@ class McpServerMixin:
             if isinstance(raw, str):
                 try:
                     data[target_key] = json.loads(raw)
-                except Exception:
+                except (TypeError, ValueError, json.JSONDecodeError):
                     data[target_key] = default
             else:
                 data[target_key] = default
@@ -48,7 +48,7 @@ class McpServerMixin:
         scope_raw = server.get("scope_json") or "{}"
         try:
             scope = json.loads(scope_raw) if isinstance(scope_raw, str) else (scope_raw or {})
-        except Exception:
+        except (TypeError, ValueError, json.JSONDecodeError):
             scope = {}
         mode = scope.get("mode", "global")
         if mode == "global":

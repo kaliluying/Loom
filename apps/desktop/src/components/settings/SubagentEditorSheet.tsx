@@ -20,7 +20,7 @@ import {
   type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import { useAppStore } from "../../stores/app-store";
-import { Button, Field, HelpIcon, Input, SettingsToggle, Textarea, TooltipButton, cx, portalOverlay } from "../ui";
+import { Button, Checkbox, Field, HelpIcon, Input, SettingsToggle, Textarea, TooltipButton, cx, portalOverlay } from "../ui";
 import { IconChevronRight, IconFolderOpen, IconX } from "../icons";
 import {
   groupSubagentModelChoices,
@@ -723,32 +723,28 @@ export function SubagentEditorSheet({
               role="group"
               aria-label={t("extensions.subagents.tools")}
             >
-              <label
+              <Checkbox
+                unstyled
                 className={cx("ext-tool-opt", draft.inheritTools && "is-on")}
-              >
-                <input
-                  type="checkbox"
-                  checked={draft.inheritTools}
-                  onChange={(event) => set("inheritTools", event.target.checked)}
-                />
-                <span>{t("extensions.subagents.toolsInherit")}</span>
-              </label>
+                inputClassName=""
+                checked={draft.inheritTools}
+                onChange={(event) => set("inheritTools", event.target.checked)}
+                label={t("extensions.subagents.toolsInherit")}
+              />
               {SUBAGENT_ASSIGNABLE_TOOLS.map((tool) => (
-                <label
+                <Checkbox
                   key={tool}
+                  unstyled
                   className={cx(
                     "ext-tool-opt",
                     draft.tools.includes(tool) && "is-on",
                     isSubagentMutatingTool(tool) && "is-mutating",
                   )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={draft.tools.includes(tool)}
-                    onChange={(event) => toggleTool(tool, event.target.checked)}
-                  />
-                  <code>{tool}</code>
-                </label>
+                  inputClassName=""
+                  checked={draft.tools.includes(tool)}
+                  onChange={(event) => toggleTool(tool, event.target.checked)}
+                  label={<code>{tool}</code>}
+                />
               ))}
             </div>
           </div>

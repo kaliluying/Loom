@@ -28,7 +28,7 @@ import type { PersistenceOutbox } from "../persistence-outbox";
 import type { PluginRuntime } from "../plugin-runtime";
 import { readSessionCollaboration } from "../services/session-collaboration";
 import { localNativeProjectPaths, searchSessionsAcrossSources } from "../services/session-search";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 import type { PythonReadTurn } from "../python-read-turn";
 
 type RuntimeSession = {
@@ -129,13 +129,10 @@ export function registerSessionIpc({
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      sidecar = getSidecar();
-      return fn(...args);
-    });
-  };
+  const { handle } = scopedRegistrar(registrar, () => {
+    host = getHost();
+    sidecar = getSidecar();
+  });
 
   /**
    * The shared gate for transcript-rewrite entrances — replacement, bounded
@@ -240,7 +237,11 @@ export function registerSessionIpc({
       ].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))),
     };
   });
-  handle(IPC.invoke.sessionCreate, async (input = {}) => {
+  handle(
+    IPC.invoke.sessionCreate,
+    async (
+      input: Parameters<NonNullable<typeof pythonReadTurn>["createSession"]>[0] = {},
+    ) => {
     if (!host) {
       if (pythonReadTurn) return pythonReadTurn.createSession(input);
       throw new Error("host unavailable");

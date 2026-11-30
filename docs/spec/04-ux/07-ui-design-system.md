@@ -2,7 +2,7 @@
 
 ## 1. Goals
 
-1. Provide a **single source of truth** for visual tokens, component foundations, and layout metrics across PI-Desktop
+1. Provide a **single source of truth** for visual tokens, component foundations, and layout metrics across loom (`PI-Desktop` technical identifiers preserved internally)
 2. Ensure **high readability and contrast** in both light and dark themes — this is a developer workstation, not a marketing surface
 3. Map all design decisions to **Tailwind CSS tokens** so that spec → implementation is unambiguous
 4. Enable **future shadcn-like primitive extraction** without re-specifying foundations
@@ -171,16 +171,17 @@ All color references in components use **semantic token names**, never raw hex v
 --color-info              → informational states
 ```
 
-### 4.2 Dark theme (primary)
+### 4.2 Dark theme (Obsidian Silk primary)
 
-| Token | Hex | Tailwind mapping | Usage |
+| Token | Hex | Tailwind / token mapping | Usage |
 |---|---|---|---|
-| `--color-bg-primary` | `#181818` | Codex `gray-900` | Main surface |
-| `--color-bg-sidebar` / under | `#000000` (dark) / `#f3f3f3` (light) | Codex `surface-under` / gray-75 | Sidebar rail |
+| `--color-bg-primary` | `#121317` | Obsidian `gray-900` | Main surface |
+| `--color-bg-sidebar` / under | `#0c0d10` (dark) / `#f3f3f3` (light) | Obsidian `surface-under` / gray-75 | Sidebar rail |
 | `--ds-bg-sidebar-image` | `none` (optional `<image>`) | — | Sidebar `background-image` only (gradients / pictures). `--ds-bg-sidebar` stays a color for glass tint, borders, and `color-mix` |
-| `--color-bg-secondary` | `#212121` | Codex `gray-800` | Elevated surfaces, composer |
-| `--color-bg-tertiary` | `#282828` | Codex `gray-750` | Hover / opaque elevated |
-| `--color-bg-inset` | `#0d0d0d` | Codex `gray-1000` | Code blocks, deepest inset |
+| `--color-bg-secondary` | `#181a20` | Obsidian `gray-800` | Elevated surfaces, composer, dock |
+| `--color-bg-tertiary` | `#1f222a` | Obsidian `gray-750` | Hover / opaque elevated |
+| `--color-bg-inset` | `#0d0e12` | Obsidian inset | Code blocks, deepest inset |
+| `--ds-silk-accent` | `#818cf8` | Pearl-indigo micro-accent | Subtle atmospheric highlights (focus sheen, badges) alongside high-contrast monochrome CTAs (`--ds-accent`) |
 | `--color-text-primary` | `#FFFFFF` | Codex `gray-0` | Body text |
 | `--color-text-secondary` | `rgba(255,255,255,0.70)` | Codex secondary | Labels, secondary |
 | `--color-text-muted` | `#5d5d5d` | Codex `gray-500` | Disabled, hints |
@@ -492,10 +493,9 @@ Light theme: minimal shadows only where layering is insufficient.
 | `elevation-2` | bg-tertiary | bg-tertiary + `shadow-md` | Hover, dropdowns |
 | `elevation-3` | bg-tertiary + border-accent | bg-white + `shadow-lg` | Dialogs, overlays |
 
-Sidebar footer: a transparent utility band with no separator. The Settings,
-Plugins and notification icon buttons stay grouped on the left. The
-build/version chip is right-aligned and remains the update check/release entry
-point. Hover and active states use semantic sidebar surfaces; neither side adds
+Sidebar footer: a transparent utility band with no separator. It carries the
+labeled Settings entry on the left (Plugins and Scheduled live in the sidebar
+top navigation), with the build/version indicator alongside; neither side adds
 a persistent card fill.
 
 Every scroll container in the renderer uses one quiet scrollbar: 6px,

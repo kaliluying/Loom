@@ -52,7 +52,7 @@ import type { Logger } from "../logger";
 import type { ClipboardHistory } from "../clipboard-history";
 import { getModuleDirectory } from "../module-path";
 import type { PluginRuntime } from "../plugin-runtime";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 
 type WorkspaceRecord = { path: string; name: string };
 
@@ -111,24 +111,10 @@ export function registerWorkspaceIpc({
   stripWinLongPrefix,
 }: WorkspaceIpcDependencies): void {
   let host: HostProcess | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      getSidecar();
-      return fn(...args);
-    });
-  };
-  const handleWithEvent = (
-    channel: string,
-    fn: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => Promise<any>,
-  ) => {
-    registrar.handleWithEvent(channel, async (event, ...args) => {
-      host = getHost();
-      getSidecar();
-      return fn(event, ...args);
-    });
-  };
-  const assertMainWindowSender = registrar.assertMainWindowSender;
+  const { handle, handleWithEvent, assertMainWindowSender } = scopedRegistrar(registrar, () => {
+    host = getHost();
+    getSidecar();
+  });
   let composerPickerActive = false;
   let projectPickerActive = false;
   const requireProjectGroupHost = (): ProjectGroupHost => {

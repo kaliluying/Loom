@@ -265,6 +265,7 @@ export const tr = {
     dangerZone: "Tehlikeli bölge",
     batchSelectionHint: "{{count}} oturum seçildi",
     viewOptions: "Görünüm",
+    nativePiSession: "Yerel Pi oturumu",
   },
   sessionCollaboration: {
     statusIdle: "Boşta",
@@ -1318,7 +1319,7 @@ sklm: {
     largePasteThresholdDesc:
       "Bu karakter sayısından uzun salt metin yapıştırmalar geçici bir oturum dosyası olur.",
     largePasteThresholdSaveError: "Yapıştırma eşiği kaydedilemedi.",
-    modeDesc: "Yeni oturumların kipi.",
+    modeDesc: "Yeni oturumların kipi. Plan ve Goal, katı salt okunur güvenlik profilleri değil niyet sınırlarıdır.",
     modeAgent: "Ajan",
     modePlan: "Plan",
     modeGoal: "Hedef",

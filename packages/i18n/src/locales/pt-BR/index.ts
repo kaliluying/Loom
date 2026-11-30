@@ -255,6 +255,7 @@ export const ptBR = {
     dangerZone: "Zona de risco",
     batchSelectionHint: "{{count}} sessões selecionadas",
     viewOptions: "Visualização",
+    nativePiSession: "Sessão Pi nativa",
   },
   sessionCollaboration: {
     statusIdle: "Ocioso",
@@ -1286,7 +1287,7 @@ export const ptBR = {
     largePasteThreshold: "Limite para colagem de textos longos",
     largePasteThresholdDesc: "Textos colados que ultrapassarem este limite de caracteres serão salvos como um arquivo temporário da sessão.",
     largePasteThresholdSaveError: "Não foi possível salvar o limite de colagem grande.",
-    modeDesc: "Modo usado em novas sessões.",
+    modeDesc: "Modo usado em novas sessões. Plan e Goal são limites de intenção, não perfis de segurança estritamente somente leitura.",
     modeAgent: "Agente",
     modePlan: "Plano",
     modeGoal: "Meta",

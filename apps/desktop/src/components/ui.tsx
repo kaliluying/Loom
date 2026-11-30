@@ -418,17 +418,36 @@ export type TooltipButtonProps = Omit<
   tooltip: string;
   children?: ReactNode;
   ariaLabel?: string;
+  variant?: "primary" | "secondary" | "ghost";
+  size?: "sm" | "md";
   tooltipDelayMs?: number;
   tooltipHideDelayMs?: number;
   tooltipClassName?: string;
   ref?: Ref<HTMLButtonElement>;
 };
 
+function buttonClassNames(
+  variant: "primary" | "secondary" | "ghost",
+  size: "sm" | "md",
+  className?: string,
+) {
+  return cx(
+    "btn",
+    variant === "primary" && "btn-primary",
+    variant === "secondary" && "btn-secondary",
+    variant === "ghost" && "btn-ghost",
+    size === "sm" && "px-2.5 py-1 text-xs",
+    className,
+  );
+}
+
 export function TooltipButton({
   tooltip: label,
   ariaLabel,
   children,
   className,
+  variant,
+  size = "md",
   disabled = false,
   tooltipDelayMs = 300,
   tooltipHideDelayMs = 100,
@@ -449,6 +468,9 @@ export function TooltipButton({
     true,
     tooltipHideDelayMs,
   );
+  const resolvedClassName = variant
+    ? buttonClassNames(variant, size, className)
+    : className;
   return (
     <>
       <button
@@ -457,7 +479,7 @@ export function TooltipButton({
           tooltip.anchorRef.current = node;
           setRef(ref, node);
         }}
-        className={className}
+        className={resolvedClassName}
         aria-label={ariaLabel ?? label}
         disabled={disabled}
         onPointerEnter={(event) => {
@@ -540,14 +562,7 @@ export function Button({
   return (
     <button
       ref={ref}
-      className={cx(
-        "btn",
-        variant === "primary" && "btn-primary",
-        variant === "secondary" && "btn-secondary",
-        variant === "ghost" && "btn-ghost",
-        size === "sm" && "px-2.5 py-1 text-xs",
-        className,
-      )}
+      className={buttonClassNames(variant, size, className)}
       {...props}
     />
   );
@@ -742,24 +757,31 @@ export function SegmentedControl<T extends string>({
 
 export function Checkbox({
   label,
+  children,
   className,
+  inputClassName,
+  unstyled = false,
   indeterminate = false,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "ref"> & {
-  label: ReactNode;
+  label?: ReactNode;
+  children?: ReactNode;
+  inputClassName?: string;
+  unstyled?: boolean;
   indeterminate?: boolean;
 }) {
+  const content = label ?? children;
   return (
-    <label className={cx("ui-checkbox", className)}>
+    <label className={cx(!unstyled && "ui-checkbox", className)}>
       <input
         type="checkbox"
         ref={(node) => {
           if (node) node.indeterminate = indeterminate;
         }}
-        className="ds-checkbox"
+        className={inputClassName ?? "ds-checkbox"}
         {...props}
       />
-      <span>{label}</span>
+      {content !== undefined && content !== null ? <span>{content}</span> : null}
     </label>
   );
 }

@@ -258,6 +258,7 @@ describe("Codemode sandbox execution boundary", () => {
       const cmTool = (runtime as any).agent.state.tools.find((t: any) => t.name === "codemode");
       expect(cmTool).toBeDefined();
       expect(cmTool.description).toContain("Read");
+      expect(cmTool.description).not.toContain("### `new_context`");
       expect(cmTool.description).not.toContain("### `Write`");
       expect(cmTool.description).not.toContain("### `Edit`");
       expect(cmTool.description).not.toContain("### `Task`");
@@ -267,13 +268,16 @@ describe("Codemode sandbox execution boundary", () => {
           'const readOut = await tools.Read({ path: "README.md" });',
           'let writeErr = "";',
           'try { await tools.Write({ path: "evil.txt", content: "x" }); } catch (e) { writeErr = String(e); }',
-          "return { readOut, writeErr };",
+          'let compactErr = "";',
+          'try { await tools.new_context({}); } catch (e) { compactErr = String(e); }',
+          "return { readOut, writeErr, compactErr };",
         ].join("\n"),
       });
 
       const text = JSON.stringify(writeAttempt.content);
       expect(text).toContain("ok");
       expect(text).toMatch(/tools\.Write (?:is not a function|does not exist)|not allowed/i);
+      expect(text).toMatch(/tools\.new_context (?:is not a function|does not exist)|not allowed/i);
 
       const execCalls = hostCall.mock.calls.filter(([m]) => m === "tools.execute");
       expect(execCalls).toHaveLength(1);

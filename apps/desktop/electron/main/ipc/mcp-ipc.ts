@@ -3,7 +3,7 @@ import type { McpOAuthManager } from "../mcp-oauth";
 import type { HostProcess } from "../host-process";
 import type { McpRegistrySearchResult } from "../mcp-registry-catalog";
 import type { UserMcpRuntime } from "../user-mcp";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 
 export type McpIpcDependencies = {
   registrar: IpcRegistrar;
@@ -34,12 +34,9 @@ export function registerMcpIpc({
   searchMcpMarket,
 }: McpIpcDependencies): void {
   let host: HostProcess | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      return fn(...args);
-    });
-  };
+  const { handle } = scopedRegistrar(registrar, () => {
+    host = getHost();
+  });
 
   // The market's source aggregator never touches the host process, so it
   // registers outside the host-bound wrapper.

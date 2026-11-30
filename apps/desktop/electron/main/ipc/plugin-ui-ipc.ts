@@ -54,9 +54,7 @@ export function registerPluginUiIpc({
   setActivePluginSession,
   settleComposerSuggestion,
 }: PluginUiIpcDependencies): void {
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, fn);
-  };
+  const { handle } = registrar;
   /**
    * The newest selection the shell reported, so a slower invoke that lands
    * after a newer one cannot restore a session the user already left.

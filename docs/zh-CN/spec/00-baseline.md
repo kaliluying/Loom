@@ -8,7 +8,7 @@
 - 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
 - 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
-- 当前版本：Python Host SQLite schema **v19**，Python Host gRPC 协商版本 **v1**，共享应用协议 **v11**。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md)。
+- 当前版本：Python Host SQLite schema **v19**，Python Host gRPC 协商版本 **v1**，共享应用协议 **v11**（`packages/shared/src/protocol.ts` 保留兼容常量 `SCHEMA_VERSION = 16`，实际数据库架构由 `apps/python-host/pi_host/schema.py` 的 `v19` 拥有）。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md)。
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
 > (D001–D033)。 `0.4.0` 吸收了 Codex 视觉平价决策系列
@@ -107,10 +107,10 @@
 12. 存储所有权：**Python Host 独家拥有 SQLite**；旧 Rust 数据仅用于兼容迁移
 13. MVP 域：**本地编码代理**
 14.默认模式：**Agent**
-15. 产品操作选择器：**Agent | Plan**；内部 `page = "chat"`
+15. 产品操作选择器：**Agent | Plan | Goal**；内部 `page = "chat"`
     值仍然是对话表面的实现细节，而不是
     操作模式
-16.Agent 工具：**读取/Glob/Grep/写入/编辑/Bash**
+16. Agent 工具：**读取/Glob/Grep/写入/编辑/Bash/codemode**（`codemode` 通过 QuickJS WASI worker 沙盒在 Agent、Plan、Goal 模式下默认启用，见 ADR `codemode-sandbox-execution-boundary`）
 17、本地权限确认：**无自动截止时间；必须明确决定或取消**
 18. 会话授予范围：**按工具名称**
 19. `~/.pi` 自动导入：**不在 MVP 中**

@@ -265,6 +265,7 @@ export const ko = {
     dangerZone: "위험 구역",
     batchSelectionHint: "{{count}}개 세션 선택됨",
     viewOptions: "보기",
+    nativePiSession: "네이티브 Pi 세션",
   },
   sessionCollaboration: {
     statusIdle: "대기",
@@ -1318,7 +1319,7 @@ sklm: {
     largePasteThresholdDesc:
       "이 글자 수보다 긴 텍스트만 붙여넣으면 임시 세션 파일이 됩니다.",
     largePasteThresholdSaveError: "붙여넣기 기준을 저장할 수 없습니다.",
-    modeDesc: "새 세션의 모드입니다.",
+    modeDesc: "새 세션의 모드입니다. Plan과 Goal은 엄격한 읽기 전용 보안 프로필이 아니라 의도 경계입니다.",
     modeAgent: "에이전트",
     modePlan: "계획",
     modeGoal: "목표",

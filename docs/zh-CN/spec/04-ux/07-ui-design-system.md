@@ -5,7 +5,7 @@
 
 ## 1. 目标
 
-1. 为 PI-Desktop 中的视觉标记、组件基础和布局指标提供**单一事实来源**
+1. 为 loom（内部保留 `PI-Desktop` 技术标识符）中的视觉标记、组件基础和布局指标提供**单一事实来源**
 2. 确保浅色和深色主题的**高可读性和对比度** - 这是开发人员工作站，而不是营销界面
 3. 将所有设计决策映射到 **Tailwind CSS 标记**，以便规范 → 实现明确
 4.启用**未来类似shadcn的原始提取**，无需重新指定基础
@@ -142,16 +142,17 @@ PI-Desktop 的行为类似于桌面应用程序 shell，因此意外拖动
 --color-info              → informational states
 ```
 
-### 4. 2 深色主题（主要）
+### 4. 2 深色主题（Obsidian Silk 主色调）
 
-| 代币 | 十六进制 | Tailwind 映射 | 用途 |
+| 代币 | 十六进制 | Tailwind / 令牌映射 | 用途 |
 |---|---|---|---|
-| `--color-bg-primary` | `#181818` | 法典 `gray-900` | 主表面 |
-| `--color-bg-sidebar`/下 | `#000000`（深色）/`#f3f3f3`（浅色） | 法典 `surface-under` / grey-75 | 侧栏导轨 |
+| `--color-bg-primary` | `#121317` | Obsidian `gray-900` | 主表面 |
+| `--color-bg-sidebar`/下 | `#0c0d10`（深色）/`#f3f3f3`（浅色） | Obsidian `surface-under` / grey-75 | 侧栏导轨 |
 | `--ds-bg-sidebar-image` | `none`（可选 `<image>`） | — | 仅用于侧栏 `background-image`（渐变/图片）。`--ds-bg-sidebar` 保持颜色，供 glass tint、边框与 `color-mix` 使用 |
-| `--color-bg-secondary` | `#212121` | 法典 `gray-800` | 高架表面，输入框 |
-| `--color-bg-tertiary` | `#282828` | 法典 `gray-750` | 悬停/不透明升高 |
-| `--color-bg-inset` | `#0d0d0d` | 法典 `gray-1000` | 代码块，最深的插入 |
+| `--color-bg-secondary` | `#181a20` | Obsidian `gray-800` | 高架表面、输入框、工作面板 |
+| `--color-bg-tertiary` | `#1f222a` | Obsidian `gray-750` | 悬停/不透明升高 |
+| `--color-bg-inset` | `#0d0e12` | Obsidian inset | 代码块、最深的插入 |
+| `--ds-silk-accent` | `#818cf8` | 珠光靛微强调色 | 氛围焦点/徽章点缀，与高对比度单色主 CTA（`--ds-accent`）并存 |
 | `--color-text-primary` | `#FFFFFF` | 法典 `gray-0` | 正文 |
 | `--color-text-secondary` | `rgba(255,255,255,0.70)` | 法典二级 | 标签，二级 |
 | `--color-text-muted` | `#5d5d5d` | 法典 `gray-500` | 已禁用，提示 |
@@ -449,11 +450,7 @@ UI 字体栈可从设置 → 基础 → 外观中由用户覆盖（ADR 0083）�
 | `elevation-2` | BG-第三级 | bg-三级 + `shadow-md` | 悬停、下拉菜单 |
 | `elevation-3` | bg-第三级 + 边框重音 | bg-白色 + `shadow-lg` | 对话框、叠加层 |
 
-侧边栏页脚：透明实用带，没有分隔符。设置，
-插件和通知图标按钮仍然分组在左侧。的
-build/version 芯片右对齐并保持更新 check/release 条目
-点。悬停和活动状态使用语义侧边栏表面；双方都没有添加
-永久卡片填充。
+侧边栏页脚：透明实用带，无分隔线。左侧保留带标签的设置入口（插件与定时任务位于侧边栏顶部导航），旁侧显示版本/构建指示；悬停和活动状态使用语义侧边栏表面，双方均不添加永久卡片填充。
 
 渲染进程里的每个滚动容器都使用同一套安静滚动条：6px、无轨道、静止时滑块
 透明。只有当指针位于所属滚动区域上方、区域内包含键盘焦点，或该区域正在滚动

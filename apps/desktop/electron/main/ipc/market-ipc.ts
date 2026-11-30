@@ -4,7 +4,7 @@ import { builtinPaletteItems } from "../builtin-commands";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { HostProcess } from "../host-process";
 import type { PluginRuntime } from "../plugin-runtime";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 
 export type MarketIpcDependencies = {
   registrar: IpcRegistrar;
@@ -27,12 +27,9 @@ export function registerMarketIpc({
   sendToRenderer,
 }: MarketIpcDependencies): void {
   let host: HostProcess | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      return fn(...args);
-    });
-  };
+  const { handle } = scopedRegistrar(registrar, () => {
+    host = getHost();
+  });
   handle(IPC.invoke.marketRefresh, async (payload?: { force?: boolean }) => {
     if (!host) throw new Error("host unavailable");
     return host.call("market.refresh", { force: payload?.force ?? true });

@@ -14,7 +14,7 @@ import {
   type SkillMarketFailureDetail,
   type SkillMarketFailureKind,
 } from "../skill-market-scan";
-import type { IpcRegistrar } from "./types";
+import { scopedRegistrar, type IpcRegistrar } from "./types";
 
 export type SkillsIpcDependencies = {
   registrar: IpcRegistrar;
@@ -104,12 +104,9 @@ export function registerSkillsIpc({
     };
   };
   let host: HostProcess | null = null;
-  const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
-    registrar.handle(channel, async (...args) => {
-      host = getHost();
-      return fn(...args);
-    });
-  };
+  const { handle } = scopedRegistrar(registrar, () => {
+    host = getHost();
+  });
 // --- Skill market: catalog sources and document fetch -----------------------
 
   // The market's catalog aggregator never touches the host process, so it

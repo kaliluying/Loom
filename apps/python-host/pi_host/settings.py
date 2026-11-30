@@ -21,7 +21,7 @@ class SettingMixin:
             if row:
                 try:
                     return json.loads(row[0])
-                except Exception:
+                except (TypeError, ValueError, json.JSONDecodeError):
                     return None
             return None
 

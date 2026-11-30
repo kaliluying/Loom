@@ -9,30 +9,19 @@
 import { promises as fs, type Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type {
+  ExternalSkillCandidate,
+  ExternalSkillScanResult,
+  ExternalSkillSourceKind,
+  ExternalSkillSourceReport,
+} from "@pi-desktop/shared";
 
-export type SkillSourceKind = "claude-user" | "claude-project" | "pi-user" | "pi-project";
-
-export interface SkillCandidate {
-  source: SkillSourceKind;
-  sourcePath: string;
-  rootDir?: string;
-  shape: "file" | "dir";
-  id: string;
-  name: string;
-  description: string;
-  bytes: number;
-  warnings: string[];
-}
-
-export interface SkillSourceReport {
+export type SkillSourceKind = ExternalSkillSourceKind;
+export type SkillCandidate = ExternalSkillCandidate;
+export type SkillSourceReport = Omit<ExternalSkillSourceReport, "kind"> & {
   kind: SkillSourceKind;
-  path: string;
-  exists: boolean;
-  error?: string;
-  count: number;
-}
-
-export interface SkillScanResult {
+};
+export interface SkillScanResult extends ExternalSkillScanResult {
   candidates: SkillCandidate[];
   sources: SkillSourceReport[];
 }

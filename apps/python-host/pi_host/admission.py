@@ -145,7 +145,7 @@ class AdmissionMixin:
                             secret_ref = self._provider_api_key_reference(provider)
                             try:
                                 secret_value = self.secrets.get(secret_ref) if secret_ref else None
-                            except Exception:
+                            except (OSError, ValueError, UnicodeDecodeError):
                                 secret_value = None
                             if not secret_value:
                                 failure = ValueError("PROVIDER_SECRET_MISSING")

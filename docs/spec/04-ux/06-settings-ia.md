@@ -32,8 +32,8 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
 - Top of rail: traffic-light clearance and the pill **Search settings…**
 - The **Back to app** (`返回应用`) action is pinned to the foot of the rail, not
   the top: it keeps its chevron + label form as a 32px control, and it shares
-  the horizontal band of the main shell's sidebar footer icon row (settings /
-  plugins / notifications), so the action does not jump vertically when the
+  the horizontal band of the main shell's sidebar footer Settings action, so
+  the action does not jump vertically when the
   full-page takeover opens or closes. The directory above it scrolls when the
   window is too short for every destination, so a pinned action never covers a
   row
@@ -214,7 +214,8 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   command shell selection, Link open destination, context usage display
   (remaining or used), the Show thinking toggle, the Transcript display
   segmented control, Enter-to-send control, the infinite provider retry switch,
-  and the large text paste threshold. The
+  the smooth streaming switch (`smoothStreaming`, on by default), inline
+  visualizations switch, and the large text paste threshold. The
   retry switch is off by default and explains that network/transient provider
   failures keep retrying until success; Stop still cancels the turn and the
   setting may continue API usage while enabled. Link open destination uses the Work panel browser by default

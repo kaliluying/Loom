@@ -167,7 +167,9 @@ const RUNTIME_SCRIPT = `(() => {
     let message = "";
     try {
       message = String(reason && typeof reason === "object" && "message" in reason ? reason.message : reason);
-    } catch {}
+    } catch {
+      message = "Script error";
+    }
     message = message.replace(/\\s+/g, " ").trim().slice(0, MAX_ERROR);
     parent.postMessage({ type: SCRIPT_ERROR, message }, "*");
   };
