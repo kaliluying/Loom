@@ -5,6 +5,7 @@ import {
   listLiveWorkSessions,
   type LiveWorkSessionRecord,
 } from "./live-work-backend-port";
+import { sessionWorkspaceIdentity } from "@pi-desktop/host-runtime";
 import {
   LIVE_WORK_INTENT_SCHEMA,
   liveWorkUnselectedSessionId,
@@ -12,7 +13,6 @@ import {
   buildLiveWorkClassifierInput,
   findTurnResult,
   projectTurnResultSummary,
-  sessionWorkspaceIdentity,
   type LiveWorkOperationUpdate,
   type LiveWorkPort,
   type LiveWorkCandidate,
@@ -21,8 +21,6 @@ import {
   type ProviderReceipt,
   type LiveWorkPendingQuestion,
   type WorkSnapshot,
-} from "@pi-desktop/host-runtime";
-import {
   buildSpokenAnswers, LiveWorkSelectionRegistry, subscribeLiveSessionEvents, toPendingQuestion,
   type LiveSessionWorkEvent, type LiveWorkSelectionEntry,
 } from "@pi-desktop/voice/live";

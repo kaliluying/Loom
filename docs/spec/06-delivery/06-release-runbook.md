@@ -41,7 +41,7 @@ when macOS `iconutil` is available, without overwriting the canonical source.
 ## 2. Prerequisites (release lane)
 
 1. Apple Developer account with a **Developer ID Application** certificate in
-   the login keychain. Official certificate:
+   the login keychain. The inherited upstream release configuration uses
    `Developer ID Application: XingYu Liu (DUV63RKYTW)` (Team ID `DUV63RKYTW`).
 2. Environment variables for the local signed lane:
    - `MAC_SIGNING_IDENTITY` — bare common name `XingYu Liu (DUV63RKYTW)`;
@@ -279,9 +279,14 @@ initiated manually in Vercel when required.
 
 ### 4.6 GitHub Actions secrets for macOS signing
 
-Create these under GitHub → repository `vastsa/PI-Desktop` → Settings →
-Secrets and variables → Actions. Never commit the p12, password, Apple ID, or
-app-specific password. Never `echo` these values in CI.
+Configure these under Settings → Secrets and variables → Actions in the
+GitHub repository that runs the release. For an independent signed release,
+configure the team and certificate checks in `.github/workflows/release.yml`
+and `scripts/release-macos.sh`. Set the same team in
+`scripts/notarize-and-staple-macos-release-dmg.sh` and provide the new
+`MAC_SIGNING_IDENTITY` to `scripts/verify-macos-release.sh` in the workflow.
+These paths currently expect the upstream identity. Never commit the p12,
+password, Apple ID, or app-specific password. Never `echo` these values in CI.
 
 | Secret | Value |
 |---|---|

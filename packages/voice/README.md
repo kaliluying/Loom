@@ -4,7 +4,8 @@ Voice is an installable library for an Electron host. It contains local
 Dictation, speech HTTP adapters, Live Voice call and media handling, and React
 components. The desktop skeleton builds without voice. An integrating host
 provides its own settings, window and bridge wiring, provider credentials and
-network guard. Live Work additionally uses the host's session and work ports.
+network guard. For Live Work, the host supplies its session and work ports to
+`LiveWorkCoordinator` from `@pi-desktop/voice/live`.
 
 ## Build and install
 

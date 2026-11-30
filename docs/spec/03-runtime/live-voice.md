@@ -6,7 +6,8 @@ Live Voice is an optional real-time audio path in
 `@pi-desktop/voice`. An Electron host
 installs the package and wires its settings, preload, owner window and media
 lifecycle. The desktop skeleton does not ship these entry points. The
-interaction and settings below apply when a host enables the integration.
+interaction and settings below describe a reference Voice-enabled host. See
+`packages/voice/README.md` for installation and integration.
 Live Voice is separate from local Dictation and Host Speech, and is disabled
 by default. v1 supports three explicit bindings:
 
@@ -74,8 +75,8 @@ Live Voice uses four presentation states without changing the call protocol or
 persisted settings:
 
 1. **Disabled:** no Live Voice or Live Work icon appears in the Composer. The
-   only enablement entry is Settings → Voice, subject to its existing developer
-   mode and development-build gates. Enabling the feature does not start a call.
+   reference host exposes enablement at Settings → Voice. Enabling the feature
+   does not start a call.
 2. **Enabled and idle:** one Live Voice icon opens a compact preparation surface.
    Opening, closing, or expanding it never invokes prepare, requests microphone
    access, creates media resources, or contacts a voice provider. It identifies
@@ -166,8 +167,8 @@ stops all local tracks, playback and ports before releasing the lease.
 
 ## Settings and compatibility
 
-Voice is a regular Preferences destination in both development and packaged
-builds: no Experimental badge, no developer mode, no build gate. Live Voice
+A host can add Voice as a Preferences destination in its own development and
+packaged builds. The reference UI does not require developer mode. Live Voice
 remains off by default, and enabling the setting does
 not start microphone capture. Composer offers an Open settings action when
 setup or account recovery is needed.

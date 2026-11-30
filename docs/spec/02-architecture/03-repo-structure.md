@@ -8,26 +8,25 @@ The pnpm workspace owns JavaScript packages (`apps/*`, `packages/*`, `docs`);
 ```text
 PI-Desktop/
 ├── apps/
-│ └── desktop/                # Electron product shell
-│   ├── electron/
-│   │ ├── main/               # main process, one module per concern
-│   │ ├── preload/            # renderer and plugin-panel preloads
-│   │ └── shared/             # code both main and preload import
-│   ├── src/                  # React renderer
-│   │ ├── components/         # UI; settings/, workpanel/, plugins/, extensions/
-│   │ ├── hooks/              # React hooks
-│   │ ├── lib/                # framework-free renderer logic and the IPC client
-│   │ ├── pages/              # routed destinations
-│   │ ├── stores/             # zustand app store
-│   │ ├── styles/             # CSS split by surface; tokens.css is the design system
-│   │ └── assets/             # fonts and brand art
-│   ├── test/                 # node --test suites (*.test.mjs) and helpers/
-│   ├── resources/            # packaged extraResources: skills/, plugins/, models.dev/
-│   ├── build/                # icons and macOS entitlements for electron-builder
-│   ├── index.html
-│   ├── electron.vite.config.ts
-│   └── package.json          # also holds the electron-builder config
-├── apps/
+│ ├── desktop/                # Electron product shell
+│ │ ├── electron/
+│ │ │ ├── main/               # main process, one module per concern
+│ │ │ ├── preload/            # renderer and plugin-panel preloads
+│ │ │ └── shared/             # code both main and preload import
+│ │ ├── src/                  # React renderer
+│ │ │ ├── components/         # UI; settings/, workpanel/, plugins/, extensions/
+│ │ │ ├── hooks/              # React hooks
+│ │ │ ├── lib/                # framework-free renderer logic and the IPC client
+│ │ │ ├── pages/              # routed destinations
+│ │ │ ├── stores/             # zustand app store
+│ │ │ ├── styles/             # CSS split by surface; tokens.css is the design system
+│ │ │ └── assets/             # fonts and brand art
+│ │ ├── test/                 # node --test suites (*.test.mjs) and helpers/
+│ │ ├── resources/            # packaged extraResources: skills/, plugins/, models.dev/, gen-ui/
+│ │ ├── build/                # icons and macOS entitlements for electron-builder
+│ │ ├── index.html
+│ │ ├── electron.vite.config.ts
+│ │ └── package.json          # also holds the electron-builder config
 │ └── python-host/            # Python privileged Host and SQLite owner
 ├── packages/
 │ ├── shared/                 # IPC/protocol contracts, error codes, changelog
@@ -36,7 +35,10 @@ PI-Desktop/
 │ ├── agent-host/             # local Agent Host: admission, queue, approvals, event log
 │ ├── host-runtime/           # Electron-independent runtime: stdio transports, supervisor, turn lifecycle
 │ ├── plugin-sdk/             # plugin author types and validators
-│ └── plugin-devkit/          # pi-plugin CLI: scaffold, check, pack, publish
+│ ├── plugin-devkit/          # pi-plugin CLI: scaffold, check, pack, publish
+│ ├── host-protocol/         # Protobuf contract for local Python Host gRPC
+│ ├── voice/                  # Optional Electron host integration, including Live Work
+│ └── voice-runtime/          # Transcription and Live audio wire/PCM logic
 ├── examples/
 │ ├── plugins/                # hello and roundtable sample plugins
 │ └── fixtures/sample-project # workspace fixture for E2E scenarios

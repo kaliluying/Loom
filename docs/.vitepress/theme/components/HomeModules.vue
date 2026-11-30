@@ -56,7 +56,7 @@ const copy = computed(() =>
         stepsTitle: '四步开始。',
         steps: ['安装', '连接模型', '打开项目', '开始工作'],
         ctaTitle: '把 Agent\n放进工作台。',
-        ctaBody: 'macOS · Windows · Linux',
+        ctaBody: 'macOS · Linux',
         docs: '使用文档',
         docsHref: '/zh-CN/guide/',
       }
@@ -110,7 +110,7 @@ const copy = computed(() =>
         stepsTitle: 'Four steps.',
         steps: ['Install', 'Connect a model', 'Open a project', 'Start working'],
         ctaTitle: 'Put agents\nin a workspace.',
-        ctaBody: 'macOS · Windows · Linux',
+        ctaBody: 'macOS · Linux',
         docs: 'Documentation',
         docsHref: '/guide/',
       }

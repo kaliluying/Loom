@@ -20,16 +20,12 @@
 - [03-repo-structure.md](02-architecture/03-repo-structure.md)
 - [06-pi-runtime-dependency-boundary.md](02-architecture/06-pi-runtime-dependency-boundary.md)
 - [07-python-host-vertical-slice.md](02-architecture/07-python-host-vertical-slice.md)
-- [05-remote-agent-control.md](02-architecture/05-remote-agent-control.md) (retired)
 
 ## 3. Runtime
 - [README.md](03-runtime/README.md)
 - [01-ipc-protocol.md](03-runtime/01-ipc-protocol.md)
 - [02-agent-runtime.md](03-runtime/02-agent-runtime.md)
 - [03-tools-and-permissions.md](03-runtime/03-tools-and-permissions.md)
-- [04-data-storage.md](03-runtime/04-data-storage.md)
-- [05-host-core-rust.md](03-runtime/05-host-core-rust.md)
-- [06-host-rpc-protocol.md](03-runtime/06-host-rpc-protocol.md)
 - [07-process-model.md](03-runtime/07-process-model.md)
 - [08-error-codes.md](03-runtime/08-error-codes.md)
 - [09-logging-and-observability.md](03-runtime/09-logging-and-observability.md)
@@ -42,12 +38,10 @@
 - [16-tool-result-limits.md](03-runtime/16-tool-result-limits.md)
 - [17-asktool-questions.md](03-runtime/17-asktool-questions.md)
 - [18-line-anchored-edit-contract.md](03-runtime/18-line-anchored-edit-contract.md)
-- [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md) (retired)
 - [20-speech.md](03-runtime/20-speech.md)
 - [live-voice.md](03-runtime/live-voice.md)
 - [live-work-session.md](03-runtime/live-work-session.md)
 - [21-image-generation.md](03-runtime/21-image-generation.md)
-- [Cloud sync retirement](03-runtime/22-config-sync.md)
 - [svg-attachment-input.md](03-runtime/svg-attachment-input.md)
 
 ## 4. UX
@@ -68,7 +62,6 @@
 ## 5. Security
 - [README.md](05-security/README.md)
 - [01-security.md](05-security/01-security.md)
-- [02-remote-control-security.md](05-security/02-remote-control-security.md) (retired)
 
 ## 6. Delivery
 - [README.md](06-delivery/README.md)
@@ -79,7 +72,6 @@
 - [05-change-checklist.md](06-delivery/05-change-checklist.md)
 - [06-release-runbook.md](06-delivery/06-release-runbook.md)
 - [plugin-reviews-test-plan.md](06-delivery/plugin-reviews-test-plan.md)
-- [07-remote-control-rollout.md](06-delivery/07-remote-control-rollout.md) (retired)
 
 ## 7. Plugins
 - [README.md](07-plugins/README.md)
@@ -107,3 +99,14 @@
 
 ## ADR
 - [../adr/README.md](../adr/README.md)
+
+## Retired features and architecture
+
+- [05-remote-agent-control.md](02-architecture/05-remote-agent-control.md) (retired)
+- [Historical Rust storage](03-runtime/04-data-storage.md)
+- [05-host-core-rust.md](03-runtime/05-host-core-rust.md)
+- [06-host-rpc-protocol.md](03-runtime/06-host-rpc-protocol.md)
+- [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md) (retired)
+- [Cloud sync retirement](03-runtime/22-config-sync.md)
+- [Remote control security](05-security/02-remote-control-security.md)
+- [Remote control rollout](06-delivery/07-remote-control-rollout.md)

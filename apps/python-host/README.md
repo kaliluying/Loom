@@ -66,8 +66,8 @@ original result. These commands share a Host-wide key namespace: changing the
 operation, intended Session, canonical project, effective title, or capability
 returns `ALREADY_EXISTS` / `IDEMPOTENCY_CONFLICT`. Omitted or empty keys retain
 legacy creation behavior. Command state, lifecycle event, and retry result
-commit together in the current schema version 18 database, which migrates existing
-version 1 databases without assuming an empty store. See the
+commit together in SQLite. The current schema is v19, which adds and backfills
+`turn_messages.search_text`. Supported earlier Python databases upgrade in place. See the
 [slice specification](../../docs/spec/02-architecture/07-python-host-vertical-slice.md).
 
 Project groups are Python Host-owned records with a stable id, display name,

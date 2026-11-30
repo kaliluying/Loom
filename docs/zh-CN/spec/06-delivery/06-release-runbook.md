@@ -40,7 +40,7 @@ Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
 
 ## 2. 先决条件（发布通道）
 
-1. Apple 开发者帐户，登录钥匙串中具有 **Developer ID Application** 证书。正式证书为 `Developer ID Application: XingYu Liu (DUV63RKYTW)`（Team ID `DUV63RKYTW`）。
+1. Apple 开发者帐户，登录钥匙串中具有 **Developer ID Application** 证书。沿用的上游发布配置使用证书 `Developer ID Application: XingYu Liu (DUV63RKYTW)`（Team ID `DUV63RKYTW`）。
 2. 本地签名通道的环境变量：
    - `MAC_SIGNING_IDENTITY` — 裸通用名 `XingYu Liu (DUV63RKYTW)`；electron-builder 拒绝保留 `Developer ID Application:` 前缀的名称，脚本会自动去掉该前缀
    - `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` — 公证所必需（`APPLE_TEAM_ID` 必须为 `DUV63RKYTW`）
@@ -209,9 +209,13 @@ DMG、ZIP、AppImage、deb 和 rpm 已
 
 ### 4.5 GitHub Actions 中的 macOS 签名密钥
 
-在 GitHub → 仓库 `vastsa/PI-Desktop` → Settings → Secrets and variables →
-Actions 中创建下列密钥。不要把 p12、密码、Apple ID 或应用专用密码提交进仓库。
-不要在 CI 中 `echo` 这些值。
+在实际执行发布的 GitHub 仓库中，通过 Settings → Secrets and variables →
+Actions 配置下列密钥。独立签名发布前，在 `.github/workflows/release.yml` 和
+`scripts/release-macos.sh` 中配置自己的团队和证书校验，并在
+`scripts/notarize-and-staple-macos-release-dmg.sh` 中配置同一个团队。
+工作流还需向 `scripts/verify-macos-release.sh` 传入新的 `MAC_SIGNING_IDENTITY`。
+这些路径当前使用上游签名身份。不要把 p12、密码、Apple ID 或应用专用密码提交进仓库，
+也不要在 CI 中 `echo` 这些值。
 
 | Secret | Value |
 |---|---|

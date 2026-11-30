@@ -6,7 +6,7 @@ import {
 import type { AgentSidecar } from "../../../../../../../apps/desktop/electron/main/agent-sidecar";
 import type { AgentHostBridge } from "../../../../../../../apps/desktop/electron/main/agent-host-bridge";
 import { DESKTOP_PRINCIPAL } from "../../../../../../../apps/desktop/electron/main/agent-host-bridge";
-import type { LiveWorkAdmission, LiveWorkPort, WorkSnapshot } from "@pi-desktop/host-runtime";
+import type { LiveWorkAdmission, LiveWorkPort, WorkSnapshot } from "@pi-desktop/voice/live";
 import { localNativeProjectPaths } from "../../../../../../../apps/desktop/electron/main/services/session-search";
 
 export type LiveWorkSessionRecord = {

@@ -66,7 +66,7 @@ MCP 服务器、常驻服务和消息总线集成。
 - 内置工具：读/写/编辑/Glob/Bash (+ Grep)
 - 工具调用可视化
 - 权限确认
-- 具有 SQLite 索引的 JSONL 转录持久性
+- 桌面会话记录由 Python Host 持久化到 SQLite，原生 Pi 会话沿用 JSONL 格式
 - Agent / Plan / Goal 具有主机拥有的批准工件的操作合约
 - 工作面板：审阅、终端、浏览器和文件管理器视图
 - 项目存档、多项目侧边栏、会话 fork/import 和通知
@@ -131,9 +131,9 @@ Plan 和 Goal 是合约模式，而不是严格的只读安全配置文件：Bas
 
 ## 9. 平台策略
 
-| 平台 | MVP | 注释 |
+| 平台 | 构建矩阵 | 说明 |
 |---|---|---|
-| macOS 苹果芯片 | 已发表 | 初级开发及验收平台； signing/notarization 仍受凭证控制 |
-| macOS 英特尔 | 已发表 | 本机 x64 DMG/ZIP 发布通道；signing/notarization 仍受凭证控制 |
+| macOS 苹果芯片 | 已配置 | 初级开发及验收平台； signing/notarization 仍受凭证控制 |
+| macOS 英特尔 | 已配置 | 本机 x64 DMG/ZIP 发布通道；signing/notarization 仍受凭证控制 |
 | Windows x64 | 不支持 | 不提供本地 Desktop 发布或本地主机路径 |
-| Linux x64 和 arm64 | 已发表 | AppImage、deb 和 rpm 包；AppImage 更新通道；glibc 2.35+（Ubuntu 22.04、Debian 12、Fedora 36+）；本土资格继续 |
+| Linux x64 和 arm64 | 已配置 | AppImage、deb 和 rpm 包；glibc 2.35+（Ubuntu 22.04、Debian 12、Fedora 36+）；本土资格继续 |

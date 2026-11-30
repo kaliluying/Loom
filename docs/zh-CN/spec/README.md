@@ -12,7 +12,7 @@
 当前应用程序中的功能。当前的实现添加了 Goal 合约，
 独立 MCP/Skills/Subagents、插件市场和启动器流程、会话
 导入、计划任务和下一轮输入框配置。主机使用认证的本地 gRPC；
-存储架构为 v18（见 `00-baseline.md`）。
+SQLite schema 为 v19（见 Python Host 迁移切片）。
 
 ## 快速进入
 
@@ -24,8 +24,7 @@
 | [01-product/00-overview.md](/zh-CN/spec/01-product/00-overview) | 概述 |
 | [01-product/01-product-scope.md](/zh-CN/spec/01-product/01-product-scope) | 目前的产品范围和运营模式 |
 | [02-architecture/01-architecture.md](/zh-CN/spec/02-architecture/01-architecture) | 建筑 |
-| [03-runtime/05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust) | 已退役的 Rust Host Core（历史记录） |
-| [03-runtime/06-host-rpc-protocol.md](/zh-CN/spec/03-runtime/06-host-rpc-protocol) | 已退役的 Rust Host RPC 协议（历史记录） |
+| [Python Host 迁移切片](/zh-CN/spec/02-architecture/07-python-host-vertical-slice) | 当前 Host 边界和 SQLite 所有权 |
 | [04-ux/02-i18n-english-first.md](/zh-CN/spec/04-ux/02-i18n-english-first) | 国际化政策 |
 | [04-ux/07-ui-design-system.md](/zh-CN/spec/04-ux/07-ui-design-system) | 设计系统（令牌、运动、密度） |
 | [04-ux/01-ui-ia.md](/zh-CN/spec/04-ux/01-ui-ia) | 已发货的外壳和目的地地图 |
@@ -91,10 +90,10 @@ docs/spec/
    `.pi/plan/*.md`神器； title/question 保持结构化
    `plan_approvals`，批准打开工件，仅限 approve/reject，并且
    `PLAN_APPROVAL_TIMEOUT` 在 30 绝对分钟后过期
-9. Python Host RPC 和存储架构 v18 对 Plan/Goal 检查点、
+9. Python Host RPC 和 SQLite schema v19 对 Plan/Goal 检查点、
    `plan_approvals` 执行字段、启动中断、外壳身份和 Python Host
    会话协作具有权威性。
 10、本地权限确认无自动截止时间；Bash 超时默认 60 秒
 11.本地用户可安装的插件（稍后上市）
-12. 标签版本 = macOS arm64、Intel x64、Windows x64 和 Linux x64 及 arm64 (D126/D285、D638/ADR 0318)
+12. 桌面发布工作流面向 macOS arm64、Intel x64 及 Linux x64、arm64。本地 Windows 桌面版不受支持。
 13. 通用 provider/model 覆盖范围（原生 + OpenAI 兼容 + 定制）

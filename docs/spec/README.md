@@ -10,7 +10,7 @@ feature in the current app. The current implementation adds Goal contracts,
 standalone MCP/Skills/Subagents, plugin marketplace and launcher flows, session
 import, scheduled tasks, next-turn composer configuration, and host-owned
 session collaboration messages. The Python Host uses authenticated local gRPC
-and storage schema v18 (see `00-baseline.md` and the Python Host slice).
+and SQLite schema v19 (see the Python Host slice).
 
 ## Quick entry
 
@@ -22,8 +22,7 @@ and storage schema v18 (see `00-baseline.md` and the Python Host slice).
 | [01-product/00-overview.md](01-product/00-overview.md) | Overview |
 | [01-product/01-product-scope.md](01-product/01-product-scope.md) | Current product scope and operating modes |
 | [02-architecture/01-architecture.md](02-architecture/01-architecture.md) | Architecture |
-| [03-runtime/05-host-core-rust.md](03-runtime/05-host-core-rust.md) | Retired Rust Host Core (historical record) |
-| [03-runtime/06-host-rpc-protocol.md](03-runtime/06-host-rpc-protocol.md) | Retired Rust Host RPC protocol (historical record) |
+| [Python Host migration slice](02-architecture/07-python-host-vertical-slice.md) | Active Host boundary and SQLite ownership |
 | [04-ux/02-i18n-english-first.md](04-ux/02-i18n-english-first.md) | i18n policy |
 | [04-ux/07-ui-design-system.md](04-ux/07-ui-design-system.md) | Design system (tokens, motion, density) |
 | [04-ux/01-ui-ia.md](04-ux/01-ui-ia.md) | Shipped shell and destination map |
@@ -89,12 +88,12 @@ docs/spec/
    `.pi/plan/*.md` artifact; title/question stay structured in
    `plan_approvals`, approval opens the artifact, is approve/reject only, and
    expires after 30 absolute minutes with `PLAN_APPROVAL_TIMEOUT`
-9. Python Host RPC and storage schema v18 are authoritative for Plan/Goal
+9. Python Host RPC and SQLite schema v19 are authoritative for Plan/Goal
    checkpoints, `plan_approvals` execution fields, startup interruption, shell
    identity, and host-owned session collaboration. v11 withdraws the A2A method
    domain added in v10.
 10. Local permission approvals have no automatic deadline; Bash timeout 60s by
     default
 11. Local user-installable plugins (market later)
-12. Tag releases = macOS arm64 and Intel x64, Windows x64, and Linux x64 and arm64 (D126/D285, D638/ADR 0318)
+12. The desktop release workflow targets macOS arm64 and Intel x64, and Linux x64 and arm64. Local Windows Desktop is unsupported.
 13. Universal provider/model coverage (native + OpenAI-compatible + custom)

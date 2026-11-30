@@ -13,17 +13,17 @@ inspectable while still making everyday coding work feel direct.
 
 | If you want to… | Start with |
 |---|---|
-| See what the app looks like | [Screens](/guide/screenshots) |
-| Run recurring local tasks | [Scheduled tasks](/guide/automations) |
-| Add an MCP catalog and its key | [MCP market](/guide/mcp-market) |
-| Understand what is shipped | [Product scope](/spec/01-product/01-product-scope) |
-| Learn how the system fits together | [Architecture](/spec/02-architecture/01-architecture) |
-| Trace a protocol or storage boundary | [Runtime specs](/spec/03-runtime/01-ipc-protocol) |
-| Build an extension | [Plugin development](/plugin-development) |
-| Understand why a decision exists | [ADR index](/adr/README) |
-| Validate a user-visible change | [E2E test plan](/spec/06-delivery/04-e2e-test-plan) |
+| See what the app looks like | [Screens](screenshots.md) |
+| Run recurring local tasks | [Scheduled tasks](automations.md) |
+| Add an MCP catalog and its key | [MCP market](mcp-market.md) |
+| Understand what is shipped | [Product scope](../spec/01-product/01-product-scope.md) |
+| Learn how the system fits together | [Architecture](../spec/02-architecture/01-architecture.md) |
+| Trace a protocol or storage boundary | [Runtime specs](../spec/03-runtime/README.md) |
+| Build an extension | [Plugin development](../plugin-development.md) |
+| Understand why a decision exists | [ADR index](../adr/README.md) |
+| Validate a user-visible change | [E2E test plan](../spec/06-delivery/04-e2e-test-plan.md) |
 
-The Chinese entry follows this same path: [open the bilingual guide](/zh-CN/guide/)
+The Chinese entry follows this same path: [open the Chinese guide](../zh-CN/guide/index.md)
 to read the localized orientation and jump into the matching topic map.
 
 ## The mental model
@@ -35,7 +35,7 @@ Renderer UI  →  Electron orchestration  →  Python Host
 ```
 
 The renderer owns presentation. Electron main coordinates desktop capabilities:
-window lifecycle, IPC routing, process supervision, the update client, and the
+window lifecycle, IPC routing, process supervision, and the
 plugin, MCP-bridge, and optional loopback MCP-control services. Python Host
 owns tool execution, workspace sandboxing, permissions, plugin host services,
 RPC, and persistence. The pi sidecar owns the agent loop and provider-facing
@@ -43,7 +43,8 @@ model work.
 
 ## Working with the docs
 
-The documentation is English-first at the source-of-truth level. The [中文入口](/zh-CN/)
+Run `pnpm docs:dev` from the checkout root to open the local documentation site.
+The documentation is English-first at the source-of-truth level. The [中文入口](../zh-CN/index.md)
 provides the same information architecture and a complete translated companion
 for every specification. Each Chinese page links back to its English source;
 technical identifiers remain unchanged so search and cross-reference paths stay
@@ -57,8 +58,8 @@ number; use the sidebar when you are exploring a domain.
 3. Update the E2E scenario when behavior is user-visible or protocol-visible.
 4. Run the narrowest useful validation, then record the result in the change.
 
-See the [AI development workflow](/spec/06-delivery/03-ai-development-workflow)
-and [change checklist](/spec/06-delivery/05-change-checklist) for the complete
+See the [AI development workflow](../spec/06-delivery/03-ai-development-workflow.md)
+and [change checklist](../spec/06-delivery/05-change-checklist.md) for the complete
 repository rules.
 
 ## StepFun Plan

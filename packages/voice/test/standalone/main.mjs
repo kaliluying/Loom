@@ -6,7 +6,7 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import { LIVE_VOICE_CHANNELS } from "@pi-desktop/voice/protocol";
 import { createSpeechService } from "@pi-desktop/voice";
 import { VoiceService } from "@pi-desktop/voice/dictation";
-import { LiveAuthResolver, LiveCallService, MicrophoneLeaseRegistry, installLiveMicrophonePermissionHandlers, liveOwnerFrame, registerLiveVoiceIpc } from "@pi-desktop/voice/live";
+import { LiveAuthResolver, LiveCallService, liveWorkUnselectedSessionId, MicrophoneLeaseRegistry, installLiveMicrophonePermissionHandlers, liveOwnerFrame, registerLiveVoiceIpc } from "@pi-desktop/voice/live";
 import { createLivePcmBridge, createLiveVoiceWidget } from "@pi-desktop/voice/live/electron";
 
 async function checkWidgetRedirect(window, htmlPath, call) {
@@ -60,6 +60,7 @@ try {
     logger: { app() {} },
   });
   assert.equal((await speech.status()).transcribe.configured, false);
+  assert.equal(liveWorkUnselectedSessionId("fixture"), "live-work-unselected:fixture");
 
   const binding = { id: "test-live", adapterId: "openai-realtime", providerId: "fixture", voice: "alloy", modelId: "fixture", wireProfile: "realtime-ga" };
   const provider = { id: binding.providerId, name: "Fixture", vendorKey: "openai", authKind: "api_key", enabled: true, hasSecret: true, baseUrl: "https://fixture.invalid" };

@@ -8,9 +8,7 @@
 | [01-ipc-protocol.md](/zh-CN/spec/03-runtime/01-ipc-protocol) | Electron IPC 协议 |
 | [02-agent-runtime.md](/zh-CN/spec/03-runtime/02-agent-runtime) | pi 代理运行时 |
 | [03-工具和权限.md](/zh-CN/spec/03-runtime/03-tools-and-permissions) | 工具和权限 |
-| [04-数据存储.md](/zh-CN/spec/03-runtime/04-data-storage) | 本地存储模型 |
-| [05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust) | 已退役 Rust Host Core（历史记录） |
-| [06-host-rpc-protocol.md](/zh-CN/spec/03-runtime/06-host-rpc-protocol) | 已退役 Rust Host JSON-RPC 协议（历史记录） |
+| [Python Host 架构](../02-architecture/07-python-host-vertical-slice.md) | SQLite 所有权与 schema 升级 |
 | [07-process-model.md](/zh-CN/spec/03-runtime/07-process-model) | 流程拓扑和生命周期 |
 | [08-错误代码.md](/zh-CN/spec/03-runtime/08-error-codes) | 共享错误代码注册表 |
 | [09-logging-and-observability.md](/zh-CN/spec/03-runtime/09-logging-and-observability) | 日志记录和审计 |
@@ -23,8 +21,8 @@
 | [16-tool-result-limits.md](/zh-CN/spec/03-runtime/16-tool-result-limits) | 工具结果大小限制 |
 | [17-asktool-questions.md](/zh-CN/spec/03-runtime/17-asktool-questions) | 交互式多问题工具 |
 | [18-line-anchored-edit-contract.md](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract) | 按行锚定的 Edit 合约 |
-| [19-remote-agent-control-protocol.md](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol) | 已退役的远程控制协议 |
 | [20-speech.md](/zh-CN/spec/03-runtime/20-speech) | 宿主语音（转写/朗读） |
-| [live-voice.md](/zh-CN/spec/03-runtime/live-voice) | 应用托管的实时语音通话 |
+| [live-voice.md](/zh-CN/spec/03-runtime/live-voice) | 可选的实时语音通话 |
 
 - [图片生成与编辑](/zh-CN/spec/03-runtime/21-image-generation)
+- [已退役的功能与架构](/zh-CN/spec/NAV#已退役的功能与架构)

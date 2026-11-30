@@ -646,7 +646,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   archive. Use the installed Electron toolchain and an isolated user profile.
 - **Steps:** Install the archive into an empty project outside the workspace.
   Emit UI declarations before installing the Electron peer, then compile the
-  Main and preload imports. Open a sandboxed renderer using the package's
+  Main, Live Work coordinator, and preload imports. Open a sandboxed renderer using the package's
   IPC registrar, preload bridge and call controller. Load both stylesheets,
   start a PCM call with a synthetic stream and fixture adapter, toggle mute
   and end the call. Start another call and await IPC disposal while the call
@@ -794,7 +794,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
 ### E2E-LIVE-VOICE-four-stage-ui
 
 - **Title:** Disabled, preparation, compact call, and deliberate details.
-- **Preconditions:** Isolated Electron profile with Live Voice initially
+- **Preconditions:** Voice-enabled Electron host with an isolated profile and Live Voice initially
   disabled, deterministic local provider/media fixtures, and local work-session
   fixtures. No real account, microphone, speaker, paid endpoint, or user's
   running Desktop instance is used.
@@ -905,13 +905,13 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   ambiguous-target rejection. `packages/voice/test/desktop/test/live-voice-ipc-media.test.mjs`
   covers separate target/context consent and rejects raw operation/session/turn
   IDs. `packages/voice/test/desktop/test/live-voice-service.test.mjs` covers owner-scoped
-  stop/cancel routing by call and operation IDs. `packages/host-runtime/src/live-work/coordinator.test.ts`
+  stop/cancel routing by call and operation IDs. `packages/voice/src/live-work/coordinator.test.ts`
   covers receipt ordering, routing, stale steer, replay, call close, target
-  switching, exact-turn stop and old-session queue cancellation. `packages/host-runtime/src/live-work/context.test.ts`
+  switching, exact-turn stop and old-session queue cancellation. `packages/voice/src/live-work/context.test.ts`
   covers bounded context projection. `packages/agent-host/src/agent-host.test.ts`
   covers history-free state, queue insertion, and voice provenance.
   `packages/voice-runtime/src/live/protocol.test.ts` covers provider-specific
-  tool declarations and receipts. `packages/host-runtime/src/live-work/result-summary.test.ts`
+  tool declarations and receipts. `packages/voice/src/live-work/result-summary.test.ts`
   covers exact-turn summary projection and honest fallbacks. The
   `LiveWorkFeedbackScheduler` tests cover debounce, speech spacing, silent
   mode, stale downgrade, deduplication, and overflow; desktop service tests
@@ -921,7 +921,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   `packages/voice/test/desktop/test/live-work-decision.test.mjs` covers the waiting-decision
   projection, its session scoping, bounded plain-text rendering and the panel
   action that opens the bound session.
-  `packages/host-runtime/src/live-work/ask-answer.test.ts` covers the spoken
+  `packages/voice/src/live-work/ask-answer.test.ts` covers the spoken
   answer intent and its routing (resolved, refused, unknown and never resent),
   and `packages/voice/test/desktop/test/spoken-answer.test.mjs` covers the option-only
   matching, the bounded read-out and the delivery budget.
@@ -953,8 +953,8 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   creates no turn or queue item. Idle explicit queue entries drain through
   AgentHost; restored held entries remain held. A result query returns only an
   exact task result, not an admission or stop acknowledgement.
-- **Coverage:** `packages/host-runtime/src/live-work/coordinator.test.ts`,
-  `packages/host-runtime/src/live-work/operation-ledger.test.ts`,
+- **Coverage:** `packages/voice/src/live-work/coordinator.test.ts`,
+  `packages/voice/src/live-work/operation-ledger.test.ts`,
   `packages/agent-host/src/agent-host.test.ts`,
   `packages/voice/test/desktop/test/live-work-production-composition.test.mjs`, and
   `apps/desktop/test/agent-host-bridge-work-ack.test.mjs`. The production
@@ -1581,17 +1581,17 @@ identify the platform validation still needed.
 
 #### E2E-196a: Unsigned macOS debug lane
 
-- **Preconditions**: The Release workflow is manually dispatched with
-  `sign_macos: false`; Windows and Linux release credentials are not affected.
-  This path must not be used to publish a GitHub Release tag.
+- **Preconditions**: Manually dispatch the Release workflow from a branch with
+  `sign_macos: false`. GitHub Release publication runs on version tags.
 - **Steps**: 1) Dispatch the Release workflow with `sign_macos: false`. 2)
   Confirm both macOS architectures complete ordinary DMG/ZIP packaging without
   certificate secrets. 3) Inspect the artifacts and workflow steps.
 - **Expected**: macOS DMG/ZIP artifacts are produced and uploaded without
   Developer ID signatures or notarization, using explicit `-arm64` and `-x64`
   filename markers for their native architecture; macOS staple and Gatekeeper
-  checks are explicitly skipped. Windows/Linux artifacts and the merged updater
-  feed still publish normally. This exception does not satisfy E2E-196c.
+  checks are skipped. The run uploads Linux x64 and arm64 installers and ASAR
+  files to Actions alongside the macOS artifacts. Signed release acceptance is
+  covered by E2E-196c.
 - **Specs linked**: `06-delivery/06-release-runbook.md`
 - **Acceptance**: Quality (debug packaging)
 - **Milestone**: M6+
@@ -1609,7 +1609,7 @@ identify the platform validation still needed.
 - **Expected**: The DMG contains the branded 720×440 background, the app, and
   the Applications link only. The ZIP contains the app but neither first-launch
   guidance asset. The same omission applies to signed and unsigned macOS
-  artifacts; signing, notarization, and updater behavior are unchanged.
+  artifacts.
 - **Specs linked**: `06-delivery/06-release-runbook.md`,
   `05-security/01-security.md`
 - **Acceptance**: Quality, Security
@@ -11527,8 +11527,9 @@ This test plan spec is accepted when:
 - Expect the working theme selector without inert toggle or open-target rows.
 - Expect Appearance in General and Permissions + Defaults in AI. The rail
   contains General, AI, Shortcuts, Instructions, Models, Skills, MCP,
-  Subagents, Projects, and Info. Voice may appear between AI and Shortcuts; plugin-contributed destinations follow the
-  core groups. There is no Import destination.
+  Subagents, Projects, and Info. A Voice-enabled host may add Voice between AI
+  and Shortcuts. Plugin-contributed destinations follow the core groups. There
+  is no Import destination.
 - Resize between 800px, 1200px, and 1600px widths; the content cards fill the
   available right pane at each size without changing the rail or introducing
   horizontal scrolling.

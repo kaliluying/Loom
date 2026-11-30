@@ -5,7 +5,7 @@ import type { HostProcess } from "../../../../../../../apps/desktop/electron/mai
 import type { AgentHostBridge } from "../../../../../../../apps/desktop/electron/main/agent-host-bridge";
 import type { AgentSidecar } from "../../../../../../../apps/desktop/electron/main/agent-sidecar";
 import {
-  createCodexAdapter, LiveAuthResolver, LiveCallService, liveOwnerFrame,
+  createCodexAdapter, LiveAuthResolver, LiveCallService, liveOwnerFrame, liveWorkUnselectedSessionId,
   type LiveOwner, type LiveRendererTarget, type MicrophoneLeaseRegistry,
 } from "@pi-desktop/voice/live";
 import { assertLiveHttpsEndpoint, createGeminiAdapter, createLivePcmBridge, createOpenAIRealtimeAdapter } from "@pi-desktop/voice/live/electron";
@@ -15,7 +15,7 @@ import { session } from "electron";
 import { createLiveWorkBridge } from "./work-bridge";
 import { listLiveWorkSessions, requireLiveWorkSession, type LiveWorkSessionRecord } from "./live-work-backend-port";
 import type { ThinkingLevel } from "@pi-desktop/shared";
-import { liveWorkUnselectedSessionId, sessionWorkspaceIdentity } from "@pi-desktop/host-runtime";
+import { sessionWorkspaceIdentity } from "@pi-desktop/host-runtime";
 
 type BackgroundLease = { webContents: WebContents; previous: boolean; count: number };
 

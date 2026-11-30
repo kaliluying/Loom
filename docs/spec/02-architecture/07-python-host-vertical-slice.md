@@ -11,13 +11,14 @@
 The macOS/Linux desktop starts the Python Host and Node Agent Runtime. The local
 Windows desktop path is unsupported; the Python Host is shipped only for the
 supported macOS/Linux Desktop path.
-The Python Host owns its SQLite database (schema version 18) and opens only
-`python-host/host.sqlite`. Existing Python schemas upgrade in place; v18
-preserves current Python data and removes retired import bookkeeping. A
-data-root `pi.sqlite`, its transcripts, and legacy secret files are ignored and
-left untouched. Unknown schema versions, databases with unrelated tables, and
-v18 databases with residual retired migration metadata are rejected before
-schema writes. This database migration requires no changes to the renderer contract.
+The Python Host owns its SQLite database and opens only
+`python-host/host.sqlite`. Supported Python schemas upgrade in place. The
+current schema, v19, adds and backfills `turn_messages.search_text`; v18 retired
+the old import bookkeeping. A data-root `pi.sqlite`, its transcripts, and
+legacy secret files are ignored and left untouched. Unknown schema versions,
+databases with unrelated tables, and v19 databases with residual retired
+migration metadata are rejected before schema writes. The SQLite schema version
+is independent of gRPC negotiation (v1) and the shared application protocol (v11).
 
 Electron Main is the sole direct production client in the target architecture.
 The development Node runner uses the same client and scenario for diagnostics;
@@ -130,7 +131,7 @@ different operation, project, Session, or payload returns
 
 An immediate SQLite transaction serializes command admission, state creation,
 lifecycle event, and cached result. Persistence failure rolls them all back;
-there is no successful partial command. The schema version 18 `idempotency`
+there is no successful partial command. The `idempotency`
 table stores command results under the empty `session_id` scope
 (generated Session IDs are nonempty); no migration or second cache is needed.
 Authentication still precedes every retry lookup.

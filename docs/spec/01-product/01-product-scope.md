@@ -63,7 +63,7 @@ notifications, and run scheduled prompts manually or on a remembered cadence.
 - Builtin tools: Read / Write / Edit / Glob / Bash (+ Grep)
 - Tool-call visualization
 - Permission confirmations
-- JSONL transcript persistence with a SQLite index
+- Desktop transcript persistence in Python Host SQLite; native Pi sessions retain their JSONL format
 - Agent / Plan / Goal operating contracts with host-owned approval artifacts
 - Work panel: Review artifacts, Browser previews, transcript-linked files, and the vendored file manager view
 - Project archive, multi-project sidebar, session fork/import, and notifications
@@ -129,9 +129,9 @@ the internal `page = "chat"` route value; that value is not an operating mode.
 
 ## 9. Platform strategy
 
-| Platform | MVP | Notes |
+| Platform | Build matrix | Notes |
 |---|---|---|
-| macOS Apple Silicon | Published | Primary development and acceptance platform; signing/notarization remains credential-gated |
-| macOS Intel | Published | Native x64 DMG/ZIP release lane; signing/notarization remains credential-gated |
+| macOS Apple Silicon | Configured | Primary development and acceptance platform; signing/notarization remains credential-gated |
+| macOS Intel | Configured | Native x64 DMG/ZIP release lane; signing/notarization remains credential-gated |
 | Windows x64 | Unsupported | No local Desktop release or local Host path |
-| Linux x64 and arm64 | Published | AppImage, deb, and rpm packages; AppImage update lane; glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36+); native qualification continues |
+| Linux x64 and arm64 | Configured | AppImage, deb, and rpm packages; glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36+); native qualification continues |

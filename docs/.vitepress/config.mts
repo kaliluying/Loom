@@ -26,6 +26,16 @@ const specSections: SpecSection[] = [
 ]
 
 const preferredRootFiles = ['README.md', '00-baseline.md', 'NAV.md']
+const retiredSpecs = new Set([
+  '02-architecture/05-remote-agent-control.md',
+  '03-runtime/04-data-storage.md',
+  '03-runtime/05-host-core-rust.md',
+  '03-runtime/06-host-rpc-protocol.md',
+  '03-runtime/19-remote-agent-control-protocol.md',
+  '03-runtime/22-config-sync.md',
+  '05-security/02-remote-control-security.md',
+  '06-delivery/07-remote-control-rollout.md',
+])
 
 function titleFromMarkdown(filePath: string): string {
   const source = fs.readFileSync(filePath, 'utf8')
@@ -34,12 +44,12 @@ function titleFromMarkdown(filePath: string): string {
   return source.match(/^#\s+(.+)$/m)?.[1]?.replace(/`/g, '') ?? path.basename(filePath, '.md')
 }
 
-function specItems(directory: string, locale: Locale): DefaultTheme.SidebarItem[] {
+function specItems(directory: string, locale: Locale, retired = false): DefaultTheme.SidebarItem[] {
   const sourceDirectory = path.join(docsRoot, locale === 'en' ? 'spec' : 'zh-CN/spec', directory)
   const routePrefix = locale === 'en' ? '/spec' : '/zh-CN/spec'
   if (!fs.existsSync(sourceDirectory)) return []
   return fs.readdirSync(sourceDirectory)
-    .filter((file) => file.endsWith('.md'))
+    .filter((file) => file.endsWith('.md') && retiredSpecs.has(`${directory}/${file}`) === retired)
     .sort((left, right) => {
       if (left === 'README.md') return -1
       if (right === 'README.md') return 1
@@ -103,6 +113,11 @@ function specSidebar(locale: Locale): DefaultTheme.SidebarItem[] {
       collapsed: section.collapsed,
       items: specItems(section.directory, locale),
     })),
+    {
+      text: locale === 'en' ? 'Retired features and architecture' : '已退役的功能与架构',
+      collapsed: true,
+      items: specSections.flatMap(({ directory }) => specItems(directory, locale, true)),
+    },
     ...(referenceItems.length ? [{
       text: locale === 'en' ? 'Compatibility references' : '兼容性参考',
       collapsed: true,
@@ -152,7 +167,6 @@ const enNav: DefaultTheme.NavItem[] = [
   { text: 'ADRs', link: '/adr/README' },
   { text: 'Plugin guide', link: '/plugin-development' },
   { text: 'Privacy policy', link: '/privacy-policy' },
-  { text: 'GitHub', link: 'https://github.com/vastsa/PI-Desktop' },
 ]
 
 const zhNav: DefaultTheme.NavItem[] = [
@@ -161,7 +175,6 @@ const zhNav: DefaultTheme.NavItem[] = [
   { text: 'ADR', link: '/zh-CN/adr/' },
   { text: '插件开发', link: '/zh-CN/plugin-development' },
   { text: '隐私政策（英文）', link: '/privacy-policy' },
-  { text: 'GitHub', link: 'https://github.com/vastsa/PI-Desktop' },
 ]
 
 export default defineConfig({
@@ -193,7 +206,6 @@ export default defineConfig({
         sidebarMenuLabel: '目录',
         darkModeSwitchLabel: '外观',
         langMenuLabel: '切换语言',
-        editLink: { pattern: 'https://github.com/vastsa/PI-Desktop/edit/main/docs/:path', text: '在 GitHub 上编辑此页' },
         footer: { message: '本地优先 · 模型可替换 · 插件可扩展。 <a href="https://aiuo.net" target="_blank" rel="noreferrer">AIUO.NET</a>', copyright: 'Copyright © 2026 PI-Desktop 贡献者' },
       },
     },
@@ -207,8 +219,6 @@ export default defineConfig({
     logo: '/app-icon.png',
     siteTitle: 'PI-Desktop',
     search: { provider: 'local' },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/vastsa/PI-Desktop' }],
-    editLink: { pattern: 'https://github.com/vastsa/PI-Desktop/edit/main/docs/:path', text: 'Edit this page on GitHub' },
     outline: { level: 'deep', label: 'On this page' },
     docFooter: { prev: 'Previous', next: 'Next' },
     footer: { message: 'Local-first · Model-agnostic · Plugin-powered. <a href="https://aiuo.net" target="_blank" rel="noreferrer">AIUO.NET</a>', copyright: 'Copyright © 2026 PI-Desktop contributors' },

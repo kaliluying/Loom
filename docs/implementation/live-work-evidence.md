@@ -38,7 +38,7 @@ do not claim acceptance for the multi-backend extension.
   confirms the base is an ancestor of the candidate.
 - R01: fixed by synchronously capturing the Host active-turn target at
   candidate ingress; explicit null is preserved. Evidence:
-  `packages/host-runtime/src/live-work/coordinator.test.ts` — “keeps an
+  `packages/voice/src/live-work/coordinator.test.ts` — “keeps an
   ingress-time empty turn target instead of stopping a later turn”.
 - R02: fixed by removing implicit queue from ordinary submit and retaining
   explicit queue admission only. Production composition and Host queue tests
@@ -171,7 +171,7 @@ state.
 
 ### Classification and Host admission
 
-- `packages/host-runtime/src/live-work/` contains strict intent validation,
+- `packages/voice/src/live-work/` contains strict intent validation,
   bounded context projection, operation ledger, result projection, and the
   coordinator. Classification uses the bound session's configured text model
   with tools disabled. Context-disabled calls do not read prior messages;
@@ -228,7 +228,7 @@ state.
   `apps/desktop/src/features/voice/live/`, Composer integration, shared Live
   DTOs, and `packages/i18n` locales.
 - Host/Runtime admission and provenance:
-  `packages/host-runtime/src/live-work/`, `packages/agent-host/`,
+  `packages/voice/src/live-work/`, `packages/agent-host/`,
   `packages/agent-runtime/src/sidecar.ts`, `packages/shared/`, and
   `crates/host-core/src/{db.rs,db/,turn_queue.rs,sessions.rs}`.
 - Product/evidence docs: the English and Chinese Live work spec, E2E plan,
@@ -261,11 +261,11 @@ only the named seam and assertions, not a complete provider-to-device journey.
   Host queue routing, stale steer rejection, duplicate request handling,
   early terminal correlation, query-result without a second turn, and call
   closure during classification:
-  `packages/host-runtime/src/live-work/coordinator.test.ts`.
+  `packages/voice/src/live-work/coordinator.test.ts`.
 - Context opt-out, bounded prior operation facts, and request-preserving context
-  caps: `packages/host-runtime/src/live-work/context.test.ts`.
+  caps: `packages/voice/src/live-work/context.test.ts`.
 - Exact-turn result summary and honest fallback:
-  `packages/host-runtime/src/live-work/result-summary.test.ts`.
+  `packages/voice/src/live-work/result-summary.test.ts`.
 - Durable queue provenance, v19 migration, and malformed provenance reporting:
   `crates/host-core/src/turn_queue.rs` tests.
 - Bound session source/call checks and session deletion during Host lookup:
@@ -278,7 +278,7 @@ only the named seam and assertions, not a complete provider-to-device journey.
   `packages/voice/test/desktop/test/live-work-scope.test.mjs`; panel actions:
   `packages/voice/test/desktop/test/live-work-operations.test.mjs`.
 - Feedback debounce, speech gap, silent mode, stale downgrade, overflow, and
-  deduplication: `packages/host-runtime/src/live-work/feedback-scheduler.test.ts`.
+  deduplication: `packages/voice/src/live-work/feedback-scheduler.test.ts`.
 - Provider generation plus local Codex playback gating and shared-turn
   feedback status: `packages/voice/test/desktop/test/live-voice-service.test.mjs`.
 - Codex local output signal threshold and strict playback-activity IPC:

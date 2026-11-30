@@ -12,15 +12,13 @@
 
 <br />
 
-[![Stars](https://img.shields.io/github/stars/vastsa/PI-Desktop?style=flat\&label=stars)](https://github.com/vastsa/PI-Desktop/stargazers)
-[![CI](https://github.com/vastsa/PI-Desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/vastsa/PI-Desktop/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/vastsa/PI-Desktop)](LICENSE)
 [![Reddit](https://img.shields.io/badge/Reddit-r%2FAIUO-FF4500?logo=reddit\&logoColor=white)](https://www.reddit.com/r/AIUO/)
 [![QQ 群：点击加入 PI-Desktop 开发者交流群](https://img.shields.io/badge/QQ-%E5%8A%A0%E5%85%A5%E5%BC%80%E5%8F%91%E8%80%85%E4%BA%A4%E6%B5%81%E7%BE%A4-12B7F5?logo=tencentqq&logoColor=white)](https://qm.qq.com/q/iWP8i0XxIc)
 
 <br />
 
-[使用文档](https://pi-docs.aiuo.net/) ·
+[使用文档](docs/zh-CN/guide/index.md) ·
 [插件开发](docs/plugin-development.md) ·
 [界面预览](docs/guide/screenshots.md) ·
 [English](README.md)
@@ -645,10 +643,9 @@ PI-Desktop 也可以作为开发者构建 Agent 产品的宿主平台。
 
 #### Start
 
-```bash
-git clone https://github.com/vastsa/PI-Desktop.git
-cd PI-Desktop
+在当前仓库的根目录运行：
 
+```bash
 pnpm install
 uv sync --locked --directory apps/python-host
 
@@ -669,7 +666,7 @@ pnpm test
 
 ### 文档
 
-[Documentation](https://pi-docs.aiuo.net/) ·
+[Documentation](docs/zh-CN/guide/index.md) ·
 [Architecture](docs/spec/02-architecture/01-architecture.md) ·
 [Specification](docs/spec/README.md) ·
 [Plugin Development](docs/plugin-development.md) ·
@@ -678,6 +675,8 @@ pnpm test
 [AGENTS.md](AGENTS.md)
 
 ---
+
+基于[上游 PI-Desktop](https://github.com/vastsa/PI-Desktop)。
 
 ## Contributing
 
@@ -745,7 +744,7 @@ PI-Desktop 使用 **GNU Lesser General Public License v3.0**。
 
 <br />
 
-[Documentation](https://pi-docs.aiuo.net/) ·
+[Documentation](docs/zh-CN/guide/index.md) ·
 [Build a Plugin](docs/plugin-development.md)
 
 <br /><br />

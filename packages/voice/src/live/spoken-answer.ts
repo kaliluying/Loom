@@ -1,6 +1,7 @@
 import type { AskToolQuestion } from "@pi-desktop/shared";
 import { askToolOptionLabel } from "@pi-desktop/shared";
-import type { LiveWorkPendingQuestion, LiveWorkQuestionAnswer } from "@pi-desktop/host-runtime";
+import type { LiveWorkPendingQuestion } from "../live-work/coordinator.js";
+import type { LiveWorkQuestionAnswer } from "../live-work/intent.js";
 
 /**
  * What the voice surface may read out and what a spoken answer may select:

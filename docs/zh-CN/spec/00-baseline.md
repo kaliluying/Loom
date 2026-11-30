@@ -5,9 +5,10 @@
 
 - 基线版本：`0.4.22`
 - 日期：`2026-10-08`
-- 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + protocol v11 + schema v15 + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
+- 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
 - 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
+- 当前版本：Python Host SQLite schema **v19**，Python Host gRPC 协商版本 **v1**，共享应用协议 **v11**。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md)。
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
 > (D001–D033)。 `0.4.0` 吸收了 Codex 视觉平价决策系列
@@ -79,7 +80,7 @@
 > 主机协议或存储架构没有更改。
 
 > 当前基线后的修订增加了宿主拥有的插件会话 API、显式项目 id、宿主拥有的会话刷新
-> 以及默认关闭的本地 MCP 控制面。协议仍为 v11，schema 为 v16。本地控制面只绑定回环，
+> 以及默认关闭的本地 MCP 控制面。共享应用协议为 v11，Python Host gRPC 协商版本为 v1。本地控制面只绑定回环，
 > 不暴露网络监听器。远程 Host、无头 Host、SSH 配对、隧道和远程项目/会话控制属于
 > 已退役产品范围。
 
@@ -89,7 +90,7 @@
 > ADR 0347 退役了冻结基线中的 Rust Host 实现。当前支持的 macOS/Linux 桌面版
 > 由 Python Host 独占本地 Host 与 SQLite。ADR 0348 已停止 Rust Host 数据导入：
 > 当前程序忽略数据根目录下的 `pi.sqlite` 和旧转录，只打开
-> `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v18。旧 Rust
+> `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v19。旧 Rust
 > 文件保持不变，供旧版本程序或人工恢复使用。Windows 本地 Host 仍不受支持。
 
 1.产品名称：**PI-Desktop**
@@ -121,9 +122,8 @@
 24. 插件市场：**协议已定义，实施推迟**
 25.插件包格式：**`.piplug`(zip)**
 26.插件信任第一步：**sha256校验和；稍后签名**
-27. 第一个发布平台：**macOS 仅arm64** — 在 preload/D126 中提升；
-    标签构建现在发布本机 macOS arm64 和 Intel x64、Windows x64 及
-    Linux x64 及 arm64 AppImage、deb 和 rpm 工件
+27. 首发平台为 **macOS arm64**。当前 macOS arm64、Intel x64 及 Linux x64、arm64
+    构建矩阵见[发布手册](/zh-CN/spec/06-delivery/06-release-runbook)。
 28. TS模式库：**typebox**
 29. i18n 库：**i18next**
 30. Bash：**非交互式、流式传输并从可选择的 shell 解析
@@ -197,6 +197,6 @@
 6. 重点迁移、策略、流式传输、超时、恢复和渲染
    EN/zh-CN验证
 
-冻结协议仍为 v9，存储架构仍为 v10。未来的变化
+M6 当时采用协议 v9 和存储 schema v10。未来的变化
 必须保留自动化 M6 场景 E2E-104 到 E2E-117 或更新
 变更合同前的相关决定记录。

@@ -6,6 +6,10 @@
 
 ## Purpose
 
+Live Work is part of the optional Voice integration. `@pi-desktop/voice/live`
+provides the coordinator, and the integrating host supplies the session and
+work ports.
+
 Live Voice may submit a bounded work request to a PI-Desktop session through
 its existing backend. At call start, the current Composer session is the default
 work target when one exists; the user can switch targets by voice during the

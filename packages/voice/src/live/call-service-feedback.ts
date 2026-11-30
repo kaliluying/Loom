@@ -1,5 +1,7 @@
 import type { LiveWorkFeedback, LiveWorkOperationView } from "@pi-desktop/shared";
-import { LiveWorkFeedbackScheduler, type LiveWorkIntent, type LiveWorkPendingQuestion, type ScheduledLiveWorkFeedback } from "@pi-desktop/host-runtime";
+import { LiveWorkFeedbackScheduler, type ScheduledLiveWorkFeedback } from "../live-work/feedback-scheduler.js";
+import { type LiveWorkPendingQuestion } from "../live-work/coordinator.js";
+import type { LiveWorkIntent } from "../live-work/intent.js";
 import type { LiveReceiptDelivery } from "./types.js";
 import { spokenQuestion } from "./spoken-answer.js";
 import type { LiveCallServiceDeps, Slot } from "./call-service-internals.js";

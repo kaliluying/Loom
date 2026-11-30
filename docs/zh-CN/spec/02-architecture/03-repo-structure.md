@@ -10,26 +10,25 @@ pnpm 管理 JavaScript 包（`apps/*`、`packages/*`、`docs`），`apps/python-
 ```text
 PI-Desktop/
 ├── apps/
-│ └── desktop/                # Electron 产品外壳
-│   ├── electron/
-│   │ ├── main/               # 主进程，每个关注点一个模块
-│   │ ├── preload/            # 渲染器与插件面板的 preload
-│   │ └── shared/             # main 与 preload 共用的代码
-│   ├── src/                  # React 渲染器
-│   │ ├── components/         # UI；含 settings/、workpanel/、plugins/、extensions/
-│   │ ├── hooks/              # React hooks
-│   │ ├── lib/                # 与框架无关的渲染器逻辑和 IPC 客户端
-│   │ ├── pages/              # 路由目的页
-│   │ ├── stores/             # zustand 应用 store
-│   │ ├── styles/             # 按界面拆分的 CSS；tokens.css 是设计系统
-│   │ └── assets/             # 字体与品牌素材
-│   ├── test/                 # node --test 套件（*.test.mjs）与 helpers/
-│   ├── resources/            # 打包 extraResources：skills/、plugins/、models.dev/
-│   ├── build/                # electron-builder 用的图标与 macOS entitlements
-│   ├── index.html
-│   ├── electron.vite.config.ts
-│   └── package.json          # 同时承载 electron-builder 配置
-├── apps/
+│ ├── desktop/                # Electron 产品外壳
+│ │ ├── electron/
+│ │ │ ├── main/               # 主进程，每个关注点一个模块
+│ │ │ ├── preload/            # 渲染器与插件面板的 preload
+│ │ │ └── shared/             # main 与 preload 共用的代码
+│ │ ├── src/                  # React 渲染器
+│ │ │ ├── components/         # UI；含 settings/、workpanel/、plugins/、extensions/
+│ │ │ ├── hooks/              # React hooks
+│ │ │ ├── lib/                # 与框架无关的渲染器逻辑和 IPC 客户端
+│ │ │ ├── pages/              # 路由目的页
+│ │ │ ├── stores/             # zustand 应用 store
+│ │ │ ├── styles/             # 按界面拆分的 CSS；tokens.css 是设计系统
+│ │ │ └── assets/             # 字体与品牌素材
+│ │ ├── test/                 # node --test 套件（*.test.mjs）与 helpers/
+│ │ ├── resources/            # 打包 extraResources：skills/、plugins/、models.dev/、gen-ui/
+│ │ ├── build/                # electron-builder 用的图标与 macOS entitlements
+│ │ ├── index.html
+│ │ ├── electron.vite.config.ts
+│ │ └── package.json          # 同时承载 electron-builder 配置
 │ └── python-host/            # Python 特权 Host 与 SQLite 所有者
 ├── packages/
 │ ├── shared/                 # IPC/协议契约、错误码、更新日志
@@ -38,7 +37,10 @@ PI-Desktop/
 │ ├── agent-host/             # 本地 Agent Host：准入、队列、审批、事件日志
 │ ├── host-runtime/           # 与 Electron 无关的运行时：stdio 传输、监督器、回合生命周期
 │ ├── plugin-sdk/             # 插件作者类型与校验器
-│ └── plugin-devkit/          # pi-plugin CLI：scaffold、check、pack、publish
+│ ├── plugin-devkit/          # pi-plugin CLI：scaffold、check、pack、publish
+│ ├── host-protocol/         # Python Host 本地 gRPC 的 Protobuf 契约
+│ ├── voice/                  # 可选 Electron 宿主集成，包含 Live Work
+│ └── voice-runtime/          # 转写、实时音频协议与 PCM 处理
 ├── examples/
 │ ├── plugins/                # hello 与 roundtable 示例插件
 │ └── fixtures/sample-project # E2E 场景使用的工作区 fixture

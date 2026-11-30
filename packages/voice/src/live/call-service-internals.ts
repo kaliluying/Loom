@@ -15,7 +15,7 @@ import type {
   LiveWorkStopOperationResult,
 } from "@pi-desktop/shared";
 import { validateLiveVoiceSettings } from "@pi-desktop/shared";
-import type { LiveWorkFeedbackScheduler } from "@pi-desktop/host-runtime";
+import type { LiveWorkFeedbackScheduler } from "../live-work/feedback-scheduler.js";
 import type { LivePcmBridge } from "./audio-port.js";
 import type { LiveAdapter, LiveAdapterContext, LiveReceiptDelivery } from "./types.js";
 

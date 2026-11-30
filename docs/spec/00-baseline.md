@@ -2,9 +2,10 @@
 
 - Baseline Version: `0.4.22`
 - Date: `2026-10-08`
-- Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + protocol v11 + schema v16 + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
+- Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
 - Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
+- Current versions: Python Host SQLite schema **v19**, Python Host gRPC negotiation **v1**, and shared application protocol **v11**. See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md).
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
 > (D001–D033). `0.4.0` absorbs the Codex visual-parity decision series
@@ -19,8 +20,8 @@
 > D095. `0.4.5` freezes end-to-end thinking levels and provider presets through
 > D096/D102 and ADR 0018. `0.4.6` supersedes D020's blanket deferral with the
 > packaged application update modes in D120 / ADR 0022 while preserving D010.
-> `0.4.7` lifts D010's macOS-only release scope through D126: tag builds
-> publish installers and electron-updater feeds for macOS arm64, Windows x64,
+> `0.4.7` lifted D010's macOS-only release scope through D126: tag builds
+> then published installers and electron-updater feeds for macOS arm64, Windows x64,
 > and Linux x64 and arm64.
 > D285 adds a native macOS Intel x64 tag lane alongside the arm64 lane; both
 > macOS architectures publish DMG/ZIP artifacts from their matching runners.
@@ -112,12 +113,13 @@
 > ADR 0348 stops Rust Host data import: the current application ignores a
 > data-root `pi.sqlite` and legacy transcripts, opens only
 > `python-host/host.sqlite`, and upgrades existing Python schemas in place to
-> v18. Retired Rust files remain untouched for an older release or manual
+> v19. Retired Rust files remain untouched for an older release or manual
 > recovery. Local Windows Host support remains unsupported.
 >
 > The current post-baseline amendments add the P0/P1 host-owned plugin session
 > API, explicit project ids, host-owned session refresh, and the opt-in local MCP
-> control plane. Protocol v11 and schema v16 remain authoritative. The local
+> control plane. The shared application protocol is v11, and Python Host gRPC
+> negotiates v1. The local
 > control plane is loopback-only and does not expose a network listener. Remote
 > Host, headless Host, SSH pairing, tunneling, and remote project/session
 > control are retired product scope.
@@ -157,9 +159,9 @@
 24. Plugin market: **protocol defined, implementation postponed**
 25. Plugin package format: **`.piplug` (zip)**
 26. Plugin trust first step: **sha256 checksum; signature later**
-27. First release platform: **macOS arm64 only** — lifted in `0.4.7`/D126;
-    tag builds now publish native macOS arm64 and Intel x64, Windows x64, and
-    Linux x64 and arm64 AppImage, deb, and rpm artifacts
+27. First release platform: **macOS arm64 only**. See the
+    [release runbook](06-delivery/06-release-runbook.md) for the current macOS
+    arm64/Intel x64 and Linux x64/arm64 build matrix.
 28. TS schema library: **typebox**
 29. i18n library: **i18next**
 30. Bash: **non-interactive, streamed, and resolved from the selectable shell
@@ -229,7 +231,7 @@
 **M6 — Plan** was implemented and accepted on 2026-08-05 against these frozen
 details:
 
-1. shared Plan/session/shell contracts and protocol v10
+1. shared Plan/session/shell contracts and protocol v9
 2. schema v10 migration, immutable plan artifacts, and the `plan_approvals`
    execution fields/startup fence
 3. Historical Rust Host Plan policy, shell identity, and process cancellation
@@ -238,9 +240,9 @@ details:
 6. focused migration, policy, streaming, timeout, recovery, and rendered
    EN/zh-CN verification
 
-The frozen protocol remains v9 and storage schema remains v10. Future changes
-must preserve the automated M6 scenarios E2E-104 through E2E-117 or update the
-relevant decision record before changing the contract.
+M6 used protocol v9 and storage schema v10. Future changes must preserve the
+automated M6 scenarios E2E-104 through E2E-117 or update the relevant decision
+record before changing the contract.
 > D623 / ADR 0064 amends the inline automatic compaction trigger to 90% of
 > the derived hard budget. The hard limit remains the final provider-request
 > guard; no background compaction or storage/protocol change is introduced.

@@ -1,19 +1,29 @@
-import type { RacpItemSummary } from "@pi-desktop/shared";
-
 const MAX_SUMMARY_LENGTH = 480;
+
+type TurnResultItem = {
+  id: string;
+  turnId: string;
+  itemType: string;
+  status: string;
+  createdAt: string;
+  content: unknown;
+  parentToolCallId?: string;
+  agentName?: string;
+  sequence?: number;
+};
 
 export type ProjectedTurnResult = { text: string; sourceMessageId: string } | undefined;
 
 /** Find user-facing root-agent output without including tools or subagents. */
 export function findTurnResult(
-  items: RacpItemSummary[],
+  items: readonly TurnResultItem[],
   turnId: string,
 ): ProjectedTurnResult {
   const messages = items
     .filter((item) => item.turnId === turnId && item.itemType === "message" && item.status === "completed")
     .filter((item) => !item.parentToolCallId && !item.agentName)
     .map((item) => ({ item, message: asMessage(item.content) }))
-    .filter((entry): entry is { item: RacpItemSummary; message: { role: "assistant"; content: string } } =>
+    .filter((entry): entry is { item: TurnResultItem; message: { role: "assistant"; content: string } } =>
       entry.message?.role === "assistant" && typeof entry.message.content === "string",
     )
     .sort((left, right) => left.item.createdAt.localeCompare(right.item.createdAt) || (left.item.sequence ?? 0) - (right.item.sequence ?? 0));
@@ -26,7 +36,7 @@ export function findTurnResult(
 
 /** Project only the final assistant message from the exact terminal Host turn. */
 export function projectTurnResultSummary(
-  items: RacpItemSummary[],
+  items: readonly TurnResultItem[],
   turnId: string,
   status: "completed" | "failed" | "interrupted" | "canceled",
 ): string {

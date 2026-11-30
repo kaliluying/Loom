@@ -12,14 +12,12 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 <br />
 
-[![Stars](https://img.shields.io/github/stars/vastsa/PI-Desktop?style=flat\&label=stars)](https://github.com/vastsa/PI-Desktop/stargazers)
-[![CI](https://github.com/vastsa/PI-Desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/vastsa/PI-Desktop/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/vastsa/PI-Desktop)](LICENSE)
 [![Reddit](https://img.shields.io/badge/Reddit-r%2FAIUO-FF4500?logo=reddit\&logoColor=white)](https://www.reddit.com/r/AIUO/)
 
 <br />
 
-[Documentation](https://pi-docs.aiuo.net/) ·
+[Documentation](docs/guide/index.md) ·
 [Build a Plugin](docs/plugin-development.md) ·
 [Screenshots](docs/guide/screenshots.md) ·
 [简体中文](README.zh-CN.md)
@@ -641,10 +639,9 @@ Plugins can be created and loaded directly as Development Plugins.
 
 #### Start
 
-```bash
-git clone https://github.com/vastsa/PI-Desktop.git
-cd PI-Desktop
+From the root of this checkout:
 
+```bash
 pnpm install
 uv sync --locked --directory apps/python-host
 
@@ -665,7 +662,7 @@ pnpm test
 
 ### Documentation
 
-[Documentation](https://pi-docs.aiuo.net/) ·
+[Documentation](docs/guide/index.md) ·
 [Architecture](docs/spec/02-architecture/01-architecture.md) ·
 [Specification](docs/spec/README.md) ·
 [Plugin Development](docs/plugin-development.md) ·
@@ -674,6 +671,8 @@ pnpm test
 [AGENTS.md](AGENTS.md)
 
 ---
+
+Based on [upstream PI-Desktop](https://github.com/vastsa/PI-Desktop).
 
 ## Contributing
 
@@ -741,7 +740,7 @@ See [LICENSE](LICENSE) for details.
 
 <br />
 
-[Documentation](https://pi-docs.aiuo.net/) ·
+[Documentation](docs/guide/index.md) ·
 [Build a Plugin](docs/plugin-development.md)
 
 <br /><br />

@@ -25,8 +25,8 @@
 
 | Node runtime | Node.js | `>= 22.19` | pi requirement |
 | DB | SQLite | Python Host via `sqlite3` | sessions/settings |
-| Packaging | electron-builder | stable | macOS arm64 and Intel x64, Windows x64, and Linux x64 and arm64 release lanes |
-| Package manager | pnpm | 11.18.x | JS monorepo |
+| Packaging | electron-builder | stable | macOS arm64 and Intel x64, and Linux x64 and arm64 release lanes |
+| Package manager | pnpm | 12.8.1 | JS monorepo |
 | Lint/test | Biome + Vitest + Node tests + pytest | locked workspace tools | JS and Python Host quality |
 | Schema (TS) | typebox | frozen (D011) | shared contracts |
 | i18n | i18next + react-i18next | frozen (D012) | English source locale |
@@ -45,7 +45,7 @@ It owns SQLite, workspace capabilities, permissions, plugins, and host RPC.
 The Rust Host was retired by ADR 0347, and ADR 0348 stops importing its data.
 The current application opens only `python-host/host.sqlite`; a data-root
 `pi.sqlite` and legacy transcripts are ignored and kept intact. Existing Python
-Host schemas upgrade in place to v18.
+Host schemas upgrade in place to v19.
 
 ## 4. Why keep pi in Node/TS
 

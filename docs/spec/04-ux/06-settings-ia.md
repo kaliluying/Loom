@@ -54,7 +54,7 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   7. **MCP** — Lucide `Server` (agent connections)
   8. **Subagents / 子智能体** — Lucide `Bot` (built-in and personal parallel agents)
   9. **Projects / 项目** — Lucide `Archive` (durable project index)
-  10. **Info / 信息** — Lucide `Info` (versions, logs, updates, developer)
+  10. **Info / 信息** — Lucide `Info` (versions, logs, developer)
   Icons are decorative (`aria-hidden` via the SVG default) and stay monochrome
   with the rail label; do not reuse refresh/rotate glyphs here.
 - The directory remains a flat searchable list in the same exact order. For
@@ -66,11 +66,9 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   lines are rendered. These are visual landmarks only, not a second navigation
   level.
   When search filters the directory, empty clusters and their headings disappear.
-- **Voice** is a regular Preferences destination between AI and Shortcuts,
-  present in every build with no Experimental badge and no developer-mode
-  requirement. Its rail row, page, search hits, and idle Composer entry are
-  available to all users.
-  It is the only place to enable Live Voice. See the Voice section below.
+- The desktop skeleton has no Voice destination, search results, or Composer
+  entry. An Electron host that adopts the optional Voice integration can add a
+  Voice destination under Preferences. See the host example below.
 - Loaded plugin Settings entries may appear only in a final **Extensions** group
   after all core groups. The host owns their ordering, search result, titlebar
   and fallback to General. The rail icon is the destination's host token
@@ -314,8 +312,11 @@ a usage tab.
 
 ### Voice
 
-- This destination owns Live Voice enablement and provider bindings, and is
-  reachable in every build without developer mode. Its enable card keeps the
+This section describes the reference settings UI for an Electron host that
+wires `@pi-desktop/voice`. See the [Live Voice integration](../03-runtime/live-voice.md).
+
+- In this example, the Voice destination owns enablement and provider bindings
+  without requiring developer mode. Its enable card keeps the
   explanation behind the heading's help mark and the Model configuration link
   on the card's heading line, so no control floats between the rows. Disabled
   Live Voice has no Composer voice or work icon; enabling it reveals one
@@ -333,10 +334,9 @@ a usage tab.
   through Main termination and renderer media cleanup, including while Settings
   replaces the chat shell. An unconfirmed release keeps its error visible and
   suppresses another Start until the app is restarted.
-- Work authorization belongs to an explicit opt-in and target in next-call
-  preparation, not to the Settings enable switch. Context sharing is a separate
-  unchecked, transient next-call choice. Settings copy distinguishes the
-  default voice-only call from explicitly authorized work requests.
+- Work requests follow the bound session's admission and permission policy.
+  The Settings enable switch does not grant work permissions. Context sharing
+  is a separate, unchecked, transient choice for the next call.
 - Legacy Dictation and Host Speech settings remain hidden and their stored
   values retain their meaning. No new persisted preference, IPC, provider
   fallback, or permission rule is introduced. See
@@ -879,9 +879,8 @@ system while preserving their different data ownership:
    foot on the main sidebar's footer icon line, and exactly General / 常规, AI,
    Shortcuts / 快捷键, Instructions / 指令, Models / 模型, Skills / 技能, MCP,
    Subagents / 子智能体, Projects / 项目, and Info / 信息 in that
-   order. Voice
-   appears between AI and Shortcuts only in development builds with developer
-   mode on. The rows are grouped under Preferences / 偏好,
+   order. The desktop skeleton exposes no Voice destination or search hits.
+   The rows are grouped under Preferences / 偏好,
    Agent / 智能体, Workspace / 工作区, and System / 系统. There is no
    Usage / 用量 destination.
 3. Appearance is part of General and has no standalone rail destination

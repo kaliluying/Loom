@@ -33,19 +33,19 @@ called out where relevant.
 | W2-012 | Partial | `packages/voice-runtime/src/live/protocol.test.ts` parses `response.function_call_arguments.done`; duplicate `output_item.done` delivery through the concrete adapter is not tested |
 | W2-013 | Partial | `packages/voice-runtime/src/live/protocol.test.ts` — “keeps GA and compat-v1 session fields and audio events distinct”; concrete adapter setup and authentication paths are not exercised together |
 | W2-014 | Partial | `packages/voice-runtime/src/live/protocol.test.ts` rejects extra `sessionId` and blank instructions; unknown-tool and malformed-wire zero-side-effect behavior through each adapter is not one fixture |
-| W2-015 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “delivers a received receipt before classifying and submits the original text once”; it checks ordering, not the specified receipt latency budget under a deliberately slow classifier/Agent |
-| W2-016 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “does not dispatch if the local provider receipt was not sent”; adapter socket send failures are not exercised |
-| W2-017 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` preserves the original request text, but does not assert classification preserves the example’s conditional constraint |
+| W2-015 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “delivers a received receipt before classifying and submits the original text once”; it checks ordering, not the specified receipt latency budget under a deliberately slow classifier/Agent |
+| W2-016 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “does not dispatch if the local provider receipt was not sent”; adapter socket send failures are not exercised |
+| W2-017 | Partial | `packages/voice/src/live-work/coordinator.test.ts` preserves the original request text, but does not assert classification preserves the example’s conditional constraint |
 | W2-018 | Gap | No negative test proves a code-related conversational remark creates no work side effect |
-| W2-019 | Direct | `packages/host-runtime/src/live-work/coordinator.test.ts` — “answers a result query from the recorded operation without starting another turn” |
+| W2-019 | Direct | `packages/voice/src/live-work/coordinator.test.ts` — “answers a result query from the recorded operation without starting another turn” |
 | W2-020 | Gap | No test covers a negated or undecided request remaining non-executable |
 | W2-021 | Gap | No test proves “stop speaking” changes announcement policy without stopping work |
 | W2-022 | Gap | No test covers ambiguous “stop” while speech and work are both active |
-| W2-023 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “fails closed on malformed classifier output and validates exact intent fields”; timeout and missing-model cases are not covered by this test |
-| W2-024 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “asks for clarification when a busy new task has no explicit relationship”; untrusted history injection is not asserted here |
+| W2-023 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “fails closed on malformed classifier output and validates exact intent fields”; timeout and missing-model cases are not covered by this test |
+| W2-024 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “asks for clarification when a busy new task has no explicit relationship”; untrusted history injection is not asserted here |
 | W2-025 | Partial | `packages/voice/test/desktop/test/live-work-production-composition.test.mjs` now exercises production `createLiveWorkBridge` → `createAgentHostBridge` → registered `agentPrompt` handler → real AgentHost with a fake Host RPC/sidecar; the four-profile parser fixture still uses its own WorkPort and concrete adapters are not instantiated |
 | W2-026 | Gap | No positive end-to-end test proves a valid steer stays on the captured active turn |
-| W2-027 | Direct | `packages/host-runtime/src/live-work/coordinator.test.ts` — “rejects a stale steer without falling back to prompt or queue” |
+| W2-027 | Direct | `packages/voice/src/live-work/coordinator.test.ts` — “rejects a stale steer without falling back to prompt or queue” |
 | W2-028 | Direct | `packages/agent-runtime/src/turn-target.test.ts` — “rejects missing or replaced active turns when an exact target was supplied” |
 | W2-029 | Gap | No Voice work test covers a Runtime `accepted: false` steer result or finalizing turn |
 | W2-030 | Partial | `packages/voice/test/desktop/test/live-work-provider-integration.test.mjs` asserts the user message and `voiceOrigin` reach the AgentHost Runtime prompt; `packages/agent-host/src/agent-host.test.ts` covers a queued voice-provenance turn, but persistence through the production registered handler is not asserted in the same flow |
@@ -59,17 +59,17 @@ called out where relevant.
 | W2-038 | Gap | No test verifies graceful stop reports “requested” before authoritative terminal state |
 | W2-039 | Partial | `packages/agent-runtime/src/turn-target.test.ts` proves exact-target rejection; an immediate-abort race through the active-run owner is not covered end to end |
 | W2-040 | Gap | No test races a slow new-work classifier against a later accepted stop request |
-| W2-041 | Direct | `packages/host-runtime/src/live-work/coordinator.test.ts` — “deduplicates the same provider request and rejects parameter conflicts” |
+| W2-041 | Direct | `packages/voice/src/live-work/coordinator.test.ts` — “deduplicates the same provider request and rejects parameter conflicts” |
 | W2-042 | Direct | Same coordinator case asserts changed parameters under one provider ID are rejected |
 | W2-043 | Gap | No test distinguishes a user-confirmed repeat from an accidental duplicate request |
 | W2-044 | Gap | No test resolves concurrent classifiers in reverse order and asserts admission ordering |
-| W2-045 | Direct | `packages/host-runtime/src/live-work/coordinator.test.ts` — “keeps a terminal event that arrives before submit returns” |
+| W2-045 | Direct | `packages/voice/src/live-work/coordinator.test.ts` — “keeps a terminal event that arrives before submit returns” |
 | W2-046 | Partial | `packages/agent-host/src/agent-host.test.ts` — “queues behind an active turn, drains in order, and aliases runtime ids”; Voice operation updates and single feedback are not part of that assertion |
-| W2-047 | Direct | `packages/host-runtime/src/live-work/coordinator.test.ts` — “bounds an unresolved dispatch and reconciles it without resubmitting”; `packages/agent-host/src/agent-host.test.ts` — “reconciles only the exact session, operation, and user-message identity” |
-| W2-048 | Partial | `packages/host-runtime/src/live-work/operation-ledger.test.ts` — “preserves all accepted identities up to the call limit”; process restart/replay behavior is not tested in the same case |
-| W2-049 | Direct | `packages/host-runtime/src/live-work/context.test.ts` — “never includes transcript or prior voice input while sharing is disabled” |
-| W2-050 | Direct | `packages/host-runtime/src/live-work/context.test.ts` — “shares only bounded plain user and assistant text when explicitly enabled” |
-| W2-051 | Partial | `packages/host-runtime/src/live-work/context.test.ts` bounds context and preserves the instruction; a long-Unicode UTF-8 boundary case is not explicit |
+| W2-047 | Direct | `packages/voice/src/live-work/coordinator.test.ts` — “bounds an unresolved dispatch and reconciles it without resubmitting”; `packages/agent-host/src/agent-host.test.ts` — “reconciles only the exact session, operation, and user-message identity” |
+| W2-048 | Partial | `packages/voice/src/live-work/operation-ledger.test.ts` — “preserves all accepted identities up to the call limit”; process restart/replay behavior is not tested in the same case |
+| W2-049 | Direct | `packages/voice/src/live-work/context.test.ts` — “never includes transcript or prior voice input while sharing is disabled” |
+| W2-050 | Direct | `packages/voice/src/live-work/context.test.ts` — “shares only bounded plain user and assistant text when explicitly enabled” |
+| W2-051 | Partial | `packages/voice/src/live-work/context.test.ts` bounds context and preserves the instruction; a long-Unicode UTF-8 boundary case is not explicit |
 | W2-052 | Gap | No test puts a critical negation beyond the instruction-size limit and asserts rejection |
 | W2-053 | Partial | `packages/agent-host/src/agent-host.test.ts` — “reconciles only a matching optimistic user item and ignores duplicate, unknown and wrong-turn acknowledgements”; typed-input context projection is not covered |
 | W2-054 | Partial | `packages/agent-host/src/agent-host.test.ts` covers voice provenance and duplicate acknowledgements; a Voice-origin echo producing zero new candidate is not tested |
@@ -78,11 +78,11 @@ called out where relevant.
 | W2-057 | Partial | `packages/agent-host/src/agent-host.test.ts` — “provides live work state without reading transcript history”; disagreement with a false Renderer running flag is not simulated |
 | W2-058 | Partial | `packages/agent-host/src/agent-host.test.ts` maps message/tool events and turn terminals separately; no Voice feedback test asserts tool/message/subagent completion alone cannot settle a work operation |
 | W2-059 | Partial | AgentHost tests cover completed, interrupted, and failed turn events separately; a single Live work projection matrix for failed/interrupted/canceled is absent |
-| W2-060 | Direct | `packages/host-runtime/src/live-work/result-summary.test.ts` — “uses an honest status fallback when no final assistant message exists” |
-| W2-061 | Direct | `packages/host-runtime/src/live-work/result-summary.test.ts` — “uses only the latest assistant message from the exact terminal turn”; `packages/voice/test/desktop/test/live-work-production-composition.test.mjs` delays final-message visibility until a bounded production Bridge reread |
+| W2-060 | Direct | `packages/voice/src/live-work/result-summary.test.ts` — “uses an honest status fallback when no final assistant message exists” |
+| W2-061 | Direct | `packages/voice/src/live-work/result-summary.test.ts` — “uses only the latest assistant message from the exact terminal turn”; `packages/voice/test/desktop/test/live-work-production-composition.test.mjs` delays final-message visibility until a bounded production Bridge reread |
 | W2-062 | Direct | `packages/voice/test/desktop/test/live-voice-service.test.mjs` — “a shared terminal turn produces one feedback item and updates every linked operation” |
 | W2-063 | Direct | `packages/voice/test/desktop/test/live-voice-service.test.mjs` — “work feedback waits for a quiet window and reports local delivery separately from task execution” |
-| W2-064 | Direct | `packages/host-runtime/src/live-work/feedback-scheduler.test.ts` covers playback/user idle, silent mode, explicit queries, speech gap, and coalescing |
+| W2-064 | Direct | `packages/voice/src/live-work/feedback-scheduler.test.ts` covers playback/user idle, silent mode, explicit queries, speech gap, and coalescing |
 | W2-065 | Partial | `packages/agent-host/src/approvals.test.ts` exercises the existing approval broker; a voice-origin task waiting on the original approval UI is not integrated |
 | W2-066 | Gap | No Live work test covers immediate task requests in Plan/Goal sessions |
 | W2-067 | Gap | No test proves spoken approval text cannot resolve a Plan/Goal or tool permission request |
@@ -91,15 +91,15 @@ called out where relevant.
 | W2-070 | Gap | No test explicitly disables the MCP HTTP server while exercising the internal work port |
 | W2-071 | Partial | `packages/voice-runtime/src/live/protocol.test.ts` rejects extra `sessionId` arguments; a generic desktop-action whitelist attack is not covered |
 | W2-072 | Gap | No test independently invalidates Live and coding credentials while an accepted task is running |
-| W2-073 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “lists session choices and opens only a call-scoped selection reference”; page-size and secret/path exclusion are not all asserted there |
+| W2-073 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “lists session choices and opens only a call-scoped selection reference”; page-size and secret/path exclusion are not all asserted there |
 | W2-074 | Partial | `packages/voice/test/desktop/test/live-work-operations.test.mjs` covers opaque-reference panel actions; duplicate-label resolution is not explicitly asserted |
 | W2-075 | Direct | `packages/voice/test/desktop/test/live-work-scope.test.mjs` — “selection references are opaque, call-scoped, short-lived, and removed with the call” |
-| W2-076 | Direct | `packages/host-runtime/src/live-work/coordinator.test.ts` — “lists session choices and opens only a call-scoped selection reference”; active work binding is kept by the work-scope implementation |
-| W2-077 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “creates only a project choice and keeps the active call's bound session unchanged”; default model/permission preservation is not asserted |
-| W2-078 | Partial | `packages/host-runtime/src/live-work/context.test.ts` verifies opaque references without project paths; arbitrary project-path submission rejection is not tested at the Host boundary |
+| W2-076 | Direct | `packages/voice/src/live-work/coordinator.test.ts` — “lists session choices and opens only a call-scoped selection reference”; active work binding is kept by the work-scope implementation |
+| W2-077 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “creates only a project choice and keeps the active call's bound session unchanged”; default model/permission preservation is not asserted |
+| W2-078 | Partial | `packages/voice/src/live-work/context.test.ts` verifies opaque references without project paths; arbitrary project-path submission rejection is not tested at the Host boundary |
 | W2-079 | Partial | The coordinator create-selection test keeps the active call binding unchanged; no test covers the complete create-then-explicit-new-call user flow |
 | W2-080 | Gap | No test covers explicit target reconnection, old pending-candidate withdrawal, and old accepted-task retention together |
-| W2-081 | Partial | `packages/host-runtime/src/live-work/coordinator.test.ts` — “does not dispatch a classifier result after the work call closes”; microphone release is tested separately in the service suite |
+| W2-081 | Partial | `packages/voice/src/live-work/coordinator.test.ts` — “does not dispatch a classifier result after the work call closes”; microphone release is tested separately in the service suite |
 | W2-082 | Gap | No test ends Live after accepted work and proves the real AgentHost operation/queue continues |
 | W2-083 | Partial | `packages/voice-runtime/src/live/protocol.test.ts` parses Gemini tool-call cancellation; adapter behavior before versus after work admission is not tested |
 | W2-084 | Gap | No automated test covers lock/hide lifecycle cleanup while accepted work remains active |
