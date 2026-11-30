@@ -11,11 +11,9 @@ import { IconClose } from "./icons";
 
 export function ReleaseNotesDialog({
   currentVersion,
-  availableVersion,
   onClose,
 }: {
   currentVersion?: string;
-  availableVersion?: string;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -30,7 +28,6 @@ export function ReleaseNotesDialog({
   );
   const entries = loadedCatalog?.locale === locale ? loadedCatalog.entries : null;
   const normalizedCurrent = normalizeChangelogVersion(currentVersion);
-  const normalizedAvailable = normalizeChangelogVersion(availableVersion);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,14 +138,13 @@ export function ReleaseNotesDialog({
         <div className="release-notes-list selectable">
           {entries ? (
             entries.map((entry) => {
-            const isAvailable = entry.version === normalizedAvailable;
             const isCurrent = entry.version === normalizedCurrent;
             return (
               <article
                 key={entry.version}
                 className={cx(
                   "release-notes-version",
-                  (isAvailable || isCurrent) && "is-highlighted",
+                  isCurrent && "is-highlighted",
                 )}
                 data-release-version={entry.version}
               >
@@ -166,9 +162,6 @@ export function ReleaseNotesDialog({
                     ) : null}
                   </div>
                   <div className="release-notes-badges">
-                    {isAvailable ? (
-                      <Badge tone="success">{t("updates.availableBadge")}</Badge>
-                    ) : null}
                     {isCurrent ? (
                       <Badge>{t("updates.currentBadge")}</Badge>
                     ) : null}

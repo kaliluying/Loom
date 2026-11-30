@@ -849,8 +849,8 @@ system while preserving their different data ownership:
   the system browser. Electron Main owns the URL (`pi-desktop/app/openFeedback`),
   prefills app version, OS, and environment from Main-owned version info, and
   never accepts a renderer-supplied destination (D313 / ADR 0157)
-- Updates row with the current delivery state and one applicable action:
-  Check for updates, View release, or Restart to update
+- Release notes opens the bundled, localized release history in newest-first
+  order and marks the installed version when it has a catalog entry.
 - **Developer** card:
   - developer mode is off unless the optional persisted
     `AppSettings.developerMode` value is `true`
@@ -861,19 +861,6 @@ system while preserving their different data ownership:
   - disabling developer mode closes an open console and disables or removes
     every entry point; Settings search indexes the card, switch, and console
     action
-- The Updates row always exposes a Release notes action. It opens a modal
-  containing the complete shipped stable changelog in newest-first order,
-  localized to the product language and marking the current and available
-  versions when present
-- When an update is available, downloading, or downloaded and Main attached
-  localized product notes, the Updates row shows a compact "What's new"
-  list under the status text (same notes as the ambient banner; D164). The
-  full-history modal remains available when the app is up to date or update
-  checks are disabled in development
-- Dismissing an update applies to that version across restarts. In-app
-  dismissal cancels an active download and prevents install-on-quit; discovery
-  continues, and a newer version clears the dismissal and resumes automatic
-  delivery.
 
 ## 3. Navigation rules
 

@@ -19,7 +19,7 @@ for the supported macOS/Linux Desktop path.
 
 | Process | Owns |
 |---|---|
-| Electron Main | window lifecycle, cross-platform tray integration, IPC fan-in/out, child process supervision, fixed-feed app update lifecycle |
+| Electron Main | window lifecycle, cross-platform tray integration, IPC fan-in/out, child process supervision |
 | Renderer | UI only |
 | Python Host | local SQLite, sessions, tools, permissions, Plan/Goal artifacts, shell catalog, plugin host services, and secrets adapters |
 | Node pi sidecar | pi agent loop, provider streaming, tool-call planning |
@@ -28,8 +28,8 @@ for the supported macOS/Linux Desktop path.
 
 Boot begins with a single-instance lock. One data directory admits exactly one
 app process: Python Host owns its private SQLite database exclusively (D002), Electron main owns
-the persistence outbox and the log tree beside it, and the tray, the global
-launcher shortcut, and the updater are singletons of the running desktop. A
+the persistence outbox and the log tree beside it, and the tray and the global
+launcher shortcut are singletons of the running desktop. A
 launch that does not take the lock quits before it creates a window, a tray, a
 log line, or a child process; the instance that holds the lock restores and
 focuses its main window from `second-instance`, recreating a window that was
@@ -241,8 +241,7 @@ retains the lifecycle boundary whenever the local log write succeeds.
    flush/close its DB. Terminal writes use a bounded wait of 2 s; a timeout logs
    `quit before event persistence settled` and allows quit to proceed.
 7. Stop Python Host
-8. Dispose update polling
-9. Close windows / exit
+8. Close windows / exit
 
 A quit that runs out of its budget logs `quit before streaming replies settled`
 and proceeds; the next host boot promotes whatever checkpoint remains. An
@@ -257,8 +256,8 @@ native taskbar transition and keep the process alive; clicking the Windows
 focused taskbar button uses the same transition and keeps the taskbar entry,
 while clicking it again restores/focuses the same window. macOS native
 minimize remains tray-resident. The tray owns restore/focus for tray-hidden
-windows and an explicit Quit action. Quit from the tray, the existing close
-path, or an update install still enters the normal shutdown sequence above;
+windows and an explicit Quit action. Quit from the tray or existing close
+path enters the normal shutdown sequence above;
 destroying the tray happens during `before-quit` so shutdown cannot be
 intercepted by a stale shell affordance.
 
@@ -270,14 +269,6 @@ Because macOS only emits Electron's `activate` for a Dock reopen, Main also
 restores a tray-hidden window from `did-become-active` when no window is
 visible, which covers Cmd+Tab and App Exposé without pulling the main window in
 front of the launcher or a plugin panel (ADR 0086).
-
-`updates/install` invokes Electron's quit-and-install path only after an update
-reaches `downloaded`. Electron still emits `before-quit`, so the normal
-sidecar/host shutdown sequence runs before the updater replaces the app.
-
-Desktop update delivery is available only on the supported macOS/Linux package
-lanes. The local Windows installer and portable package paths are not part of
-the product topology.
 
 ## 6. Dev vs release
 
@@ -309,14 +300,7 @@ the product topology.
   pure-JS helpers it calls without changing process or protocol ownership
 - renderer dependencies ship through Vite output rather than duplicate raw
   package trees; no interactive PTY native module is packaged
-- packaged builds use the Main-owned update controller and a persisted
-  per-install `updatePreference`. Automatic mode keeps the existing in-app
-  download/install flow on supported packages; Manual mode checks the fixed
-  stable feed without starting downloads or installing on quit, and reminds
-  once per available version. Defaults are Automatic for packaged macOS and
-  Linux AppImage; packages without automatic-install support default to Manual.
-  Preference and last-reminded version use the
-  existing host-owned app settings JSON.
+- To upgrade the desktop app, install a newer release package.
 
 ## 8. Acceptance
 

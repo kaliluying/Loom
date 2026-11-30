@@ -1,5 +1,7 @@
 # Decisions Log
 
+Application-update decisions below are historical. See [Desktop Releases Without an Application Updater](../../adr/desktop-releases-without-updater.md) for current behavior.
+
 > Baseline delta: `0.3.0` → `0.4.22`
 > Date: `2026-10-08`
 > Status: Accepted for implementation

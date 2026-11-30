@@ -41,6 +41,7 @@ Each ADR includes:
 | scheduled-desktop-automations | [Desktop automation scheduling](scheduled-desktop-automations.md) | Accepted for implementation |
 | subagent-model-fallback | [Ordered subagent model fallback](subagent-model-fallback.md) | Accepted for implementation |
 | subagent-model-opt-in | [Separate Subagent Model Opt-In from Definition Pins](subagent-model-opt-in.md) | Accepted for implementation |
+| desktop-releases-without-updater | [Desktop Releases Without an Application Updater](desktop-releases-without-updater.md) | Accepted |
 | 0001 | Use Electron as the desktop shell | Accepted |
 | 0002 | Use the pi Agent Harness as the kernel | Accepted |
 | 0003 | Hybrid runtime — Rust host core + Node pi agent sidecar | Superseded in part |
@@ -62,7 +63,7 @@ Each ADR includes:
 | 0019 | Work panel subsystems (embedded browser, git review, file browsing) | Superseded in part by 0108 |
 | 0020 | Configuration provider studio | Accepted |
 | 0021 | Platform application chrome | Superseded in part by 0025 |
-| 0022 | Application Update Delivery | Accepted |
+| 0022 | [Application Update Delivery](0022-application-update-delivery.md) | Superseded by [Desktop Releases Without an Application Updater](desktop-releases-without-updater.md) |
 | 0023 | Independent Conversation Session Fork | Accepted |
 | 0024 | Composer Slash Commands and @ File References | Accepted |
 | 0025 | Keep Application Menus out of Windows/Linux Windows | Accepted |

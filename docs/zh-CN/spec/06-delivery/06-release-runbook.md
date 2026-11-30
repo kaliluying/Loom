@@ -176,17 +176,14 @@ GitHub Release 工作流程启动所有本机平台运行程序，无需
 
 macOS 矩阵使用 arm64 的 `macos-15` 和 Intel x64 的
 `macos-15-intel`。每个作业验证 `uname -m`，向 electron-builder 传入匹配
-的 `--arm64` 或 `--x64`，并在同一本机运行器上验证 Python Host 包。每个架构的 `latest-mac.yml` 会在上传前重命名，
-发布作业下载两个工件后再合并为一个更新源。
+的 `--arm64` 或 `--x64`，并在同一本机运行器上验证 Python Host 包。
 
 共享的 electron-builder 配置在 macOS 平台级别为 ZIP 应用带架构后缀的命名模板，
 并在 DMG 目标级别覆盖该模板。两个公开架构都会明确可见：arm64 通道发布
 `PI-Desktop-<version>-arm64.dmg` 和 `PI-Desktop-<version>-arm64-mac.zip`，
 Intel x64 通道发布 `PI-Desktop-<version>-x64.dmg` 和
 `PI-Desktop-<version>-x64-mac.zip`。这同时适用于未签名、已签名和本地 macOS
-通道，并确保每个按架构生成的更新源都会引用带架构后缀的工件名及其匹配校验和。
-上传前，每个 macOS 运行器必须恰好生成一个带架构后缀的 DMG 和 ZIP（包括
-blockmap），任何无后缀或架构错误的 macOS 工件都会使发布失败。
+通道。上传前，每个 macOS 运行器必须恰好生成一个带架构后缀的 DMG 和 ZIP。
 
 DMG 使用带品牌视觉的 720×440 背景，只展示拖入 Applications 的双图标安装手势。
 窗口里只有应用和 Applications 链接。
@@ -199,7 +196,7 @@ macOS ZIP 在安装包根目录包含 `PI-Desktop.app`。DMG 和 ZIP 都不附�
 
 对于 app 票据，当设置 `PI_STAPLER_MAX_ATTEMPTS` 时，签名看门狗会注入临时 `xcrun` shim。它只重试确切的 `stapler staple` 操作，最多总计六次、间隔 10 秒；`notarytool` 和其他 `xcrun` 命令会原样透传。electron-notarize 仅会在 Apple 接受 app 提交后调用该命令。DMG 脚本会在其单独提交被接受后执行自己的有界重试。任一重试耗尽都会让作业失败；工件验证仍要求 app 和 DMG 都包含有效的装订票据。
 
-DMG、ZIP、AppImage、deb、rpm、块图和更新程序提要输出已
+DMG、ZIP、AppImage、deb 和 rpm 已
 压缩或压缩不敏感。因此，工作流程会上传它们的
 发布作业之前压缩级别为零的临时操作工件
 组装 GitHub 版本。Linux 运行器还会在上传前
@@ -208,9 +205,7 @@ DMG、ZIP、AppImage、deb、rpm、块图和更新程序提要输出已
 `PI-Desktop-<version>-linux-<arch>.asar` 资产。这保留了 Linux 安装器用于
 以系统 Electron 下游重新打包时使用的那份确切归档。
 
-Linux 更新源带上它们所构建的架构：x64 为 `latest-linux.yml`，arm64 为
-`latest-linux-arm64.yml`。这正是 `electron-updater` 在对应架构上请求的通道文件，
-因此某条通道若缺少自己的更新源，会在上传前就失败。
+发布流程只上传安装包和 Linux ASAR。
 
 ### 4.4 CNB 镜像触发
 
@@ -228,8 +223,7 @@ https://cnb.cool/aixk/Pi-Desktop 拉取的用户使用。
 - 使用仓库密钥 `CNB_MIRROR_TOKEN`（已配置）；密钥为空时失败退出
 - 用 `jq` 构造 JSON，避免手动运行时标签缺失导致空的 `MIRROR_TAGS`
 
-若 CNB 流水线幂等，对同一标签重跑是安全的。它不会重新构建桌面产物，
-也不会改写 electron-updater 更新源。
+若 CNB 流水线幂等，对同一标签重跑是安全的。它复用已发布的桌面产物。
 
 ### 4.5 GitHub Actions 中的 macOS 签名密钥
 
@@ -465,7 +459,7 @@ project/Temporary 使用消息加会话图标创建控件。
 ## 6. 本机运行器发布包
 
 该存储库为每个发布目标公开本机运行器构建命令。
-每个打包命令捆绑 Python Host、代理运行时和 Electron 应用程序。D126/D285/D603 标签工作流程发布这些输出及其电子更新程序清单。在该目标操作系统上运行目标命令：
+每个打包命令捆绑 Python Host、代理运行时和 Electron 应用程序。标签工作流程发布这些安装包。在该目标操作系统上运行目标命令：
 
 ```text
 macOS Apple Silicon: pnpm --filter @pi-desktop/desktop run dist:mac -- --arm64
@@ -509,7 +503,7 @@ electron PI-Desktop-<version>-linux-<arch>.asar
 
 ## 7. 已知限制
 
-- Linux deb/rpm 仍保持通知和链接更新模式。打包的 macOS 和 Linux AppImage 使用应用内 `electron-updater`。
+- 更新桌面应用需手动安装新版本的安装包。
 - Linux x64 和 arm64 包在 Ubuntu 22.04 上构建（本机 `ubuntu-22.04` 和
   `ubuntu-22.04-arm` 运行器）。打包的 Python Host 运行时需要 glibc 2.35
   或更高版本（Ubuntu 22.04、Debian 12、Fedora 36+）；低于此版本时，启动流程会在
@@ -518,4 +512,4 @@ electron PI-Desktop-<version>-linux-<arch>.asar
   `@picovoice/pvrecorder-node` 按 `/proc/cpuinfo` 的 CPU part 判定 Linux
   arm64。语音转写（`transcribe-cpp` 随附 `linux-arm64-cpu-vulkan` 包）以及
   其余所有功能在任何 arm64 Linux 设备上都可用。
-- 回滚、分阶段部署和预发布渠道政策仍是开放的发布工作。现有未签名 macOS 安装可能需要先手动安装一次已签名 DMG，之后应用内更新才能成功。
+- 回滚、分阶段部署和预发布渠道政策仍是开放的发布工作。

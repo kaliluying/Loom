@@ -173,17 +173,6 @@ test("the release matrix ships native Linux x64 and arm64 lanes", () => {
     releaseWorkflowSource,
     /name: Verify native runner architecture[\s\S]*?if: matrix\.runner_arch/,
   );
-  // electron-builder already names each Linux lane's feed after its own
-  // architecture (`latest-linux.yml` on x64, `latest-linux-arm64.yml` on
-  // arm64) — the names electron-updater requests — so the lanes cannot
-  // overwrite each other's feed during the publish merge, and the lane
-  // verifies the name it will publish instead of renaming it.
-  assert.match(
-    releaseWorkflowSource,
-    /name: Verify the Linux update feed[\s\S]*?feed="apps\/desktop\/release\/\$\{\{ matrix\.feed \}\}"/,
-  );
-  assert.match(releaseWorkflowSource, /feed: latest-linux\.yml/);
-  assert.match(releaseWorkflowSource, /feed: latest-linux-arm64\.yml/);
 });
 
 test("the Linux package config lets the workflow choose the architecture", () => {
@@ -245,11 +234,6 @@ test("release matrix packages both native macOS architectures", () => {
     /name: Verify macOS artifact names[\s\S]*?Expected exactly one[\s\S]*?Unexpected unlabelled or wrong-architecture macOS artifact/,
     "macOS publication rejects ambiguous artifact names",
   );
-  assert.match(
-    releaseWorkflowSource,
-    /latest-mac-\$\{\{ matrix\.arch \}\}\.yml/,
-  );
-  assert.match(releaseWorkflowSource, /Merge macOS updater metadata[\s\S]*?ruby/);
 });
 
 test("macOS release signing is required on tag pushes", () => {

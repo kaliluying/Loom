@@ -192,8 +192,6 @@ const CONTROL_OPERATION_SPECS: OperationSpec[] = [
   spec("appGetOnboarding", "app/getOnboarding", "Read onboarding state.", "read", []),
   spec("appDismissOnboarding", "app/dismissOnboarding", "Dismiss onboarding.", "write", []),
   spec("systemFontsList", "app/systemFonts", "List installed system fonts.", "read", []),
-  spec("updatesGetState", "updates/getState", "Read application update state.", "read", []),
-  spec("updatesCheck", "updates/check", "Check for application updates.", "write", []),
   spec("notificationList", "notification/list", "List durable notifications.", "read", []),
   spec("notificationMarkRead", "notification/markRead", "Mark one notification as read.", "write", ["id"]),
   spec("notificationMarkAllRead", "notification/markAllRead", "Mark all notifications as read.", "write", []),

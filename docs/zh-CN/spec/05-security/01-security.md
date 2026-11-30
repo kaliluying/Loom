@@ -151,31 +151,10 @@ MCP 市场只接受无凭据的公网 HTTPS 源和目录端点。Main 在每一�
   直接 Node 访问，因此市场插件必须被视为不受限制
   用户特权代码，直到实现功能沙箱。
 
-## 7. 应用程序更新安全性（D120）
+## 7. 桌面安装包发布
 
-- Electron 主要拥有 `electron-updater`；渲染器 IPC 无法提供或
-  覆盖修复的 HTTPS GitHub owner/repository 或发布 URL。
-- 更新程序强制使用 `allowPrerelease = false`，因此发现始终使用
-  GitHub 的最新稳定版本而不是同通道预发布 pin。
-- Feed 清单将工件与电子构建器哈希绑定。一个错误，
-  无法安装提要、哈希不匹配或无效的更新程序状态。
-- 打包的 macOS 和 Linux AppImage 从 GitHub Releases 源应用内下载并安装。Linux deb/rpm 只检测新版本并打开固定发布页。本地 Windows Desktop 打包不支持。
-- D126 标签版本发布 macOS 和 Linux Desktop 工件及其更新清单，。macOS 标签工件在上传前完成 Developer ID 签名、公证和装订；回滚和分阶段推出仍是发布后续工作。
-- 客户端不携带 GitHub 令牌。私人或其他无法访问的提要
-  关闭失败；自动故障保持在环境状态，显式检查会暴露
-  错误。
-- 未签名 macOS 分发包为可信来源保留范围明确的首次启动兜底路径。DMG 是双图标安装，
-  不再放入该说明。ZIP 安装包包含文本说明和可执行助手：它只搜索
-  `/Applications/PI-Desktop.app` 和 `~/Applications/PI-Desktop.app`，并在删除前先校验
-  `CFBundleIdentifier=net.aiuo.pi-desktop`，再删除唯一的 `com.apple.quarantine` 属性并
-  打开应用。它不接受任意路径，不提升权限，也不替代 Developer ID 签名或公证。说明给出
-  手动的 `com.apple.quarantine` 命令，并说明已签名/公证版本无需执行。
-- 本地化产品“新增内容”文本 (D164/D345) 在 Main 中从
-  已发布变更日志目录并附加到 `UpdateState.releaseNotes`。的
-  渲染器无法提供注释 URL、提要或远程主体；缺少目录
-  条目只是省略了该部分。
-- 开发者 ID + 公证通道仍记录在
-  [发布运行手册](/zh-CN/spec/06-delivery/06-release-runbook)。
+- 桌面客户端不检查或安装应用更新。设置中的发版日志来自随包提供的目录，可离线浏览。
+- GitHub 标签发布的 macOS 安装包按[发布运行手册](../06-delivery/06-release-runbook.md)执行 Developer ID 签名、公证和装订。
 
 ## 8. 本地 MCP 控制面
 

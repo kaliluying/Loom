@@ -226,35 +226,12 @@ transport. Existing encrypted credentials and backups remain stored in place.
   direct Node access, so marketplace plugins must be treated as unrestricted
   user-privileged code until capability sandboxing is implemented.
 
-## 7. Application update security (D120)
+## 7. Desktop installer releases
 
-- Electron Main owns `electron-updater`; renderer IPC cannot provide or
-  override the fixed HTTPS GitHub owner/repository or releases URL.
-- The updater forces `allowPrerelease = false` so discovery always uses
-  GitHub's latest stable release rather than a same-channel prerelease pin.
-- Feed manifests bind artifacts with electron-builder hashes. An error,
-  unavailable feed, hash mismatch, or invalid updater state must not install.
-- Packaged macOS, Windows NSIS, and Linux AppImage download and install in-app
-  from the GitHub Releases feed. Linux deb/rpm and Windows ZIP detect a
-  release and open the fixed releases page. Legacy Windows portable
-  executables remain manual when `PORTABLE_EXECUTABLE_FILE` is present.
-- D126 tag releases publish macOS and Linux Desktop artifacts with their
-  update manifests. macOS
-  tag artifacts are Developer ID-signed, notarized, and stapled before upload;
-  rollback and staged-rollout qualification remain release follow-ups.
-- The client carries no GitHub token. A private or otherwise unreachable feed
-  fails closed; automatic failures stay ambient and explicit checks expose the
-  error.
-- Neither macOS DMG nor ZIP ships first-launch guidance or an executable
-  quarantine-clearing helper. GitHub tag artifacts remain Developer ID-signed,
-  notarized, and stapled; opt-in unsigned builds are debug artifacts and do not
-  imply Gatekeeper qualification.
-- Localized product "what's new" text (D164/D345) is selected in Main from the
-  shipped changelog catalog and attached to `UpdateState.releaseNotes`. The
-  renderer cannot supply a notes URL, feed, or remote body; missing catalog
-  entries simply omit the section.
-- The Developer ID + notarization lane remains documented in the
-  [release runbook](../06-delivery/06-release-runbook.md).
+- The desktop client has no application update checks or installer execution.
+  Settings reads release notes from the bundled catalog and works offline.
+- macOS tag artifacts are Developer ID-signed, notarized, and stapled as
+  described in the [release runbook](../06-delivery/06-release-runbook.md).
 
 ## 8. Local MCP control plane
 

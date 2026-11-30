@@ -24,25 +24,18 @@ let settings = {
   developerMode: false,
   networkProxy: { mode: "custom", url: "socks5://10.0.0.8:1080" },
 };
-let updateState = {
-  mode: "in-app",
-  preference: "automatic",
-  defaultPreference: "automatic",
-  automaticSupported: true,
-  manualReminder: false,
-  status: "available",
-  currentVersion: "0.15.8",
-  availableVersion: "0.15.9",
-  releasesUrl: "https://github.com/vastsa/PI-Desktop/releases/latest",
+const updateChannels = [];
+const recordUpdateChannel = (channel) => {
+  if (channel.startsWith("pi-desktop/updates/")) updateChannels.push(channel);
 };
-const updateStateListeners = new Set();
 window.piDesktop = {
   platform: "darwin",
-  on(channel, listener) {
-    if (channel === IPC.event.updatesState) updateStateListeners.add(listener);
-    return () => updateStateListeners.delete(listener);
+  on(channel) {
+    recordUpdateChannel(channel);
+    return () => {};
   },
   async invoke(channel, input) {
+    recordUpdateChannel(channel);
     let data;
     switch (channel) {
       case IPC.invoke.pluginScenicThemesDestinations: data = destinations; break;
@@ -50,19 +43,10 @@ window.piDesktop = {
       case IPC.invoke.settingsSet:
         settings = input;
         data = settings;
-        if (settings.updatePreference === "automatic" || settings.updatePreference === "manual") {
-          updateState = {
-            ...updateState,
-            preference: settings.updatePreference,
-            mode: settings.updatePreference === "automatic" ? "in-app" : "manual",
-          };
-          for (const listener of updateStateListeners) listener(updateState);
-        }
         break;
       case IPC.invoke.providersList: data = { providers: [] }; break;
       case IPC.invoke.sessionList: data = { sessions: [] }; break;
       case IPC.invoke.appGetOnboarding: data = {}; break;
-      case IPC.invoke.updatesGetState: data = updateState; break;
       case IPC.invoke.commandShellList: data = { choices: [], effective: null }; break;
       default: throw new Error(`Unexpected fixture IPC: ${channel}`);
     }
@@ -80,7 +64,7 @@ await i18n.use(initReactI18next).init({
   },
   interpolation: { escapeValue: false },
 });
-useAppStore.setState({ settings, settingsTab: "ai", page: "settings" });
+useAppStore.setState({ settings, settingsTab: "ai", page: "settings", version: { version: "0.21.0" } });
 initLanguageSync();
 const root = createRoot(document.getElementById("root"));
 flushSync(() => root.render(<SettingsPage />));
@@ -121,49 +105,27 @@ async function scroll() {
   assert(pane().scrollTop > 0, "Destination must be scrollable for this check");
   return pane().scrollTop;
 }
-async function exerciseUpdatePreference() {
+async function exerciseLocalReleaseNotes() {
   await select("Info");
-  await settle();
-  const trigger = () => document.querySelector('button[aria-label="Update behavior"]');
-  assert(trigger() instanceof HTMLButtonElement, "Update behavior selector must render");
-  assert(trigger().textContent?.includes("Automatic"), "Installed package defaults to Automatic");
-  const updateActionLabels = [...document.querySelectorAll(".about-update-actions button")]
-    .map((button) => button.textContent?.trim() ?? "");
-  assert(
-    updateActionLabels.some((label) => label.includes("Check for updates")),
-    `Automatic mode keeps the existing update check action: ${updateActionLabels.join(", ")}`,
+  assert(!pane().textContent?.includes("Check for updates"), "Info must omit the update check");
+  assert(!pane().textContent?.includes("Update behavior"), "Info must omit the update preference");
+  const trigger = [...pane().querySelectorAll("button")]
+    .find((button) => button.textContent?.trim() === "Release notes");
+  assert(trigger, "Info must still offer Release notes");
+  trigger.focus();
+  flushSync(() => trigger.click());
+  const currentRelease = () => document.querySelector(
+    '[role="dialog"] [data-release-version="0.21.0"]',
   );
-
-  async function choosePreference(label, value) {
-    const selectTrigger = trigger();
-    assert(selectTrigger instanceof HTMLButtonElement, "Update selector trigger must remain mounted");
-    flushSync(() => selectTrigger.click());
-    await settle();
-    const option = [...document.querySelectorAll('[role="option"]')]
-      .find((candidate) => candidate.textContent?.trim() === label);
-    assert(option instanceof HTMLButtonElement, `Missing update preference option: ${label}`);
-    flushSync(() => option.click());
-    await settle();
-    assert(settings.updatePreference === value, `${label} preference must persist through settings IPC`);
-    assert(useAppStore.getState().settings?.updatePreference === value, `${label} preference must update the renderer store`);
-    assert(updateState.preference === value, `${label} preference must update the shared update state`);
-  }
-
-  await choosePreference("Manual", "manual");
-  assert(trigger().textContent?.includes("Manual"), "Manual must become the selected value");
-  assert(
-    [...document.querySelectorAll(".about-update-actions button")]
-      .some((button) => button.textContent?.includes("View release")),
-    "Manual mode must offer the release page for an available version",
-  );
-
-  await select("AI");
-  await select("Info");
-  await settle();
-  assert(trigger().textContent?.includes("Manual"), "Manual preference must survive leaving and reopening Info");
-  await choosePreference("Automatic", "automatic");
-  assert(trigger().textContent?.includes("Automatic"), "Automatic must be selectable again");
-  return { updatePreference: settings.updatePreference, updateMode: updateState.mode };
+  const deadline = performance.now() + 5_000;
+  while (!currentRelease()?.querySelector("li") && performance.now() < deadline) await frame();
+  assert(currentRelease()?.querySelector("li")?.textContent?.trim(), "The installed version must show bundled release notes");
+  assert(currentRelease().textContent?.includes("Current"), "The installed version must be marked current");
+  flushSync(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  assert(!document.querySelector(".release-notes-dialog"), "Escape must close the release notes");
+  assert(document.activeElement === trigger, "Closing release notes must restore focus to the trigger");
+  assert(updateChannels.length === 0, `Info must never access updater IPC: ${updateChannels.join(", ")}`);
+  return { localReleaseNotes: true, updateChannels };
 }
 
 async function exerciseBrazilianPortuguese() {
@@ -313,7 +275,7 @@ window.settingsScrollProbe = async () => {
     assert(pane().scrollTop > 0, "Search within the active tab must still locate its row");
     checks.push({ theme, ok: true });
   }
-  checks.push(await exerciseUpdatePreference());
+  checks.push(await exerciseLocalReleaseNotes());
   checks.push(await exerciseBrazilianPortuguese());
   return { ok: true, checks };
 };

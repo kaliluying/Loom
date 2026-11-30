@@ -56,7 +56,7 @@ import {
   SettingsCard,
   SettingsRow,
 } from "./primitives";
-import { AgentInstructionsSection, UpdatesRow } from "./agent-sections";
+import { AgentInstructionsSection, ReleaseNotesRow } from "./agent-sections";
 import { CloseBehaviorSection, DeveloperSection } from "./developer-sections";
 import { PluginScenicThemesDestination } from "../../components/settings/PluginScenicThemesDestination";
 import { StorageSettingsSection } from "./StorageSettingsSection";
@@ -180,7 +180,7 @@ export function SettingsPage() {
     const tryFind = (attempt: number) => {
       if (cancelled) return;
       const titles = document.querySelectorAll<HTMLElement>(
-        ".settings-content .settings-row-title, .settings-content .settings-card-heading, .settings-content .about-update-title",
+        ".settings-content .settings-row-title, .settings-content .settings-card-heading",
       );
       const match = [...titles].find(
         (node) => node.textContent?.trim() === target,
@@ -639,12 +639,8 @@ export function SettingsPage() {
                   protocol {version?.protocolVersion} · host {version?.hostVersion}
                 </div>
               </div>
-              <UpdatesRow
-                currentVersion={version?.version}
-                settings={settings ?? null}
-                saveSettings={saveSettings}
-              />
               <SettingsCard>
+                <ReleaseNotesRow currentVersion={version?.version} />
                 <SettingsRow title={t("settings.logs")}>
                   <Button variant="secondary" onClick={() => void api.openLogs()}>
                     {t("settings.openLogs")}

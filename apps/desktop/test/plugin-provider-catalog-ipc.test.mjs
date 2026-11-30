@@ -78,7 +78,7 @@ test("the plugin Add Service IPC returns declared categories through the Host ha
     pluginPanels: {},
     pluginActiveInProject: () => true,
     currentWorkspacePath: () => null,
-    getUpdaterLocale: () => "zh-CN",
+    getAppLocale: () => "zh-CN",
     getPluginPanelTheme: () => ({}),
   });
 
@@ -104,7 +104,7 @@ test("the plugin session IPC resets ordering on renderer reload and rejects stal
     pluginPanels: {},
     pluginActiveInProject: () => true,
     currentWorkspacePath: () => null,
-    getUpdaterLocale: () => "en",
+    getAppLocale: () => "en",
     getPluginPanelTheme: () => ({}),
     setActivePluginSession: (session) => activeSessions.push(session),
   });

@@ -29,8 +29,6 @@ try {
       const reactRoot = createRoot(document.getElementById("root"));
       window.runningSessionProbe = async (runningSessionIds) => {
         seedRunningSessionApi(api, PROTOCOL_VERSION, runningSessionIds);
-        api.updatesGetState = async () => null;
-        api.onUpdateState = () => noop;
         await useAppStore.getState().bootstrap();
         if (!useAppStore.getState().healthOk) throw new Error(useAppStore.getState().error);
         flushSync(() => reactRoot.render(<Sidebar onToggleSidebar={noop} sidebarToggleShortcut=""

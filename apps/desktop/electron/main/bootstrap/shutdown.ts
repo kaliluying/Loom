@@ -11,7 +11,6 @@ import type { PluginPanelHost } from "../plugin-panel-host";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
 import type { ComposerSuggestionRelay } from "../services/composer-suggestion";
-import type { AppUpdaterController } from "../updater";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { McpControlServer } from "../mcp-control";
 import type { McpOAuthManager } from "../mcp-oauth";
@@ -49,7 +48,6 @@ export type ShutdownDependencies = {
   pluginViews: Pick<PluginViewHost, "dispose">;
   /** Composer suggestions still waiting for an answer at quit (ADR 0333). */
   composerSuggestion?: Pick<ComposerSuggestionRelay, "dispose">;
-  updater: Pick<AppUpdaterController, "dispose" | "isInstallingUpdate">;
   logger: Pick<Logger, "app">;
   confirmQuitDialog: () => Promise<boolean>;
   disposePowerSaveBlockers: () => void;
@@ -76,7 +74,6 @@ export function registerShutdownHandlers({
   browserHost,
   pluginViews,
   composerSuggestion,
-  updater,
   logger,
   confirmQuitDialog,
   disposePowerSaveBlockers,
@@ -111,13 +108,7 @@ export function registerShutdownHandlers({
       process.env.PI_DESKTOP_BOOT_PROBE === "1" ||
       process.env.PI_DESKTOP_SUPERVISION_PROBE === "1" ||
       process.env.PI_DESKTOP_CAPTURE === "1";
-    // Skip confirmation for the quit that an in-app update performs. The
-    // installer for that update was already spawned before app.quit(), and it
-    // aborts once the app stays alive for a few seconds, so deferring this quit
-    // behind a dialog fails the update. There is no decision left either: the
-    // user chose "restart to update" to get here.
-    const isUpdateRestart = updater.isInstallingUpdate();
-    if (!state.quitConfirmed && !isAutomatedMode && !isUpdateRestart) {
+    if (!state.quitConfirmed && !isAutomatedMode) {
       state.quitConfirmed = true;
       quitConfirmationPending = true;
       void confirmQuitDialog().then(
@@ -206,7 +197,6 @@ export function registerShutdownHandlers({
       const pythonHostShutdown = getPythonHost?.()?.dispose();
       const pythonReadTurnShutdown = getPythonReadTurn()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
-      updater.dispose();
       // Plugin hosts are stopped as a shutdown, not left for the process teardown
       // to kill: an unannounced exit is indistinguishable from a crash, and would
       // end every quit in error logs, toasts, and restarts into a closing app.

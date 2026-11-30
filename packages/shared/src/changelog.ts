@@ -58,7 +58,7 @@ export function getChangelogEntry(
 }
 
 /**
- * Format highlights as plain multi-line text for UpdateState / compact UI.
+ * Format highlights as plain multi-line text as a bulleted list.
  * Returns undefined when the version has no catalog entry or empty highlights.
  */
 export function formatChangelogNotes(

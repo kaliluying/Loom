@@ -28,8 +28,8 @@ PI-Desktop in the application menu and uses the canonical icon in the native
 About panel. The runtime also applies `build/icon_1024.png` to the Dock. Stock
 files under `node_modules` are never modified. Linux development keeps the
 normal electron-vite executable. The launcher sets
-`PI_DESKTOP_DEV=1` so runtime packaging checks keep update delivery disabled
-and preserve developer workspace defaults despite the branded executable name.
+`PI_DESKTOP_DEV=1` to preserve developer workspace defaults with the branded
+executable name.
 The first `pnpm dev` on Electron 43+ downloads the Electron binary on demand
 (the package no longer installs it during `pnpm install`).
 Packaged macOS uses `build/icon.icns` through electron-builder. The renderer
@@ -188,7 +188,7 @@ export APPLE_TEAM_ID=...
 scripts/release-macos.sh
 ```
 
-Artifacts land in `apps/desktop/release/` (DMG + ZIP + blockmaps).
+Artifacts land in `apps/desktop/release/` (DMG + ZIP).
 
 `scripts/release-macos.sh` defaults to the host architecture and accepts
 `MAC_ARCH=arm64` or `MAC_ARCH=x64` only when that architecture matches the
@@ -230,9 +230,7 @@ same service on its own (`scripts/notarize-and-staple-macos-release-dmg.sh`),
 and only an `Accepted` status allows the ticket to be stapled. Verification
 then checks the identity, code-signing integrity (including
 the bundled Python Host resources), Gatekeeper `Notarized Developer ID`, and both stapled
-tickets before any artifact upload. The per-architecture `latest-mac.yml` files
-are renamed before upload; the publish job merges them into one feed after
-downloading both artifacts.
+tickets before any artifact upload.
 
 For the app ticket, the signing watchdog injects a temporary `xcrun` shim when
 `PI_STAPLER_MAX_ATTEMPTS` is set. It retries only the exact `stapler staple`
@@ -249,11 +247,9 @@ level. Both public architectures are therefore explicit: the arm64 lane
 publishes `PI-Desktop-<version>-arm64.dmg` and
 `PI-Desktop-<version>-arm64-mac.zip`, while the Intel x64 lane publishes
 `PI-Desktop-<version>-x64.dmg` and `PI-Desktop-<version>-x64-mac.zip`. This
-applies to both unsigned and signed macOS lanes, including local release builds,
-and ensures each generated updater feed references its architecture-labelled
-asset names and matching checksums. Before upload, each macOS runner requires
-exactly one architecture-labelled DMG and ZIP (including blockmaps) and rejects
-any unlabelled or wrong-architecture macOS artifact.
+applies to unsigned, signed, and local macOS builds. Before upload, each macOS
+runner requires exactly one architecture-labelled DMG and ZIP and rejects
+any unlabelled or wrong-architecture installer.
 
 The DMG uses a branded 720×440 background with a two-icon drag-to-Applications
 gesture. The app and Applications link are the only items in the window.
@@ -263,7 +259,7 @@ ships an opening-help note or executable first-launch helper, including local
 and unsigned debug builds. Tagged artifacts remain signed and notarized; the
 unsigned lane is for debugging and does not imply Gatekeeper qualification.
 
-DMG, ZIP, AppImage, deb, rpm, blockmap, and updater feed outputs are already
+DMG, ZIP, AppImage, deb, and rpm outputs are already
 compressed or compression-insensitive. The workflow therefore uploads their
 temporary Actions artifacts with compression level zero before the publish job
 assembles the GitHub Release. The Linux runners also copy their unpacked
@@ -272,10 +268,7 @@ to the versioned `PI-Desktop-<version>-linux-<arch>.asar` asset before upload.
 This preserves the exact archive used by the Linux installers for downstream
 repackaging with a system Electron.
 
-The Linux updater feeds carry the architecture they were built for:
-`latest-linux.yml` for x64 and `latest-linux-arm64.yml` for arm64. Those are the
-channel files `electron-updater` requests on the matching architecture, so a
-lane fails before upload if its own feed is missing.
+Release uploads contain the installers and Linux ASAR.
 
 ### 4.4 Documentation site deployment
 
@@ -304,8 +297,7 @@ The job:
   `MIRROR_TAGS` value on a manual run
 
 Re-running the workflow for the same tag is safe if the CNB pipeline is
-idempotent. It does not rebuild desktop artifacts and does not change
-electron-updater feeds.
+idempotent. It reuses the published desktop artifacts.
 
 ### 4.6 GitHub Actions secrets for macOS signing
 
@@ -571,8 +563,7 @@ Manual smoke on a clean profile (`PI_DESKTOP_DATA_DIR=$(mktemp -d)`):
 
 The repository exposes native-runner commands for the supported Desktop targets.
 Each packaging command bundles the Python Host, agent runtime, and Electron app.
-D126/D285/D603 tag workflows publish these outputs and
-their electron-updater manifests. Run a target command on that target OS:
+The tag workflow publishes these installers. Run a target command on that target OS:
 
 ```text
 macOS Apple Silicon: pnpm --filter @pi-desktop/desktop run dist:mac -- --arm64
@@ -620,8 +611,7 @@ Shell smoke on each native runner:
 
 ## 7. Known limitations
 
-- Linux deb/rpm remain notify-and-link update modes. Packaged macOS and Linux
-  AppImage use in-app `electron-updater`.
+- To upgrade the desktop app, manually install a newer release package.
 - Linux x64 and arm64 packages are built on Ubuntu 22.04 (native `ubuntu-22.04`
   and `ubuntu-22.04-arm` runners). The packaged Python Host runtime requires
   glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36+); startup rejects an
@@ -631,5 +621,4 @@ Shell smoke on each native runner:
   part. Speech-to-text (`transcribe-cpp` ships a `linux-arm64-cpu-vulkan`
   bundle) and every other feature work on any arm64 Linux device.
 - Rollback, staged rollout, and prerelease channel policy remain open release
-  work. Existing unsigned macOS installs may need one manual signed DMG before
-  in-app updates succeed.
+  work.

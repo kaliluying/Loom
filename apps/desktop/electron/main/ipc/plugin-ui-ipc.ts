@@ -26,7 +26,7 @@ export type PluginUiIpcDependencies = {
   pluginPanels: PluginPanelHost;
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
   currentWorkspacePath: () => string | null;
-  getUpdaterLocale: () => string;
+  getAppLocale: () => string;
   getPluginPanelTheme: () => PluginPanelTheme;
   /** The shell's selected session, reported on to the plugin surfaces. */
   setActivePluginSession: (
@@ -49,7 +49,7 @@ export function registerPluginUiIpc({
   pluginPanels,
   pluginActiveInProject,
   currentWorkspacePath,
-  getUpdaterLocale,
+  getAppLocale,
   getPluginPanelTheme,
   setActivePluginSession,
   settleComposerSuggestion,
@@ -140,8 +140,8 @@ export function registerPluginUiIpc({
     if (!htmlPath) throw new Error("plugin panel must stay inside the plugin");
     await pluginPanels.open({
       pluginId: id,
-      title: resolvePluginLocalizedString(manifest.ui.title, getUpdaterLocale(), manifest.name),
-      locale: getUpdaterLocale(),
+      title: resolvePluginLocalizedString(manifest.ui.title, getAppLocale(), manifest.name),
+      locale: getAppLocale(),
       theme: getPluginPanelTheme(),
       shape: manifest.ui.shape,
       alwaysOnTop: manifest.ui.alwaysOnTop,
@@ -177,7 +177,7 @@ export function registerPluginUiIpc({
           pluginId,
           viewId: view.id,
           ref: pluginViewKey(pluginId, view.id),
-          title: resolvePluginLocalizedString(view.title, getUpdaterLocale(), view.id),
+          title: resolvePluginLocalizedString(view.title, getAppLocale(), view.id),
           pluginName: loaded.manifest.name,
           icon: view.icon,
           order: Number.isFinite(view.order) ? Number(view.order) : index,
@@ -221,8 +221,8 @@ export function registerPluginUiIpc({
         const currentBlur = typeof stored === "number" && Number.isInteger(stored) && stored >= 0 && stored <= 20 ? stored : blur.default;
         cards.push({
           themeId: namespacedThemeId,
-          label: resolvePluginLocalizedString(card.label, getUpdaterLocale(), card.themeId),
-          description: resolvePluginLocalizedString(card.description, getUpdaterLocale(), ""),
+          label: resolvePluginLocalizedString(card.label, getAppLocale(), card.themeId),
+          description: resolvePluginLocalizedString(card.description, getAppLocale(), ""),
           previewUrl: themeAssetUrl(pluginId, previewAsset),
           blur: currentBlur,
           blurDefault: blur.default,
@@ -233,11 +233,11 @@ export function registerPluginUiIpc({
         pluginId,
         destinationId: scenicThemes.id,
         ref: pluginViewKey(pluginId, scenicThemes.id),
-        label: resolvePluginLocalizedString(scenicThemes.label, getUpdaterLocale(), scenicThemes.id),
-        description: resolvePluginLocalizedString(scenicThemes.description, getUpdaterLocale(), ""),
+        label: resolvePluginLocalizedString(scenicThemes.label, getAppLocale(), scenicThemes.id),
+        description: resolvePluginLocalizedString(scenicThemes.description, getAppLocale(), ""),
         pluginName: loaded.manifest.name,
         icon: "palette",
-        keywords: (scenicThemes.keywords ?? []).map((keyword) => resolvePluginLocalizedString(keyword, getUpdaterLocale(), "")),
+        keywords: (scenicThemes.keywords ?? []).map((keyword) => resolvePluginLocalizedString(keyword, getAppLocale(), "")),
         themes: cards,
       });
     }
@@ -297,7 +297,7 @@ export function registerPluginUiIpc({
       pluginViews.open({
         pluginId,
         viewId,
-        locale: getUpdaterLocale(),
+        locale: getAppLocale(),
         theme: getPluginPanelTheme(),
         htmlPath,
         netDomains: loaded.manifest.net?.domains?.map((domain) => String(domain)),
@@ -370,7 +370,7 @@ export function registerPluginUiIpc({
   // with the existing provider.register grant. The credential is still entered
   // and stored by the Host's provider path.
   handle(IPC.invoke.pluginProviderCatalog, async () =>
-    pluginProviderCatalogEntries(plugins.listLoaded(), getUpdaterLocale()),
+    pluginProviderCatalogEntries(plugins.listLoaded(), getAppLocale()),
   );
 
   // Resident service supervision state; refreshed on the pluginChanged event.

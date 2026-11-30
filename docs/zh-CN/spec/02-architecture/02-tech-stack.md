@@ -75,9 +75,7 @@ Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其数据导入。当前程
 
 - 仅渲染器库是 development/build 依赖项，因为 Vite
   将其运行时代码和惰性资产捆绑到 `out/renderer` 中。
-- Electron 主要捆绑纯 JS 工作区包。需要的包
-  运行时模块解析或本机 ABI 仍然是生产依赖项；
-  当前外部设置仅包括 `electron-updater`。
+- Electron Main 将纯 JavaScript 工作区包打入主进程构建产物。
 - `Resources/agent-runtime/sidecar.js`是唯一独立的pi sidecar
   捆绑。完整的 `@pi-desktop/agent-runtime` 包树不能是
   复制到 ASAR 作为第二个运行时。

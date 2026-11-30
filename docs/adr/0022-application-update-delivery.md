@@ -1,6 +1,6 @@
 # ADR 0022: Application Update Delivery
 
-- Status: Superseded for local Windows Desktop (amended by D364 / D603 / D628 / ADR 0197, D450 / ADR 0289; issue #1098)
+- Status: Superseded by [Desktop releases without an application updater](desktop-releases-without-updater.md)
 - Date: 2026-07-26
 - Deciders: PI-Desktop core
 - Related: D120, D126, D364, D603, D628, D010, D450, ADR 0021, ADR 0197, ADR 0289

@@ -67,7 +67,6 @@ export default defineConfig({
         // breaks the main bundle's esbuild transform.
         external: [
           "original-fs",
-          "electron-updater",
           "jiti",
           "jiti/static",
         ],

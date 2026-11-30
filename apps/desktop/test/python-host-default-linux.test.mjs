@@ -171,7 +171,6 @@ test("Linux shutdown cleans up optional PythonReadTurn and PythonHost safely", a
     userMcp: { disposeAll: dispose },
     browserHost: { dispose },
     pluginViews: { dispose: async () => {} },
-    updater: { dispose, isInstallingUpdate: () => false },
     logger: { app: () => {}, child: () => ({ app: () => {} }) },
     confirmQuitDialog: async () => true,
     disposePowerSaveBlockers: dispose,

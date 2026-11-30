@@ -99,7 +99,7 @@ test(`quit settles a regenerated branch when the host is ${outcome}`, async (t) 
     pluginPanels: { closeAll: async () => {} },
     plugins: { disposeAll: async () => {} }, userMcp: { disposeAll: dispose },
     browserHost: { dispose }, pluginViews: { dispose: async () => {} },
-    updater: { dispose, isInstallingUpdate: () => false }, logger,
+    logger,
     confirmQuitDialog: async () => true, disposePowerSaveBlockers: dispose,
   });
   t.after(async () => {
@@ -179,7 +179,6 @@ test("a repeated before-quit cannot bypass the pending renderer confirmation", a
     userMcp: { disposeAll: dispose },
     browserHost: { dispose },
     pluginViews: { dispose: async () => {} },
-    updater: { dispose, isInstallingUpdate: () => false },
     logger: { app() {} },
     confirmQuitDialog: () => {
       confirmationCount += 1;

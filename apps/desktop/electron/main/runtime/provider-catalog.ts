@@ -200,8 +200,6 @@ export function createProviderCatalogRuntime({
       infiniteProviderRetry?: unknown;
       keepAwakeWhileRunning?: unknown;
       jevEnabled?: unknown;
-      updatePreference?: unknown;
-      lastNotifiedUpdateVersion?: unknown;
       networkProxy?: unknown;
       macosWindowTranslucency?: unknown;
       transcriptDisplayMode?: unknown;
@@ -260,25 +258,6 @@ export function createProviderCatalogRuntime({
     const radialMenuProblem = radialMenuWriteError(value.radialMenu);
     if (radialMenuProblem) {
       throw Object.assign(new Error(radialMenuProblem), {
-        errorCode: ErrorCodes.INVALID_PARAMS,
-      });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(value, "updatePreference") &&
-      value.updatePreference !== "automatic" &&
-      value.updatePreference !== "manual"
-    ) {
-      throw Object.assign(new Error("updatePreference is invalid"), {
-        errorCode: ErrorCodes.INVALID_PARAMS,
-      });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(value, "lastNotifiedUpdateVersion") &&
-      (typeof value.lastNotifiedUpdateVersion !== "string" ||
-        value.lastNotifiedUpdateVersion.trim().length === 0 ||
-        value.lastNotifiedUpdateVersion.length > 128)
-    ) {
-      throw Object.assign(new Error("lastNotifiedUpdateVersion is invalid"), {
         errorCode: ErrorCodes.INVALID_PARAMS,
       });
     }

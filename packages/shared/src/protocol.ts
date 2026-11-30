@@ -13,7 +13,6 @@ export const APP_MENU_COMMANDS = [
   "toggleSidebar",
   "openHelp",
   "openLogs",
-  "checkForUpdates",
 ] as const;
 
 export type AppMenuCommand = (typeof APP_MENU_COMMANDS)[number];
@@ -85,13 +84,6 @@ export const IPC = {
     appQuit: "pi-desktop/app/quit",
     /** Installed system font families, resolved by Electron main. */
     systemFontsList: "pi-desktop/app/systemFonts",
-    updatesGetState: "pi-desktop/updates/getState",
-    updatesCheck: "pi-desktop/updates/check",
-    updatesDownload: "pi-desktop/updates/download",
-    updatesInstall: "pi-desktop/updates/install",
-    updatesOpenReleases: "pi-desktop/updates/openReleases",
-    /** Persist the user's decision to stop nudging about one version (#1317). */
-    updatesDismiss: "pi-desktop/updates/dismiss",
     notificationList: "pi-desktop/notification/list",
     notificationMarkRead: "pi-desktop/notification/markRead",
     notificationMarkAllRead: "pi-desktop/notification/markAllRead",
@@ -465,7 +457,6 @@ export const IPC = {
     todosChanged: "pi-desktop/todos/event/changed",
     providersOauth: "pi-desktop/providers/oauth/event",
     mcpOauth: "pi-desktop/mcp/oauth/event",
-    updatesState: "pi-desktop/updates/event/state",
     voiceStateChanged: "pi-desktop/voice/event/stateChanged",
     voiceModelProgress: "pi-desktop/voice/event/modelProgress",
     liveVoiceChanged: "pi-desktop/voice/live/event/changed",

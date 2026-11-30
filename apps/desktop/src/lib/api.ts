@@ -124,7 +124,6 @@ import type {
   PlanResolutionResult,
   PlanningStateEvent,
   PlansPendingResult,
-  UpdateState,
   WindowControlAction,
   CloseBehavior,
   LifecycleDialogChoice,
@@ -485,8 +484,6 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     sidebarRunningBadge?: unknown;
     sidebarRunningRail?: unknown;
     sidebarSessionTime?: unknown;
-    updatePreference?: unknown;
-    lastNotifiedUpdateVersion?: unknown;
     networkProxy?: unknown;
     networkPolicy?: unknown;
   };
@@ -572,25 +569,6 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
       });
     }
   }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "updatePreference") &&
-    value.updatePreference !== "automatic" &&
-    value.updatePreference !== "manual"
-  ) {
-    throw Object.assign(new Error("updatePreference is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "lastNotifiedUpdateVersion") &&
-    (typeof value.lastNotifiedUpdateVersion !== "string" ||
-      value.lastNotifiedUpdateVersion.trim().length === 0 ||
-      value.lastNotifiedUpdateVersion.length > 128)
-  ) {
-    throw Object.assign(new Error("lastNotifiedUpdateVersion is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
   if (Object.prototype.hasOwnProperty.call(value, "networkProxy")) {
     const proxy = validateNetworkProxy(value.networkProxy);
     if (!proxy.ok) {
@@ -670,12 +648,6 @@ export const api = {
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),
   getOnboarding: () => invoke<OnboardingState>(IPC.invoke.appGetOnboarding),
   dismissOnboarding: () => invoke(IPC.invoke.appDismissOnboarding),
-  updatesGetState: () => invoke<UpdateState>(IPC.invoke.updatesGetState),
-  updatesCheck: () => invoke<UpdateState>(IPC.invoke.updatesCheck),
-  updatesDownload: () => invoke<UpdateState>(IPC.invoke.updatesDownload),
-  updatesInstall: () => invoke(IPC.invoke.updatesInstall),
-  updatesOpenReleases: () => invoke(IPC.invoke.updatesOpenReleases),
-  updatesDismiss: () => invoke(IPC.invoke.updatesDismiss),
   openFeedback: () => invoke(IPC.invoke.appOpenFeedback),
   listNotifications: (input?: { unreadOnly?: boolean; limit?: number }) =>
     invoke<NotificationListResult>(IPC.invoke.notificationList, input ?? {}),
@@ -1981,12 +1953,6 @@ export const api = {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.notificationActivated, (payload) =>
       listener(payload as { id: string; sessionId: string }),
-    );
-  },
-  onUpdateState: (listener: (state: UpdateState) => void) => {
-    if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.updatesState, (payload) =>
-      listener(payload as UpdateState),
     );
   },
   onPluginInstallProgress: (listener: (event: PluginInstallProgress) => void) => {

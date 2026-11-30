@@ -9,8 +9,8 @@
 # Builds installers for the supported desktop platforms (macOS dmg/zip arm64
 # and x64, Linux AppImage/deb/rpm x64 and arm64), each with its bundled
 # Python Host. The Linux app.asar is also
-# exported as a system-Electron repackaging asset, and all outputs — with their
-# electron-updater latest*.yml feeds — are published to the GitHub Release
+# exported as a system-Electron repackaging asset, and the installers and ASAR
+# are published to the GitHub Release
 # (D126/D285/D364/D603). macOS tag artifacts are Developer ID-signed, notarized, and
 # stapled before upload (D450 / ADR 0289).
 #
@@ -115,7 +115,6 @@ jobs:
             runner_arch: x86_64
             artifact: linux-x64
             platform: linux
-            feed: latest-linux.yml
             dist: dist:linux
           - name: Linux arm64
             # GitHub's native arm64 runner packages the Electron app and the
@@ -125,7 +124,6 @@ jobs:
             runner_arch: aarch64
             artifact: linux-arm64
             platform: linux
-            feed: latest-linux-arm64.yml
             dist: dist:linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -321,49 +319,27 @@ jobs:
         if: matrix.platform == 'linux'
         run: node scripts/export-linux-asar.mjs --arch ${{ matrix.arch }}
 
-      - name: Verify the Linux update feed
-        # electron-builder names the Linux feed `latest-linux.yml` for x64 and
-        # `latest-linux-<arch>.yml` for every other Linux architecture — the
-        # same names electron-updater requests on those architectures — so the
-        # two lanes cannot overwrite each other's feed when the publish job
-        # merges their artifacts.
-        if: matrix.platform == 'linux'
-        run: |
-          set -euo pipefail
-          feed="apps/desktop/release/${{ matrix.feed }}"
-          if [[ ! -f "$feed" ]]; then
-            echo "::error::Expected the Linux updater feed at $feed"
-            ls apps/desktop/release || true
-            exit 1
-          fi
-
       - name: Verify macOS artifact names
         if: matrix.platform == 'macos'
         run: |
           set -euo pipefail
           shopt -s nullglob
           expected_dmg=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}.dmg)
-          expected_dmg_blockmap=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}.dmg.blockmap)
           expected_zip=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}-mac.zip)
-          expected_zip_blockmap=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}-mac.zip.blockmap)
-          if [[ "${#expected_dmg[@]}" -ne 1 || "${#expected_dmg_blockmap[@]}" -ne 1 || "${#expected_zip[@]}" -ne 1 || "${#expected_zip_blockmap[@]}" -ne 1 ]]; then
-            echo "::error::Expected exactly one ${{ matrix.arch }} DMG, DMG blockmap, ZIP, and ZIP blockmap."
+          if [[ "${#expected_dmg[@]}" -ne 1 || "${#expected_zip[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one ${{ matrix.arch }} DMG and ZIP."
             printf '%s\n' apps/desktop/release/* || true
             exit 1
           fi
-          for artifact in apps/desktop/release/PI-Desktop-*; do
+          for artifact in apps/desktop/release/PI-Desktop-*.dmg apps/desktop/release/PI-Desktop-*.zip; do
             case "$artifact" in
-              *-${{ matrix.arch }}.dmg|*-${{ matrix.arch }}.dmg.blockmap|*-${{ matrix.arch }}-mac.zip|*-${{ matrix.arch }}-mac.zip.blockmap) ;;
+              *-${{ matrix.arch }}.dmg|*-${{ matrix.arch }}-mac.zip) ;;
               *)
                 echo "::error::Unexpected unlabelled or wrong-architecture macOS artifact: $artifact"
                 exit 1
                 ;;
             esac
           done
-
-      - name: Disambiguate macOS update metadata
-        if: matrix.platform == 'macos'
-        run: mv apps/desktop/release/latest-mac.yml apps/desktop/release/latest-mac-${{ matrix.arch }}.yml
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
@@ -378,8 +354,6 @@ jobs:
             apps/desktop/release/*.deb
             apps/desktop/release/*.rpm
             apps/desktop/release/*.asar
-            apps/desktop/release/*.blockmap
-            apps/desktop/release/latest*.yml
 
   publish:
     name: Publish GitHub Release
@@ -398,43 +372,10 @@ jobs:
       - name: List artifacts
         run: ls -la dist/
 
-      - name: Merge macOS updater metadata
-        working-directory: dist
-        run: |
-          set -euo pipefail
-          ruby <<'RUBY'
-          require "yaml"
-
-          paths = Dir["latest-mac-*.yml"].sort
-          expected_paths = ["latest-mac-arm64.yml", "latest-mac-x64.yml"]
-          abort "Expected both macOS updater feeds" unless paths == expected_paths
-
-          feeds = paths.map do |path|
-            YAML.safe_load(File.read(path), permitted_classes: [], aliases: false)
-          end
-          versions = feeds.map { |feed| feed.fetch("version") }.uniq
-          abort "macOS updater feeds disagree on version" unless versions.length == 1
-
-          files = feeds.flat_map { |feed| feed.fetch("files") }
-            .uniq { |file| file.fetch("url") }
-          zip = files.find { |file| file.fetch("url").end_with?(".zip") }
-          abort "macOS updater feeds contain no ZIP" if zip.nil?
-
-          merged = feeds.first.merge(
-            "version" => versions.first,
-            "files" => files,
-            "path" => zip.fetch("url"),
-            "sha512" => zip.fetch("sha512"),
-          )
-          File.write("latest-mac.yml", merged.to_yaml)
-          RUBY
-          rm latest-mac-arm64.yml latest-mac-x64.yml
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          # D126/D285/D364: supported desktop installers, the Linux ASAR,
-          # blockmaps, and latest*.yml feeds ship from tag builds.
+          # Supported desktop installers and the Linux ASAR ship from tag builds.
           files: dist/*
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

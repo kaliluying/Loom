@@ -27,11 +27,7 @@ const pluginPanelPreloadSource = await readFile(
   "utf8",
 );
 
-test("packaging keeps the updater as a runtime dependency", () => {
-  assert.deepEqual(Object.keys(packageJson.dependencies).sort(), [
-    "electron-updater",
-  ]);
-
+test("bundled desktop libraries do not ship as production dependency trees", () => {
   for (const dependency of [
     "@pi-desktop/agent-runtime",
     "@pi-desktop/i18n",
@@ -43,7 +39,7 @@ test("packaging keeps the updater as a runtime dependency", () => {
     "shiki",
   ]) {
     assert.ok(
-      packageJson.devDependencies[dependency],
+      packageJson.devDependencies[dependency] && !packageJson.dependencies?.[dependency],
       `${dependency} must be available for bundling without shipping its package tree`,
     );
   }
@@ -114,7 +110,7 @@ test("main bundles JavaScript dependencies and externalizes runtime modules", ()
   // enters the main bundle; main itself never loads it (spec 16 §4.2).
   assert.match(viteConfigSource, /external:\s*\[/);
   assert.doesNotMatch(viteConfigSource, /pvrecorder|transcribe-cpp|node-pty/);
-  assert.doesNotMatch(JSON.stringify(packageJson.dependencies), /node-pty/);
+  assert.doesNotMatch(JSON.stringify(packageJson.dependencies ?? {}), /node-pty/);
 });
 
 test("sandbox preload entries use standalone shared subpath bundles", () => {

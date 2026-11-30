@@ -15,7 +15,6 @@ import {
 } from "./network-proxy";
 import { installInsecureEndpointNotice } from "./network-notice";
 import {
-  APP_VERSION,
   IPC,
   IPC_WHITELIST,
   isActiveInProject,
@@ -40,7 +39,6 @@ import {
   catalogModelConfigFor,
 } from "./models-dev-catalog";
 import { VendorOAuth } from "./oauth";
-import { AppUpdaterController } from "./updater";
 import {
   WINDOW_MIN_HEIGHT,
   WINDOW_MIN_WIDTH,
@@ -252,32 +250,6 @@ const inflightCheckpointer = new InflightCheckpointer(async (checkpoint) => {
   );
 });
 
-const updater = new AppUpdaterController({
-  logger,
-  send: sendToRenderer,
-  currentVersion: APP_VERSION,
-  isPackaged: !isDevelopmentBuild,
-  getLocale: () => mainState.updaterLocale,
-  readUpdateSettings: async () => {
-    const host = getHost();
-    if (!host?.isAvailable()) throw new Error("host unavailable");
-    return host.call<{
-      updatePreference?: unknown;
-      lastNotifiedUpdateVersion?: unknown;
-    }>("settings.get");
-  },
-  persistLastNotifiedVersion: async (version) => {
-    const host = getHost();
-    if (!host?.isAvailable()) throw new Error("host unavailable");
-    await host.call("settings.set", { lastNotifiedUpdateVersion: version });
-  },
-  persistDismissedVersion: async (version) => {
-    const host = getHost();
-    if (!host?.isAvailable()) throw new Error("host unavailable");
-    await host.call("settings.set", { updateDismissedVersion: version });
-  },
-});
-
 /**
  * Vendor-account logins. Holds the pi-ai credential plumbing so tokens stay in
  * this process; the renderer sees progress events and the sidecar sees only
@@ -329,7 +301,7 @@ const pluginServices = createPluginServices({
   getPluginNotificationPermission,
   requestPluginNotificationPermission,
   showPluginNativeNotification,
-  getUpdaterLocale: () => mainState.updaterLocale,
+  getAppLocale: () => mainState.appLocale,
   getPluginPanelTheme: () => mainState.pluginPanelTheme,
   getAppearance: () => {
     if (!applicationLifecycle) {
@@ -538,7 +510,6 @@ applicationLifecycle = createApplicationLifecycle({
   pluginViews,
   plugins,
   logger,
-  refreshReleaseNotes: () => updater.refreshReleaseNotes(),
   applyPluginLauncherShortcut: applyPluginLauncherShortcutForLifecycle,
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
@@ -577,7 +548,7 @@ wirePluginThemeRuntimeServices({
 closeBehaviorRuntime = createCloseBehaviorRuntime({
   state: windowLifecycleState,
   dataDir,
-  getLocale: () => mainState.updaterLocale,
+  getLocale: () => mainState.appLocale,
   createTray,
   logger,
 });
@@ -855,7 +826,7 @@ runtimeLifecycle = createRuntimeLifecycle({
   rememberPluginScopes,
   refreshUserMcp,
   isQuitting: () => mainState.quitting,
-  getDisplayLocale: () => applicationAppearanceState.updaterLocale,
+  getDisplayLocale: () => applicationAppearanceState.appLocale,
 });
 const { bootHostStatus, bootBackends } = runtimeLifecycle;
 
@@ -887,7 +858,6 @@ function registerIpc() {
     getPluginLauncherWindow: () => mainState.pluginLauncherWindow,
     togglePluginLauncher,
     safeOpenExternal,
-    updater,
     dataDir,
     activeTurns,
     completionNoticeTurns,
@@ -968,7 +938,7 @@ function registerIpc() {
     pluginScopes,
     rememberPluginScopes,
     pluginPanels,
-    getUpdaterLocale: () => mainState.updaterLocale,
+    getAppLocale: () => mainState.appLocale,
     getPluginPanelTheme: () => mainState.pluginPanelTheme,
     isDeveloperMode: () => mainState.developerMode,
     sendToRenderer,
@@ -991,7 +961,6 @@ registerApplicationStartup({
   state: startupState,
   dataDir,
   logger,
-  updater,
   modelsDevCatalog,
   plugins,
   isSessionBusy,
@@ -1044,7 +1013,6 @@ registerShutdownHandlers({
   browserHost,
   pluginViews,
   composerSuggestion: pluginServices.composerSuggestion,
-  updater,
   logger,
   confirmQuitDialog,
   disposePowerSaveBlockers,

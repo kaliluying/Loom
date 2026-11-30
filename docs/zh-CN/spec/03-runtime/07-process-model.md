@@ -21,7 +21,7 @@ PI-Desktop.app
 
 | 工艺流程 | 拥有 |
 |---|---|
-| Electron 主要 | 窗口生命周期、跨平台托盘集成、IPC fan-in/out、子进程监控、固定源应用程序更新生命周期 |
+| Electron 主要 | 窗口生命周期、跨平台托盘集成、IPC fan-in/out、子进程监控 |
 | Renderer | 仅用户界面 |
 | Python Host | 本地 SQLite、会话、工具、权限、Plan/Goal artifacts、shell 目录、插件主机服务及机密适配器 |
 | Node pi sidecar | pi 代理循环、提供商流、工具调用规划 |
@@ -29,7 +29,7 @@ PI-Desktop.app
 ## 3. 启动顺序
 
 启动从单实例锁开始。一个数据目录只允许一个应用进程：Python Host 独占其私有 SQLite 数据库（D002），Electron 主进程拥有其旁边的持久化 outbox 和日志树，托盘、
-全局启动器快捷键和更新器也都是运行中桌面应用的单例。没有拿到锁的启动会在创建
+全局启动器快捷键也都是运行中桌面应用的单例。没有拿到锁的启动会在创建
 窗口、托盘、日志行或子进程之前退出；持有锁的实例通过 `second-instance` 恢复并
 聚焦自己的主窗口，若窗口已关闭或隐藏到托盘则重新创建，与托盘的“显示”操作完全
 一致。该锁是 Electron 的锁，作用域是 `userData`（由应用名派生，因此应用名在请求
@@ -161,8 +161,7 @@ Linux release 作业使用 Ubuntu 22.04 runner 固定此版本下限。
 5. 停止 Node 代理 sidecar
 6. Flush/close Python Host 数据库
 7. 停止 Python Host
-8. 处理更新轮询
-9. 关闭窗口/退出
+8. 关闭窗口/退出
 
 用尽预算的退出会记录 `quit before streaming replies settled` 并继续；下一次主机
 启动会提升残留的检查点。sidecar 意外退出立即走同一条恢复路径：刷写每个运行中会话
@@ -172,13 +171,9 @@ Linux release 作业使用 Ubuntu 22.04 runner 固定此版本下限。
 最小化主窗口是驻留 shell 操作，而不是应用程序
 shutdown: Electron Main 隐藏窗口并使进程保持活动状态
 跨平台托盘。托盘拥有 restore/focus 和显式退出
-行动。从托盘、现有关闭路径或更新安装中退出
+行动。从托盘或现有关闭路径退出
 进入上面的正常关机顺序；破坏托盘发生在
 `before-quit` 因此关闭不能被过时的 shell 功能拦截。
-
-`updates/install` 仅在更新后调用 Electron 的退出并安装路径
-达到 `downloaded`。 Electron 仍然发出 `before-quit`，所以正常
-sidecar/host 关闭序列在更新程序替换应用程序之前运行。
 
 ## 6. 开发与发布
 
@@ -206,11 +201,7 @@ sidecar/host 关闭序列在更新程序替换应用程序之前运行。
   它调用的纯 JS 助手无需更改进程或协议所有权
 - 渲染器依赖项通过 Vite 输出传送，而不是重复原始数据
   包树；桌面包不再携带交互式 PTY 原生模块
-- 打包版本使用 Main 拥有的更新控制器，并使用按安装实例持久化的
-  `updatePreference`。自动模式在受支持的包上保持现有应用内下载/安装流程；手动模式
-  继续检查固定稳定版更新，但不自动下载或退出安装，并对每个可用版本只提醒一次。
-  已打包 macOS 和 Linux AppImage 默认自动；不支持自动安装的包默认手动。偏好和最近提醒
-  版本保存在 Host 所有的应用设置 JSON 中。
+- 更新桌面应用需安装新版本的安装包。
 
 ## 8. 验收
 

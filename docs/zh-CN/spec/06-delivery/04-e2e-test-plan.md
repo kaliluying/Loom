@@ -391,14 +391,13 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   Python Host 和 Electron 启动。窗口首先显示品牌启动画面
   当 bootstrap 运行时，然后用当前的英文显示主 shell
   语言环境目录；没有编译错误、缺少菜单运行时错误或崩溃；
-  版本信息可见。分类日志会写入关键生命周期和错误记录。GitHub 自动更新在首个窗口出现之后才开始，
-  且不会因约 60 秒的网络超时把状态钉在 `checking`。
+  版本信息可见。分类日志会写入关键生命周期和错误记录。
 - **链接规格**：`03-runtime/07-process-model.md`、`04-ux/01-ui-ia.md`、
   `03-runtime/09-logging-and-observability.md` §7b
 - **接受**：A（应用程序启动）
 - **里程碑**：M1
 - **状态**：部分自动化（`runtime-build-contract.test.mjs` 涵盖
-  依赖构建合约；`update-timeout.test.mjs` 与 `auto-update.test.mjs` 覆盖限时自动检查；Electron 窗口启动仍处于草案状态）
+  依赖构建合约；Electron 窗口启动仍处于草案状态）
 
 #### E2E-002：IPC 桥功能正常
 
@@ -1955,9 +1954,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **先决条件**：已打包或开发版应用；系统 HTTP 代理或网关会注入非 Latin-1
   响应头（例如以 U+661F「星」开头的值），或测试通过 Electron `net` 投递同样的
   `TypeError: Cannot convert argument to a ByteString`。
-- **步骤**：1) 启动，使自动更新检查或模型发现发出主进程 `net.fetch` /
-  electron-updater 请求。2) 确认没有原生异常对话框。3) 无需关闭任何框；等待
-  下一次更新或发现请求。4) 打开 `~/.pi-desktop/logs/app/runtime.log`。
+- **步骤**：1) 触发模型发现，使主进程发出 `net.fetch` 请求。2) 确认没有原生异常对话框。3) 等待下一次模型发现请求。4) 打开 `~/.pi-desktop/logs/app/runtime.log`。
 - **预期**：不会出现 Electron “A JavaScript error occurred in the main process”
   对话框。应用保持运行、不会退出。`runtime.log` 中有
   `code: "NON_ASCII_HTTP_HEADER"` 且 `recoverable: true` 的错误记录。后续
@@ -2078,13 +2075,13 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **预期**：生成具有文档所述名称的 x64 RPM，并与发布工件一起上传。桌面项
   包含 `Icon=pi-desktop` 和 `StartupWMClass=pi-desktop`；运行中的 Wayland
   窗口与 PI-Desktop 启动器正确分组并显示其图标，而不是通用 Electron 图标。
-  软件包更新仍采用通知并打开链接的模式，捆绑的 Electron 二进制文件不会生成
+  捆绑的 Electron 二进制文件不会生成
   全局 build-id 链接。
 - **链接规格**：`01-product/01-product-scope.md`、
   `04-ux/09-interaction-patterns.md`、`06-delivery/06-release-runbook.md`
 - **验收**：质量（发布打包和桌面集成）
 - **里程碑**：M6+
-- **状态**：单元/源代码契约已覆盖（`auto-update.test.mjs`、
+- **状态**：单元/源代码契约已覆盖（`app-release.test.mjs`、
   `development-branding.test.mjs`、`ci-workflow.test.mjs`）；Fedora
   KDE/Wayland 安装仍需运行器验证
 
@@ -3182,14 +3179,12 @@ Markdown 源码，不是 `text/html` 负载；对禁用行内 HTML 的外部编�
   应用程序菜单标题为 PI-Desktop，打开“关于 PI-Desktop”，然后检查
   它的名称、版本和图标。然后打开每个系统菜单并调用“新建任务”、“打开”
   项目、设置、全局搜索、侧边栏切换、编辑、
-  zoom/fullscreen、窗口、帮助、日志和检查更新操作。验证
-  更新状态报告当前夹具版本是最新的。
+  缩放和全屏、窗口、帮助及日志。确认菜单中没有应用更新命令。
   2) 在 Windows/Linux 上，确认没有出现 File/Edit/View/Window/Help 菜单栏
 窗口内部和左侧导航占用了回收的空间
   标题栏空间。验证 F10 和 Shift+F10 不被 shell chrome 消耗；
   练习新任务、打开项目、设置、关闭窗口、缩放、全屏、
-  全局搜索（Cmd/Ctrl+K 和 Cmd/Ctrl+Shift+P）、侧边栏和标准编辑快捷方式。调用
-  从“设置”->“信息”检查更新是否具有相同的状态结果。
+  全局搜索（Cmd/Ctrl+K 和 Cmd/Ctrl+Shift+P）、侧边栏和标准编辑快捷方式。
   3) 关闭macOS窗口，立即调用两个原生菜单
   命令，并在替换加载后确认渲染器准备就绪。
   验证每个命令的一个窗口和一个传递。 4) 在 Windows/Linux 上，重复
@@ -3218,9 +3213,7 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
   保持运行状态，并且工作面板切换按钮存在于非设置路由。打开面板时，
   本机控件带和切换按钮覆盖面板标题；标题带在其盒子于控制带之前结束，
   因此窗口控件与资源关闭按钮都不会落在拖拽矩形之下，面板菜单也不与
-  Windows 原生关闭控件重复呈现标题关闭按钮。检查更新
-  从 macOS 系统菜单和
-  设置表面并显示结果的最新状态。更换窗
+  Windows 原生关闭控件重复呈现标题关闭按钮。更换窗
   命令等待渲染器准备就绪，无需
   创建重复的窗口或丢失事件。没有主面板、设置面板或工作面板
   拖动矩形与保留的控制区域重叠。窗口控件保留
@@ -3274,47 +3267,11 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
   与 `lifecycle-close-behavior-runtime.test.mjs` 覆盖主题化弹窗、兜底和主进程关闭/退出选择；
   完整持久化关闭偏好旅程仍为草稿。
 
-#### E2E-067A：预发行安装发现更新的稳定版本 (D120)
+#### E2E-067B：随包提供的桌面发版日志
 
-- **先决条件**：打包构建，其嵌入式版本是预发布版本，例如
-  作为 `0.2.0-rc.6`； GitHub Releases 最新稳定标签较新（例如
-  `0.2.2`）以及已发布的 `latest*.yml` 源。
-- **步骤**：1) 启动打包的预发行安装。 2) 等待
-  自动检查或从应用程序菜单调用检查更新/
-  设置 → 信息。
-- **预期**：更新状态报告 `available`（手动平台）或
-  通过应用内下载 macOS / Linux AppImage 取得进展
-  `availableVersion` 等于较新的稳定标签。客户不得举报
-  最新只是因为没有较新的版本共享相同的 `rc` 预发行版
-  频道。
-- **链接规格**：`04-ux/09-interaction-patterns.md`，
-  `05-security/01-security.md`、`08-meta/decisions-log.md` (D120)、
-  ADR 0022
-- **验收**：A（应用程序启动），质量
-- **里程碑**：M5
-- **状态**：单位覆盖（`auto-update.test.mjs` 断言
-  `allowPrerelease = false`）；打包发现场景草稿
-
-#### E2E-067B：已发货语言更新说明和完整变更日志对话框（D164/D345）
-
-- **先决条件**：已发货的 `packages/shared` CHANGELOG 包含版本和条目数一致的 `en`、`zh-CN`、`zh-TW`、`ko` 和 `pt-BR` 稳定历史记录；可以切换产品语言。紧凑更新路径使用打包或固定更新器状态，并提供已收录的 `availableVersion`。
-- **步骤**：1) 没有可用更新时，打开“设置”→“信息”→“发行说明”。2) 检查完整历史、当前版本标记、滚动和关闭方式（关闭按钮、Escape、点击遮罩层）。3) 触发或等待更新检查进入手动 `available`、应用内 `downloading` 或 `downloaded` 状态；检查浮动横幅和设置中的“更新”行，然后重新打开发行说明。4) 将 UI 语言依次切换为 zh-CN、zh-TW、ko 和 pt-BR 并复核，无需重新检查更新。5) 使用目录中不存在的版本重复紧凑更新路径。
-- **预期**：`UpdateState.releaseNotes` 是普通的多线产品
-  Main 从已发货语言目录中选择的亮点 - 从来都不是
-  渲染器提供的 URL。两个表面均显示本地化的“新增内容”块
-  当注释存在时隐藏它，当注释不存在时隐藏它。区域设置更改刷新笔记
-  对于相同版本。发行说明操作在每个版本中仍然可用
-  更新器状态并打开一个本地化的、最新优先的模式，其中包含每个
-  发布了稳定的条目，并在以下时间确定了当前和可用版本
-  存在。模态捕获焦点，关闭后恢复焦点，并且不暴露
-  新的 IPC 域或 Feed 配置。
-- **链接规格**：`04-ux/06-settings-ia.md`、`04-ux/09-interaction-patterns.md`、
-  `05-security/01-security.md`、`06-delivery/06-release-runbook.md`、
-`08-meta/decisions-log.md` (D164)、ADR 0022
-- **验收**：A（应用程序启动），质量
-- **里程碑**：M5
-- **状态**：单位覆盖（`auto-update.test.mjs`、`changelog.test.ts`）；
-  打包的UI场景草稿
+- **步骤**：加载已安装版本后打开设置 → 信息，点击发版日志，查看已安装版本的发行说明，再按 Escape。
+- **预期**：信息页没有检查更新或更新方式。弹窗显示随包提供的发行说明，并标记当前版本。按 Escape 关闭后，焦点回到打开按钮。此过程不调用应用更新 IPC。
+- **状态**：`node scripts/e2e-settings-scroll.mjs` 自动覆盖，IPC 和发布打包契约由 `app-release.test.mjs` 覆盖。
 
 #### E2E-067C：发布版本面预检拦截不一致的标签（D260）
 
@@ -4176,7 +4133,7 @@ IPC 请求无法关闭。
   `PI-Desktop-macOS-open.command`。3) 确认 ZIP 中的应用仍可正常安装。
 - **预期**：DMG 使用带品牌的 720×440 背景，只包含应用与 Applications 链接；ZIP 包含
   应用，但两种首次启动指引文件都不存在。签名和未签名 macOS 工件均遵循此规则；签名、
-  公证和更新程序行为保持不变。
+  公证策略保持不变。
 - **关联规格**：`06-delivery/06-release-runbook.md`、`05-security/01-security.md`
 - **验收**：质量、安全
 - **里程碑**：M6+
@@ -4230,8 +4187,8 @@ IPC 请求无法关闭。
      确认共享的 `apps/desktop/package.json` macOS 配置生成 arm64 文件
      `PI-Desktop-X.Y.Z-arm64.dmg` 和 `PI-Desktop-X.Y.Z-arm64-mac.zip`，
      Intel 工件使用 `PI-Desktop-X.Y.Z-x64.dmg` 和
-     `PI-Desktop-X.Y.Z-x64-mac.zip`；确认发布目录包含 DMG、ZIP 和合并后的
-     `latest-mac.yml` 更新源，且更新源中的 URL 和校验和与这些打包工件一致。
+     `PI-Desktop-X.Y.Z-x64-mac.zip`；确认发布目录包含 DMG 和 ZIP，且无应用更新源。检查应用的
+     `Contents/Resources`，确认其中没有 `app-update.yml`。
   4. 配置环回装置提供程序，禁用外部出口，然后
      从干净的配置文件启动。英文和简体切换
      中文，要求确定性响应，渲染通用
@@ -4239,14 +4196,8 @@ IPC 请求无法关闭。
      栅栏加上 KaTeX 和美人鱼图，打开终端并验证主机
      和代理边车健康状况。
 - **预期**：每个 macOS 软件包仅包含一个捆绑代理 sidecar、一个与声明
-  架构匹配的 Rust 主机，并且仅包含配置的 Chromium 区域设置包。发布
-  输出包含两个本机 macOS 架构、DMG/ZIP 工件和一个合并的更新源。每个 macOS
-  DMG 和 ZIP 都带有标准的 `-arm64` 或 `-x64` 架构标记，发布输出中不会保留
-  通用 macOS DMG、ZIP 或 blockmap。按架构的更新元数据指向这些名称且不会发生
-  冲突。该
-  软件包仅包含一个捆绑代理 sidecar，即
-  目标本机 Rust 主机，并且仅配置了 Chromium 区域设置
-  包。 Renderer 依赖关系通过 Vite 输出存在，而不是重复
+  架构匹配的 Python Host，并且仅包含配置的 Chromium 语言包。发布包含两个 macOS
+  架构的 DMG 和 ZIP，各自带标准的 `-arm64` 或 `-x64` 架构标记。 Renderer 依赖关系通过 Vite 输出存在，而不是重复
   原始 `node_modules`；依赖源映射、测试、示例、声明、
   第二个代理运行时树，以及可靠的排他性非目标本机资产
   缺席。精心策划的 Shiki 语法在未知的栅栏中突出显示本地
@@ -5978,7 +5929,7 @@ eleven-tool-round desktop paths are verified by
 | G——插件 | E2E-022、E2E-022A、E2E-022B、E2E-022C、E2E-023、E2E-024、E2E-024B、E2E-024C、E2E-024D、E2E-024AA、E2E-024E、E2E-024W、E2E-024F、E2E-024G、E2E-024H、 E2E-024I、E2E-024J、E2E-024K、E2E-024L、E2E-024M、E2E-024N、E2E-024O、E2E-024P、E2E-025、E2E-026、E2E-105、E2E-117、E2E-120、E2E-122、E2E-123、E2E-148、E2E-153、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-imported-pi-package-wrapper、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency、E2E-PLUGIN-global-shortcut-owns-only-its-own-command、E2E-PLUGIN-permission-gate-for-real-time-capabilities、E2E-PLUGIN-background-audio-and-realtime-connection |
 | H——诊断 | E2E-027、E2E-031、E2E-034、E2E-042、E2E-096、E2E-098、E2E-104、E2E-107、E2E-108、E2E-109、E2E-110、E2E-113、E2E-115、E2E-116、 E2E-118、E2E-121、E2E-146、E2E-194、E2E-195 |
 | 安全性 | E2E-SETTINGS-inline-capability-imports、E2E-028、E2E-029、E2E-030、E2E-024J、E2E-024K、E2E-024M、E2E-049、E2E-068、E2E-086、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、 E2E-110、E2E-112、E2E-113、E2E-115、E2E-116、E2E-117、E2E-119、E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-151、E2E-153 |
-| 品质 | E2E-SETTINGS-inline-capability-imports、E2E-CHAT-running-status-survives-output-pauses、E2E-032、E2E-033、E2E-039、E2E-043、E2E-044、E2E-045、E2E-046、E2E-047、E2E-048、E2E-048c、E2E-048A、E2E-049、E2E-050、E2E-053、E2E-055、 E2E-056、E2E-057、E2E-058、E2E-059、E2E-060、E2E-061、E2E-062、E2E-063、E2E-064、E2E-065、E2E-066、E2E-067、E2E-068、E2E-069、 E2E-070、E2E-071、E2E-072、E2E-073、E2E-074、E2E-075、E2E-076、E2E-077、E2E-078、E2E-079、E2E-080、E2E-081、E2E-082、E2E-083、 E2E-084、E2E-085、E2E-086、E2E-092、E2E-093、E2E-094、E2E-095、E2E-096、E2E-097、E2E-098、E2E-099、E2E-100、E2E-101、E2E-102、 E2E-102a、E2E-102b、E2E-103、E2E-AGENTS-001、E2E-024N、E2E-024O、E2E-059a、E2E-060b、E2E-060c、E2E-060d、E2E-061a、E2E-073a、E2E-111、 E2E-114、E2E-117、E2E-118、E2E-119、E2E-120、E2E-122、E2E-123、E2E-142、E2E-143、E2E-144、E2E-145、E2E-146、E2E-147、E2E-148、E2E-150、E2E-151、E2E-153、E2E-194、E2E-195、E2E-199、E2E-200、E2E-201、E2E-202、E2E-203、E2E-204、E2E-209、E2E-210、E2E-UPDATE-preference-and-once-only-reminder、E2E-250、E2E-PLUGIN-imported-pi-package-skills、E2E-SUBAGENT-resume-a-settled-delegation |
+| 品质 | E2E-SETTINGS-inline-capability-imports、E2E-CHAT-running-status-survives-output-pauses、E2E-032、E2E-033、E2E-039、E2E-043、E2E-044、E2E-045、E2E-046、E2E-047、E2E-048、E2E-048c、E2E-048A、E2E-049、E2E-050、E2E-053、E2E-055、 E2E-056、E2E-057、E2E-058、E2E-059、E2E-060、E2E-061、E2E-062、E2E-063、E2E-064、E2E-065、E2E-066、E2E-067、E2E-068、E2E-069、 E2E-070、E2E-071、E2E-072、E2E-073、E2E-074、E2E-075、E2E-076、E2E-077、E2E-078、E2E-079、E2E-080、E2E-081、E2E-082、E2E-083、 E2E-084、E2E-085、E2E-086、E2E-092、E2E-093、E2E-094、E2E-095、E2E-096、E2E-097、E2E-098、E2E-099、E2E-100、E2E-101、E2E-102、 E2E-102a、E2E-102b、E2E-103、E2E-AGENTS-001、E2E-024N、E2E-024O、E2E-059a、E2E-060b、E2E-060c、E2E-060d、E2E-061a、E2E-073a、E2E-111、 E2E-114、E2E-117、E2E-118、E2E-119、E2E-120、E2E-122、E2E-123、E2E-142、E2E-143、E2E-144、E2E-145、E2E-146、E2E-147、E2E-148、E2E-150、E2E-151、E2E-153、E2E-194、E2E-195、E2E-199、E2E-200、E2E-201、E2E-202、E2E-203、E2E-204、E2E-209、E2E-210、E2E-250、E2E-PLUGIN-imported-pi-package-skills、E2E-SUBAGENT-resume-a-settled-delegation |
 | 品质（侧边栏菜单定位） | E2E-021c |
 | 品质（项目排序） | E2E-253 |
 | 品质（工作面板标签关闭按钮可见性） | E2E-WORK-PANEL-active-tab-close-visibility |
@@ -6039,7 +5990,7 @@ eleven-tool-round desktop paths are verified by
 | M2（输入法斜杠别名） | E2E-255 |
 | M5（Skill 常驻） | E2E-254 |
 | M6 | E2E-104、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-111、E2E-112、E2E-113、E2E-114、E2E-115、E2E-116、E2E-117、 E2E-118、E2E-119、E2E-120、E2E-103 |
-| M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-UPDATE-preference-and-once-only-reminder、E2E-212、E2E-213、E2E-214、E2E-215、E2E-216、E2E-257、E2E-SETTINGS-inline-capability-imports、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-212、E2E-213、E2E-214、E2E-215、E2E-216、E2E-257、E2E-SETTINGS-inline-capability-imports、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
 | M6+（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+（已选模型顺序） | E2E-MODEL-selected-order-persists |
 | M6+（MCP 服务器超时覆盖） | E2E-261 |
@@ -7864,25 +7815,6 @@ eleven-tool-round desktop paths are verified by
 - **验收**：C（会话）、安全、质量
 - **里程碑**：M6+
 - **状态**：单元/源码契约已覆盖；完整 UI 路径草稿（适用变更合入前需在具备条件的环境中运行 E2E）
-
-#### E2E-UPDATE-preference-and-once-only-reminder：更新偏好与单次提醒
-
-- **前提条件**：有隔离的打包应用配置（支持自动安装的 macOS/Linux 软件包），并可在不运行生产安装程序的情况下让更新发现路径在多次检查中
-  返回同一个稳定版。
-- **步骤**：1) 在已安装包中打开设置 → 关于，确认默认选择自动。2) 选择手动，关闭并重新
-  打开设置，再重启应用，确认手动偏好仍保留。3) 让检查发现一个稳定版；确认没有自动下载
-  或安装，只显示一次提醒。关闭提醒、离开再返回，重复检查后重启并再次检查。4) 确认同一
-  版本不会再次提醒，但设置行仍显示版本并可打开发布页。5) 选择自动，确认受支持平台恢复
-  现有应用内下载/安装行为。6) 启动便携 ZIP，确认默认手动；明确选择自动前先查看风险警告。
-- **预期**：偏好按安装实例持久化。手动模式只检查，并保存最近提醒版本，避免重复检查和
-  重启后重复提示；关于页中的状态与发布页入口始终可用。自动模式在支持的平台维持现有行为。
-  ZIP/便携包默认手动，只有经过带警告的明确选择才可改为自动。
-- **链接规格**：`03-runtime/07-process-model.md`、`04-ux/09-interaction-patterns.md`、
-  ADR 0022 / D628
-- **验收**：质量（设置交互与更新安全）
-- **里程碑**：M6+
-- **状态**：`pnpm test:e2e:settings-scroll` 覆盖设置选择与持久化；
-  `update-preference.test.mjs` 覆盖模式/提醒策略。支持平台的安装器旅程仍需运行器验证。
 
 #### E2E-201：为已配置模型设置别名并复制模型 id
 

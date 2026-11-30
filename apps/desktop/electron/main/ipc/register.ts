@@ -97,7 +97,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getPluginLauncherWindow,
     togglePluginLauncher,
     safeOpenExternal,
-    updater,
     dataDir,
     activeTurns,
     completionNoticeTurns,
@@ -175,7 +174,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     pluginScopes,
     rememberPluginScopes,
     pluginPanels,
-    getUpdaterLocale,
+    getAppLocale,
     getPluginPanelTheme,
     isDeveloperMode,
     sendToRenderer,
@@ -235,7 +234,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getPluginLauncherWindow,
     togglePluginLauncher,
     safeOpenExternal,
-    updater,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({
@@ -288,7 +286,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     applyDeveloperMode,
     applyPreventScreenSleep,
     applyKeepAwakeWhileRunning,
-    applyUpdatePreference: (preference) => updater.setPreference(preference),
     resolveEffectiveCommandShell,
   });
   registerBackgroundTasksIpc({
@@ -378,7 +375,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     bridge: agentExtensions,
     window: getMainWindow,
     dialogs: dialog,
-    getLocale: getUpdaterLocale,
+    getLocale: getAppLocale,
     getNpmPath: () => readNpmPath(dataDir),
     setNpmPath: (path) => writeNpmPath(dataDir, path),
     importRoot: join(dataDir, "plugins", "imported"),
@@ -490,7 +487,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     pluginPanels,
     pluginActiveInProject,
     currentWorkspacePath,
-    getUpdaterLocale,
+    getAppLocale,
     getPluginPanelTheme,
     setActivePluginSession,
     settleComposerSuggestion,

@@ -29,7 +29,7 @@ test("icon-only actions expose localized hover tooltips", () => {
     ["components/ChatSurface.tsx", "errors.action.dismiss"],
     ["components/ContextUsageInspector.tsx", "chat.usageContextAria"],
     ["components/Toast.tsx", "toast.dismiss"],
-    ["components/UpdateBanner.tsx", "updates.dismiss"],
+    ["components/ReleaseNotesDialog.tsx", "updates.closeReleaseNotes"],
     ["components/ProjectInstructionsDialog.tsx", "settings.cancel"],
     ["components/extensions/McpEditorSheet.tsx", "common.close"],
     ["components/settings/SkillEditorSheet.tsx", "common.close"],

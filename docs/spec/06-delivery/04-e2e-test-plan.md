@@ -1569,13 +1569,13 @@ identify the platform validation still needed.
   with the release artifacts. Its desktop entry contains `Icon=pi-desktop` and
   `StartupWMClass=pi-desktop`; the running Wayland window groups with the
   PI-Desktop launcher and shows its icon instead of a generic Electron icon.
-  The package remains notify-and-link for updates, and the bundled Electron
+  The bundled Electron
   binaries do not create global build-id links.
 - **Specs linked**: `01-product/01-product-scope.md`,
   `04-ux/09-interaction-patterns.md`, `06-delivery/06-release-runbook.md`
 - **Acceptance**: Quality (release packaging and desktop integration)
 - **Milestone**: M6+
-- **Status**: Unit/source-contract covered (`auto-update.test.mjs`,
+- **Status**: Unit/source-contract covered (`app-release.test.mjs`,
   `development-branding.test.mjs`, `ci-workflow.test.mjs`); Fedora KDE/Wayland
   installation remains runner validation
 
@@ -1687,9 +1687,7 @@ identify the platform validation still needed.
   locale catalog; no compile error, missing-menu runtime error, or crash;
   version info visible. The macOS development bundle contains both tray icon
   resources, and the tray starts without a missing-icon warning. Key lifecycle
-  and error records are written to the categorized logs. GitHub auto-update is
-  not started until after `ensureWindow`, and a hung feed cannot keep updater
-  status on `checking` for Chromium's ~60s timeout. The Main output root also
+  and error records are written to the categorized logs. The Main output root also
   resolves from inside Rollup shared chunks (`out/main/chunks/*.js`), so the
   renderer entry, preloads, and the forked plugin host keep their authored
   relative paths instead of resolving one level too deep (black screen). The
@@ -1702,8 +1700,7 @@ identify the platform validation still needed.
 - **Acceptance**: A (app startup)
 - **Milestone**: M1
 - **Status**: Partially automated (`runtime-build-contract.test.mjs` covers the
-  dependency build contract; `update-timeout.test.mjs` and
-  `auto-update.test.mjs` cover the bounded auto-check contract;
+  dependency build contract;
   `main-module-path.test.mjs` covers the Main output-root contract from the
   entry bundle and from inside `out/main/chunks/`;
   `plugin-launcher-window.test.mjs` covers the no-early-Host-read contract;
@@ -4763,8 +4760,7 @@ window; opening a normal panel afterward must still work.
   HTTP proxy or gateway injects a non-Latin-1 response header (for example a
   value starting with U+661F), or a test that delivers the same
   `TypeError: Cannot convert argument to a ByteString` through Electron `net`.
-- **Steps**: 1) Launch so the auto-updater check or model discovery issues a
-  main-process `net.fetch` / Electron-updater request. 2) Confirm the native
+- **Steps**: 1) Trigger model discovery through a main-process `net.fetch` request. 2) Confirm the native
   exception dialog does not appear. 3) Dismiss nothing; wait for a later
   updater or discovery request. 4) Open `~/.pi-desktop/logs/app/runtime.log`.
 - **Expected**: No Electron "A JavaScript error occurred in the main process"
@@ -6388,14 +6384,13 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   the application-menu title is PI-Desktop, open About PI-Desktop, and inspect
   its name, version, and icon. Then open every system menu and invoke New Task, Open
   Project, Settings, global search, sidebar toggle, editing,
-  zoom/fullscreen, Window, Help, Logs, and Check for Updates actions. Verify
-  the update status reports that the current fixture version is up to date.
+  zoom/fullscreen, Window, Help, and Logs. Verify that the menu has no application
+  update command.
   2) On Windows/Linux, confirm no File/Edit/View/Window/Help menubar appears
   inside the window and the left-side navigation occupies the reclaimed
   titlebar space. Verify F10 and Shift+F10 are not consumed by shell chrome;
   exercise New Task, Open Project, Settings, close-window, zoom, fullscreen,
-  global search (Cmd/Ctrl+K and Cmd/Ctrl+Shift+P), sidebar, and standard editing shortcuts. Invoke
-  Check for Updates from Settings -> Info with the same status result.
+  global search (Cmd/Ctrl+K and Cmd/Ctrl+Shift+P), sidebar, and standard editing shortcuts.
   3) Close the macOS window, immediately invoke two native menu
   commands, and acknowledge renderer readiness after the replacement loads.
   Verify one window and one delivery per command. 4) On Windows/Linux, repeat
@@ -6428,9 +6423,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   open the native control band and that toggle overlay the panel header; the
   header ends its box before the band, so the resource tabs and close controls stay clear of the
   toggle and neither the window controls nor resource close sit under a drag
-  rectangle. Check for Updates
-  invokes the allowlisted update command from the macOS system menu and the
-  Settings surface and shows the resulting up-to-date state. Replacement-window
+  rectangle. Replacement-window
   commands wait for renderer readiness without
   creating duplicate windows or losing events. No Main, Settings, or work-panel
   drag rectangle overlaps the reserved control zone. The 120px control band is
@@ -6518,83 +6511,36 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   offers Cancel / Close to tray / Quit: cancel leaves the preference unset, and
   choosing Quit causes no second dialog. 5) Launch with `PI_DESKTOP_BOOT_PROBE=1`
   (and supervision/capture equivalents) and confirm `app.quit()` exits without a
-  dialog. 6) On packaged Linux AppImage, restart to install an
-  update; confirm no quit warning appears and the installer completes upgrade
-  and relaunch.
+  dialog.
 - **Expected**: Accidental explicit quit is cancellable. Repeated quit requests
   cannot duplicate or bypass an outstanding confirmation; Cancel clears the
   pending decision so a later quit asks again. Tray Quit presents the dialog
   even when the main window was hidden. A D230 Quit is not re-confirmed. When the
   renderer is unavailable, crashes, or fails to answer, the bounded native
   fallback is used; failure to show it does not hold shutdown. Probes never
-  block on the warning. An in-app update restart is never deferred: the installer
-  is spawned before `app.quit()` and aborts if the app stays alive past its wait
-  window, so that quit goes directly into ordered shutdown.
+  block on the warning.
 - **Specs linked**: `04-ux/08-component-spec.md`,
   `04-ux/09-interaction-patterns.md`, `08-meta/decisions-log.md` (D216, D230,
-  D363), ADR 0022, ADR 0090
+  D363), ADR 0090
 - **Acceptance**: A (app startup), Quality
 - **Milestone**: M5
 - **Status**: Broker, renderer user path, Main close/quit runtime, and pending
   shutdown lifecycle covered (`lifecycle-dialog-broker.test.mjs`,
   `lifecycle-confirmation-dialog-user-path.test.mjs`,
   `lifecycle-close-behavior-runtime.test.mjs`, `close-behavior-tray.test.mjs`,
-  `shutdown-regenerate-persistence.test.mjs`). Full application shutdown and
-  packaged update journey remains Draft; run in a capable release environment
+  `shutdown-regenerate-persistence.test.mjs`). Full application shutdown remains Draft; run in a capable release environment
   when lifecycle wiring changes.
 
-#### E2E-067A: Prerelease install discovers newer stable release (D120)
+#### E2E-067B: Bundled desktop release notes
 
-- **Preconditions**: Packaged build whose embedded version is a prerelease such
-  as `0.2.0-rc.6`; GitHub Releases latest stable tag is newer (for example
-  `0.2.2`) with published `latest*.yml` feeds.
-- **Steps**: 1) Launch the packaged prerelease install. 2) Wait for the
-  automatic check or invoke Check for Updates from the application menu /
-  Settings → Info.
-- **Expected**: Update state reports `available` (manual platforms) or
-  advances through in-app download for packaged macOS and Linux AppImage with `availableVersion` equal to the newer stable tag. A
-  supported macOS and Linux packages use the configured update path. The
-  client must not report up-to-date merely because no newer release shares the
-  same `rc` prerelease channel.
-- **Specs linked**: `04-ux/09-interaction-patterns.md`,
-  `05-security/01-security.md`, `08-meta/decisions-log.md` (D120),
-  ADR 0022
-- **Acceptance**: A (app startup), Quality
-- **Milestone**: M5
-- **Status**: Unit-covered (`auto-update.test.mjs` asserts
-  `allowPrerelease = false`); packaged discovery scenario Draft
-
-#### E2E-067B: Shipped-locale update notes and full changelog dialog (D164/D345/D349)
-
-- **Preconditions**: The shipped `packages/shared` CHANGELOG contains aligned
-  `en`, `zh-CN`, `zh-TW`, `ko`, and `pt-BR` stable history; product language
-  can be switched.
-  For the compact update path, use a packaged or fixture updater state with a
-  catalogued `availableVersion`.
-- **Steps**: 1) With no available update, open Settings → Info and open Release
-  notes. 2) Inspect the complete history, current-version marker, scrolling,
-  and close behavior by close control, Escape, and backdrop. 3) Force or wait
-  for update discovery so status is manual `available`, in-app `downloading`,
-  or `downloaded`; inspect the ambient banner and Settings Updates row, then
-  reopen Release notes. 4) Switch UI language to zh-CN, then zh-TW, then ko,
-  then pt-BR and re-inspect without invoking a new check. 5) Repeat the compact
-  update path with a version absent from the catalog.
-- **Expected**: `UpdateState.releaseNotes` is plain multi-line product
-  highlights selected by Main from the shipped-locale catalog — never a
-  renderer-supplied URL. Both surfaces show a localized "What's new" block
-  when notes exist and hide it when they do not. Locale change refreshes notes
-  for the same version. The Release notes action remains available in every
-  updater state and opens a localized, newest-first modal containing every
-  shipped stable entry, with current and available versions identified when
-  present. The modal traps focus, restores it after close, and does not expose
-  a new IPC domain or feed configuration.
-- **Specs linked**: `04-ux/06-settings-ia.md`, `04-ux/09-interaction-patterns.md`,
-  `05-security/01-security.md`, `06-delivery/06-release-runbook.md`,
-  `08-meta/decisions-log.md` (D164), ADR 0022
-- **Acceptance**: A (app startup), Quality
-- **Milestone**: M5
-- **Status**: Unit-covered (`auto-update.test.mjs`, `changelog.test.ts`);
-  packaged UI scenario Draft
+- **Steps**: Open Settings → Info with the installed version loaded. Open
+  Release notes, read the installed release entry, and press Escape.
+- **Expected**: Info omits the update check and update preference. The bundled
+  notes show release highlights and mark the installed version. Escape closes
+  the dialog and returns focus to the opening button. The path uses no desktop
+  update IPC.
+- **Status**: Automated in `node scripts/e2e-settings-scroll.mjs`; IPC and release
+  packaging contracts are covered in `app-release.test.mjs`.
 
 #### E2E-067C: Release version-surface preflight blocks a misaligned tag (D260)
 
@@ -8028,8 +7974,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      `PI-Desktop-X.Y.Z-arm64.dmg` and `PI-Desktop-X.Y.Z-arm64-mac.zip`, while
      the Intel assets use `PI-Desktop-X.Y.Z-x64.dmg` and
      `PI-Desktop-X.Y.Z-x64-mac.zip`; confirm the release directory has both
-     DMG and ZIP artifacts and one merged `latest-mac.yml` feed whose URLs and
-     checksums match those generated assets.
+     DMG and ZIP artifacts and no application update feed. Inspect
+     `Contents/Resources` to confirm `app-update.yml` is absent.
   4. Inspect the renderer output for its size controls: emitted JS is minified,
      no `.woff` or `.ttf` files are present, only the KaTeX `woff2` faces remain
      (no application font face is emitted any more), and
@@ -8048,10 +7994,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Expected**: Each macOS package contains exactly one bundled agent sidecar,
   one Python Host bundle matching its declared architecture, and only configured
   Chromium locale packs. The release output contains both native macOS
-  architectures, DMG/ZIP artifacts, and one merged updater feed. Each macOS
-  DMG and ZIP carries its standard `-arm64` or `-x64` architecture marker, and
-  no generic macOS DMG, ZIP, or blockmap remains in the release output. The
-  per-architecture updater metadata points to those names without collisions.
+  architectures and DMG/ZIP artifacts. Each macOS DMG and ZIP carries its
+  standard `-arm64` or `-x64` architecture marker.
   Renderer dependencies
   exist through Vite output rather than duplicate raw
   `node_modules`; dependency source maps, tests, examples, declarations,
@@ -15060,39 +15004,6 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (chat/stream) + Quality
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft
-
-#### E2E-UPDATE-preference-and-once-only-reminder
-
-- **Preconditions**: A disposable packaged profile on a supported automatic
-  installer lane and a supported packaged profile. The update discovery path
-  can provide the same stable available version across repeated checks without
-  running a production installer.
-- **Steps**: 1) Open Settings → Info on the installed package and confirm
-  Automatic is selected by default. 2) Choose Manual, close/reopen Settings,
-  then restart the app and confirm Manual persists. 3) Surface one available
-  stable version; verify no download/install starts and one notice appears.
-  Dismiss it, navigate away and back, repeat the check, then restart and check
-  again. 4) Confirm the same version does not raise another notice, while the
-  Settings row still shows it and opens Releases. 5) Select Automatic and
-  surface an available version. Dismiss the in-app banner while downloading;
-  verify the transfer is cancelled and the update will not install on quit.
-  Restart, check the same version again, and verify it remains dismissed and
-  does not download. Then surface a newer version and verify automatic
-  downloading resumes.
-- **Expected**: The preference persists per installation. Manual performs
-  discovery only and stores the last reminded version so repeated checks and
-  app restarts do not repeat the notice; the Info row remains actionable. A
-  dismissed version stays ignored across restarts in either mode. In-app
-  dismissal cancels an active transfer and prevents install-on-quit for that
-  version; a newer release clears the dismissal and resumes automatic delivery.
-  Supported packaged builds use the update policy for their installer lane.
-- **Specs linked**: `03-runtime/07-process-model.md`,
-  `04-ux/09-interaction-patterns.md`, ADR 0022 / D628
-- **Acceptance**: Quality (settings interaction and release safety)
-- **Milestone**: M6+
-- **Status**: Setting selection/persistence covered by
-  `pnpm test:e2e:settings-scroll`; dismissal and download cancellation covered
-  by `updater-controller.test.mjs`. Supported-package installer journey remains runner validation.
 
 #### E2E-213: The first Composer model menu paint keeps configured aliases
 

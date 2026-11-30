@@ -20,7 +20,6 @@ import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
 import { StartupRecovery } from "../../components/StartupRecovery";
 import { ToastHost } from "../../components/Toast";
-import { UpdateBanner } from "../../components/UpdateBanner";
 import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
@@ -222,7 +221,6 @@ export function AppShell() {
                     )}
                   </div>
                 )}
-                {page !== "settings" ? <UpdateBanner /> : null}
 
                 {backendDown && (
                   <div
@@ -354,7 +352,6 @@ export function AppShell() {
         <ToastHost anchorElement={page === "settings" ? null : toastAnchor} />
         <PluginRendererHost />
         <ExtensionPromptHost />
-        {page === "settings" ? <UpdateBanner /> : null}
       </>
     );
   }

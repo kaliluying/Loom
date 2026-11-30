@@ -261,7 +261,6 @@ test("shutdown teardown disposes pythonReadTurn and pythonHost without leaving o
     userMcp: { disposeAll: dispose },
     browserHost: { dispose },
     pluginViews: { dispose: async () => {} },
-    updater: { dispose, isInstallingUpdate: () => false },
     logger: { app: () => {}, child: () => ({ app: () => {} }) },
     confirmQuitDialog: async () => true,
     disposePowerSaveBlockers: dispose,

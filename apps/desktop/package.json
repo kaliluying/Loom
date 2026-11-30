@@ -30,9 +30,6 @@
     "dist:mac": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
     "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
   },
-  "dependencies": {
-    "electron-updater": "^6.8.9"
-  },
   "devDependencies": {
     "@grpc/grpc-js": "^1.14.0",
     "@grpc/proto-loader": "^0.8.0",
@@ -83,13 +80,7 @@
     "directories": {
       "output": "release"
     },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "vastsa",
-        "repo": "PI-Desktop"
-      }
-    ],
+    "publish": null,
     "files": [
       "out/**/*",
       "package.json",
@@ -180,6 +171,7 @@
       ]
     },
     "dmg": {
+      "writeUpdateInfo": false,
       "artifactName": "PI-Desktop-${version}-${arch}.${ext}",
       "background": "build/dmg-background.png",
       "icon": "build/icon.icns",

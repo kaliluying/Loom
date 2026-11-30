@@ -90,7 +90,7 @@ export class MainProcessState {
    */
   macosWindowTranslucency = true;
 
-  updaterLocale = "en";
+  appLocale = "en";
   pluginPanelTheme: PluginPanelTheme = nativeTheme.shouldUseDarkColors ? "dark" : "light";
   appThemePreference = "system";
   broadcastAppearanceSignature = "";
@@ -335,11 +335,11 @@ export class MainProcessState {
     };
 
     this.applicationAppearanceState = {
-      get updaterLocale() {
-        return self.updaterLocale;
+      get appLocale() {
+        return self.appLocale;
       },
-      set updaterLocale(value) {
-        self.updaterLocale = value;
+      set appLocale(value) {
+        self.appLocale = value;
       },
       get pluginPanelTheme() {
         return self.pluginPanelTheme;

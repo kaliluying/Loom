@@ -75,7 +75,7 @@ export type PluginServicesDependencies = {
   showPluginNativeNotification: (
     input: PluginNativeNotificationInput,
   ) => Promise<PluginNativeNotificationResult>;
-  getUpdaterLocale: () => string;
+  getAppLocale: () => string;
   getPluginPanelTheme: () => "light" | "dark";
   getAppearance: () => PluginAppearance;
   getWorkspacePath: () => string | null;
@@ -113,7 +113,7 @@ export function createPluginServices({
   getPluginNotificationPermission,
   requestPluginNotificationPermission,
   showPluginNativeNotification,
-  getUpdaterLocale,
+  getAppLocale,
   getPluginPanelTheme,
   getAppearance,
   getWorkspacePath,
@@ -288,12 +288,12 @@ export function createPluginServices({
       clipboardHistory.recordText(value);
     },
     readClipboardHistory: async () => clipboardHistory.getHistory(),
-    getLocale: () => getUpdaterLocale(),
+    getLocale: () => getAppLocale(),
     getAppearance: () => getAppearance(),
     openPanel: async (request) => {
       await pluginPanels.open({
         ...request,
-        locale: getUpdaterLocale(),
+        locale: getAppLocale(),
         theme: getPluginPanelTheme(),
       });
     },
@@ -312,14 +312,14 @@ export function createPluginServices({
     // there is no window in which the access happens before consent.
     confirmFsAccess: createFsConsentService({
       getWindow: () => getMainWindow(),
-      getLocale: () => getUpdaterLocale(),
+      getLocale: () => getAppLocale(),
     }),
     // A dangerous desktop operation (session delete, permission-mode change,
     // tool approval) requested by a plugin is decided by the user in a native
     // dialog that names the catalog operation, never plugin-authored text.
     confirmDesktopControl: createDesktopConsentService({
       getWindow: () => getMainWindow(),
-      getLocale: () => getUpdaterLocale(),
+      getLocale: () => getAppLocale(),
     }),
     // The OS trash is what makes a plugin delete recoverable, and it is the
     // reason none of the user's data is copied anywhere by us.

@@ -75,9 +75,7 @@ Host schemas upgrade in place to v18.
 
 - Renderer-only libraries are development/build dependencies because Vite
   bundles their runtime code and lazy assets into `out/renderer`.
-- Electron Main bundles pure-JS workspace packages. Packages that require
-  runtime module resolution or a native ABI remain production dependencies;
-  the current external set includes only `electron-updater`.
+- Electron Main bundles pure JavaScript workspace packages into its build output.
 - `Resources/agent-runtime/sidecar.js` is the only independent pi sidecar
   bundle. The complete `@pi-desktop/agent-runtime` package tree must not be
   copied into ASAR as a second runtime.
