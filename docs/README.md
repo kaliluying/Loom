@@ -1,15 +1,11 @@
 # PI-Desktop Docs
 
-`docs/` is a VitePress project. The published site starts at [`index.md`](index.md);
-the repository's English technical source of truth remains organized under
-`spec/` and `adr/`.
+The repository's English technical source of truth is organized under
+`spec/` and `adr/`, with user-facing guides under `guide/` and Chinese mirrors under `zh-CN/`.
 
 ## Local commands
 
 ```bash
-pnpm docs:dev
-pnpm docs:build
-pnpm docs:preview
 pnpm docs:check
 ```
 
@@ -17,14 +13,13 @@ pnpm docs:check
 
 - `spec/` and `adr/` are the English source of truth; `zh-CN/` mirrors
   `spec/` and `guide/` path for path and is checked by `pnpm docs:check`.
-- `public/` holds static assets served by the docs site and embedded by the
-  repository READMEs (brand mark, `readme/` shots, gallery `screenshots/`).
+- `public/` holds static assets embedded by the repository READMEs and guides
+  (`readme/` shots, gallery `screenshots/`).
 
 ## Entry points
 
-- [English documentation site](index.md)
-- [中文入口](zh-CN/index.md)
 - [Quick guide](guide/index.md)
+- [中文指南](zh-CN/guide/index.md)
 - [Specification index](spec/README.md)
 - [ADR index](adr/README.md)
 - [Plugin development](plugin-development.md)

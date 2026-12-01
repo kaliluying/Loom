@@ -44,14 +44,13 @@ PI-Desktop/
 ├── examples/
 │ ├── plugins/                # hello 与 roundtable 示例插件
 │ └── fixtures/sample-project # E2E 场景使用的工作区 fixture
-├── docs/                     # VitePress 站点与英文源事实
+├── docs/                     # 文档目录与英文源事实
 │ ├── spec/                   # 编号的规格领域（见 spec/README.md）
 │ ├── adr/                    # 架构决策记录
 │ ├── guide/                  # 面向用户的快速指南
 │ ├── zh-CN/                  # spec/ 与 guide/ 的逐路径中文镜像
-│ ├── public/                 # 文档站与 README 共用的静态资源
-│ ├── scripts/                # 仅文档使用的检查（check-locales.mjs）
-│ └── .vitepress/             # 站点配置与主题
+│ ├── public/                 # 指南与 README 共用的静态资源
+│ └── scripts/                # 仅文档使用的检查（check-locales.mjs、check-docs.mjs）
 ├── scripts/                  # 仓库自动化（见 scripts/README.md）
 ├── .github/                  # CI 与发布工作流、issue 模板
 ├── AGENTS.md                 # AI 编码代理的强制规则

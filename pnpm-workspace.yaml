@@ -45,14 +45,6 @@ overrides:
   source-map-js@1: '>=1.2.2 <2' # GHSA via Vite/PostCSS and Vitest
   undici@6: '>=6.28.1 <7' # GHSA via node-gyp@12 and pi-ai peer
   undici@7: '>=7.29.1 <8' # GHSA via Electron's @electron/get
-  vue@3: '>=3.5.42 <4' # GHSA via the VitePress docs site
-  # Docs site only. vitepress 1.6.4 asks for vite ^5.4.14 and no vite 5 is
-  # patched — the fixes for all four advisories (server.fs.deny bypass, esbuild
-  # dev-server CORS, optimized-deps `.map` traversal, launch-editor UNC) land in
-  # 6.4.3. vitepress 2, which uses vite 6 itself, is still alpha, so this crosses
-  # a major its parent has not declared. Verified against `docs:build` and
-  # `docs:dev` (serves 200); drop it for vitepress 2 once that ships stable.
-  vite@5: '>=6.4.3 <7'
 # pnpm defaults to `lowest-direct`, which makes a plain `pnpm update` resolve
 # every range to its floor — silently downgrading dependencies instead of
 # refreshing them. Pin the intent: `pnpm update` means "newest within range".

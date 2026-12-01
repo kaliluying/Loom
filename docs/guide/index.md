@@ -43,13 +43,11 @@ model work.
 
 ## Working with the docs
 
-Run `pnpm docs:dev` from the checkout root to open the local documentation site.
-The documentation is English-first at the source-of-truth level. The [中文入口](../zh-CN/index.md)
+The documentation is English-first at the source-of-truth level. The [中文指南](../zh-CN/guide/index.md)
 provides the same information architecture and a complete translated companion
 for every specification. Each Chinese page links back to its English source;
 technical identifiers remain unchanged so search and cross-reference paths stay
-stable. Use global search when you know a term, protocol method, or decision
-number; use the sidebar when you are exploring a domain.
+stable.
 
 ## Before you change a boundary
 

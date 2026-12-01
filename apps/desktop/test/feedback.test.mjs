@@ -48,9 +48,6 @@ test("public project entry points omit upstream downloads and issue reporting", 
   const paths = [
     "README.md",
     "README.zh-CN.md",
-    "docs/index.md",
-    "docs/zh-CN/index.md",
-    "docs/.vitepress/theme/components/HomeModules.vue",
   ];
   const sources = await Promise.all(paths.map((path) => read(`../../../${path}`)));
   for (const [index, source] of sources.entries()) {
