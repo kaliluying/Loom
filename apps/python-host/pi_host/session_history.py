@@ -29,7 +29,8 @@ def _encode_display_message(message, limit, *, focused=False):
         if isinstance(message.get(key), str) and not preserve_text:
             message[key] = _cap_text(message[key], limit)
     for key in ("toolArgs", "toolResult", "modelSystem", "hostedSearch", "error", "attachments",
-                "sessionMessage", "voiceOrigin", "usage", "turnUsage", "planHistory", "skillMentions"):
+                "sessionMessage", "voiceOrigin", "usage", "turnUsage", "planHistory", "skillMentions",
+                "diagnostics"):
         value = message.get(key)
         if value is not None:
             encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))

@@ -9,7 +9,10 @@ import type {
   AgentActivity,
   ContextCompactionMark,
 } from "@pi-desktop/shared";
-import { formatCompactTokenCount } from "@pi-desktop/shared";
+import {
+  formatCompactTokenCount,
+  resolveShowCacheDiagnostics,
+} from "@pi-desktop/shared";
 import {
   reuseReadonlyMap,
   type AssistantTurnEntry,
@@ -57,6 +60,7 @@ import { TurnProcess } from "./TurnProcess";
 import { ActionSlotSide } from "./ActionBarSlots";
 import { EntryExtraStack } from "./EntryExtraStack";
 import { TurnChangesCard } from "./TurnChangesCard";
+import { TurnDiagnosticsNotice } from "./TurnDiagnosticsNotice";
 import { slotMessage } from "../../../plugins/renderer-slots/slot-message";
 
 type AssistantTurnProps = {
@@ -296,6 +300,9 @@ export const AssistantTurn = memo(function AssistantTurn({
   // The same preference the nested levels read: hidden reasoning is not a
   // visible step of the turn's process.
   const showThinking = useAppStore((state) => resolveShowThinking(state.settings));
+  const showCacheDiagnostics = useAppStore((state) =>
+    resolveShowCacheDiagnostics(state.settings),
+  );
   const hideThinking = !showThinking;
   /*
     The turn owns the menu for its whole subtree, the answer rows it renders
@@ -427,10 +434,14 @@ export const AssistantTurn = memo(function AssistantTurn({
           <MessageMeta
             modelId={modelId}
             usage={usage}
+            diagnostics={showCacheDiagnostics ? summary.diagnostics : undefined}
             responseDurationMs={responseDurationMs}
             responseOutputTokens={responseOutputTokens}
             responseOutputEstimated={summary.responseOutputEstimated}
           />
+        ) : null}
+        {!isActive && showCacheDiagnostics && summary.diagnostics.length > 0 ? (
+          <TurnDiagnosticsNotice diagnostics={summary.diagnostics} />
         ) : null}
         {complete && actionMessage ? (
           <div className="message-actions">

@@ -84,3 +84,4 @@ export * from "./tool-artifacts.js";
 export * from "./event-usage.js";
 export * from "./external-import.js";
 export * from "./storage.js";
+export * from "./cache-diagnostics.js";

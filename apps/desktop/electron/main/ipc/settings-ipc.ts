@@ -1,4 +1,4 @@
-import { IPC } from "@pi-desktop/shared";
+import { IPC, normalizeCacheWarmingMode } from "@pi-desktop/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
@@ -82,6 +82,7 @@ export function registerSettingsIpc({
           dataDir,
           networkProxy: currentNetworkProxy(),
           systemProxyRelayUrl: currentSystemProxyRelayUrl(),
+          cacheWarmingMode: normalizeCacheWarmingMode(result?.cacheWarmingMode),
         });
       } catch {
         // Sidecar will pick up PI_DESKTOP_PROXY_JSON on the next spawn.

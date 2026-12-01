@@ -30,11 +30,14 @@ import { applyNodeNetworkProxy } from "./node-proxy.js";
 import { applyAdditiveDefaultCaCertificates } from "./system-ca.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
 import {
+  DEFAULT_CACHE_WARMING_MODE,
+  isCacheWarmingMode,
   isCommandShellOption,
   normalizeMode,
   normalizeNetworkProxy,
   OAUTH_AUTH_KIND,
   readNdjsonLines,
+  type CacheWarmingMode,
 } from "@pi-desktop/shared";
 import type {
   AgentEventEnvelope,
@@ -67,6 +70,7 @@ function nativeProjectPaths(params: { projectPaths?: unknown } | undefined): str
 }
 
 const runtimes: RuntimeMap = new Map();
+let currentCacheWarmingMode: CacheWarmingMode = DEFAULT_CACHE_WARMING_MODE;
 const hostProxy = new ParentHostProxy();
 const testRuntimeIds = new WeakMap<DesktopAgentRuntime, string>();
 function testRuntimeIdentity(sessionId: string) {
@@ -110,6 +114,7 @@ type RuntimeParams = {
   turnId?: string;
   thinkingLevel?: SessionThinkingLevel;
   infiniteProviderRetry?: boolean;
+  cacheWarmingMode?: CacheWarmingMode;
   /** Session `/fast` switch AND the model's opt-in, resolved by main (ADR 0334). */
   fastMode?: boolean;
   provider: RuntimeProviderConfig;
@@ -254,10 +259,14 @@ async function runtimeFor(
     await existing.dispose();
     runtimes.delete(sessionId);
   }
+  const cacheWarmingMode = isCacheWarmingMode(params.cacheWarmingMode)
+    ? params.cacheWarmingMode
+    : currentCacheWarmingMode;
   if (reusable) {
     reusable.setPluginSkills(pluginSkills);
     reusable.setCompactionSettings(params.compactionSettings);
     reusable.setInfiniteProviderRetry(params.infiniteProviderRetry === true);
+    reusable.setCacheWarmingMode(cacheWarmingMode);
     reusable.setFastMode(params.fastMode === true);
     reusable.setMode(mode);
     return reusable;
@@ -306,6 +315,7 @@ async function runtimeFor(
     commandShell: params.commandShell,
     thinkingLevel,
     infiniteProviderRetry: params.infiniteProviderRetry === true,
+    cacheWarmingMode,
     fastMode: params.fastMode === true,
     history,
     compaction,
@@ -398,6 +408,12 @@ async function handle(method: string, params: any): Promise<unknown> {
             ? params.systemProxyRelayUrl
             : undefined,
         );
+      }
+      if (params && typeof params === "object" && isCacheWarmingMode(params.cacheWarmingMode)) {
+        currentCacheWarmingMode = params.cacheWarmingMode;
+        for (const runtime of runtimes.values()) {
+          runtime.setCacheWarmingMode(currentCacheWarmingMode);
+        }
       }
       return { ok: true, mode: "host-proxy" };
     }

@@ -3,6 +3,7 @@ import type { Mode } from "./common.js";
 import type { SessionThinkingLevel, ThinkingLevel } from "./models.js";
 import type { PermissionMode } from "./permissions.js";
 import type { UiMessage } from "./messages.js";
+import type { CacheWarmingStatusSummary } from "../cache-diagnostics.js";
 import type { PlanHistoryEntry, PlanningState } from "./plans.js";
 import type { SessionWorktreeSummary } from "./worktree.js";
 
@@ -169,6 +170,7 @@ export type AgentStatus = {
   planningState?: PlanningState;
   pendingPlanId?: string;
   activity?: AgentActivity;
+  cacheWarming?: CacheWarmingStatusSummary;
 };
 
 /** Bounded provider diagnostics shown while the runtime waits before retrying. */

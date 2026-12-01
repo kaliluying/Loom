@@ -130,9 +130,15 @@ test("published metadata retains exact Pi transcript transport bindings through 
     assert.equal(config.maxTokens, 40_000);
     assert.equal(config.cost.input, 1.25);
     assert.deepEqual(config.transcriptBinding, { modelId, api: original.api, baseUrl: original.baseUrl });
+    if (original.promptCache) {
+      assert.deepEqual(config.promptCache, original.promptCache);
+    }
     const provider = { ...target, id: "account", name: "Fixture", apiKey: "", authKind: "none",
       supportsReasoning: false, supportedThinkingLevels: ["off"], modelConfig: config };
     const wire = buildProviderModel(provider);
+    if (original.promptCache) {
+      assert.deepEqual(wire.promptCache, original.promptCache);
+    }
     assert.equal(wire.compat.supportsMidConvoSystemMessages, true, vendorKey);
     assert.equal(wire.compat.supportsMidConvoToolChanges, original.compat?.supportsMidConvoToolChanges === true);
     assert.equal(wire.compat.supportsAdditionalTools, original.compat?.supportsAdditionalTools === true);

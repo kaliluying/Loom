@@ -1,6 +1,7 @@
 import type { AppError } from "../errors.js";
 /** Shared public types grouped by the owning application domain. */
 import type { SessionMessageOrigin } from "../session-collaboration.js";
+import type { MessageDiagnostic } from "../cache-diagnostics.js";
 import type { PlanHistoryEntry } from "./plans.js";
 
 export type UiMessageRole = "user" | "assistant" | "system" | "tool";
@@ -172,6 +173,8 @@ export type UiMessage = {
    * searched.
    */
   hostedSearch?: HostedSearch;
+  /** Structured cache miss and reasoning drop diagnostics attached at message_end. */
+  diagnostics?: MessageDiagnostic[];
 };
 
 /**

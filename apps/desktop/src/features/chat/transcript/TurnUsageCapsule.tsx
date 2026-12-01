@@ -8,7 +8,12 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { formatCompactTokenCount, type MessageUsage } from "@pi-desktop/shared";
+import {
+  formatCompactTokenCount,
+  type MessageDiagnostic,
+  type MessageUsage,
+} from "@pi-desktop/shared";
+import { formatMessageDiagnostic } from "./TurnDiagnosticsNotice";
 import {
   placeContextInspector,
   type ContextInspectorPlacement,
@@ -71,11 +76,13 @@ export function TurnUsageCapsule({
   usage,
   throughput,
   estimated = false,
+  diagnostics,
 }: {
   usage: MessageUsage;
   throughput?: number;
   /** Output tokens came from the interrupted-response estimate, not provider usage. */
   estimated?: boolean;
+  diagnostics?: readonly MessageDiagnostic[];
 }) {
   const { t, i18n } = useTranslation();
   const panelId = useId();
@@ -290,6 +297,15 @@ export function TurnUsageCapsule({
         <span>{t("chat.usageTotal")}</span>
         <strong>{numberFormat.format(breakdown.totalTokens)}</strong>
       </div>
+      {diagnostics && diagnostics.length > 0 ? (
+        <div className="turn-usage-diagnostics">
+          {diagnostics.map((diagnostic, index) => (
+            <div key={`${diagnostic.kind}-${index}`} className="turn-usage-diagnostic-item">
+              {formatMessageDiagnostic(diagnostic, t)}
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   ) : null;
 

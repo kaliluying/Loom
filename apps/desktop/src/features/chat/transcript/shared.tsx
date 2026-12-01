@@ -9,6 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type {
   MessageAttachment,
+  MessageDiagnostic,
   MessageUsage,
   UiMessage,
 } from "@pi-desktop/shared";
@@ -161,12 +162,14 @@ export function CopyButton({
 export function MessageMeta({
   modelId,
   usage,
+  diagnostics,
   responseDurationMs,
   responseOutputTokens,
   responseOutputEstimated,
 }: {
   modelId?: string;
   usage?: MessageUsage;
+  diagnostics?: readonly MessageDiagnostic[];
   responseDurationMs?: number;
   responseOutputTokens?: number;
   responseOutputEstimated?: boolean;
@@ -196,6 +199,7 @@ export function MessageMeta({
           usage={usage}
           throughput={throughput}
           estimated={responseOutputEstimated}
+          diagnostics={diagnostics}
         />
       ) : null}
       {showThroughput ? (

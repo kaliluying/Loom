@@ -1,4 +1,9 @@
-import { addUsage, type MessageUsage, type UiMessage } from "@pi-desktop/shared";
+import {
+  addUsage,
+  type MessageDiagnostic,
+  type MessageUsage,
+  type UiMessage,
+} from "@pi-desktop/shared";
 import type { AssistantActivityItem, AssistantTurnEntry, AssistantTurnPart } from "./assistant-turns";
 
 const contentFacts = new WeakMap<UiMessage, { trimmedContent: string; hasContent: boolean }>();
@@ -24,6 +29,7 @@ export type AssistantTurnSummary = {
   metaMessage?: UiMessage;
   latestUsageMessage?: UiMessage;
   usage?: MessageUsage;
+  diagnostics: MessageDiagnostic[];
   responseDurationMs?: number;
   responseOutputTokens?: number;
   responseOutputEstimated: boolean;
@@ -47,6 +53,7 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
   if (cached) return cached;
   const result: AssistantTurnSummary = {
     messages: [], tools: [], activityItems: [], toolItems: [], generatedImages: [],
+    diagnostics: [],
     responseOutputEstimated: false, hasError: false, streaming: false,
     hasContent: false, process: [], responses: [],
   };
@@ -72,8 +79,18 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       result.actionMessage = message;
       result.hasContent = true;
     }
-    if (message.modelId || message.usage || message.turnUsage || message.responseDurationMs || message.responseOutputTokens) {
+    if (
+      message.modelId ||
+      message.usage ||
+      message.turnUsage ||
+      message.responseDurationMs ||
+      message.responseOutputTokens ||
+      message.diagnostics?.length
+    ) {
       result.metaMessage = message;
+    }
+    if (message.diagnostics?.length) {
+      result.diagnostics.push(...message.diagnostics);
     }
     result.hasError ||= Boolean(message.error);
     result.streaming ||= message.status === "streaming";

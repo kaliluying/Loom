@@ -85,6 +85,31 @@ export function ContextUsageInspector({
       ? state.agentStatuses[state.activeSessionId]?.activity
       : undefined,
   );
+  const cacheWarming = useAppStore((state) =>
+    state.activeSessionId
+      ? state.agentStatuses[state.activeSessionId]?.cacheWarming
+      : undefined,
+  );
+  const showCacheWarmingRow =
+    cacheWarming !== undefined &&
+    (cacheWarming.state === "scheduled" ||
+      cacheWarming.state === "refreshing" ||
+      cacheWarming.warmCount > 0);
+  const cacheWarmingLabel = (() => {
+    if (!showCacheWarmingRow || !cacheWarming) return undefined;
+    const parts: string[] = [];
+    if (cacheWarming.state === "refreshing") {
+      parts.push(t("chat.usageCacheWarmingRefreshing"));
+    } else if (cacheWarming.state === "scheduled") {
+      parts.push(t("chat.usageCacheWarmingScheduled"));
+    }
+    if (cacheWarming.warmCount > 0) {
+      parts.push(
+        t("chat.usageCacheWarmingWarmed", { count: cacheWarming.warmCount }),
+      );
+    }
+    return parts.join(" · ");
+  })();
   const sessionTiming = useSessionTiming({
     enabled: open,
     session,
@@ -442,6 +467,14 @@ export function ContextUsageInspector({
               : t("chat.usageNoTools")}
           </span>
         </div>
+        {cacheWarmingLabel ? (
+          <div className="context-inspector-summary-row">
+            <strong>{t("chat.usageCacheWarming")}</strong>
+            <span className="context-inspector-summary-values">
+              {cacheWarmingLabel}
+            </span>
+          </div>
+        ) : null}
       </div>
       {compaction ? (
         <div className="context-inspector-compaction">

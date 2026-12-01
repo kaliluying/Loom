@@ -300,6 +300,19 @@ import {
   createToolCallIdentity,
   reportDuplicateToolCallDrop,
 } from "./tool-call-dedupe.js";
+import { PromptCacheWarmer } from "./prompt-cache-warmer.js";
+import {
+  SessionCacheTracker,
+  SessionReasoningDropTracker,
+  detectTransformReasoningDrops,
+  extractProviderReasoningDrops,
+  promptTokensFromUsage,
+} from "./turn-diagnostics.js";
+import type {
+  CacheWarmingMode,
+  MessageDiagnostic,
+  ReasoningDropDiagnostic,
+} from "@pi-desktop/shared";
 import {
   apiBindingForProviderModel,
   buildProviderModel,
@@ -488,6 +501,8 @@ export type AgentRuntimeOptions = {
   thinkingLevel: SessionThinkingLevel;
   /** Persisted opt-in for retrying transient provider failures until success. */
   infiniteProviderRetry?: boolean;
+  /** Prompt cache warming mode; defaults to "off" in unit tests when omitted. */
+  cacheWarmingMode?: CacheWarmingMode;
   /**
    * Fast mode for main turns, already resolved by the launcher from the
    * session `/fast` switch and the model binding's opt-in (ADR 0334).
@@ -557,7 +572,7 @@ export type AgentRuntimeOptions = {
 };
 
 export type AgentRuntimeDiagnostic = {
-  kind: "compaction_failure" | "compaction_shape";
+  kind: "compaction_failure" | "compaction_shape" | "cache_warming" | "turn_diagnostics";
   sessionId: string;
   turnId?: string;
   requestId: string;
@@ -950,6 +965,13 @@ export class DesktopAgentRuntime {
   private providerRateLimitRetryAttempt = 0;
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
   private infiniteProviderRetry = false;
+  private cacheWarmingMode: CacheWarmingMode = "off";
+  private readonly cacheWarmer: PromptCacheWarmer;
+  private readonly cacheTracker = new SessionCacheTracker();
+  private readonly reasoningDropTracker = new SessionReasoningDropTracker();
+  private lastPromptTokens = 0;
+  private cacheContextRevision = 0;
+  private pendingTransformReasoningDrops: ReasoningDropDiagnostic[] = [];
   private fastMode = false;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
@@ -1061,6 +1083,7 @@ export class DesktopAgentRuntime {
     this.provider = opts.provider;
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.infiniteProviderRetry = opts.infiniteProviderRetry === true;
+    this.cacheWarmingMode = opts.cacheWarmingMode ?? "off";
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.onDiagnostic = opts.onDiagnostic ?? (() => undefined);
@@ -1105,6 +1128,51 @@ export class DesktopAgentRuntime {
     this.fullEntries = this.historyToEntries(this.transcriptHistory);
     this.uniqueToolCalls = createToolCallIdentity(this.fullEntries.map((entry) => entry.message));
     this.activeCompaction = opts.compaction;
+    this.cacheTracker.hydrateFromHistory(this.transcriptHistory, opts.compaction);
+    this.reasoningDropTracker.hydrateFromHistory(this.transcriptHistory, opts.compaction);
+    for (let index = this.transcriptHistory.length - 1; index >= 0; index -= 1) {
+      const msg = this.transcriptHistory[index];
+      if (msg.role === "assistant" && msg.usage) {
+        const tokens = promptTokensFromUsage(msg.usage);
+        if (tokens > 0) {
+          this.lastPromptTokens = tokens;
+          break;
+        }
+      }
+    }
+    this.cacheWarmer = new PromptCacheWarmer({
+      getMode: () => this.cacheWarmingMode,
+      getLastPromptTokens: () => this.lastPromptTokens,
+      providerId: this.provider.id,
+      nativeCost: this.provider.modelConfig?.nativeCost,
+      executeWarm: (warmModel, warmContext, warmOptions) =>
+        this.thinkingLevel === "omit"
+          ? this.models.stream(omitThinkingModel(warmModel), warmContext, warmOptions).result()
+          : this.models.streamSimple(warmModel, warmContext, warmOptions).result(),
+      onWarmed: (result) => {
+        const tokens = promptTokensFromUsage(result.usage);
+        if (tokens > 0) this.lastPromptTokens = tokens;
+        this.cacheTracker.recordWarm({
+          modelKey: `${this.provider.id}/${result.model.id}`,
+          promptTokens: tokens || this.lastPromptTokens,
+          timestamp: Date.now(),
+        });
+      },
+      onStatusChange: () => {
+        if (!this.disposed && (this.cacheWarmingMode !== "off" || this.cacheWarmer.status.warmCount > 0)) {
+          this.emit({ type: "status", status: this.getStatus() });
+        }
+      },
+      onLog: (entry) => {
+        this.onDiagnostic({
+          kind: "cache_warming",
+          sessionId: this.sessionId,
+          ...(this.turnId ? { turnId: this.turnId } : {}),
+          requestId: randomUUID(),
+          data: { ...entry },
+        });
+      },
+    });
     this.delegationChains.hydrate(
       rebuildChainsFromTranscript(this.transcriptHistory),
     );
@@ -1257,6 +1325,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         // Both output clamps, ours and pi-ai's inside `streamSimple`, must see
         // the instructions the adapter sends, not every superseded snapshot.
         const requestContext = requestTranscript(m, context);
+        const transformDrop = detectTransformReasoningDrops(requestContext.messages, m);
+        this.pendingTransformReasoningDrops = transformDrop ? [transformDrop] : [];
+        const {
+          signal: _warmSignal,
+          onResponse: _warmOnResponse,
+          onPayload: _warmOnPayload,
+          ...warmBaseOptions
+        } = hookedOptions;
+        const warmRevision = ++this.cacheContextRevision;
+        this.cacheWarmer.start(
+          { model: m, context: requestContext, options: warmBaseOptions },
+          () => !this.disposed && this.cacheContextRevision === warmRevision,
+        );
         const attemptOptions: SimpleStreamOptions = {
           ...hookedOptions,
           // Cap the output budget at the pi-desktop layer so the estimate
@@ -1385,6 +1466,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   setInfiniteProviderRetry(enabled: boolean): void {
     if (this.disposed) throw new Error("runtime disposed");
     this.infiniteProviderRetry = enabled;
+  }
+
+  /** Apply updated cache-warming mode and reconcile any active timer immediately. */
+  setCacheWarmingMode(mode: CacheWarmingMode): void {
+    if (this.disposed) throw new Error("runtime disposed");
+    this.cacheWarmingMode = mode;
+    this.cacheWarmer.onModeChanged();
   }
 
   /** Apply the session `/fast` switch to the next turn of a reused runtime. */
@@ -6476,6 +6564,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
 
     this.activeCompaction = checkpoint;
+    this.cacheContextRevision += 1;
+    this.cacheWarmer.cancel("context compacted");
+    this.cacheTracker.reset();
+    this.reasoningDropTracker.reset();
+    this.pendingTransformReasoningDrops = [];
     // A new window means both reminders are available again, matching Codex
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;
@@ -7447,6 +7540,42 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
                   thinking: nextThinking,
                 })
               : undefined;
+          let turnDiagnostics: MessageDiagnostic[] = [];
+          if (!failed && !aborted && !emptyResponse) {
+            const promptTokens = promptTokensFromUsage(usage);
+            if (promptTokens > 0) this.lastPromptTokens = promptTokens;
+            const cacheMiss = this.cacheTracker.observeAssistantMessage({
+              modelKey: `${this.provider.id}/${this.provider.modelId}`,
+              usage,
+              timestamp: endedAt,
+              modelCacheReadRatePerMillion: this.model.cost?.cacheRead,
+            });
+            const providerDrops = extractProviderReasoningDrops(event.message);
+            const transformDrops = this.pendingTransformReasoningDrops;
+            this.pendingTransformReasoningDrops = [];
+            const newDrops = this.reasoningDropTracker.filterNew([
+              ...providerDrops,
+              ...transformDrops,
+            ]);
+            turnDiagnostics = [
+              ...(cacheMiss ? [cacheMiss] : []),
+              ...newDrops,
+            ];
+            if (turnDiagnostics.length > 0) {
+              this.onDiagnostic({
+                kind: "turn_diagnostics",
+                sessionId: this.sessionId,
+                ...(this.turnId ? { turnId: this.turnId } : {}),
+                requestId: randomUUID(),
+                data: {
+                  modelId: this.provider.modelId,
+                  diagnostics: turnDiagnostics,
+                },
+              });
+            }
+          } else {
+            this.pendingTransformReasoningDrops = [];
+          }
           this.currentAssistant = {
             ...this.currentAssistant,
             content: nextText,
@@ -7463,6 +7592,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             modelId: this.provider.modelId,
             providerId: this.provider.id,
             ...(usage ? { usage } : {}),
+            ...(turnDiagnostics.length > 0 ? { diagnostics: turnDiagnostics } : {}),
             ...(responseDurationMs !== undefined ? { responseDurationMs } : {}),
             ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
             ...(responseOutputTokens !== undefined
@@ -7613,6 +7743,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           type: "agent_end",
           messageIds: [],
         });
+        this.cacheWarmer.onAgentSettled();
         break;
       default:
         break;
@@ -7772,6 +7903,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // Claims are message-scoped: a later prompt must observe edited or newly
     // created instruction files instead of reusing a previous chain.
     this.pathInstructionClaims.clear();
+    this.cacheContextRevision += 1;
+    this.cacheWarmer.cancel("new turn started");
     this.turnId = durableTurnId;
     this.acceptingSteering = true;
     this.pendingUserMessageId = undefined;
@@ -7890,6 +8023,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }
       : input;
     this.retainPendingSteering();
+    this.cacheContextRevision += 1;
+    this.cacheWarmer.cancel("new turn started");
     const nextTurnId = durableTurnId;
     this.turnId = nextTurnId;
     this.acceptingSteering = true;
@@ -8165,6 +8300,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
+    this.cacheContextRevision += 1;
+    this.cacheWarmer.cancel("aborted");
     this.steeringWaitAbort?.abort();
     this.extensionRunner?.cancelPending();
     this.resolvePendingAskTools();
@@ -8239,6 +8376,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       planningState: this.planningState,
       ...(this.pendingPlanId ? { pendingPlanId: this.pendingPlanId } : {}),
       ...(this.agentActivity ? { activity: this.agentActivity } : {}),
+      ...(this.cacheWarmingMode !== "off" || this.cacheWarmer.status.warmCount > 0
+        ? { cacheWarming: this.cacheWarmer.status }
+        : {}),
     };
   }
 
@@ -8249,6 +8389,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const closingExtensions = runner?.dispose();
     this.streamSink.dispose();
     this.disposed = true;
+    this.cacheContextRevision += 1;
+    this.cacheWarmer.cancel("disposed");
     this.acceptingSteering = false;
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();

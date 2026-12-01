@@ -29,3 +29,5 @@ export { startAuthenticatedProxyRelay } from "./authenticated-proxy-relay.js";
 export type { AuthenticatedProxyRelay } from "./authenticated-proxy-relay.js";
 
 export * from "./image-generation/index.js";
+export * from "./prompt-cache-warmer.js";
+export * from "./turn-diagnostics.js";

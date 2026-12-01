@@ -1,4 +1,11 @@
-import { IPC, type AgentEventEnvelope, type UiMessage } from "@pi-desktop/shared";
+import {
+  DEFAULT_CACHE_WARMING_MODE,
+  IPC,
+  normalizeCacheWarmingMode,
+  type AgentEventEnvelope,
+  type AppSettings,
+  type UiMessage,
+} from "@pi-desktop/shared";
 import {
   findSubagentProviderSource,
   modelConfigWithBinding,
@@ -278,6 +285,30 @@ export function createSidecarRuntime({
             ...(typeof diagnostic.turnId === "string" ? { turnId: diagnostic.turnId } : {}),
             requestId: diagnostic.requestId,
             event: isFailure ? "session.compaction.failed" : "session.compaction.request_shape",
+            data: diagnostic.data,
+          },
+        );
+      } else if (
+        (diagnostic.kind === "cache_warming" || diagnostic.kind === "turn_diagnostics") &&
+        typeof diagnostic.sessionId === "string" &&
+        typeof diagnostic.requestId === "string" &&
+        diagnostic.data && typeof diagnostic.data === "object"
+      ) {
+        const isTurnDiag = diagnostic.kind === "turn_diagnostics";
+        const level = isTurnDiag
+          ? "warn"
+          : (diagnostic.data as { outcome?: unknown }).outcome === "error"
+            ? "warn"
+            : "info";
+        logger.app(
+          "session",
+          level,
+          isTurnDiag ? "turn cache/reasoning diagnostics" : "prompt cache warming update",
+          {
+            sessionId: diagnostic.sessionId,
+            ...(typeof diagnostic.turnId === "string" ? { turnId: diagnostic.turnId } : {}),
+            requestId: diagnostic.requestId,
+            event: isTurnDiag ? "session.turn.diagnostics" : "session.cache_warming",
             data: diagnostic.data,
           },
         );
@@ -687,11 +718,21 @@ export function createSidecarRuntime({
   });
   runtimeState.sidecar = s;
   if (runtimeState.host) s.setHost(runtimeState.host);
+  let cacheWarmingMode = DEFAULT_CACHE_WARMING_MODE;
+  if (runtimeState.host) {
+    try {
+      const settings = await runtimeState.host.call<AppSettings>("settings.get");
+      cacheWarmingMode = normalizeCacheWarmingMode(settings?.cacheWarmingMode);
+    } catch {
+      // Fall back to DEFAULT_CACHE_WARMING_MODE if settings are not ready yet.
+    }
+  }
   await s.call("sidecar.configure", {
     hostBinary: runtimeState.host?.binaryPath,
     dataDir,
     networkProxy: currentNetworkProxy(),
     systemProxyRelayUrl: currentSystemProxyRelayUrl(),
+    cacheWarmingMode,
   });
   logger.app("runtime", "info", "agent sidecar configured");
   };

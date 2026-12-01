@@ -215,3 +215,50 @@ test("settings write round-trips command folding through the preload boundary", 
     else globalThis.window = previousWindow;
   }
 });
+
+test("cache warming mode and diagnostics toggle round-trip and reject invalid writes", () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { piDesktop: { platform: "win32" } };
+  try {
+    const defaults = renderer.normalizeSettings(main.normalizeSettings({}));
+    assert.equal(defaults.cacheWarmingMode, "idle");
+    assert.equal(defaults.showCacheDiagnostics, true);
+
+    for (const mode of ["off", "streaming", "idle"]) {
+      const normalized = renderer.normalizeSettings(
+        main.normalizeSettings({ cacheWarmingMode: mode, showCacheDiagnostics: false }),
+      );
+      assert.equal(normalized.cacheWarmingMode, mode);
+      assert.equal(normalized.showCacheDiagnostics, false);
+      const outgoing = renderer.validateSettingsWrite(normalized);
+      const persisted = main.validateSettingsWrite(structuredClone(outgoing));
+      assert.equal(persisted.cacheWarmingMode, mode);
+      assert.equal(persisted.showCacheDiagnostics, false);
+    }
+
+    for (const badMode of ["always", "", null, undefined, 123]) {
+      assert.throws(
+        () => renderer.validateSettingsWrite({ cacheWarmingMode: badMode }),
+        /cacheWarmingMode is invalid/,
+      );
+      assert.throws(
+        () => main.validateSettingsWrite({ cacheWarmingMode: badMode }),
+        /cacheWarmingMode is invalid/,
+      );
+    }
+
+    for (const badToggle of ["true", 0, null, undefined]) {
+      assert.throws(
+        () => renderer.validateSettingsWrite({ showCacheDiagnostics: badToggle }),
+        /showCacheDiagnostics is invalid/,
+      );
+      assert.throws(
+        () => main.validateSettingsWrite({ showCacheDiagnostics: badToggle }),
+        /showCacheDiagnostics is invalid/,
+      );
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from "react-i18next";
 import {
   APP_NAME,
+  normalizeCacheWarmingMode,
+  resolveShowCacheDiagnostics,
   type AppSettings,
   type GlobalPermissionMode,
   type PluginScenicThemesDestinationMeta,
@@ -568,6 +570,36 @@ export function SettingsPage() {
                     checked={settings.infiniteProviderRetry === true}
                     label={t("settings.infiniteProviderRetry")}
                     onChange={() => void saveSettings({ infiniteProviderRetry: settings.infiniteProviderRetry !== true })}
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  title={t("settings.cacheWarmingMode")}
+                  description={t("settings.cacheWarmingModeDesc")}
+                >
+                  <SegmentedControl
+                    value={normalizeCacheWarmingMode(settings.cacheWarmingMode)}
+                    onChange={(value) => void saveSettings({ cacheWarmingMode: value })}
+                    options={[
+                      { value: "off", label: t("settings.cacheWarmingOff") },
+                      { value: "streaming", label: t("settings.cacheWarmingStreaming") },
+                      { value: "idle", label: t("settings.cacheWarmingIdle") },
+                    ]}
+                    label={t("settings.cacheWarmingMode")}
+                    role="group"
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  title={t("settings.showCacheDiagnostics")}
+                  description={t("settings.showCacheDiagnosticsDesc")}
+                >
+                  <SettingsToggle
+                    checked={resolveShowCacheDiagnostics(settings)}
+                    label={t("settings.showCacheDiagnostics")}
+                    onChange={() =>
+                      void saveSettings({
+                        showCacheDiagnostics: !resolveShowCacheDiagnostics(settings),
+                      })
+                    }
                   />
                 </SettingsRow>
                 <SettingsRow

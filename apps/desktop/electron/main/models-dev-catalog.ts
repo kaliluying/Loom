@@ -1527,8 +1527,12 @@ export class ModelsDevCatalog {
     const transport = vendor ? this.operationModels.getModel(vendor, input.modelId) : undefined;
     if (transport) {
       const transcript = transcriptConfigFromPi(transport);
-      baseline = { ...baseline, transcriptBinding: transcript.transcriptBinding,
-        compat: { ...baseline.compat, ...transcript.compat } };
+      baseline = {
+        ...baseline,
+        transcriptBinding: transcript.transcriptBinding,
+        compat: { ...baseline.compat, ...transcript.compat },
+        ...(transport.promptCache ? { promptCache: { ...transport.promptCache } } : {}),
+      };
     }
     if (!binding) return baseline;
     const limits = resolveBindingLimits(baseline, binding);

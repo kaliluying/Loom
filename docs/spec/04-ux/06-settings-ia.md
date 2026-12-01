@@ -215,7 +215,7 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   (remaining or used), the Show thinking toggle, the Transcript display
   segmented control, Enter-to-send control, the infinite provider retry switch,
   the smooth streaming switch (`smoothStreaming`, on by default), inline
-  visualizations switch, and the large text paste threshold. The
+  visualizations switch, **Prompt cache warming** (`cacheWarmingMode`: `off` | `streaming` | `idle`, default `idle`), **Cache & reasoning diagnostics** (`showCacheDiagnostics`, on by default), and the large text paste threshold. The
   retry switch is off by default and explains that network/transient provider
   failures keep retrying until success; Stop still cancels the turn and the
   setting may continue API usage while enabled. Link open destination uses the Work panel browser by default

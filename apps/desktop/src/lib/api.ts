@@ -147,7 +147,9 @@ import type {
 import {
   defaultCommandShellForPlatform,
   IPC,
+  isCacheWarmingMode,
   isCommandShellId,
+  normalizeCacheWarmingMode,
   normalizeLargePasteThreshold,
   normalizeMode,
   normalizeNetworkProxy,
@@ -155,6 +157,7 @@ import {
   normalizeRadialMenuPreferences,
   radialMenuWriteError,
   resolveFontScale,
+  resolveShowCacheDiagnostics,
   normalizeChatContentMaxWidth,
   validateNetworkPolicy,
   validateNetworkProxy,
@@ -316,6 +319,12 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
     defaultMode: normalizeMode((settings as { defaultMode?: unknown }).defaultMode),
     infiniteProviderRetry:
       (settings as { infiniteProviderRetry?: unknown }).infiniteProviderRetry === true,
+    cacheWarmingMode: normalizeCacheWarmingMode(
+      (settings as { cacheWarmingMode?: unknown }).cacheWarmingMode,
+    ),
+    showCacheDiagnostics: resolveShowCacheDiagnostics(
+      settings as { showCacheDiagnostics?: unknown },
+    ),
     defaultCommandShell: isCommandShellId(
       (settings as { defaultCommandShell?: unknown }).defaultCommandShell,
     )
@@ -374,6 +383,8 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     fontScale?: unknown;
     chatContentMaxWidth?: unknown;
     infiniteProviderRetry?: unknown;
+    cacheWarmingMode?: unknown;
+    showCacheDiagnostics?: unknown;
     smoothStreaming?: unknown;
     sidebarRunningIndicators?: unknown;
     sidebarRunningBadge?: unknown;
@@ -420,6 +431,22 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     typeof value.infiniteProviderRetry !== "boolean"
   ) {
     throw Object.assign(new Error("infiniteProviderRetry is invalid"), {
+      errorCode: "INVALID_PARAMS",
+    });
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(value, "cacheWarmingMode") &&
+    !isCacheWarmingMode(value.cacheWarmingMode)
+  ) {
+    throw Object.assign(new Error("cacheWarmingMode is invalid"), {
+      errorCode: "INVALID_PARAMS",
+    });
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(value, "showCacheDiagnostics") &&
+    typeof value.showCacheDiagnostics !== "boolean"
+  ) {
+    throw Object.assign(new Error("showCacheDiagnostics is invalid"), {
       errorCode: "INVALID_PARAMS",
     });
   }

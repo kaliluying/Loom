@@ -9,6 +9,9 @@ import type { GlobalPermissionMode } from "./permissions.js";
 import type { PluginMarketSource } from "./plugins.js";
 import type { SpeechSettings } from "./speech.js";
 import type { ThinkingLevel } from "./models.js";
+import type { CacheWarmingMode } from "../cache-diagnostics.js";
+
+export type { CacheWarmingMode };
 
 export type ThemePreference = "system" | "light" | "dark" | `plugin:${string}`;
 
@@ -38,6 +41,15 @@ export type AppSettings = {
    * Absent and false use the bounded ten-retry policy.
    */
   infiniteProviderRetry?: boolean;
+  /**
+   * Prompt cache warming mode (`off` | `streaming` | `idle`). Absent defaults to `idle`.
+   */
+  cacheWarmingMode?: CacheWarmingMode;
+  /**
+   * Show inline diagnostic warnings for prompt cache misses and dropped reasoning blocks.
+   * Absent defaults to `true`.
+   */
+  showCacheDiagnostics?: boolean;
   /** Prevent idle system sleep while this desktop app runs; off when absent. */
   keepAwakeWhileRunning?: boolean;
   /** Configured command shell for the agent Bash protocol tool. */

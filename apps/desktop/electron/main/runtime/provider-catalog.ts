@@ -2,9 +2,12 @@ import {
   ErrorCodes as SharedErrorCodes,
   SESSION_THINKING_LEVELS,
   defaultCommandShellForPlatform,
+  isCacheWarmingMode,
   isCommandShellId,
+  normalizeCacheWarmingMode,
   normalizeRadialMenuPreferences,
   radialMenuWriteError,
+  resolveShowCacheDiagnostics,
   validateNetworkProxy,
   validateSpeechSettings,
   type CommandShellId,
@@ -175,6 +178,12 @@ export function createProviderCatalogRuntime({
       ...(value as T),
       infiniteProviderRetry: (value as T & { infiniteProviderRetry?: unknown })
         .infiniteProviderRetry === true,
+      cacheWarmingMode: normalizeCacheWarmingMode(
+        (value as T & { cacheWarmingMode?: unknown }).cacheWarmingMode,
+      ),
+      showCacheDiagnostics: resolveShowCacheDiagnostics(
+        value as { showCacheDiagnostics?: unknown },
+      ),
       keepAwakeWhileRunning: (value as T & { keepAwakeWhileRunning?: unknown })
         .keepAwakeWhileRunning === true,
       transcriptDisplayMode:
@@ -197,6 +206,8 @@ export function createProviderCatalogRuntime({
     const value = settings as T & {
       defaultCommandShell?: unknown;
       infiniteProviderRetry?: unknown;
+      cacheWarmingMode?: unknown;
+      showCacheDiagnostics?: unknown;
       keepAwakeWhileRunning?: unknown;
       networkProxy?: unknown;
       macosWindowTranslucency?: unknown;
@@ -216,6 +227,22 @@ export function createProviderCatalogRuntime({
       typeof value.infiniteProviderRetry !== "boolean"
     ) {
       throw Object.assign(new Error("infiniteProviderRetry is invalid"), {
+        errorCode: ErrorCodes.INVALID_PARAMS,
+      });
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(value, "cacheWarmingMode") &&
+      !isCacheWarmingMode(value.cacheWarmingMode)
+    ) {
+      throw Object.assign(new Error("cacheWarmingMode is invalid"), {
+        errorCode: ErrorCodes.INVALID_PARAMS,
+      });
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(value, "showCacheDiagnostics") &&
+      typeof value.showCacheDiagnostics !== "boolean"
+    ) {
+      throw Object.assign(new Error("showCacheDiagnostics is invalid"), {
         errorCode: ErrorCodes.INVALID_PARAMS,
       });
     }

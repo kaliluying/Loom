@@ -49,6 +49,7 @@ import {
   type NativePiSnapshot,
 } from "./native-pi-session-lease.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
+import { extractProviderReasoningDrops } from "./turn-diagnostics.js";
 
 export { NATIVE_PI_SESSION_PREFIX };
 
@@ -218,6 +219,7 @@ function uiMessage(entry: SessionMessageEntry): UiMessage | undefined {
     return { id: entry.id, role: "user", content: content.text, createdAt: entry.timestamp, status: "complete" };
   }
   if (message.role === "assistant") {
+    const diagnostics = extractProviderReasoningDrops(message);
     return {
       id: entry.id,
       role: "assistant",
@@ -227,6 +229,7 @@ function uiMessage(entry: SessionMessageEntry): UiMessage | undefined {
       status: message.stopReason === "error" ? "error" : message.stopReason === "aborted" ? "aborted" : "complete",
       ...(typeof message.model === "string" ? { modelId: message.model } : {}),
       ...(typeof message.provider === "string" ? { providerId: message.provider } : {}),
+      ...(diagnostics.length > 0 ? { diagnostics } : {}),
     };
   }
   if (message.role === "toolResult") {

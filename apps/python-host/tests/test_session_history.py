@@ -96,3 +96,12 @@ def test_compactions_keep_their_order_and_are_capped_by_the_content_limit():
     )
     summaries = [json.loads(raw)["summary"] for raw in capped.compactions_json]
     assert summaries and all(len(summary) == 16 for summary in summaries)
+
+
+def test_diagnostics_survive_within_limit_and_drop_when_oversized():
+    diag = [{"kind": "cache_miss", "missedTokens": 24000, "missedCost": 0.15, "idleMs": 360000, "modelChanged": False}]
+    within = json.loads(_encode_display_message(message(1, diagnostics=diag), 512))
+    assert within["diagnostics"] == diag
+
+    oversized = json.loads(_encode_display_message(message(2, diagnostics=[{"kind": "reasoning_drop", "source": "provider", "count": 1, "reasons": ["x" * 200]}]), 64))
+    assert "diagnostics" not in oversized

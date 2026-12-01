@@ -1564,6 +1564,48 @@
   font-variant-numeric: tabular-nums;
 }
 
+.turn-usage-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border-subtle);
+  color: var(--ds-warning);
+  font-size: var(--text-xs);
+  line-height: var(--leading-compact);
+}
+
+.turn-diagnostics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.turn-diagnostic-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--ds-warning) 10%, transparent);
+  color: var(--ds-warning);
+  font-size: var(--text-xs);
+  line-height: var(--leading-compact);
+}
+
+.turn-diagnostic-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.turn-diagnostic-text {
+  color: var(--ds-text-secondary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .turn-usage-capsule,
   .turn-usage-popover {
