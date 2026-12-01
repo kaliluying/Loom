@@ -1,754 +1,270 @@
 <div align="center">
 
-<img src="docs/image/readme/logo.png" alt="loom" width="108" />
+<img src="docs/image/readme/logo.png" alt="loom" width="104" />
 
 # loom
 
-### 可拆卸的 AI Agent 桌面工作台
+### 本地优先、可拆卸的 AI Agent 桌面工作台
 
-**把项目、Agent、模型、插件和工作流，装进一个长期可用的桌面环境。**
+**把项目、持久化会话、多 Agent 编排、QuickJS Codemode、插件和模型装进一个桌面环境。**
 
 本地优先 · 模型自由 · 插件驱动 · macOS / Linux
 
 <br />
 
-[![License](https://img.shields.io/github/license/vastsa/PI-Desktop)](LICENSE)
-[![Reddit](https://img.shields.io/badge/Reddit-r%2FAIUO-FF4500?logo=reddit\&logoColor=white)](https://www.reddit.com/r/AIUO/)
-[![QQ 群：点击加入 loom 开发者交流群](https://img.shields.io/badge/QQ-%E5%8A%A0%E5%85%A5%E5%BC%80%E5%8F%91%E8%80%85%E4%BA%A4%E6%B5%81%E7%BE%A4-12B7F5?logo=tencentqq&logoColor=white)](https://qm.qq.com/q/iWP8i0XxIc)
-
-<br />
+[![License: LGPL v3](https://img.shields.io/badge/License-LGPLv3-blue.svg)](LICENSE)
 
 [使用文档](docs/zh-CN/guide/index.md) ·
 [插件开发](docs/plugin-development.md) ·
-[界面预览](docs/guide/screenshots.md) ·
+[界面预览](docs/zh-CN/guide/screenshots.md) ·
+[架构说明](docs/zh-CN/spec/02-architecture/01-architecture.md) ·
 [English](README.md)
 
 <br />
 
-<img src="docs/image/readme/home.webp" alt="loom" width="94%" />
+<img src="docs/image/readme/home_zh.webp" alt="loom 工作台" width="94%" />
 
 <br />
 
-**你的项目留在本地 · 你的模型由你选择 · 你的工作台由你组装**
+**你的项目留在本地 · 你的模型随时可换 · 你的工作台由你组装**
 
 </div>
+
+> **当前发布线：`0.1.x`（Early Preview）。** 已可用于日常开发与 Agent 工作流，部分插件接口、规格与桌面能力仍在持续演进。
 
 ---
 
 ## 为什么是 loom？
 
-终端 Agent 擅长执行，IDE Agent 擅长嵌入编辑器。
-
-loom 想做得更进一步：
-
-> **给 AI Agent 一个独立、长期、可扩展的桌面工作空间。**
+终端 Agent 擅长命令行执行，IDE Agent 寄生在单一编辑器里。**loom** 为 AI Agent 提供一个独立、长期、可扩展的专属桌面工作空间：
 
 <table>
 <tr>
-
 <td width="25%" valign="top">
 
 ### 独立工作台
 
-不依附某个 IDE 或 Terminal。
+不绑定某个 IDE 或 Terminal。
 
-Project、Session、Review、Preview 与 Agent 都有自己的空间。
+项目、会话、代码评审、实时预览、定时自动化与 Agent 都在同一桌面环境中协同工作。
 
 </td>
-
 <td width="25%" valign="top">
 
-### 插件驱动
+### Host 级安全边界
 
-插件扩展的不只是 Agent。
+所有高权限工具调用均须经过 Python Host 网关。
 
-面板、视图、Widget、Tool、MCP、主题与后台服务都可以插件化。
+SQLite 持久化、工作区路径锁、系统钥匙串凭据以及 `允许 / 询问 / 拒绝` 审批全部由本地 Host 掌控。
 
 </td>
-
 <td width="25%" valign="top">
 
-### Agent 编排
+### 多 Agent 与 Codemode
 
-一个 Agent 不够，就拆开做。
+复杂任务不必挤在同一个 Context 里。
 
-Subagent 与 Worker Session 可以承担独立任务并行工作。
+在 QuickJS 沙箱内单轮批量编排工具、通过 Git Worktree 隔离派发 Subagent，或并行调度多个 Worker Session。
 
 </td>
-
 <td width="25%" valign="top">
 
 ### 模型自由
 
-云端、本地、自建网关、Compatible API。
+云端模型、OAuth 账号、自建网关或本地推理服务。
 
-模型随时换，工作流不用换。
+不同会话甚至同一会话的不同阶段可随时切换模型与推理强度，工作流无需推倒重来。
 
 </td>
-
 </tr>
 </table>
 
-<div align="center">
-
-**它不是某个模型的壳，也不是某个 IDE 的插件。**
-
-### 它是承载 Agent 工作流的桌面平台。
-
-</div>
-
-> [!NOTE]
-> **loom 目前仍处于 Early Preview。** 已可用于真实开发工作流，部分 API、插件接口与桌面能力仍在持续演进。
-
-> **当前发布线：0.1.x（Early Preview）。**
-
 ---
 
-## 插件不是附加功能，而是工作台的一部分
+## 核心能力
 
-loom 的 Core 负责提供稳定底座。
+### 持久化工作流（`Project → Session → Agent → Work`）
+- 管理多个本地仓库与项目分组，支持会话置顶（Pin）、归档、分支（Fork）与全文检索。
+- Agent 运行期间支持继续排队发送提示词（Queue Prompt）、使用 `@` 引用文件、通过 `/` 调用斜杠命令，并在右侧 Work Panel 查看 Diff、命令输出、生成式 UI 卡片或内置浏览器实时预览（BrowserPreview）。
+- 流式检查点写入本地 SQLite（`apps/python-host`），应用重启后可恢复未完成现场与草稿。
+- 支持导入 **Claude Code**、**Codex**、**OpenCode** 与 **Pi** 的本地历史会话，并支持原生 Pi 会话续接。
 
-**真正属于你的工作流，由插件组合出来。**
+### 三种工作模式
+| 模式 | 适用场景 | 权限与执行边界 |
+| --- | --- | --- |
+| **Agent** | 日常编码、读写文件、执行命令、跑测试与迭代修复 | 经过 Python Host 权限审批（`Allow / Ask / Deny`） |
+| **Plan** | 先研读代码库并形成可审查的实施计划，不直接改动业务代码 | 受契约模式工具限制约束 |
+| **Goal** | 锁定目标与验收标准，由 Agent 自主规划路径并持续推进 | 受 Host 模式边界与确认策略保护 |
+
+### QuickJS WASI Codemode
+基于 `@earendil-works/pi-codemode`，**loom** 允许 Agent 在隔离的 QuickJS WebAssembly worker 中运行多步 JavaScript 编排脚本（`codemode`）：
+- 在单轮模型回复内通过 `tools.<name>(args)` 批量串联工作区工具、生图、分类器与插件 / MCP 工具，中间原始输出不挤占主对话上下文。
+- 严格继承 `Agent` / `Plan` / `Goal` 模式隔离、Host 审批、路径锁与嵌套调用链追踪（`nestedParentToolCallId`）。
+- 支持工具 `outputSchema` / `structuredContent` 原生对象返回、会话内 `store()` / `load()` 键值缓存、沙箱内渐进式发现 `searchTools()` / `describeTool()`、`// @options:`（`timeout_ms`、`max_output_tokens`）以及 `CODEMODE_SOURCE_GRAMMAR` 语法约束采样。
+
+### Subagents 与 Session Orchestrator
+- **Subagents：** 将调研、实现、测试分析或代码审查派发到独立子上下文，支持 **Git Worktree 隔离** 与按优先级排序的 **备用模型回退链（Fallback Models）**。
+- **Session Orchestrator：** 由主会话并行编排多个完整 Worker Session——每个 Worker 都拥有独立上下文、完整对话记录与可审查的执行现场。
 
 <table>
 <tr>
-
-<td width="33%" valign="top">
-
-### Agent
-
-扩展 Agent 能力
-
-**Agent Tools**
-**Skills**
-**Completion**
-**pi Extensions**
-
-</td>
-
-<td width="33%" valign="top">
-
-### Workspace
-
-扩展整个桌面
-
-**Commands**
-**Panels**
-**Work Panel Views**
-**Floating Widgets**
-**Themes**
-
-</td>
-
-<td width="33%" valign="top">
-
-### Platform
-
-扩展运行平台
-
-**MCP Servers**
-**Resident Services**
-**Plugin Message Bus**
-
-</td>
-
-</tr>
-</table>
-
-插件不必只是“给 Agent 多加一个 Tool”。
-
-它可以是一整个产品：
-
-```text
-Voice Agent
-├── Floating Widget
-├── Speech Service
-├── Agent Tool
-└── Commands
-
-GitHub Workspace
-├── Work Panel
-├── MCP Server
-├── Agent Tools
-└── Background Service
-
-Session Analytics
-├── Dashboard
-├── Commands
-└── Workspace View
-```
-
-### 插件能做什么？
-
-| 能力                  | 用途                  |
-| ------------------- | ------------------- |
-| **Command**         | 向全局命令系统添加操作         |
-| **Panel**           | 创建独立插件界面            |
-| **Floating Widget** | 创建语音球、状态窗、计时器等悬浮界面  |
-| **Work Panel View** | 向右侧工作区加入新视图         |
-| **Agent Tool**      | 注册 Agent 可调用工具      |
-| **Completion**      | 调用用户已经配置的模型         |
-| **Skill**           | 为 Agent 提供可复用能力与工作流 |
-| **Theme**           | 修改工作台视觉             |
-| **MCP Server**      | 接入本地或远程 MCP         |
-| **Service**         | 运行常驻后台任务            |
-| **Message Bus**     | 在插件之间传递消息           |
-
-插件可以通过 `.piplug` 分发，也可以从插件市场安装。
-
-<div align="center">
-
-### [开发一个插件 →](docs/plugin-development.md)
-
-</div>
-
----
-
-## 一个底座，组装不同的工作流
-
-```text
-                         loom
-                             │
-          ┌──────────────────┼──────────────────┐
-          │                  │                  │
-        Agent            Workspace           Platform
-          │                  │                  │
-     Agent Tools           Panels              MCP
-       Skills             Widgets            Services
-     Subagents             Views            Message Bus
-   pi Extensions          Themes
-          │                  │                  │
-          └──────────────────┼──────────────────┘
-                             │
-                       Your Workflow
-```
-
-loom 可以只是一个 Coding Agent。
-
-也可以被组装成：
-
-**AI 开发工作台 · Voice Agent · DevOps Console · GitHub Workspace · 数据分析助手 · 多 Agent 调度中心 · 自动化平台**
-
-> **Core 提供底座，插件决定它最终长什么样。**
-
----
-
-## 三种工作方式
-
-<table>
-<tr>
-
-<td width="33%" valign="top">
-
-### Agent
-
-**你给任务，它直接做。**
-
-读代码、改文件、跑命令、测试、持续迭代。
-
-适合日常开发。
-
-</td>
-
-<td width="33%" valign="top">
-
-### Plan
-
-**它先给方案，你确认后再执行。**
-
-先研究项目，再生成实施计划。
-
-适合重构与高风险修改。
-
-</td>
-
-<td width="33%" valign="top">
-
-### Goal
-
-**你定义结果，它决定路径。**
-
-锁定目标与验收条件，其余交给 Agent。
-
-适合复杂与长期任务。
-
-</td>
-
-</tr>
-</table>
-
-高权限操作始终经过 loom 的 Permission Layer。
-
----
-
-## 一个 Agent 不够，就拆开做
-
-复杂任务不应该全部挤在一个 Context 里。
-
-loom 提供两层任务拆分能力。
-
-### Subagents
-
-把独立工作交给后台 Agent：
-
-**代码调查 · 独立实现 · 测试分析 · Research · Review**
-
-每个 Subagent 拥有独立 Context，完成后将结果返回主 Agent。
-
-### Session Orchestrator
-
-需要更完整、更长期的并行任务时，可以继续拆成多个 Worker Session。
-
-```text
-Main Session
-│
-├── Worker A
-│   └── Frontend
-│
-├── Worker B
-│   └── Backend
-│
-├── Worker C
-│   └── Tests
-│
-└── Worker D
-    └── Review
-```
-
-Worker 是完整的 loom Session：
-
-**独立 Context · 独立运行 · 可直接查看 · 可持续接受任务 · 保留完整 Transcript**
-
-<table>
-<tr>
-
 <td width="50%">
 
 <img src="docs/image/readme/session-orchestrator-overview.png" alt="Session Orchestrator" />
 
-<p align="center"><sub>一个 Session 编排多个 Worker</sub></p>
+<p align="center"><sub>在父会话中并行编排多个 Worker Session</sub></p>
 
 </td>
-
 <td width="50%">
 
 <img src="docs/image/readme/session-orchestrator-worker.png" alt="Worker Session" />
 
-<p align="center"><sub>每个 Worker 都是完整、可查看的 Session</sub></p>
+<p align="center"><sub>每个 Worker 都是完整、可直接点开查看的 loom 会话</sub></p>
 
 </td>
-
 </tr>
 </table>
 
-<div align="center">
+### 模型自由与本地优先隐私
+支持 **OpenAI · Anthropic · Google · Amazon Bedrock · GitHub Copilot · OpenAI Compatible API · 自建 Gateway · Ollama · LM Studio · 本地模型**。
 
-**从「一个 Agent 帮我写代码」，走向「多个 Agent 分工完成任务」。**
+| 数据类别 | 默认处理方式 |
+| --- | --- |
+| 项目、会话、设置与日志 | 全部保存在本地（SQLite 由 Python Host 独占管理） |
+| API Key 与 OAuth 凭据 | 保存在操作系统钥匙串（OS Keychain） |
+| loom 遥测上报 | 无 |
+| 模型请求 | 由本机直接发送至你配置的 Provider |
 
-</div>
+**无需 loom 账号，也无需经过 loom 云端中继。**
 
----
-
-## 为持续工作而设计
-
-loom 围绕：
-
-<div align="center">
-
-### Project → Session → Agent → Work
-
-</div>
-
-而不是围绕一次性聊天窗口设计。
-
-支持：
-
-* 多 Project / 多 Session
-* Pin / Archive / Branch / Search
-* Agent 运行时继续 Queue Prompt
-* 使用 `@` 引用项目文件
-* Slash Commands
-* Diff Review
-* Command Output
-* Work Panel
-* Streaming Checkpoint
-* 异常后尽可能恢复任务现场
-
-**Session 可以跨多次启动持续工作。**
+### 插件、Skills 与 MCP 生态
+**loom** 将可扩展能力作为桌面工作台的一等公民：
+- **扩展桌面界面：** 全局命令（Commands）、独立插件面板（Panels）、右侧工作区视图（Work Panel Views）、悬浮微件（Floating Widgets）与主题（Themes）。
+- **扩展 Agent 能力：** Agent Tools、可复用 Skills、模型补全接口（Completion）以及受信任的 Pi Extensions。
+- **扩展运行平台：** 插件内置及用户自配 **MCP Servers**（支持 stdio 与 Streamable HTTP，透传 `outputSchema` 与 OAuth）、常驻后台服务（Services）以及插件间消息总线（Message Bus）。
+- 可通过 `@pi-desktop/plugin-devkit`（`pi-plugin`）打包 `.piplug` 分发或从插件市场安装。
 
 ---
 
-## 看见 Agent 在做什么
+## 界面预览
 
 <table>
 <tr>
-
 <td width="50%">
 
-<img src="docs/image/readme/chat_en.png" alt="loom Session" />
+<img src="docs/image/readme/chat_zh.png" alt="loom 会话界面" />
 
-<p align="center"><sub>长期 Session，而不是一次性对话</sub></p>
+<p align="center"><sub>带滚动条缩略导航与右侧工作区的持久化会话</sub></p>
 
 </td>
-
 <td width="50%">
 
-<img src="docs/image/readme/model_en.png" alt="loom Model" />
+<img src="docs/image/readme/model_zh.png" alt="loom 模型选择" />
 
-<p align="center"><sub>在 Session 中直接切换模型与推理等级</sub></p>
+<p align="center"><sub>在会话内随时切换模型与推理等级</sub></p>
 
 </td>
-
 </tr>
-
 <tr>
-
 <td width="50%">
 
-<img src="docs/image/readme/plugins_en.png" alt="loom Plugins" />
+<img src="docs/image/readme/plugins_zh.png" alt="loom 插件市场" />
 
-<p align="center"><sub>插件市场：扩展 Agent，也扩展整个桌面</sub></p>
+<p align="center"><sub>既扩展 Agent 工具也扩展桌面界面的插件体系</sub></p>
 
 </td>
-
 <td width="50%">
 
-<img src="docs/image/readme/addmodel_en.png" alt="loom Providers" />
+<img src="docs/image/readme/addmodel_zh.png" alt="loom 模型接入" />
 
-<p align="center"><sub>连接 Provider、Gateway 或本地模型</sub></p>
+<p align="center"><sub>接入云端厂商、兼容接口、自定义网关或本地模型</sub></p>
 
 </td>
-
 </tr>
 </table>
 
 <div align="center">
 
-**[查看更多界面 →](docs/guide/screenshots.md)**
+**[查看更多界面截图 →](docs/zh-CN/guide/screenshots.md)**
 
 </div>
 
 ---
 
-## 模型可以换，工作流不用换
+## 架构与 Pi 底座
 
-loom 不把 Agent 工作流绑定到某一家模型厂商。
-
-支持：
-
-**OpenAI · Anthropic · OpenAI Compatible API · 自建 Gateway · Ollama · LM Studio · Local Model**
-
-每个模型都可以独立配置：
-
-**Provider · Model ID · Context Window · 最大输出 · Reasoning / Thinking · Temperature · OAuth · API Key · Endpoint**
-
-不同 Session 可以使用不同模型。
-
-同一个 Session 也可以随时切换。
+**loom** 通过严格的进程边界拆分交互界面、桌面编排、宿主机持久化与 Agent 执行：
 
 ```text
-Planning     → Model A
-Coding       → Model B
-Review       → Model C
-Private Task → Local Model
+Renderer (React + Zustand UI)
+   ↓ Preload IPC
+Electron Main (轻量编排与插件 / MCP 代理)
+   ├──→ Python Host (SQLite 持久化、工具执行、权限审批、审计、Worktree)
+   └──→ Node Agent Runtime (pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0)
 ```
 
-> **模型是可以替换的组件，而不是工作流本身。**
+- **Agent 引擎：** 基于锁定在 **`1.7.0`** 的 [pi](https://github.com/badlogic/pi-mono) 生态（`@earendil-works/pi-agent-core`、`pi-ai`、`pi-codemode`、`pi-coding-agent`、`pi-mcp`）。
+- **宿主机权威层：** `apps/python-host` 独占 SQLite 数据库、文件读写修改、命令执行、凭据注入与审计记录。
 
 ---
 
-## 已经在用其他 Coding Agent？
+## 快速开始
 
-已有工作不需要从零开始。
+### 安装包格式
 
-loom 可以导入本地 Session：
+| 平台 | 架构 | 包格式 |
+| --- | --- | --- |
+| macOS | Apple Silicon / Intel | `.dmg` / `.zip` |
+| Linux | x64 / ARM64 | `.AppImage` / `.deb` / `.rpm` / `.asar` |
 
-**Claude Code · Codex · OpenCode · Pi**
-
----
-
-## Local-first
-
-loom 不要求你把开发环境搬到我们的云端。
-
-| 数据                   | 默认行为               |
-| -------------------- | ------------------ |
-| Project              | 本地                 |
-| Session              | 本地                 |
-| Settings             | 本地                 |
-| Logs                 | 本地                 |
-| API Credentials      | OS Keychain        |
-| loom Telemetry | 无                  |
-| Model Request        | 直接发送到你配置的 Provider |
-
-**无需 loom 账号。**
-
-**无需经过 loom 云端 Relay。**
-
-使用远程模型时，请求所需 Context 会直接发送给对应 Provider。
-
----
-
-## 权限属于你
-
-Agent 可以读取文件、修改代码、运行命令、调用 Tool、使用扩展和委派任务。
-
-高权限操作仍然经过 Permission Layer：
-
-```text
-Agent
-  ↓
-Tool Request
-  ↓
-Permission Layer
-  ↓
-Allow / Ask / Deny
-  ↓
-Execution
-```
-
-**你决定每个 Session 拥有多少自主权。**
-
----
-
-## 开始使用
-
-<table>
-<tr>
-
-<td width="25%" valign="top">
-
-### 01
-
-**安装**
-
-安装 loom
-
-</td>
-
-<td width="25%" valign="top">
-
-### 02
-
-**连接模型**
-
-配置 Provider
-
-</td>
-
-<td width="25%" valign="top">
-
-### 03
-
-**打开项目**
-
-选择本地 Repository
-
-</td>
-
-<td width="25%" valign="top">
-
-### 04
-
-**开始工作**
-
-Agent / Plan / Goal
-
-</td>
-
-</tr>
-</table>
-
-### 安装包
-
-| Platform | Architecture  | Package                                 |
-| -------- | ------------- | --------------------------------------- |
-| macOS    | Apple Silicon | `.dmg` / `.zip`                         |
-| macOS    | Intel         | `.dmg` / `.zip`                         |
-| Linux    | x64 / ARM64   | `.AppImage` / `.deb` / `.rpm` / `.asar` |
-
-macOS Release 使用 Developer ID 签名并经过 Apple Notarization。
-
-<details>
-<summary><strong>Linux Compatibility</strong></summary>
-
-<br />
-
-Linux 软件包（x64 与 arm64）需要 **glibc 2.35+**。
-
-常见支持版本：
-
-* Ubuntu 22.04+
-* Debian 12+
-* Fedora 36+
-
-检查当前版本：
-
-```bash
-ldd --version
-```
-
-</details>
-
----
-
-## Built on Pi
-
-loom 构建在 [pi](https://github.com/badlogic/pi-mono) 生态之上。
-
-Agent Runtime 使用：
-
-* `pi-ai`
-* `pi-agent-core`
-* `pi-coding-agent`
-
-> **Pi 提供 Agent Engine，loom 在其上构建 Desktop Workspace、Session、权限、插件与 Agent 编排。**
-
----
-
-## 开发者
-
-loom 也可以作为开发者构建 Agent 产品的宿主平台。
-
-你可以开发：
-
-**Plugin · MCP Server · Skill · Agent Tool · pi Extension · Theme · Panel · Floating Widget · Background Service**
-
-### 插件快速开始
-
-内置模板：
-
-* `panel-basic`
-* `agent-tool-basic`
-* `skill-pack`
-* `full-demo`
-
-创建完成后即可作为 Development Plugin 加载。
-
-**[Plugin Development Guide →](docs/plugin-development.md)**
+> macOS 发布工作流支持 Developer ID 签名与 Apple 公证。Linux 软件包需要 **glibc 2.35+**（如 Ubuntu 22.04+、Debian 12+、Fedora 36+，可通过 `ldd --version` 检查）。
 
 ### 从源码运行
 
-<details>
-<summary><strong>Development Setup</strong></summary>
+#### 环境要求
+- **Node.js** `>= 22.19.0`
+- **pnpm** `>= 10`
+- **Python** `>= 3.10`
+- **uv**
 
-<br />
-
-#### Requirements
-
-* Node.js `>=22.19`
-* pnpm `>=10`
-* Python `>=3.10`
-* uv
-
-#### Start
-
-在当前仓库的根目录运行：
+#### 安装与启动
 
 ```bash
 pnpm install
 uv sync --locked --directory apps/python-host
 
 pnpm build:js
+pnpm --filter @pi-desktop/agent-runtime bundle
 
 pnpm dev
 ```
 
-#### Validate
+#### 常用校验命令
 
 ```bash
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm docs:check
+pnpm check:pi-dependencies
+pnpm check:pi-patches
+pnpm check:release-docs
 ```
 
-</details>
+---
 
-### 文档
+## 文档与参与贡献
 
-[Documentation](docs/zh-CN/guide/index.md) ·
-[Architecture](docs/spec/02-architecture/01-architecture.md) ·
-[Specification](docs/spec/README.md) ·
-[Plugin Development](docs/plugin-development.md) ·
-[E2E Test Plan](docs/spec/06-delivery/04-e2e-test-plan.md) ·
-[Release Runbook](docs/spec/06-delivery/06-release-runbook.md) ·
-[AGENTS.md](AGENTS.md)
+- [使用指南](docs/zh-CN/guide/index.md) · [插件开发指南](docs/plugin-development.md) · [界面预览](docs/zh-CN/guide/screenshots.md)
+- [架构总览](docs/zh-CN/spec/02-architecture/01-architecture.md) · [规格文档索引](docs/zh-CN/spec/README.md) · [ADR 索引](docs/adr/README.md)
+- [端到端测试计划](docs/zh-CN/spec/06-delivery/04-e2e-test-plan.md) · [发布手册](docs/spec/06-delivery/06-release-runbook.md) · [AGENTS.md](AGENTS.md)
+
+欢迎提交 Issue、Pull Request、插件、Skill、MCP 集成或文档改进。对于独立的工作流能力，优先考虑通过 `@pi-desktop/plugin-devkit` 开发为插件，让核心保持精简。
+
+基于 [上游 PI-Desktop](https://github.com/vastsa/PI-Desktop) 演进，由 [pi](https://github.com/badlogic/pi-mono) 驱动。
 
 ---
 
-基于[上游 loom](https://github.com/vastsa/PI-Desktop)。
+## 开源协议
 
-## Contributing
-
-欢迎：
-
-**Issues · Pull Requests · Plugins · Skills · MCP Integrations · Documentation · Translations**
-
-对于相对独立的新能力，优先考虑一个问题：
-
-> **它是否更适合作为一个 Plugin？**
-
-让 Core 保持克制，让生态持续生长。
-
-[开发插件](docs/plugin-development.md)
-
----
-
-## 项目趋势
-
-<div align="center">
-
-<a href="https://trendshift.io/repositories/178787?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-178787">
-<img src="https://trendshift.io/api/badge/repositories/178787" alt="loom on Trendshift" width="230" height="51" />
-</a>
-
-</div>
-
----
-
-## 友情链接
-
-[Linux.Do](https://linux.do/) — 新的理想型社区
-
----
-
-## Model Acknowledgements
-
-> **Not by a lone genius, but by a token-powered construction crew.**
-
-loom 的开发过程中使用了来自多个 Provider 的模型。
-
-累计模型使用量已超过 **27 Billion Tokens**。
-
-感谢参与构建 loom 的每一位贡献者，以及陪我们一起写下这些代码的模型。
-
----
-
-## License
-
-loom 使用 **GNU Lesser General Public License v3.0**。
-
-详见 [LICENSE](LICENSE)。
-
----
-
-<div align="center">
-
-<img src="docs/image/readme/logo.png" alt="loom" width="72" />
-
-## loom
-
-### Build your own Agent workspace.
-
-**你的模型 · 你的 Agent · 你的插件 · 你的工作台**
-
-<br />
-
-[Documentation](docs/zh-CN/guide/index.md) ·
-[Build a Plugin](docs/plugin-development.md)
-
-<br /><br />
-
-<sub>Local-first · Model-agnostic · Plugin-powered</sub>
-
-</div>
+**loom** 基于 **GNU Lesser General Public License v3.0** 开源，详见 [LICENSE](LICENSE)。

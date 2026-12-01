@@ -1,30 +1,28 @@
 <div align="center">
 
-<img src="docs/image/readme/logo.png" alt="loom" width="108" />
+<img src="docs/image/readme/logo.png" alt="loom" width="104" />
 
 # loom
 
-### A modular desktop workspace for AI agents
+### A local-first, modular desktop workspace for AI agents
 
-**Bring projects, agents, models, plugins, and workflows into one persistent desktop environment.**
+**Bring projects, persistent sessions, multi-agent orchestration, QuickJS codemode, plugins, and models into one desktop environment.**
 
 Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 <br />
 
-[![License](https://img.shields.io/github/license/vastsa/PI-Desktop)](LICENSE)
-[![Reddit](https://img.shields.io/badge/Reddit-r%2FAIUO-FF4500?logo=reddit\&logoColor=white)](https://www.reddit.com/r/AIUO/)
-
-<br />
+[![License: LGPL v3](https://img.shields.io/badge/License-LGPLv3-blue.svg)](LICENSE)
 
 [Documentation](docs/guide/index.md) ·
-[Build a Plugin](docs/plugin-development.md) ·
+[Plugin Guide](docs/plugin-development.md) ·
 [Screenshots](docs/guide/screenshots.md) ·
+[Architecture](docs/spec/02-architecture/01-architecture.md) ·
 [简体中文](README.zh-CN.md)
 
 <br />
 
-<img src="docs/image/readme/home.webp" alt="loom" width="94%" />
+<img src="docs/image/readme/home.webp" alt="loom workspace" width="94%" />
 
 <br />
 
@@ -32,389 +30,156 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 </div>
 
-> **Current release line: 0.1.x (Early Preview).**
+> **Current release line: `0.1.x` (Early Preview).** Usable for daily agent workflows while plugin APIs, specs, and desktop surfaces continue to evolve.
 
 ---
 
 ## Why loom?
 
-Terminal agents are great at execution. IDE agents are great at living inside an editor.
-
-loom goes one step further:
-
-> **Give AI agents a persistent, independent, and extensible desktop workspace of their own.**
+Terminal agents excel at command execution, and IDE agents live inside a single editor. **loom** gives AI agents an independent, persistent, extensible desktop workspace of their own:
 
 <table>
 <tr>
-
 <td width="25%" valign="top">
 
 ### Independent Workspace
 
-No dependency on a specific IDE or terminal.
+No tie-in to a specific IDE or terminal.
 
-Projects, sessions, reviews, previews, and agents all live in their own workspace.
+Projects, sessions, diffs, previews, automations, and agents live together in one dedicated desktop app.
 
 </td>
-
 <td width="25%" valign="top">
 
-### Plugin-Powered
+### Host-Governed Safety
 
-Plugins extend more than the agent.
+Every privileged tool call crosses the Python Host boundary.
 
-Add panels, views, widgets, tools, MCP servers, themes, and background services.
+SQLite persistence, workspace locks, OS keychain secrets, and `Allow / Ask / Deny` approvals stay under local host control.
 
 </td>
-
 <td width="25%" valign="top">
 
-### Agent Orchestration
+### Multi-Agent & Codemode
 
-One agent is not always enough.
+One context window does not fit every job.
 
-Delegate to Subagents or coordinate full Worker Sessions in parallel.
+Batch tool calls inside an isolated QuickJS sandbox, delegate to Subagents with git worktree isolation, or coordinate parallel Worker Sessions.
 
 </td>
-
 <td width="25%" valign="top">
 
 ### Model Freedom
 
-Cloud models, local models, custom gateways, compatible APIs.
+Cloud APIs, OAuth providers, custom gateways, or local models.
 
-Switch models without rebuilding your workflow.
+Swap models and reasoning levels per session—or across steps—without rebuilding your workflow.
 
 </td>
-
 </tr>
 </table>
 
-<div align="center">
-
-**It is not a wrapper around one model. It is not another IDE extension.**
-
-### It is a desktop platform for agent workflows.
-
-</div>
-
 ---
 
-## Plugins are part of the workspace, not an afterthought
+## Key Capabilities
 
-loom keeps the Core focused.
+### Persistent Workspaces (`Project → Session → Agent → Work`)
+- Manage multiple local repositories and project groups with pinned, archived, branched, and searchable sessions.
+- Queue follow-up prompts while an agent is already streaming, reference files with `@`, invoke slash commands (`/`), and inspect diffs, command output, generated UI cards, or live HTML previews in the right-side Work Panel.
+- Persist streaming checkpoints in SQLite (`apps/python-host`) so interrupted runs and drafts survive restarts cleanly.
+- Import existing local sessions from **Claude Code**, **Codex**, **OpenCode**, and **Pi**, or run native Pi sessions side by side.
 
-**Your actual workflow is assembled through extensions.**
+### Three Execution Modes
+| Mode | Purpose | Permission Model |
+| --- | --- | --- |
+| **Agent** | Read files, edit code, run commands, test, and iterate directly | Governed by Python Host approval rules (`Allow / Ask / Deny`) |
+| **Plan** | Explore the codebase and produce a structured implementation plan first | Contract-mode tool restriction before any edits |
+| **Goal** | Lock objectives and acceptance criteria, then drive execution toward completion | Host-enforced mode boundaries and tool confirmation policy |
+
+### QuickJS WASI Codemode
+Built on `@earendil-works/pi-codemode`, **loom** lets agents execute multi-step JavaScript orchestration scripts inside an isolated QuickJS WebAssembly worker (`codemode`):
+- Call workspace, image-generation, classifier, plugin, and MCP tools via `tools.<name>(args)` in a single model turn without polluting the conversation context with raw intermediate outputs.
+- Preserve mode isolation (`Agent` / `Plan` / `Goal`), host permission checks, path locking, and nested call lineage (`nestedParentToolCallId`).
+- Support typed `outputSchema` / `structuredContent` return values, session-scoped `store()` / `load()`, progressive `searchTools()` / `describeTool()`, `// @options:` (`timeout_ms`, `max_output_tokens`), and `CODEMODE_SOURCE_GRAMMAR`.
+
+### Subagents & Session Orchestrator
+- **Subagents:** Delegate focused exploration, implementation, testing, research, or review tasks into isolated child contexts with optional **Git worktree isolation** and ordered **fallback model chains**.
+- **Session Orchestrator:** Coordinate long-lived parallel Worker Sessions from a parent session—each Worker keeps its own full transcript, context, project scope, and inspectable history.
 
 <table>
 <tr>
-
-<td width="33%" valign="top">
-
-### Agent
-
-Extend what the agent can do
-
-**Agent Tools**
-**Skills**
-**Completion**
-**pi Extensions**
-
-</td>
-
-<td width="33%" valign="top">
-
-### Workspace
-
-Extend the desktop itself
-
-**Commands**
-**Panels**
-**Work Panel Views**
-**Floating Widgets**
-**Themes**
-
-</td>
-
-<td width="33%" valign="top">
-
-### Platform
-
-Extend the runtime
-
-**MCP Servers**
-**Resident Services**
-**Plugin Message Bus**
-
-</td>
-
-</tr>
-</table>
-
-A plugin does not have to be “just another tool.”
-
-It can be an entire product:
-
-```text
-Voice Agent
-├── Floating Widget
-├── Speech Service
-├── Agent Tool
-└── Commands
-
-GitHub Workspace
-├── Work Panel
-├── MCP Server
-├── Agent Tools
-└── Background Service
-
-Session Analytics
-├── Dashboard
-├── Commands
-└── Workspace View
-```
-
-### What can a plugin add?
-
-| Capability          | What it enables                                                |
-| ------------------- | -------------------------------------------------------------- |
-| **Command**         | Add actions to the global command system                       |
-| **Panel**           | Open a standalone plugin interface                             |
-| **Floating Widget** | Build voice orbs, status lights, timers, and other floating UI |
-| **Work Panel View** | Add new views to the right-side workspace                      |
-| **Agent Tool**      | Register tools callable by the agent                           |
-| **Completion**      | Use the models already configured by the user                  |
-| **Skill**           | Add reusable agent capabilities and workflows                  |
-| **Theme**           | Customize workspace appearance                                 |
-| **MCP Server**      | Connect local or remote MCP servers                            |
-| **Service**         | Run persistent background work                                 |
-| **Message Bus**     | Let plugins communicate with each other                        |
-
-Plugins can be distributed as `.piplug` packages or installed through the marketplace.
-
-<div align="center">
-
-### [Build your first plugin →](docs/plugin-development.md)
-
-</div>
-
----
-
-## One foundation, many workflows
-
-```text
-                         loom
-                             │
-          ┌──────────────────┼──────────────────┐
-          │                  │                  │
-        Agent            Workspace           Platform
-          │                  │                  │
-     Agent Tools           Panels              MCP
-       Skills             Widgets            Services
-     Subagents             Views            Message Bus
-   pi Extensions          Themes
-          │                  │                  │
-          └──────────────────┼──────────────────┘
-                             │
-                       Your Workflow
-```
-
-loom can simply be your coding agent.
-
-Or you can turn it into:
-
-**AI Development Workspace · Voice Agent · DevOps Console · GitHub Workspace · Data Assistant · Multi-Agent Control Center · Automation Platform**
-
-> **The Core provides the foundation. Plugins decide what your workspace becomes.**
-
----
-
-## Three ways to work
-
-<table>
-<tr>
-
-<td width="33%" valign="top">
-
-### Agent
-
-**Give it a task. Let it work.**
-
-Read code, edit files, run commands, test, and iterate.
-
-Best for day-to-day development.
-
-</td>
-
-<td width="33%" valign="top">
-
-### Plan
-
-**Review the approach before execution.**
-
-The agent studies the project first and produces an implementation plan.
-
-Best for refactors and high-risk changes.
-
-</td>
-
-<td width="33%" valign="top">
-
-### Goal
-
-**Define the outcome. Let the agent choose the path.**
-
-Lock the objective and acceptance criteria, then let the agent drive execution.
-
-Best for complex and long-running tasks.
-
-</td>
-
-</tr>
-</table>
-
-Privileged operations still pass through loom's permission layer.
-
----
-
-## When one agent is not enough
-
-Complex work should not be forced into one context window.
-
-loom provides two levels of delegation.
-
-### Subagents
-
-Delegate independent work to background agents:
-
-**Code exploration · Implementation · Test analysis · Research · Review**
-
-Each Subagent gets its own context and reports the result back to the parent agent.
-
-### Session Orchestrator
-
-For longer-lived work, delegate to full Worker Sessions.
-
-```text
-Main Session
-│
-├── Worker A
-│   └── Frontend
-│
-├── Worker B
-│   └── Backend
-│
-├── Worker C
-│   └── Tests
-│
-└── Worker D
-    └── Review
-```
-
-Workers are full loom sessions:
-
-**Independent context · Independent execution · Directly inspectable · Reusable · Full transcript**
-
-<table>
-<tr>
-
 <td width="50%">
 
 <img src="docs/image/readme/session-orchestrator-overview.png" alt="Session Orchestrator" />
 
-<p align="center"><sub>Coordinate multiple Worker Sessions from one parent Session</sub></p>
+<p align="center"><sub>Coordinate multiple Worker Sessions from a parent session</sub></p>
 
 </td>
-
 <td width="50%">
 
 <img src="docs/image/readme/session-orchestrator-worker.png" alt="Worker Session" />
 
-<p align="center"><sub>Each Worker remains a full, inspectable Session</sub></p>
+<p align="center"><sub>Every Worker remains a full, inspectable loom session</sub></p>
 
 </td>
-
 </tr>
 </table>
 
-<div align="center">
+### Model Freedom & Local-First Privacy
+Use **OpenAI · Anthropic · Google · Amazon Bedrock · GitHub Copilot · OpenAI-Compatible APIs · Custom Gateways · Ollama · LM Studio · Local Models**.
 
-**Move from “one agent helps me code” to “multiple agents divide and complete the work.”**
+| Data | Default Behavior |
+| --- | --- |
+| Projects, sessions, settings & logs | Stored locally (SQLite owned by Python Host) |
+| API keys & OAuth credentials | Stored in OS Keychain |
+| loom telemetry | None |
+| Model requests | Sent directly from your machine to your configured provider |
 
-</div>
+No mandatory loom account and no mandatory cloud relay.
 
----
-
-## Built for work that lasts
-
-loom is organized around:
-
-<div align="center">
-
-### Project → Session → Agent → Work
-
-</div>
-
-—not around disposable chat threads.
-
-You can:
-
-* Manage multiple projects and sessions
-* Pin, archive, branch, and search sessions
-* Queue prompts while an agent is already running
-* Reference project files with `@`
-* Use slash commands
-* Review diffs
-* Inspect command output
-* Work with the right-side Work Panel
-* Keep streaming checkpoints
-* Recover interrupted work whenever possible
-
-**A Session can continue across multiple app launches.**
+### Plugins, Skills & MCP
+**loom** treats extensibility as a core desktop capability rather than just extra tool schemas:
+- **Workspace UI:** Commands, standalone Panels, Work Panel Views, Floating Widgets, and Themes.
+- **Agent Extensions:** Agent Tools, reusable Skills (`Skill`), Model Completion (`completion`), and trusted Pi Extensions.
+- **Platform:** Plugin and user-configured **MCP Servers** (stdio & Streamable HTTP with `outputSchema` / OAuth), Resident Background Services, and inter-plugin Message Bus.
+- Package and share extensions as `.piplug` archives with `@pi-desktop/plugin-devkit` (`pi-plugin`) or install them from the Marketplace.
 
 ---
 
-## See what the agent is doing
+## Screenshots
 
 <table>
 <tr>
-
 <td width="50%">
 
 <img src="docs/image/readme/chat_en.png" alt="loom Session" />
 
-<p align="center"><sub>Persistent Sessions instead of disposable chats</sub></p>
+<p align="center"><sub>Persistent sessions with transcript minimap and Work Panel</sub></p>
 
 </td>
-
 <td width="50%">
 
-<img src="docs/image/readme/model_en.png" alt="loom Model" />
+<img src="docs/image/readme/model_en.png" alt="loom Model Selection" />
 
-<p align="center"><sub>Switch models and reasoning levels inside the Session</sub></p>
+<p align="center"><sub>Switch models and reasoning effort inside any session</sub></p>
 
 </td>
-
 </tr>
-
 <tr>
-
 <td width="50%">
 
 <img src="docs/image/readme/plugins_en.png" alt="loom Plugins" />
 
-<p align="center"><sub>A plugin marketplace that extends both the agent and the desktop</sub></p>
+<p align="center"><sub>Plugins and Marketplace extending both the agent and desktop UI</sub></p>
 
 </td>
-
 <td width="50%">
 
 <img src="docs/image/readme/addmodel_en.png" alt="loom Providers" />
 
-<p align="center"><sub>Connect your own provider, gateway, or local model</sub></p>
+<p align="center"><sub>Connect cloud providers, custom gateways, or local servers</sub></p>
 
 </td>
-
 </tr>
 </table>
 
@@ -426,325 +191,80 @@ You can:
 
 ---
 
-## Swap the model, keep the workflow
+## Architecture & Pi Foundation
 
-loom does not tie your workflow to a single model vendor.
-
-Use:
-
-**OpenAI · Anthropic · OpenAI-Compatible APIs · Custom Gateways · Ollama · LM Studio · Local Models**
-
-Configure each model independently:
-
-**Provider · Model ID · Context Window · Output Limit · Reasoning / Thinking · Temperature · OAuth · API Key · Endpoint**
-
-Different Sessions can use different models.
-
-The same Session can switch models at any time.
+**loom** separates UI presentation, Electron orchestration, privileged host persistence, and agent execution across strict process boundaries:
 
 ```text
-Planning     → Model A
-Coding       → Model B
-Review       → Model C
-Private Task → Local Model
+Renderer (React + Zustand UI)
+   ↓ Preload IPC
+Electron Main (Thin Orchestrator & Plugin/MCP Broker)
+   ├──→ Python Host (SQLite, Tool Execution, Permissions, Audit, Worktrees)
+   └──→ Node Agent Runtime (pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0)
 ```
 
-> **The model is a replaceable component of the workflow — not the workflow itself.**
+- **Agent Engine:** Built on the [pi](https://github.com/badlogic/pi-mono) ecosystem pinned at **`1.7.0`** (`@earendil-works/pi-agent-core`, `pi-ai`, `pi-codemode`, `pi-coding-agent`, `pi-mcp`).
+- **Privileged Host:** `apps/python-host` owns SQLite state, filesystem mutations, command execution, credential resolution, and read/write audit trails.
 
 ---
 
-## Already using another coding agent?
-
-Keep your existing work.
-
-loom can import local sessions from:
-
-**Claude Code · Codex · OpenCode · Pi**
-
----
-
-## Local-first
-
-loom does not require you to move your development environment into our cloud.
-
-| Data                 | Default behavior                          |
-| -------------------- | ----------------------------------------- |
-| Projects             | Local                                     |
-| Sessions             | Local                                     |
-| Settings             | Local                                     |
-| Logs                 | Local                                     |
-| API credentials      | OS Keychain                               |
-| loom telemetry | None                                      |
-| Model requests       | Sent directly to your configured provider |
-
-**No mandatory loom account.**
-
-**No mandatory loom relay.**
-
-When using a remote model, the context required for the request is sent directly to that provider.
-
----
-
-## You control the permissions
-
-Agents can read files, edit code, run commands, call tools, use extensions, and delegate work.
-
-Privileged operations still pass through the permission layer:
-
-```text
-Agent
-  ↓
-Tool Request
-  ↓
-Permission Layer
-  ↓
-Allow / Ask / Deny
-  ↓
-Execution
-```
-
-**You decide how much autonomy each Session gets.**
-
----
-
-## Get started
-
-<table>
-<tr>
-
-<td width="25%" valign="top">
-
-### 01
-
-**Install**
-
-Install loom
-
-</td>
-
-<td width="25%" valign="top">
-
-### 02
-
-**Connect a model**
-
-Configure a Provider
-
-</td>
-
-<td width="25%" valign="top">
-
-### 03
-
-**Open a project**
-
-Choose a local repository
-
-</td>
-
-<td width="25%" valign="top">
-
-### 04
-
-**Start working**
-
-Agent / Plan / Goal
-
-</td>
-
-</tr>
-</table>
+## Getting Started
 
 ### Packages
 
-| Platform | Architecture  | Package                                 |
-| -------- | ------------- | --------------------------------------- |
-| macOS    | Apple Silicon | `.dmg` / `.zip`                         |
-| macOS    | Intel         | `.dmg` / `.zip`                         |
-| Linux    | x64 / ARM64   | `.AppImage` / `.deb` / `.rpm` / `.asar` |
+| Platform | Architecture | Format |
+| --- | --- | --- |
+| macOS | Apple Silicon / Intel | `.dmg` / `.zip` |
+| Linux | x64 / ARM64 | `.AppImage` / `.deb` / `.rpm` / `.asar` |
 
-macOS releases are signed with a Developer ID certificate and notarized by Apple.
+> macOS release builds support Developer ID signing and Apple notarization. Linux packages require **glibc 2.35+** (Ubuntu 22.04+, Debian 12+, Fedora 36+; check with `ldd --version`).
 
-<details>
-<summary><strong>Linux Compatibility</strong></summary>
-
-<br />
-
-Linux packages require **glibc 2.35+**.
-
-Common supported distributions include:
-
-* Ubuntu 22.04+
-* Debian 12+
-* Fedora 36+
-
-Check your current version with:
-
-```bash
-ldd --version
-```
-
-</details>
-
----
-
-## Built on Pi
-
-loom is built on the [pi](https://github.com/badlogic/pi-mono) ecosystem.
-
-The Agent Runtime uses:
-
-* `pi-ai`
-* `pi-agent-core`
-* `pi-coding-agent`
-
-> **Pi provides the Agent Engine. loom builds the persistent desktop workspace, sessions, permissions, plugins, and agent orchestration around it.**
-
----
-
-## For Developers
-
-loom can also serve as a host platform for building agent products.
-
-You can build:
-
-**Plugins · MCP Servers · Skills · Agent Tools · pi Extensions · Themes · Panels · Floating Widgets · Background Services**
-
-### Plugin quick start
-
-Built-in templates include:
-
-* `panel-basic`
-* `agent-tool-basic`
-* `skill-pack`
-* `full-demo`
-
-Plugins can be created and loaded directly as Development Plugins.
-
-**[Plugin Development Guide →](docs/plugin-development.md)**
-
-### Run from source
-
-<details>
-<summary><strong>Development Setup</strong></summary>
-
-<br />
+### Run from Source
 
 #### Requirements
+- **Node.js** `>= 22.19.0`
+- **pnpm** `>= 10`
+- **Python** `>= 3.10`
+- **uv**
 
-* Node.js `>=22.19`
-* pnpm `>=10`
-* Python `>=3.10`
-* uv
-
-#### Start
-
-From the root of this checkout:
+#### Setup & Start
 
 ```bash
 pnpm install
 uv sync --locked --directory apps/python-host
 
 pnpm build:js
+pnpm --filter @pi-desktop/agent-runtime bundle
 
 pnpm dev
 ```
 
-#### Validate
+#### Common Checks
 
 ```bash
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm docs:check
+pnpm check:pi-dependencies
+pnpm check:pi-patches
+pnpm check:release-docs
 ```
 
-</details>
-
-### Documentation
-
-[Documentation](docs/guide/index.md) ·
-[Architecture](docs/spec/02-architecture/01-architecture.md) ·
-[Specification](docs/spec/README.md) ·
-[Plugin Development](docs/plugin-development.md) ·
-[E2E Test Plan](docs/spec/06-delivery/04-e2e-test-plan.md) ·
-[Release Runbook](docs/spec/06-delivery/06-release-runbook.md) ·
-[AGENTS.md](AGENTS.md)
-
 ---
 
-Based on [upstream PI-Desktop](https://github.com/vastsa/PI-Desktop).
+## Documentation & Contributing
 
-## Contributing
+- [User Guide](docs/guide/index.md) · [Plugin Development](docs/plugin-development.md) · [Screenshots](docs/guide/screenshots.md)
+- [Architecture Overview](docs/spec/02-architecture/01-architecture.md) · [Specification Index](docs/spec/README.md) · [ADR Index](docs/adr/README.md)
+- [E2E Test Plan](docs/spec/06-delivery/04-e2e-test-plan.md) · [Release Runbook](docs/spec/06-delivery/06-release-runbook.md) · [AGENTS.md](AGENTS.md)
 
-Contributions are welcome:
+Contributions (issues, pull requests, plugins, skills, MCP integrations, and documentation) are welcome. For self-contained workflows, consider building a Plugin with `@pi-desktop/plugin-devkit` first to keep Core focused.
 
-**Issues · Pull Requests · Plugins · Skills · MCP Integrations · Documentation · Translations**
-
-For standalone capabilities, consider one question first:
-
-> **Would this be better as a Plugin?**
-
-Keep the Core focused. Let the ecosystem grow.
-
-[Build a Plugin](docs/plugin-development.md)
-
----
-
-## Project Trend
-
-<div align="center">
-
-<a href="https://trendshift.io/repositories/178787?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-178787">
-<img src="https://trendshift.io/api/badge/repositories/178787" alt="loom on Trendshift" width="230" height="51" />
-</a>
-
-</div>
-
----
-
-## Friends
-
-[Linux.Do](https://linux.do/) — A new ideal community
-
----
-
-## Model Acknowledgements
-
-> **Not by a lone genius, but by a token-powered construction crew.**
-
-loom has been built with the help of models from multiple providers.
-
-More than **27 billion tokens** have been used across development, refactoring, review, design, and debugging.
-
-Thanks to every human contributor — and every model that helped us build it.
+Based on [upstream PI-Desktop](https://github.com/vastsa/PI-Desktop) and powered by [pi](https://github.com/badlogic/pi-mono).
 
 ---
 
 ## License
 
-loom is licensed under the **GNU Lesser General Public License v3.0**.
-
-See [LICENSE](LICENSE) for details.
-
----
-
-<div align="center">
-
-<img src="docs/image/readme/logo.png" alt="loom" width="72" />
-
-## loom
-
-### Build your own Agent workspace.
-
-**Your models · Your agents · Your plugins · Your workspace**
-
-<br />
-
-[Documentation](docs/guide/index.md) ·
-[Build a Plugin](docs/plugin-development.md)
-
-<br /><br />
-
-<sub>Local-first · Model-agnostic · Plugin-powered</sub>
-
-</div>
+**loom** is licensed under the **GNU Lesser General Public License v3.0**. See [LICENSE](LICENSE) for details.
