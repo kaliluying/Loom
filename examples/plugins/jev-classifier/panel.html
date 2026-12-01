@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jev Classifier</title>
+<style>
+  body { font: 14px/1.5 system-ui, -apple-system, sans-serif; padding: 18px; color-scheme: light dark; margin: 0; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; opacity: 0.82; font-size: 13px; }
+  label { display: block; margin: 12px 0; font-size: 13px; }
+  input[type="password"], input[type="text"] { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: transparent; color: inherit; }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  button { padding: 7px 12px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; cursor: pointer; font-size: 13px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .status { margin-top: 14px; font-size: 13px; }
+</style>
+<h1>TypeSafe Jev Classifier</h1>
+<p>Answers structured choice, score, and bool questions in Agent mode. State and questions are sent to <code>https://api.typesafe.ai/v1/systemone</code>.</p>
+<label>
+  <input id="enabled" type="checkbox">
+  Enable <code>JevClassify</code> in Agent mode
+</label>
+<form id="key-form">
+  <label>
+    TypeSafe API key
+    <input id="apiKey" type="password" autocomplete="off" placeholder="Paste TypeSafe API key">
+  </label>
+  <div class="row">
+    <button id="save" type="submit">Test &amp; Save</button>
+    <button id="clear" type="button">Remove Key</button>
+  </div>
+</form>
+<div id="status" class="status" role="status" aria-live="polite">Loading status…</div>
+<script>
+  const enabledEl = document.getElementById("enabled");
+  const apiKeyEl = document.getElementById("apiKey");
+  const saveEl = document.getElementById("save");
+  const clearEl = document.getElementById("clear");
+  const statusEl = document.getElementById("status");
+
+  function renderState(state, message) {
+    enabledEl.checked = Boolean(state.enabled);
+    clearEl.disabled = !state.configured;
+    const summary = state.configured
+      ? (state.active ? "API key saved · JevClassify active in Agent mode." : "API key saved · Disabled.")
+      : "No API key configured.";
+    statusEl.textContent = message ? `${message} (${summary})` : summary;
+  }
+
+  async function refresh() {
+    try {
+      const state = await window.pluginBridge.invoke("jev.status");
+      renderState(state);
+    } catch (error) {
+      statusEl.textContent = error.message || "Failed to load Jev state.";
+    }
+  }
+
+  enabledEl.addEventListener("change", async () => {
+    enabledEl.disabled = true;
+    try {
+      const state = await window.pluginBridge.invoke("jev.setEnabled", { enabled: enabledEl.checked });
+      renderState(state);
+    } catch (error) {
+      statusEl.textContent = error.message || "Failed to update setting.";
+    } finally {
+      enabledEl.disabled = false;
+    }
+  });
+
+  document.getElementById("key-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    saveEl.disabled = true;
+    statusEl.textContent = "Testing TypeSafe key…";
+    try {
+      const state = await window.pluginBridge.invoke("jev.testAndSave", {
+        apiKey: apiKeyEl.value,
+        enabled: true,
+      });
+      if (state.ok) {
+        apiKeyEl.value = "";
+        renderState(state, "Key verified and saved");
+      } else {
+        renderState(state, state.message || "Key check failed");
+      }
+    } catch (error) {
+      statusEl.textContent = error.message || "Key check failed.";
+    } finally {
+      saveEl.disabled = false;
+    }
+  });
+
+  clearEl.addEventListener("click", async () => {
+    clearEl.disabled = true;
+    try {
+      const state = await window.pluginBridge.invoke("jev.clearKey");
+      renderState(state, "API key removed");
+    } catch (error) {
+      statusEl.textContent = error.message || "Failed to remove key.";
+    }
+  });
+
+  refresh();
+</script>
+</html>

@@ -33,11 +33,9 @@ import { ServiceChooser } from "./ServiceChooser";
 import { PluginProviderKeySetupForm } from "./PluginProviderKeySetupForm";
 import {
   CUSTOM_SERVICE,
-  JEV_SERVICE,
   pluginProviderServiceOptions,
   type PluginProviderServiceOption,
 } from "./service-catalog";
-import { JevServiceForm } from "./JevServiceForm";
 import { useRecommendedModelSelection } from "./useRecommendedModelSelection";
 import type { ProviderCopyDraft } from "./provider-copy";
 import {
@@ -69,8 +67,8 @@ function initialBaseUrl(provider?: ProviderPublic | null): string {
 }
 
 /**
- * Which service the dialog opens on: the caller's own choice first (Jev has no
- * preset and no row), then a copied draft's format, then the edited row's.
+ * Which service the dialog opens on: the caller's own choice first,
+ * then a copied draft's format, then the edited row's.
  */
 function initialServiceId(
   initialService: string | null | undefined,
@@ -95,10 +93,8 @@ export type ProviderSetupDialogProps = {
   vendors?: OAuthVendor[] | null;
   /** Leaves this dialog for the vendor's browser sign-in. */
   onPickSubscription?: (vendor: OAuthVendor) => void;
-  /** Opens straight on this service; Jev has no preset tile to land on. */
+  /** Opens straight on this service. */
   initialService?: string | null;
-  /** Jev was configured from inside this dialog. */
-  onJevConfigured?: () => void;
   /** Chooses an existing API-key provider contributed by a plugin. */
   onPickPluginProvider?: (providerId: string, pluginName: string) => void;
   /** The dialog is configuring a row selected from the plugin catalog. */
@@ -115,7 +111,6 @@ export function ProviderSetupDialog({
   vendors,
   onPickSubscription,
   initialService,
-  onJevConfigured,
   onPickPluginProvider,
   pluginCatalogSetup = false,
   pluginCatalogPluginName,
@@ -175,8 +170,6 @@ export function ProviderSetupDialog({
   const custom = service === CUSTOM_SERVICE;
   const hasSavedApiKey = Boolean(provider?.hasSecret && provider.authKind !== "none" && !clearSavedApiKey);
   const noApiKeyRequired = custom && !apiKey.trim() && !hasSavedApiKey;
-  /** Jev never becomes a provider row, so it is a view of its own. */
-  const jevService = service === JEV_SERVICE;
   const resolvedName = namedPreset ? name.trim() || namedPreset.name : name;
   const resolvedBaseUrl = namedPreset?.baseUrl ?? baseUrl;
   /*
@@ -581,20 +574,10 @@ export function ProviderSetupDialog({
         current={service}
         onPickService={pickService}
         onPickSubscription={editing ? undefined : onPickSubscription}
-        showClassifiers={!editing}
         pluginProviders={editing ? [] : pluginProviderOptions}
         onPickPluginProvider={editing ? undefined : onPickPluginProvider}
       />
     </>
-  );
-
-  /*
-    Jev is the one entry here that is not a provider row: a key and no models,
-    so it renders its own half of the dialog instead of the connection form and
-    the model panes.
-  */
-  const jevView = (
-    <JevServiceForm onClose={onClose} onConfigured={() => onJevConfigured?.()} />
   );
 
   return portalOverlay(
@@ -629,7 +612,7 @@ export function ProviderSetupDialog({
               </Button>
             </div>
           )
-        ) : jevService ? jevView : formView}
+        ) : formView}
       </div>
 
       {advancedOpen && (named || custom) ? (

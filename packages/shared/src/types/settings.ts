@@ -9,22 +9,8 @@ import type { GlobalPermissionMode } from "./permissions.js";
 import type { PluginMarketSource } from "./plugins.js";
 import type { SpeechSettings } from "./speech.js";
 import type { ThinkingLevel } from "./models.js";
-import type { LiveVoiceSettings } from "./live-voice.js";
 
 export type ThemePreference = "system" | "light" | "dark" | `plugin:${string}`;
-
-/**
- * What a TypeSafe key check answered.
- *
- * `ok` means the classifier answered this key at its own address. A refusal
- * carries the HTTP `status` and `message` when TypeSafe sent one; `message` is
- * provider text with the key already redacted.
- */
-export type JevKeyCheckResult = {
-  ok: boolean;
-  status?: number;
-  message?: string;
-};
 
 /**
  * What closing the main window does on Windows/Linux. macOS keeps the native
@@ -46,16 +32,12 @@ export type AppSettings = {
   defaultModelId?: string;
   /** Host speech bindings. Absent means voice actions stay disabled. */
   speech?: SpeechSettings;
-  /** App-owned real-time voice bindings; separate from local dictation. */
-  liveVoice?: LiveVoiceSettings;
   defaultMode: Mode;
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.
    * Absent and false use the bounded ten-retry policy.
    */
   infiniteProviderRetry?: boolean;
-  /** Allow Agent mode to call TypeSafe Jev for explicit structured classifications. */
-  jevEnabled?: boolean;
   /** Prevent idle system sleep while this desktop app runs; off when absent. */
   keepAwakeWhileRunning?: boolean;
   /** Configured command shell for the agent Bash protocol tool. */
@@ -83,7 +65,7 @@ export type AppSettings = {
    */
   macosWindowTranslucency?: boolean;
   /** UI language; `auto` (and absent) follows the OS locale. */
-  language?: "auto" | "en" | "zh-CN" | "zh-TW" | "tr" | "de" | "es" | "fr" | "ko" | "pt-BR";
+  language?: "auto" | "en" | "zh-CN";
   /**
    * Global UI font stack (CSS `font-family` value). Absent means the built-in
    * token stack; bundled open-source families and installed system families

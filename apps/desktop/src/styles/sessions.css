@@ -688,8 +688,7 @@
 :lang(zh-CN) .sidebar-list-label,
 :lang(zh-CN) .dest-section-label,
 :lang(zh-CN) .shortcut-group-label,
-:lang(zh-CN) .import-group-name,
-:lang(zh-TW) .import-group-name {
+:lang(zh-CN) .import-group-name {
   letter-spacing: var(--tracking-normal);
   text-transform: none;
 }

@@ -105,22 +105,6 @@ export const IPC = {
     voiceUpdateSettings: "pi-desktop/voice/updateSettings",
     voiceCheckPermission: "pi-desktop/voice/checkPermission",
     voiceRequestPermission: "pi-desktop/voice/requestPermission",
-    liveVoiceStatus: "pi-desktop/voice/live/status",
-    liveVoicePrepare: "pi-desktop/voice/live/prepare",
-    liveVoiceConnect: "pi-desktop/voice/live/connect",
-    liveVoiceSetMuted: "pi-desktop/voice/live/setMuted",
-    liveVoiceReportMedia: "pi-desktop/voice/live/reportMedia",
-    liveVoiceReportPlayback: "pi-desktop/voice/live/reportPlayback",
-    liveVoiceReportDelegation: "pi-desktop/voice/live/reportDelegation",
-    liveVoiceReportControlApplied: "pi-desktop/voice/live/reportControlApplied",
-    liveVoiceEnd: "pi-desktop/voice/live/end",
-    liveVoiceHeartbeat: "pi-desktop/voice/live/heartbeat",
-    liveVoiceResolveWorkSelection: "pi-desktop/voice/live/work/resolveSelection",
-    liveVoiceStopWorkOperation: "pi-desktop/voice/live/work/stopOperation",
-    liveVoiceCancelQueuedOperation: "pi-desktop/voice/live/work/cancelQueuedOperation",
-    liveVoiceWidgetAction: "pi-desktop/voice/live/widget/action",
-    liveVoiceWidgetOwnerState: "pi-desktop/voice/live/widget/ownerState",
-    liveVoiceWidgetVisibility: "pi-desktop/voice/live/widget/visibility",
     agentCompact: "pi-desktop/agent/compact",
     agentAbort: "pi-desktop/agent/abort",
     agentStopSubagents: "pi-desktop/agent/stop-subagents",
@@ -231,14 +215,6 @@ export const IPC = {
      */
     providersSetSecret: "pi-desktop/providers/setSecret",
     providersTest: "pi-desktop/providers/testConnection",
-    /**
-     * Check a TypeSafe key before the Jev settings row keeps it.
-     *
-     * Jev is not a provider row, so `providersTest` cannot answer this: the
-     * key is checked by the same System One round trip the Agent's
-     * `JevClassify` tool makes, and only a key that answered is stored.
-     */
-    jevTest: "pi-desktop/jev/test",
     providersListModels: "pi-desktop/providers/listModels",
     /**
      * Look one model id up in the local models.dev snapshot.
@@ -458,12 +434,6 @@ export const IPC = {
     mcpOauth: "pi-desktop/mcp/oauth/event",
     voiceStateChanged: "pi-desktop/voice/event/stateChanged",
     voiceModelProgress: "pi-desktop/voice/event/modelProgress",
-    liveVoiceChanged: "pi-desktop/voice/live/event/changed",
-    liveVoicePort: "pi-desktop/voice/live/event/port",
-    liveVoiceControl: "pi-desktop/voice/live/event/control",
-    liveVoiceTranscript: "pi-desktop/voice/live/event/transcript",
-    liveVoiceWidgetState: "pi-desktop/voice/live/event/widgetState",
-    liveVoiceWidgetAction: "pi-desktop/voice/live/event/widgetAction",
   },
 } as const;
 

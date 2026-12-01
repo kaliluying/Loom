@@ -185,9 +185,7 @@
 }
 
 :lang(zh-CN) .projects-group-label,
-:lang(zh-TW) .projects-group-label,
-:lang(zh-CN) .projects-detail-label,
-:lang(zh-TW) .projects-detail-label {
+:lang(zh-CN) .projects-detail-label {
   letter-spacing: var(--tracking-normal);
   text-transform: none;
 }

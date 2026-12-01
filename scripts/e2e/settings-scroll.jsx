@@ -59,7 +59,6 @@ await i18n.use(initReactI18next).init({
   keySeparator: false,
   resources: {
     en: { translation: flattenCatalog(catalogs.en) },
-    "pt-BR": { translation: flattenCatalog(catalogs["pt-BR"]) },
     "zh-CN": { translation: flattenCatalog(catalogs["zh-CN"]) },
   },
   interpolation: { escapeValue: false },
@@ -146,28 +145,28 @@ async function exerciseBrazilianPortuguese() {
   assert(search instanceof HTMLInputElement, "Language picker search must render");
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   assert(setter, "Language search input must expose its value setter");
-  setter.call(search, "Português (Brasil)");
+  setter.call(search, "简体中文");
   search.dispatchEvent(new Event("input", { bubbles: true }));
   await settle();
 
   const option = [...document.querySelectorAll(".settings-language-option")]
-    .find((candidate) => candidate.textContent?.includes("Português (Brasil)"));
-  assert(option instanceof HTMLButtonElement, "Brazilian Portuguese must be searchable");
+    .find((candidate) => candidate.textContent?.includes("简体中文"));
+  assert(option instanceof HTMLButtonElement, "Simplified Chinese must be searchable");
   const languageChanged = new Promise((resolve) => i18n.once("languageChanged", resolve));
   flushSync(() => option.click());
   await languageChanged;
   await settle();
 
-  assert(settings.language === "pt-BR", "Choosing Portuguese must persist pt-BR");
-  assert(useAppStore.getState().settings?.language === "pt-BR", "App settings must retain pt-BR");
-  assert(document.documentElement.lang === "pt-BR", "Document language must update to pt-BR");
-  assert(navButton("Geral"), "Settings navigation must switch to Brazilian Portuguese");
+  assert(settings.language === "zh-CN", "Choosing Simplified Chinese must persist zh-CN");
+  assert(useAppStore.getState().settings?.language === "zh-CN", "App settings must retain zh-CN");
+  assert(document.documentElement.lang === "zh-CN", "Document language must update to zh-CN");
+  assert(navButton("常规"), "Settings navigation must switch to Simplified Chinese");
   assert(!navButton("General"), "English navigation must be replaced after switching locales");
   const languageTitle = [...document.querySelectorAll(".settings-row-title")]
-    .find((node) => node.textContent?.trim() === "Idioma");
+    .find((node) => node.textContent?.trim() === "语言");
   assert(languageTitle, "The language setting label must be translated");
   const selectedLabel = document.querySelector(".settings-language-trigger-label");
-  assert(selectedLabel?.textContent?.trim() === "Português (Brasil)", "Picker must show the selected native name");
+  assert(selectedLabel?.textContent?.trim() === "简体中文", "Picker must show the selected native name");
   return { locale: i18n.language, language: settings.language, label: selectedLabel.textContent.trim() };
 }
 async function exerciseProxyDraftRestoration() {

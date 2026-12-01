@@ -10,13 +10,6 @@ type NonEnglishLocale = Exclude<AppLocale, "en">;
 
 const localeLoaders: Record<NonEnglishLocale, () => Promise<LocaleModule>> = {
   "zh-CN": () => import("@pi-desktop/i18n/locales/zh-CN"),
-  "zh-TW": () => import("@pi-desktop/i18n/locales/zh-TW"),
-  tr: () => import("@pi-desktop/i18n/locales/tr"),
-  de: () => import("@pi-desktop/i18n/locales/de"),
-  es: () => import("@pi-desktop/i18n/locales/es"),
-  fr: () => import("@pi-desktop/i18n/locales/fr"),
-  ko: () => import("@pi-desktop/i18n/locales/ko"),
-  "pt-BR": () => import("@pi-desktop/i18n/locales/pt-BR"),
 };
 
 const catalogCache = new Map<AppLocale, Promise<EnglishCatalog>>();

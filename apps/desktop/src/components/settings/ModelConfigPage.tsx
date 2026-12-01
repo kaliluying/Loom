@@ -1,5 +1,5 @@
 /**
- * Model configuration tab: AI services, Jev settings, image model selection,
+ * Model configuration tab: AI services, image model selection,
  * and the models.dev enrichment snapshot status.
  *
  * API services, plugin-declared services and vendor subscription accounts
@@ -40,8 +40,6 @@ import { useVendorAccounts } from "./useVendorAccounts";
 import { VendorAccountDialog, type VendorAccountForm } from "./VendorAccountDialog";
 import { ModelConfigImportPanel } from "../../features/settings/imports/ModelConfigImportPanel";
 import { ImportToggleButton } from "../../features/settings/import-workbench";
-import { JevSettingsCard } from "./JevSettingsCard";
-import { JEV_SERVICE } from "./service-catalog";
 import { isPluginCatalogSetupForProvider } from "./provider-setup-mode";
 
 type CatalogStatus = {
@@ -100,10 +98,6 @@ export function ModelConfigPage() {
     pluginName: string;
   } | null>(null);
 
-  // The Jev card opens the same dialog, straight on the Jev service.
-  const [jevSetup, setJevSetup] = useState(false);
-  // Bumped when that dialog stored a key, so the card re-reads what exists.
-  const [jevStatusRevision, setJevStatusRevision] = useState(0);
   // One busy key per provider row: a settle elsewhere on the page must not
   // re-arm a row whose own request is still in flight, and a busy row does
   // not lock the others (the same contract the capability pages pin).
@@ -537,15 +531,6 @@ export function ModelConfigPage() {
         </Button>
       </div>
 
-      <JevSettingsCard
-        settings={settings}
-        onConfigure={() => {
-          setJevSetup(true);
-          setSetupFor("");
-        }}
-        statusRevision={jevStatusRevision}
-      />
-
       {imageGenerationCandidates.length > 0 ? (
         <section className="settings-card-block">
           <div className="settings-panel model-default-panel">
@@ -569,12 +554,10 @@ export function ModelConfigPage() {
           )}
           pluginCatalogPluginName={pluginCatalogSetup?.pluginName}
           initialDraft={copyDraft}
-          initialService={jevSetup ? JEV_SERVICE : undefined}
           onClose={() => {
             setSetupFor(null);
             setCopyDraft(null);
             setPluginCatalogSetup(null);
-            setJevSetup(false);
           }}
           imageModelIds={editingProvider
             ? imageGenerationCandidates
@@ -582,13 +565,6 @@ export function ModelConfigPage() {
                 .map((binding) => binding.modelId)
             : undefined}
           onSaved={afterSaved}
-          onJevConfigured={() => {
-            setSetupFor(null);
-            setCopyDraft(null);
-            setJevSetup(false);
-            // The card is already mounted: tell it the key it read has changed.
-            setJevStatusRevision((revision) => revision + 1);
-          }}
           vendors={vendors}
           onPickSubscription={(vendor) => {
             setSetupFor(null);
@@ -601,7 +577,6 @@ export function ModelConfigPage() {
           onPickPluginProvider={(providerId, pluginName) => {
             setPluginCatalogSetup({ providerId, pluginName });
             setCopyDraft(null);
-            setJevSetup(false);
             setSetupFor(providerId);
           }}
         />

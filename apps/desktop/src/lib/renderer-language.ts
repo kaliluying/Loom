@@ -30,7 +30,9 @@ export function resolveOsLocale(): string {
 export function resolveAppLanguage(
   language: AppSettings["language"],
 ): AppLocale {
-  if (language && language !== "auto" && isAppLocale(language)) return language;
+  if (language && language !== "auto") {
+    return isAppLocale(language) ? language : resolveLocale(language);
+  }
   return resolveLocale(resolveOsLocale());
 }
 

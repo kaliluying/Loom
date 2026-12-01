@@ -94,16 +94,7 @@
     "electronLanguages": [
       "en-US",
       "zh-CN",
-      "zh_CN",
-      "zh-TW",
-      "zh_TW",
-      "tr",
-      "de",
-      "es",
-      "fr",
-      "ko",
-      "pt-BR",
-      "pt_BR"
+      "zh_CN"
     ],
     "extraResources": [
       {

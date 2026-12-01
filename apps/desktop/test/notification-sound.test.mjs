@@ -22,18 +22,6 @@ const chineseLocaleSource = await readFile(
   new URL("../../../packages/i18n/src/locales/zh-CN/index.ts", import.meta.url),
   "utf8",
 );
-const germanLocaleSource = await readFile(
-  new URL("../../../packages/i18n/src/locales/de/index.ts", import.meta.url),
-  "utf8",
-);
-const spanishLocaleSource = await readFile(
-  new URL("../../../packages/i18n/src/locales/es/index.ts", import.meta.url),
-  "utf8",
-);
-const frenchLocaleSource = await readFile(
-  new URL("../../../packages/i18n/src/locales/fr/index.ts", import.meta.url),
-  "utf8",
-);
 const shellNotificationSource = await readFile(
   new URL("../src/features/app/useAppShellRuntime.tsx", import.meta.url),
   "utf8",
@@ -134,9 +122,6 @@ test("ask notifications use a stable title instead of the generated session titl
   assert.match(askBranch, /payload\?\.question/);
   assert.match(englishLocaleSource, /askTitle: "A question needs your answer"/);
   assert.match(chineseLocaleSource, /askTitle: "有问题需要你回答"/);
-  assert.match(germanLocaleSource, /"askTitle": "Eine Frage braucht Ihre Antwort"/);
-  assert.match(spanishLocaleSource, /"askTitle": "Hay una pregunta que requiere su respuesta"/);
-  assert.match(frenchLocaleSource, /"askTitle": "Une question attend votre réponse"/);
 });
 
 test("app and plugin notification surfaces share one chime without native double-sounds", () => {

@@ -4,7 +4,6 @@ import {
   ErrorCodes as SharedErrorCodes,
   isActiveInProject,
   isCommandShellCatalog,
-  JEV_API_KEY_SECRET_REF,
   imageGenerationBindings,
   isImageGenerationModel,
   normalizeMode,
@@ -698,22 +697,6 @@ export function createSessionLaunchRuntime({
     const mode = normalizeMode(
       overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent",
     );
-    let jevApiKey: string | undefined;
-    if (mode === "agent" && settings.jevEnabled === true) {
-      try {
-        const saved = await runtimeState.host!.call<{ value?: string | null }>(
-          "secrets.getForRuntime",
-          { secretRef: JEV_API_KEY_SECRET_REF },
-        );
-        if (typeof saved.value === "string" && saved.value.trim().length > 0) {
-          jevApiKey = saved.value;
-        }
-      } catch {
-        logger.app("session", "warn", "Jev API key could not be loaded", {
-          sessionId,
-        });
-      }
-    }
     return {
       providerId: provider.id,
       modelId,
@@ -728,7 +711,6 @@ export function createSessionLaunchRuntime({
         // The session `/fast` switch only reaches a model the user allowed it
         // for in model settings (ADR 0334).
         fastMode: session.fastMode === true && storedModel?.fastModeAllowed === true,
-        ...(jevApiKey ? { jevApiKey } : {}),
         commandShell,
         scratchDir: join(dataDir, "scratch", sessionId),
         // A disabled visualize skill must not point the model at a card this

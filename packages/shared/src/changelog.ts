@@ -1,12 +1,5 @@
-import { deEntries } from "./changelog-de.js";
 import { enEntries } from "./changelog-en.js";
-import { esEntries } from "./changelog-es.js";
-import { frEntries } from "./changelog-fr.js";
 import { zhCNEntries } from "./changelog-zh-CN.js";
-import { zhTWEntries } from "./changelog-zh-TW.js";
-import { koEntries } from "./changelog-ko.js";
-import { ptBREntries } from "./changelog-pt-BR.js";
-import { trEntries } from "./changelog-tr.js";
 import { normalizeChangelogVersion, resolveChangelogLocale } from "./changelog-runtime.js";
 
 export { normalizeChangelogVersion, resolveChangelogLocale } from "./changelog-runtime.js";
@@ -23,7 +16,7 @@ export { normalizeChangelogVersion, resolveChangelogLocale } from "./changelog-r
  * Stable product versions only — omit pre-releases.
  */
 
-export type ChangelogLocale = "en" | "zh-CN" | "zh-TW" | "tr" | "de" | "es" | "fr" | "ko" | "pt-BR";
+export type ChangelogLocale = "en" | "zh-CN";
 
 export type ChangelogEntry = {
   /** Semver without a leading `v`, matching apps/desktop package version. */
@@ -38,13 +31,6 @@ export type ChangelogEntry = {
 export const CHANGELOG: Record<ChangelogLocale, readonly ChangelogEntry[]> = {
   en: enEntries,
   "zh-CN": zhCNEntries,
-  "zh-TW": zhTWEntries,
-  tr: trEntries,
-  de: deEntries,
-  es: esEntries,
-  fr: frEntries,
-  ko: koEntries,
-  "pt-BR": ptBREntries,
 };
 
 export function getChangelogEntry(

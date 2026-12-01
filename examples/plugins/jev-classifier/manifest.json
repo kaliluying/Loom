@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "typesafe.jev-classifier",
+  "name": "Jev Classifier",
+  "version": "0.1.0",
+  "description": "TypeSafe Jev structured classifier tool (choice, score, bool) for Agent mode.",
+  "main": "main.js",
+  "permissions": [
+    "agent.tool.register",
+    "net.fetch",
+    "ui.panel"
+  ],
+  "net": {
+    "domains": [
+      "api.typesafe.ai"
+    ]
+  },
+  "ui": {
+    "panel": "panel.html",
+    "title": {
+      "en": "Jev Classifier",
+      "zh-CN": "Jev 结构化分类器"
+    },
+    "width": 520,
+    "height": 460
+  },
+  "activationEvents": [
+    "onStartup"
+  ],
+  "i18n": {
+    "en": {
+      "name": "Jev Classifier",
+      "description": "TypeSafe Jev structured classifier tool (choice, score, bool) for Agent mode.",
+      "safetyNotes": "Sends only the JSON state and classification questions passed to JevClassify directly to https://api.typesafe.ai/v1/systemone."
+    },
+    "zh-CN": {
+      "name": "Jev 结构化分类器",
+      "description": "为 Agent 模式提供 TypeSafe Jev 结构化分类工具（选择、评分、是非）。",
+      "safetyNotes": "仅在 Agent 显式调用 JevClassify 时，将传入的 JSON 状态和问题直接发送到 https://api.typesafe.ai/v1/systemone。"
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "jev.configure",
+        "title": "Jev Classifier: Configure"
+      }
+    ],
+    "settings": [
+      {
+        "key": "enabled",
+        "type": "boolean",
+        "title": "Enable in Agent mode",
+        "description": "Register JevClassify in Agent mode when an API key is set.",
+        "default": true
+      },
+      {
+        "key": "apiKey",
+        "type": "string",
+        "title": "TypeSafe API key",
+        "description": "Bearer key for https://api.typesafe.ai/v1/systemone. Do not include secrets or personal data in JevClassify state payloads.",
+        "default": ""
+      }
+    ]
+  }
+}

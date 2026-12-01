@@ -85,7 +85,6 @@ import {
   shellScratchVariable,
 } from "./tool-call-shaping.js";
 import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
-import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
 import { randomUUID } from "node:crypto";
@@ -494,8 +493,6 @@ export type AgentRuntimeOptions = {
    * session `/fast` switch and the model binding's opt-in (ADR 0334).
    */
   fastMode?: boolean;
-  /** TypeSafe Jev credential, resolved by Electron main only when enabled. */
-  jevApiKey?: string;
   systemPrompt?: string;
   /** pi-compatible SYSTEM.md / APPEND_SYSTEM.md resolved for the session (issue #542). */
   customSystemPrompt?: CustomSystemPrompt;
@@ -571,7 +568,6 @@ export type RuntimeMatchConfig = {
   mode: Mode;
   provider: RuntimeProviderConfig;
   thinkingLevel: SessionThinkingLevel;
-  jevApiKey?: string;
   pluginTools?: PluginToolDef[];
   pluginSkills?: PluginSkillDef[];
   trustedExtensions?: TrustedExtensionSpec[];
@@ -955,7 +951,6 @@ export class DesktopAgentRuntime {
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
   private infiniteProviderRetry = false;
   private fastMode = false;
-  private jevApiKey?: string;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
   private suppressProviderRetryRunEnd = false;
@@ -1067,7 +1062,6 @@ export class DesktopAgentRuntime {
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.infiniteProviderRetry = opts.infiniteProviderRetry === true;
     this.fastMode = opts.fastMode === true;
-    this.jevApiKey = opts.jevApiKey;
     this.host = opts.host;
     this.onDiagnostic = opts.onDiagnostic ?? (() => undefined);
     this.hostCloseUnsubscribe = this.host.onClose?.(() => {
@@ -1751,7 +1745,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       !this.disposed &&
       providerMatches &&
       this.mode === config.mode &&
-      this.jevApiKey === config.jevApiKey &&
       this.thinkingLevel ===
         clampThinkingLevel(config.provider, config.thinkingLevel) &&
       current === next &&
@@ -3013,10 +3006,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     const builtins = tools.map(exec);
     for (const tool of builtins) this.builtinTools.add(tool);
-    const jevTools: AgentTool[] =
-      this.mode === "agent" && this.jevApiKey
-        ? [createJevClassifierTool(this.jevApiKey)]
-        : [];
 
     // Plugins contribute Agent tools by default. Plan/Goal modes only
     // expose plugins that declare plan-safe actions (ADR 0211); the
@@ -3097,7 +3086,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const extensionTools = this.extensionRunner?.getAgentTools() ?? [];
     return [
       ...builtins,
-      ...jevTools,
       askTool,
       ...pluginTools,
       ...skillTools,

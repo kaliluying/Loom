@@ -77,7 +77,6 @@ export * from "./fast-mode.js";
 export * from "./native-web-search.js";
 export * from "./native-web-search-transport.js";
 export * from "./header-value.js";
-export * from "./secret-refs.js";
 
 export * from "./session-todos.js";
 export * from "./tool-call-lineage.js";

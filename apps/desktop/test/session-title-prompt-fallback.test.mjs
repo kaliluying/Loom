@@ -84,39 +84,10 @@ test("automatic AI titles stay plugin-owned", () => {
   assert.doesNotMatch(main, /IPC\.invoke\.sessionSummarizeTitle/);
 });
 
-test("the German, French and Spanish placeholders are recognized as default titles (#1755)", async (t) => {
-  // The renderer lowercases chat.untitledTask before persisting; the host
-  // list and this legacy set must recognize those forms or auto-titling
-  // never runs in those locales. nav.newChat resolves through the same
-  // two-sided comparison.
-  const locales = [
-    ["de", "Neue Aufgabe", "Neuer Chat"],
-    ["fr", "Nouvelle tâche", "Nouvelle discussion"],
-    ["es", "Nueva tarea", "Nuevo chat"],
-  ];
-  for (const [locale, untitled, newChat] of locales) {
-    assert.equal(
-      catalogs[locale].chat.untitledTask,
-      untitled,
-      `${locale} catalog must still own its untitledTask label`,
-    );
-    assert.equal(
-      catalogs[locale].nav.newChat,
-      newChat,
-      `${locale} catalog must still own its newChat label`,
-    );
-    assert.equal(isDefaultSessionTitle(untitled), true, `${locale} untitledTask`);
-    assert.equal(
-      isDefaultSessionTitle(untitled.toLowerCase()),
-      true,
-      `${locale} untitledTask lowercased`,
-    );
-    assert.equal(isDefaultSessionTitle(newChat), true, `${locale} newChat`);
-    assert.equal(
-      isDefaultSessionTitle(newChat.toLowerCase()),
-      true,
-      `${locale} newChat lowercased`,
-    );
-  }
-
+test("legacy default session placeholders are recognized (#1755)", () => {
+  assert.equal(
+    isDefaultSessionTitle("Nueva tarea"),
+    true,
+    "legacy placeholder remains recognized",
+  );
 });

@@ -664,17 +664,6 @@
 }
 
 /*
-  The Jev row's control column: two actions and the switch. The row metric
-  above only matches a bare toggle, so the group keeps its own height.
-*/
-.jev-settings-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--ds-field-height);
-}
-
-/*
   A toggle paired with an icon action. The control column
   has no gap of its own, so the two would otherwise touch.
 */

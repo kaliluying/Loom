@@ -31,7 +31,6 @@ const [
   css,
   english,
   chinese,
-  traditional,
 ] = await Promise.all([
   readAppSource(),
   read("../src/features/app/useStartupWatchdog.ts"),
@@ -43,7 +42,6 @@ const [
   loadStyles(),
   read("../../../packages/i18n/src/locales/en/index.ts"),
   read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
-  read("../../../packages/i18n/src/locales/zh-TW/index.ts"),
 ]);
 
 /** Deterministic scheduler so the watchdog is tested without a real clock. */
@@ -291,7 +289,6 @@ test("the recovery copy is catalog-backed in every mirrored locale", () => {
   for (const [name, catalog] of [
     ["en", english],
     ["zh-CN", chinese],
-    ["zh-TW", traditional],
   ]) {
     for (const key of [
       "slowTitle",
