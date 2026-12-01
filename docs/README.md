@@ -17,10 +17,8 @@ pnpm docs:check
 
 - `spec/` and `adr/` are the English source of truth; `zh-CN/` mirrors
   `spec/` and `guide/` path for path and is checked by `pnpm docs:check`.
-- `image/` holds pictures embedded by the repository READMEs. `public/` holds
-  assets served by the site itself (brand mark, screenshots).
-- `project/` keeps historical planning records; current status lives in the
-  changelog and GitHub Issues.
+- `public/` holds static assets served by the docs site and embedded by the
+  repository READMEs (brand mark, `readme/` shots, gallery `screenshots/`).
 
 ## Entry points
 
@@ -30,7 +28,6 @@ pnpm docs:check
 - [Specification index](spec/README.md)
 - [ADR index](adr/README.md)
 - [Plugin development](plugin-development.md)
-- [Visual verification](project/2026-08-13-docs-redesign-verification.md)
 
 The Chinese entry point mirrors the English reading paths and includes a
 path-for-path companion for every specification. Each translated page links to

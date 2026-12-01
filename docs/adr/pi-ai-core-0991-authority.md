@@ -32,8 +32,7 @@ unknown. Immediate nested-tool parent and owning Task are separate fields.
 
 Keep pi-coding-agent as the existing compaction/file compatibility dependency.
 Do not adopt its AgentSession, Codemode, tool composition or virtual routing as
-part of this migration. Their reusable designs and adoption conditions are
-recorded in [the design review](../project/pi-coding-agent-design-review.md).
+part of this migration; reusable designs remain subject to standalone review.
 
 ## Alternatives
 

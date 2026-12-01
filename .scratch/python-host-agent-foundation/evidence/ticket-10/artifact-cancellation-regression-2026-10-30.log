@@ -1,4 +1,0 @@
-artifact-active-read-cancellation: PASS (chunk processed, RPC cancelled, Host observed and stopped, retry)
-.artifact-active-write-cancellation: PASS (chunk processed, RPC cancelled, Host observed and stopped, retry)
-............
-13 passed in 2.06s

@@ -7,8 +7,8 @@
 > Python Host pytest 套件和仍在使用的 Desktop E2E 场景为准。
 
 > 语言：英语（根据 ADR 0009）。
-> 签署状态：M1–M4 根据 `docs/project/BOARD.md` 于 2026 年 7 月 25 日接受
-> 验证快照；在 [里程碑](/zh-CN/spec/06-delivery/01-mvp-milestones) 中跟踪的 M5 项目。
+> 签署状态：M1–M4 于 2026 年 7 月 25 日接受；
+> 在 [里程碑](/zh-CN/spec/06-delivery/01-mvp-milestones) 中跟踪的 M5 项目。
 > 证据密钥：`auto:<script>` = 自动检查，`manual:M<n>` = 已验证
 > 在该里程碑的退出审核期间，`open` = 尚未验证。
 

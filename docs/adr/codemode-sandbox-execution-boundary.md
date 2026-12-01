@@ -18,8 +18,7 @@ where scripts only access explicitly injected functions and bounded helpers
 (`text()`, `image()`, `console.*`, `exit()`, `store()`, `load()`,
 `searchTools()`, `describeTool()`, `ALL_TOOLS`). Adopting it safely in Loom
 requires honoring the frozen process ownership, permission, cancellation,
-mode-isolation, and bundle boundaries
-established in `docs/project/pi-coding-agent-design-review.md`.
+mode-isolation, and bundle boundaries of the desktop runtime.
 
 ## Decision
 

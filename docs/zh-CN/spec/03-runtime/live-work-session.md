@@ -65,4 +65,4 @@ Gemini Live 与 Realtime 用 PCM 输出 credit 归还来判断本地播放队列
 
 ## 验证参考
 
-实现和测试证据见[`live-work-evidence.md`](../../../implementation/live-work-evidence.md)。代表性用户路径与自动化覆盖状态见[端到端测试计划](../../spec/06-delivery/04-e2e-test-plan.md)。
+目标选择决策记录于 [ADR 0313](/adr/0313-live-voice-default-session-target)；代表性用户路径与自动化覆盖状态见[端到端测试计划](../../spec/06-delivery/04-e2e-test-plan.md)。

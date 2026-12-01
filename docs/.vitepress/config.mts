@@ -72,21 +72,6 @@ function adrItems(): DefaultTheme.SidebarItem[] {
     }))
 }
 
-function projectItems(): DefaultTheme.SidebarItem[] {
-  const directory = path.join(docsRoot, 'project')
-  return fs.readdirSync(directory)
-    .filter((file) => file.endsWith('.md'))
-    .sort((left, right) => {
-      if (left === 'README.md') return -1
-      if (right === 'README.md') return 1
-      return left.localeCompare(right, 'en')
-    })
-    .map((file) => ({
-      text: titleFromMarkdown(path.join(directory, file)),
-      link: `/project/${file.slice(0, -3)}`,
-    }))
-}
-
 function specSidebar(locale: Locale): DefaultTheme.SidebarItem[] {
   const localizedRoot = path.join(docsRoot, locale === 'en' ? 'spec' : 'zh-CN/spec')
   const routePrefix = locale === 'en' ? '/spec' : '/zh-CN/spec'
@@ -129,7 +114,6 @@ function specSidebar(locale: Locale): DefaultTheme.SidebarItem[] {
 const enSidebar: DefaultTheme.Sidebar = {
   '/guide/': [{ text: 'Guide', items: [{ text: 'Start here', link: '/guide/' }, { text: 'Screens', link: '/guide/screenshots' }, { text: 'MCP market', link: '/guide/mcp-market' }] }],
   '/plugin-development': [{ text: 'Plugin authoring', items: [{ text: 'Zero to one', link: '/plugin-development' }, ...specItems('07-plugins', 'en')] }],
-  '/project/': [{ text: 'Project records', items: projectItems() }],
   '/spec/': specSidebar('en'),
   '/adr/': [
     {

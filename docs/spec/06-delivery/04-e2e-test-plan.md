@@ -111,12 +111,11 @@
   real gRPC admission/cancellation, restart recovery, overflow, payload bounds,
   and a non-reading transport. `scripts/e2e/python-host-scenario.mts` covers
   the shared Node client and Host process across reconnect and restart.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  `.scratch/python-host-agent-foundation/issues/03-bounded-recovery.md`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
 - **Acceptance:** Task-candidate recovery gate for ticket 03. **Milestone:**
   Python migration recovery slice.
-- **Status:** Implemented locally; candidate commands and tested base are
-  recorded in `/tmp/loom-python-host-ticket03-evidence.md`.
+- **Status:** Implemented locally; covered by `apps/python-host/tests/test_recovery.py`
+  and `scripts/e2e/python-host-scenario.mts`.
 
 ### E2E-PYTHON-HOST-search-tools
 
@@ -194,11 +193,8 @@
   [UI project organization](../04-ux/08-component-spec.md).
 - **Acceptance:** C / F / Security / Quality (project identity, persistence,
   and scope isolation). **Milestone:** Python migration slice 2.
-- **Status:** Passed locally on 2026-10-30 at worktree HEAD
-  `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
-  delta; see `.scratch/python-host-agent-foundation/evidence/ticket-21/acceptance.md`.
-  No remote is configured in this checkout, so remote-main freshness and PR
-  integration are not claimed.
+- **Status:** Passed locally on 2026-10-30 during Python migration slice 2
+  validation (historical ticket evidence archived in git history).
 
 ### E2E-PYTHON-HOST-no-tool-root-turn
 
@@ -230,8 +226,7 @@
   `packages/host-runtime` / `packages/agent-runtime` sidecar chain,
   `apps/python-host/tests/test_turns.py`, `apps/python-host/tests/test_service.py`,
   and the shared Node/Electron process scenario.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  `.scratch/python-host-agent-foundation/issues/04-complete-root-turn.md`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
 - **Acceptance:** Successful no-tool completion, provider failure, and
   controlled commit-failure retry pass in both the Node and Electron Main
   entries. `verify:ui:*` is not part of this ticket.
@@ -253,8 +248,7 @@
   durable and terminal.
 - **Coverage:** `PythonHostAgent`, `PythonHostClient`, the ExecuteTool gRPC
   handler/store, and the deterministic provider fixture.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  `.scratch/python-host-agent-foundation/issues/07-runtime-read-toolcall.md`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
 - **Acceptance:** Denial, grant, successful read, revocation, stale-owner
   rejection, audit attribution, and terminal completion pass in both entries.
 
@@ -319,8 +313,7 @@
   queue/cancellation gRPC tests in `apps/python-host/tests/test_service.py`,
   `apps/desktop/electron/main/python-host-client.ts`, and the shared real
   process scenario.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  `.scratch/python-host-agent-foundation/issues/06-queued-turn-cancellation.md`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
 - **Acceptance:** Controlled Store/gRPC checks plus the real Node and Electron
   process boundary. No live model or automatic replay is part of this ticket.
 - **Milestone:** Python migration queue and cancellation slice.
@@ -349,16 +342,12 @@
 - **Coverage:** `scripts/e2e/python-host-scenario.mts`,
   `scripts/e2e/python-read-turn-main.mts`, `apps/python-host/tests/test_tasks.py`,
   and `packages/agent-runtime/src/runtime.test.ts`.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  `.scratch/python-host-agent-foundation/issues/09-delegated-task.md`.
+- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
 - **Acceptance:** Host persistence and Runtime lifecycle checks plus the
   production Electron Task/TaskStop path. No recursive delegation or live model
   is part of this ticket.
-- **Status:** Passed locally on 2026-10-30 at worktree HEAD
-  `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
-  delta; see `.scratch/python-host-agent-foundation/evidence/ticket-09/acceptance.md`.
-  Independent read-only review found no remaining Ticket 09 blocker.
-  Remote-main freshness and PR integration are not claimed.
+- **Status:** Passed locally on 2026-10-30 during Python migration validation
+  (historical ticket evidence archived in git history).
 
 ### E2E-TRANSCRIPT-scroll-interruption
 
@@ -438,7 +427,7 @@
   [trusted extensions](../07-plugins/16-trusted-extensions.md).
 - **Acceptance:** Offline runtime/contract and isolated process validation.
 - **Milestone:** Maintenance.
-- **Status:** Candidate validation recorded in `docs/project/pi-130-adoption.md`.
+- **Status:** Covered by the Pi 1.3.0 / 1.4.0 / 1.5.0 kernel upgrade tests.
 
 ### E2E-PI-140-kernel-upgrade
 
@@ -464,7 +453,7 @@
   [trusted extensions](../07-plugins/16-trusted-extensions.md).
 - **Acceptance:** Offline runtime/contract and isolated process validation.
 - **Milestone:** Maintenance.
-- **Status:** Candidate validation recorded in `docs/project/pi-140-adoption.md`.
+- **Status:** Covered by the Pi 1.4.0 kernel upgrade and runtime contract tests.
 
 ### E2E-PI-150-kernel-upgrade
 
@@ -493,7 +482,7 @@
   [trusted extensions](../07-plugins/16-trusted-extensions.md).
 - **Acceptance:** Offline runtime/contract and isolated process validation.
 - **Milestone:** Maintenance.
-- **Status:** Candidate validation recorded in `docs/project/pi-150-adoption.md`.
+- **Status:** Covered by the Pi 1.5.0 kernel upgrade and runtime contract tests.
 
 ### E2E-QUEUE-send-now-wakes-subagents
 
@@ -725,9 +714,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   `live-voice-websocket-endpoint.test.mjs` connects the production transport to
   a local loopback WebSocket and verifies proxy refusal; `live-voice-owner.test.mjs`
   bundles the production owner module and rejects other files/frames. Fixture
-  audio is not physical-device or real-provider acceptance. Commands and
-  results are recorded in
-  `docs/implementation/live-voice-public-readiness.md`.
+  audio is not physical-device or real-provider acceptance.
 - **Specs:** [Live Voice](../03-runtime/live-voice.md).
 
 ### E2E-LIVE-VOICE-provider-call-lifecycle
@@ -928,8 +915,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   `voice-runtime/src/live/playback-monitor.test.ts` covers local audio signal
   detection. This is targeted automated coverage, not the complete
   W2-001—W2-096 matrix or real-provider E2E.
-- **Status:** Partial; remaining scenarios and the real-device matrix are
-  tracked in `docs/implementation/live-work-evidence.md`.
+- **Status:** Partial; real-device and remaining W2 matrix checks remain outside automated runs.
 - **Specs:** [live-work-session](../03-runtime/live-work-session.md),
   [live-voice](../03-runtime/live-voice.md).
 
@@ -962,9 +948,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   registered `agentPrompt` handler, and real AgentHost; Host-core persistence,
   concrete provider adapters/transports, and real device journeys remain
   outside that test boundary.
-- **Status:** Automated coverage is partial and is recorded per case in
-  `docs/implementation/live-work-v21-coverage.md`. Real device acceptance is
-  not run.
+- **Status:** Automated coverage is partial; real device acceptance is not run.
 - **Specs:** [live-work-session](../03-runtime/live-work-session.md),
   [live-voice](../03-runtime/live-voice.md).
 
@@ -18088,8 +18072,7 @@ provider. Dependency upgrades must run these gates against the locked version
 and record the tested bundle.
 
 **Evidence:** record build and test exit codes, baseline SHA, dependency versions,
-artifact identity and independent review in
-`docs/project/hosted-search-contract-verification.md`. Never record private
+and artifact identity during release/upgrade validation. Never record private
 conversation content or credentials. A skipped test remains NOT RUN, not PASS.
 
 ### E2E-HOOKS-cancel-and-dispose
@@ -18188,7 +18171,7 @@ renderer's durable transcript reads. No real model or provider is contacted.
   actual login modules outside the repository with mocked external I/O.
 - Installed Electron, real account/paid API and cross-version rollback are
   separate release qualification. No MCP, Codemode or virtual-router migration
-  is included. See `docs/project/pi-0991-adoption.md` for candidate evidence.
+  is included in that historical Pi 0.99.1 scope.
 
 ### E2E-SYSTEM-TRANSCRIPT: Ordered model state survives restart and compaction
 
@@ -18831,7 +18814,7 @@ host-created files. The full app's file-preview viewer is covered separately.
   Renderer regressions cover first attachment with deltas before hydration,
   replay of only newer deltas and replacements, durable terminal updates,
   uncapped cached replies, and retries of shortened forward pages.
-- **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-08/`.
+- **Evidence:** Covered by `apps/python-host/tests/test_recovery.py` and `node scripts/e2e-python-read-turn.mjs`.
 - **Scope:** Isolated text-only Read entry; normal installed startup, real
   Providers, paid APIs, full desktop shell and Windows are not covered.
 
@@ -18855,12 +18838,11 @@ host-created files. The full app's file-preview viewer is covered separately.
   the tool consumer displays byte ranges and the next window. Source mutation
   does not change committed bytes. Every range validates Session/Main scope
   and snapshot integrity. Renderer accesses artifacts only through preload/Main.
-- **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-10/`.
+- **Evidence:** Covered by `scripts/e2e/python-artifact-scenario.mts` and `apps/python-host/tests/test_artifact_cancellation.py`.
 - **Scope:** Temporary profiles/projects and deterministic loopback Provider;
   normal installed startup and real Providers remain outside this validation.
-- **Status:** Passed locally on 2026-10-30 at worktree HEAD
-  `9b2a8422dc7bbfb0d289aea9e9f80f92683c5598` plus its uncommitted candidate
-  delta; see `.scratch/python-host-agent-foundation/evidence/ticket-10/acceptance.md`.
+- **Status:** Passed locally on 2026-10-30 during Python migration validation
+  (historical ticket evidence archived in git history).
   The earlier isolated Electron timeout is superseded by the later passing
   Read Turn Electron run. Active read/write cancellation passed through a
   synchronized real Host subprocess regression; focused independent review
@@ -18891,7 +18873,7 @@ host-created files. The full app's file-preview viewer is covered separately.
   `apps/python-host/tests/test_write_service.py`,
   `apps/desktop/electron/main/python-host-agent.ts`, and the shared Electron
   scenario. No live model or paid API is used.
-- **Evidence:** `.scratch/python-host-agent-foundation/evidence/ticket-11/`.
+- **Evidence:** Covered by `apps/python-host/tests/test_writes.py`, `test_write_service.py`, and `node scripts/e2e-python-read-turn.mjs`.
 
 ### E2E-SESSION-IPC-configuration-and-discovery
 

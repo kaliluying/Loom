@@ -23,7 +23,7 @@ declares the VitePress build output as `.vitepress/dist` and enables Vercel's
 `/adr/README` working after a direct page refresh instead of becoming static
 hosting 404s.
 
-Existing `spec/`, `adr/`, `project/`, and guide Markdown files remain in place
+Existing `spec/`, `adr/`, and guide Markdown files remain in place
 so repository links and review history stay stable. Chinese specification pages
 live under `docs/zh-CN/spec/` with the same relative paths as their English
 sources. Every translated page links to the canonical English page and keeps

@@ -45,11 +45,9 @@ PI-Desktop/
 ├── docs/                     # VitePress site and the English source of truth
 │ ├── spec/                   # numbered specification domains (see spec/README.md)
 │ ├── adr/                    # architecture decision records
-│ ├── project/                # board, audits, implementation plans
 │ ├── guide/                  # user-facing quick guide
 │ ├── zh-CN/                  # path-for-path Chinese mirror of spec/ and guide/
-│ ├── image/                  # images embedded by the repository READMEs
-│ ├── public/                 # static assets served by the docs site
+│ ├── public/                 # static assets served by docs site & READMEs
 │ ├── scripts/                # docs-only checks (check-locales.mjs)
 │ └── .vitepress/             # site config and theme
 ├── scripts/                  # repository automation (see scripts/README.md)

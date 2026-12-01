@@ -47,11 +47,9 @@ PI-Desktop/
 ├── docs/                     # VitePress 站点与英文源事实
 │ ├── spec/                   # 编号的规格领域（见 spec/README.md）
 │ ├── adr/                    # 架构决策记录
-│ ├── project/                # 看板、审计、实施计划
 │ ├── guide/                  # 面向用户的快速指南
 │ ├── zh-CN/                  # spec/ 与 guide/ 的逐路径中文镜像
-│ ├── image/                  # 仓库 README 内嵌的图片
-│ ├── public/                 # 文档站提供的静态资源
+│ ├── public/                 # 文档站与 README 共用的静态资源
 │ ├── scripts/                # 仅文档使用的检查（check-locales.mjs）
 │ └── .vitepress/             # 站点配置与主题
 ├── scripts/                  # 仓库自动化（见 scripts/README.md）

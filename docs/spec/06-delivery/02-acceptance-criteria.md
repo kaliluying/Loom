@@ -6,8 +6,8 @@
 > Python Host pytest suites and the active Desktop E2E scenarios.
 
 > Language: English (per ADR 0009).
-> Sign-off state: M1–M4 accepted 2026-07-25 per `docs/project/BOARD.md`
-> validation snapshot; M5 items tracked in [milestones](01-mvp-milestones.md).
+> Sign-off state: M1–M4 accepted 2026-07-25;
+> M5 items tracked in [milestones](01-mvp-milestones.md).
 > Evidence keys: `auto:<script>` = automated check, `manual:M<n>` = verified
 > during that milestone's exit review, `open` = not yet verified.
 

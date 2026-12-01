@@ -27,7 +27,7 @@ const copy = computed(() =>
             eyebrow: 'Agent 编排',
             title: '一个 Agent 不够，\n就拆开做。',
             body: 'Subagent 处理独立任务，Worker Session 承接更长的工作流，并行推进。',
-            image: shot('session-orchestrator-overview.webp'),
+            image: shot('delegation_dark_zh.webp'),
             alt: '多智能体编排',
           },
           {
@@ -46,8 +46,8 @@ const copy = computed(() =>
         modesTitle: '三种节奏，\n同一种工作台。',
         galleryTitle: '看见它如何工作。',
         gallery: [
-          { src: shot('session-orchestrator-overview.webp'), alt: 'Session Orchestrator' },
-          { src: shot('session-orchestrator-worker.webp'), alt: 'Worker Session' },
+          { src: shot('delegation_dark_zh.webp'), alt: 'Subagent 委派编排（深色）' },
+          { src: shot('delegation_light_zh.webp'), alt: 'Subagent 委派编排（浅色）' },
           { src: shot('addmodel_zh.webp'), alt: '自定义供应商' },
           { src: shot('chat_zh.webp'), alt: '持久会话' },
         ],
@@ -80,7 +80,7 @@ const copy = computed(() =>
             eyebrow: 'Agent orchestration',
             title: 'One agent\nis not enough.',
             body: 'Subagents take independent work. Worker Sessions carry longer flows in parallel.',
-            image: shot('session-orchestrator-overview.webp'),
+            image: shot('delegation_dark_en.webp'),
             alt: 'Multi-agent orchestration',
           },
           {
@@ -99,8 +99,8 @@ const copy = computed(() =>
         modesTitle: 'Three rhythms.\nOne workspace.',
         galleryTitle: 'See it work.',
         gallery: [
-          { src: shot('session-orchestrator-overview.webp'), alt: 'Session Orchestrator' },
-          { src: shot('session-orchestrator-worker.webp'), alt: 'Worker Session' },
+          { src: shot('delegation_dark_en.webp'), alt: 'Subagent Delegation (Dark)' },
+          { src: shot('delegation_light_en.webp'), alt: 'Subagent Delegation (Light)' },
           { src: shot('addmodel_en.webp'), alt: 'Custom providers' },
           { src: shot('chat_en.webp'), alt: 'Persistent sessions' },
         ],
