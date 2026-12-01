@@ -23,6 +23,8 @@ export const WORK_PANEL_MIN_WIDTH = 244;
 export const WORK_PANEL_MAX_WIDTH = 720;
 /** App-wide minimum window size, in DIP, before clamping to the work area. */
 export const WINDOW_MIN_WIDTH = 800;
+/** Minimum chat pane width before clamping; shares the app-wide floor. */
+export const WORK_PANEL_CHAT_MIN_WIDTH = WINDOW_MIN_WIDTH;
 export const WINDOW_MIN_HEIGHT = 560;
 
 export const emptyWorkPanelReservationState = (): WorkPanelReservationState => ({

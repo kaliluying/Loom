@@ -14,7 +14,7 @@ const result = await build({
   bundle: true, platform: "node", format: "esm", write: false,
   alias: { "original-fs": "node:fs" },
   plugins: [{ name: "external-storage-boundaries", setup(builder) {
-    builder.onResolve({ filter: /^@pi-desktop\/shared$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/shared/src/protocol.ts", import.meta.url)) }));
+    builder.onResolve({ filter: /^@pi-desktop\/shared$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/shared/src/index.ts", import.meta.url)) }));
     builder.onResolve({ filter: /^@pi-desktop\/i18n$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/i18n/src/index.ts", import.meta.url)) }));
     builder.onResolve({ filter: /^(electron|node:child_process)$|python-host-process$/ }, (args) => {
       if (args.path === "node:child_process" && args.importer.endsWith("link-types.ts")) return { path: args.path, external: true };

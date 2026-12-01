@@ -59,7 +59,8 @@ export function formatMessageDiagnostic(
   if (diagnostic.modelChanged) {
     return t("chat.diagnosticCacheMissModelSwitch", { tokens, cost });
   }
-  if (diagnostic.idleMs >= CACHE_IDLE_TTL_MS) {
+  const effectiveTtlMs = diagnostic.ttlMs ?? CACHE_IDLE_TTL_MS;
+  if (diagnostic.idleMs >= effectiveTtlMs) {
     return t("chat.diagnosticCacheMissIdle", {
       minutes: Math.max(1, Math.round(diagnostic.idleMs / 60_000)),
       tokens,

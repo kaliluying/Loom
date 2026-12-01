@@ -1,4 +1,7 @@
 /** Shared public types grouped by the owning application domain. */
+import type { PromptCacheTtlOverride } from "../cache-diagnostics.js";
+
+export type { PromptCacheTtlOverride };
 export const THINKING_LEVELS = [
   "off",
   "minimal",
@@ -262,6 +265,12 @@ export type ModelBinding = {
    * tier; only Responses wires carry it (`fastModeSupportedOn`).
    */
   fastModeAllowed?: boolean;
+  /**
+   * Per-model prompt cache TTL override (`5m` or `1h`) for custom endpoints and
+   * relays whose catalog entry omits `promptCache`. Absent/"auto" inherits
+   * catalog metadata.
+   */
+  promptCacheTtl?: PromptCacheTtlOverride;
 };
 
 export const MODEL_MODALITIES = ["text", "image", "audio", "video", "pdf"] as const;

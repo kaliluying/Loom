@@ -124,6 +124,8 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.infiniteProviderRetryDesc",
       "settings.cacheWarmingMode",
       "settings.cacheWarmingModeDesc",
+      "settings.cacheRetention",
+      "settings.cacheRetentionDesc",
       "settings.showCacheDiagnostics",
       "settings.showCacheDiagnosticsDesc",
       "settings.smoothStreaming",

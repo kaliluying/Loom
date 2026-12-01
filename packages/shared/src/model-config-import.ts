@@ -945,7 +945,18 @@ function bindingFromGenericModel(
     ...(record?.fastModeAllowed === true || record?.fast_mode_allowed === true
       ? { fastModeAllowed: true }
       : {}),
+    ...(importedPromptCacheTtl(record?.promptCacheTtl ?? record?.prompt_cache_ttl)
+      ? {
+          promptCacheTtl: importedPromptCacheTtl(
+            record?.promptCacheTtl ?? record?.prompt_cache_ttl,
+          ),
+        }
+      : {}),
   };
+}
+
+function importedPromptCacheTtl(value: unknown): "5m" | "1h" | undefined {
+  return value === "5m" || value === "1h" ? value : undefined;
 }
 
 /**

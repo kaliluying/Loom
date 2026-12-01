@@ -12,6 +12,7 @@ const api = read("../src/lib/api.ts");
 const store = readStoreSourceSync();
 const sidebar = read("../src/components/Sidebar.tsx");
 const sidebarPreferences = read("../src/lib/sidebar-preferences.ts");
+const sessionPresentation = read("../../../packages/shared/src/session-presentation.ts");
 const composer = readComposerSourceSync();
 const sessionsCss = read("../src/styles/sessions.css");
 const composerCss = read("../src/styles/composer.css");
@@ -181,6 +182,6 @@ test("session move and prompt setup share a per-session critical section", () =>
 test("drag ordering keeps priority buckets and rejects malformed ranks", () => {
   assert.match(sidebar, /sameProjectReorderBucket\(source\.meta, target\.meta\)/);
   assert.match(sidebar, /const source = projectEntries\[sourceIndex\]/);
-  assert.match(sidebarPreferences, /Number\.isSafeInteger\(value\)/);
+  assert.match(sessionPresentation, /Number\.isSafeInteger\(value\)/);
   assert.match(sidebarPreferences, /manualOrder\(meta\[ak\]\?\.order\)/);
 });

@@ -1,7 +1,9 @@
 import {
   DEFAULT_CACHE_WARMING_MODE,
+  DEFAULT_PROMPT_CACHE_RETENTION,
   IPC,
   normalizeCacheWarmingMode,
+  normalizePromptCacheRetention,
   type AgentEventEnvelope,
   type AppSettings,
   type UiMessage,
@@ -719,12 +721,14 @@ export function createSidecarRuntime({
   runtimeState.sidecar = s;
   if (runtimeState.host) s.setHost(runtimeState.host);
   let cacheWarmingMode = DEFAULT_CACHE_WARMING_MODE;
+  let cacheRetention = DEFAULT_PROMPT_CACHE_RETENTION;
   if (runtimeState.host) {
     try {
       const settings = await runtimeState.host.call<AppSettings>("settings.get");
       cacheWarmingMode = normalizeCacheWarmingMode(settings?.cacheWarmingMode);
+      cacheRetention = normalizePromptCacheRetention(settings?.cacheRetention);
     } catch {
-      // Fall back to DEFAULT_CACHE_WARMING_MODE if settings are not ready yet.
+      // Fall back to defaults if settings are not ready yet.
     }
   }
   await s.call("sidecar.configure", {
@@ -733,6 +737,7 @@ export function createSidecarRuntime({
     networkProxy: currentNetworkProxy(),
     systemProxyRelayUrl: currentSystemProxyRelayUrl(),
     cacheWarmingMode,
+    cacheRetention,
   });
   logger.app("runtime", "info", "agent sidecar configured");
   };

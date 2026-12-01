@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   APP_NAME,
   normalizeCacheWarmingMode,
+  normalizePromptCacheRetention,
   resolveShowCacheDiagnostics,
   type AppSettings,
   type GlobalPermissionMode,
@@ -585,6 +586,21 @@ export function SettingsPage() {
                       { value: "idle", label: t("settings.cacheWarmingIdle") },
                     ]}
                     label={t("settings.cacheWarmingMode")}
+                    role="group"
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  title={t("settings.cacheRetention")}
+                  description={t("settings.cacheRetentionDesc")}
+                >
+                  <SegmentedControl
+                    value={normalizePromptCacheRetention(settings.cacheRetention)}
+                    onChange={(value) => void saveSettings({ cacheRetention: value })}
+                    options={[
+                      { value: "short", label: t("settings.cacheRetentionShort") },
+                      { value: "long", label: t("settings.cacheRetentionLong") },
+                    ]}
+                    label={t("settings.cacheRetention")}
                     role="group"
                   />
                 </SettingsRow>

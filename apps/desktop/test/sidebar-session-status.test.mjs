@@ -1,6 +1,5 @@
 import {
   readStoreModuleSync,
-  readMainSourceSync,
 } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -97,13 +96,6 @@ test("renders semantic, shape-distinct sidebar status indicators", () => {
     "utf8",
   );
   const styles = loadStylesSync();
-  // The status fixture lives in the capture rig, which App only loads lazily
-  // behind __PI_CAPTURE__.
-  const app = fs.readFileSync(
-    new URL("../src/capture/capture-rig.ts", import.meta.url),
-    "utf8",
-  );
-  const main = readMainSourceSync();
 
   assert.match(sidebar, /sessionSelected[\s\S]*sessionCompleted[\s\S]*sessionFailed/);
   assert.match(sidebar, /IconCheck[\s\S]*IconCircleAlert/);
@@ -114,13 +106,5 @@ test("renders semantic, shape-distinct sidebar status indicators", () => {
   assert.match(
     styles,
     /prefers-reduced-motion: reduce[\s\S]*thread-item-status\.running::before[\s\S]*animation: none/,
-  );
-  assert.match(
-    app,
-    /seedSidebarStatuses[\s\S]*runningSessions[\s\S]*sessionOutcomes/,
-  );
-  assert.match(
-    main,
-    /PI_DESKTOP_CAPTURE_STATUS_ONLY[\s\S]*prefers-reduced-motion[\s\S]*SIDEBAR_STATUS_PROBE[\s\S]*pi-sidebar-status-/,
   );
 });

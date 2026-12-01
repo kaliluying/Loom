@@ -107,8 +107,36 @@ describe("PromptCacheWarmer", () => {
     expect(executed[0].signal).toBeDefined();
     expect(warmed).toEqual([150_000]);
     expect(warmer.status.warmCount).toBe(1);
+    expect(warmer.status.lastWarmCost).toBeCloseTo(0.075025, 6);
+    expect(warmer.status.totalWarmCost).toBeCloseTo(0.075025, 6);
     expect(warmer.status.state).toBe("scheduled");
 
+    await vi.advanceTimersByTimeAsync(270_000);
+    expect(warmer.status.warmCount).toBe(2);
+    expect(warmer.status.totalWarmCost).toBeCloseTo(0.15005, 6);
+
+    warmer.cancel();
+  });
+
+  it("schedules 1-hour warming when cacheRetention is long", async () => {
+    const warmer = new PromptCacheWarmer({
+      getMode: () => "idle",
+      getLastPromptTokens: () => 150_000,
+      executeWarm: async () => emptyAssistant(),
+    });
+
+    warmer.start(
+      {
+        model: anthropicModel(),
+        context: dummyContext,
+        options: { cacheRetention: "long" },
+      },
+      () => true,
+    );
+
+    expect(warmer.status.state).toBe("scheduled");
+    // 90% of 3600s = 3240s = 3,240,000ms
+    expect(warmer.status.nextWarmAt).toBe(Date.now() + 3_240_000);
     warmer.cancel();
   });
 

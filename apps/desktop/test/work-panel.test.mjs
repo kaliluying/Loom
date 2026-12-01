@@ -169,15 +169,8 @@ test("a viewport-fixed toggle is the sole pointer collapse control", () => {
     globalStyles,
     /\.app-work-panel-toggle\[aria-pressed="true"\] \{[^}]*box-shadow:/s,
   );
-  assert.match(mainSource, /WORK_PANEL_HEADER_PROBE/);
-  assert.match(mainSource, /querySelector\('\.work-panel-new-tab'\)/);
-  assert.doesNotMatch(mainSource, /work-panel-switcher-trigger/);
-  assert.match(mainSource, /probe\.gap < 24/);
-  assert.match(mainSource, /pi-panel-new/);
-  assert.match(mainSource, /pi-panel-new-dark/);
-  assert.match(mainSource, /WORK_PANEL_NEW_PAGE_PROBE/);
-  assert.match(mainSource, /data-work-panel-launcher-item/);
-  assert.doesNotMatch(mainSource, /WORK_PANEL_MENU_PROBE|pi-panel-browser-menu|pi-panel-menu/);
+  assert.doesNotMatch(panelSource, /work-panel-switcher-trigger/);
+  assert.match(panelSource, /data-work-panel-launcher-item/);
   assert.match(
     globalStyles,
     /:root\[data-platform="win32"\] \.work-panel-header,[\s\S]*:root\[data-platform="linux"\] \.work-panel-header\s*\{[^}]*margin-right:\s*var\(--ds-window-controls-width\);/,

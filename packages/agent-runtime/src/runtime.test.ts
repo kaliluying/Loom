@@ -192,6 +192,7 @@ function createRuntime(
     pluginSkills: import("./plugin-skills-prompt.js").PluginSkillDef[];
     commandShell: CommandShellOption;
     turnId: string;
+    cacheRetention: import("@pi-desktop/shared").PromptCacheRetention;
     host: { call: ReturnType<typeof vi.fn>; onNotification?: ReturnType<typeof vi.fn> };
     onEvent: (envelope: unknown) => void;
   }> = {},
@@ -204,6 +205,7 @@ function createRuntime(
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
     thinkingLevel: overrides.thinkingLevel ?? "medium",
+    cacheRetention: overrides.cacheRetention,
     history: overrides.history,
     compaction: overrides.compaction,
     compactionSettings: overrides.compactionSettings,
@@ -13440,5 +13442,38 @@ describe("parallel policy tool provenance", () => {
       expect(host.call.mock.calls.some(([method]) =>
         ["project.instructions.resolve", "tools.prepareFileCall"].includes(method))).toBe(false);
     } finally { internal.extensionRunner = undefined; await runtime.dispose(); }
+  });
+});
+
+describe("prompt cache retention", () => {
+  it("forwards cacheRetention to streamSimple options and honors setCacheRetention updates", async () => {
+    const runtime = createRuntime({ cacheRetention: "long" });
+    const internal = runtime as unknown as {
+      models: {
+        streamSimple: (
+          model: unknown,
+          context: { messages: AgentMessage[] },
+          options?: { cacheRetention?: unknown },
+        ) => ReturnType<typeof createAssistantMessageEventStream>;
+      };
+    };
+    const seen: unknown[] = [];
+    internal.models = {
+      streamSimple: (_model, _context, options) => {
+        seen.push(options?.cacheRetention);
+        const message = assistantMessage({ content: [{ type: "text", text: "Ok." }] }) as AssistantMessage;
+        const stream = createAssistantMessageEventStream();
+        queueMicrotask(() => {
+          stream.push({ type: "start", partial: message });
+          stream.push({ type: "done", reason: "stop", message });
+        });
+        return stream;
+      },
+    };
+    await runtime.prompt("first");
+    runtime.setCacheRetention("short");
+    await runtime.prompt("second");
+    expect(seen).toEqual(["long", "short"]);
+    await runtime.dispose();
   });
 });

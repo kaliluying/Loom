@@ -41,6 +41,11 @@ describe("provider sync boundary", () => {
   ])("excludes nonportable or credential-in-URL rows: %j", (patch) => {
     expect(isSyncableProvider({ ...provider, ...patch })).toBe(false);
   });
+  it.each(["5m", "1h", "auto"])("preserves promptCacheTtl %s", (promptCacheTtl) => {
+    const input = payload();
+    Object.assign(input.providers[0]!.input.models[0]!, { promptCacheTtl });
+    expect(parseProviderImportPayload(input)).toEqual(input);
+  });
   it.each([
     { secretValue: undefined }, { authKind: "oauth" }, { oauthAccountLabel: "fixture-key" }, { ownerPluginId: "plugin" },
     { headers: { Authorization: "fixture-key" } }, { headers: { "x-test": "bad\r\nvalue" } },
@@ -48,7 +53,9 @@ describe("provider sync boundary", () => {
     { models: [{ ...model, contextWindow: -1 }] }, { models: [{ ...model, extra: "fixture-key" }] },
     { models: [{ ...model, thinkingLevels: ["not-a-level"] }] }, { models: [{ ...model, defaultThinkingLevel: "low" }] },
     { models: [{ ...model, supportsDocuments: "yes" }] },
-    { models: [{ ...model, supportsReasoningEffort: "true" }] }, { defaultModelId: "missing" },
+    { models: [{ ...model, supportsReasoningEffort: "true" }] },
+    { models: [{ ...model, promptCacheTtl: "2h" }] },
+    { defaultModelId: "missing" },
   ])("rejects malformed inputs without echoing diagnostics: %j", (patch) => {
     const value = payload();
     Object.assign(value.providers[0]!.input, patch);

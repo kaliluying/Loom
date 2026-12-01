@@ -288,3 +288,25 @@ it("keeps native Pi null and absent extended mappings unavailable", () => {
   expect(configured.thinkingLevelMap?.xhigh).toBeNull();
   expect(configured.thinkingLevelMap?.max).toBeUndefined();
 });
+
+describe("prompt cache TTL binding overrides", () => {
+  it("applies 5m and 1h TTL overrides for custom/relay endpoints and preserves catalog defaults on auto", () => {
+    const relay = genericModelConfig("claude-relay");
+    const autoCfg = modelConfigWithBinding(relay, {});
+    expect(autoCfg.promptCache).toBeUndefined();
+
+    const shortCfg = modelConfigWithBinding(relay, { promptCacheTtl: "5m" });
+    expect(shortCfg.promptCache).toEqual({ short: 300 });
+    expect(shortCfg.compat?.supportsLongCacheRetention).toBe(false);
+
+    const longCfg = modelConfigWithBinding(relay, { promptCacheTtl: "1h" });
+    expect(longCfg.promptCache).toEqual({ short: 300, long: 3600 });
+    expect(longCfg.compat?.supportsLongCacheRetention).toBe(true);
+
+    const autoExplicit = modelConfigWithBinding(
+      { ...knownModel(), promptCache: { short: 300, long: 3600 } },
+      { promptCacheTtl: "auto" },
+    );
+    expect(autoExplicit.promptCache).toEqual({ short: 300, long: 3600 });
+  });
+});

@@ -23,6 +23,10 @@ const runtimeSource = await readFile(
   new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
   "utf8",
 );
+const toolShapingSource = await readFile(
+  new URL("../../../packages/agent-runtime/src/tool-call-shaping.ts", import.meta.url),
+  "utf8",
+);
 const rpcTimeoutSource = await readFile(
   new URL("../../../packages/shared/src/rpc-timeouts.ts", import.meta.url),
   "utf8",
@@ -94,7 +98,7 @@ test("Python Host starts with bootstrap authentication and bounded child shutdow
 
 test("Bash execution remains bounded while permission transport has no deadline", () => {
   assert.match(runtimeSource, /DEFAULT_COMMAND_TIMEOUT_MS/);
-  assert.match(runtimeSource, /defaults to a 60-second timeout/);
+  assert.match(toolShapingSource, /defaults to a 60-second timeout/);
   // Bash may carry additive options after its timeout. Runtime tests exercise
   // the default and override values at the tools.execute boundary.
   assert.match(runtimeSource, /\btimeoutMs,/);
@@ -160,7 +164,7 @@ test("app quit waits for one idempotent teardown before allowing the follow-up q
   assert.match(shutdownSource, /if \(state\.shutdownPromise \|\| quitConfirmationPending\) return/);
   assert.ok(
     shutdownSource.indexOf('logger.app("lifecycle", "info", "app shutdown")') <
-      shutdownSource.indexOf("await liveCallService?.endForLifecycle"),
+      shutdownSource.indexOf("await settleRunningTurnsForQuit("),
     "the confirmed shutdown boundary must be logged before awaited cleanup",
   );
   assert.ok(

@@ -23,7 +23,9 @@ import {
   calculateTokenRate,
   contextOccupancyTokens,
   contextUsageView,
+  formatUsdCompact,
   resolveContextUsageDisplay,
+  summarizeSessionCacheAndCost,
 } from "../lib/context-usage";
 import {
   placeContextInspector,
@@ -105,11 +107,20 @@ export function ContextUsageInspector({
     }
     if (cacheWarming.warmCount > 0) {
       parts.push(
-        t("chat.usageCacheWarmingWarmed", { count: cacheWarming.warmCount }),
+        cacheWarming.totalWarmCost && cacheWarming.totalWarmCost > 0
+          ? t("chat.usageCacheWarmingWarmedCost", {
+              count: cacheWarming.warmCount,
+              cost: formatUsdCompact(cacheWarming.totalWarmCost),
+            })
+          : t("chat.usageCacheWarmingWarmed", { count: cacheWarming.warmCount }),
       );
     }
     return parts.join(" · ");
   })();
+  const sessionSummary = summarizeSessionCacheAndCost(
+    sessionMessages,
+    cacheWarming,
+  );
   const sessionTiming = useSessionTiming({
     enabled: open,
     session,
@@ -472,6 +483,59 @@ export function ContextUsageInspector({
             <strong>{t("chat.usageCacheWarming")}</strong>
             <span className="context-inspector-summary-values">
               {cacheWarmingLabel}
+            </span>
+          </div>
+        ) : null}
+        {sessionSummary.hasData ? (
+          <div className="context-inspector-summary-row">
+            <strong>{t("chat.usageSessionCache")}</strong>
+            <span className="context-inspector-summary-values">
+              {sessionSummary.sessionCacheRate !== undefined ? (
+                <span>
+                  {t("chat.usageCacheRate")} {sessionSummary.sessionCacheRate}%
+                </span>
+              ) : null}
+              {sessionSummary.cacheReadTokens > 0 ? (
+                <span>
+                  {t("chat.usageCacheRead")}{" "}
+                  {formatCompactTokenCount(sessionSummary.cacheReadTokens)}
+                </span>
+              ) : null}
+              {sessionSummary.totalCost > 0 ? (
+                <span>
+                  {t("chat.usageSessionCost")}{" "}
+                  {formatUsdCompact(sessionSummary.totalCost)}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        ) : null}
+        {sessionSummary.cacheMissCount > 0 ? (
+          <div className="context-inspector-summary-row">
+            <strong>{t("chat.usageSessionCacheWaste")}</strong>
+            <span className="context-inspector-summary-values context-inspector-waste-value">
+              {t("chat.usageSessionCacheWasteDetail", {
+                count: sessionSummary.cacheMissCount,
+                tokens: formatCompactTokenCount(sessionSummary.cacheMissTokens),
+                cost:
+                  sessionSummary.cacheMissCost > 0
+                    ? ` · ${formatUsdCompact(sessionSummary.cacheMissCost)}`
+                    : "",
+              })}
+            </span>
+          </div>
+        ) : null}
+        {sessionSummary.byModel.length > 1 ? (
+          <div className="context-inspector-summary-row">
+            <strong>{t("chat.usageSessionByModel")}</strong>
+            <span className="context-inspector-summary-values">
+              {sessionSummary.byModel.map((row) => (
+                <span key={row.modelId}>
+                  {row.modelId}:{" "}
+                  {row.cost > 0 ? formatUsdCompact(row.cost) : t("chat.usageSessionModelTurns", { count: row.turns })}
+                  {row.cacheRate !== undefined ? ` · ${row.cacheRate}%` : ""}
+                </span>
+              ))}
             </span>
           </div>
         ) : null}

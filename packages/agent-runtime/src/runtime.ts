@@ -110,6 +110,7 @@ import {
 import {
   isContextOverflow,
   getCurrentTools,
+  getPromptCacheTtlMs,
   getToolStateChanges,
   toToolDeclaration,
   type Api,
@@ -144,6 +145,7 @@ import type {
   AgentEventEnvelope,
   AgentStatus,
   AgentPromptAttachment,
+  PromptCacheRetention,
   AskToolQuestion,
   AskToolRequest,
   AskToolResolution,
@@ -218,6 +220,7 @@ import {
   CHAT_CORE_TOOL_NAMES,
   MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES,
   MAX_TOOL_SEARCH_RESULT_NAMES,
+  PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
   PATH_MUTATING_TOOLS,
   PATH_SCOPED_INSTRUCTION_TOOLS,
   pathInstructionScope,
@@ -503,6 +506,8 @@ export type AgentRuntimeOptions = {
   infiniteProviderRetry?: boolean;
   /** Prompt cache warming mode; defaults to "off" in unit tests when omitted. */
   cacheWarmingMode?: CacheWarmingMode;
+  /** Prompt cache retention preference; defaults to "short" (5m). */
+  cacheRetention?: PromptCacheRetention;
   /**
    * Fast mode for main turns, already resolved by the launcher from the
    * session `/fast` switch and the model binding's opt-in (ADR 0334).
@@ -966,10 +971,12 @@ export class DesktopAgentRuntime {
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
   private infiniteProviderRetry = false;
   private cacheWarmingMode: CacheWarmingMode = "off";
+  private cacheRetention: PromptCacheRetention = "short";
   private readonly cacheWarmer: PromptCacheWarmer;
   private readonly cacheTracker = new SessionCacheTracker();
   private readonly reasoningDropTracker = new SessionReasoningDropTracker();
   private lastPromptTokens = 0;
+  private lastCacheTtlMs?: number;
   private cacheContextRevision = 0;
   private pendingTransformReasoningDrops: ReasoningDropDiagnostic[] = [];
   private fastMode = false;
@@ -1084,6 +1091,7 @@ export class DesktopAgentRuntime {
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.infiniteProviderRetry = opts.infiniteProviderRetry === true;
     this.cacheWarmingMode = opts.cacheWarmingMode ?? "off";
+    this.cacheRetention = opts.cacheRetention ?? "short";
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.onDiagnostic = opts.onDiagnostic ?? (() => undefined);
@@ -1257,6 +1265,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           withOpenCodeSessionHeaders(
             {
               ...options,
+              cacheRetention: options?.cacheRetention ?? this.cacheRetention,
               maxRetries: PROVIDER_REQUEST_MAX_RETRIES,
               sessionId: this.sessionId,
               // pi-ai only exposes onResponse after a request succeeds. Capture the
@@ -1334,6 +1343,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ...warmBaseOptions
         } = hookedOptions;
         const warmRevision = ++this.cacheContextRevision;
+        this.lastCacheTtlMs = getPromptCacheTtlMs(m, hookedOptions);
         this.cacheWarmer.start(
           { model: m, context: requestContext, options: warmBaseOptions },
           () => !this.disposed && this.cacheContextRevision === warmRevision,
@@ -1473,6 +1483,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (this.disposed) throw new Error("runtime disposed");
     this.cacheWarmingMode = mode;
     this.cacheWarmer.onModeChanged();
+  }
+
+  /** Apply updated prompt cache retention preference for subsequent turns. */
+  setCacheRetention(retention: PromptCacheRetention): void {
+    if (this.disposed) throw new Error("runtime disposed");
+    this.cacheRetention = retention;
   }
 
   /** Apply the session `/fast` switch to the next turn of a reused runtime. */
@@ -5290,7 +5306,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             path,
             ...(this.projectPath ? { projectPath: this.projectPath } : {}),
           },
-                )
+          PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
+        )
         .then((instructions) => ({ instructions, fallback: false }))
         .catch(() => ({
           // Path-scoped rules are best-effort. Do not carry a sibling path's
@@ -7548,6 +7565,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               modelKey: `${this.provider.id}/${this.provider.modelId}`,
               usage,
               timestamp: endedAt,
+              ttlMs: this.lastCacheTtlMs,
               modelCacheReadRatePerMillion: this.model.cost?.cacheRead,
             });
             const providerDrops = extractProviderReasoningDrops(event.message);

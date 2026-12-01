@@ -89,7 +89,7 @@ function harness(realCatalog) {
     "../models-dev-catalog": modelsDev,
     "../host-process": {},
     "../logger": { app: () => {} },
-    "./types": {},
+    "./types": load("../electron/main/ipc/types.ts", {}),
   });
   registerProviderIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },

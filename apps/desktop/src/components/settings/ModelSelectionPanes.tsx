@@ -20,11 +20,13 @@ import {
   formatTokenCount,
   modelMatchesFilter,
   nativeWebSearchSupportedOn,
+  normalizePromptCacheTtlOverride,
   publishedThinkingLevels,
   resolveBindingDefaultThinkingLevel,
   sortThinkingLevels,
   type ModelBinding,
   type ModelInfo,
+  type PromptCacheTtlOverride,
   type SessionThinkingLevel,
   type ThinkingLevel,
   type ThinkingProtocol,
@@ -35,7 +37,7 @@ import {
   matchPresetIndex,
 } from "../../lib/model-limit-presets";
 import { api } from "../../lib/api";
-import { Button, Checkbox, Field, HelpIcon, Input, Tooltip, TooltipButton, cx } from "../ui";
+import { Button, Checkbox, Field, HelpIcon, Input, SegmentedControl, Tooltip, TooltipButton, cx } from "../ui";
 import { IconClose, IconGripVertical, IconHelp, IconPlus, IconRefresh, IconSearch } from "../icons";
 import { ReasoningEffortSelect } from "./ReasoningEffortSelect";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
@@ -1070,6 +1072,38 @@ export function ModelSelectionPanes({
                           </Tooltip>
                         </span>
                       </div>
+                    </div>
+                    <div className="provider-chosen-thinking">
+                      <span className="provider-chosen-delegation">
+                        <span className="provider-chosen-thinking-label">
+                          {t("settings.promptCacheTtl")}
+                        </span>
+                        <Tooltip
+                          className="provider-chosen-delegation-help"
+                          label={t("settings.promptCacheTtlHint")}
+                          ariaLabel={t("settings.promptCacheTtlHint")}
+                        >
+                          <IconHelp size={13} />
+                        </Tooltip>
+                      </span>
+                      <SegmentedControl
+                        value={
+                          (normalizePromptCacheTtlOverride(binding.promptCacheTtl) ??
+                            "auto") as PromptCacheTtlOverride
+                        }
+                        onChange={(next) =>
+                          updateBinding(binding.id, {
+                            promptCacheTtl: next === "auto" ? undefined : next,
+                          })
+                        }
+                        options={[
+                          { value: "auto", label: t("settings.promptCacheTtlAuto") },
+                          { value: "5m", label: t("settings.promptCacheTtl5m") },
+                          { value: "1h", label: t("settings.promptCacheTtl1h") },
+                        ]}
+                        label={t("settings.promptCacheTtl")}
+                        role="group"
+                      />
                     </div>
                   </div>
                 </li>

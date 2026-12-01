@@ -15,6 +15,10 @@ const runtime = await readFile(
   new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
   "utf8",
 );
+const toolShaping = await readFile(
+  new URL("../../../packages/agent-runtime/src/tool-call-shaping.ts", import.meta.url),
+  "utf8",
+);
 const shell = await readFile(
   new URL("../../python-host/pi_host/workspace_shell.py", import.meta.url),
   "utf8",
@@ -44,7 +48,7 @@ const i18nEn = await readFile(
 
 test("the Bash schema advertises runInBackground and the tool description explains when to use it", () => {
   assert.match(runtime, /runInBackground: Type\.Optional\(\s*Type\.Boolean/);
-  assert.match(runtime, /runInBackground: true for long-lived processes/);
+  assert.match(toolShaping, /runInBackground: true for long-lived processes/);
 });
 
 test("the runtime forwards runInBackground on a Bash tools.execute call", () => {

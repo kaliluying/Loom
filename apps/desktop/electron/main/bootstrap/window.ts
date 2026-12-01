@@ -826,7 +826,6 @@ export async function createWindow({
   let boundsGuard = false;
   let boundsTimer: NodeJS.Timeout | null = null;
   let pinUntil = 0;
-  let captureViewportOverride = false;
   let lastCgAt = 0;
   let lastCg: { x: number; y: number; width: number; height: number } | null = null;
   let missingCgStreak = 0;
@@ -868,7 +867,6 @@ export async function createWindow({
       !isLiveWindow() ||
       boundsGuard ||
       windowState.workPanelChatResizeActive ||
-      captureViewportOverride ||
       // Never fight the user's own state: a minimized window stays
       // minimized and a tray-hidden window stays hidden.
       window.isMinimized() ||
@@ -1171,34 +1169,12 @@ export async function createWindow({
 
   window.once("ready-to-show", () => {
     if (!isLiveWindow()) return;
-    // Capture runs need the deterministic Codex footprint; normal launches
-    // must respect restored user bounds and only fix real shelf states.
-    ensureStableBounds(process.env.PI_DESKTOP_CAPTURE === "1");
+    ensureStableBounds(false);
     window.show();
     window.focus();
     // Burst re-assert only while Stage Manager initially settles / shelves us.
     for (const ms of [100, 250, 500, 1000, 2000, 3500, 5000, 8000, 12000]) {
       setTimeout(() => ensureStableBounds(false), ms);
-    }
-    if (process.env.PI_DESKTOP_CAPTURE === "1") {
-      setTimeout(() => {
-        void import("./dev-capture")
-          .then(({ runDevCapture }) =>
-            runDevCapture({
-              windowState,
-              windowMinWidth,
-              windowMinHeight,
-              codexBounds: CODEX_BOUNDS,
-              workPanelMinimumWindowWidth,
-              setCaptureViewportOverride: (enabled) => {
-                captureViewportOverride = enabled;
-              },
-            }),
-          )
-          .catch((error) => {
-            console.error(error);
-          });
-      }, 1800);
     }
   });
 

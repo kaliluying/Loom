@@ -36,6 +36,7 @@ const [
   contextBudget,
   delegationHistory,
   compactionTail,
+  compactionPolicy,
   delegationTools,
 ] = await Promise.all([
   read("../../../packages/shared/src/protocol.ts"),
@@ -60,6 +61,7 @@ const [
   read("../../../packages/agent-runtime/src/context-budget.ts"),
   read("../../../packages/agent-runtime/src/delegation-history.ts"),
   read("../../../packages/agent-runtime/src/compaction-tail.ts"),
+  read("../../../packages/agent-runtime/src/compaction-policy.ts"),
   read("../../../packages/agent-runtime/src/delegation-tools.ts"),
 ]);
 
@@ -116,14 +118,14 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   assert.match(runtime, /runCompaction\(\s*"overflow",\s*true,\s*"active_turn",?\s*\)/);
   assert.match(runtime, /fallback: "retained_tail"/);
   // Codex's tool, verbatim and parameterless, plus its two-tier reminder.
-  assert.match(runtime, /CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
+  assert.match(compactionPolicy, /CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
   assert.match(
-    runtime,
+    compactionPolicy,
     /"Start a new context window\. Does not clear, reset, or otherwise affect environment state\."/,
   );
   assert.match(runtime, /pendingModelCompaction = true/);
-  assert.match(runtime, /function contextBudgetReminder\(/);
-  assert.match(runtime, /function contextFallbackReminder\(/);
+  assert.match(compactionPolicy, /function contextBudgetReminder\(/);
+  assert.match(compactionPolicy, /function contextFallbackReminder\(/);
   assert.match(runtime, /contextReminderClaimed/);
   assert.match(runtime, /contextFallbackReminderClaimed/);
   // The reminder is appended as a replaceable system section so compaction
@@ -196,7 +198,7 @@ test("a checkpoint carries only the active user message past the boundary", () =
   // only its latest user message, while a completed turn carries no naked
   // historical user messages into the next task.
   assert.match(contextBudget, /COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS = 20_000/);
-  assert.match(runtime, /type CompactionRetentionMode = "active_turn" \| "completed_turn"/);
+  assert.match(compactionTail, /type CompactionRetentionMode = "active_turn" \| "completed_turn"/);
   assert.match(runtime, /retainedTailMode: retentionMode/);
   assert.match(runtime, /private codexShapedPreparation\(/);
   assert.match(
@@ -210,9 +212,9 @@ test("a checkpoint carries only the active user message past the boundary", () =
     /retentionMode === "active_turn" && latestUser \? \[latestUser\] : \[\]/,
   );
   // Newest-first selection with the boundary message truncated, not dropped.
-  assert.match(runtime, /function selectRetainedUserMessages\(/);
-  assert.match(runtime, /truncateUserMessageForCheckpoint\(message, remaining\)/);
-  assert.match(runtime, /return selected\.reverse\(\)/);
+  assert.match(compactionTail, /function selectRetainedUserMessages\(/);
+  assert.match(compactionTail, /truncateUserMessageForCheckpoint\(message, remaining\)/);
+  assert.match(compactionTail, /return selected\.reverse\(\)/);
   // Full tool-result batches are no longer retained, so nothing bounds them.
   assert.doesNotMatch(runtime, /fairToolResultTokenBudgets/);
   assert.doesNotMatch(runtime, /CHECKPOINT_TAIL_SAFETY_TOKENS/);
@@ -221,10 +223,10 @@ test("a checkpoint carries only the active user message past the boundary", () =
 test("the no-summary rollover family stays an internal switch", () => {
   // Codex's second path: a fresh context window with no summary request. It is
   // selectable for development only, so it reaches neither settings nor i18n.
-  assert.match(runtime, /type CompactionStrategy = "summary" \| "fresh_window"/);
-  assert.match(runtime, /PI_DESKTOP_COMPACTION_STRATEGY === "fresh_window"/);
+  assert.match(compactionPolicy, /type CompactionStrategy = "summary" \| "fresh_window"/);
+  assert.match(compactionPolicy, /PI_DESKTOP_COMPACTION_STRATEGY === "fresh_window"/);
   assert.match(runtime, /private buildRolloverCheckpoint\(/);
-  assert.match(runtime, /CONTEXT_ROLLOVER_SUMMARY/);
+  assert.match(compactionPolicy, /CONTEXT_ROLLOVER_SUMMARY/);
   assert.match(runtime, /strategy: "fresh_window" satisfies CompactionStrategy/);
   assert.match(runtime, /strategy: "summary" satisfies CompactionStrategy/);
   assert.doesNotMatch(types, /compactionStrategy/);
@@ -324,7 +326,7 @@ test("a failed compaction checkpoint still restores a non-empty context", () => 
   // The shape marker is what keeps a rebuild from narrowing the window back to
   // one user message, so the read gate has to test it.
   assert.match(
-    runtime,
+    compactionTail,
     /details\.retainedTailShape === COMPACTION_RETAINED_TAIL_SHAPE/,
   );
   // Only a range the planner cannot split falls back at all; a prompt that is
@@ -343,7 +345,7 @@ test("a fallback notice is stripped without discarding its carried summary", () 
   // the notice must be stripped without taking the real summary with it —
   // otherwise older task context is silently lost (#224). Both the normal and
   // the rebuild path share one extraction helper.
-  assert.match(runtime, /function stripCompactionFallbackNotice\(/);
+  assert.match(compactionPolicy, /function stripCompactionFallbackNotice\(/);
   assert.match(
     runtime,
     /const previousSummary = stripCompactionFallbackNotice\(\s*prepared\.value\.previousSummary,\s*\)/,

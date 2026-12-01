@@ -297,3 +297,12 @@ test("model settings let the user allow Fast mode per model on Responses wires",
   assert.match(pickerSource, /"settings\.fastModeAllowedUsageHint"/);
   assert.match(pickerSource, /"settings\.fastModeAllowedUnsupported"/);
 });
+
+test("model settings let custom/relay models override prompt cache TTL", () => {
+  assert.match(pickerSource, /normalizePromptCacheTtlOverride\(binding\.promptCacheTtl\)/);
+  assert.match(pickerSource, /promptCacheTtl: next === "auto" \? undefined : next/);
+  assert.match(pickerSource, /"settings\.promptCacheTtl"/);
+  assert.match(pickerSource, /"settings\.promptCacheTtlAuto"/);
+  assert.match(pickerSource, /"settings\.promptCacheTtl5m"/);
+  assert.match(pickerSource, /"settings\.promptCacheTtl1h"/);
+});

@@ -31,13 +31,16 @@ import { applyAdditiveDefaultCaCertificates } from "./system-ca.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
 import {
   DEFAULT_CACHE_WARMING_MODE,
+  DEFAULT_PROMPT_CACHE_RETENTION,
   isCacheWarmingMode,
   isCommandShellOption,
+  isPromptCacheRetention,
   normalizeMode,
   normalizeNetworkProxy,
   OAUTH_AUTH_KIND,
   readNdjsonLines,
   type CacheWarmingMode,
+  type PromptCacheRetention,
 } from "@pi-desktop/shared";
 import type {
   AgentEventEnvelope,
@@ -71,6 +74,7 @@ function nativeProjectPaths(params: { projectPaths?: unknown } | undefined): str
 
 const runtimes: RuntimeMap = new Map();
 let currentCacheWarmingMode: CacheWarmingMode = DEFAULT_CACHE_WARMING_MODE;
+let currentCacheRetention: PromptCacheRetention = DEFAULT_PROMPT_CACHE_RETENTION;
 const hostProxy = new ParentHostProxy();
 const testRuntimeIds = new WeakMap<DesktopAgentRuntime, string>();
 function testRuntimeIdentity(sessionId: string) {
@@ -115,6 +119,7 @@ type RuntimeParams = {
   thinkingLevel?: SessionThinkingLevel;
   infiniteProviderRetry?: boolean;
   cacheWarmingMode?: CacheWarmingMode;
+  cacheRetention?: PromptCacheRetention;
   /** Session `/fast` switch AND the model's opt-in, resolved by main (ADR 0334). */
   fastMode?: boolean;
   provider: RuntimeProviderConfig;
@@ -262,11 +267,15 @@ async function runtimeFor(
   const cacheWarmingMode = isCacheWarmingMode(params.cacheWarmingMode)
     ? params.cacheWarmingMode
     : currentCacheWarmingMode;
+  const cacheRetention = isPromptCacheRetention(params.cacheRetention)
+    ? params.cacheRetention
+    : currentCacheRetention;
   if (reusable) {
     reusable.setPluginSkills(pluginSkills);
     reusable.setCompactionSettings(params.compactionSettings);
     reusable.setInfiniteProviderRetry(params.infiniteProviderRetry === true);
     reusable.setCacheWarmingMode(cacheWarmingMode);
+    reusable.setCacheRetention(cacheRetention);
     reusable.setFastMode(params.fastMode === true);
     reusable.setMode(mode);
     return reusable;
@@ -316,6 +325,7 @@ async function runtimeFor(
     thinkingLevel,
     infiniteProviderRetry: params.infiniteProviderRetry === true,
     cacheWarmingMode,
+    cacheRetention,
     fastMode: params.fastMode === true,
     history,
     compaction,
@@ -413,6 +423,12 @@ async function handle(method: string, params: any): Promise<unknown> {
         currentCacheWarmingMode = params.cacheWarmingMode;
         for (const runtime of runtimes.values()) {
           runtime.setCacheWarmingMode(currentCacheWarmingMode);
+        }
+      }
+      if (params && typeof params === "object" && isPromptCacheRetention(params.cacheRetention)) {
+        currentCacheRetention = params.cacheRetention;
+        for (const runtime of runtimes.values()) {
+          runtime.setCacheRetention(currentCacheRetention);
         }
       }
       return { ok: true, mode: "host-proxy" };

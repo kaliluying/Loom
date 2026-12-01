@@ -149,7 +149,9 @@ import {
   IPC,
   isCacheWarmingMode,
   isCommandShellId,
+  isPromptCacheRetention,
   normalizeCacheWarmingMode,
+  normalizePromptCacheRetention,
   normalizeLargePasteThreshold,
   normalizeMode,
   normalizeNetworkProxy,
@@ -322,6 +324,9 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
     cacheWarmingMode: normalizeCacheWarmingMode(
       (settings as { cacheWarmingMode?: unknown }).cacheWarmingMode,
     ),
+    cacheRetention: normalizePromptCacheRetention(
+      (settings as { cacheRetention?: unknown }).cacheRetention,
+    ),
     showCacheDiagnostics: resolveShowCacheDiagnostics(
       settings as { showCacheDiagnostics?: unknown },
     ),
@@ -384,6 +389,7 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     chatContentMaxWidth?: unknown;
     infiniteProviderRetry?: unknown;
     cacheWarmingMode?: unknown;
+    cacheRetention?: unknown;
     showCacheDiagnostics?: unknown;
     smoothStreaming?: unknown;
     sidebarRunningIndicators?: unknown;
@@ -439,6 +445,14 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     !isCacheWarmingMode(value.cacheWarmingMode)
   ) {
     throw Object.assign(new Error("cacheWarmingMode is invalid"), {
+      errorCode: "INVALID_PARAMS",
+    });
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(value, "cacheRetention") &&
+    !isPromptCacheRetention(value.cacheRetention)
+  ) {
+    throw Object.assign(new Error("cacheRetention is invalid"), {
       errorCode: "INVALID_PARAMS",
     });
   }

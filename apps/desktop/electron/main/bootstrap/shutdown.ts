@@ -102,12 +102,11 @@ export function registerShutdownHandlers({
 
     // Show a confirmation dialog on the first explicit quit (Cmd+Q, tray quit,
     // application-menu Quit). The data-saving shutdown runs after confirmation.
-    // Skip confirmation in automated probe/capture modes where no human is
+    // Skip confirmation in automated probe modes where no human is
     // present to interact with the dialog.
     const isAutomatedMode =
       process.env.PI_DESKTOP_BOOT_PROBE === "1" ||
-      process.env.PI_DESKTOP_SUPERVISION_PROBE === "1" ||
-      process.env.PI_DESKTOP_CAPTURE === "1";
+      process.env.PI_DESKTOP_SUPERVISION_PROBE === "1";
     if (!state.quitConfirmed && !isAutomatedMode) {
       state.quitConfirmed = true;
       quitConfirmationPending = true;

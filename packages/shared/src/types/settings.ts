@@ -9,9 +9,9 @@ import type { GlobalPermissionMode } from "./permissions.js";
 import type { PluginMarketSource } from "./plugins.js";
 import type { SpeechSettings } from "./speech.js";
 import type { ThinkingLevel } from "./models.js";
-import type { CacheWarmingMode } from "../cache-diagnostics.js";
+import type { CacheWarmingMode, PromptCacheRetention } from "../cache-diagnostics.js";
 
-export type { CacheWarmingMode };
+export type { CacheWarmingMode, PromptCacheRetention };
 
 export type ThemePreference = "system" | "light" | "dark" | `plugin:${string}`;
 
@@ -45,6 +45,10 @@ export type AppSettings = {
    * Prompt cache warming mode (`off` | `streaming` | `idle`). Absent defaults to `idle`.
    */
   cacheWarmingMode?: CacheWarmingMode;
+  /**
+   * Prompt cache TTL preference (`short` = 5m | `long` = 1h). Absent defaults to `short`.
+   */
+  cacheRetention?: PromptCacheRetention;
   /**
    * Show inline diagnostic warnings for prompt cache misses and dropped reasoning blocks.
    * Absent defaults to `true`.
@@ -212,8 +216,6 @@ export type AppSettings = {
    * disabled, so a fresh install shows a clean sidebar until the user opts in.
    */
   sidebarSessionTime?: boolean;
-  /** Voice input settings (D-voice-runtime). */
-  voice?: VoiceInputSettings;
   /**
    * Opt-in radial context menu for the empty transcript background. Absent
    * keeps the vertical menu; see `RadialMenuPreferences` for the direction
@@ -221,20 +223,6 @@ export type AppSettings = {
    */
   radialMenu?: RadialMenuPreferences;
   onboardingDismissed: boolean;
-};
-
-export type ChineseVariant = "simplified" | "traditional-taiwan" | "traditional-hong-kong";
-
-export type VoiceInputSettings = {
-  enabled: boolean;
-  /** Microphone device ID; null means system default. */
-  deviceId: string | null;
-  /** Language codes for recognition, e.g. ["zh", "en"]. */
-  languages: string[];
-  /** Chinese output variant. */
-  chineseVariant: ChineseVariant;
-  /** Catalog model ID. Empty string means no model selected yet. */
-  modelId: string;
 };
 
 export type LinkOpenTarget = "workpanel" | "external";

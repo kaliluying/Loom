@@ -91,6 +91,7 @@ export class SessionCacheTracker {
     modelKey: string;
     usage?: MessageUsage;
     timestamp: number;
+    ttlMs?: number;
     modelCacheReadRatePerMillion?: number;
   }): CacheMissDiagnostic | undefined {
     const usage = input.usage;
@@ -143,6 +144,7 @@ export class SessionCacheTracker {
       missedTokens,
       missedCost,
       idleMs: Math.max(0, input.timestamp - previous.timestamp),
+      ...(typeof input.ttlMs === "number" && input.ttlMs > 0 ? { ttlMs: input.ttlMs } : {}),
       modelChanged: input.modelKey !== previous.modelKey,
     };
   }

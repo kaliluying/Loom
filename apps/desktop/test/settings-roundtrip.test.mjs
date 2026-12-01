@@ -222,18 +222,38 @@ test("cache warming mode and diagnostics toggle round-trip and reject invalid wr
   try {
     const defaults = renderer.normalizeSettings(main.normalizeSettings({}));
     assert.equal(defaults.cacheWarmingMode, "idle");
+    assert.equal(defaults.cacheRetention, "short");
     assert.equal(defaults.showCacheDiagnostics, true);
 
     for (const mode of ["off", "streaming", "idle"]) {
-      const normalized = renderer.normalizeSettings(
-        main.normalizeSettings({ cacheWarmingMode: mode, showCacheDiagnostics: false }),
+      for (const retention of ["short", "long"]) {
+        const normalized = renderer.normalizeSettings(
+          main.normalizeSettings({
+            cacheWarmingMode: mode,
+            cacheRetention: retention,
+            showCacheDiagnostics: false,
+          }),
+        );
+        assert.equal(normalized.cacheWarmingMode, mode);
+        assert.equal(normalized.cacheRetention, retention);
+        assert.equal(normalized.showCacheDiagnostics, false);
+        const outgoing = renderer.validateSettingsWrite(normalized);
+        const persisted = main.validateSettingsWrite(structuredClone(outgoing));
+        assert.equal(persisted.cacheWarmingMode, mode);
+        assert.equal(persisted.cacheRetention, retention);
+        assert.equal(persisted.showCacheDiagnostics, false);
+      }
+    }
+
+    for (const badRetention of ["none", "1h", "", null, undefined, 42]) {
+      assert.throws(
+        () => renderer.validateSettingsWrite({ cacheRetention: badRetention }),
+        /cacheRetention is invalid/,
       );
-      assert.equal(normalized.cacheWarmingMode, mode);
-      assert.equal(normalized.showCacheDiagnostics, false);
-      const outgoing = renderer.validateSettingsWrite(normalized);
-      const persisted = main.validateSettingsWrite(structuredClone(outgoing));
-      assert.equal(persisted.cacheWarmingMode, mode);
-      assert.equal(persisted.showCacheDiagnostics, false);
+      assert.throws(
+        () => main.validateSettingsWrite({ cacheRetention: badRetention }),
+        /cacheRetention is invalid/,
+      );
     }
 
     for (const badMode of ["always", "", null, undefined, 123]) {

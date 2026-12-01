@@ -592,4 +592,27 @@ describe("parseJsonDocument / parseTomlSubset", () => {
     );
     expect(drafts.map((d) => [d.externalId, d.name])).toEqual([["my.gw", "GW"]]);
   });
+
+  it("preserves valid promptCacheTtl overrides when importing pi model config", () => {
+    const drafts = parsePiModelConfig({
+      providers: {
+        relay: {
+          baseUrl: "https://relay.example.com",
+          apiKey: "sk-relay",
+          api: "anthropic-messages",
+          models: [
+            { id: "claude-1h", promptCacheTtl: "1h" },
+            { id: "claude-5m", prompt_cache_ttl: "5m" },
+            { id: "claude-invalid", promptCacheTtl: "2h" },
+          ],
+        },
+      },
+    });
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.models.map((m) => [m.id, m.promptCacheTtl])).toEqual([
+      ["claude-1h", "1h"],
+      ["claude-5m", "5m"],
+      ["claude-invalid", undefined],
+    ]);
+  });
 });

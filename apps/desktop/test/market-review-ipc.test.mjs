@@ -28,6 +28,19 @@ function loadMarketIpc() {
       trustedExtensionCommandName: () => undefined,
     },
     "../builtin-commands": { builtinPaletteItems: () => [] },
+    "./types": {
+      scopedRegistrar: (registrar, beforeInvoke) => ({
+        ...registrar,
+        handle: (channel, fn) => registrar.handle(channel, async (...args) => {
+          beforeInvoke();
+          return fn(...args);
+        }),
+        handleWithEvent: (channel, fn) => registrar.handleWithEvent(channel, async (event, ...args) => {
+          beforeInvoke();
+          return fn(event, ...args);
+        }),
+      }),
+    },
   };
   new Function("require", "exports", "module", outputText)(
     (id) => {

@@ -1,10 +1,12 @@
 import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import {
   effectiveContextWindow,
+  normalizePromptCacheTtlOverride,
   THINKING_LEVELS,
   type ModelBinding,
   type ModelInfo,
   type ModelModality,
+  type PromptCacheTtlOverride,
 } from "@pi-desktop/shared";
 import type { ModelConfig, ThinkingCapabilitySet } from "./thinking-level.js";
 export { transcriptConfigFromPi } from "./transcript-compat.js";
@@ -102,6 +104,7 @@ export function modelConfigWithBinding(
         | "supportsImages"
         | "supportsDocuments"
         | "nativeWebSearch"
+        | "promptCacheTtl"
       >>
     | null,
 ): ModelConfig {
@@ -187,10 +190,36 @@ export function modelConfigWithBinding(
       ? { thinkingProtocol: binding.thinkingProtocol }
       : {}),
     ...(compat ? { compat } : {}),
+    ...promptCacheOverride(compat, binding.promptCacheTtl),
     ...(Object.keys(thinkingLevelMap).length > 0 ? { thinkingLevelMap } : {}),
     ...modalityOverride(model, binding),
     ...(binding.nativeWebSearch === true ? { webSearch: true } : {}),
   };
+}
+
+/**
+ * Apply explicit prompt-cache TTL override for custom endpoints and relays whose
+ * catalog entry lacks `promptCache` tiers. `"5m"` caps long cache retention on
+ * Anthropic-compatible wires; `"1h"` enables both 5m and 1h retention.
+ */
+function promptCacheOverride(
+  compat: ModelConfig["compat"],
+  ttl?: PromptCacheTtlOverride,
+): Pick<Partial<ModelConfig>, "promptCache" | "compat"> {
+  const normalized = normalizePromptCacheTtlOverride(ttl);
+  if (normalized === "5m") {
+    return {
+      promptCache: { short: 300 },
+      compat: { ...(compat ?? {}), supportsLongCacheRetention: false },
+    };
+  }
+  if (normalized === "1h") {
+    return {
+      promptCache: { short: 300, long: 3600 },
+      compat: { ...(compat ?? {}), supportsLongCacheRetention: true },
+    };
+  }
+  return {};
 }
 
 /**

@@ -98,6 +98,7 @@ export class PromptCacheWarmer {
   private warmCount = 0;
   private lastWarmedAt?: number;
   private lastWarmCost?: number;
+  private totalWarmCost = 0;
   private readonly now: () => number;
 
   constructor(private readonly opts: PromptCacheWarmerOptions) {
@@ -111,6 +112,7 @@ export class PromptCacheWarmer {
       warmCount: this.warmCount,
       ...(this.lastWarmedAt !== undefined ? { lastWarmedAt: this.lastWarmedAt } : {}),
       ...(this.lastWarmCost !== undefined ? { lastWarmCost: this.lastWarmCost } : {}),
+      ...(this.warmCount > 0 ? { totalWarmCost: this.totalWarmCost } : {}),
     };
     if (mode === "off") {
       return {
@@ -306,9 +308,13 @@ export class PromptCacheWarmer {
           ...requestUsageIdentity(run.model, this.opts.providerId),
           ...(costStatus ? { costStatus } : {}),
         });
+        const warmCost = usage?.cost?.total ?? message.usage?.cost?.total ?? 0;
         this.warmCount += 1;
         this.lastWarmedAt = this.now();
-        this.lastWarmCost = usage?.cost?.total ?? message.usage?.cost?.total ?? 0;
+        this.lastWarmCost = warmCost;
+        if (Number.isFinite(warmCost) && warmCost > 0) {
+          this.totalWarmCost += warmCost;
+        }
         this.opts.onWarmed?.({
           model: run.model,
           message,

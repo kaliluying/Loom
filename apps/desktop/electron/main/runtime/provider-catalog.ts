@@ -4,7 +4,9 @@ import {
   defaultCommandShellForPlatform,
   isCacheWarmingMode,
   isCommandShellId,
+  isPromptCacheRetention,
   normalizeCacheWarmingMode,
+  normalizePromptCacheRetention,
   normalizeRadialMenuPreferences,
   radialMenuWriteError,
   resolveShowCacheDiagnostics,
@@ -181,6 +183,9 @@ export function createProviderCatalogRuntime({
       cacheWarmingMode: normalizeCacheWarmingMode(
         (value as T & { cacheWarmingMode?: unknown }).cacheWarmingMode,
       ),
+      cacheRetention: normalizePromptCacheRetention(
+        (value as T & { cacheRetention?: unknown }).cacheRetention,
+      ),
       showCacheDiagnostics: resolveShowCacheDiagnostics(
         value as { showCacheDiagnostics?: unknown },
       ),
@@ -207,6 +212,7 @@ export function createProviderCatalogRuntime({
       defaultCommandShell?: unknown;
       infiniteProviderRetry?: unknown;
       cacheWarmingMode?: unknown;
+      cacheRetention?: unknown;
       showCacheDiagnostics?: unknown;
       keepAwakeWhileRunning?: unknown;
       networkProxy?: unknown;
@@ -235,6 +241,14 @@ export function createProviderCatalogRuntime({
       !isCacheWarmingMode(value.cacheWarmingMode)
     ) {
       throw Object.assign(new Error("cacheWarmingMode is invalid"), {
+        errorCode: ErrorCodes.INVALID_PARAMS,
+      });
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(value, "cacheRetention") &&
+      !isPromptCacheRetention(value.cacheRetention)
+    ) {
+      throw Object.assign(new Error("cacheRetention is invalid"), {
         errorCode: ErrorCodes.INVALID_PARAMS,
       });
     }

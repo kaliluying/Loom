@@ -1853,6 +1853,10 @@
   white-space: nowrap;
 }
 
+.context-inspector-waste-value {
+  color: var(--ds-warning);
+}
+
 .context-inspector-compaction {
   display: flex;
   align-items: baseline;

@@ -94,6 +94,7 @@ describe("SessionCacheTracker", () => {
         cost: { input: 0.2, output: 0, cacheRead: 0.006, cacheWrite: 0, total: 0.206 },
       }),
       timestamp: 720_000,
+      ttlMs: 3_600_000,
     });
 
     expect(miss).toEqual({
@@ -101,6 +102,7 @@ describe("SessionCacheTracker", () => {
       missedTokens: 38_000,
       missedCost: expect.closeTo(38_000 * (0.2 / 40_000 - 0.006 / 12_000), 6),
       idleMs: 420_000,
+      ttlMs: 3_600_000,
       modelChanged: false,
     });
 

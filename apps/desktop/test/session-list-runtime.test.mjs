@@ -18,6 +18,19 @@ const imports = {
   "../importers": {},
   "../services/session-collaboration": {},
   "../services/session-search": { localNativeProjectPaths },
+  "./types": {
+    scopedRegistrar: (registrar, beforeInvoke) => ({
+      ...registrar,
+      handle: (channel, fn) => registrar.handle(channel, async (...args) => {
+        beforeInvoke();
+        return fn(...args);
+      }),
+      handleWithEvent: (channel, fn) => registrar.handleWithEvent(channel, async (event, ...args) => {
+        beforeInvoke();
+        return fn(event, ...args);
+      }),
+    }),
+  },
 };
 const loaded = { exports: {} };
 new Function("require", "exports", "module", outputText)((id) => {

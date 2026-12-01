@@ -2,6 +2,7 @@ import { nonNegativeNumber } from "./non-negative.ts";
 import {
   effectiveContextWindow,
   modelWireIdsEqual,
+  type CacheWarmingStatusSummary,
   type ContextUsageDisplay,
   type MessageUsage,
   type ModelBinding,
@@ -379,4 +380,141 @@ export function calculateCacheRate(
   const promptTokens = inputTokens + cacheReadTokens;
   if (promptTokens <= 0) return undefined;
   return Math.round((cacheReadTokens / promptTokens) * 100);
+}
+
+export function formatUsdCompact(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return "$0.00";
+  if (amount < 0.001) return "<$0.001";
+  if (amount < 0.01) return `$${amount.toFixed(3)}`;
+  return `$${amount.toFixed(2)}`;
+}
+
+export type SessionModelCostRow = {
+  modelId: string;
+  turns: number;
+  cost: number;
+  cacheRate?: number;
+};
+
+export type SessionCacheCostSummary = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  sessionCacheRate: number | undefined;
+  messageCost: number;
+  warmCost: number;
+  totalCost: number;
+  cacheMissCount: number;
+  cacheMissTokens: number;
+  cacheMissCost: number;
+  byModel: SessionModelCostRow[];
+  hasData: boolean;
+};
+
+function positiveCost(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
+/**
+ * Aggregate cumulative cache hit rate, session spend (including cache-warming
+ * refreshes), and wasted cache-miss spend across parent-session assistant rows.
+ * Subagent messages are excluded so inspector totals match ADR 0171.
+ */
+export function summarizeSessionCacheAndCost(
+  messages: readonly UiMessage[],
+  cacheWarming?: CacheWarmingStatusSummary,
+): SessionCacheCostSummary {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
+  let messageCost = 0;
+  let cacheMissCount = 0;
+  let cacheMissTokens = 0;
+  let cacheMissCost = 0;
+
+  const modelBuckets = new Map<
+    string,
+    { turns: number; cost: number; input: number; cacheRead: number }
+  >();
+
+  for (const message of messages) {
+    if (message.role !== "assistant" || message.parentToolCallId) continue;
+
+    const usage = message.usage;
+    const msgInput = positiveTokenCount(usage?.inputTokens);
+    const msgOutput = positiveTokenCount(usage?.outputTokens);
+    const msgCacheRead = positiveTokenCount(usage?.cacheReadTokens);
+    const msgCacheWrite = positiveTokenCount(usage?.cacheWriteTokens);
+    const msgCost = positiveCost(usage?.cost?.total);
+
+    inputTokens += msgInput;
+    outputTokens += msgOutput;
+    cacheReadTokens += msgCacheRead;
+    cacheWriteTokens += msgCacheWrite;
+    messageCost += msgCost;
+
+    if (message.diagnostics) {
+      for (const diagnostic of message.diagnostics) {
+        if (diagnostic.kind !== "cache_miss") continue;
+        cacheMissCount += 1;
+        cacheMissTokens += positiveTokenCount(diagnostic.missedTokens);
+        cacheMissCost += positiveCost(diagnostic.missedCost);
+      }
+    }
+
+    const modelId = message.modelId?.trim();
+    if (modelId && (usage || msgCost > 0)) {
+      const existing = modelBuckets.get(modelId) ?? {
+        turns: 0,
+        cost: 0,
+        input: 0,
+        cacheRead: 0,
+      };
+      existing.turns += 1;
+      existing.cost += msgCost;
+      existing.input += msgInput;
+      existing.cacheRead += msgCacheRead;
+      modelBuckets.set(modelId, existing);
+    }
+  }
+
+  const warmCost = positiveCost(cacheWarming?.totalWarmCost);
+  const totalCost = messageCost + warmCost;
+  const sessionCacheRate = calculateCacheRate(inputTokens, cacheReadTokens);
+
+  const byModel: SessionModelCostRow[] = [...modelBuckets.entries()]
+    .map(([modelId, bucket]) => ({
+      modelId,
+      turns: bucket.turns,
+      cost: bucket.cost,
+      cacheRate: calculateCacheRate(bucket.input, bucket.cacheRead),
+    }))
+    .filter((row) => row.cost > 0 || row.cacheRate !== undefined)
+    .sort((left, right) => right.cost - left.cost || right.turns - left.turns);
+
+  const hasData =
+    totalCost > 0 ||
+    sessionCacheRate !== undefined ||
+    cacheMissCount > 0 ||
+    (cacheWarming?.warmCount ?? 0) > 0;
+
+  return {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    sessionCacheRate,
+    messageCost,
+    warmCost,
+    totalCost,
+    cacheMissCount,
+    cacheMissTokens,
+    cacheMissCost,
+    byModel,
+    hasData,
+  };
 }

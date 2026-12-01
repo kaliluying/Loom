@@ -252,6 +252,19 @@ function forkHarness({ host, sidecar, pythonReadTurn, activeTurns = new Map() })
     "../importers": { convertSession() {}, scanAllSources() {}, scanModelConfigs() {} },
     "../services/session-collaboration": { readSessionCollaboration() {} },
     "../services/session-search": { localNativeProjectPaths, searchSessionsAcrossSources },
+    "./types": {
+      scopedRegistrar: (registrar, beforeInvoke) => ({
+        ...registrar,
+        handle: (channel, fn) => registrar.handle(channel, async (...args) => {
+          beforeInvoke();
+          return fn(...args);
+        }),
+        handleWithEvent: (channel, fn) => registrar.handleWithEvent(channel, async (event, ...args) => {
+          beforeInvoke();
+          return fn(event, ...args);
+        }),
+      }),
+    },
   });
   registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
