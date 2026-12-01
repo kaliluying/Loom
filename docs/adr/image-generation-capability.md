@@ -26,7 +26,15 @@ result is authorization, while the sidecar result records actual generated files
 Local tools gain an abort signal so this path can stop requests on cancellation,
 timeout and process loss. Existing tools retain their deadlines and behavior.
 
-## Alternatives and consequences
+## Consequences
+
+- Optional settings preserve existing stored data and conversation defaults. No
+  schema migration, plugin API change or direct renderer credential access occurs.
+- Partial results remain useful; no automatic retry avoids duplicate paid work.
+  Upstream model support and billing remain provider responsibilities.
+- Headless hosts without the desktop image runner do not perform image requests.
+
+## Alternatives
 
 - An independent image workspace would duplicate conversation/history ownership;
   use existing chat and previews first.
@@ -34,8 +42,3 @@ timeout and process loss. Existing tools retain their deadlines and behavior.
   credentials, files and retries. The skill instead calls the bounded host tool.
 - A broad multi-protocol framework is unnecessary for the requested single Images
   protocol. Generation and multipart editing share its adapter and scheduler.
-- Optional settings preserve existing stored data and conversation defaults. No
-  schema migration, plugin API change or direct renderer credential access occurs.
-- Partial results remain useful; no automatic retry avoids duplicate paid work.
-  Upstream model support and billing remain provider responsibilities.
-- Headless hosts without the desktop image runner do not perform image requests.

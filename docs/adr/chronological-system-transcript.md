@@ -90,14 +90,7 @@ when later cache-hit ratios improve. Acceptance compares cold and subsequent
 uncached tokens and cumulative input cost across both short and longer synthetic
 conversations; no universal savings or hit-rate guarantee is made.
 
-## Alternatives and consequences
-
-Prepending a reconstructed snapshot was rejected because it changes history on
-ordinary continuation. A new persistence store or adopting Pi AgentSession
-would create another session owner; optional canonical metadata preserves the
-current process and data boundaries without a database migration. Unknown old
-histories establish their first baseline at continuation rather than inventing
-past state. Downgrades remain readable but do not retain these cache guarantees.
+## Consequences
 
 The added records consume transcript storage. A failed write stops dispatch as
 a local preparation failure; retry uses the same row ID. Providers may still
@@ -105,3 +98,12 @@ fold unsupported updates and lose cache reuse. Even native mid-conversation
 system support does not guarantee provider cache reuse. Entry-level updates
 reduce new input tokens without changing instruction roles or priority. Offline tests prove ordering,
 restoration and payload compatibility, not real-provider cache-hit ratios.
+
+## Alternatives
+
+Prepending a reconstructed snapshot was rejected because it changes history on
+ordinary continuation. A new persistence store or adopting Pi AgentSession
+would create another session owner; optional canonical metadata preserves the
+current process and data boundaries without a database migration. Unknown old
+histories establish their first baseline at continuation rather than inventing
+past state. Downgrades remain readable but do not retain these cache guarantees.

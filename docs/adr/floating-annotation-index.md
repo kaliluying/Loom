@@ -51,6 +51,15 @@ text into Markdown previously broke words, selections, and formulas.
    existing attachment lifecycle; nothing is persisted or retained after send.
    Anchor metadata is explicitly omitted from the existing prompt payload.
 
+## Consequences
+
+- Portaling badges and highlights outside the answer DOM avoids corrupting
+  serialized Markdown, KaTeX math rendering, selection offsets, or prompt text.
+- Duplicate excerpts in distinct turns or positions retain independent numbers,
+  while unresolved selections fall back cleanly to row-level localization.
+- Annotation state remains ephemeral and renderer-only with no host persistence
+  or protocol migration required.
+
 ## Scope
 
 No new dependency, IPC, host command, schema, storage, or permission. The user has

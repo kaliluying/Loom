@@ -48,6 +48,17 @@ thinking, and additive `modelFailures` diagnostics. Exhausting the chain
 returns `failed` with the final provider error; it never selects an unlisted
 model or silently inherits the parent as recovery.
 
+## Consequences
+
+- Subagents can recover automatically from primary-model unavailability or
+  non-retryable provider failures across ordered alternatives without repeating
+  completed tool calls or mutating unrelated definitions.
+- Switching adapters mid-run requires re-clamping thinking levels and stripping
+  only the failed assistant turn from model context while keeping diagnostics in
+  the visible transcript.
+- Non-provider failures (host/tool errors, cancellation, missing reports) fail
+  directly instead of masking bugs via model fallback.
+
 ## Settings example
 
 The Advanced section keeps one primary model and lists fallback models in

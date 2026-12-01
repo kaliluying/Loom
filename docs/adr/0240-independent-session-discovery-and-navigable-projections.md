@@ -41,6 +41,17 @@ does not dismiss the card before the click. Renderer code remains read-only;
 Rust remains authoritative for persistence and provenance, and Electron remains
 the thin projection/orchestration layer.
 
+## Consequences
+
+- Any active Agent session created through normal flows becomes discoverable to
+  Session Orchestrator without relying on private plugin caches, while Plan and
+  Goal sessions remain excluded from delivery.
+- The discovery list stays bounded and redacts transcripts, credentials, and
+  project paths while giving users keyboard-accessible navigation across related
+  sessions.
+- Deleted or absent target sessions remain clearly marked rather than silently
+  navigating to empty renderer state.
+
 ## Compatibility and validation
 
 The new operation and projection fields are additive. Existing `status`,

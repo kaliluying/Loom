@@ -60,6 +60,16 @@ creation source, current task, recent exchanges, current status, and turn-bound
 result. The projection is bounded, supports keyboard focus, and does not load
 complete transcripts or add a read for every sidebar row.
 
+## Consequences
+
+- Host persistence owns durable cross-session delivery records and completion
+  callbacks, preventing Session Orchestrator plugin state from drifting out of
+  sync with real turn outcomes.
+- Existing sessions retain their model, project, context, and effective
+  permission ceiling, preventing delegated messages from escalating privileges.
+- Autonomous messaging chains and hover-card projections stay bounded, while
+  failed deliveries remain inspectable without blocking normal session turns.
+
 ## Compatibility and validation
 
 The storage migration is additive. Existing conversations, plugin settings, and
