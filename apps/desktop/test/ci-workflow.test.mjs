@@ -6,9 +6,7 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 const [
   ciWorkflowSource,
-  releaseWorkflowSource,
   desktopPackageSource,
-  linuxPackageWorkflowSource,
   agentRuntimePackageSource,
   i18nPackageSource,
   pluginSdkPackageSource,
@@ -17,9 +15,7 @@ const [
   releaseAsarScriptSource,
 ] = await Promise.all([
   read("../../../.github/workflows/ci.yml"),
-  read("../../../.github/workflows/release.yml"),
   read("../package.json"),
-  read("../../../.github/workflows/linux-package.yml"),
   read("../../../packages/agent-runtime/package.json"),
   read("../../../packages/i18n/package.json"),
   read("../../../packages/plugin-sdk/package.json"),
@@ -59,96 +55,7 @@ test("CI does not typecheck workspace dependencies twice", () => {
   assert.doesNotMatch(ciWorkflowSource, /run: pnpm typecheck/);
 });
 
-test("release runners validate tags without a separate job barrier", () => {
-  assert.doesNotMatch(releaseWorkflowSource, /^  validate:/m);
-  assert.doesNotMatch(releaseWorkflowSource, /^    needs: validate$/m);
-  assert.match(
-    releaseWorkflowSource,
-    /TAG_VERSION="\$\{GITHUB_REF_NAME#v\}"/,
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /Tag v\$TAG_VERSION does not match apps\/desktop\/package\.json version \$APP_VERSION/,
-  );
-});
-
-test("release preparation overlaps independent work and avoids duplicate builds", () => {
-  assert.match(releaseWorkflowSource, /uv sync --locked --directory apps\/python-host/);
-  assert.match(
-    releaseWorkflowSource,
-    /pnpm --filter '@pi-desktop\/desktop\^\.\.\.' --fail-if-no-match build/,
-  );
-  // The full JS build belongs to the verify gate; the build matrix only
-  // builds the desktop app's workspace dependencies.
-  const buildJob = releaseWorkflowSource.match(/^  build:\n[\s\S]*?(?=^  publish:)/m)?.[0];
-  assert.ok(buildJob, "release build job is missing");
-  const desktopBuild = buildJob;
-  assert.doesNotMatch(desktopBuild, /(?:^|\n)\s*cargo build/);
-  assert.doesNotMatch(buildJob, /run: pnpm build:js/);
-});
-
-test("release builds are gated on the CI checks and least-privilege permissions", () => {
-  assert.match(releaseWorkflowSource, /^permissions:\n  contents: read$/m);
-  assert.match(releaseWorkflowSource, /^  verify:/m);
-  assert.match(releaseWorkflowSource, /^  build:\n[\s\S]*?^    needs: verify$/m);
-  const verifyJob = releaseWorkflowSource.match(/^  verify:\n[\s\S]*?(?=^  build:)/m)?.[0];
-  assert.ok(verifyJob, "release verify job is missing");
-  for (const step of [
-    /run: pnpm build:js/,
-    /run: pnpm --filter @pi-desktop\/desktop typecheck/,
-    /run: pnpm lint/,
-    /run: pnpm -r --if-present test/,
-  ]) {
-    assert.match(verifyJob, step);
-  }
-  assert.doesNotMatch(verifyJob, /cargo|host-core/);
-  const publishJob = releaseWorkflowSource.match(/^  publish:\n[\s\S]*$/m)?.[0];
-  assert.ok(publishJob, "release publish job is missing");
-  assert.match(publishJob, /^    permissions:\n      contents: write$/m);
-});
-
-test("release artifacts bypass redundant Actions compression", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /uses: actions\/upload-artifact@v7[\s\S]*?compression-level: 0/,
-  );
-});
-
-test("manual Linux package validation covers the RPM desktop identity", () => {
-  assert.match(linuxPackageWorkflowSource, /^on:\s*\n\s+workflow_dispatch:/m);
-  assert.match(linuxPackageWorkflowSource, /runs-on: ubuntu-22\.04/);
-  assert.match(
-    linuxPackageWorkflowSource,
-    /run: pnpm --filter @pi-desktop\/desktop run dist:linux -- --x64/,
-  );
-  assert.match(
-    linuxPackageWorkflowSource,
-    /name: Install RPM inspection tools[\s\S]*apt-get install[\s\S]*cpio rpm/,
-  );
-  assert.match(
-    linuxPackageWorkflowSource,
-    /find apps\/desktop\/release[\s\S]*-name '\*\.rpm'/,
-  );
-  assert.match(linuxPackageWorkflowSource, /rpm -qpl "\$rpm_package"/);
-  assert.match(linuxPackageWorkflowSource, /build-id/);
-  assert.match(
-    linuxPackageWorkflowSource,
-    /usr\/share\/applications\/loom\.desktop/,
-  );
-  assert.match(linuxPackageWorkflowSource, /Icon=loom/);
-  assert.match(linuxPackageWorkflowSource, /StartupWMClass=loom/);
-  assert.match(
-    linuxPackageWorkflowSource,
-    /uses: actions\/upload-artifact@v7[\s\S]*path: apps\/desktop\/release\/\*\.rpm/,
-  );
-});
-
-test("release workflow publishes the Linux ASAR beside installers", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /if: matrix\.platform == 'linux'[\s\S]*?node scripts\/export-linux-asar\.mjs --arch \$\{\{ matrix\.arch \}\}/,
-  );
-  assert.match(releaseWorkflowSource, /apps\/desktop\/release\/\*\.asar/);
+test("Linux ASAR export script produces architecture-scoped filenames", () => {
   assert.match(
     releaseAsarScriptSource,
     /linuxUnpackedDirName\(releaseArch\)\}\/resources\/app\.asar/,
@@ -159,25 +66,10 @@ test("release workflow publishes the Linux ASAR beside installers", () => {
   );
 });
 
-test("the release matrix ships native Linux x64 and arm64 lanes", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /name: Linux arm64[\s\S]*?os: ubuntu-22\.04-arm[\s\S]*?arch: arm64[\s\S]*?runner_arch: aarch64[\s\S]*?artifact: linux-arm64[\s\S]*?platform: linux[\s\S]*?dist: dist:linux/,
-    "the arm64 lane runs on a native arm64 runner",
-  );
-  // A runner that is not the architecture it packages would pair one
-  // architecture's Electron app with the other's native dependencies.
-  assert.match(
-    releaseWorkflowSource,
-    /name: Verify native runner architecture[\s\S]*?if: matrix\.runner_arch/,
-  );
-});
-
-test("the Linux package config lets the workflow choose the architecture", () => {
+test("the Linux and macOS package configs support target architectures cleanly", () => {
   const build = JSON.parse(desktopPackageSource).build;
   // electron-builder prefers a target's configured arch list over the CLI
-  // `--x64`/`--arm64` flag, so pinning both here would make each Linux lane
-  // build the other architecture around its own native dependencies.
+  // `--x64`/`--arm64` flag, so pinning both here would restrict target selection.
   for (const entry of build.linux.target) {
     assert.equal(
       entry.arch,
@@ -192,148 +84,16 @@ test("the Linux package config lets the workflow choose the architecture", () =>
   );
   assert.equal(build.deb.artifactName, "loom_${version}_${arch}.${ext}");
   assert.equal(build.rpm.artifactName, "loom-${version}-${arch}.${ext}");
-});
-
-test("release matrix packages both native macOS architectures", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /name: macOS arm64[\s\S]*?os: macos-15[\s\S]*?arch: arm64[\s\S]*?runner_arch: arm64/,
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /name: macOS Intel x64[\s\S]*?os: macos-15-intel[\s\S]*?arch: x64[\s\S]*?runner_arch: x86_64/,
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /name: Package installers \(\$\{\{ matrix\.dist \}\}\)[\s\S]*?if: matrix\.platform != 'macos'[\s\S]*?run: pnpm --filter @pi-desktop\/desktop run \$\{\{ matrix\.dist \}\} -- --\$\{\{ matrix\.arch \}\}/,
-  );
   assert.equal(
-    JSON.parse(desktopPackageSource).build.mac.artifactName,
+    build.mac.artifactName,
     "loom-${version}-${arch}-mac.${ext}",
     "macOS ZIP names include the target architecture",
   );
   assert.equal(
-    JSON.parse(desktopPackageSource).build.dmg.artifactName,
+    build.dmg.artifactName,
     "loom-${version}-${arch}.${ext}",
     "macOS DMG names include the target architecture",
   );
-  assert.match(
-    releaseWorkflowSource,
-    /Package unsigned macOS installer[\s\S]*?pnpm --filter @pi-desktop\/desktop run dist:mac -- --\$\{\{ matrix\.arch \}\}/,
-    "unsigned macOS builds use the shared artifact naming config",
-  );
-  assert.doesNotMatch(
-    releaseWorkflowSource,
-    /-c\.(?:dmg|zip)\.artifactName/,
-    "release workflow does not pass unsupported target overrides",
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /name: Verify macOS artifact names[\s\S]*?Expected exactly one[\s\S]*?Unexpected unlabelled or wrong-architecture macOS artifact/,
-    "macOS publication rejects ambiguous artifact names",
-  );
-});
-
-test("macOS release signing is required on tag pushes", () => {
-  assert.match(
-    releaseWorkflowSource,
-    /workflow_dispatch:\s+inputs:\s+sign_macos:[\s\S]*?default:\s*true[\s\S]*?type:\s*boolean/,
-  );
-  assert.ok(
-    releaseWorkflowSource.includes(
-      "MACOS_SIGN_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.sign_macos == true }}",
-    ),
-  );
-
-  const unsignedBlock = releaseWorkflowSource.match(
-    /- name: Package unsigned macOS installer[\s\S]*?(?=\n      - name:)/,
-  )?.[0];
-  assert.ok(unsignedBlock, "unsigned macOS debug package step is missing");
-  assert.match(unsignedBlock, /env\.MACOS_SIGN_RELEASE != 'true'/);
-  assert.match(unsignedBlock, /CSC_IDENTITY_AUTO_DISCOVERY:\s*'false'/);
-  assert.doesNotMatch(unsignedBlock, /CSC_LINK:|CSC_KEY_PASSWORD:|APPLE_/);
-  assert.doesNotMatch(unsignedBlock, /forceCodeSigning|notarize/);
-
-  assert.match(
-    releaseWorkflowSource,
-    /Require macOS signing and notarization secrets[\s\S]*?Missing GitHub Actions secrets for macOS signing/,
-  );
-  assert.match(releaseWorkflowSource, /APPLE_TEAM_ID must be DUV63RKYTW/);
-
-  const signedBlock = releaseWorkflowSource.match(
-    /- name: Package signed and notarized macOS installer[\s\S]*?(?=\n      - name:)/,
-  )?.[0];
-  assert.ok(signedBlock, "signed macOS package step is missing");
-  assert.match(signedBlock, /env\.MACOS_SIGN_RELEASE == 'true'/);
-  for (const secret of [
-    "CSC_LINK",
-    "CSC_KEY_PASSWORD",
-    "APPLE_ID",
-    "APPLE_APP_SPECIFIC_PASSWORD",
-    "APPLE_TEAM_ID",
-  ]) {
-    assert.match(signedBlock, new RegExp(`${secret}:\\s*\\$\\{\\{\\s*secrets\\.${secret}\\s*\\}\\}`));
-  }
-  // electron-builder throws InvalidConfigurationError when an identity name
-  // keeps the "Developer ID Application:" prefix, so CSC_NAME carries the bare
-  // common name and the CLI must not pass -c.mac.identity.
-  assert.match(signedBlock, /CSC_NAME: "XingYu Liu \(DUV63RKYTW\)"/);
-  assert.doesNotMatch(signedBlock, /-c\.mac\.identity=/);
-  assert.doesNotMatch(signedBlock, /CSC_NAME: "Developer ID Application:/);
-  assert.match(signedBlock, /-c\.mac\.notarize=true/);
-  // The single "signing PI-Desktop.app" line electron-builder prints does not
-  // tell walking, per-file codesign, silent retries, and the Apple
-  // notarization wait apart; the signing trace and the watchdog carry the rest.
-  assert.match(
-    signedBlock,
-    /DEBUG: "electron-osx-sign\*,electron-notarize\*"/,
-  );
-  // builder-util's `executing` debug line prints every spawned command with a
-  // stem list that does not cover `security set-key-partition-list -k <p12
-  // password>`, so electron-builder's namespace is deliberately excluded.
-  assert.doesNotMatch(signedBlock, /DEBUG: ".*electron-builder.*"/);
-  assert.match(signedBlock, /PI_SIGNING_TIMEOUT_SECONDS: "1800"/);
-  assert.match(signedBlock, /PI_SIGNING_STALL_SECONDS: "300"/);
-  assert.match(signedBlock, /PI_STAPLER_MAX_ATTEMPTS: "6"/);
-  assert.match(signedBlock, /PI_STAPLER_RETRY_DELAY_SECONDS: "10"/);
-  assert.match(
-    signedBlock,
-    /node scripts\/macos-signing-watchdog\.mjs \\\n\s+--label "dist:mac-\$\{\{ matrix\.arch \}\}" \\\n\s+-- pnpm --filter @pi-desktop\/desktop run dist:mac/,
-    "the signed macOS packaging phase runs under the signing watchdog",
-  );
-  // electron-builder notarizes only the .app; the DMG needs its own
-  // submission before the ticket can be stapled (error 65 otherwise).
-  const dmgBlock = releaseWorkflowSource.match(
-    /- name: Notarize and staple the macOS DMG[\s\S]*?(?=\n      - name:)/,
-  )?.[0];
-  assert.ok(dmgBlock, "DMG notarization step is missing");
-  assert.match(dmgBlock, /env\.MACOS_SIGN_RELEASE == 'true'/);
-  for (const secret of [
-    "APPLE_ID",
-    "APPLE_APP_SPECIFIC_PASSWORD",
-    "APPLE_TEAM_ID",
-  ]) {
-    assert.match(
-      dmgBlock,
-      new RegExp(`${secret}:\\s*\\$\\{\\{\\s*secrets\\.${secret}\\s*\\}\\}`),
-    );
-  }
-  assert.match(
-    dmgBlock,
-    /node scripts\/macos-signing-watchdog\.mjs[\s\S]*?-- scripts\/notarize-and-staple-macos-release-dmg\.sh apps\/desktop\/release/,
-    "the DMG notarization wait runs under the signing watchdog",
-  );
-  assert.match(dmgBlock, /PI_SIGNING_TIMEOUT_SECONDS: "1200"/);
-  assert.match(
-    releaseWorkflowSource,
-    /- name: Analyze the packaged macOS app bundle[\s\S]*?if: matrix\.platform == 'macos'[\s\S]*?continue-on-error: true[\s\S]*?run: node scripts\/macos-bundle-inventory\.mjs apps\/desktop\/release/,
-    "the packaged macOS bundle is measured, without failing a release",
-  );
-  assert.match(
-    releaseWorkflowSource,
-    /Notarize and staple the macOS DMG[\s\S]*?if: matrix\.platform == 'macos' && env\.MACOS_SIGN_RELEASE == 'true'[\s\S]*?Verify signed and notarized macOS installer/,
-  );
-  assert.doesNotMatch(releaseWorkflowSource, /scripts\/staple-macos-release-dmg\.sh/);
 });
 
 test("the signed local macOS lane selects the native runner architecture", () => {
@@ -391,14 +151,12 @@ test("the signed local macOS lane selects the native runner architecture", () =>
  * one command became a positional argument while the other still pointed at a
  * deleted script. Every script path either lane references must exist.
  */
-test("both macOS lanes only reference scripts that exist", async () => {
+test("the local macOS lane only references scripts that exist", async () => {
   const referenced = new Set();
-  for (const source of [releaseMacScriptSource, releaseWorkflowSource]) {
-    for (const match of source.matchAll(/(?<![\w./-])scripts\/[A-Za-z0-9._-]+\.(?:sh|mjs)/g)) {
-      referenced.add(match[0]);
-    }
+  for (const match of releaseMacScriptSource.matchAll(/(?<![\w./-])scripts\/[A-Za-z0-9._-]+\.(?:sh|mjs)/g)) {
+    referenced.add(match[0]);
   }
-  assert.ok(referenced.size >= 6, "the macOS lanes reference their scripts");
+  assert.ok(referenced.size >= 4, "the local macOS lane references its scripts");
   const missing = [];
   for (const relPath of referenced) {
     try {
@@ -410,25 +168,12 @@ test("both macOS lanes only reference scripts that exist", async () => {
   assert.deepEqual(missing, []);
 });
 
-test("macOS signing instrumentation stays out of the Windows and Linux lanes", () => {
-  const instrumentation =
-    /macos-signing-watchdog|macos-signing-diagnostics|macos-bundle-inventory/;
-  const stepBlock = (name) =>
-    releaseWorkflowSource.match(new RegExp(`- name: ${name}[^]*?(?=\\n      - name:)`))?.[0] ??
-    "";
-  assert.doesNotMatch(stepBlock("Package installers"), instrumentation);
-  assert.doesNotMatch(stepBlock("Export Linux ASAR release asset"), instrumentation);
-  // The unsigned macOS debug lane reports its bundle size but must not gain a
-  // signing identity, notarization, or publishing behaviour.
-  const unsignedBlock = stepBlock("Package unsigned macOS installer");
-  assert.ok(unsignedBlock, "unsigned macOS debug package step is missing");
-  assert.doesNotMatch(unsignedBlock, instrumentation);
-});
-
-test("the release workflow has no upstream CNB mirror", async () => {
-  await assert.rejects(
-    access(new URL("../../../.github/workflows/mirror-to-cnb.yml", import.meta.url)),
-    { code: "ENOENT" },
-  );
-  assert.doesNotMatch(releaseWorkflowSource, /CNB_MIRROR_TOKEN|api\.cnb\.cool/);
+test("removed GitHub Actions release/package/mirror workflows stay absent", async () => {
+  for (const workflowFile of [
+    "../../../.github/workflows/release.yml",
+    "../../../.github/workflows/linux-package.yml",
+    "../../../.github/workflows/mirror-to-cnb.yml",
+  ]) {
+    await assert.rejects(access(new URL(workflowFile, import.meta.url)), { code: "ENOENT" });
+  }
 });

@@ -16,18 +16,15 @@ test("desktop application updates have no menu command, IPC, or MCP entry", asyn
 });
 
 test("release packaging publishes installers without an application update feed", async () => {
-  const [desktop, workflow, script] = await Promise.all([
+  const [desktop, script] = await Promise.all([
     read("../package.json").then(JSON.parse),
-    read("../../../.github/workflows/release.yml"),
     read("../../../scripts/build-desktop-release.mjs"),
   ]);
   assert.equal(desktop.dependencies?.["electron-updater"], undefined);
   assert.equal(desktop.build.publish, null);
   await assert.rejects(access(new URL("../resources/app-update.yml", import.meta.url)), { code: "ENOENT" });
-  assert.doesNotMatch(workflow, /latest[^\s]*\.yml|\.blockmap/);
+  await assert.rejects(access(new URL("../../../.github/workflows/release.yml", import.meta.url)), { code: "ENOENT" });
   assert.deepEqual(desktop.build.mac.target.map(({ target }) => target), ["dmg", "zip"]);
   assert.deepEqual(desktop.build.linux.target.map(({ target }) => target), ["AppImage", "deb", "rpm"]);
-  assert.match(workflow, /uses: softprops\/action-gh-release@/);
-  assert.match(workflow, /files: dist\/\*/);
   assert.match(script, /"--publish",\s*"never"/);
 });
