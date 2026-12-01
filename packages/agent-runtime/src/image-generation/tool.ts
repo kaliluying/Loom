@@ -17,3 +17,19 @@ export const imageGenerationParameters = {
     { minItems: 1, maxItems: 10 },
   ),
 };
+export const imageGenerationOutputSchema = Type.Object({
+  kind: Type.Literal("generated-images"),
+  results: Type.Array(
+    Type.Object({
+      index: Type.Integer(),
+      status: Type.Union([
+        Type.Literal("succeeded"),
+        Type.Literal("failed"),
+        Type.Literal("cancelled"),
+      ]),
+      path: Type.Optional(Type.String()),
+      mimeType: Type.Optional(Type.String()),
+      errorCode: Type.Optional(Type.String()),
+    }),
+  ),
+});

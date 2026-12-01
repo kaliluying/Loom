@@ -50,6 +50,11 @@ const boolQuestionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const jevOutputSchema = Type.Object({
+  answers: Type.Record(Type.String(), Type.Any()),
+  usage: Type.Optional(Type.Record(Type.String(), Type.Any())),
+});
+
 function isJsonValue(value: unknown, depth = 0): value is JsonValue {
   if (depth > MAX_JSON_DEPTH) return false;
   if (
@@ -178,6 +183,7 @@ export function createJevClassifierTool(apiKey: string): AgentTool {
       },
       { additionalProperties: false },
     ),
+    outputSchema: jevOutputSchema,
     executionMode: "sequential",
     execute: async (_toolCallId, rawParams, signal) => {
       const context = parseContext(rawParams);
@@ -225,6 +231,7 @@ export function createJevClassifierTool(apiKey: string): AgentTool {
       return {
         content: [{ type: "text", text: JSON.stringify(answer, null, 2) }],
         details: answer,
+        structuredContent: answer as unknown as JsonValue,
       };
     },
   };

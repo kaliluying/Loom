@@ -16,8 +16,9 @@ transcript noise.
 executed inside a dedicated Node `worker_threads` worker (`CodemodeSandbox`)
 where scripts only access explicitly injected functions and bounded helpers
 (`text()`, `image()`, `console.*`, `exit()`, `store()`, `load()`,
-`ALL_TOOLS`). Adopting it safely in Loom requires honoring the frozen process
-ownership, permission, cancellation, mode-isolation, and bundle boundaries
+`searchTools()`, `describeTool()`, `ALL_TOOLS`). Adopting it safely in Loom
+requires honoring the frozen process ownership, permission, cancellation,
+mode-isolation, and bundle boundaries
 established in `docs/project/pi-coding-agent-design-review.md`.
 
 ## Decision
@@ -50,11 +51,18 @@ established in `docs/project/pi-coding-agent-design-review.md`.
    approval pipeline, and emits `tool_start` / `tool_update` / `tool_end`
    envelopes carrying `nestedParentToolCallId = <codemodeCallId>` (and
    `parentToolCallId` when running inside a delegated subagent).
-4. **Resource caps and cancellation:** Each execution runs in a fresh worker
-   thread with a 256 MiB QuickJS heap limit, a bounded deadline (default
-   300,000 ms), and output character bounds (`MAX_OUTPUT_CHARS`). Turn aborts
-   and sandbox completion/timeout propagate immediately via `AbortSignal` to
-   in-flight nested tool executions and terminate the worker thread.
+4. **Resource caps, constrained grammar, and structured outputs:** Each
+   execution runs in a fresh worker thread with a 256 MiB QuickJS heap limit, a
+   bounded deadline (default 300,000 ms), and output character bounds
+   (`MAX_OUTPUT_CHARS`, further tightened by `// @options: {"max_output_tokens": ...}`).
+   The `codemode` tool registers `CODEMODE_SOURCE_GRAMMAR` via
+   `constrainedSampling` (`openai_lark`) for grammar-capable providers, preserves
+   tool `outputSchema` / `structuredContent` return objects for typed tools
+   (such as `GenerateImages`, `JevClassify`, and structured MCP/plugin tools),
+   and injects read-only `searchTools()` / `describeTool()` helpers scoped to the
+   caller's mode-allowed callable tools. Turn aborts and sandbox
+   completion/timeout propagate immediately via `AbortSignal` to in-flight nested
+   tool executions and terminate the worker thread.
 5. **Production bundle assets:** `packages/agent-runtime/scripts/bundle.mjs`
    bundles `@earendil-works/pi-codemode/worker` to `chunks/codemode-worker.js`
    and copies `quickjs-wasi/quickjs.wasm` to `chunks/quickjs.wasm`, resolving

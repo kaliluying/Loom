@@ -48,7 +48,9 @@ describe("JevClassify", () => {
     const fetchMock = vi.fn<typeof fetch>(async () => successResponse());
     vi.stubGlobal("fetch", fetchMock);
     try {
-      const result = await createJevClassifierTool(API_KEY).execute(
+      const tool = createJevClassifierTool(API_KEY);
+      expect(tool.outputSchema).toBeDefined();
+      const result = await tool.execute(
         "call-1",
         params,
       );
@@ -79,6 +81,7 @@ describe("JevClassify", () => {
         },
         usage: { input: 12, output: 4, totalTokens: 16 },
       });
+      expect(result.structuredContent).toEqual(result.details);
       expect(JSON.stringify(result)).not.toContain(API_KEY);
     } finally {
       vi.unstubAllGlobals();

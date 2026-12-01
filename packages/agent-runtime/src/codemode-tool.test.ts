@@ -1,8 +1,9 @@
 import { createServer, type ServerResponse } from "node:http";
-import type { AgentEventEnvelope, UiMessage } from "@pi-desktop/shared";
+import { CODEMODE_SOURCE_GRAMMAR } from "@earendil-works/pi-codemode/source";
+import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
-import { DesktopAgentRuntime } from "./runtime.js";
+import { DesktopAgentRuntime, type PluginToolDef } from "./runtime.js";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -136,6 +137,7 @@ function createCodemodeRuntime(
       prompt: string;
       source: "builtin" | "user";
     }>;
+    pluginTools?: PluginToolDef[];
   } = {},
 ) {
   const events: AgentEventEnvelope[] = [];
@@ -157,6 +159,7 @@ function createCodemodeRuntime(
     compactionSettings: { enabled: false, reserveTokens: 0, keepRecentTokens: 0 },
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     ...(options.subagents ? { subagents: options.subagents } : {}),
+    ...(options.pluginTools ? { pluginTools: options.pluginTools } : {}),
     host: {
       call: <T>(method: string, params?: unknown) => hostCall(method, params) as Promise<T>,
       onNotification: () => () => {},
@@ -420,5 +423,129 @@ describe("Codemode sandbox execution boundary", () => {
     );
     expect(nestedDelegateEvent).toBeDefined();
     expect((nestedDelegateEvent!.event as { toolName: string }).toolName).toBe("Read");
+  });
+
+  it("exposes CODEMODE_SOURCE_GRAMMAR, structured outputs, progressive tool discovery, and max_output_tokens cap", async () => {
+    const { provider } = await startFixtureServer((_req, res) => sendResponsesReply(res));
+    const bulkPluginTools: PluginToolDef[] = Array.from({ length: 45 }, (_, index) => ({
+      name:
+        index === 44
+          ? "plugin_demo_zzz_target"
+          : `plugin_demo_bulk_tool_${String(index).padStart(2, "0")}`,
+      description:
+        index === 44
+          ? `Find structured target widgets by filter ${"y".repeat(260)}`
+          : `Bulk workspace utility number ${index} with padding description ${"x".repeat(160)}`,
+      parameters: {
+        type: "object",
+        properties: { filter: { type: "string" } },
+        required: ["filter"],
+      },
+      outputSchema: {
+        type: "object",
+        properties: {
+          count: { type: "integer" },
+          items: { type: "array", items: { type: "string" } },
+        },
+        required: ["count", "items"],
+      },
+      planSafeActions: ["read"],
+    }));
+
+    const { runtime } = createCodemodeRuntime(provider, {
+      mode: "agent",
+      pluginTools: bulkPluginTools,
+      hostCall: async (method, params) => {
+        if (method === "tools.execute") {
+          const p = params as { toolName: string };
+          if (p.toolName === "GenerateImages") {
+            return {
+              ok: true,
+              content: {
+                kind: "generated-images",
+                results: [
+                  {
+                    index: 0,
+                    status: "succeeded",
+                    path: "/tmp/generated-cat.png",
+                    mimeType: "image/png",
+                  },
+                ],
+              },
+            };
+          }
+          if (p.toolName === "plugin_demo_zzz_target") {
+            return {
+              ok: true,
+              content: {
+                content: [{ type: "text", text: "plain fallback ignored by structured tool" }],
+                structuredContent: { count: 2, items: ["alpha", "beta"] },
+              },
+            };
+          }
+        }
+        return undefined;
+      },
+    });
+
+    const cmTool = (runtime as any).agent.state.tools.find((t: any) => t.name === "codemode");
+    expect(cmTool.constrainedSampling).toEqual({
+      type: "grammar",
+      variants: { openai_lark: CODEMODE_SOURCE_GRAMMAR },
+    });
+    expect(cmTool.description).toContain("await searchTools(query)");
+    expect(cmTool.description).toContain("await describeTool(name)");
+    expect(cmTool.description).not.toContain("### `plugin_demo_zzz_target`");
+    expect(cmTool.description).toContain("results:");
+
+    const structuredResult = await cmTool.execute("cm_structured", {
+      code: [
+        'const found = await searchTools("zzz_target");',
+        'const described = await describeTool("plugin_demo_zzz_target");',
+        'const mcpData = await tools.plugin_demo_zzz_target({ filter: "all" });',
+        'const imgData = await tools.GenerateImages({ items: [{ prompt: "cat" }] });',
+        "return {",
+        "  foundCount: found.length,",
+        "  foundName: found[0]?.name,",
+        '  hasTypedSig: described?.includes("count: number") ?? false,',
+        "  mcpItems: mcpData.items,",
+        "  imgPath: imgData.results[0]?.path,",
+        "};",
+      ].join("\n"),
+    });
+    expect(structuredResult.isError).toBeUndefined();
+    const structuredText = (structuredResult.content[0] as { text: string }).text;
+    expect(structuredText).toContain('"foundCount": 1');
+    expect(structuredText).toContain('"foundName": "plugin_demo_zzz_target"');
+    expect(structuredText).toContain('"hasTypedSig": true');
+    expect(structuredText).toContain("/tmp/generated-cat.png");
+    expect(structuredText).toContain("beta");
+
+    const cappedResult = await cmTool.execute("cm_capped", {
+      code: [
+        '// @options: {"max_output_tokens": 5}',
+        'text("0123456789abcdefghijklmnopqrstuvwxyz");',
+      ].join("\n"),
+    });
+    expect((cappedResult.content[0] as { text: string }).text).toContain(
+      "[output truncated to 20 characters]",
+    );
+
+    const planRuntime = createCodemodeRuntime(provider, { mode: "plan" }).runtime;
+    const planCm = (planRuntime as any).agent.state.tools.find((t: any) => t.name === "codemode");
+    const planSearch = await planCm.execute("cm_plan_search", {
+      code: [
+        'const writeHits = await searchTools("Write");',
+        "return {",
+        '  hasWriteTool: writeHits.some((entry) => entry.name === "Write"),',
+        '  imageHits: await searchTools("GenerateImages"),',
+        '  writeDesc: await describeTool("Write"),',
+        "};",
+      ].join("\n"),
+    });
+    const planSearchText = (planSearch.content[0] as { text: string }).text;
+    expect(planSearchText).toContain('"hasWriteTool": false');
+    expect(planSearchText).toContain('"imageHits": []');
+    expect(planSearchText).toContain('"writeDesc": null');
   });
 });

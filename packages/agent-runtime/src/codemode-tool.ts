@@ -2,9 +2,11 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { validateToolArguments, type JsonObject, type JsonValue } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai";
+import { toJsonObject, toJsonValue } from "./agent-messages.js";
 import {
   CodemodeSandbox,
+  CODEMODE_SOURCE_GRAMMAR,
   loadQuickJSWasm,
   MAX_OUTPUT_CHARS,
   parseCodemodeSource,
@@ -13,7 +15,11 @@ import {
   type CodemodeTool,
   type CodemodeToolContext,
 } from "@earendil-works/pi-codemode";
-import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
+import {
+  renderToolSample,
+  renderToolSignature,
+  toCodemodeIdentifier,
+} from "@earendil-works/pi-codemode/declarations";
 import { Type } from "typebox";
 import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { isRecord } from "@pi-desktop/shared";
@@ -25,6 +31,8 @@ export const CODEMODE_DEFAULT_TIMEOUT_MS = 300_000;
 const CODEMODE_INLINE_BUDGET_CHARS = 12_000;
 const CODEMODE_MAX_NESTED_VALUE_CHARS = 256;
 const CODEMODE_PROGRESS_THROTTLE_MS = 120;
+const CHARS_PER_TOKEN = 4;
+const MAX_TOOL_SEARCH_RESULTS = 20;
 
 export const CODEMODE_EXCLUDED_TOOLS = new Set([
   CODEMODE_TOOL_NAME,
@@ -101,33 +109,6 @@ export function resolveCodemodeRuntimeAssets(): CodemodeRuntimeAssets {
   };
 }
 
-function toJsonValue(value: unknown): JsonValue {
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return value;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => toJsonValue(item));
-  }
-  if (isRecord(value)) {
-    return toJsonObject(value);
-  }
-  return null;
-}
-
-function toJsonObject(value: unknown): JsonObject {
-  if (!isRecord(value)) return {};
-  const result: JsonObject = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (entry !== undefined) {
-      result[key] = toJsonValue(entry);
-    }
-  }
-  return result;
-}
-
 function truncateCompact(value: unknown, maxChars = CODEMODE_MAX_NESTED_VALUE_CHARS): string {
   let raw: string;
   if (typeof value === "string") {
@@ -171,12 +152,93 @@ function formatJsonValue(value: unknown): string {
   }
 }
 
+function toolOutputSchema(tool: AgentTool): CodemodeJsonSchema {
+  return isRecord(tool.outputSchema)
+    ? (tool.outputSchema as CodemodeJsonSchema)
+    : TEXT_OUTPUT_SCHEMA;
+}
+
+function renderToolSampleForCodemode(tool: AgentTool): string {
+  return renderToolSample({
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.parameters as CodemodeJsonSchema,
+    outputSchema: toolOutputSchema(tool),
+  }).trim();
+}
+
+function createDiscoveryGlobals(
+  getTools: () => readonly AgentTool[],
+): CodemodeTool[] {
+  const findTool = (name: string): AgentTool | undefined => {
+    const query = name.trim();
+    if (!query) return undefined;
+    return getTools().find(
+      (tool) => tool.name === query || toCodemodeIdentifier(tool.name) === query,
+    );
+  };
+  return [
+    {
+      name: "searchTools",
+      description:
+        "Search callable workspace and MCP tools by name or description, returning matching tool names, JS identifiers, descriptions, and TypeScript signatures.",
+      spread: true,
+      signature:
+        "(query?: string): Promise<Array<{ name: string; jsName: string; description: string; signature: string }>>",
+      execute: (rawArgs) => {
+        const [queryArg] = Array.isArray(rawArgs) ? rawArgs : [rawArgs];
+        const query = typeof queryArg === "string" ? queryArg.trim().toLowerCase() : "";
+        const tokens = query.split(/\s+/).filter(Boolean);
+        const sorted = [...getTools()].sort((a, b) => a.name.localeCompare(b.name));
+        const matches: Array<{
+          name: string;
+          jsName: string;
+          description: string;
+          signature: string;
+        }> = [];
+        for (const tool of sorted) {
+          const jsName = toCodemodeIdentifier(tool.name);
+          const haystack = `${tool.name}\n${jsName}\n${tool.description ?? ""}`.toLowerCase();
+          if (tokens.length > 0 && !tokens.every((token) => haystack.includes(token))) {
+            continue;
+          }
+          matches.push({
+            name: tool.name,
+            jsName,
+            description: tool.description ?? "",
+            signature: renderToolSignature({
+              name: tool.name,
+              inputSchema: tool.parameters as CodemodeJsonSchema,
+              outputSchema: toolOutputSchema(tool),
+            }),
+          });
+          if (matches.length >= MAX_TOOL_SEARCH_RESULTS) break;
+        }
+        return matches;
+      },
+    },
+    {
+      name: "describeTool",
+      description:
+        "Return the description and TypeScript declaration for a single callable tool by name or JS identifier, or null if unavailable.",
+      spread: true,
+      signature: "(name: string): Promise<string | null>",
+      execute: (rawArgs) => {
+        const [nameArg] = Array.isArray(rawArgs) ? rawArgs : [rawArgs];
+        if (typeof nameArg !== "string") return null;
+        const tool = findTool(nameArg);
+        return tool ? renderToolSampleForCodemode(tool) : null;
+      },
+    },
+  ];
+}
+
 function renderCodemodeDescription(tools: readonly AgentTool[]): string {
   const intro = [
     "Run JavaScript that calls other workspace tools inside a sandboxed QuickJS VM.",
     "Pass raw JavaScript in `code` (not JSON, no markdown code fence), executed as an async function body where top-level `await` and `return` work. No Node APIs, filesystem, network, or timers exist inside the VM.",
-    "- `await tools.<name>({ ...args })` validates arguments, applies active mode/Host permissions, and resolves to the tool's text output (rejecting with `Error` if denied or failed). Calls still running when the script ends are aborted.",
-    "- Globals: `text(value)`, `image(dataUrlOrBlock)`, `console.log(...)`, `exit()`, `store(key, value)`, `load(key)`, and `ALL_TOOLS`.",
+    "- `await tools.<name>({ ...args })` validates arguments, applies active mode/Host permissions, and resolves to the tool's typed structured result (when available) or text output, rejecting with `Error` if denied or failed. Calls still running when the script ends are aborted.",
+    "- Globals: `text(value)`, `image(dataUrlOrBlock)`, `console.log(...)`, `exit()`, `store(key, value)`, `load(key)`, `await searchTools(query)`, `await describeTool(name)`, and `ALL_TOOLS`.",
     '- Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}`.',
   ];
 
@@ -187,12 +249,7 @@ function renderCodemodeDescription(tools: readonly AgentTool[]): string {
   for (const tool of sorted) {
     const id = toCodemodeIdentifier(tool.name);
     const heading = id === tool.name ? `### \`${id}\`` : `### \`${id}\` (\`${tool.name}\`)`;
-    const sample = renderToolSample({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: tool.parameters as CodemodeJsonSchema,
-      outputSchema: TEXT_OUTPUT_SCHEMA,
-    }).trim();
+    const sample = renderToolSampleForCodemode(tool);
     const entry = `${heading}\n${sample}`;
     if (usedChars + entry.length > CODEMODE_INLINE_BUDGET_CHARS && sections.length > 0) {
       omitted += 1;
@@ -207,13 +264,14 @@ function renderCodemodeDescription(tools: readonly AgentTool[]): string {
   }
   const omittedLine =
     omitted > 0
-      ? `\n(${omitted} additional tools are available on \`tools.*\` and \`ALL_TOOLS\`.)`
+      ? `\n(${omitted} additional tools are available on \`tools.*\` — inspect them with \`await searchTools(query)\`, \`await describeTool(name)\`, or \`ALL_TOOLS\`.)`
       : "";
   return `${intro.join("\n")}\n\n## Available tools\n${sections.join("\n\n")}${omittedLine}`;
 }
 
 function formatCodemodeContent(
   result: CodemodeResult,
+  maxOutputChars = MAX_OUTPUT_CHARS,
 ): AgentToolResult<CodemodeToolDetails>["content"] {
   const content: AgentToolResult<CodemodeToolDetails>["content"] = [];
   const header = result.ok
@@ -247,8 +305,8 @@ function formatCodemodeContent(
   }
 
   let body = parts.join("\n\n");
-  if (body.length > MAX_OUTPUT_CHARS) {
-    body = `${body.slice(0, MAX_OUTPUT_CHARS)}\n\n[output truncated to ${MAX_OUTPUT_CHARS} characters]`;
+  if (body.length > maxOutputChars) {
+    body = `${body.slice(0, maxOutputChars)}\n\n[output truncated to ${maxOutputChars} characters]`;
   }
   content.push({ type: "text", text: body });
 
@@ -283,6 +341,10 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
     label: "Codemode",
     description: renderCodemodeDescription(callableSnapshot),
     parameters: CODEMODE_PARAMETERS,
+    constrainedSampling: {
+      type: "grammar",
+      variants: { openai_lark: CODEMODE_SOURCE_GRAMMAR },
+    },
     executionMode: "sequential",
     execute: async (
       toolCallId,
@@ -300,9 +362,11 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
       }
 
       let parsedTimeoutMs: number | undefined;
+      let parsedMaxOutputTokens: number | undefined;
       try {
         const parsed = parseCodemodeSource(code);
         parsedTimeoutMs = parsed.options.timeoutMs;
+        parsedMaxOutputTokens = parsed.options.maxOutputTokens;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return {
@@ -316,10 +380,22 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
         typeof parsedTimeoutMs === "number" && Number.isFinite(parsedTimeoutMs) && parsedTimeoutMs > 0
           ? Math.min(parsedTimeoutMs, CODEMODE_DEFAULT_TIMEOUT_MS)
           : CODEMODE_DEFAULT_TIMEOUT_MS;
+      const maxOutputChars =
+        typeof parsedMaxOutputTokens === "number" &&
+        Number.isFinite(parsedMaxOutputTokens) &&
+        parsedMaxOutputTokens > 0
+          ? Math.min(Math.floor(parsedMaxOutputTokens * CHARS_PER_TOKEN), MAX_OUTPUT_CHARS)
+          : MAX_OUTPUT_CHARS;
 
-      const currentTools = options
-        .getCallableTools()
-        .filter((tool) => !CODEMODE_EXCLUDED_TOOLS.has(tool.name));
+      const getAllowedTools = () =>
+        options
+          .getCallableTools()
+          .filter(
+            (tool) =>
+              !CODEMODE_EXCLUDED_TOOLS.has(tool.name) &&
+              (!options.isToolAllowedInMode || options.isToolAllowedInMode(tool.name)),
+          );
+      const currentTools = getAllowedTools();
 
       const calls: CodemodeNestedCall[] = [];
       let callCounter = 0;
@@ -353,7 +429,7 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
         name: tool.name,
         description: tool.description,
         inputSchema: tool.parameters as CodemodeJsonSchema,
-        outputSchema: TEXT_OUTPUT_SCHEMA,
+        outputSchema: toolOutputSchema(tool),
         execute: async (rawArgs: unknown, toolCtx: CodemodeToolContext) => {
           if (signal?.aborted || toolCtx.signal.aborted) {
             throw new Error("Codemode execution was aborted.");
@@ -449,6 +525,13 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
               toolCallId,
             );
             publishProgress();
+            if (
+              tool.outputSchema !== undefined &&
+              isRecord(nestedResult) &&
+              nestedResult.structuredContent !== undefined
+            ) {
+              return toJsonValue(nestedResult.structuredContent);
+            }
             return text;
           } catch (error) {
             const durationMs = Math.max(0, Date.now() - startedAt);
@@ -480,6 +563,7 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
       const assets = resolveCodemodeRuntimeAssets();
       const sandbox = new CodemodeSandbox({
         tools: sandboxTools,
+        globals: createDiscoveryGlobals(getAllowedTools),
         timeoutMs,
         memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES,
         ...(assets.workerUrl ? { workerUrl: assets.workerUrl } : {}),
@@ -507,7 +591,7 @@ export function createCodemodeTool(options: CreateCodemodeToolOptions): AgentToo
         }
       }
 
-      const content = formatCodemodeContent(result);
+      const content = formatCodemodeContent(result, maxOutputChars);
       const details: CodemodeToolDetails = {
         calls,
         ok: result.ok,

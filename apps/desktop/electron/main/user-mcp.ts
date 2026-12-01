@@ -27,6 +27,7 @@ export type UserMcpToolDescriptor = {
   toolName: string;
   description: string;
   schema?: unknown;
+  outputSchema?: unknown;
 };
 
 /** The slice of {@link McpServerClient} this runtime drives. */
@@ -205,6 +206,7 @@ export class UserMcpRuntime {
           toolName: tool.name,
           description: tool.description ?? `${record.label} tool "${tool.name}" (MCP)`,
           schema: tool.inputSchema,
+          ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
         });
       }
     });

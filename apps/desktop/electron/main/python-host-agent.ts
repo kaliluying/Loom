@@ -52,6 +52,7 @@ type PythonHostAgentOptions = {
       description: string;
       risk?: string;
       schema?: unknown;
+      outputSchema?: unknown;
       planSafeActions?: readonly string[];
       execute: (args: unknown, ctx?: any) => Promise<unknown>;
     }>;
@@ -1194,6 +1195,7 @@ export class PythonHostAgent {
                 name: tool.fullName,
                 description: tool.description,
                 parameters: tool.schema ?? { type: "object", properties: {} },
+                ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
                 ...(tool.risk === "low" || tool.risk === "medium" || tool.risk === "high"
                   ? { risk: tool.risk }
                   : {}),
@@ -1204,6 +1206,7 @@ export class PythonHostAgent {
               mcpServerId: tool.serverId,
               description: tool.description,
               parameters: tool.schema ?? { type: "object", properties: {} },
+              ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
             })),
           ],
           commandShell: {

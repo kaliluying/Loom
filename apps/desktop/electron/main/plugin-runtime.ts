@@ -1941,6 +1941,7 @@ export class PluginRuntime {
           description?: string;
           risk?: string;
           schema?: unknown;
+          outputSchema?: unknown;
           planSafeActions?: unknown;
         };
         const name = String(descriptor.name ?? "");
@@ -1951,6 +1952,12 @@ export class PluginRuntime {
           descriptor.schema,
           name,
         );
+        const outputSchema =
+          typeof descriptor.outputSchema === "object" &&
+          descriptor.outputSchema !== null &&
+          !Array.isArray(descriptor.outputSchema)
+            ? descriptor.outputSchema
+            : undefined;
         this.tools.set(fullName, {
           fullName,
           pluginId,
@@ -1958,6 +1965,7 @@ export class PluginRuntime {
           description: String(descriptor.description ?? ""),
           risk: descriptor.risk,
           schema: descriptor.schema,
+          ...(outputSchema !== undefined ? { outputSchema } : {}),
           planSafeActions,
           execute: async (toolArgs, ctx) => {
             // Plan/Goal mode only allows declared plan-safe actions. The
@@ -3076,6 +3084,7 @@ export class PluginRuntime {
           // Remote code the desktop cannot inspect; never silently auto-approved.
           risk: "medium",
           schema: tool.inputSchema,
+          ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
           execute: async (toolArgs, ctx) => this.mcpCalls.run(
             ctx?.sessionId,
             (signal) => client.callTool(tool.name, toolArgs, signal),

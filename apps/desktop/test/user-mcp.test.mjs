@@ -699,3 +699,49 @@ test("custom timeoutSeconds overrides default connect and call timeouts on clien
   assert.equal(createdConfig.callTimeoutMs, 100_000);
   assert.equal(createdConfig.discoveryTimeoutMs, 45_000);
 });
+
+test("tools/list outputSchema forwards onto UserMcpToolDescriptor", async (t) => {
+  const schema = {
+    type: "object",
+    properties: { count: { type: "integer" } },
+    required: ["count"],
+  };
+  const fetchImpl = async (_url, options) => {
+    const message = JSON.parse(options.body);
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    const result =
+      message.method === "initialize"
+        ? { protocolVersion: message.params.protocolVersion, capabilities: {} }
+        : {
+            tools: [
+              {
+                name: "stats",
+                description: "Stats lookup",
+                inputSchema: { type: "object", properties: {} },
+                outputSchema: schema,
+              },
+            ],
+          };
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const rt = new UserMcpRuntime({
+    createClient: (config) => new McpServerClient({ ...config, assertUrlAllowed: () => {}, fetchImpl }),
+    connectTimeoutMs: 5_000,
+    callTimeoutMs: 5_000,
+  });
+  t.after(() => rt.disposeAll());
+  rt.setRecords([
+    stubRecord("/unused", {
+      transport: "http",
+      command: undefined,
+      args: undefined,
+      url: "https://mcp.example.test/mcp",
+    }),
+  ]);
+  const tools = await rt.toolsForProject("/repo");
+  assert.equal(tools.length, 1);
+  assert.deepEqual(tools[0].outputSchema, schema);
+});

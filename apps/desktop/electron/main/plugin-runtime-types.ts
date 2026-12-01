@@ -34,6 +34,7 @@ export type RegisteredPluginTool = {
   description: string;
   risk?: string;
   schema?: unknown;
+  outputSchema?: unknown;
   /**
    * Action names that may run in Plan or Goal mode. Omitted or empty
    * means the tool is hidden from the model in those modes (ADR 0211).

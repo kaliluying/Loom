@@ -34,7 +34,11 @@ import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
-import { CODEMODE_EXCLUDED_TOOLS, CODEMODE_TOOL_NAME, createCodemodeTool } from "./codemode-tool.js";
+import {
+  CODEMODE_EXCLUDED_TOOLS,
+  CODEMODE_TOOL_NAME,
+  createCodemodeTool,
+} from "./codemode-tool.js";
 import { orderSystemRows, SystemTranscriptJournal } from "./system-transcript-journal.js";
 import {
   buildEnterModeTool,
@@ -52,7 +56,11 @@ import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import { isValidToolCall, recoverMalformedToolCalls } from "./tool-call-recovery.js";
-import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
+import {
+  imageGenerationDescription,
+  imageGenerationOutputSchema,
+  imageGenerationParameters,
+} from "./image-generation/tool.js";
 import {
   delegateWorktreeNote,
   isolatedWorkspaceGuidance,
@@ -459,6 +467,8 @@ export type PluginToolDef = {
   description?: string;
   /** JSON schema for arguments (manifest agentTools[].schema). */
   parameters?: unknown;
+  /** Optional JSON schema for `structuredContent` returned by MCP/plugin tools. */
+  outputSchema?: unknown;
   /** Declared plugin risk, when the plugin supplied a bounded value. */
   risk?: Risk;
   /**
@@ -2772,6 +2782,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         const imageBlocks: Array<{ type: "image"; data: string; mimeType: string }> = [];
         let text: string;
         let details: unknown = rawContent;
+        let structuredContent: ReturnType<typeof toJsonValue> | undefined;
         const vision = visionFromModelConfig(this.provider.modelConfig);
         // Collect image blocks from a content-block array; only well-formed
         // image entries ({ type, data, mimeType }) are accepted.
@@ -2822,6 +2833,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             textParts.join("\n") ||
             JSON.stringify(withoutInlineBinary(rawContent), null, 2);
           details = { ...rawContent, imageCount: imageBlocks.length };
+          if (rawContent.structuredContent !== undefined) {
+            structuredContent = toJsonValue(rawContent.structuredContent);
+          }
         } else if (isRecord(rawContent) && Array.isArray(rawContent.images)) {
           text =
             typeof rawContent.text === "string"
@@ -2855,6 +2869,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           };
         } else {
           text = JSON.stringify(rawContent, null, 2);
+          if (
+            toolName === "GenerateImages" &&
+            isRecord(rawContent) &&
+            rawContent.kind === "generated-images"
+          ) {
+            structuredContent = toJsonValue(rawContent);
+          }
         }
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write
@@ -2871,6 +2892,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return {
           content: [{ type: "text", text }, ...imageBlocks],
           details,
+          ...(structuredContent !== undefined ? { structuredContent } : {}),
           ...(terminateAfterMutationFailure ? { terminate: true } : {}),
           isError: result.isError === true || result.ok === false,
         };
@@ -2882,6 +2904,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         parameters: Type.Object(
           scheduledToolParameters[toolName] ?? parameters[toolName] ?? { command: Type.String() },
         ),
+        ...(toolName === "GenerateImages" ? { outputSchema: imageGenerationOutputSchema } : {}),
         // Normalizing here, above the write lock, means every consumer below
         // this line — the lock key, the host call, the transcript record — sees
         // canonical argument names only (D273).
@@ -3023,6 +3046,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         description,
         parameters: (def.parameters ??
           Type.Object({})) as AgentTool["parameters"],
+        ...(isRecord(def.outputSchema)
+          ? { outputSchema: def.outputSchema as AgentTool["outputSchema"] }
+          : {}),
         executionMode: "sequential" as const,
         execute: exec(def.name).execute,
       };

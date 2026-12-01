@@ -38,6 +38,7 @@ export type McpTool = {
   name: string;
   description?: string;
   inputSchema?: unknown;
+  outputSchema?: unknown;
 };
 
 export type JsonRpcMessage = {
@@ -762,6 +763,11 @@ export class McpServerClient {
           name,
           description: typeof raw.description === "string" ? raw.description : undefined,
           inputSchema: raw.inputSchema,
+          ...(typeof raw.outputSchema === "object" &&
+          raw.outputSchema !== null &&
+          !Array.isArray(raw.outputSchema)
+            ? { outputSchema: raw.outputSchema }
+            : {}),
         });
       }
       const next = result?.nextCursor;

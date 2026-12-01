@@ -766,6 +766,7 @@ export function createSessionLaunchRuntime({
               name: tool.fullName,
               description: tool.description,
               parameters: tool.schema ?? { type: "object", properties: {} },
+              ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
               ...(tool.risk === "low" || tool.risk === "medium" || tool.risk === "high"
                 ? { risk: tool.risk as Risk }
                 : {}),
@@ -780,6 +781,7 @@ export function createSessionLaunchRuntime({
             mcpServerId: tool.serverId,
             description: tool.description,
             parameters: tool.schema ?? { type: "object", properties: {} },
+            ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
           })),
         ],
         // Plugin skills (D174): only the catalog crosses to the sidecar; the
