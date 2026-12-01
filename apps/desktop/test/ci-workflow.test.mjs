@@ -11,7 +11,6 @@ const [
   i18nPackageSource,
   pluginSdkPackageSource,
   sharedPackageSource,
-  releaseMacScriptSource,
   releaseAsarScriptSource,
 ] = await Promise.all([
   read("../../../.github/workflows/ci.yml"),
@@ -20,7 +19,6 @@ const [
   read("../../../packages/i18n/package.json"),
   read("../../../packages/plugin-sdk/package.json"),
   read("../../../packages/shared/package.json"),
-  read("../../../scripts/release-macos.sh"),
   read("../../../scripts/export-linux-asar.mjs"),
 ]);
 
@@ -96,84 +94,16 @@ test("the Linux and macOS package configs support target architectures cleanly",
   );
 });
 
-test("the signed local macOS lane selects the native runner architecture", () => {
-  assert.match(releaseMacScriptSource, /DEFAULT_MAC_ARCH/);
-  assert.match(releaseMacScriptSource, /MAC_ARCH="\$\{MAC_ARCH:-\$DEFAULT_MAC_ARCH\}"/);
-  assert.match(releaseMacScriptSource, /must match the host/);
-  assert.match(releaseMacScriptSource, /electron-builder --mac "--\$\{MAC_ARCH\}"/);
-  assert.match(releaseMacScriptSource, /XingYu Liu \(DUV63RKYTW\)/);
-  assert.match(
-    releaseMacScriptSource,
-    /MAC_SIGNING_IDENTITY="\$\{MAC_SIGNING_IDENTITY#Developer ID Application: \}"/,
-    "the local lane strips the prefix electron-builder rejects",
-  );
-  assert.doesNotMatch(
-    releaseMacScriptSource,
-    /-c\.(?:dmg|zip)\.artifactName/,
-    "the signed local macOS lane uses the shared artifact naming config",
-  );
-  // The local lane documents itself as Developer ID + mandatory
-  // notarization, so it must pass both flags and must not publish.
-  assert.match(releaseMacScriptSource, /-c\.mac\.notarize=true/);
-  assert.match(releaseMacScriptSource, /-c\.mac\.forceCodeSigning=true/);
-  assert.match(releaseMacScriptSource, /--publish never/);
-  assert.doesNotMatch(
-    releaseMacScriptSource,
-    /DEBUG="\$\{DEBUG:-[^}]*electron-builder/,
-    "the local lane must not enable builder-util's executing debug line",
-  );
-  assert.match(
-    releaseMacScriptSource,
-    /node scripts\/macos-signing-watchdog\.mjs --label "release-macos-\$\{MAC_ARCH\}" --/,
-    "the local signed macOS lane runs under the signing watchdog",
-  );
-  assert.match(
-    releaseMacScriptSource,
-    /node scripts\/macos-bundle-inventory\.mjs apps\/desktop\/release/,
-  );
-  // The DMG is submitted, stapled, and validated once, and the release is
-  // verified exactly once.
-  assert.match(
-    releaseMacScriptSource,
-    /scripts\/notarize-and-staple-macos-release-dmg\.sh apps\/desktop\/release/,
-  );
-  assert.equal(
-    (releaseMacScriptSource.match(/scripts\/verify-macos-release\.sh/g) ?? []).length,
-    1,
-    "the local signed macOS lane verifies the release exactly once",
-  );
-  assert.doesNotMatch(releaseMacScriptSource, /scripts\/staple-macos-release-dmg\.sh/);
-});
-
-/**
- * The regression that broke the local signed lane: a rewrite replaced the
- * electron-builder flags with two commands but kept the line continuation, so
- * one command became a positional argument while the other still pointed at a
- * deleted script. Every script path either lane references must exist.
- */
-test("the local macOS lane only references scripts that exist", async () => {
-  const referenced = new Set();
-  for (const match of releaseMacScriptSource.matchAll(/(?<![\w./-])scripts\/[A-Za-z0-9._-]+\.(?:sh|mjs)/g)) {
-    referenced.add(match[0]);
-  }
-  assert.ok(referenced.size >= 4, "the local macOS lane references its scripts");
-  const missing = [];
-  for (const relPath of referenced) {
-    try {
-      await access(new URL(`../../../${relPath}`, import.meta.url));
-    } catch {
-      missing.push(relPath);
-    }
-  }
-  assert.deepEqual(missing, []);
-});
-
-test("removed GitHub Actions release/package/mirror workflows stay absent", async () => {
-  for (const workflowFile of [
+test("removed GitHub Actions release/package/mirror workflows and signing scripts stay absent", async () => {
+  for (const removedFile of [
     "../../../.github/workflows/release.yml",
     "../../../.github/workflows/linux-package.yml",
     "../../../.github/workflows/mirror-to-cnb.yml",
+    "../../../scripts/release-macos.sh",
+    "../../../scripts/macos-signing-watchdog.mjs",
+    "../../../scripts/notarize-and-staple-macos-release-dmg.sh",
+    "../../../scripts/verify-macos-release.sh",
   ]) {
-    await assert.rejects(access(new URL(workflowFile, import.meta.url)), { code: "ENOENT" });
+    await assert.rejects(access(new URL(removedFile, import.meta.url)), { code: "ENOENT" });
   }
 });
