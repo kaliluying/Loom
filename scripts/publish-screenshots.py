@@ -50,17 +50,11 @@ SCENES = (
     "panel-review",
     "panel-browser",
     "panel-files",
-    "panel-menu",
     # Destinations
-    "pulls-live",
-    "dark-pulls",
     "project-archive-live",
     "dark-project-archive",
     "scheduled-live",
-    # Notifications and toasts
-    "notifications-light",
-    "notifications-dark",
-    "notifications-narrow",
+    # Toasts
     "toasts-light",
     "toasts-dark",
     # Global search
@@ -91,19 +85,27 @@ SCENES = (
     "dark-settings",
     "settings-models",
     "settings-extensions",
-    "settings-extensions-custom",
     # Dark home is grouped with the home scenes on the page.
     "dark-home",
 )
 
-# Gallery scene -> README file stem. The Chinese README reads the ".zh" variant.
+# Capture scene -> (English README filename, Chinese README filename).
 README_SHOTS = {
-    "home-light": "home",
-    "minimap": "conversation",
-    "plugins-market": "marketplace",
-    "model-menu": "models",
-    "settings-live": "basics",
+    "review-rows-dark": ("home.webp", "home_zh.webp"),
+    "delegation-cards-dark": ("delegation_dark_en.webp", "delegation_dark_zh.webp"),
+    "delegation-cards": ("delegation_light_en.webp", "delegation_light_zh.webp"),
+    "minimap": ("chat_en.webp", "chat_zh.webp"),
+    "model-menu": ("model_en.webp", "model_zh.webp"),
+    "plugins-market": ("plugins_en.webp", "plugins_zh.webp"),
+    "settings-provider-dialog": ("addmodel_en.webp", "addmodel_zh.webp"),
 }
+
+
+def resize_webp(source_path: Path, target_path: Path) -> None:
+    frame = Image.open(source_path).convert("RGB")
+    height = round(frame.height * TARGET_WIDTH / frame.width)
+    frame = frame.resize((TARGET_WIDTH, height), Image.LANCZOS)
+    frame.save(target_path, "WEBP", quality=QUALITY, method=6)
 
 
 def publish(source: Path, locale: str) -> int:
@@ -111,26 +113,22 @@ def publish(source: Path, locale: str) -> int:
     gallery.mkdir(parents=True, exist_ok=True)
     README_ROOT.mkdir(parents=True, exist_ok=True)
 
-    missing = [scene for scene in SCENES if not (source / f"pi-{scene}.png").exists()]
+    required = tuple(dict.fromkeys((*SCENES, *README_SHOTS.keys())))
+    missing = [scene for scene in required if not (source / f"pi-{scene}.png").exists()]
     if missing:
         print(f"missing {len(missing)} scene(s) in {source}: {', '.join(missing)}")
         return 1
 
     for scene in SCENES:
-        frame = Image.open(source / f"pi-{scene}.png").convert("RGB")
-        height = round(frame.height * TARGET_WIDTH / frame.width)
-        frame = frame.resize((TARGET_WIDTH, height), Image.LANCZOS)
-        frame.save(gallery / f"{scene}.webp", "WEBP", quality=QUALITY, method=6)
-        stem = README_SHOTS.get(scene)
-        if stem:
-            suffix = "" if locale == "en" else f".{locale}"
-            frame.save(
-                README_ROOT / f"{stem}{suffix}.webp", "WEBP", quality=QUALITY, method=6
-            )
+        resize_webp(source / f"pi-{scene}.png", gallery / f"{scene}.webp")
+
+    locale_index = 0 if locale == "en" else 1
+    for scene, names in README_SHOTS.items():
+        resize_webp(source / f"pi-{scene}.png", README_ROOT / names[locale_index])
 
     published = sorted(gallery.glob("*.webp"))
     total = sum(path.stat().st_size for path in published)
-    print(f"{locale}: {len(published)} gallery frames, {total / 1e6:.2f} MB")
+    print(f"{locale}: {len(SCENES)} refreshed gallery frames ({len(published)} total, {total / 1e6:.2f} MB)")
     print(f"{locale}: {len(README_SHOTS)} README frames in {README_ROOT.relative_to(ROOT)}")
     return 0
 

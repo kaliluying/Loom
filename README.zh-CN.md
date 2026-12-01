@@ -110,16 +110,16 @@ SQLite 持久化、工作区路径锁、系统钥匙串凭据以及 `允许 / �
 <tr>
 <td width="50%">
 
-<img src="docs/image/readme/session-orchestrator-overview.png" alt="Session Orchestrator" />
+<img src="docs/image/readme/delegation_dark_zh.webp" alt="Subagent 委派编排（深色）" />
 
-<p align="center"><sub>在父会话中并行编排多个 Worker Session</sub></p>
+<p align="center"><sub>在父会话中并行调度多个 Subagent 子任务</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/image/readme/session-orchestrator-worker.png" alt="Worker Session" />
+<img src="docs/image/readme/delegation_light_zh.webp" alt="Subagent 委派编排（浅色）" />
 
-<p align="center"><sub>每个 Worker 都是完整、可直接点开查看的 loom 会话</sub></p>
+<p align="center"><sub>独立子上下文执行后回传状态与审阅结果</sub></p>
 
 </td>
 </tr>
@@ -152,14 +152,14 @@ SQLite 持久化、工作区路径锁、系统钥匙串凭据以及 `允许 / �
 <tr>
 <td width="50%">
 
-<img src="docs/image/readme/chat_zh.png" alt="loom 会话界面" />
+<img src="docs/image/readme/chat_zh.webp" alt="loom 会话界面" />
 
 <p align="center"><sub>带滚动条缩略导航与右侧工作区的持久化会话</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/image/readme/model_zh.png" alt="loom 模型选择" />
+<img src="docs/image/readme/model_zh.webp" alt="loom 模型选择" />
 
 <p align="center"><sub>在会话内随时切换模型与推理等级</sub></p>
 
@@ -168,14 +168,14 @@ SQLite 持久化、工作区路径锁、系统钥匙串凭据以及 `允许 / �
 <tr>
 <td width="50%">
 
-<img src="docs/image/readme/plugins_zh.png" alt="loom 插件市场" />
+<img src="docs/image/readme/plugins_zh.webp" alt="loom 插件市场" />
 
 <p align="center"><sub>既扩展 Agent 工具也扩展桌面界面的插件体系</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/image/readme/addmodel_zh.png" alt="loom 模型接入" />
+<img src="docs/image/readme/addmodel_zh.webp" alt="loom 模型接入" />
 
 <p align="center"><sub>接入云端厂商、兼容接口、自定义网关或本地模型</sub></p>
 

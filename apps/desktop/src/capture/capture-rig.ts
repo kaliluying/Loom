@@ -135,7 +135,7 @@ export function installCaptureRig(): CaptureRig {
         ["user", "分组标题的字号再小一点"],
         [
           "assistant",
-          "已把分组标题从 `--text-sm` 调整为 `--text-2xs`，同时收紧了上下间距，现在与 PI-Desktop 的密度一致。",
+          "已把分组标题从 `--text-sm` 调整为 `--text-2xs`，同时收紧了上下间距，现在与 loom 的密度一致。",
         ],
         ["user", "最后跑一遍检查"],
         [
@@ -1050,7 +1050,7 @@ export function installCaptureRig(): CaptureRig {
         const base = (ws.name || ws.path.split(/[\/]/).filter(Boolean).pop() || "").trim();
         if (base.length > 0 && base.length < 12) {
           useAppStore.setState({
-            workspace: { ...ws, name: "PI-Desktop" },
+            workspace: { ...ws, name: "loom-workspace" },
           });
         }
       }

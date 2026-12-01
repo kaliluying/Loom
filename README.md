@@ -110,16 +110,16 @@ Built on `@earendil-works/pi-codemode`, **loom** lets agents execute multi-step 
 <tr>
 <td width="50%">
 
-<img src="docs/image/readme/session-orchestrator-overview.png" alt="Session Orchestrator" />
+<img src="docs/image/readme/delegation_dark_en.webp" alt="Subagent Delegation (Dark)" />
 
-<p align="center"><sub>Coordinate multiple Worker Sessions from a parent session</sub></p>
+<p align="center"><sub>Parallel Subagent delegation inside a parent session</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/image/readme/session-orchestrator-worker.png" alt="Worker Session" />
+<img src="docs/image/readme/delegation_light_en.webp" alt="Subagent Delegation (Light)" />
 
-<p align="center"><sub>Every Worker remains a full, inspectable loom session</sub></p>
+<p align="center"><sub>Isolated child runs report status and diffs back cleanly</sub></p>
 
 </td>
 </tr>
@@ -152,14 +152,14 @@ No mandatory loom account and no mandatory cloud relay.
 <tr>
 <td width="50%">
 
-<img src="docs/image/readme/chat_en.png" alt="loom Session" />
+<img src="docs/image/readme/chat_en.webp" alt="loom Session" />
 
 <p align="center"><sub>Persistent sessions with transcript minimap and Work Panel</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/image/readme/model_en.png" alt="loom Model Selection" />
+<img src="docs/image/readme/model_en.webp" alt="loom Model Selection" />
 
 <p align="center"><sub>Switch models and reasoning effort inside any session</sub></p>
 
@@ -168,14 +168,14 @@ No mandatory loom account and no mandatory cloud relay.
 <tr>
 <td width="50%">
 
-<img src="docs/image/readme/plugins_en.png" alt="loom Plugins" />
+<img src="docs/image/readme/plugins_en.webp" alt="loom Plugins" />
 
 <p align="center"><sub>Plugins and Marketplace extending both the agent and desktop UI</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/image/readme/addmodel_en.png" alt="loom Providers" />
+<img src="docs/image/readme/addmodel_en.webp" alt="loom Providers" />
 
 <p align="center"><sub>Connect cloud providers, custom gateways, or local servers</sub></p>
 
