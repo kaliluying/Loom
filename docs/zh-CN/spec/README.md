@@ -60,11 +60,10 @@ docs/spec/
 1.`00-baseline.md`
 2.`02-architecture/01-architecture.md`
 3.`02-architecture/07-python-host-vertical-slice.md`
-4. `03-runtime/05-host-core-rust.md`（历史记录）
-5.`03-runtime/02-agent-runtime.md`
-6.`03-runtime/01-ipc-protocol.md`
-7.`03-runtime/11-provider-model-system.md`
-8.`07-plugins/01-plugin-system.md`
+4.`03-runtime/02-agent-runtime.md`
+5.`03-runtime/01-ipc-protocol.md`
+6.`03-runtime/11-provider-model-system.md`
+7.`07-plugins/01-plugin-system.md`
 
 ### 插件作者
 1. [`../plugin-development.md`](/zh-CN/plugin-development)

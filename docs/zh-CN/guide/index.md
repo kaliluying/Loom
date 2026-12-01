@@ -11,7 +11,6 @@ PI-Desktop 是一个本地优先的 AI 编程代理桌面客户端。它让工�
 
 | 你想了解… | 从这里开始 |
 |---|---|
-| 应用界面长什么样 | [界面截图](screenshots.md) |
 | 如何运行周期任务 | [定时任务](automations.md) |
 | 如何添加 MCP 目录并填写密钥 | [MCP 市场](mcp-market.md) |
 | 当前交付了什么 | [产品范围](../spec/01-product/01-product-scope.md) |

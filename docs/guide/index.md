@@ -13,7 +13,6 @@ inspectable while still making everyday coding work feel direct.
 
 | If you want to… | Start with |
 |---|---|
-| See what the app looks like | [Screens](screenshots.md) |
 | Run recurring local tasks | [Scheduled tasks](automations.md) |
 | Add an MCP catalog and its key | [MCP market](mcp-market.md) |
 | Understand what is shipped | [Product scope](../spec/01-product/01-product-scope.md) |

@@ -13,8 +13,7 @@ pnpm docs:check
 
 - `spec/` and `adr/` are the English source of truth; `zh-CN/` mirrors
   `spec/` and `guide/` path for path and is checked by `pnpm docs:check`.
-- `public/` holds static assets embedded by the repository READMEs and guides
-  (`readme/` shots, gallery `screenshots/`).
+- `public/` holds static assets embedded by the repository READMEs (`readme/` shots).
 
 ## Entry points
 

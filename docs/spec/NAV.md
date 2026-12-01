@@ -99,14 +99,3 @@
 
 ## ADR
 - [../adr/README.md](../adr/README.md)
-
-## Retired features and architecture
-
-- [05-remote-agent-control.md](02-architecture/05-remote-agent-control.md) (retired)
-- [Historical Rust storage](03-runtime/04-data-storage.md)
-- [05-host-core-rust.md](03-runtime/05-host-core-rust.md)
-- [06-host-rpc-protocol.md](03-runtime/06-host-rpc-protocol.md)
-- [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md) (retired)
-- [Cloud sync retirement](03-runtime/22-config-sync.md)
-- [Remote control security](05-security/02-remote-control-security.md)
-- [Remote control rollout](06-delivery/07-remote-control-rollout.md)

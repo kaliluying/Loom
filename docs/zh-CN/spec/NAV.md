@@ -102,14 +102,3 @@
 
 ## ADR
 - [../adr/README.md](/adr/README)
-
-## 已退役的功能与架构
-
-- [05-remote-agent-control.md](/zh-CN/spec/02-architecture/05-remote-agent-control)（已退役）
-- [Rust 历史存储](/zh-CN/spec/03-runtime/04-data-storage)
-- [05-host-core-rust.md](/zh-CN/spec/03-runtime/05-host-core-rust)
-- [06-host-rpc-protocol.md](/zh-CN/spec/03-runtime/06-host-rpc-protocol)
-- [19-remote-agent-control-protocol.md](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol)（已退役）
-- [云同步退役](/zh-CN/spec/03-runtime/22-config-sync)
-- [远程控制安全](/zh-CN/spec/05-security/02-remote-control-security)
-- [远程控制发布](/zh-CN/spec/06-delivery/07-remote-control-rollout)

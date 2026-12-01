@@ -16,7 +16,6 @@
 
 [使用文档](docs/zh-CN/guide/index.md) ·
 [插件开发](docs/plugin-development.md) ·
-[界面预览](docs/zh-CN/guide/screenshots.md) ·
 [架构说明](docs/zh-CN/spec/02-architecture/01-architecture.md) ·
 [English](README.md)
 
@@ -183,12 +182,6 @@ SQLite 持久化、工作区路径锁、系统钥匙串凭据以及 `允许 / �
 </tr>
 </table>
 
-<div align="center">
-
-**[查看更多界面截图 →](docs/zh-CN/guide/screenshots.md)**
-
-</div>
-
 ---
 
 ## 架构与 Pi 底座
@@ -255,7 +248,7 @@ pnpm check:release-docs
 
 ## 文档与参与贡献
 
-- [使用指南](docs/zh-CN/guide/index.md) · [插件开发指南](docs/plugin-development.md) · [界面预览](docs/zh-CN/guide/screenshots.md)
+- [使用指南](docs/zh-CN/guide/index.md) · [插件开发指南](docs/plugin-development.md)
 - [架构总览](docs/zh-CN/spec/02-architecture/01-architecture.md) · [规格文档索引](docs/zh-CN/spec/README.md) · [ADR 索引](docs/adr/README.md)
 - [端到端测试计划](docs/zh-CN/spec/06-delivery/04-e2e-test-plan.md) · [发布手册](docs/spec/06-delivery/06-release-runbook.md) · [AGENTS.md](AGENTS.md)
 

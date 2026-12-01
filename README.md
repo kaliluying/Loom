@@ -16,7 +16,6 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 [Documentation](docs/guide/index.md) ·
 [Plugin Guide](docs/plugin-development.md) ·
-[Screenshots](docs/guide/screenshots.md) ·
 [Architecture](docs/spec/02-architecture/01-architecture.md) ·
 [简体中文](README.zh-CN.md)
 
@@ -183,12 +182,6 @@ No mandatory loom account and no mandatory cloud relay.
 </tr>
 </table>
 
-<div align="center">
-
-**[Explore more screenshots →](docs/guide/screenshots.md)**
-
-</div>
-
 ---
 
 ## Architecture & Pi Foundation
@@ -255,7 +248,7 @@ pnpm check:release-docs
 
 ## Documentation & Contributing
 
-- [User Guide](docs/guide/index.md) · [Plugin Development](docs/plugin-development.md) · [Screenshots](docs/guide/screenshots.md)
+- [User Guide](docs/guide/index.md) · [Plugin Development](docs/plugin-development.md)
 - [Architecture Overview](docs/spec/02-architecture/01-architecture.md) · [Specification Index](docs/spec/README.md) · [ADR Index](docs/adr/README.md)
 - [E2E Test Plan](docs/spec/06-delivery/04-e2e-test-plan.md) · [Release Runbook](docs/spec/06-delivery/06-release-runbook.md) · [AGENTS.md](AGENTS.md)
 
