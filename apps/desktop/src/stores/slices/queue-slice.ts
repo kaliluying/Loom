@@ -76,6 +76,7 @@ export function createQueueSlice({
   | "steerPrompt"
 > {
   const queuedDrafts = new Map<string, ComposerDraftSnapshot>();
+  const editsInFlight = new Set<string>();
   const pendingSubmissions = new Set<string>();
 
   function toQueuedPrompt(entry: QueuedTurnSummary): QueuedPrompt {
@@ -121,22 +122,6 @@ export function createQueueSlice({
       if (merged.length === 0) delete next[sessionId];
       else next[sessionId] = merged;
       return { queuedPrompts: next };
-    });
-  }
-
-  /** Only acknowledged rows have a Host id that can actually be removed. */
-  function detachQueuedPrompt(sessionId: string, promptId: string): void {
-    if (promptId.startsWith("pending:")) return;
-    set((state) => ({
-      queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId),
-    }));
-    queuedDrafts.delete(promptId);
-    void api.removeQueuedPrompt(promptId).catch((error) => {
-      get().showToast(
-        error instanceof Error ? error.message : String(error),
-        { variant: "error" },
-      );
-      void get().refreshQueuedPrompts(sessionId);
     });
   }
 
@@ -220,7 +205,7 @@ export function createQueueSlice({
     },
 
     /** Return one waiting row to the composer as an editable draft. */
-    editQueuedPrompt: (promptId) => {
+    editQueuedPrompt: async (promptId) => {
       const sessionId = get().activeSessionId;
       if (!sessionId) return;
       const item = queuedPromptForSession(
@@ -231,17 +216,30 @@ export function createQueueSlice({
       if (!item || isPendingQueuedPrompt(item) || isPromotedQueuedPrompt(item)) {
         return;
       }
+      if (editsInFlight.has(promptId)) return;
+      editsInFlight.add(promptId);
+      try {
+        await api.removeQueuedPrompt(promptId);
+      } catch (error) {
+        const conflict = error instanceof Error && "code" in error && error.code === "CONFLICT";
+        get().showToast(conflict ? i18n.t("chat.queuedPromptAlreadyStarted") :
+          error instanceof Error ? error.message : String(error), { variant: "error" });
+        await get().refreshQueuedPrompts(sessionId);
+        return;
+      } finally {
+        editsInFlight.delete(promptId);
+      }
       // `item.content` is token-stripped; the row's captured draft is the text
       // and the inline file references the user actually wrote.
-      const restored: ComposerPrefill = {
-        sessionId,
-        text: item.draft.text,
-        fileReferences: item.draft.fileReferences.map((reference) => ({
-          ...reference,
-        })),
-      };
-      detachQueuedPrompt(sessionId, promptId);
-      set({ composerPrefill: restored });
+      set((state) => ({
+        queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId),
+        composerPrefill: {
+          sessionId,
+          text: item.draft.text,
+          fileReferences: item.draft.fileReferences.map((reference) => ({ ...reference })),
+        },
+      }));
+      queuedDrafts.delete(promptId);
     },
 
     /** Move one waiting row past its neighbour; promoted rows stay locked. */

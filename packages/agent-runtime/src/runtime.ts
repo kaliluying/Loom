@@ -8429,6 +8429,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.hostCloseUnsubscribe = undefined;
     this.agent.abort();
     this.providerRetryAbort?.abort();
+    // agent.abort() can miss a tool still inside tools.execute. Same walk as abort().
+    for (const abortTool of [...this.activeToolAborts]) abortTool();
     this.cleanupActiveToolProgress();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();

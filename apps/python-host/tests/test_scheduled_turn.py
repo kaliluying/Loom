@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -106,6 +107,52 @@ def test_scheduled_task_crud_and_validation():
         # Delete task
         assert store.delete_scheduled_task(task["id"]) is True
         assert store.get_scheduled_task(task["id"]) is None
+
+
+def test_update_rejects_corrupt_scheduled_config_without_writing():
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        store = HostStore(root / "host.sqlite", now_ms=lambda: 1900000000000)
+        task = store.create_scheduled_task({"prompt": "Keep me", "cadence": "manual"})
+        with sqlite3.connect(root / "host.sqlite") as connection:
+            connection.execute(
+                "UPDATE scheduled_tasks SET config_json = ? WHERE id = ?",
+                ("not-json", task["id"]),
+            )
+        with pytest.raises(ValueError, match="corrupt"):
+            store.update_scheduled_task({"id": task["id"], "title": "Renamed"})
+        with sqlite3.connect(root / "host.sqlite") as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT title, config_json FROM scheduled_tasks WHERE id = ?",
+                (task["id"],),
+            ).fetchone()
+        assert row["title"] != "Renamed"
+        assert row["config_json"] == "not-json"
+
+
+def test_reschedule_leaves_corrupt_scheduled_config_untouched():
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        store = HostStore(root / "host.sqlite", now_ms=lambda: 1900000000000)
+        task = store.create_scheduled_task({
+            "prompt": "Keep me",
+            "cadence": "hourly",
+            "schedule": {"hour": 0, "minute": 0, "weekday": 0},
+        })
+        with sqlite3.connect(root / "host.sqlite") as connection:
+            connection.execute(
+                "UPDATE scheduled_tasks SET config_json = ? WHERE id = ?",
+                ("not-json", task["id"]),
+            )
+        store.reschedule_task(task["id"], 1900000000000)
+        with sqlite3.connect(root / "host.sqlite") as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT config_json FROM scheduled_tasks WHERE id = ?",
+                (task["id"],),
+            ).fetchone()
+        assert row["config_json"] == "not-json"
 
 
 def test_legacy_scheduled_tasks_import_is_idempotent():

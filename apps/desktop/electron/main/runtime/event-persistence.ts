@@ -437,7 +437,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       .catch((e) =>
         logger.app("persistence", "warn", "tool message persistence enqueue failed", {
           sessionId: envelope.sessionId,
-          toolCallId: (event as any).toolCallId,
+          toolCallId: event.toolCallId,
           data: String(e),
         }),
       );

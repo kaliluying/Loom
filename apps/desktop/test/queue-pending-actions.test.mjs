@@ -196,7 +196,7 @@ test("pending queue actions stay locked until admission succeeds", async (t) => 
         await slice.refreshQueuedPrompts("session-a");
         assert.ok(renderButtons().every((button) => !/ disabled=""/.test(button)), "acknowledged row actions unlock");
         assert.ok(renderButtons().every((button) => !button.includes("common.saving")), "saving labels clear after acknowledgement");
-        slice[action]("durable-turn");
+        await slice[action]("durable-turn");
         await slice.refreshQueuedPrompts("session-a");
         assert.deepEqual(removed, ["durable-turn"]);
         assert.deepEqual(entries, []);
@@ -206,6 +206,25 @@ test("pending queue actions stay locked until admission succeeds", async (t) => 
         }
       });
     }
+    await t.test("failed edit keeps the queued row and does not restore a draft", async () => {
+      const entries = [{ id: "live-turn", content: "still queued", createdAt: "2026-09-21T00:00:00Z" }];
+      globalThis.window = { loom: { invoke: async (channel) => {
+        if (channel === IPC.invoke.agentQueueList) return { ok: true, data: { entries } };
+        if (channel === IPC.invoke.agentQueueRemove) return { ok: false, error: { code: "CONFLICT", message: "already started" } };
+        throw new Error(`Unexpected IPC: ${channel}`);
+      } } };
+      let state = { activeSessionId: "session-a", sessions: [{ id: "session-a", source: "desktop" }], queuedPrompts: {}, showToast: () => {} };
+      const slice = createQueueSlice({
+        get: () => state,
+        set: (patch) => { state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) }; },
+        promptAttachmentsFromDraft: () => [],
+      });
+      Object.assign(state, slice);
+      await slice.refreshQueuedPrompts("session-a");
+      await slice.editQueuedPrompt("live-turn");
+      assert.equal(state.queuedPrompts["session-a"]?.[0]?.id, "live-turn");
+      assert.equal(state.composerPrefill, undefined);
+    });
     await t.test("failed admission clears the pending row and permits another submission", async () => {
       let rejectPush;
       const admission = new Promise((_, reject) => { rejectPush = reject; });
@@ -288,7 +307,7 @@ test("editing a restored queue preserves attachments when resubmitted", async (t
         });
         Object.assign(state, slice);
         await slice.refreshQueuedPrompts("session-a");
-        slice.editQueuedPrompt("restored-turn");
+        await slice.editQueuedPrompt("restored-turn");
         assert.deepEqual(entries, [], "editing removes the original queued entry");
         assert.deepEqual(state.composerPrefill, {
           sessionId: "session-a", text: content, fileReferences: (attachments ?? []).map((attachment) =>

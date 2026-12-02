@@ -2565,6 +2565,33 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  it("aborts a running tool when the session runtime is disposed", async () => {
+    let finishExecution!: (value: { ok: boolean; content: unknown }) => void;
+    const execution = new Promise<{ ok: boolean; content: unknown }>((resolve) => {
+      finishExecution = resolve;
+    });
+    const host = {
+      call: vi.fn((method: string) =>
+        method === "tools.execute" ? execution : Promise.resolve({ ok: true }),
+      ),
+      onNotification: vi.fn(() => () => undefined),
+    };
+    const runtime = createRuntime({ host });
+    const bash = runtimeTool(runtime, "Bash");
+    const pending = bash.execute("bash-dispose", { command: "sleep 600" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const closing = runtime.dispose();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(host.call).toHaveBeenCalledWith(
+      "tools.abort",
+      expect.objectContaining({ toolCallId: "bash-dispose", toolName: "Bash" }),
+    );
+    finishExecution({ ok: false, content: { code: "TOOL_ABORTED" } });
+    await closing;
+    await pending;
+  });
+
   it("stops waiting for a Bash call that ignores tools.abort once the grace window closes", async () => {
     vi.useFakeTimers();
     try {

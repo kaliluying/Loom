@@ -234,6 +234,7 @@ export function registerNotificationIpc({
         notification.show();
       } catch {
         releaseNotification(false);
+        return { shown: false };
       }
       return { shown: true };
     },

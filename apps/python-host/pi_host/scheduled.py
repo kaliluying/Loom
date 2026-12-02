@@ -204,8 +204,10 @@ class ScheduledTaskMixin:
         _validate_execution_input(params)
         try:
             config = json.loads(row["config_json"])
-        except Exception:
-            config = {}
+        except Exception as exc:
+            raise ValueError("scheduled task config is corrupt") from exc
+        if not isinstance(config, dict):
+            raise ValueError("scheduled task config is corrupt")
         cadence = _normalize_cadence(params.get("cadence")) if "cadence" in params and params["cadence"] is not None else row["cadence"]
         if params.get("clear_schedule"):
             config.pop("schedule", None)
@@ -308,8 +310,10 @@ class ScheduledTaskMixin:
                 return
             try:
                 config = json.loads(row["config_json"])
-            except Exception:
-                config = {}
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return
+            if not isinstance(config, dict):
+                return
             schedule = config.get("schedule")
             next_run = _next_schedule_occurrence(schedule, row["cadence"], now_ms)
             config["nextRunAt"] = next_run

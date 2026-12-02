@@ -176,7 +176,11 @@ export function registerShutdownHandlers({
       // still awaiting the host; closing the Python Host first loses that archive.
       const sidecarShutdown = getSidecar()?.dispose();
       await Promise.allSettled([sidecarShutdown]);
-      await inflightCheckpointer.flushAll();
+      await inflightCheckpointer.flushAll().catch((error: unknown) => {
+        logger.app("lifecycle", "warn", "quit checkpoint was not saved", {
+          data: { error: error instanceof Error ? error.message : String(error) },
+        });
+      });
       let persistenceTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const settled = await Promise.race([
@@ -254,7 +258,11 @@ async function settleRunningTurnsForQuit({
   const deadline = Date.now() + QUIT_TURN_SETTLE_BUDGET_MS;
   // The newest snapshot of every streaming reply lands first: it is the
   // fallback if the abort below does not produce a final row in time.
-  await inflightCheckpointer.flushAll();
+  await inflightCheckpointer.flushAll().catch((error: unknown) => {
+    logger.app("lifecycle", "warn", "quit checkpoint was not saved", {
+      data: { error: error instanceof Error ? error.message : String(error) },
+    });
+  });
   if (sessions.length === 0) {
     await persistenceOutbox.flush(getHost);
     return;

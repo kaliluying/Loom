@@ -28,19 +28,20 @@ export function registerScheduledIpc({
   registrar.handle(
     IPC.invoke.scheduledListRuns,
     async (options: { taskId?: unknown; limit?: unknown; latestPerTask?: unknown } = {}) => {
-      if (pythonReadTurn) return pythonReadTurn.listScheduledRuns(options as any);
-      const host = getHost();
-      if (!host) throw new Error("host unavailable");
       const taskId = typeof options?.taskId === "string" ? options.taskId.trim() : "";
       const limit = options?.limit === undefined ? undefined : options.limit;
       if (limit !== undefined && (typeof limit !== "number" || !Number.isFinite(limit))) {
         throw new Error("invalid scheduled run limit");
       }
-      return host.call("scheduled.listRuns", {
+      const request = {
         ...(options?.latestPerTask === true ? { latestPerTask: true } : {}),
         ...(taskId ? { taskId } : {}),
         ...(limit === undefined ? {} : { limit: Math.trunc(limit) }),
-      });
+      };
+      if (pythonReadTurn) return pythonReadTurn.listScheduledRuns(request);
+      const host = getHost();
+      if (!host) throw new Error("host unavailable");
+      return host.call("scheduled.listRuns", request);
     },
   );
   registrar.handle(IPC.invoke.scheduledExecute, async (id: string, automatic = false) => {

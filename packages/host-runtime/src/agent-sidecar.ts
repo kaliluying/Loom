@@ -15,6 +15,9 @@ export type StderrHandler = (text: string) => void;
 // process's last words instead of a bare "agent sidecar exited".
 const SIDECAR_STDERR_TAIL_LINES = 40;
 
+/** Upper bound on how long `dispose()` waits for the killed sidecar to exit. */
+const SIDECAR_DISPOSE_GRACE_MS = 2_000;
+
 export type SidecarNotificationHandler = (method: string, params: unknown) => void;
 
 /** Result shape the sidecar's tool executor expects from tools.execute. */
@@ -656,13 +659,20 @@ export class AgentSidecar {
     this.closeTransport(new Error("agent sidecar disposed"));
     this.exitHandlers.clear();
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
-    // Wait for the process to actually leave so quit's settle step is real
-    // rather than returning while the sidecar is still tearing down.
+    // closeTransport already dropped the exit listener. Wait on a fresh one,
+    // then SIGKILL if SIGTERM does not land before the grace period.
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, SIDECAR_DISPOSE_GRACE_MS);
+      const timer = setTimeout(() => {
+        if (this.child.exitCode === null && this.child.signalCode === null) {
+          this.child.kill("SIGKILL");
+        }
+      }, SIDECAR_DISPOSE_GRACE_MS);
+      const giveUp = setTimeout(resolve, SIDECAR_DISPOSE_GRACE_MS * 2);
       timer.unref?.();
+      giveUp.unref?.();
       this.child.once("exit", () => {
         clearTimeout(timer);
+        clearTimeout(giveUp);
         resolve();
       });
       this.child.kill();
@@ -670,5 +680,4 @@ export class AgentSidecar {
   }
 }
 
-/** Upper bound on how long `dispose()` waits for the killed sidecar to exit. */
-const SIDECAR_DISPOSE_GRACE_MS = 2_000;
+
