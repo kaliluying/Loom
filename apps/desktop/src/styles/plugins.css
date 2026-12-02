@@ -773,7 +773,7 @@
 
 /* Generated settings surface for declarative plugin fields. */
 .plugins-settings-modal {
-  width: min(620px, calc(100vw - 32px));
+  width: min(680px, calc(100vw - 32px));
   max-height: min(720px, calc(100vh - 32px));
 }
 
@@ -841,7 +841,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex: 0 0 min(290px, 48%);
+  flex: 0 0 min(400px, 64%);
 }
 
 .plugins-setting-control > .field-input,
