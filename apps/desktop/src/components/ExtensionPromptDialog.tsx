@@ -9,6 +9,20 @@ import { useAppStore } from "../stores/app-store";
 import { OverlayBackdrop, Button, TooltipButton } from "./ui";
 import { IconClose, IconPlug } from "./icons";
 
+/** A failed answer leaves the prompt queued so the user can retry. */
+export async function settleExtensionPrompt<T extends { promptId: string }>(
+  queue: T[],
+  promptId: string,
+  answer: () => Promise<unknown>,
+): Promise<{ queue: T[]; error?: unknown }> {
+  try {
+    await answer();
+  } catch (error) {
+    return { queue, error };
+  }
+  return { queue: queue.filter((item) => item.promptId !== promptId) };
+}
+
 /**
  * Modal prompts raised by trusted extensions (`ui.confirm` / `ui.select` /
  * `ui.input`, spec 16 §9). Main queues one prompt per session; this host
@@ -49,8 +63,19 @@ export function ExtensionPromptHost() {
 
   const settle = (value?: string | boolean) => {
     if (!current) return;
-    void api.respondExtensionPrompt({ promptId: current.promptId, value }).catch(() => undefined);
-    setQueue((prev) => prev.filter((p) => p.promptId !== current.promptId));
+    const promptId = current.promptId;
+    void settleExtensionPrompt(queue, promptId, () =>
+      api.respondExtensionPrompt({ promptId, value }),
+    ).then(({ queue: next, error }) => {
+      if (error !== undefined) {
+        useAppStore.getState().showToast(
+          error instanceof Error ? error.message : String(error),
+          { variant: "error" },
+        );
+        return;
+      }
+      setQueue(next);
+    });
   };
 
   return (

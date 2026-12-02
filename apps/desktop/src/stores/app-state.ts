@@ -254,7 +254,7 @@ export type AppState = {
     direction: QueuedPromptDirection,
   ) => Promise<void>;
   /** Return one waiting row to the composer as an editable draft. */
-  editQueuedPrompt: (promptId: string) => void;
+  editQueuedPrompt: (promptId: string) => Promise<void>;
   sendQueuedNow: (promptId: string) => Promise<void>;
   refreshQueuedPrompts: (sessionId: string) => Promise<void>;
   applyQueueChanged: (event: AgentQueueChangedEvent) => void;
