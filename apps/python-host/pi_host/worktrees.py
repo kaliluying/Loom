@@ -200,7 +200,7 @@ class WorktreeMixin:
         )
         try:
             self._git_required(project, ["worktree", "add", "-q", "-b", branch, str(root), str(info["branch"])])
-            self._git_required(root, ["worktree", "lock", "--reason", f"PI-Desktop session {session_id}", str(root)])
+            self._git_required(root, ["worktree", "lock", "--reason", f"loom session {session_id}", str(root)])
             self._copy_worktree_includes(Path(str(info["toplevel"])), root)
             command = self._worktree_setup_command(str(project))
             self._connection.execute(

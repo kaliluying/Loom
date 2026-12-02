@@ -470,7 +470,7 @@ class PluginStore:
             return 200, Path(urllib.request.url2pathname(parsed.path)).read_bytes()
         if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or not parsed.hostname:
             raise PluginStoreError("PLUGIN_NETWORK: marketplace URL is not allowed")
-        request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", "User-Agent": "pi-desktop-python-host"})
+        request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", "User-Agent": "loom-python-host"})
         try:
             redirect_handler = _PackageRedirect(package_catalog_url) if package_catalog_url else _NoRedirect()
             with urllib.request.build_opener(redirect_handler).open(request, timeout=5) as response:

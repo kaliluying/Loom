@@ -172,7 +172,7 @@ test("checked-in plugin panels follow the host chrome contract", () => {
   const [, browserPanelSource] = bundledPanelSources;
   const offset = /var\(--pi-plugin-titlebar-height, \s*0px\)/;
   assert.match(examplePanelSource, offset);
-  assert.match(examplePanelSource, /PI-Desktop reserves exactly a transparent 46px drag band/);
+  assert.match(examplePanelSource, /loom reserves exactly a transparent 46px drag band/);
   assert.match(bundledPanelStyles, offset, "file-manager owns its offset");
   assert.match(browserPanelSource, offset);
   assert.match(preloadSource, /if \(!pluginOwnsTitlebarSpacing\(\)\) \{/);

@@ -107,3 +107,22 @@ test("app chrome uses the shared brand asset without branding the composer input
   assert.match(app, /<IconNewSession\s+size=\{15\}/);
   assert.doesNotMatch(sidebar, /IconCompose|IconPiMark|IconPiHome/);
 });
+
+test("agent-visible runtime strings and header presets use loom instead of PI-Desktop", async () => {
+  const [runtimeSource, extensionRunnerSource, headerEditorSource] = await Promise.all([
+    read("../../../packages/agent-runtime/src/runtime.ts"),
+    read("../../../packages/agent-runtime/src/extensions/runner.ts"),
+    read("../src/components/settings/ProviderHeadersEditor.tsx"),
+  ]);
+
+  assert.doesNotMatch(
+    runtimeSource,
+    /PI-Desktop's built-in browser panel|PI-Desktop plugin|via PI-Desktop host-core|not configured in PI-Desktop/,
+  );
+  assert.doesNotMatch(
+    extensionRunnerSource,
+    /no-op in PI-Desktop|PI-Desktop's extension compatibility subset|not available in PI-Desktop/,
+  );
+  assert.doesNotMatch(headerEditorSource, /`pi-desktop\/\$\{APP_VERSION\}`/);
+  assert.match(headerEditorSource, /`\$\{APP_NAME\}\/\$\{APP_VERSION\}`/);
+});

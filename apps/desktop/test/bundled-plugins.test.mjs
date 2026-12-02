@@ -225,6 +225,26 @@ test("Jev Classifier uses native settings with custom baseUrl and Roundtable bun
   );
 });
 
+test("first-party bundled plugins use loom/Loom branding instead of PI-Desktop", () => {
+  for (const pluginId of [
+    "pi.browser",
+    "local.roundtable",
+    "loom.agent-migration",
+    "typesafe.jev-classifier",
+  ]) {
+    for (const file of ["manifest.json", "main.js", "README.md"]) {
+      const fullPath = resolve(`resources/plugins/${pluginId}/${file}`);
+      if (!existsSync(fullPath)) continue;
+      const content = readFileSync(fullPath, "utf8");
+      assert.doesNotMatch(
+        content,
+        /(?<!@)\bPI[- ]Desktop\b(?!\/)/i,
+        `${pluginId}/${file} should not expose legacy PI-Desktop branding`,
+      );
+    }
+  }
+});
+
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
     packageJson.build.extraResources.some(

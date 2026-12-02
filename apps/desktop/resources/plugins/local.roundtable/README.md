@@ -1,6 +1,6 @@
 # Roundtable Discussion Plugin
 
-A PI-Desktop plugin that helps the parent agent run a structured multi-agent
+A loom plugin that helps the parent agent run a structured multi-agent
 roundtable. Each role is an independent `Task`; the parent collects reports
 and synthesizes them. Delegates do not message each other.
 
@@ -53,4 +53,4 @@ The agent will:
 
 ## License
 
-Part of PI-Desktop examples. See the repository root for license terms.
+Bundled with loom. See the repository root for license terms.

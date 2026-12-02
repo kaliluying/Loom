@@ -17,7 +17,7 @@ type HeaderPreset = {
 };
 
 const HEADER_PRESETS: HeaderPreset[] = [
-  { key: "User-Agent", value: `pi-desktop/${APP_VERSION}` },
+  { key: "User-Agent", value: `${APP_NAME}/${APP_VERSION}` },
   { key: "X-Client-Name", value: APP_NAME },
   { key: "X-Title", value: APP_NAME },
 ];

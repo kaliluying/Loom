@@ -644,7 +644,7 @@ class DesktopRpcMixin:
                 if self._worktree_status(row).strip():
                     self._git_required(root, ["add", "-A"])
                     title = str(self.get_session(session_id)["title"] or "session")
-                    self._git_required(root, ["commit", "-q", "-m", f"{title} (PI-Desktop session)"])
+                    self._git_required(root, ["commit", "-q", "-m", f"{title} (loom session)"])
                 merged = self._git(root, ["merge", "--no-edit", row["owner_branch"]])
                 if merged.returncode:
                     self._set_worktree_status(row["id"], "conflict")
