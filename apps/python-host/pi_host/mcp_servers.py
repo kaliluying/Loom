@@ -35,8 +35,7 @@ class McpServerMixin:
         data["enabled"] = bool(data.get("enabled", 1))
         return data
 
-    @staticmethod
-    def _is_mcp_server_active(server: dict[str, Any], project_path: str = "") -> bool:
+    def _is_mcp_server_active(self, server: dict[str, Any], project_path: str = "") -> bool:
         if not server.get("enabled", True):
             return False
         srv_proj = server.get("project_path") or ""

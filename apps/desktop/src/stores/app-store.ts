@@ -282,7 +282,6 @@ export const useAppStore = create<AppState>((set, get) => {
         settingsRequest,
         snapshotRequest,
       );
-      console.log("[bootstrap] snapshot ok?", bootstrapResult.ok, "settings:", !!bootstrapResult.settings);
       recoveredSettings = bootstrapResult.settings;
       if (!bootstrapResult.ok) {
         throw bootstrapResult.error;

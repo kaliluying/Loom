@@ -70,6 +70,19 @@ def test_mcp_server_crud_and_validation(store: HostStore):
     listed_all = store.list_mcp_servers(include_disabled=True)
     assert len(listed_all) == 2
 
+    project = store.set_mcp_server({
+        "id": "proj",
+        "label": "Project",
+        "transport": "stdio",
+        "command": "node",
+        "level": "project",
+        "project_path": "/work/app",
+    })
+    assert project["level"] == "project"
+    listed = store.list_mcp_servers("/work/app/src")
+    assert {item["id"] for item in listed} == {"srv1", "proj"}
+    assert store.list_mcp_servers("/other") == [listed_enabled[0]]
+
     # 4. Delete server
     assert store.delete_mcp_server("srv1") is True
     assert store.get_mcp_server("srv1") is None

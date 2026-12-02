@@ -1475,7 +1475,9 @@ export class PluginRuntime {
     const api = this.hostApi(loaded);
     switch (channel) {
       case "ui.showToast":
-        await api.ui.showToast(String(payload?.message ?? ""), payload?.level as any);
+        const level = payload?.level;
+        const toastLevel = level === "info" || level === "warn" || level === "error" ? level : undefined;
+        await api.ui.showToast(String(payload?.message ?? ""), toastLevel);
         return { ok: true };
       case "ui.notify":
         await api.ui.notify({
