@@ -5,8 +5,8 @@
  * E2E-SESSION-list-refresh-keeps-desktop-responsive against 800 synthetic
  * sessions (BOOT_PROBE emitted by electron/main/bootstrap/startup.ts).
  *
- * Prereqs: `pnpm --filter @pi-desktop/desktop build` and the Python Host
- * package/runtime (PI_DESKTOP_PYTHON_HOST_BIN can override its interpreter).
+ * Prereqs: `pnpm --filter @loom/desktop build` and the Python Host
+ * package/runtime (LOOM_PYTHON_HOST_BIN can override its interpreter).
  */
 import { spawn } from "node:child_process";
 import { rmSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ const root = repositoryRoot();
 const { appDir, electronBinary: electronBin } = resolveElectronBinary(root);
 
 if (!existsSync(join(appDir, "out/main/index.js"))) {
-  console.error("desktop app not built. Run: pnpm --filter @pi-desktop/desktop build");
+  console.error("desktop app not built. Run: pnpm --filter @loom/desktop build");
   process.exit(1);
 }
 if (!existsSync(electronBin)) {
@@ -46,7 +46,7 @@ for (const preloadPath of [
   }
 }
 
-const dataDir = createTempDataDir("pi-desktop-boot-");
+const dataDir = createTempDataDir("loom-boot-");
 const fixtureHome = join(dataDir, "home");
 mkdirSync(fixtureHome);
 const env = { ...process.env };
@@ -57,9 +57,9 @@ const child = spawn(electronBin, ["."], {
     ...env,
     HOME: fixtureHome,
     USERPROFILE: fixtureHome,
-    PI_DESKTOP_DATA_DIR: dataDir,
-    PI_DESKTOP_BOOT_PROBE: "1",
-    PI_DESKTOP_START_MAXIMIZED: process.platform === "darwin" ? "0" : "1",
+    LOOM_DATA_DIR: dataDir,
+    LOOM_BOOT_PROBE: "1",
+    LOOM_START_MAXIMIZED: process.platform === "darwin" ? "0" : "1",
     // never inherit a dev-server URL: probe the packaged renderer path
     ELECTRON_RENDERER_URL: "",
   },

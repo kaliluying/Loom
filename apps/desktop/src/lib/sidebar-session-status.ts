@@ -9,7 +9,7 @@ export type SidebarSessionOutcome = Extract<
   "completed" | "failed"
 >;
 
-export { latestSessionOutcomes } from "@pi-desktop/shared";
+export { latestSessionOutcomes } from "@loom/shared";
 
 export function sidebarSessionStatus({
   running,

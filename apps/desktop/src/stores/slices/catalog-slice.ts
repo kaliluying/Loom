@@ -2,7 +2,7 @@ import { rememberModelInList, saveRecentModels } from "../../lib/recent-models";
 import type {
   AppNotification,
   SessionSummary,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { api } from "../../lib/api";
 import { latestSessionOutcomes } from "../../lib/sidebar-session-status";
 import type { AppState } from "../app-state";

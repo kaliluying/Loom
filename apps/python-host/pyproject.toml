@@ -1,5 +1,5 @@
 [project]
-name = "pi-desktop-python-host"
+name = "loom-python-host"
 version = "0.1.0"
 description = "Python Host vertical slice for loom"
 requires-python = ">=3.10"

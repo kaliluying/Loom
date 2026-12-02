@@ -8,8 +8,8 @@ import {
   ErrorCodes,
   IPC,
   PROTOCOL_VERSION,
-} from "@pi-desktop/shared";
-import { globalInstructionPath } from "@pi-desktop/agent-runtime";
+} from "@loom/shared";
+import { globalInstructionPath } from "@loom/agent-runtime";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
 

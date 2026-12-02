@@ -125,7 +125,7 @@ def test_truncate_from_refreshes_the_stamped_revision_without_minting_a_variant(
 
 
 def test_visualization_read_enforces_the_directory_and_byte_limit(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("PI_DESKTOP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LOOM_DATA_DIR", str(tmp_path))
     store = HostStore(tmp_path / "python-host" / "host.sqlite")
     session = tmp_path / "visualizations" / "fixture"
     session.mkdir(parents=True)

@@ -3,7 +3,7 @@ import { LocalRequestError, contentText, toToolDeclaration, type SystemMessage }
 import { Type } from "typebox";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { MessageEntry } from "./pi-runtime-types.js";
-import type { UiMessage } from "@pi-desktop/shared";
+import type { UiMessage } from "@loom/shared";
 import * as Value from "typebox/value";
 
 const systemSchema = Type.Object({

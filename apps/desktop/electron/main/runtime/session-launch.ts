@@ -18,7 +18,7 @@ import {
   type SessionThinkingLevel,
   type UserSkillRecord,
   type UserSubagentRecord,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   capabilitiesFromModelConfig,
   clampThinkingLevel,
@@ -30,7 +30,7 @@ import {
   resolveSubagentProviders,
   visionFromModelConfig,
   type UserSubagentDocument,
-} from "@pi-desktop/agent-runtime";
+} from "@loom/agent-runtime";
 import { builtinSkills, effectiveDisabledBuiltinSkills, VISUALIZE_SKILL_ID } from "../builtin-skills";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import {

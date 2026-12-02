@@ -6,7 +6,7 @@
  */
 import { pipeSockets } from "./proxy-socket-pipe.js";
 import { createServer, type Server, type Socket } from "node:net";
-import type { ParsedProxyUrl } from "@pi-desktop/shared";
+import type { ParsedProxyUrl } from "@loom/shared";
 import { connectViaProxy, SocketReader } from "./socks5.js";
 
 export type AuthenticatedProxyRelay = {

@@ -4,7 +4,7 @@ import {
   TOOL_ARTIFACT_PREVIEW_MAX_BYTES,
   type ToolArtifactMetadata,
   type UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   delegationLifecycleKind,
   getToolAction,

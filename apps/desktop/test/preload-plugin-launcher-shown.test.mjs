@@ -29,7 +29,7 @@ test("preload buffers the launcher shown event until the renderer listener exist
     electron: {
       contextBridge: {
         exposeInMainWorld: (name, value) => {
-          assert.equal(name, "piDesktop");
+          assert.equal(name, "loom");
           bridge = value;
         },
       },
@@ -42,7 +42,7 @@ test("preload buffers the launcher shown event until the renderer listener exist
       },
       webUtils: {},
     },
-    "@pi-desktop/shared/protocol": { IPC, IPC_WHITELIST },
+    "@loom/shared/protocol": { IPC, IPC_WHITELIST },
   });
 
   let resets = 0;

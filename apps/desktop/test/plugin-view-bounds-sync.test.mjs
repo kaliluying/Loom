@@ -18,12 +18,12 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
-import { IPC } from "@pi-desktop/shared";
+import { catalogs } from "@loom/i18n";
+import { IPC } from "@loom/shared";
 import { PluginViewTab } from "./src/components/workpanel/PluginViewTab";
 
 const calls = [];
-window.piDesktop = {
+window.loom = {
   channels: IPC,
   platform: "darwin",
   invoke: async (channel, ...args) => {
@@ -124,8 +124,8 @@ test(
         define: { "process.env.NODE_ENV": '"production"' },
         loader: { ".css": "empty" },
         alias: {
-          "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"),
-          "@pi-desktop/shared": join(root, "packages/shared/src/index.ts"),
+          "@loom/i18n": join(root, "packages/i18n/src/index.ts"),
+          "@loom/shared": join(root, "packages/shared/src/index.ts"),
           react: join(root, "apps/desktop/node_modules/react"),
           "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
         },

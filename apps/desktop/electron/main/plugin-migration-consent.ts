@@ -1,5 +1,5 @@
 import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "electron";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
+import { catalogs, resolveLocale } from "@loom/i18n";
 
 /**
  * Host-owned source metadata for external migration scan consent.

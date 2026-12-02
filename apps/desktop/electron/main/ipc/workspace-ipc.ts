@@ -11,11 +11,11 @@ import {
   type FsChatRefProjectRoot,
   type FsChatRefResolveResult,
   type ProjectGroupRecord,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   loadComposerTemplates,
   type ComposerTemplate,
-} from "@pi-desktop/agent-runtime";
+} from "@loom/agent-runtime";
 import { cloneGitRepository } from "../git-clone";
 import {
   importComposerFiles,
@@ -25,7 +25,7 @@ import {
   consumeComposerPickerSelection,
   rememberComposerPickerSelection,
 } from "../composer-picker";
-import { collectWorkspaceDiff } from "@pi-desktop/host-runtime";
+import { collectWorkspaceDiff } from "@loom/host-runtime";
 import { parseAllowedExternalUrl } from "../safe-open-external";
 import {
   isAttachmentBlobRef,
@@ -33,7 +33,7 @@ import {
   readOpenableFile,
   readOpenableImage,
   resolveRealOpenablePath,
-} from "@pi-desktop/host-runtime";
+} from "@loom/host-runtime";
 import { openableMp4Path } from "../open-attachment-video";
 import { isChatRefOutsideRoots, resolveChatFileRef } from "../chat-ref-resolve";
 import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
@@ -204,8 +204,8 @@ export function registerWorkspaceIpc({
     // Dev convenience only: never auto-open the app bundle directory as the
     // workspace in a packaged build.
     const seed =
-      process.env.PI_DESKTOP_SEED_WORKSPACE ||
-      process.env.PI_DESKTOP_WORKSPACE ||
+      process.env.LOOM_SEED_WORKSPACE ||
+      process.env.LOOM_WORKSPACE ||
       (isDevelopmentBuild
         ? join(getModuleDirectory(import.meta.url), "../../..")
         : "");

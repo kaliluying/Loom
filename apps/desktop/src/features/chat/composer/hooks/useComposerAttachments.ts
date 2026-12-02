@@ -5,7 +5,7 @@ import {
   type DragEvent as ReactDragEvent,
 } from "react";
 import type { TFunction } from "i18next";
-import { parseSessionLinks, sessionLinkSpans } from "@pi-desktop/shared";
+import { parseSessionLinks, sessionLinkSpans } from "@loom/shared";
 import { materializeDraftSession, useAppStore } from "../../../../stores/app-store";
 import { api } from "../../../../lib/api";
 import {
@@ -170,7 +170,7 @@ export function useComposerAttachments({
   };
 
   /**
-   * A pasted `pi-desktop://session/<id>` link becomes the same inline chip as
+   * A pasted `loom://session/<id>` link becomes the same inline chip as
    * any other attachment; the prompt still carries the link text.
    */
   const pasteSessionLinks = (text: string) => {

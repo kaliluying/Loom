@@ -46,10 +46,10 @@ def test_glob_grep_ignore_audit_idempotency_and_conflict(tmp_path, monkeypatch):
     data_dir = tmp_path / "user-data"
     data_dir.mkdir()
     (data_dir / "ignore").write_text("global.py\n")
-    monkeypatch.setenv("PI_DESKTOP_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("LOOM_DATA_DIR", str(data_dir))
     store, project, session, _, scope = setup_search(tmp_path)
     (project / "global.py").write_text("Needle globally ignored\n")
-    (project / ".pi-desktopignore").write_text("ignored.py\n")
+    (project / ".loomignore").write_text("ignored.py\n")
     (project / "ignored.py").write_text("Needle ignored by workspace rules\n")
     os.utime(project / "a.py", (100, 100))
     os.utime(project / "b.py", (200, 200))
@@ -77,7 +77,7 @@ def test_search_patterns_ignore_precedence_and_explicit_scope(tmp_path, monkeypa
     data_dir = tmp_path / "user-data"
     data_dir.mkdir()
     (data_dir / "ignore").write_text("global.py\n")
-    monkeypatch.setenv("PI_DESKTOP_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("LOOM_DATA_DIR", str(data_dir))
     store, project, session, _, scope = setup_search(tmp_path)
     source = project / "src"
     (source / "nested").mkdir(parents=True)
@@ -87,7 +87,7 @@ def test_search_patterns_ignore_precedence_and_explicit_scope(tmp_path, monkeypa
     (project / "literal" / "!keep.py").write_text("Needle literal\n")
     (project / "b.py").write_text("Needle negated\n")
     (project / "global.py").write_text("Needle global\n")
-    (project / ".pi-desktopignore").write_text("*.py\n!b.py\n\\!keep.py\n")
+    (project / ".loomignore").write_text("*.py\n!b.py\n\\!keep.py\n")
     (project / ".gitignore").write_text("src/nested/ignored.py\n")
     (source / "nested" / "ignored.py").write_text("Needle gitignored\n")
     try:
@@ -255,7 +255,7 @@ def test_search_cancellation_interrupts_an_active_regex_match(tmp_path, monkeypa
 def test_oversized_ignore_file_is_bounded(tmp_path, monkeypatch):
     store, project, session, _, scope = setup_search(tmp_path)
     (project / "visible.py").write_text("Needle visible\n")
-    (project / ".pi-desktopignore").write_text("visible.py\n" + "#" * 64)
+    (project / ".loomignore").write_text("visible.py\n" + "#" * 64)
     monkeypatch.setattr(workspace_search, "MAX_IGNORE_BYTES", 8)
     try:
         with pytest.raises(ValueError, match="ignore rules exceed"):
@@ -269,11 +269,11 @@ def _search_with_ignore_pipe(project, completed):
     completed.set()
 
 
-@pytest.mark.parametrize("name", [".gitignore", ".pi-desktopignore", "user/ignore"])
+@pytest.mark.parametrize("name", [".gitignore", ".loomignore", "user/ignore"])
 def test_search_skips_ignore_fifo_without_blocking(tmp_path, name, monkeypatch):
     (tmp_path / "visible.py").write_text("Needle\n")
     (tmp_path / name).parent.mkdir(exist_ok=True)
-    monkeypatch.setenv("PI_DESKTOP_DATA_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("LOOM_DATA_DIR", str(tmp_path / "user"))
     os.mkfifo(tmp_path / name)
     context = multiprocessing.get_context("spawn")
     completed = context.Event()
@@ -291,7 +291,7 @@ def test_search_skips_ignore_fifo_without_blocking(tmp_path, name, monkeypatch):
 
 def test_ignore_swap_to_symlink_is_never_followed(tmp_path, monkeypatch):
     (tmp_path / "visible.py").write_text("Needle\n")
-    rules = tmp_path / ".pi-desktopignore"
+    rules = tmp_path / ".loomignore"
     rules.write_text("")
     outside = tmp_path.parent / f"{tmp_path.name}-outside-ignore"
     outside.write_text("*.py\n")

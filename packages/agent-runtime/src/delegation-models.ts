@@ -1,5 +1,5 @@
-import { providerAlias } from "@pi-desktop/shared";
-import { subagentModelKey, type SubagentDefinition } from "@pi-desktop/shared";
+import { providerAlias } from "@loom/shared";
+import { subagentModelKey, type SubagentDefinition } from "@loom/shared";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
 export const DELEGATION_MODEL_OPT_IN_GUIDANCE =

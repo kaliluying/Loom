@@ -8,8 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { UiMessage } from "@pi-desktop/shared";
-import { splitInlineContent } from "@pi-desktop/shared";
+import type { UiMessage } from "@loom/shared";
+import { splitInlineContent } from "@loom/shared";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { sessionAllows } from "../../../lib/session-capabilities";
 import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";

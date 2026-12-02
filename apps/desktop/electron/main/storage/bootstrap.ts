@@ -4,8 +4,8 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
-import { APP_NAME, type StorageProgress } from "@pi-desktop/shared";
+import { catalogs, resolveLocale } from "@loom/i18n";
+import { APP_NAME, type StorageProgress } from "@loom/shared";
 import { resolvePythonHostCommand } from "../python-host-process";
 import { clearCaches, migrateFiles, removeBackups } from "./files";
 import { readStoragePreferences, STORAGE_PREFERENCE_FILE, writeStoragePreferences, type StoragePreferences } from "./preferences";
@@ -69,7 +69,7 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
   const job = preferences.pending;
   // Chromium initializes the default session when the first window is created.
   // That must not land in the profile this job is about to copy or clean.
-  const maintenanceSession = join(app.getPath("temp"), `pi-desktop-storage-${job.id}`);
+  const maintenanceSession = join(app.getPath("temp"), `loom-storage-${job.id}`);
   mkdirSync(maintenanceSession, { recursive: true });
   app.setPath("sessionData", maintenanceSession);
   await app.whenReady();

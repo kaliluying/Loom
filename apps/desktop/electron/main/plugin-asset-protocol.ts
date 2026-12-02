@@ -1,6 +1,6 @@
 import { pluginProtocolNotFound } from "./plugin-protocol-response.ts";
 import { protocol, type CustomScheme } from "electron";
-import { THEME_ASSET_SCHEME } from "@pi-desktop/plugin-sdk";
+import { THEME_ASSET_SCHEME } from "@loom/plugin-sdk";
 
 /**
  * Serve a plugin's declared theme assets over a host-owned scheme.

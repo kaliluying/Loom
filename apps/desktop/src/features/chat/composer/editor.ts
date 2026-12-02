@@ -1,7 +1,7 @@
 import {
   fileReferenceLabel,
   formatFileInsert,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { isAbsoluteFilePath } from "../../../lib/chat-links.ts";
 import type { ComposerPluginPart } from "../../../lib/composer-smart-stop";
 import type { ComposerFileReference } from "./model";

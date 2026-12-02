@@ -13,7 +13,7 @@ import type {
   PluginServiceStatus,
   PluginSummary,
   ProjectRecord,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   GROUP_ORDER,
   type GroupId,

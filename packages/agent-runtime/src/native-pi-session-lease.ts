@@ -120,7 +120,7 @@ export class NativePiSessionLease {
     expected: NativePiSnapshot,
   ) {
     this.expected = expected;
-    this.lockPath = `${path}.pi-desktop.lock`;
+    this.lockPath = `${path}.loom.lock`;
   }
 
   static acquire(path: string, expected: NativePiSnapshot): NativePiSessionLease {
@@ -131,7 +131,7 @@ export class NativePiSessionLease {
 
   static canAcquire(path: string, current: NativePiSnapshot): boolean {
     try {
-      const previous = JSON.parse(readFileSync(`${path}.pi-desktop.lock`, "utf8")) as LeaseRecord;
+      const previous = JSON.parse(readFileSync(`${path}.loom.lock`, "utf8")) as LeaseRecord;
       return previous?.hostname === hostname() && !processIsAlive(previous.pid) &&
         Boolean(previous.target) && isCompleteAppendOnlyExtension(previous.target, current);
     } catch (error) {

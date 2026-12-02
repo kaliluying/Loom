@@ -29,10 +29,10 @@ const pluginPanelPreloadSource = await readFile(
 
 test("bundled desktop libraries do not ship as production dependency trees", () => {
   for (const dependency of [
-    "@pi-desktop/agent-runtime",
-    "@pi-desktop/i18n",
-    "@pi-desktop/plugin-sdk",
-    "@pi-desktop/shared",
+    "@loom/agent-runtime",
+    "@loom/i18n",
+    "@loom/plugin-sdk",
+    "@loom/shared",
     "mermaid",
     "pinyin-pro",
     "react",
@@ -116,12 +116,12 @@ test("main bundles JavaScript dependencies and externalizes runtime modules", ()
 test("sandbox preload entries use standalone shared subpath bundles", () => {
   const sharedExports = sharedPackageJson.exports ?? {};
 
-  assert.match(preloadSource, /from "@pi-desktop\/shared\/protocol"/);
-  assert.match(pluginPanelPreloadSource, /from "@pi-desktop\/shared\/theme"/);
+  assert.match(preloadSource, /from "@loom\/shared\/protocol"/);
+  assert.match(pluginPanelPreloadSource, /from "@loom\/shared\/theme"/);
   assert.ok(sharedExports["./protocol"], "protocol must be available as a shared subpath");
   assert.ok(sharedExports["./theme"], "theme must be available as a shared subpath");
-  assert.doesNotMatch(preloadSource, /from "@pi-desktop\/shared"/);
-  assert.doesNotMatch(pluginPanelPreloadSource, /from "@pi-desktop\/shared"/);
+  assert.doesNotMatch(preloadSource, /from "@loom\/shared"/);
+  assert.doesNotMatch(pluginPanelPreloadSource, /from "@loom\/shared"/);
 });
 
 test("packaging keeps only shipped locales and excludes non-runtime artifacts", () => {

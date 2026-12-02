@@ -1,5 +1,5 @@
 import { clearSessionQueue, replaceSessionQueue, removeSessionQueueEntry, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
-import type { AskToolQuestion, AskToolRequest } from "@pi-desktop/shared";
+import type { AskToolQuestion, AskToolRequest } from "@loom/shared";
 
 export type PendingAsk = AskToolRequest;
 export type AskQueues = Record<string, PendingAsk[]>;

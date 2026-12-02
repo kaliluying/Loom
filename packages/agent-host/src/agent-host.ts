@@ -27,7 +27,7 @@ import type {
   RacpTurnAdmission,
   UiMessage,
   VoiceOrigin,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   RACP_ACTIVE_TURN_STATUSES,
   RACP_DEFAULT_LIMITS,
@@ -37,7 +37,7 @@ import {
   deltaStreamPayloadFits,
   racpKindForAgentEvent,
   rolesAllowOperation,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 import { ApprovalBroker, type ApprovalPort } from "./approvals.js";
 import { racpError } from "./errors.js";

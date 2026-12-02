@@ -1,5 +1,5 @@
 import { nonNegativeNumber } from "../../src/lib/non-negative.ts";
-import { asRecord, normalizedVendorKey } from "@pi-desktop/shared";
+import { asRecord, normalizedVendorKey } from "@loom/shared";
 import { readFile } from "node:fs/promises";
 import {
   createModels,
@@ -18,7 +18,7 @@ import {
   catalogModelIdsMatch,
   stripReleaseSuffix,
   stripVariantSuffix,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type {
   ModelCost,
   ModelCostTier,
@@ -33,9 +33,9 @@ import type {
   ThinkingLevel,
   ThinkingProtocol,
   ModelBinding,
-} from "@pi-desktop/shared";
-import { genericModelConfig, modelConfigWithBinding, transcriptConfigFromPi, type ModelConfig } from "@pi-desktop/agent-runtime";
-import { resolveBindingLimits } from "@pi-desktop/shared";
+} from "@loom/shared";
+import { genericModelConfig, modelConfigWithBinding, transcriptConfigFromPi, type ModelConfig } from "@loom/agent-runtime";
+import { resolveBindingLimits } from "@loom/shared";
 
 export const MODELS_DEV_API_URL = "https://models.dev/api.json";
 export const MODELS_DEV_TIMEOUT_MS = 10_000;

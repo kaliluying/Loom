@@ -10,7 +10,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { machine as osMachine } from "node:os";
-import { APP_NAME } from "@pi-desktop/shared";
+import { APP_NAME } from "@loom/shared";
 
 export const DB_SCHEMA_TOO_NEW_STATUS = "DB_SCHEMA_TOO_NEW";
 export const ARCH_MISMATCH_STATUS = "ARCH_MISMATCH";

@@ -12,12 +12,12 @@
  * every later dispatch and rejects the calls still in flight, so a late
  * answer never reaches the components of an unloaded plugin.
  */
-import { isRecord } from "@pi-desktop/shared";
+import { isRecord } from "@loom/shared";
 import {
   PLUGIN_RENDERER_ACTIONS,
   type PluginRendererActionName,
   type PluginRendererDispatch,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 import { composerDraftBridge } from "../../features/chat/composer/plugins/draft-bridge";
 import { api } from "../../lib/api";
 import { PluginRendererError } from "../renderer-error";

@@ -29,7 +29,7 @@ def test_isolated_session_creates_and_merges_a_python_owned_worktree(tmp_path: P
     session = store.create_session(str(project), "isolated", isolated=True)
     session_id = session["id"]
     assert store.worktree_summary(session_id) == {
-        "branch": f"pi-desktop/{''.join(c for c in session_id if c.isalnum())[:12]}",
+        "branch": f"loom/{''.join(c for c in session_id if c.isalnum())[:12]}",
         "status": "active",
         "setupStatus": "none",
     }
@@ -53,7 +53,7 @@ def test_isolated_session_creates_and_merges_a_python_owned_worktree(tmp_path: P
     assert reopened.worktree_summary(session_id)["status"] == "merged"
     reopened.delete_session(session_id, "permanent")
     assert not worktree.exists()
-    assert f"pi-desktop/" not in git(project, "branch", "--list")
+    assert f"loom/" not in git(project, "branch", "--list")
 
 
 def test_failed_session_delete_preserves_the_worktree(
@@ -103,7 +103,7 @@ def test_permanent_delete_defers_failed_worktree_cleanup_and_retries_on_restart(
     try:
         assert not worktree.exists()
         assert reopened._connection.execute("SELECT COUNT(*) FROM worktrees").fetchone()[0] == 0
-        assert "pi-desktop/" not in git(project, "branch", "--list")
+        assert "loom/" not in git(project, "branch", "--list")
     finally:
         reopened.close()
 
@@ -128,7 +128,7 @@ def test_permanent_delete_retries_cleanup_when_the_project_returns(tmp_path: Pat
     reopened = HostStore(tmp_path / "host.sqlite")
     try:
         assert reopened._connection.execute("SELECT COUNT(*) FROM worktrees").fetchone()[0] == 0
-        assert "pi-desktop/" not in git(project, "branch", "--list")
+        assert "loom/" not in git(project, "branch", "--list")
         assert str(worktree) not in git(project, "worktree", "list")
     finally:
         reopened.close()
@@ -153,7 +153,7 @@ def test_worktree_cleanup_refuses_paths_outside_the_managed_directory(tmp_path: 
     ):
         with pytest.raises(WorktreeError) as error:
             store._remove_worktree(
-                {"id": "worktree_outside", "path": str(candidate), "branch": "pi-desktop/outside", "common_dir": ""},
+                {"id": "worktree_outside", "path": str(candidate), "branch": "loom/outside", "common_dir": ""},
                 "",
                 str(tmp_path / "missing-project"),
             )

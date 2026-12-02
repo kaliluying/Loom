@@ -1,5 +1,5 @@
 {
-  "name": "pi-desktop",
+  "name": "loom",
   "private": true,
   "version": "0.1.0",
   "description": "Local-first AI coding agent desktop client",
@@ -9,10 +9,10 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "dev": "pnpm --filter @pi-desktop/desktop dev",
-    "preview": "pnpm --filter @pi-desktop/desktop run preview",
-    "pack": "pnpm --filter @pi-desktop/desktop run pack",
-    "dist": "pnpm --filter @pi-desktop/desktop run dist",
+    "dev": "pnpm --filter @loom/desktop dev",
+    "preview": "pnpm --filter @loom/desktop run preview",
+    "pack": "pnpm --filter @loom/desktop run pack",
+    "dist": "pnpm --filter @loom/desktop run dist",
     "pi-plugin": "pi-plugin",
     "build": "pnpm -r --if-present build",
     "build:js": "pnpm -r --if-present build",
@@ -21,7 +21,7 @@
     "test:python-host": "uv run --locked --directory apps/python-host pytest -q",
     "test:e2e": "pnpm test:e2e:python-host",
     "test:e2e:python-host": "node --test scripts/e2e/python-host-electron-runner.test.mjs && node --experimental-strip-types scripts/e2e-python-host-vslice.mjs",
-    "test:e2e:python-host-electron": "pnpm --filter @pi-desktop/desktop build && node scripts/e2e-python-host-electron.mjs",
+    "test:e2e:python-host-electron": "pnpm --filter @loom/desktop build && node scripts/e2e-python-host-electron.mjs",
     "test:e2e:storage": "node scripts/e2e-storage-settings.mjs && node scripts/e2e-storage-migration.mjs && node scripts/e2e-storage-bootstrap.mjs && node scripts/e2e-storage-directory.mjs && node scripts/e2e-storage-files.mjs && node scripts/e2e-storage-backup-lock.mjs",
     "test:e2e:asktool-card": "node scripts/e2e-asktool-card.mjs",
     "test:e2e:worktree-live": "node scripts/e2e-worktree-live.mjs",
@@ -79,7 +79,7 @@
     "check:release-docs": "node scripts/check-release-docs.mjs",
     "check:agent-policy": "node scripts/check-agent-policy-sync.mjs",
     "check:pr-base": "node scripts/check-pr-base-main.mjs",
-    "docs:check": "pnpm --filter @pi-desktop/docs check:locales && pnpm --filter @pi-desktop/docs check:docs",
+    "docs:check": "pnpm --filter @loom/docs check:locales && pnpm --filter @loom/docs check:docs",
     "lint": "pnpm lint:biome && pnpm -r --if-present lint",
     "clean": "pnpm -r --if-present clean",
     "lint:biome": "biome lint",
@@ -97,6 +97,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.13",
-    "@pi-desktop/plugin-devkit": "workspace:*"
+    "@loom/plugin-devkit": "workspace:*"
   }
 }

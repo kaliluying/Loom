@@ -21,7 +21,7 @@ const { electronBinary } = resolveElectronBinary(root);
 const fixtureDir = join(root, "scripts", "e2e", "fixtures", "window-surface");
 const execFileAsync = promisify(execFile);
 const temp = await mkdtemp(join(tmpdir(), "pi-window-surface-"));
-const userArtifactDir = process.env.PI_DESKTOP_WINDOW_SURFACE_ARTIFACT_DIR;
+const userArtifactDir = process.env.LOOM_WINDOW_SURFACE_ARTIFACT_DIR;
 const artifactDir = userArtifactDir
   ? resolve(userArtifactDir)
   : await mkdtemp(join(tmpdir(), "pi-window-surface-artifacts-"));
@@ -76,14 +76,14 @@ async function stopFixture(child) {
 async function runSurfaceCase(radius, backdropColor, backdropName) {
   const profile = join(temp, `profile-${radius}-${backdropName}`);
   const env = { ...process.env,
-    PI_DESKTOP_ELECTRON_PACKAGE: join(appDir, "node_modules", "electron"),
-    PI_DESKTOP_WINDOW_SHAPE: join(appDir, "electron", "main", "window-shape.ts"),
-    PI_DESKTOP_WINDOW_NATIVE_CORNERS: join(appDir, "electron", "main", "window-native-corners.ts"),
-    PI_DESKTOP_WINDOW_BACKGROUND: join(appDir, "electron", "main", "window-background.ts"),
-    PI_DESKTOP_E2E_HOST_HELPER: join(root, "scripts", "e2e", "host.mjs"),
-    PI_DESKTOP_SURFACE_PROFILE: profile,
-    PI_DESKTOP_SURFACE_RADIUS: String(radius),
-    PI_DESKTOP_SURFACE_BACKDROP: backdropColor,
+    LOOM_ELECTRON_PACKAGE: join(appDir, "node_modules", "electron"),
+    LOOM_WINDOW_SHAPE: join(appDir, "electron", "main", "window-shape.ts"),
+    LOOM_WINDOW_NATIVE_CORNERS: join(appDir, "electron", "main", "window-native-corners.ts"),
+    LOOM_WINDOW_BACKGROUND: join(appDir, "electron", "main", "window-background.ts"),
+    LOOM_E2E_HOST_HELPER: join(root, "scripts", "e2e", "host.mjs"),
+    LOOM_SURFACE_PROFILE: profile,
+    LOOM_SURFACE_RADIUS: String(radius),
+    LOOM_SURFACE_BACKDROP: backdropColor,
   };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electronBinary, [fixtureDir, `--user-data-dir=${profile}`], {

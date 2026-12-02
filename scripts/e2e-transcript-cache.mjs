@@ -15,9 +15,9 @@ const host = new PythonHost(resolvePythonHostExecutable(), dataDir, {
     ANTHROPIC_API_KEY: "",
     GOOGLE_API_KEY: "",
     OPENROUTER_API_KEY: "",
-    PI_DESKTOP_TEST_API_KEY: "",
-    PI_DESKTOP_TEST_BASE_URL: "",
-    PI_DESKTOP_TEST_MODEL: "",
+    LOOM_TEST_API_KEY: "",
+    LOOM_TEST_BASE_URL: "",
+    LOOM_TEST_MODEL: "",
   },
 });
 

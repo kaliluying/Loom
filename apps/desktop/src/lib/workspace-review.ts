@@ -5,7 +5,7 @@ import {
   type ReviewChangeState,
   type ReviewChangeStatus,
   type UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 const REVIEW_CHANGE_TOOLS = new Set(["Write", "Edit"]);
 const REVIEW_CHANGE_STATUSES = new Set<ReviewChangeStatus>([

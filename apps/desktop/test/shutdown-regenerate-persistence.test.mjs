@@ -141,8 +141,8 @@ test("a repeated before-quit cannot bypass the pending renderer confirmation", a
   app.removeAllListeners();
   const originalQuit = app.quit;
   const probeKeys = [
-    "PI_DESKTOP_BOOT_PROBE",
-    "PI_DESKTOP_SUPERVISION_PROBE",
+    "LOOM_BOOT_PROBE",
+    "LOOM_SUPERVISION_PROBE",
   ];
   const originalProbeValues = probeKeys.map((key) => process.env[key]);
   for (const key of probeKeys) delete process.env[key];

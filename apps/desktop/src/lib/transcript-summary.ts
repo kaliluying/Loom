@@ -3,7 +3,7 @@ import {
   type MessageDiagnostic,
   type MessageUsage,
   type UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type { AssistantActivityItem, AssistantTurnEntry, AssistantTurnPart } from "./assistant-turns";
 
 const contentFacts = new WeakMap<UiMessage, { trimmedContent: string; hasContent: boolean }>();

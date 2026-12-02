@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ScheduledTaskRun, UiMessage } from "@pi-desktop/shared";
+import type { ScheduledTaskRun, UiMessage } from "@loom/shared";
 import { api } from "../../lib/api";
 
 /**

@@ -7,7 +7,7 @@ import {
   isGenUiSessionId,
   type GenUiErrorCode,
   type GenUiReference,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export type GenUiUnavailableReason = "outside" | GenUiErrorCode;
 

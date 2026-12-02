@@ -9,7 +9,7 @@ import {
   type GlobalPermissionMode,
   type PluginScenicThemesDestinationMeta,
   type ShortcutPlatform,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
 import {
@@ -89,7 +89,7 @@ export function SettingsPage() {
   const settings = useAppStore((s) => s.settings);
   const version = useAppStore((s) => s.version);
   const refreshProviders = useAppStore((s) => s.refreshProviders);
-  const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
+  const platform = (window.loom?.platform ?? "darwin") as ShortcutPlatform;
 
   // Experimental feature surfaces remain available in development builds only.
   const includeDevelopmentOnly = import.meta.env.DEV;

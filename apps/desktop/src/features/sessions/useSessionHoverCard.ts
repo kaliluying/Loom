@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionSummary } from "@pi-desktop/shared";
+import type { SessionSummary } from "@loom/shared";
 
 export type SessionHoverCardData = {
   session: SessionSummary;

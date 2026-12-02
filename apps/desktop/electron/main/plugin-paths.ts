@@ -12,7 +12,7 @@ import {
   normalizeThemeAssetPath,
   type PluginFsPolicy,
   type PluginManifest,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 import {
   resolveAbsoluteThemeAssetPath,
   resolvePackageThemeAssetPath,

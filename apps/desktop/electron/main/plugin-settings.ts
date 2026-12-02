@@ -7,8 +7,8 @@ import {
   isAllowedKeybinding,
   isReservedKeybinding,
   normalizeKeybinding,
-} from "@pi-desktop/shared";
-import type { PluginSettingContrib } from "@pi-desktop/plugin-sdk";
+} from "@loom/shared";
+import type { PluginSettingContrib } from "@loom/plugin-sdk";
 
 export function validatePluginSettingValue(
   setting: PluginSettingContrib,

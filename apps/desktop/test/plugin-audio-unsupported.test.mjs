@@ -22,7 +22,7 @@ register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 // Set before the runtime is imported so nothing a host call touches can land in
 // the developer's real data directory.
 const dataDir = mkdtempSync(join(tmpdir(), "pi-audio-data-"));
-process.env.PI_DESKTOP_DATA_DIR = dataDir;
+process.env.LOOM_DATA_DIR = dataDir;
 test.after(() => rmSync(dataDir, { recursive: true, force: true }));
 
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");

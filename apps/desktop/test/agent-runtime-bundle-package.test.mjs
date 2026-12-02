@@ -115,7 +115,7 @@ test(
         TMPDIR: workDir,
       };
       delete childEnv.NODE_PATH;
-      delete childEnv.PI_DESKTOP_PROXY_JSON;
+      delete childEnv.LOOM_PROXY_JSON;
       child = spawn(process.execPath, [join(bundleDir, "sidecar.js")], {
         cwd: workDir,
         env: childEnv,

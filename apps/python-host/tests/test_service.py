@@ -153,7 +153,7 @@ def test_isolated_session_round_trip_exposes_worktree_summary_over_grpc():
                 project_root=str(project), title="isolated", isolated=True,
             ), metadata=AUTH)
             summary = json.loads(session.worktree_json)
-            assert summary["branch"].startswith("pi-desktop/")
+            assert summary["branch"].startswith("loom/")
             assert summary["status"] == "active"
             assert json.loads((await client.GetSession(
                 pb.GetSessionRequest(session_id=session.id), metadata=AUTH

@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
-import { IPC } from "@pi-desktop/shared";
+import { catalogs, flattenCatalog } from "@loom/i18n";
+import { IPC } from "@loom/shared";
 import { ToolDetailBlocks } from "../../src/components/ToolDetails";
 import { buildToolPresentation } from "../../src/lib/tool-presentation";
 import { api } from "../../src/lib/api";
@@ -20,7 +20,7 @@ await i18n.use(initReactI18next).init({
 
 const calls = [];
 let respond;
-window.piDesktop = {
+window.loom = {
   platform: "darwin", on() { return () => {}; },
   invoke(channel, input) {
     check(channel === IPC.invoke.toolReadArtifact, "unexpected IPC channel");

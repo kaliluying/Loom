@@ -8,9 +8,9 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 test("desktop application updates have no menu command, IPC, or MCP entry", async () => {
   assert.ok(!APP_MENU_COMMANDS.includes("checkForUpdates"));
   for (const channel of [...Object.values(IPC.invoke), ...Object.values(IPC.event)]) {
-    assert.ok(!channel.startsWith("pi-desktop/updates/"), channel);
+    assert.ok(!channel.startsWith("loom/updates/"), channel);
   }
-  assert.equal(IPC.invoke.appGetVersion, "pi-desktop/app/getVersion");
+  assert.equal(IPC.invoke.appGetVersion, "loom/app/getVersion");
   const mcpSource = await read("../electron/main/mcp-control.ts");
   assert.doesNotMatch(mcpSource, /spec\("updates/);
 });

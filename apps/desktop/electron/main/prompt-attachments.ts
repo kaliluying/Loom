@@ -6,7 +6,7 @@
  * bytes as content-addressed blobs, and decides whether an image is inlined
  * for a vision-capable model or handed to the agent as a file reference.
  */
-import { pathInside } from "@pi-desktop/shared/path-containment";
+import { pathInside } from "@loom/shared/path-containment";
 import { createHash } from "node:crypto";
 import {
   constants as fsConstants,
@@ -31,9 +31,9 @@ import {
   MAX_INLINE_IMAGE_BYTES,
   type AgentPromptAttachment,
   type MessageAttachment,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
-export { MAX_INLINE_IMAGE_BYTES } from "@pi-desktop/shared";
+export { MAX_INLINE_IMAGE_BYTES } from "@loom/shared";
 
 const IMAGE_EXTENSIONS = new Set([
   "avif",

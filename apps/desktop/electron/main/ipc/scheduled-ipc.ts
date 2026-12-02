@@ -1,4 +1,4 @@
-import { IPC } from "@pi-desktop/shared";
+import { IPC } from "@loom/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
 import type { PythonReadTurn } from "../python-read-turn";

@@ -1,4 +1,4 @@
-import { canonicalThinkingLevel } from "@pi-desktop/shared";
+import { canonicalThinkingLevel } from "@loom/shared";
 import { clampThinkingLevel as clampPiThinkingLevel, type Api, type Model, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type {
   ModelCost,
@@ -11,7 +11,7 @@ import type {
   SessionThinkingLevel,
   ThinkingProtocol,
   ThinkingLevel,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export type ThinkingCapabilitySet = {
   supportsReasoning: boolean;

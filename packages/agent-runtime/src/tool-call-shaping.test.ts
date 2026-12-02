@@ -6,7 +6,7 @@ import {
   normalizeToolParams,
   requireAliasedParams,
 } from "./tool-call-shaping.js";
-import type { CommandShellOption } from "@pi-desktop/shared";
+import type { CommandShellOption } from "@loom/shared";
 
 const posix: CommandShellOption = {
   id: "bash",

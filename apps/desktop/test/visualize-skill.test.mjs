@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { parseSkillFrontmatter } = await import("@pi-desktop/plugin-sdk");
+const { parseSkillFrontmatter } = await import("@loom/plugin-sdk");
 const {
   assertBuiltinSkillEnabled,
   builtinSkillCatalog,
@@ -15,7 +15,7 @@ const {
 } = await import("../electron/main/builtin-skills.ts");
 
 const desktopRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const VISUALIZE = "pi-desktop/visualize";
+const VISUALIZE = "loom/visualize";
 
 test("the visualize skill is active in local sessions and loads its contract", () => {
   assert.ok(builtinSkillCatalog().some((skill) => skill.id === VISUALIZE));
@@ -49,7 +49,7 @@ test("the skill only names tokens, classes, and libraries the bundled kit provid
   assert.ok(classes.size > 20);
   for (const name of classes) assert.match(css, new RegExp(`\\.${name}\\b`), `.${name}`);
   // Tabs and tooltips are wired by the kit runtime.
-  assert.match(kit, /pi-desktop-visualization-tabs/);
+  assert.match(kit, /loom-visualization-tabs/);
   assert.match(kit, /closest\("\[data-tooltip\]"\)/);
   // Every library URL the skill still names is a bundled, pinned one; D3 is
   // preloaded by the kit, so the skill must not ask for a script tag.
@@ -81,15 +81,15 @@ test("the inline-visualization switch withholds the skill unless it is on", () =
   assert.deepEqual(effectiveDisabledBuiltinSkills([], true), []);
   // A stored toggle stays visible in the list, and either source wins.
   assert.deepEqual(
-    effectiveDisabledBuiltinSkills(["pi-desktop/imagegen"], true),
-    ["pi-desktop/imagegen"],
+    effectiveDisabledBuiltinSkills(["loom/imagegen"], true),
+    ["loom/imagegen"],
   );
   assert.deepEqual(effectiveDisabledBuiltinSkills([VISUALIZE], true), [VISUALIZE]);
   assert.deepEqual(effectiveDisabledBuiltinSkills([VISUALIZE], false), [VISUALIZE]);
   // Withholding the skill is what keeps it out of the catalog.
   const off = builtinSkills({ disabledIds: effectiveDisabledBuiltinSkills([], false) });
   assert.ok(!off.some((skill) => skill.id === VISUALIZE));
-  assert.ok(off.some((skill) => skill.id === "pi-desktop/imagegen"));
+  assert.ok(off.some((skill) => skill.id === "loom/imagegen"));
 });
 
 test("the visualize skill file has well-formed front matter and stays compact", () => {

@@ -1,4 +1,4 @@
-import { isLoopbackHost } from "@pi-desktop/plugin-sdk";
+import { isLoopbackHost } from "@loom/plugin-sdk";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,7 +9,7 @@ import {
   type McpOAuthLoginEvent,
   type McpServerRecord,
   type McpServerStatus,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { allowInsecureUserEndpointsEnabled } from "./endpoint-policy.ts";
 import { authorizationMetadataUrls, parseBearerChallenge, selectOAuthScope } from "./mcp-oauth-discovery.ts";
 export type StoredMcpOAuthToken = {

@@ -9,7 +9,7 @@ import {
   IPC,
   MAC_TRAFFIC_LIGHT_POSITION,
   type CloseBehavior,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type { BrowserHost } from "../browser-host";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
@@ -201,7 +201,7 @@ export async function createWindow({
     // One frameless look everywhere: macOS keeps inset traffic lights;
     // Windows/Linux hide native chrome entirely — the renderer draws its
     // own Codex-style window controls (see WindowControls.tsx).
-    // The traffic-light position comes from @pi-desktop/shared so the space
+    // The traffic-light position comes from @loom/shared so the space
     // the renderer reserves for the buttons (styles/tokens.css) is derived
     // from the same numbers that place them.
     ...(process.platform === "darwin"
@@ -241,7 +241,7 @@ export async function createWindow({
       // Preload runs in a sandbox and cannot import Electron's main-only `app`
       // module. Pass the display locale at process creation so it remains
       // available synchronously before the renderer's first paint.
-      additionalArguments: [`--pi-desktop-locale=${app.getLocale()}`],
+      additionalArguments: [`--loom-locale=${app.getLocale()}`],
     },
   });
   const window = windowState.mainWindow;
@@ -688,7 +688,7 @@ export async function createWindow({
     window.on("maximize", sendMaximized);
     // Native-runner E2E fixture: establish the initial native state before
     // the renderer mounts, then let WindowControls query it through IPC.
-    if (process.env.PI_DESKTOP_START_MAXIMIZED === "1") window.maximize();
+    if (process.env.LOOM_START_MAXIMIZED === "1") window.maximize();
   }
   window.on("unmaximize", () => {
     if (process.platform !== "darwin") sendMaximized();
@@ -1180,7 +1180,7 @@ export async function createWindow({
 
   if (process.env.ELECTRON_RENDERER_URL) {
     await window.loadURL(process.env.ELECTRON_RENDERER_URL);
-    if (process.env.PI_DESKTOP_DEVTOOLS === "1") {
+    if (process.env.LOOM_DEVTOOLS === "1") {
       window.webContents.openDevTools({ mode: "detach" });
     }
   } else {

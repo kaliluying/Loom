@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AppSettings } from "@pi-desktop/shared";
+import type { AppSettings } from "@loom/shared";
 import { api } from "../../lib/api";
 import { SettingsRow } from "../../features/settings/primitives";
 import { Badge, SettingsToggle } from "../ui";

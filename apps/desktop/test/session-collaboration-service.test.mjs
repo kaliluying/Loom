@@ -24,8 +24,8 @@ function load(relative, imports) {
 // way from `providers.list` through the plugin model list into the spawn
 // decision, and a hand-written stub would prove only the last step.
 const pluginAgentComplete = load("../electron/main/plugin-agent-complete.ts", {
-  "@pi-desktop/agent-runtime": await import("@pi-desktop/agent-runtime"),
-  "@pi-desktop/shared": await import("@pi-desktop/shared"),
+  "@loom/agent-runtime": await import("@loom/agent-runtime"),
+  "@loom/shared": await import("@loom/shared"),
 });
 
 const { createSessionCollaborationService } = load("../electron/main/services/session-collaboration.ts", {

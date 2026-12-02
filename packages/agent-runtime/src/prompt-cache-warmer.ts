@@ -18,7 +18,7 @@ import {
   type CacheWarmingMode,
   type CacheWarmingStatusSummary,
   type MessageUsage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { usageFromPi } from "./agent-messages.js";
 import { nativeCostStatus, requestUsageIdentity } from "./request-usage.js";
 

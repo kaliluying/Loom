@@ -32,7 +32,7 @@ describe("foldFullwidthHeaderValue", () => {
 describe("firstHeaderValueFault", () => {
   it("accepts printable ASCII, HTAB, and Latin-1", () => {
     expect(firstHeaderValueFault("")).toBeNull();
-    expect(firstHeaderValueFault("pi-desktop/0.15.3")).toBeNull();
+    expect(firstHeaderValueFault("loom/0.15.3")).toBeNull();
     expect(firstHeaderValueFault("a\tb")).toBeNull();
     expect(firstHeaderValueFault("caf\u00E9")).toBeNull();
   });

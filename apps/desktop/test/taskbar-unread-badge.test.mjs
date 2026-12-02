@@ -5,13 +5,13 @@ import ts from "typescript";
 
 const IPC = {
   invoke: {
-    notificationMarkRead: "pi-desktop/notification/markRead",
-    notificationMarkAllRead: "pi-desktop/notification/markAllRead",
-    notificationClear: "pi-desktop/notification/clear",
+    notificationMarkRead: "loom/notification/markRead",
+    notificationMarkAllRead: "loom/notification/markAllRead",
+    notificationClear: "loom/notification/clear",
   },
   event: {
-    notificationChanged: "pi-desktop/notification/event/changed",
-    hostStatus: "pi-desktop/app/event/hostStatus",
+    notificationChanged: "loom/notification/event/changed",
+    hostStatus: "loom/app/event/hostStatus",
   },
 };
 
@@ -88,7 +88,7 @@ function loadBadgeModule({ renderPng } = {}) {
   new Function("require", "exports", "module", outputText)(
     (id) => {
       if (id === "electron") return electron;
-      if (id === "@pi-desktop/shared") return { IPC };
+      if (id === "@loom/shared") return { IPC };
       if (id === "./taskbar-unread-overlay") return overlay;
       throw new Error(`unexpected dependency: ${id}`);
     },
@@ -221,7 +221,7 @@ test("observeInvoke on markAllRead and clear also refresh", async () => {
 test("observeInvoke ignores unrelated channels", async () => {
   const h = harness({ platform: "linux", unreadCount: 9 });
   try {
-    h.badge.observeInvoke("pi-desktop/session/list");
+    h.badge.observeInvoke("loom/session/list");
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(h.listCalls.length, 0);
     assert.equal(h.badgeCounts.length, 0);

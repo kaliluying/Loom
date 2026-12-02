@@ -4,7 +4,7 @@
  * draft, then the draft bridge, which owns everything that does. None of them
  * leaves the renderer.
  */
-import { isRecord } from "@pi-desktop/shared";
+import { isRecord } from "@loom/shared";
 import {
   PLUGIN_ATTACHMENT_MAX_BYTES,
   PLUGIN_DRAFT_MARK_CHAR,
@@ -12,7 +12,7 @@ import {
   PLUGIN_INSERT_TEXT_MAX_BYTES,
   type PluginRendererActionName,
   type PluginRendererErrorCode,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 import type {
   AttachmentInput,
   ComposerDraftBridge,

@@ -1,4 +1,4 @@
-import type { UiMessage } from "@pi-desktop/shared";
+import type { UiMessage } from "@loom/shared";
 
 export const SESSION_MESSAGE_BLOCK_SIZE = 64;
 

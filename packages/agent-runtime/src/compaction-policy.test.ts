@@ -44,13 +44,13 @@ describe("compaction policy", () => {
   });
 
   it("defaults to a summary unless the process asks for a fresh window", () => {
-    const previous = process.env.PI_DESKTOP_COMPACTION_STRATEGY;
-    delete process.env.PI_DESKTOP_COMPACTION_STRATEGY;
+    const previous = process.env.LOOM_COMPACTION_STRATEGY;
+    delete process.env.LOOM_COMPACTION_STRATEGY;
     expect(resolveCompactionStrategy()).toBe("summary");
     expect(resolveCompactionStrategy("fresh_window")).toBe("fresh_window");
-    process.env.PI_DESKTOP_COMPACTION_STRATEGY = "fresh_window";
+    process.env.LOOM_COMPACTION_STRATEGY = "fresh_window";
     expect(resolveCompactionStrategy()).toBe("fresh_window");
-    if (previous === undefined) delete process.env.PI_DESKTOP_COMPACTION_STRATEGY;
-    else process.env.PI_DESKTOP_COMPACTION_STRATEGY = previous;
+    if (previous === undefined) delete process.env.LOOM_COMPACTION_STRATEGY;
+    else process.env.LOOM_COMPACTION_STRATEGY = previous;
   });
 });

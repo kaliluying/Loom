@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { en } from "@pi-desktop/i18n";
+import { en } from "@loom/i18n";
 import { api } from "../../apps/desktop/src/lib/api";
 import { ChatTranscript } from "../../apps/desktop/src/components/ChatTranscript";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";

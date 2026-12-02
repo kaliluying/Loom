@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { ReviewChangeStatus, UiMessage } from "@pi-desktop/shared";
+import type { ReviewChangeStatus, UiMessage } from "@loom/shared";
 import { cx } from "../../../components/ui";
 import { requestReviewFocus } from "../../../lib/review-focus-request";
 import {

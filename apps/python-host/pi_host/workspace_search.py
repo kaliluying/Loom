@@ -147,9 +147,9 @@ def _read_rules(
 
 
 def _base_rules(root: Path, cancelled: Callable[[], bool], deadline: float) -> list[IgnoreRule]:
-    rules = _read_rules(root / ".pi-desktopignore", "", cancelled, deadline)
-    data_dir = os.environ.get("PI_DESKTOP_DATA_DIR")
-    global_ignore = Path(data_dir) / "ignore" if data_dir else Path.home() / ".pi-desktop" / "ignore"
+    rules = _read_rules(root / ".loomignore", "", cancelled, deadline)
+    data_dir = os.environ.get("LOOM_DATA_DIR")
+    global_ignore = Path(data_dir) / "ignore" if data_dir else Path.home() / ".loom" / "ignore"
     return rules + _read_rules(global_ignore, "", cancelled, deadline)
 
 

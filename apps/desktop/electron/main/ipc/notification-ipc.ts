@@ -1,5 +1,5 @@
 import { Notification as SystemNotification } from "electron";
-import { IPC } from "@pi-desktop/shared";
+import { IPC } from "@loom/shared";
 import type { HostProcess } from "../host-process";
 import {
   shouldShowNativeNotification,

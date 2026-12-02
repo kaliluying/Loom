@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SubagentDefinition } from "@pi-desktop/shared";
+import type { SubagentDefinition } from "@loom/shared";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import {
   availableSubagentModelKeys,

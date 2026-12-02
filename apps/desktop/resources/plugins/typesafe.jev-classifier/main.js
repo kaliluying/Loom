@@ -2,7 +2,7 @@
  * TypeSafe Jev structured classifier plugin (`typesafe.jev-classifier`).
  *
  * Replaces core Jev wiring with a self-contained plugin backed solely by
- * `@pi-desktop/plugin-sdk` (`pi.agent.registerTool`, `pi.net.fetch`,
+ * `@loom/plugin-sdk` (`pi.agent.registerTool`, `pi.net.fetch`,
  * `pi.plugin.getSettings`, `pi.events`).
  */
 

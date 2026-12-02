@@ -118,12 +118,12 @@ def _terminate_process_group(proc: subprocess.Popen, grace_seconds: float = 1.0)
 def _resolve_shell_executable(shell_id: str) -> str:
     if shell_id != "bash":
         raise ValueError(f"unknown command shell id '{shell_id}'")
-    overridden = os.environ.get("PI_DESKTOP_BASH")
+    overridden = os.environ.get("LOOM_BASH")
     if overridden:
         candidate = Path(overridden)
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
-        raise ValueError(f"PI_DESKTOP_BASH points to '{overridden}', which is not an executable file")
+        raise ValueError(f"LOOM_BASH points to '{overridden}', which is not an executable file")
     candidate = shutil.which("bash") or "/bin/bash"
     if os.path.exists(candidate) and os.access(candidate, os.X_OK):
         return candidate

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage, type ContextCompactionRecord } from "@pi-desktop/shared";
+import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage, type ContextCompactionRecord } from "@loom/shared";
 import { AgentSidecar } from "./agent-sidecar.ts";
-import type { SidecarHostLink } from "@pi-desktop/host-runtime";
+import type { SidecarHostLink } from "@loom/host-runtime";
 import type { BrowserHost } from "./browser-host.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
 import {

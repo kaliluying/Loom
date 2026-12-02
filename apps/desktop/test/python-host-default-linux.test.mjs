@@ -28,7 +28,7 @@ const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts");
 const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
 const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
-const { IPC } = await import("@pi-desktop/shared");
+const { IPC } = await import("@loom/shared");
 
 test("Linux can explicitly inject PythonReadTurn for the vertical-slice route", async () => {
   const handlers = new Map();

@@ -71,7 +71,7 @@ export async function bundlePythonHostLinux(outputDir = defaultOutputDir) {
 
     // 4. Write bundle metadata
     const manifest = {
-      name: "pi-desktop-python-host-linux",
+      name: "loom-python-host-linux",
       platform: "linux",
       arch: process.arch,
       glibcFloor: "2.35",

@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { Mode, PlanProposal, PlanningState, ProposalKind } from "@pi-desktop/shared";
+import type { Mode, PlanProposal, PlanningState, ProposalKind } from "@loom/shared";
 import { isRecord } from "./agent-messages.js";
 import type { RuntimeHost } from "./host-client.js";
 import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";

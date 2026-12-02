@@ -22,7 +22,7 @@ const MAX_ERROR_EXCERPT_CHARS = 300;
  * `gpt-6.1-sol`, 2026-09-30). Bump it to a newer Codex CLI release when a
  * model the account can use is missing from this list.
  */
-import { asRecord } from "@pi-desktop/shared";
+import { asRecord } from "@loom/shared";
 
 export const CODEX_MODELS_CLIENT_VERSION = "0.159.2";
 

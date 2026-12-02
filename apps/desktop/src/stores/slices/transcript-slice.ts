@@ -2,8 +2,8 @@ import i18n from "i18next";
 import { sessionAllows } from "../../lib/session-capabilities";
 import type {
   UiMessage,
-} from "@pi-desktop/shared";
-import { isRenderableAttachment } from "@pi-desktop/shared";
+} from "@loom/shared";
+import { isRenderableAttachment } from "@loom/shared";
 import { api } from "../../lib/api";
 import { resolveComposerSmartStop } from "../../lib/composer-smart-stop";
 import {

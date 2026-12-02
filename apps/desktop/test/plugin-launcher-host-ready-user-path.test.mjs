@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
+import { catalogs, flattenCatalog } from "@loom/i18n";
 import { PluginLauncher } from "../../apps/desktop/src/components/PluginLauncher";
 
 await i18n.use(initReactI18next).init({ lng: "en", keySeparator: false,
@@ -25,7 +25,7 @@ await i18n.use(initReactI18next).init({ lng: "en", keySeparator: false,
 const listeners = new Map();
 let settingsCalls = 0;
 let pluginCalls = 0;
-window.piDesktop = {
+window.loom = {
   platform: "darwin",
   on(channel, listener) {
     const channelListeners = listeners.get(channel) ?? new Set();
@@ -34,11 +34,11 @@ window.piDesktop = {
     return () => channelListeners.delete(listener);
   },
   invoke(channel) {
-    if (channel === "pi-desktop/settings/get") {
+    if (channel === "loom/settings/get") {
       settingsCalls += 1;
       return Promise.resolve({ ok: true, data: { theme: "dark" } });
     }
-    if (channel === "pi-desktop/plugin/list") {
+    if (channel === "loom/plugin/list") {
       pluginCalls += 1;
       return Promise.resolve({ ok: true, data: { plugins: [{
         id: "example", name: "Example Plugin", description: "Ready for launch",
@@ -73,7 +73,7 @@ window.pluginLauncherHiddenProbe = async () => {
 };
 
 window.pluginLauncherShownProbe = async () => {
-  emit("pi-desktop/pluginLauncher/event/shown");
+  emit("loom/pluginLauncher/event/shown");
   await settle();
   await until(() => document.body.textContent.includes("Example Plugin"),
     "launcher did not render plugins after the shown event");
@@ -99,8 +99,8 @@ test("plugin launcher avoids Host reads while hidden and loads when shown", {
       jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' },
       alias: {
-        "@pi-desktop/i18n": join(root, "packages/i18n/src"),
-        "@pi-desktop/shared": join(root, "packages/shared/src"),
+        "@loom/i18n": join(root, "packages/i18n/src"),
+        "@loom/shared": join(root, "packages/shared/src"),
         react: join(root, "apps/desktop/node_modules/react"),
         "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
         i18next: join(root, "apps/desktop/node_modules/i18next"),

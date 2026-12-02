@@ -1,5 +1,5 @@
 {
-  "name": "pi-desktop-window-surface-fixture",
+  "name": "loom-window-surface-fixture",
   "private": true,
   "type": "module",
   "main": "main.mjs"

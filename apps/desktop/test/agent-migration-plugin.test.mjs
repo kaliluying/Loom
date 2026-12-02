@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { validateManifest } from "@pi-desktop/plugin-sdk";
-import { check } from "@pi-desktop/plugin-devkit";
+import { validateManifest } from "@loom/plugin-sdk";
+import { check } from "@loom/plugin-devkit";
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));

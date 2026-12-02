@@ -142,9 +142,9 @@ class HostStore(
         database = db_path.resolve()
         self._database_path = database
         self._data_dir = database.parent
-        desktop_data_dir = Path(os.environ.get("PI_DESKTOP_DATA_DIR", str(self._data_dir))).expanduser()
+        desktop_data_dir = Path(os.environ.get("LOOM_DATA_DIR", str(self._data_dir))).expanduser()
         self._desktop_data_dir = desktop_data_dir.resolve()
-        builtin_plugins_dir = os.environ.get("PI_DESKTOP_BUILTIN_PLUGINS_DIR", "").strip()
+        builtin_plugins_dir = os.environ.get("LOOM_BUILTIN_PLUGINS_DIR", "").strip()
         self._plugins = PluginStore(
             desktop_data_dir,
             Path(builtin_plugins_dir) if builtin_plugins_dir else None,

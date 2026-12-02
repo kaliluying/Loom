@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssistantMessage, Message, Model, Api } from "@earendil-works/pi-ai";
-import type { MessageUsage, UiMessage } from "@pi-desktop/shared";
+import type { MessageUsage, UiMessage } from "@loom/shared";
 import {
   SessionCacheTracker,
   SessionReasoningDropTracker,

@@ -1,8 +1,8 @@
-import { IPC, normalizeCacheWarmingMode, normalizePromptCacheRetention } from "@pi-desktop/shared";
+import { IPC, normalizeCacheWarmingMode, normalizePromptCacheRetention } from "@loom/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
-import type { AppSettings } from "@pi-desktop/shared";
+import type { AppSettings } from "@loom/shared";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
 
 export type SettingsIpcDependencies = {
@@ -86,7 +86,7 @@ export function registerSettingsIpc({
           cacheRetention: normalizePromptCacheRetention(result?.cacheRetention),
         });
       } catch {
-        // Sidecar will pick up PI_DESKTOP_PROXY_JSON on the next spawn.
+        // Sidecar will pick up LOOM_PROXY_JSON on the next spawn.
       }
     }
     applyApplicationMenuSettings(

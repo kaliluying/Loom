@@ -164,7 +164,7 @@ async function scanDirectory(source, dir) {
 }
 
 function piUserDir(home, env) {
-  const override = env.PI_DESKTOP_AGENTS_DIR;
+  const override = env.LOOM_AGENTS_DIR;
   if (override && override.trim()) return path.join(override, "skills");
   return path.join(home, ".agents", "skills");
 }

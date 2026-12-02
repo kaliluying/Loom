@@ -40,9 +40,9 @@ test("macOS packaged Python Host launches, runs permissioned Read turn, cancels 
   // Strip developer environment: simulate clean macOS with only system PATH
   process.resourcesPath = resourcesPath;
   process.env.PATH = "/usr/bin:/bin";
-  delete process.env.PI_DESKTOP_PYTHON_HOST_ROOT;
-  delete process.env.PI_DESKTOP_PYTHON_HOST_BIN;
-  delete process.env.PI_DESKTOP_HOST_PROTO;
+  delete process.env.LOOM_PYTHON_HOST_ROOT;
+  delete process.env.LOOM_PYTHON_HOST_BIN;
+  delete process.env.LOOM_HOST_PROTO;
   delete process.env.PYTHONHOME;
   delete process.env.PYTHONPATH;
   delete process.env.VIRTUAL_ENV;

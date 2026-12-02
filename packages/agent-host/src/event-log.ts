@@ -1,5 +1,5 @@
-import type { RacpCursor, RacpEventEnvelope, RacpEventKind, RacpLimits } from "@pi-desktop/shared";
-import { RACP_DEFAULT_LIMITS, isDurableEventKind } from "@pi-desktop/shared";
+import type { RacpCursor, RacpEventEnvelope, RacpEventKind, RacpLimits } from "@loom/shared";
+import { RACP_DEFAULT_LIMITS, isDurableEventKind } from "@loom/shared";
 
 import { racpError, type RacpError } from "./errors.js";
 import type { Clock, IdSource } from "./ports.js";

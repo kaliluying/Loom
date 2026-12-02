@@ -9,7 +9,7 @@ import type {
   PluginReviewSummary,
   PluginServiceStatus,
   PluginSummary,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   CAPABILITY_ORDER,
   FS_MODES,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
-import { IPC } from "@pi-desktop/shared";
+import { IPC } from "@loom/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const renderer = await import("../src/lib/api.ts");
 const { createProviderCatalogRuntime } = await import("../electron/main/runtime/provider-catalog.ts");
@@ -9,7 +9,7 @@ const main = createProviderCatalogRuntime({ getHost: () => null, modelsDevCatalo
 
 test("settings read-modify-write preserves disabled retry and unrelated preferences", () => {
   const previousWindow = globalThis.window;
-  globalThis.window = { piDesktop: { platform: "win32" } };
+  globalThis.window = { loom: { platform: "win32" } };
   try {
     for (const stored of [
       {},
@@ -50,7 +50,7 @@ test("command folding defaults on and rejects non-boolean writes before IPC", ()
   const previousWindow = globalThis.window;
   let invoked = 0;
   globalThis.window = {
-    piDesktop: {
+    loom: {
       platform: "win32",
       invoke: async () => {
         invoked += 1;
@@ -93,7 +93,7 @@ test("command folding defaults on and rejects non-boolean writes before IPC", ()
 
 test("transcript display mode defaults to fully folded and validates its three values", () => {
   const previousWindow = globalThis.window;
-  globalThis.window = { piDesktop: { platform: "win32" } };
+  globalThis.window = { loom: { platform: "win32" } };
   try {
     const base = { defaultMode: "agent", theme: "light", enterToSend: true };
     assert.equal(renderer.normalizeSettings(base).transcriptDisplayMode, "fully-folded");
@@ -130,7 +130,7 @@ test("transcript display mode defaults to fully folded and validates its three v
 
 test("radial menu preferences normalize per direction and reject unknown actions", () => {
   const previousWindow = globalThis.window;
-  globalThis.window = { piDesktop: { platform: "win32" } };
+  globalThis.window = { loom: { platform: "win32" } };
   try {
     const base = { defaultMode: "agent", theme: "light", enterToSend: true };
     assert.deepEqual(renderer.normalizeSettings(base).radialMenu, {});
@@ -182,7 +182,7 @@ test("settings write round-trips command folding through the preload boundary", 
     onboardingDismissed: false,
   };
   globalThis.window = {
-    piDesktop: {
+    loom: {
       platform: "win32",
       invoke: async (channel, payload) => {
         calls.push({ channel, payload });
@@ -218,7 +218,7 @@ test("settings write round-trips command folding through the preload boundary", 
 
 test("cache warming mode and diagnostics toggle round-trip and reject invalid writes", () => {
   const previousWindow = globalThis.window;
-  globalThis.window = { piDesktop: { platform: "win32" } };
+  globalThis.window = { loom: { platform: "win32" } };
   try {
     const defaults = renderer.normalizeSettings(main.normalizeSettings({}));
     assert.equal(defaults.cacheWarmingMode, "idle");

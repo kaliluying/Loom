@@ -1,8 +1,8 @@
-import type { PluginProviderCatalogMeta } from "@pi-desktop/shared";
+import type { PluginProviderCatalogMeta } from "@loom/shared";
 import {
   resolvePluginLocalizedString,
   type PluginManifest,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 
 type PluginProviderCatalogSource = {
   manifest: PluginManifest;

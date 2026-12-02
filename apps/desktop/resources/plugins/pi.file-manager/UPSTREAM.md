@@ -37,7 +37,7 @@ QA dependencies, tests and `views-src/` are not included in the shipped plugin.
 | `LICENSE` | 1067 | `ebaec3ae096498a39f6b86e3ac8017e39818fb5aaff80b452349f94bc275ec0d` |
 | `README.md` | 36108 | `b9a63d40a1286bd6c08336a71ac35d2b54feddc01b416ee1ef56ca9fc5a89118` |
 | `main.js` | 124689 | `68cc57e114c211d688fa6dad6acb25b9abdf39cd589efcfa1bacc19d2f8b39e9` |
-| `manifest.json` | 39194 | `d0217d14217a95d47e566f8f86959b59db325dc43d4b224ceff314444e90783d` |
+| `manifest.json` | 39189 | `aefa5beb07473ad5e621602e010baf4dda077082722da1bc9aceb19475684de2` |
 | `package.json` | 25 | `8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a` |
 | `views/assets/index.js` | 6616929 | `0e415df8a14b4414a53ce3e2add8bb2cc155c67de21a43582a4dc217ae1a85e0` |
 | `views/assets/pdfjs-LICENSES.txt` | 61789 | `a8b04e2e9022721482079ee5c85b9f05ae129e6a2cfd59ea67f2629a3fc23640` |

@@ -3,7 +3,7 @@ import {
   PLUGIN_COMPOSER_SUGGESTION_TTL_MAX_MS,
   PLUGIN_COMPOSER_SUGGESTION_TTL_MIN_MS,
   PLUGIN_COMPOSER_SUGGESTION_TTL_MS,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 
 /** A plugin-facing failure: an Error carrying the code the host reported. */
 export type PluginApiError = Error & { code?: string };

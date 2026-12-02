@@ -1,4 +1,4 @@
-import type { SessionDetail } from "@pi-desktop/shared";
+import type { SessionDetail } from "@loom/shared";
 import type { SessionHistoryReadOptions } from "../../lib/api";
 import {
   EMPTY_TRANSCRIPT,

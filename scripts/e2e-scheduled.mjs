@@ -69,8 +69,8 @@ const { appDir, electronBinary } = resolveElectronBinary();
 const port = Number(process.env.PI_SCHEDULED_CDP_PORT || 9378);
 const env = {
   ...process.env,
-  PI_DESKTOP_DATA_DIR: dataDir,
-  PI_DESKTOP_START_MAXIMIZED: "0",
+  LOOM_DATA_DIR: dataDir,
+  LOOM_START_MAXIMIZED: "0",
   ELECTRON_RENDERER_URL: "",
 };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -144,7 +144,7 @@ try {
   };
   const invoke = (name, ...args) =>
     evaluate(
-      `(async () => { const r = await window.piDesktop.invoke(window.piDesktop.channels.invoke[${JSON.stringify(name)}], ...${JSON.stringify(args)}); if (!r.ok) throw new Error(JSON.stringify(r.error)); return r.data; })()`,
+      `(async () => { const r = await window.loom.invoke(window.loom.channels.invoke[${JSON.stringify(name)}], ...${JSON.stringify(args)}); if (!r.ok) throw new Error(JSON.stringify(r.error)); return r.data; })()`,
     );
   await send("Page.enable");
   const click = async (text, selector = "button", byLabel = false) => {

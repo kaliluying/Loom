@@ -1,5 +1,5 @@
 {
-  "name": "@pi-desktop/agent-host",
+  "name": "@loom/agent-host",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@pi-desktop/shared": "workspace:*"
+    "@loom/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

@@ -13,7 +13,7 @@
  * constant.
  */
 
-import { providerAlias } from "@pi-desktop/shared";
+import { providerAlias } from "@loom/shared";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ import {
   subagentPinnedProviders,
   OAUTH_AUTH_KIND,
   type SubagentDefinition,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   capabilitiesFromModelConfig,
   genericModelConfig,

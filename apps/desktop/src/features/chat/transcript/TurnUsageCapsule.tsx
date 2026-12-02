@@ -12,7 +12,7 @@ import {
   formatCompactTokenCount,
   type MessageDiagnostic,
   type MessageUsage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { formatMessageDiagnostic } from "./TurnDiagnosticsNotice";
 import {
   placeContextInspector,

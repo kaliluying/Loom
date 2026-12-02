@@ -2,7 +2,7 @@ import { Type } from "typebox";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   type CommandShellOption,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { isRecord } from "./agent-messages.js";
 
 export const MIN_COMMAND_TIMEOUT_SECONDS = 1;

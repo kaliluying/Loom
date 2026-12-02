@@ -9,7 +9,7 @@ import { readAppSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { DEFAULT_RPC_TIMEOUT_MS } from "@pi-desktop/shared";
+import { DEFAULT_RPC_TIMEOUT_MS } from "@loom/shared";
 import {
   STARTUP_SLOW_HINT_MS,
   STARTUP_STALLED_MS,
@@ -268,7 +268,7 @@ test("a superseded startup attempt cannot publish over the retry", () => {
 });
 
 test("quitting from the recovery surface is main-process owned", () => {
-  assert.match(protocol, /appQuit: "pi-desktop\/app\/quit"/);
+  assert.match(protocol, /appQuit: "loom\/app\/quit"/);
   assert.match(mainIpc, /handle\(IPC\.invoke\.appQuit, async \(\) => \{\n\s+app\.quit\(\);/);
   assert.match(mainIpc, /^import \{ app, BrowserWindow \} from "electron";/m);
   assert.match(apiSource, /quitApp: \(\) => invoke<\{ ok: boolean \}>\(IPC\.invoke\.appQuit\)/);

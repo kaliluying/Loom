@@ -3,12 +3,12 @@
  * Every shape the host may hand back (bare record, `{ execution }`,
  * `{ executions: [] }`) is normalized into a typed PlanExecution or dropped.
  */
-import { isRecord } from "@pi-desktop/shared";
+import { isRecord } from "@loom/shared";
 import {
   normalizeGlobalPermissionMode,
   normalizeProposalKind,
   type PlanExecution,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export function planExecutionFromUnknown(value: unknown): PlanExecution | null {
   if (!isRecord(value)) return null;

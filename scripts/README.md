@@ -65,7 +65,7 @@ and on manual dispatch, skipping both when a change touches only `docs/**` or
 `**/*.md`:
 
 - **JS build / typecheck / lint / test** — `pnpm install --frozen-lockfile`,
-  `pnpm build:js`, `pnpm --filter @pi-desktop/desktop typecheck`, `pnpm lint`,
+  `pnpm build:js`, `pnpm --filter @loom/desktop typecheck`, `pnpm lint`,
   `pnpm -r --if-present test`
 - **Python Host test** — `uv run --locked --directory apps/python-host pytest -q`
 

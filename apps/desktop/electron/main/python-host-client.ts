@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getModuleDirectory } from "./module-path.ts";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import { APP_NAME, APP_VERSION, ErrorCodes } from "@pi-desktop/shared";
+import { APP_NAME, APP_VERSION, ErrorCodes } from "@loom/shared";
 import type {
   ToolArtifactMetadata,
   UiMessage,
@@ -18,7 +18,7 @@ import type {
   ScheduledTask,
   ScheduledTaskRun,
   ScheduledTaskSchedule,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 const PROTOCOL_VERSION = 1;
 const PROTO_RELATIVE_PATH = "agent_host/v1/host.proto";
@@ -621,7 +621,7 @@ function resolveProtoPath(explicit?: string): string {
     : "";
   const candidates = [
     explicit,
-    process.env.PI_DESKTOP_HOST_PROTO,
+    process.env.LOOM_HOST_PROTO,
     process.resourcesPath ? join(process.resourcesPath, "host-protocol", PROTO_RELATIVE_PATH) : undefined,
     join(moduleDirectory, "../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
     join(moduleDirectory, "../../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),

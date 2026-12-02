@@ -1,4 +1,4 @@
-import { RACP_ERROR_CODES, type RacpErrorCode } from "@pi-desktop/shared";
+import { RACP_ERROR_CODES, type RacpErrorCode } from "@loom/shared";
 
 /**
  * A failure that crosses the Agent Host boundary. The code is a shared

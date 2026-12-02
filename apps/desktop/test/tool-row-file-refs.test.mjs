@@ -76,11 +76,11 @@ let resolveFails = false;
 let pluginOperationFails = false;
 
 const workPanelTabs = loadModule("../src/lib/work-panel-tabs.ts", {});
-const shared = await import("@pi-desktop/shared");
+const shared = await import("@loom/shared");
 const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts", {
   react: React,
   "react-i18next": { useTranslation: () => ({ t: (key, values) => `${key}:${values?.name ?? ""}` }) },
-  "@pi-desktop/shared": shared,
+  "@loom/shared": shared,
   "../stores/app-store": { useAppStore },
   "../lib/api": {
     api: {
@@ -107,7 +107,7 @@ const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts"
     },
   },
   "../lib/chat-links": loadModule("../src/lib/chat-links.ts", {
-    "@pi-desktop/shared": await import("@pi-desktop/shared"),
+    "@loom/shared": await import("@loom/shared"),
     "./chat-link-scanner.ts": loadModule("../src/lib/chat-link-scanner.ts", {
       "./render-diagnostics.ts": { beginRenderDiagnostic: () => () => {} },
     }),

@@ -1,12 +1,12 @@
 import i18n from "i18next";
-import { formatFileInsert } from "@pi-desktop/shared";
+import { formatFileInsert } from "@loom/shared";
 import type {
   AgentQueueChangedEvent,
   AgentPromptAttachment,
   AppError,
   UiMessage,
   QueuedTurnSummary,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { api } from "../../lib/api";
 import { sessionAllows } from "../../lib/session-capabilities";
 import {

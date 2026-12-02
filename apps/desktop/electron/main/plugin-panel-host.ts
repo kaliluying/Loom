@@ -1,12 +1,12 @@
 import { BrowserWindow, ipcMain, Menu, session, systemPreferences } from "electron";
 import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
+import { catalogs, resolveLocale } from "@loom/i18n";
 import {
   isNetUrlAllowedWithGrant,
   THEME_ASSET_SCHEME,
-} from "@pi-desktop/plugin-sdk";
-import { builtinWindowBackground } from "@pi-desktop/shared";
+} from "@loom/plugin-sdk";
+import { builtinWindowBackground } from "@loom/shared";
 import { suppressLinuxFramelessSystemMenu } from "./frameless-system-menu";
 import { getModuleDirectory } from "./module-path";
 import { PanelSenders, panelReadyWithin, pageGoneWithin, resolvePanelInvocation } from "./plugin-panel-senders";
@@ -168,7 +168,7 @@ async function ensureOsMicrophone(allowMicrophone?: boolean): Promise<void> {
 
 /** Persisted session partition shared by a plugin's panel window and views. */
 export function pluginSessionPartition(pluginId: string): string {
-  return `persist:pi-plugin-${pluginId.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+  return `persist:loom-plugin-${pluginId.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
 }
 
 /**

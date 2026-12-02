@@ -6,7 +6,7 @@ import type {
   RacpPermissionMode,
   RacpPlanningState,
   RacpRole,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 /** Who is calling inside the local Agent Host. */
 export type Principal = {

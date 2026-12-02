@@ -4,7 +4,7 @@ import {
   formatCompactTokenCount,
   type MessageDiagnostic,
   type ReasoningDropDiagnostic,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { IconCircleAlert } from "../../../components/icons";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;

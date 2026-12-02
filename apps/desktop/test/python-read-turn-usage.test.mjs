@@ -6,7 +6,7 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { buildTranscriptEntries, assistantTurnUsage } = await import("../src/lib/assistant-turns.ts");
 const { getAssistantTurnSummary } = await import("../src/lib/transcript-summary.ts");
 const { latestTurnContextInspector } = await import("../src/lib/latest-turn-context.ts");
-const { addUsage } = await import("@pi-desktop/shared");
+const { addUsage } = await import("@loom/shared");
 
 const operation = (operationId, inputTokens, outputTokens) => ({
   operationId, inputTokens, outputTokens, totalTokens: inputTokens + outputTokens,

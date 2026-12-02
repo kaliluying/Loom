@@ -62,7 +62,7 @@ export class PythonHost {
     const child = spawn(this.pythonExecutable, ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath], {
       cwd: join(root, "apps/python-host"),
       stdio: ["pipe", "ignore", "pipe"],
-      env: { ...process.env, ...this.env, PI_DESKTOP_DATA_DIR: this.dataDir },
+      env: { ...process.env, ...this.env, LOOM_DATA_DIR: this.dataDir },
     });
     this.child = child;
     this.exitPromise = new Promise((resolveExit) => {
@@ -87,7 +87,7 @@ export class PythonHost {
         connectTimeoutMs: 45_000,
       });
       await client.connect();
-      await client.handshake("electron-main", "pi-desktop-e2e");
+      await client.handshake("electron-main", "loom-e2e");
       this.client = client;
       this.bridge = new PythonHostBridge(this.dataDir, client, {
         onExit: (handler) => {
@@ -149,5 +149,5 @@ export class PythonHost {
 }
 
 export function resolvePythonHostExecutable() {
-  return process.env.PI_DESKTOP_PYTHON_HOST_BIN || join(root, "apps/python-host/.venv/bin/python");
+  return process.env.LOOM_PYTHON_HOST_BIN || join(root, "apps/python-host/.venv/bin/python");
 }

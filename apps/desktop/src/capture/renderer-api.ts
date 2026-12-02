@@ -1,5 +1,5 @@
 /**
- * `window.__PI_DESKTOP__`: the tiny renderer automation surface used by the
+ * `window.__LOOM__`: the tiny renderer automation surface used by the
  * e2e plan runner (scripts/e2e-plan-ui).
  */
 import { useAppStore, type AppState, type ToastOptions } from "../stores/app-store";
@@ -16,7 +16,7 @@ export type RendererApi = {
 
 declare global {
   interface Window {
-    __PI_DESKTOP__?: RendererApi;
+    __LOOM__?: RendererApi;
   }
 }
 
@@ -32,9 +32,9 @@ export function installRendererApi(): () => void {
     clearProject: () => useAppStore.getState().clearProject(),
     showToast: (message, opts) => useAppStore.getState().showToast(message, opts),
   };
-  window.__PI_DESKTOP__ = surface;
+  window.__LOOM__ = surface;
 
   return () => {
-    if (window.__PI_DESKTOP__ === surface) delete window.__PI_DESKTOP__;
+    if (window.__LOOM__ === surface) delete window.__LOOM__;
   };
 }

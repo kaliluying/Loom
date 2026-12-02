@@ -29,7 +29,7 @@ const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts
 const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
 const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
 const { PythonReadTurn } = await import("../electron/main/python-read-turn.ts");
-const { IPC } = await import("@pi-desktop/shared");
+const { IPC } = await import("@loom/shared");
 
 test("default IPC handlers route agent, session and scheduled calls through the active Host", async () => {
   const handlers = new Map();

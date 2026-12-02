@@ -138,7 +138,7 @@ test("developer mode gates every devtools entry point in the main process", () =
     mainSource,
     /process\.platform !== "darwin"[\s\S]*input\.control[\s\S]*input\.shift/,
   );
-  assert.match(protocolSource, /devtoolsToggle:\s*"pi-desktop\/devtools\/toggle"/);
+  assert.match(protocolSource, /devtoolsToggle:\s*"loom\/devtools\/toggle"/);
   const handler = mainSource.slice(mainSource.indexOf("IPC.invoke.devtoolsToggle"));
   assert.ok(
     handler.indexOf("!developerMode") < handler.indexOf("openDevTools"),
@@ -267,7 +267,7 @@ test("Windows and Linux use menu-free frameless chrome with window controls", ()
   assert.match(mainSource, /mainWindow = null/);
   assert.match(mainSource, /windowCreationPromise/);
   assert.match(mainSource, /pendingApplicationMenuCommands/);
-  assert.match(protocolSource, /menuRendererReady:\s*"pi-desktop\/menu\/rendererReady"/);
+  assert.match(protocolSource, /menuRendererReady:\s*"loom\/menu\/rendererReady"/);
   assert.match(mainSource, /waitForMenuRenderer\(window\)/);
   assert.doesNotMatch(
     mainSource.slice(
@@ -278,12 +278,12 @@ test("Windows and Linux use menu-free frameless chrome with window controls", ()
   );
   assert.match(
     mainSource,
-    /PI_DESKTOP_START_MAXIMIZED[\s\S]*window\.maximize\(\)/,
+    /LOOM_START_MAXIMIZED[\s\S]*window\.maximize\(\)/,
   );
 });
 
 test("the work-panel tab menu is a validated native popup", () => {
-  assert.match(protocolSource, /workPanelTabMenu:\s*"pi-desktop\/workPanel\/tabMenu"/);
+  assert.match(protocolSource, /workPanelTabMenu:\s*"loom\/workPanel\/tabMenu"/);
   const start = windowIpcSource.indexOf("handleWithEvent(IPC.invoke.workPanelTabMenu");
   const end = windowIpcSource.indexOf("\n  });", start);
   const handler = windowIpcSource.slice(start, end);
@@ -301,8 +301,8 @@ test("menu and window IPC reject actions outside their shared allowlists", () =>
   assert.match(protocolSource, /export const APP_MENU_COMMANDS/);
   assert.match(protocolSource, /export const NATIVE_MENU_ACTIONS/);
   assert.match(protocolSource, /export const WINDOW_CONTROL_ACTIONS/);
-  assert.match(protocolSource, /nativeMenuAction:\s*"pi-desktop\/menu\/nativeAction"/);
-  assert.match(protocolSource, /menuCommand:\s*"pi-desktop\/menu\/event\/command"/);
+  assert.match(protocolSource, /nativeMenuAction:\s*"loom\/menu\/nativeAction"/);
+  assert.match(protocolSource, /menuCommand:\s*"loom\/menu\/event\/command"/);
   assert.match(mainSource, /NATIVE_MENU_ACTIONS\.includes/);
   assert.match(mainSource, /WINDOW_CONTROL_ACTIONS\.includes/);
   assert.match(mainSource, /throw new Error\("unsupported native menu action"\)/);

@@ -106,7 +106,7 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
 `, resolveDir: root, sourcefile: "storage-bootstrap-e2e.mjs", loader: "js" },
     outfile: main, bundle: true, platform: "node", format: "esm", target: "node24", external: ["electron", "original-fs"],
     banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
-    alias: { "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts") },
+    alias: { "@loom/i18n": join(root, "packages/i18n/src/index.ts") },
   });
   async function launch(mode, extraEnv = {}) {
     const resultPath = join(scratch, "result.json");
@@ -115,7 +115,7 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
       ...process.env,
       STORAGE_E2E_ROOT: scratch,
       STORAGE_E2E_MODE: mode,
-      PI_DESKTOP_PYTHON_HOST_ROOT: join(root, "apps/python-host"),
+      LOOM_PYTHON_HOST_ROOT: join(root, "apps/python-host"),
       ...extraEnv,
     };
     delete env.ELECTRON_RUN_AS_NODE;

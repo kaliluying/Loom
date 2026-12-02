@@ -21,8 +21,8 @@ import {
   toCodemodeIdentifier,
 } from "@earendil-works/pi-codemode/declarations";
 import { Type } from "typebox";
-import type { AgentEventEnvelope } from "@pi-desktop/shared";
-import { isRecord } from "@pi-desktop/shared";
+import type { AgentEventEnvelope } from "@loom/shared";
+import { isRecord } from "@loom/shared";
 import { CONTEXT_COMPACTION_TOOL_NAME } from "./compaction-policy.js";
 
 export const CODEMODE_TOOL_NAME = "codemode";

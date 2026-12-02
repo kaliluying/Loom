@@ -18,7 +18,7 @@ const sessionsCss = read("../src/styles/sessions.css");
 const composerCss = read("../src/styles/composer.css");
 
 test("session project move is exposed as a shared command", () => {
-  assert.match(protocol, /sessionMoveProject:\s*"pi-desktop\/session\/moveProject"/);
+  assert.match(protocol, /sessionMoveProject:\s*"loom\/session\/moveProject"/);
 });
 
 test("moving a running session is rejected in Electron and in the host", () => {
@@ -62,7 +62,7 @@ test("renderer api and store expose one guarded move action", () => {
 });
 
 test("sidebar sessions drag onto project groups without a menu fallback", () => {
-  assert.match(sidebar, /const SESSION_DRAG_MIME = "application\/x-pi-desktop-session";/);
+  assert.match(sidebar, /const SESSION_DRAG_MIME = "application\/x-loom-session";/);
   assert.match(sidebar, /draggable=\{!running\}/);
   assert.match(sidebar, /if \(running\)[\s\S]*?event\.preventDefault\(\)/);
   assert.match(sidebar, /beginSessionDrag\(event, session\.id\)/);

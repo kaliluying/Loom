@@ -34,7 +34,7 @@ function harness(overrides = {}) {
   const runtime = { loadFullSessionMessages: async () => previous, cacheSessionTranscript() {}, sessionTranscriptCache: new Map(), submittedComposerDrafts: new Map(), ...overrides.runtime };
   const { createTranscriptSlice } = load("../src/stores/slices/transcript-slice.ts", {
     i18next: { default: { t: (key) => key } }, "../../lib/api": { api },
-    "../../lib/session-capabilities": { sessionAllows: () => true }, "@pi-desktop/shared": {},
+    "../../lib/session-capabilities": { sessionAllows: () => true }, "@loom/shared": {},
     "../../lib/composer-smart-stop": smartStop, "../../lib/pending-permissions": permissions,
     "../../lib/session-transcript": transcript, "../../lib/workspace-review": {},
     "../../lib/context-usage": { settleStoppedAssistantMetrics: (message) => message }, "../runtime/transcript-action": {},
@@ -72,7 +72,7 @@ for (const outcome of ["success", "exception", "reply_started"]) {
   });
 }
 const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
-  electron: { shell: {} }, "node:fs": fs, "node:path": path, "@pi-desktop/shared": { ErrorCodes, IPC }, "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {}, "./types": load("../electron/main/ipc/types.ts", {}),
+  electron: { shell: {} }, "node:fs": fs, "node:path": path, "@loom/shared": { ErrorCodes, IPC }, "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {}, "./types": load("../electron/main/ipc/types.ts", {}),
 });
 function ipcHarness(pending = false, result = { ok: true }) {
   const handlers = new Map(); const events = [];
@@ -171,11 +171,11 @@ test("the real store/API/preload/IPC path uploads bounded ids with more than 64 
       const key = Object.keys(IPC.invoke).find((key) => IPC.invoke[key] === channel);
       assert.ok(["sessionDeleteMessage", "sessionRetractPendingPrompt", "sessionActivateRevision"].includes(key));
       return { ok: true, data: await ipc.invoke(key, input) };
-    } } }, "@pi-desktop/shared": shared, "@pi-desktop/shared/protocol": shared,
+    } } }, "@loom/shared": shared, "@loom/shared/protocol": shared,
   });
   const { api } = load("../src/lib/api.ts", {
-    "@pi-desktop/shared": shared, "./plan-history": {},
-  }, { window: { piDesktop: bridge } });
+    "@loom/shared": shared, "./plan-history": {},
+  }, { window: { loom: bridge } });
   const h = harness({ state: { messages: huge }, runtime: { loadFullSessionMessages: async () => huge }, api });
   await h.actions.deleteMessage("u2");
   assert.equal(wire.length, 1);

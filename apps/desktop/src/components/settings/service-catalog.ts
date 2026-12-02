@@ -10,7 +10,7 @@ import {
   type PluginProviderCatalogMeta,
   type ProviderPublic,
   type NamedEndpointPreset,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export const CUSTOM_SERVICE = "custom";
 

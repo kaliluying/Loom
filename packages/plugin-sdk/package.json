@@ -1,5 +1,5 @@
 {
-  "name": "@pi-desktop/plugin-sdk",
+  "name": "@loom/plugin-sdk",
   "version": "0.1.0",
   "private": true,
   "type": "module",

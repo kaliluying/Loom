@@ -53,9 +53,9 @@ test("Linux packaged Python Host launches, enforces socket privacy, runs Read tu
   // Strip developer environment: simulate clean Linux environment with system PATH only
   process.resourcesPath = resourcesPath;
   process.env.PATH = "/usr/bin:/bin";
-  delete process.env.PI_DESKTOP_PYTHON_HOST_ROOT;
-  delete process.env.PI_DESKTOP_PYTHON_HOST_BIN;
-  delete process.env.PI_DESKTOP_HOST_PROTO;
+  delete process.env.LOOM_PYTHON_HOST_ROOT;
+  delete process.env.LOOM_PYTHON_HOST_BIN;
+  delete process.env.LOOM_HOST_PROTO;
   delete process.env.PYTHONHOME;
   delete process.env.PYTHONPATH;
   delete process.env.VIRTUAL_ENV;

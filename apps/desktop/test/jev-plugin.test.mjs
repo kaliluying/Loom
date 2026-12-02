@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { validateManifest } from "@pi-desktop/plugin-sdk";
+import { validateManifest } from "@loom/plugin-sdk";
 
 const require = createRequire(import.meta.url);
 const manifestUrl = new URL("../resources/plugins/typesafe.jev-classifier/manifest.json", import.meta.url);

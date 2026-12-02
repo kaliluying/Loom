@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import { CODEMODE_SOURCE_GRAMMAR } from "@earendil-works/pi-codemode/source";
-import type { AgentEventEnvelope } from "@pi-desktop/shared";
+import type { AgentEventEnvelope } from "@loom/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { DesktopAgentRuntime, type PluginToolDef } from "./runtime.js";

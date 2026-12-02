@@ -1,4 +1,4 @@
-import type { ProjectGroupRecord } from "@pi-desktop/shared";
+import type { ProjectGroupRecord } from "@loom/shared";
 import type { PythonHostProcess } from "./python-host-process";
 import { PythonHostClient, type HostProjectGroup, type HostProjectMemory } from "./python-host-client";
 

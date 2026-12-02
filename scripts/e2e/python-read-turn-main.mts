@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { mkdir, writeFile, readFile, access, symlink, watch } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { IPC, ok, err } from "@pi-desktop/shared";
+import { IPC, ok, err } from "@loom/shared";
 import { PythonReadTurn } from "../../apps/desktop/electron/main/python-read-turn.ts";
 import { registerAgentIpc, type AgentIpcDependencies } from "../../apps/desktop/electron/main/ipc/agent-ipc.ts";
 import { registerSessionIpc, type SessionIpcDependencies } from "../../apps/desktop/electron/main/ipc/session-ipc.ts";
@@ -91,7 +91,7 @@ void app.whenReady().then(async () => {
     await writeFile(join(project, "large-search.txt"), "Fixture marker searchable with a bounded payload\n".repeat(3_000));
     await writeFile(join(project, "hidden.py"), "Fixture marker ignored by workspace rules\n");
     await writeFile(join(project, "gitignored.py"), "Fixture marker ignored by git rules\n");
-    await writeFile(join(project, ".pi-desktopignore"), "hidden.py\n");
+    await writeFile(join(project, ".loomignore"), "hidden.py\n");
     await writeFile(join(project, ".gitignore"), "gitignored.py\n");
     await mkdir(join(project, "dist"));
     await writeFile(join(project, "dist", "built.py"), "Fixture marker ignored by defaults\n");
@@ -224,9 +224,9 @@ void app.whenReady().then(async () => {
     const cancelledTurn = await host.client.getTurn((await host.client.getSnapshot(allowedId)).turns.at(-1)!.turnId);
     assert.equal(JSON.parse(cancelledTurn.usageJson!).totalTokens, 9);
     await assertTurnTokens(9);
-    const stale = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolResolvePermission)},{requestId:${JSON.stringify(cancelledRequest)},decision:'allow-session'})`);
+    const stale = await js<{ ok: boolean }>(`window.loom.invoke(${JSON.stringify(IPC.invoke.toolResolvePermission)},{requestId:${JSON.stringify(cancelledRequest)},decision:'allow-session'})`);
     assert.equal(stale.ok, false);
-    const older = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolResolvePermission)},{requestId:${JSON.stringify(oldRequest)},decision:'allow-once'})`);
+    const older = await js<{ ok: boolean }>(`window.loom.invoke(${JSON.stringify(IPC.invoke.toolResolvePermission)},{requestId:${JSON.stringify(oldRequest)},decision:'allow-once'})`);
     assert.equal(older.ok, false);
     await reload();
     await until(`document.querySelector('#outcome').textContent==='cancelled' && readTurnProbe().permissions.length===0`);
@@ -255,7 +255,7 @@ void app.whenReady().then(async () => {
     assert.ok((await host.client.getSnapshot(allowedId)).events.some((event) => event.type === "turn.failed"));
     results.push("fixture provider failure and failed Snapshot recovery");
     assert.equal(await js("typeof window.require"), "undefined");
-    assert.equal(await js("typeof window.piDesktop.channels"), "object");
+    assert.equal(await js("typeof window.loom.channels"), "object");
     await screenshot("failed-reloaded");
 
     await send("read through Python Host");
@@ -291,7 +291,7 @@ void app.whenReady().then(async () => {
     await until(`readTurnProbe().permissions.length===1`);
     const disconnectedRequest = await js<string>("readTurnProbe().permissions[0].requestId");
     await host.stop();
-    const unavailable = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.sessionGet)},{id:${JSON.stringify(interruptedId)}})`);
+    const unavailable = await js<{ ok: boolean }>(`window.loom.invoke(${JSON.stringify(IPC.invoke.sessionGet)},{id:${JSON.stringify(interruptedId)}})`);
     assert.equal(unavailable.ok, false);
     await adapter!.dispose();
     host = await startHost(profile!, {}, [resolve("scripts/e2e/python-search-cancellation-host.py")]);
@@ -299,7 +299,7 @@ void app.whenReady().then(async () => {
     registerAdapter();
     await reload();
     await until(`document.querySelector('#outcome').textContent==='interrupted' && !readTurnProbe().running && readTurnProbe().permissions.length===0`);
-    const disconnectedApproval = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolResolvePermission)},{requestId:${JSON.stringify(disconnectedRequest)},decision:'allow-once'})`);
+    const disconnectedApproval = await js<{ ok: boolean }>(`window.loom.invoke(${JSON.stringify(IPC.invoke.toolResolvePermission)},{requestId:${JSON.stringify(disconnectedRequest)},decision:'allow-once'})`);
     assert.equal(disconnectedApproval.ok, false);
     const recovered = await host.client.getSnapshot(allowedId);
     assert.deepEqual(recovered.session.messagesJson, (await host.client.getSession(allowedId)).messagesJson);
@@ -352,7 +352,7 @@ void app.whenReady().then(async () => {
     await until(`document.querySelector('#outcome').textContent==='completed'`);
     assert.ok((await js<Array<{ toolResult?: { details?: { artifact?: { id: string } } } }>>("readTurnProbe().messages"))
       .some((message) => message.toolResult?.details?.artifact?.id === artifact.id));
-    const deniedArtifact = await js<{ ok: boolean }>(`window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(id)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:1})`);
+    const deniedArtifact = await js<{ ok: boolean }>(`window.loom.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(id)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:1})`);
     assert.equal(deniedArtifact.ok, false);
     results.push("Artifact Read through production IPC and tool consumer; bounded chunk paging, durable identity after reload, foreign Session denied");
 
@@ -384,7 +384,7 @@ void app.whenReady().then(async () => {
     await provider!.taskStopRequest;
     await until(`readTurnProbe().permissions.length===1`);
     const pendingInteractive = await js<{ ok: boolean; data?: { permissions: unknown[] } }>(
-      `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.pendingInteractive)},{sessionId:${JSON.stringify(artifactSessionId)}})`);
+      `window.loom.invoke(${JSON.stringify(IPC.invoke.pendingInteractive)},{sessionId:${JSON.stringify(artifactSessionId)}})`);
     assert.equal(pendingInteractive.ok, true);
     assert.equal(pendingInteractive.data?.permissions.length, 1);
     const beforeTaskStop = await host.client.getSnapshot(artifactSessionId);
@@ -430,7 +430,7 @@ void app.whenReady().then(async () => {
     assert.ok(!afterTaskStop.session.messagesJson!.map((json) => JSON.parse(json)).some((message) =>
       message.toolName === "Read" && message.parentToolCallId === pendingTask.parentToolCallId && message.toolStatus === "success"));
     const clearedInteractive = await js<{ ok: boolean; data?: { permissions: unknown[] } }>(
-      `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.pendingInteractive)},{sessionId:${JSON.stringify(artifactSessionId)}})`);
+      `window.loom.invoke(${JSON.stringify(IPC.invoke.pendingInteractive)},{sessionId:${JSON.stringify(artifactSessionId)}})`);
     assert.equal(clearedInteractive.ok, true);
     assert.equal(clearedInteractive.data?.permissions.length, 0);
     const childRequests = provider!.requests.filter((request) =>
@@ -521,7 +521,7 @@ void app.whenReady().then(async () => {
     assert.equal(globTool.toolName, "Glob");
     assert.deepEqual(globTool.toolResult.details.matches, ["fixture.py"]);
     assert.equal(globTool.toolResult.details.truncated, false);
-    results.push("Renderer Glob permission and durable result; .pi-desktopignore, .gitignore, and default exclusions; duplicate Main gRPC retry returns the committed result");
+    results.push("Renderer Glob permission and durable result; .loomignore, .gitignore, and default exclusions; duplicate Main gRPC retry returns the committed result");
 
     await send("grep search through Python Host");
     await until(`readTurnProbe().permissions.length===1`);
@@ -626,7 +626,7 @@ void app.whenReady().then(async () => {
     await reload();
     await until(`document.querySelector('#outcome').textContent==='cancelled'`);
     const recoveredArtifact = await js<{ ok: boolean; data: { dataBase64: string } }>(
-      `window.piDesktop.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(artifactSessionId)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:23})`);
+      `window.loom.invoke(${JSON.stringify(IPC.invoke.toolReadArtifact)},{sessionId:${JSON.stringify(artifactSessionId)},artifactId:${JSON.stringify(artifact.id)},offset:0,length:23})`);
     assert.equal(recoveredArtifact.ok, true);
     assert.equal(Buffer.from(recoveredArtifact.data.dataBase64, "base64").toString(), "immutable Read fixture\n");
     await writeFile(join(evidence, "results.json"), JSON.stringify({ results, profile: "temporary", provider: "loopback SSE fixture", status: "PASS" }, null, 2));

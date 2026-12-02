@@ -7,7 +7,7 @@ import {
   type ModelInfo,
   type ModelModality,
   type PromptCacheTtlOverride,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type { ModelConfig, ThinkingCapabilitySet } from "./thinking-level.js";
 export { transcriptConfigFromPi } from "./transcript-compat.js";
 

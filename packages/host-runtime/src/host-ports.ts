@@ -7,9 +7,9 @@ import type {
   QueuedTurnRecord,
   SessionPort,
   SessionSummary,
-} from "@pi-desktop/agent-host";
-import { RacpError } from "@pi-desktop/agent-host";
-import type { RacpItemSummary, RacpPermissionMode, UiMessage, VoiceOrigin } from "@pi-desktop/shared";
+} from "@loom/agent-host";
+import { RacpError } from "@loom/agent-host";
+import type { RacpItemSummary, RacpPermissionMode, UiMessage, VoiceOrigin } from "@loom/shared";
 
 /** The Python Host RPC surface used by the Agent Runtime ports below. */
 export type HostRpc = {

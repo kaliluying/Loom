@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
+import { catalogs, flattenCatalog } from "@loom/i18n";
 import { LifecycleConfirmationDialog } from "../../apps/desktop/src/components/LifecycleConfirmationDialog";
 
 await i18n.use(initReactI18next).init({ lng: "en", keySeparator: false,
@@ -24,7 +24,7 @@ await i18n.use(initReactI18next).init({ lng: "en", keySeparator: false,
 const listeners = new Map();
 const responses = [];
 let readyCalls = 0;
-window.piDesktop = {
+window.loom = {
   platform: "darwin",
   on(channel, listener) {
     const channelListeners = listeners.get(channel) ?? new Set();
@@ -57,10 +57,10 @@ function emit(channel, payload) {
   for (const listener of listeners.get(channel) ?? []) listener(payload);
 }
 function request(kind, requestId) {
-  emit("pi-desktop/window/event/lifecycleDialogRequest", { requestId, kind });
+  emit("loom/window/event/lifecycleDialogRequest", { requestId, kind });
 }
 function dismiss(requestId) {
-  emit("pi-desktop/window/event/lifecycleDialogDismiss", { requestId });
+  emit("loom/window/event/lifecycleDialogDismiss", { requestId });
 }
 function activeButtonName() { return document.activeElement?.textContent?.trim(); }
 function clickButton(name) {
@@ -155,8 +155,8 @@ test("lifecycle dialogs support accessible keyboard, backdrop, and decision path
       jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' },
       alias: {
-        "@pi-desktop/i18n": join(root, "packages/i18n/src"),
-        "@pi-desktop/shared": join(root, "packages/shared/src"),
+        "@loom/i18n": join(root, "packages/i18n/src"),
+        "@loom/shared": join(root, "packages/shared/src"),
         react: join(root, "apps/desktop/node_modules/react"),
         "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
         i18next: join(root, "apps/desktop/node_modules/i18next"),

@@ -7,7 +7,7 @@ def test_python_host_owns_skill_lifecycle_at_global_and_project_scopes(tmp_path:
     agents_root = tmp_path / "agents"
     project = tmp_path / "project"
     project.mkdir()
-    monkeypatch.setenv("PI_DESKTOP_AGENTS_DIR", str(agents_root))
+    monkeypatch.setenv("LOOM_AGENTS_DIR", str(agents_root))
     store = HostStore(tmp_path / "host.sqlite")
     try:
         global_skill = store._desktop_rpc("skills.create", {
@@ -48,7 +48,7 @@ def test_python_host_owns_skill_lifecycle_at_global_and_project_scopes(tmp_path:
 
 
 def test_python_host_owns_subagent_lifecycle_and_preserves_fallbacks(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("PI_DESKTOP_AGENTS_DIR", str(tmp_path / "agents"))
+    monkeypatch.setenv("LOOM_AGENTS_DIR", str(tmp_path / "agents"))
     store = HostStore(tmp_path / "host.sqlite")
     try:
         created = store._desktop_rpc("agents.create", {

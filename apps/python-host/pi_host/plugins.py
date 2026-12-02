@@ -454,7 +454,7 @@ class PluginStore:
             shutil.rmtree(stage, ignore_errors=True)
 
     def _catalog_url(self) -> str:
-        return os.environ.get("PI_DESKTOP_PLUGIN_MARKET_URL", "").strip() or OFFICIAL_CATALOG_URL
+        return os.environ.get("LOOM_PLUGIN_MARKET_URL", "").strip() or OFFICIAL_CATALOG_URL
 
     def _request(
         self,

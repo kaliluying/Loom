@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
-import { IPC } from "@pi-desktop/shared";
+import { catalogs } from "@loom/i18n";
+import { IPC } from "@loom/shared";
 import { SettingsPage } from "../../apps/desktop/src/features/settings/SettingsPage";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 
@@ -19,7 +19,7 @@ let readError = false;
 let operationError = false;
 let operationGate = null;
 const calls = [];
-window.piDesktop = {
+window.loom = {
   platform: "darwin", locale: "en-US",
   on: () => () => {},
   async invoke(channel, input) {

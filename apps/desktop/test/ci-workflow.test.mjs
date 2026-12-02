@@ -48,7 +48,7 @@ test("CI does not typecheck workspace dependencies twice", () => {
 
   assert.match(
     ciWorkflowSource,
-    /run: pnpm --filter @pi-desktop\/desktop typecheck/,
+    /run: pnpm --filter @loom\/desktop typecheck/,
   );
   assert.doesNotMatch(ciWorkflowSource, /run: pnpm typecheck/);
 });

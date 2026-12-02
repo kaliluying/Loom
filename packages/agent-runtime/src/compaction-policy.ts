@@ -3,7 +3,7 @@
  * Pure policy: the runtime reads it, nothing here touches a live session.
  */
 import type { CompactionPreparation } from "./pi-runtime-types.js";
-import type { ContextCompactionSettings } from "@pi-desktop/shared";
+import type { ContextCompactionSettings } from "@loom/shared";
 
 export const COMPACTION_FALLBACK_MAX_SUMMARY_CHARS = 12_000;
 /**
@@ -122,7 +122,7 @@ export function resolveCompactionStrategy(
   option?: CompactionStrategy,
 ): CompactionStrategy {
   if (option) return option;
-  return process.env.PI_DESKTOP_COMPACTION_STRATEGY === "fresh_window"
+  return process.env.LOOM_COMPACTION_STRATEGY === "fresh_window"
     ? "fresh_window"
     : "summary";
 }

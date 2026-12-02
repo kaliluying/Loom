@@ -11,14 +11,14 @@ import { useTranslation } from "react-i18next";
 import type {
   Mode,
   PermissionMode,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
   imageGenerationBindings,
   isImageGenerationModel,
   normalizeLargePasteThreshold,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";

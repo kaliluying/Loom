@@ -5,8 +5,8 @@
  * session). The sheet lists the same configured, runnable models as the
  * Composer rather than asking the user to type that string.
  */
-import { providerAlias } from "@pi-desktop/shared";
-import { modelWireIdsEqual as sameComposerModelId, type ProviderPublic } from "@pi-desktop/shared";
+import { providerAlias } from "@loom/shared";
+import { modelWireIdsEqual as sameComposerModelId, type ProviderPublic } from "@loom/shared";
 import { defaultModelOptions } from "./default-model";
 
 export type SubagentModelChoice = {

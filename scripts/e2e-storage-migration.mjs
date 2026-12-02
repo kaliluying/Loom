@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Real host RPC → cold Node copy → offline Python relocation → reopened host.
  * Uses only temporary profiles, local plugin fixtures, and no inference/network.
- * Build the candidate Host first and set PI_DESKTOP_PYTHON_HOST_BIN when reusing a shared target.
+ * Build the candidate Host first and set LOOM_PYTHON_HOST_BIN when reusing a shared target.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -18,7 +18,7 @@ import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const binary = resolvePythonHostExecutable();
 const pythonRoot = join(root, "apps/python-host");
-const python = process.env.PI_DESKTOP_PYTHON_HOST_BIN ??
+const python = process.env.LOOM_PYTHON_HOST_BIN ??
   (existsSync(join(pythonRoot, ".venv/bin/python")) ? join(pythonRoot, ".venv/bin/python") : "python3");
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
 const scratch = await realpath(await mkdtemp(join(tmpdir(), "pi-storage-migration-e2e-")));

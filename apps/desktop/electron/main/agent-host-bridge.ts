@@ -9,12 +9,12 @@ import {
   type SubscriptionSink,
   type TurnStartRequest,
   type TurnSteerRequest,
-} from "@pi-desktop/agent-host";
+} from "@loom/agent-host";
 import {
   createHostQueueStore,
   createHostSessionPort,
   listPendingToolRequests,
-} from "@pi-desktop/host-runtime";
+} from "@loom/host-runtime";
 import type {
   AgentEventEnvelope,
   AgentQueueChangedEvent,
@@ -25,8 +25,8 @@ import type {
   QueuedTurnSummary,
   RacpApprovalResult,
   RacpEventEnvelope,
-} from "@pi-desktop/shared";
-import { IPC, isGlobalPermissionMode } from "@pi-desktop/shared";
+} from "@loom/shared";
+import { IPC, isGlobalPermissionMode } from "@loom/shared";
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
 
@@ -398,12 +398,12 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
       sessionId: string;
       idempotencyKey: string;
       userMessageId: string;
-      voiceOrigin: import("@pi-desktop/shared").VoiceOrigin;
+      voiceOrigin: import("@loom/shared").VoiceOrigin;
     }) {
       return agentHost.lookupTurnByIdempotency(DESKTOP_PRINCIPAL, request);
     },
     queue,
-    async steerWorkSession(input: { sessionId: string; expectedTurnId: string; content: string; userMessageId: string; voiceOrigin: import("@pi-desktop/shared").VoiceOrigin }): Promise<boolean> {
+    async steerWorkSession(input: { sessionId: string; expectedTurnId: string; content: string; userMessageId: string; voiceOrigin: import("@loom/shared").VoiceOrigin }): Promise<boolean> {
       const result = await options.invoke(options.channels.agentSteer, [{
         sessionId: input.sessionId,
         expectedTurnId: input.expectedTurnId,

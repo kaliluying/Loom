@@ -18,7 +18,7 @@ import {
   type SubagentThinkingLevel,
   type ProviderPublic,
   type UserSubagentRecord,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { useAppStore } from "../../stores/app-store";
 import { Button, Checkbox, Field, HelpIcon, Input, SettingsToggle, Textarea, TooltipButton, cx, portalOverlay } from "../ui";
 import { IconChevronRight, IconFolderOpen, IconX } from "../icons";

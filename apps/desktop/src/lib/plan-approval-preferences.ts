@@ -1,5 +1,5 @@
 import { browserStorage } from "./browser-storage.ts";
-import { isGlobalPermissionMode, type GlobalPermissionMode } from "@pi-desktop/shared";
+import { isGlobalPermissionMode, type GlobalPermissionMode } from "@loom/shared";
 
 export const PLAN_APPROVAL_MODE_STORAGE_KEY = "pi.desktop.planApprovalMode";
 export const PLAN_APPROVAL_FALLBACK_MODE: GlobalPermissionMode = "ask";

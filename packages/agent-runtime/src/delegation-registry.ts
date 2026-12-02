@@ -4,7 +4,7 @@ import type {
   SubagentRunStatus,
   SubagentThinkingLevel,
   UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type { SubagentRunResult } from "./subagent.js";
 
 export type DelegationStatus = "running" | SubagentRunStatus | "stopped";

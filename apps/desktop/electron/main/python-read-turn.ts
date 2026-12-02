@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyMessageUpdate } from "@pi-desktop/shared";
+import { applyMessageUpdate } from "@loom/shared";
 import type {
   AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
   SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
@@ -8,7 +8,7 @@ import type {
   PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
   ScheduledTask, ScheduledTaskRun,
   SessionWorktreeSummary, SessionThinkingLevel, PermissionMode,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
 import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
 import { PythonHostClient, readHostSessionConfiguration, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";

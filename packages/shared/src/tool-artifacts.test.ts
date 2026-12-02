@@ -15,7 +15,7 @@ const response = { artifact, offset: 0, dataBase64: "YWJj", eof: true };
 
 describe("tool artifact IPC contract", () => {
   it("exposes only the additive preload channel", () => {
-    expect(IPC.invoke.toolReadArtifact).toBe("pi-desktop/tool/readArtifact");
+    expect(IPC.invoke.toolReadArtifact).toBe("loom/tool/readArtifact");
     expect(IPC_WHITELIST.has(IPC.invoke.toolReadArtifact)).toBe(true);
   });
 

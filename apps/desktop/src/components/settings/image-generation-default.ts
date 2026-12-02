@@ -27,7 +27,7 @@ import {
   type ImageProviderFacts,
   type ProviderPublic,
   modelWireIdsEqual as sameComposerModelId,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 /**
  * True when `provider` can actually run `modelId` for image generation now.

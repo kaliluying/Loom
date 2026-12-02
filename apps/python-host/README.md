@@ -160,7 +160,7 @@ checks worker termination, rollback and retry.
 Glob and Grep use the same `workspace.read` grant and Turn lease as Read. Main
 routes both tools through the authenticated gRPC `ExecuteTool` RPC; Renderer has
 no gRPC or SQLite access. Unscoped searches honor default ignored directories,
-`.pi-desktopignore`, the user global ignore file and the credential denylist.
+`.loomignore`, the user global ignore file and the credential denylist.
 Explicit in-workspace paths may search ignored trees but cannot cross canonical
 workspace boundaries or symlinks. Results are newest-first and bounded to 128
 KiB, 4,000 lines, 16,384 characters per line, bounded candidate files, and a

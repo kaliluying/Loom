@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 
-WORKTREE_BRANCH_NAMESPACE = "pi-desktop"
+WORKTREE_BRANCH_NAMESPACE = "loom"
 WORKTREE_SETUP_LOG_LIMIT = 16 * 1024
 class WorktreeError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:

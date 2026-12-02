@@ -255,6 +255,6 @@ test("bundled plugins are packaged and located at runtime", () => {
   // The Host cannot know whether it runs from resources/ or a checkout, so
   // Electron resolves the directory and hands it over.
   assert.match(hostProcessSource, /function resolveBuiltinPluginsDir\(\)/);
-  assert.match(hostProcessSource, /PI_DESKTOP_BUILTIN_PLUGINS_DIR/);
+  assert.match(hostProcessSource, /LOOM_BUILTIN_PLUGINS_DIR/);
   assert.match(hostProcessSource, /join\(process\.resourcesPath, "plugins"\)/);
 });

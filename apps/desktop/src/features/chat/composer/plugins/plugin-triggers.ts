@@ -3,7 +3,7 @@
  * trigger is active in the draft, and what of a plugin's answer the host
  * keeps. Pure, so the completion hook and logic tests share it.
  */
-import { utf8ByteLength } from "@pi-desktop/shared";
+import { utf8ByteLength } from "@loom/shared";
 import {
   PLUGIN_MARK_LABEL_MAX_CHARS,
   PLUGIN_MARK_SEND_MAX_BYTES,
@@ -12,7 +12,7 @@ import {
   PLUGIN_TRIGGER_TIMEOUT_MS,
   composerTriggerKey,
   type PluginComposerTrigger,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 
 export type PluginTriggerMatch = {
   readonly trigger: PluginComposerTrigger;

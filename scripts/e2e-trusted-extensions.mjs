@@ -206,7 +206,7 @@ function isolatedEnv(extra = {}) {
     USERPROFILE: homeDir,
     XDG_CONFIG_HOME: join(homeDir, ".config"),
     XDG_CACHE_HOME: join(homeDir, ".cache"),
-    PI_DESKTOP_DATA_DIR: dataDir,
+    LOOM_DATA_DIR: dataDir,
     PI_CODING_AGENT_DIR: agentDir,
   };
 }
@@ -255,10 +255,10 @@ async function main() {
     {
       cwd: join(root, "apps", "desktop"),
       env: isolatedEnv({
-        PI_DESKTOP_MCP_CONTROL: "1",
-        PI_DESKTOP_MCP_PORT: String(mcpPort),
+        LOOM_MCP_CONTROL: "1",
+        LOOM_MCP_PORT: String(mcpPort),
         ELECTRON_RENDERER_URL: "",
-        PI_DESKTOP_START_MAXIMIZED: "0",
+        LOOM_START_MAXIMIZED: "0",
       }),
     },
   );

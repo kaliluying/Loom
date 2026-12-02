@@ -22,7 +22,7 @@ import {
   discoveryProbeUrl,
   discoveryStyleForApiStyle,
   type DiscoveryStyle,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export type DiscoveredModel = {
   modelId: string;

@@ -35,12 +35,12 @@ test("a development build owns a different data directory than the shipped app",
 
   // A shipped installation must keep the directory its users already have, so
   // the split can only have moved the development side.
-  assert.equal(INSTALLATION_DATA_DIR_NAME, ".pi-desktop");
-  assert.equal(DEVELOPMENT_DATA_DIR_NAME, ".pi-desktop-dev");
+  assert.equal(INSTALLATION_DATA_DIR_NAME, ".loom");
+  assert.equal(DEVELOPMENT_DATA_DIR_NAME, ".loom-dev");
   assert.equal(DEVELOPMENT_INSTALLATION_NAME, "loom Dev");
 });
 
-test("PI_DESKTOP_DATA_DIR still overrides either profile", () => {
+test("LOOM_DATA_DIR still overrides either profile", () => {
   const home = join(tmpdir(), "pi-desktop-profile-home");
   const override = join(tmpdir(), "pi-desktop-explicit-profile");
 
@@ -52,7 +52,7 @@ test("PI_DESKTOP_DATA_DIR still overrides either profile", () => {
   }
 
   // Every call site this replaced treated a blank value as unset, which is what
-  // keeps `PI_DESKTOP_DATA_DIR=` from naming a relative directory.
+  // keeps `LOOM_DATA_DIR=` from naming a relative directory.
   assert.equal(
     resolveDataDir({ override: "   ", development: true, home }),
     join(home, DEVELOPMENT_DATA_DIR_NAME),
@@ -124,7 +124,7 @@ test("a development build takes its own userData before the single-instance lock
   // The two profiles are told apart by the same verdict everywhere, and it is
   // reached before the name the lock path derives from.
   const development = installationSource.search(
-    /const isDevelopmentBuild =\s*\n?\s*process\.env\.PI_DESKTOP_DEV === "1" \|\| !app\.isPackaged;/,
+    /const isDevelopmentBuild =\s*\n?\s*process\.env\.LOOM_DEV === "1" \|\| !app\.isPackaged;/,
   );
   assert.ok(development > 0 && development < apply);
 });
@@ -136,17 +136,17 @@ test("main resolves one data directory and publishes it to everything below", ()
   assert.match(indexSource, /const dataDir = storage\.preferences\.roots\.data;/);
   // The plugin runtime resolves this root from the environment rather than
   // taking it as a parameter, so the resolved value has to be the one it reads.
-  assert.match(indexSource, /process\.env\.PI_DESKTOP_DATA_DIR = dataDir;/);
-  assert.doesNotMatch(indexSource, /join\(homedir\(\), "\.pi-desktop"\)/);
+  assert.match(indexSource, /process\.env\.LOOM_DATA_DIR = dataDir;/);
+  assert.doesNotMatch(indexSource, /join\(homedir\(\), "\.loom"\)/);
 
   // Publishing happens after the lock verdict, which reads the same variable:
   // moving the write above `singleInstanceRequired` would make every launch
   // look like it had been given an explicit data directory and skip the lock.
   const lockVerdict = installationSource.indexOf(
-    "const singleInstanceRequired = !process.env.PI_DESKTOP_DATA_DIR;",
+    "const singleInstanceRequired = !process.env.LOOM_DATA_DIR;",
   );
   assert.ok(lockVerdict > 0);
-  assert.doesNotMatch(installationSource, /process\.env\.PI_DESKTOP_DATA_DIR = dataDir;/);
+  assert.doesNotMatch(installationSource, /process\.env\.LOOM_DATA_DIR = dataDir;/);
   assert.match(entrySource, /from ["']\.\/installation["']/);
   assert.match(entrySource, /\.then\([\s\S]*?import\(["']\.\/index["']\)/);
 });
@@ -154,11 +154,11 @@ test("main resolves one data directory and publishes it to everything below", ()
 test("downstream data directories follow the profile instead of the shipped default", async () => {
   const runtimeSource = await readMainModule("plugin-runtime.ts");
   assert.match(runtimeSource, /const root = desktopDataDir\(\);/);
-  assert.doesNotMatch(runtimeSource, /join\(homedir\(\), "\.pi-desktop"\)/);
+  assert.doesNotMatch(runtimeSource, /join\(homedir\(\), "\.loom"\)/);
 
   // The plugin services already receive the resolved directory; the scratch
   // root was the one place that re-derived it.
   const servicesSource = await readMainModule("services/plugin-services.ts");
   assert.match(servicesSource, /return join\(dataDir, "scratch", sessionId\);/);
-  assert.doesNotMatch(servicesSource, /join\(homedir\(\), "\.pi-desktop"\)/);
+  assert.doesNotMatch(servicesSource, /join\(homedir\(\), "\.loom"\)/);
 });

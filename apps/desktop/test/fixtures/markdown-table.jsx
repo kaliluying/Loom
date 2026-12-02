@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
+import { catalogs } from "@loom/i18n";
 import { Markdown } from "../../src/components/Markdown";
 import { ToastHost } from "../../src/components/Toast";
 import { useAppStore } from "../../src/stores/app-store";

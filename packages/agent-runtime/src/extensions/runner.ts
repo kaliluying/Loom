@@ -23,7 +23,7 @@ import {
 import {
   trustedExtensionAgentProviderId,
   type TrustedExtensionAgentModelConfig,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   createVirtualModules,
   knownMissingCodingAgentApis,

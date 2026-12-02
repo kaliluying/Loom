@@ -62,7 +62,7 @@ export const zhCN = {
       detachedHead: "项目不在任何分支上。请先检出一个分支。",
       gitMissing: "未找到 Git。请安装 Git 后使用隔离会话。",
       gitTooOld: "隔离会话需要 Git 2.29 或更高版本。",
-      branchNamespaceTaken: "已存在名为 pi-desktop 的分支。请重命名后再使用隔离会话。",
+      branchNamespaceTaken: "已存在名为 loom 的分支。请重命名后再使用隔离会话。",
       busy: "会话仍在运行，请等待其结束。",
       changedSincePreview: "预览后会话或项目分支有了变化，请查看更新后的改动。",
       ownerBranchChanged: "项目已不在本会话创建时的分支上。请切回该分支再合并。",

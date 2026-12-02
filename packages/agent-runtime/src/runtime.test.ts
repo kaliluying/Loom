@@ -11,7 +11,7 @@ import {
   toToolDeclaration,
   type AssistantMessage,
 } from "@earendil-works/pi-ai";
-import { formatSessionMessage, type SessionMessageOrigin } from "@pi-desktop/shared";
+import { formatSessionMessage, type SessionMessageOrigin } from "@loom/shared";
 import { estimateContextTokens as estimateTranscriptTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { buildSessionContext } from "./session-context.js";
 import { estimateContextTokens as estimateAgentContextTokens, estimateTokens } from "./pi-runtime-estimates.js";
@@ -125,7 +125,7 @@ import {
   DEFAULT_SUBAGENT_IDLE_TIMEOUT_SECONDS,
   MAX_RESUMABLE_CHAINS_PER_AGENT,
   MAX_SUBAGENT_CONCURRENCY,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type {
   AgentEventEnvelope,
   ContextCompactionRecord,
@@ -136,7 +136,7 @@ import type {
   SessionThinkingLevel,
   SubagentDefinition,
   UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 const provider: RuntimeProviderConfig = {
   id: "local",
@@ -192,7 +192,7 @@ function createRuntime(
     pluginSkills: import("./plugin-skills-prompt.js").PluginSkillDef[];
     commandShell: CommandShellOption;
     turnId: string;
-    cacheRetention: import("@pi-desktop/shared").PromptCacheRetention;
+    cacheRetention: import("@loom/shared").PromptCacheRetention;
     host: { call: ReturnType<typeof vi.fn>; onNotification?: ReturnType<typeof vi.fn> };
     onEvent: (envelope: unknown) => void;
   }> = {},
@@ -1965,7 +1965,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       available: true,
       isDefault: false,
     };
-    const windowsScratch = "C:\\Users\\User\\.pi-desktop\\scratch\\sess-123";
+    const windowsScratch = "C:\\Users\\User\\.loom\\scratch\\sess-123";
     const runtime = createRuntime({
       commandShell: gitBash,
       scratchDir: windowsScratch,
@@ -1975,7 +1975,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       (tool: any) => tool.name === "Bash",
     );
 
-    const posixScratch = "C:/Users/User/.pi-desktop/scratch/sess-123";
+    const posixScratch = "C:/Users/User/.loom/scratch/sess-123";
     expect(systemPrompt).toContain(`\`${posixScratch}\``);
     expect(systemPrompt).toContain("in Bash: $PI_SCRATCH_DIR");
     expect(systemPrompt).not.toContain(windowsScratch);
@@ -13183,7 +13183,7 @@ describe("inline visualization directory (ADR gen-ui-inline-visualization)", () 
     const prompt = systemPrompt(runtime);
     expect(prompt).toContain("Visualization directory");
     expect(prompt).toContain("`/data/visualizations/session-1`");
-    expect(prompt).toContain("pi-desktop/visualize");
+    expect(prompt).toContain("loom/visualize");
     await runtime.dispose();
   });
 
@@ -13250,7 +13250,7 @@ describe("isolated-session subagent worktrees (ADR 0329)", () => {
       call: vi.fn(async (method: string, _params?: unknown) => {
         if (method === "worktree.delegate.create") {
           if (createError) throw createError;
-          return { worktree: { branch: "pi-desktop/s-d", status: "active" } };
+          return { worktree: { branch: "loom/s-d", status: "active" } };
         }
         if (method === "worktree.delegate.settle") return { settlement };
         if (method === "tools.execute") return { ok: true, content: {} };

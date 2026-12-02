@@ -88,7 +88,7 @@ test("tool diagnostics emit one bounded outcome instead of start/end spam", () =
 
 test("Python Host starts with bootstrap authentication and bounded child shutdown", () => {
   assert.match(pythonHostProcessSource, /child\.stdin\.write\(`\$\{authToken\}\\n`\)/);
-  assert.match(pythonHostProcessSource, /client\.handshake\("electron-main", "pi-desktop-python-host"\)/);
+  assert.match(pythonHostProcessSource, /client\.handshake\("electron-main", "loom-python-host"\)/);
   const disposeSource = pythonHostProcessSource.slice(pythonHostProcessSource.indexOf("async dispose()"));
   assert.match(disposeSource, /child\.kill\("SIGTERM"\)/);
   assert.match(disposeSource, /waitForExit\(child, 2_000\)/);

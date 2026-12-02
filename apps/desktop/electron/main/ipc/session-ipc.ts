@@ -7,7 +7,7 @@ import {
   type Mode,
   APP_NAME,
   type SessionThinkingLevel,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";

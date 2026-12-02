@@ -7,7 +7,7 @@ Chat Completions stub; no real provider or network access is used.
 
 ```bash
 pnpm build:js
-pnpm --filter @pi-desktop/desktop build
+pnpm --filter @loom/desktop build
 pnpm test:e2e:plugin-ui-slots
 ```
 

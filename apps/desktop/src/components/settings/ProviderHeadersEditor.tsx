@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { isRecord, APP_NAME, APP_VERSION, inspectHeaderValue } from "@pi-desktop/shared";
+import { isRecord, APP_NAME, APP_VERSION, inspectHeaderValue } from "@loom/shared";
 import {
   KeyValueRows,
   pairsToRecord,

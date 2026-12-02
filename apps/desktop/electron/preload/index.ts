@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import { IPC, IPC_WHITELIST } from "@pi-desktop/shared/protocol";
+import { IPC, IPC_WHITELIST } from "@loom/shared/protocol";
 
-const LOCALE_ARGUMENT_PREFIX = "--pi-desktop-locale=";
+const LOCALE_ARGUMENT_PREFIX = "--loom-locale=";
 
 function readOsLocale(): string | undefined {
   return process.argv
@@ -65,6 +65,6 @@ const api = {
   },
 };
 
-contextBridge.exposeInMainWorld("piDesktop", api);
+contextBridge.exposeInMainWorld("loom", api);
 
 export type PiDesktopPreloadApi = typeof api;

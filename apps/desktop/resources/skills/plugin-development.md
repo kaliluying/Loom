@@ -43,7 +43,7 @@ Templates: `panel-basic` (a webview panel), `agent-tool-basic` (a tool the agent
 `schemaVersion`, `id`, `name`, `version` and `main` are required. `id` must match
 `^[a-z0-9]+(\.[a-z0-9_-]+)+$`; prefix personal plugins with `local.`. Entry, view, and skill paths are relative to the plugin directory and may not
 escape it; declared theme assets have a separately validated external-path route.
-`activationEvents` is metadata, not a lazy-loading scheduler. `engines.piDesktop`
+`activationEvents` is metadata, not a lazy-loading scheduler. `engines.loom`
 does not replace testing on the oldest supported host. Export callbacks from the
 entry module; there is no `entrypoints` manifest dispatcher.
 

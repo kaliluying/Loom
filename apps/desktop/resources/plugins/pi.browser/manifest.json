@@ -32,6 +32,6 @@
   },
   "permissions": ["ui.view", "agent.tool.register", "browser.cdp"],
   "engines": {
-    "piDesktop": ">=0.8.0"
+    "loom": ">=0.8.0"
   }
 }

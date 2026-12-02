@@ -28,7 +28,7 @@ test("slash source lists only ready MCP servers in the current project without c
 
 const { expandMcpInvocation } = await import("../electron/main/composer-mcp.ts");
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
-const { findSkillMentions, formatCommandInsert, IPC } = await import("@pi-desktop/shared");
+const { findSkillMentions, formatCommandInsert, IPC } = await import("@loom/shared");
 
 test("selection uses stable encoded IDs even when labels match", async () => {
   const records = [record("docs one"), record("docs/two")];
@@ -116,13 +116,13 @@ test("Skill commands use an explicit namespace and resolve original ids at send 
     },
     agentExtensions: { allCommands: () => [] },
     activeUserSkills: async () => [{ id: "review", name: "User review" }],
-    disabledBuiltinSkills: async () => ["pi-desktop/imagegen"],
+    disabledBuiltinSkills: async () => ["loom/imagegen"],
     pluginActiveInProject: () => true,
     loadComposerTemplatesCached: async () => [{ name: "review" }],
   });
   const commands = await catalog.buildComposerCommands("/repo");
   const skills = commands.filter((command) => command.kind === "skill");
-  const builtinSkill = skills.find((command) => command.skillId === "pi-desktop/imagegen");
+  const builtinSkill = skills.find((command) => command.skillId === "loom/imagegen");
   const pluginSkill = skills.find((command) => command.skillId === "plugin/review");
   const userSkill = skills.find((command) => command.skillId === "review");
 

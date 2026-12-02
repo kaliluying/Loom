@@ -1,2 +1,2 @@
-export { isChatRefOutsideRoots, parseChatRef, resolveChatFileRef } from "@pi-desktop/host-runtime";
-export type { ChatRefRoots, ChatRefContainmentRoot, ParsedChatRef } from "@pi-desktop/host-runtime";
+export { isChatRefOutsideRoots, parseChatRef, resolveChatFileRef } from "@loom/host-runtime";
+export type { ChatRefRoots, ChatRefContainmentRoot, ParsedChatRef } from "@loom/host-runtime";

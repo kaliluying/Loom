@@ -71,7 +71,7 @@ export async function bundlePythonHostMac(outputDir = defaultOutputDir) {
 
     // 4. Write bundle metadata
     const manifest = {
-      name: "pi-desktop-python-host-macos",
+      name: "loom-python-host-macos",
       platform: "darwin",
       arch: process.arch,
       bundledAt: new Date().toISOString(),

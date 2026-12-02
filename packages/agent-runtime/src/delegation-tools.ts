@@ -9,7 +9,7 @@ import type {
 } from "./delegation-registry.js";
 import { SUBAGENT_LIST_TOOL_NAME, SUBAGENT_STOP_TOOL_NAME } from "./subagent.js";
 
-import type { AgentActivity, AgentActivityAgent } from "@pi-desktop/shared";
+import type { AgentActivity, AgentActivityAgent } from "@loom/shared";
 
 /**
  * Delegation lifecycle (ADR 0089): `Task` starts a subagent in the background

@@ -1,5 +1,5 @@
 {
-  "name": "@pi-desktop/desktop",
+  "name": "@loom/desktop",
   "version": "0.1.0",
   "desktopName": "loom.desktop",
   "private": true,
@@ -12,7 +12,7 @@
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {
-    "build:deps": "pnpm --filter '@pi-desktop/desktop^...' build",
+    "build:deps": "pnpm --filter '@loom/desktop^...' build",
     "predev": "node ../../scripts/predev-desktop.mjs",
     "dev": "node ../../scripts/dev-electron.mjs",
     "build": "electron-vite build",
@@ -35,13 +35,13 @@
     "@grpc/proto-loader": "^0.8.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-mcp": "1.7.0",
-    "@pi-desktop/agent-host": "workspace:*",
-    "@pi-desktop/agent-runtime": "workspace:*",
-    "@pi-desktop/host-runtime": "workspace:*",
-    "@pi-desktop/i18n": "workspace:*",
-    "@pi-desktop/plugin-devkit": "workspace:*",
-    "@pi-desktop/plugin-sdk": "workspace:*",
-    "@pi-desktop/shared": "workspace:*",
+    "@loom/agent-host": "workspace:*",
+    "@loom/agent-runtime": "workspace:*",
+    "@loom/host-runtime": "workspace:*",
+    "@loom/i18n": "workspace:*",
+    "@loom/plugin-devkit": "workspace:*",
+    "@loom/plugin-sdk": "workspace:*",
+    "@loom/shared": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
@@ -75,7 +75,7 @@
     "zustand": "^5.0.15"
   },
   "build": {
-    "appId": "net.aiuo.pi-desktop",
+    "appId": "net.aiuo.loom",
     "productName": "loom",
     "directories": {
       "output": "release"

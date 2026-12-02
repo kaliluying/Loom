@@ -13,7 +13,7 @@ import type {
   PluginReviewPage,
   PluginReviewQuery,
   PluginReviewSummary,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 /** The sentiment filter the center accepts; `all` asks for every visible row. */
 export type ReviewSentiment = "all" | "positive" | "neutral" | "negative";

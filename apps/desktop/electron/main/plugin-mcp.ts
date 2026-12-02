@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { isAbsolute, resolve, sep } from "node:path";
-import type { PluginMcpServerContrib } from "@pi-desktop/plugin-sdk";
-import { APP_NAME } from "@pi-desktop/shared";
+import type { PluginMcpServerContrib } from "@loom/plugin-sdk";
+import { APP_NAME } from "@loom/shared";
 import { minimalChildEnv } from "./child-process-env.ts";
 import {
   MCP_STDIO_HOST_ENV_KEYS,

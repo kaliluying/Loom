@@ -122,7 +122,7 @@ test("explicit quit asks for confirmation except automated probes", () => {
     shutdownSource.indexOf('app.on("before-quit"'),
   );
   const body = quitHandler.slice(0, quitHandler.indexOf("shutdownPromise ="));
-  assert.match(body, /PI_DESKTOP_BOOT_PROBE/);
+  assert.match(body, /LOOM_BOOT_PROBE/);
   assert.match(
     body,
     /if \(!state\.quitConfirmed && !isAutomatedMode\)/,

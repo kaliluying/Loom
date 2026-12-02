@@ -9,20 +9,20 @@ import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 const dataDir = mkdtempSync(join(tmpdir(), "pi-agent-live-"));
 // No defaults on purpose: this script sends a real prompt with a real key, so
 // the endpoint and model must be chosen explicitly by whoever runs it.
-const REQUIRED_ENV = ["PI_DESKTOP_TEST_API_KEY", "PI_DESKTOP_TEST_BASE_URL", "PI_DESKTOP_TEST_MODEL"];
+const REQUIRED_ENV = ["LOOM_TEST_API_KEY", "LOOM_TEST_BASE_URL", "LOOM_TEST_MODEL"];
 const missingEnv = REQUIRED_ENV.filter((name) => !process.env[name]?.trim());
 if (missingEnv.length > 0) {
   console.error(`missing required environment variables: ${missingEnv.join(", ")}`);
   console.error(
-    "Set PI_DESKTOP_TEST_API_KEY (provider API key), PI_DESKTOP_TEST_BASE_URL " +
-      "(OpenAI-compatible base URL), and PI_DESKTOP_TEST_MODEL (model id) to run this live test.",
+    "Set LOOM_TEST_API_KEY (provider API key), LOOM_TEST_BASE_URL " +
+      "(OpenAI-compatible base URL), and LOOM_TEST_MODEL (model id) to run this live test.",
   );
   rmSync(dataDir, { recursive: true, force: true });
   process.exit(1);
 }
-const API_KEY = process.env.PI_DESKTOP_TEST_API_KEY;
-const BASE_URL = process.env.PI_DESKTOP_TEST_BASE_URL;
-const MODEL = process.env.PI_DESKTOP_TEST_MODEL;
+const API_KEY = process.env.LOOM_TEST_API_KEY;
+const BASE_URL = process.env.LOOM_TEST_BASE_URL;
+const MODEL = process.env.LOOM_TEST_MODEL;
 
 let pythonExecutable;
 try {

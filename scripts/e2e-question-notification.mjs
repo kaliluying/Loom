@@ -21,9 +21,9 @@ try {
     jsx: "automatic", loader: { ".css": "empty" },
     define: { "process.env.NODE_ENV": '"production"', "import.meta.env.DEV": "false" },
     alias: {
-      "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"),
-      "@pi-desktop/shared/protocol": join(root, "packages/shared/src/protocol.ts"),
-      "@pi-desktop/shared": join(root, "packages/shared/src/index.ts"),
+      "@loom/i18n": join(root, "packages/i18n/src/index.ts"),
+      "@loom/shared/protocol": join(root, "packages/shared/src/protocol.ts"),
+      "@loom/shared": join(root, "packages/shared/src/index.ts"),
       react: join(root, "apps/desktop/node_modules/react"),
       "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
     },

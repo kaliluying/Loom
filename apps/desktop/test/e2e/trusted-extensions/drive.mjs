@@ -270,7 +270,7 @@ const confirmedSignOut = await ui.run(() => {
 check("the sign-out action requires its confirmation click", confirmedSignOut);
 const disconnected = await ui.until(
   async (id) => {
-    const result = await window.piDesktop.invoke(window.piDesktop.channels.invoke.providersOauthVendors);
+    const result = await window.loom.invoke(window.loom.channels.invoke.providersOauthVendors);
     if (!result.ok) throw new Error(`Failed to list OAuth vendors: ${result.error.message}`);
     if (!Array.isArray(result.data?.vendors)) throw new Error("OAuth vendor response did not include vendors");
     return result.data.vendors.some((vendor) => vendor.vendorId === id && vendor.accounts.some((account) => !account.connected));

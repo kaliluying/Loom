@@ -82,4 +82,4 @@ export function readLocalRequestErrorDetails(error: unknown): LocalRequestErrorD
   }
   return undefined;
 }
-import { asRecord } from "@pi-desktop/shared";
+import { asRecord } from "@loom/shared";

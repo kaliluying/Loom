@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { BrowserWindow } from "electron";
-import { CATALOG_DEFAULT_CONTEXT_WINDOW, CATALOG_DEFAULT_MAX_TOKENS } from "@pi-desktop/shared";
+import { CATALOG_DEFAULT_CONTEXT_WINDOW, CATALOG_DEFAULT_MAX_TOKENS } from "@loom/shared";
 import type { HostProcess } from "./host-process";
 import type { ModelsDevCatalog } from "./models-dev-catalog";
 
@@ -35,7 +35,7 @@ export async function runSessionListProbe({
 }) {
   const profile = await realpath(dataDir);
   if (
-    !basename(profile).startsWith("pi-desktop-boot-") ||
+    !basename(profile).startsWith("loom-boot-") ||
     dirname(profile) !== await realpath(tmpdir())
   ) {
     throw new Error("session-list probe requires its own temporary boot profile");
@@ -95,7 +95,7 @@ export async function runSessionListProbe({
   try {
     const measurements: RendererMeasurements = await window.webContents.executeJavaScript(`
       (async () => {
-        const api = window.piDesktop;
+        const api = window.loom;
         const fixtures = ${JSON.stringify(fixtures)};
         const listDurationsMs = [];
         const heartbeatDurationsMs = [];

@@ -5,9 +5,9 @@ import {
   manualOrder,
   type ProjectWorkspace,
   type SessionSort,
-} from "@pi-desktop/shared";
-export type { SessionSort } from "@pi-desktop/shared";
-export { sortSessions, sessionIsPinned, sessionIsArchived } from "@pi-desktop/shared";
+} from "@loom/shared";
+export type { SessionSort } from "@loom/shared";
+export { sortSessions, sessionIsPinned, sessionIsArchived } from "@loom/shared";
 
 /** Local copy keeps this pure module runnable in Node's TS test loader. */
 export function normalizeProjectPath(projectPath?: string | null): string | null {

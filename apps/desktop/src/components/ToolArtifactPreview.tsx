@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TOOL_ARTIFACT_CHUNK_MAX_BYTES, type ToolArtifactMetadata } from "@pi-desktop/shared";
+import { TOOL_ARTIFACT_CHUNK_MAX_BYTES, type ToolArtifactMetadata } from "@loom/shared";
 import { api } from "../lib/api";
 import { LargeTextPreview } from "./LargeTextPreview";
 import { Button } from "./ui";

@@ -334,7 +334,7 @@ def _capability_path(value: str) -> str:
 
 def _capability_root(level: str, project_path: str, leaf: str) -> Path:
     if level == "global":
-        configured = os.environ.get("PI_DESKTOP_AGENTS_DIR", "").strip()
+        configured = os.environ.get("LOOM_AGENTS_DIR", "").strip()
         return (Path(configured).expanduser() if configured else Path.home() / ".agents") / leaf
     if level != "project" or not project_path.strip():
         raise ValueError("CAPABILITY_INVALID: projectPath is required for project capabilities")
@@ -342,7 +342,7 @@ def _capability_root(level: str, project_path: str, leaf: str) -> Path:
 
 
 def _capability_state_path(kind: str) -> Path:
-    configured = os.environ.get("PI_DESKTOP_AGENTS_DIR", "").strip()
+    configured = os.environ.get("LOOM_AGENTS_DIR", "").strip()
     root = Path(configured).expanduser() if configured else Path.home() / ".agents"
     return root.parent / "agent-capabilities" / f"{kind}.json"
 

@@ -1,4 +1,4 @@
-import type { ComposerCommand } from "@pi-desktop/shared";
+import type { ComposerCommand } from "@loom/shared";
 
 import type { ComposerCommandResolution } from "../../../hooks/use-composer-autocomplete";
 

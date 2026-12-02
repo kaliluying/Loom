@@ -7,7 +7,7 @@ import {
   type ModelBinding,
   type ProviderCreateInput,
   type ThinkingLevel,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type {
   PluginMigrationImportOutcome,
   PluginMigrationMcpImportInput,
@@ -18,7 +18,7 @@ import type {
   PluginMigrationScanConsentResult,
   PluginMigrationSkillImportInput,
   PluginMigrationSkillItem,
-} from "@pi-desktop/plugin-sdk";
+} from "@loom/plugin-sdk";
 import {
   KNOWN_MIGRATION_SOURCES,
   type PluginMigrationConsentRequest,
@@ -325,7 +325,7 @@ export function createPluginMigrationService(deps: PluginMigrationServiceDeps) {
   const defaultSkillRoots = (projectPath?: string): string[] => {
     const home = deps.homeDir ?? os.homedir();
     const env = deps.env ?? process.env;
-    const agentsOverride = env.PI_DESKTOP_AGENTS_DIR?.trim();
+    const agentsOverride = env.LOOM_AGENTS_DIR?.trim();
     const piSkills = agentsOverride
       ? path.join(agentsOverride, "skills")
       : path.join(home, ".agents", "skills");

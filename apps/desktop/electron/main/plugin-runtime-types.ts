@@ -8,8 +8,8 @@
 
 import { relative } from "node:path";
 import { type PluginFetchTransport } from "./plugin-net-fetch";
-import { type ClipboardHistoryEntry, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginLlmContext, type PluginModelInfo, type PluginNativeNotificationInput, type PluginNativeNotificationResult, type PluginNotificationPermission, type PluginProviderOAuthEvent, type PluginProviderOAuthPrompt } from "@pi-desktop/plugin-sdk";
-import { type PluginServiceStatus, type PluginWorkspaceInfo } from "@pi-desktop/shared";
+import { type ClipboardHistoryEntry, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginLlmContext, type PluginModelInfo, type PluginNativeNotificationInput, type PluginNativeNotificationResult, type PluginNotificationPermission, type PluginProviderOAuthEvent, type PluginProviderOAuthPrompt } from "@loom/plugin-sdk";
+import { type PluginServiceStatus, type PluginWorkspaceInfo } from "@loom/shared";
 import { type McpServerClientOptions } from "./plugin-mcp";
 import type { PluginAppearance } from "../shared/plugin-panel-chrome";
 import type { McpControlController } from "./mcp-control";

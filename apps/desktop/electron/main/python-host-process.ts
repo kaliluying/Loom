@@ -25,7 +25,7 @@ type PythonHostChild = ChildProcessByStdio<Writable, null, Readable>;
 function resolvePythonHostRoot(): string {
   const moduleDirectory = getModuleDirectory(import.meta.url);
   const candidates = [
-    process.env.PI_DESKTOP_PYTHON_HOST_ROOT,
+    process.env.LOOM_PYTHON_HOST_ROOT,
     process.resourcesPath ? join(process.resourcesPath, "python-host") : undefined,
     join(moduleDirectory, "../../../../apps/python-host/dist-bundle-mac"),
     join(moduleDirectory, "../../../../apps/python-host/dist-bundle-linux"),
@@ -39,7 +39,7 @@ function resolvePythonHostRoot(): string {
 
 function resolvePythonBinary(root: string): string {
   const candidates = [
-    process.env.PI_DESKTOP_PYTHON_HOST_BIN,
+    process.env.LOOM_PYTHON_HOST_BIN,
     join(root, ".venv", "bin", "python"),
     join(root, ".venv", "bin", "python3"),
     join(root, "runtime", "bin", "python3"),
@@ -106,7 +106,7 @@ export class PythonHostProcess {
   }
 
   killForSupervisionProbe(): boolean {
-    if (process.env.PI_DESKTOP_SUPERVISION_PROBE !== "1") return false;
+    if (process.env.LOOM_SUPERVISION_PROBE !== "1") return false;
     return this.child?.kill("SIGKILL") ?? false;
   }
 
@@ -130,7 +130,7 @@ export class PythonHostProcess {
     const pythonEnv: NodeJS.ProcessEnv = {
       ...process.env,
       PYTHONPATH: root,
-      ...(builtinPlugins ? { PI_DESKTOP_BUILTIN_PLUGINS_DIR: builtinPlugins } : {}),
+      ...(builtinPlugins ? { LOOM_BUILTIN_PLUGINS_DIR: builtinPlugins } : {}),
     };
     delete pythonEnv.PYTHONHOME;
     const binDir = dirname(pythonBin);
@@ -169,7 +169,7 @@ export class PythonHostProcess {
     const client = new PythonHostClient({ socketPath, authToken, connectTimeoutMs: 10_000 });
     try {
       await client.connect();
-      const { capabilities } = await client.handshake("electron-main", "pi-desktop-python-host");
+      const { capabilities } = await client.handshake("electron-main", "loom-python-host");
       const missing = ["turn.durable-prompt", "sessions.history-window"]
         .filter((capability) => !capabilities?.includes(capability));
       if (missing.length) {

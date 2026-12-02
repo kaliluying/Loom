@@ -22,7 +22,7 @@ import {
   type SkillCatalogEntry,
   type SkillMarketSource,
   type SourcedSkillEntry,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export type CatalogRequest = (
   url: string,

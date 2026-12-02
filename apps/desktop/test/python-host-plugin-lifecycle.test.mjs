@@ -111,8 +111,8 @@ test("Plugin user lifecycle: install, command execution, panel isolation, disabl
   await mkdir(dataDir, { recursive: true });
   await mkdir(pluginsDir, { recursive: true });
 
-  const prevDataDirEnv = process.env.PI_DESKTOP_DATA_DIR;
-  process.env.PI_DESKTOP_DATA_DIR = dataDir;
+  const prevDataDirEnv = process.env.LOOM_DATA_DIR;
+  process.env.LOOM_DATA_DIR = dataDir;
 
   try {
     const { services, toasts, panels } = createMockServices(dataDir);
@@ -204,8 +204,8 @@ test("Plugin user lifecycle: install, command execution, panel isolation, disabl
     // 9. Shutdown cleanup: disposeAll leaves no processes
     await runtime.disposeAll();
   } finally {
-    if (prevDataDirEnv !== undefined) process.env.PI_DESKTOP_DATA_DIR = prevDataDirEnv;
-    else delete process.env.PI_DESKTOP_DATA_DIR;
+    if (prevDataDirEnv !== undefined) process.env.LOOM_DATA_DIR = prevDataDirEnv;
+    else delete process.env.LOOM_DATA_DIR;
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -217,8 +217,8 @@ test("Plugin failure recovery: failed activation cleans up process and does not 
   await mkdir(dataDir, { recursive: true });
   await mkdir(pluginsDir, { recursive: true });
 
-  const prevDataDirEnv = process.env.PI_DESKTOP_DATA_DIR;
-  process.env.PI_DESKTOP_DATA_DIR = dataDir;
+  const prevDataDirEnv = process.env.LOOM_DATA_DIR;
+  process.env.LOOM_DATA_DIR = dataDir;
 
   try {
     const { services } = createMockServices(dataDir);
@@ -246,8 +246,8 @@ test("Plugin failure recovery: failed activation cleans up process and does not 
 
     await runtime.disposeAll();
   } finally {
-    if (prevDataDirEnv !== undefined) process.env.PI_DESKTOP_DATA_DIR = prevDataDirEnv;
-    else delete process.env.PI_DESKTOP_DATA_DIR;
+    if (prevDataDirEnv !== undefined) process.env.LOOM_DATA_DIR = prevDataDirEnv;
+    else delete process.env.LOOM_DATA_DIR;
     await rm(root, { recursive: true, force: true });
   }
 });

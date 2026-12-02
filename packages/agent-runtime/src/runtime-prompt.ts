@@ -1,16 +1,16 @@
-import { escapeHtml } from "@pi-desktop/shared";
+import { escapeHtml } from "@loom/shared";
 import type { ImageContent, UserMessage } from "@earendil-works/pi-ai";
 import {
   splitInlineContent,
   type AgentPromptAttachment,
   type MessageAttachment,
   type SessionMessageOrigin,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 export type RuntimePromptAttachment = Omit<AgentPromptAttachment, "kind"> & {
   /**
    * `session` is written by Electron main for a resolved
-   * `pi-desktop://session/<id>` reference; the renderer never sends it.
+   * `loom://session/<id>` reference; the renderer never sends it.
    */
   kind: AgentPromptAttachment["kind"] | "session";
   /** Base64 payload is transient and only crosses the sidecar for this turn. */

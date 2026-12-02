@@ -5,7 +5,7 @@ import type {
   MessageUsage,
   ReasoningDropDiagnostic,
   UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 /** Per-turn misses at or below this are cache breakpoint granularity noise. */
 export const CACHE_MISS_NOISE_FLOOR_TOKENS = 1_024;

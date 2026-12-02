@@ -42,7 +42,7 @@
   },
   "permissions": ["renderer.extension", "agent.tool.register", "composer.transform"],
   "engines": {
-    "piDesktop": ">=0.1.0"
+    "loom": ">=0.1.0"
   },
   "activationEvents": ["onStartup"]
 }

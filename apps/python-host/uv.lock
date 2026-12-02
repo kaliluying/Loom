@@ -351,7 +351,7 @@ wheels = [
 ]
 
 [[package]]
-name = "pi-desktop-python-host"
+name = "loom-python-host"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

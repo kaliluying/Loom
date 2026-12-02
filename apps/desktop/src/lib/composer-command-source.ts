@@ -8,7 +8,7 @@
  * MCP/skill read, so paying for it on the keystroke is what made the menu feel
  * absent on a fresh launch.
  */
-import type { ComposerCommand } from "@pi-desktop/shared";
+import type { ComposerCommand } from "@loom/shared";
 import { api } from "./api";
 
 /**

@@ -11,7 +11,7 @@ import {
   keybindingDisplayParts,
   resolveKeybinding,
   type ShortcutPlatform,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../stores/app-store";
 import {
@@ -54,7 +54,7 @@ export function ConversationTopbar({
   const navBack = useAppStore((s) => s.navBack);
   const setPage = useAppStore((s) => s.setPage);
   const platform = (
-    typeof window === "undefined" ? "darwin" : window.piDesktop?.platform ?? "darwin"
+    typeof window === "undefined" ? "darwin" : window.loom?.platform ?? "darwin"
   ) as ShortcutPlatform;
   const newTaskShortcut = KEYBOARD_SHORTCUTS.find(
     (shortcut) => shortcut.id === "newTask",

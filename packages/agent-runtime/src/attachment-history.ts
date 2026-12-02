@@ -1,5 +1,5 @@
 /** Session-root-confined attachment hydration for restored user messages. */
-import { pathInside } from "@pi-desktop/shared/path-containment";
+import { pathInside } from "@loom/shared/path-containment";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, mkdir, open, realpath, stat } from "node:fs/promises";
@@ -14,7 +14,7 @@ import {
   SVG_MIME_TYPE,
   type MessageAttachment,
   type UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 
 type ResolvedAttachment = {
   attachment: MessageAttachment;

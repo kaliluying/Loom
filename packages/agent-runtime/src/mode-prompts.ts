@@ -1,4 +1,4 @@
-import type { Mode } from "@pi-desktop/shared";
+import type { Mode } from "@loom/shared";
 
 export const DEFAULT_RUNTIME_SYSTEM_PROMPT =
   "You are loom, a coding agent. Answer in the user's language. Be concise, direct, and actionable.";

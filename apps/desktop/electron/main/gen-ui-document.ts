@@ -1,4 +1,4 @@
-import { escapeHtml } from "@pi-desktop/shared";
+import { escapeHtml } from "@loom/shared";
 import {
   GEN_UI_ERROR_MESSAGE,
   GEN_UI_KEY_MESSAGE,
@@ -11,7 +11,7 @@ import {
   GEN_UI_WHEEL_MESSAGE,
   isGenUiErrorCode,
   type GenUiErrorCode,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   GEN_UI_ASSET_ORIGIN,
   type GenUiKit,

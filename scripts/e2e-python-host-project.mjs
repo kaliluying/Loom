@@ -15,8 +15,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "packages/agent-runtime/package.json"));
 const { build } = require("esbuild");
 const grpcModule = require.resolve("@grpc/grpc-js");
-const electronBinary = process.env.PI_DESKTOP_ELECTRON_BIN ?? resolveElectronBinary(root).electronBinary;
-const python = process.env.PI_DESKTOP_PYTHON_HOST_BIN ?? join(root, "apps/python-host/.venv/bin/python");
+const electronBinary = process.env.LOOM_ELECTRON_BIN ?? resolveElectronBinary(root).electronBinary;
+const python = process.env.LOOM_PYTHON_HOST_BIN ?? join(root, "apps/python-host/.venv/bin/python");
 const protoPath = resolve("packages/host-protocol/proto/agent_host/v1/host.proto");
 const temp = await mkdtemp(join(tmpdir(), "pi-python-project-"));
 const evidence = resolve(".artifacts/python-host-evidence/ticket-21");
@@ -77,7 +77,7 @@ await build({
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
   alias: {
-    "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"),
+    "@loom/i18n": join(root, "packages/i18n/src/index.ts"),
     react: join(root, "apps/desktop/node_modules/react"),
     "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
   },
@@ -93,7 +93,7 @@ await writeFile(
 const config = { groupId: "migrated-project", primaryPath: realpathSync(projectRoot), memberPath: realpathSync(memberRoot), removablePath: realpathSync(removableRoot), createdPath: realpathSync(createdRoot), missingPath: join(temp, "missing-created-root") };
 await writeFile(join(temp, "config.js"), `window.__pythonProjectConfig=${JSON.stringify(config)};`);
 await writeFile(join(temp, "index.html"), `<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"><link rel="stylesheet" href="styles.css"><body><div id="root"></div><script src="config.js"></script><script type="module" src="renderer.js"></script></body></html>`);
-await writeFile(join(temp, "preload.cjs"), `const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('piDesktop',{invoke:(channel,...args)=>ipcRenderer.invoke(channel,...args)});`);
+await writeFile(join(temp, "preload.cjs"), `const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('loom',{invoke:(channel,...args)=>ipcRenderer.invoke(channel,...args)});`);
 const mainSource = `
 const {app,BrowserWindow,ipcMain}=require('electron');
 const IPC=${JSON.stringify({ invoke: { appGetOnboarding: IPC.invoke.appGetOnboarding } })};

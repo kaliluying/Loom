@@ -178,7 +178,7 @@ test("PythonHostBridge handles settings, commandShells, workspace, and providers
 
     // app.getVersion returns host version and protocol
     const ver = await bridge.call("app.getVersion");
-    assert.equal(ver.name, "pi-desktop-python-host");
+    assert.equal(ver.name, "loom-python-host");
     assert.equal(ver.protocolVersion, 11);
     assert.equal(typeof ver.version, "string");
 

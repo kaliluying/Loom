@@ -9,7 +9,7 @@
  * SQLite, and reopening the session restores the same history.
  *
  * Requirements (all three, from the environment or the repository `.env`):
- *   PI_DESKTOP_TEST_BASE_URL, PI_DESKTOP_TEST_MODEL, PI_DESKTOP_TEST_API_KEY
+ *   LOOM_TEST_BASE_URL, LOOM_TEST_MODEL, LOOM_TEST_API_KEY
  *
  * Env knobs:
  *   PI_LONG_CHAT_TURNS          planned turns (default 110, must be >= 100 for a full run)
@@ -52,14 +52,14 @@ function loadEnvFile() {
 }
 loadEnvFile();
 
-const rawBaseUrl = (process.env.PI_DESKTOP_TEST_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const rawBaseUrl = (process.env.LOOM_TEST_BASE_URL ?? "").trim().replace(/\/+$/, "");
 const baseUrl = rawBaseUrl.endsWith("/v1") ? rawBaseUrl : `${rawBaseUrl}/v1`;
-const modelId = (process.env.PI_DESKTOP_TEST_MODEL ?? "").trim();
-const apiKey = (process.env.PI_DESKTOP_TEST_API_KEY ?? "").trim();
+const modelId = (process.env.LOOM_TEST_MODEL ?? "").trim();
+const apiKey = (process.env.LOOM_TEST_API_KEY ?? "").trim();
 const missing = [
-  ["PI_DESKTOP_TEST_BASE_URL", rawBaseUrl],
-  ["PI_DESKTOP_TEST_MODEL", modelId],
-  ["PI_DESKTOP_TEST_API_KEY", apiKey],
+  ["LOOM_TEST_BASE_URL", rawBaseUrl],
+  ["LOOM_TEST_MODEL", modelId],
+  ["LOOM_TEST_API_KEY", apiKey],
 ].filter(([, value]) => !value);
 if (missing.length > 0) {
   console.error(`missing required environment variables: ${missing.map(([name]) => name).join(", ")}`);
@@ -192,10 +192,10 @@ await new Promise((resolve) => debugServer.close(resolve));
 
 const electronEnv = {
   ...process.env,
-  PI_DESKTOP_DATA_DIR: dataDir,
-  PI_DESKTOP_PYTHON_HOST_BIN: resolvePythonHostExecutable(root),
+  LOOM_DATA_DIR: dataDir,
+  LOOM_PYTHON_HOST_BIN: resolvePythonHostExecutable(root),
   ELECTRON_RENDERER_URL: "",
-  PI_DESKTOP_START_MAXIMIZED: "0",
+  LOOM_START_MAXIMIZED: "0",
 };
 delete electronEnv.ELECTRON_RUN_AS_NODE;
 
@@ -265,7 +265,7 @@ async function waitFor(fn, label, timeout = 30_000) {
 
 const ipc = async (name, ...args) => {
   const result = await evaluate(
-    `window.piDesktop.invoke(window.piDesktop.channels.invoke[${JSON.stringify(name)}], ...${JSON.stringify(args)})`,
+    `window.loom.invoke(window.loom.channels.invoke[${JSON.stringify(name)}], ...${JSON.stringify(args)})`,
   );
   assert.equal(result.ok, true, `${name}: ${JSON.stringify(result)}`);
   return result.data;
@@ -311,7 +311,7 @@ async function attach() {
   await waitFor(
     () =>
       evaluate(
-        'Boolean(window.__PI_DESKTOP__ && window.piDesktop && !document.querySelector(".app-shell.is-booting"))',
+        'Boolean(window.__LOOM__ && window.loom && !document.querySelector(".app-shell.is-booting"))',
       ),
     "desktop ready",
     60_000,
@@ -320,14 +320,14 @@ async function attach() {
 }
 
 async function openSession(id) {
-  await evaluate(`window.__PI_DESKTOP__.refreshProviders()`);
-  await evaluate(`window.__PI_DESKTOP__.selectSession(${JSON.stringify(id)})`);
+  await evaluate(`window.__LOOM__.refreshProviders()`);
+  await evaluate(`window.__LOOM__.selectSession(${JSON.stringify(id)})`);
   await waitFor(() => evaluate('Boolean(document.querySelector(".composer-input"))'), "composer ready");
 }
 
 async function watchAgentEvents() {
   await evaluate(
-    `(() => { window.__longChatEvents = []; window.__longChatOff?.(); window.__longChatOff = window.piDesktop.on(window.piDesktop.channels.event.agentMessage, (event) => window.__longChatEvents.push(event)); return true; })()`,
+    `(() => { window.__longChatEvents = []; window.__longChatOff?.(); window.__longChatOff = window.loom.on(window.loom.channels.event.agentMessage, (event) => window.__longChatEvents.push(event)); return true; })()`,
   );
 }
 

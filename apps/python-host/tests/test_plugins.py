@@ -203,7 +203,7 @@ def test_market_file_catalog_search_and_install(tmp_path, monkeypatch):
             }],
         }],
     }))
-    monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", catalog.as_uri())
+    monkeypatch.setenv("LOOM_PLUGIN_MARKET_URL", catalog.as_uri())
     store = PluginStore(tmp_path / "data")
 
     assert store.refresh_market()["providerId"] == "test"
@@ -223,7 +223,7 @@ def test_market_package_rejects_untrusted_hosts(tmp_path, monkeypatch):
             "shasum": "0" * 64,
         }],
     }]}))
-    monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", catalog.as_uri())
+    monkeypatch.setenv("LOOM_PLUGIN_MARKET_URL", catalog.as_uri())
     store = PluginStore(tmp_path / "data")
 
     store.refresh_market()
@@ -233,7 +233,7 @@ def test_market_package_rejects_untrusted_hosts(tmp_path, monkeypatch):
 
 
 def test_custom_catalog_cannot_self_assert_verified_trust(tmp_path, monkeypatch):
-    monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", "https://catalog.example/catalog.json")
+    monkeypatch.setenv("LOOM_PLUGIN_MARKET_URL", "https://catalog.example/catalog.json")
     store = PluginStore(tmp_path)
     summary = store._market_summary({
         "id": "demo.plugin", "name": "Demo", "verified": True,
@@ -274,7 +274,7 @@ def test_market_package_follows_only_allowed_redirects(tmp_path, monkeypatch):
                 "shasum": digest,
             }],
         }]}))
-        monkeypatch.setenv("PI_DESKTOP_PLUGIN_MARKET_URL", catalog.as_uri())
+        monkeypatch.setenv("LOOM_PLUGIN_MARKET_URL", catalog.as_uri())
         store = PluginStore(tmp_path / "data")
         result = store.market_install({"id": "demo.plugin", "grantedPermissions": ["ui.view"]})
         assert result["result"]["plugin"]["id"] == "demo.plugin"

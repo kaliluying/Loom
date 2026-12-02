@@ -17,7 +17,7 @@
  *     collapsing the sidebar again restores it, and divider drags still stop
  *     at the 244px minimum.
  *
- * Prereqs: `pnpm --filter @pi-desktop/desktop build` (or `pnpm build:js`) and
+ * Prereqs: `pnpm --filter @loom/desktop build` (or `pnpm build:js`) and
  * the Python PythonHost runtime from `apps/python-host`.
  */
 import { spawn } from "node:child_process";
@@ -39,7 +39,7 @@ const electronBin =
   process.platform === "win32"
     ? join(appDir, "node_modules/electron/dist/electron.exe")
     : join(appDir, "node_modules/.bin/electron");
-const cdpPort = Number(process.env.PI_DESKTOP_LAYOUT_CDP_PORT || 9336);
+const cdpPort = Number(process.env.LOOM_LAYOUT_CDP_PORT || 9336);
 const MAIN_PANE_MIN_WIDTH = 450;
 const MAIN_PANE_REOPEN_TARGET_WIDTH = 460;
 const WORK_PANEL_MIN_WIDTH = 244;
@@ -294,7 +294,7 @@ function check(ok, label, detail = "") {
 
 async function main() {
   if (!existsSync(join(appDir, "out/main/index.js"))) {
-    console.error("desktop app not built. Run: pnpm --filter @pi-desktop/desktop build");
+    console.error("desktop app not built. Run: pnpm --filter @loom/desktop build");
     process.exit(1);
   }
   if (!existsSync(electronBin)) {
@@ -328,8 +328,8 @@ async function main() {
       cwd: appDir,
       env: {
         ...process.env,
-        PI_DESKTOP_DATA_DIR: dataDir,
-        PI_DESKTOP_START_MAXIMIZED: "0",
+        LOOM_DATA_DIR: dataDir,
+        LOOM_START_MAXIMIZED: "0",
         ELECTRON_RENDERER_URL: "",
       },
       detached: process.platform !== "win32",
@@ -479,12 +479,12 @@ async function main() {
       () => cdp.evaluate(`!document.querySelector(".startup-splash")`),
       "startup splash cleared",
     );
-    await rig(`window.__PI_DESKTOP__.ensureVisualFixtures()`);
+    await rig(`window.__LOOM__.ensureVisualFixtures()`);
     // The seeded workspace already holds more sessions than the capture fixture
     // is willing to add, so activate a seeded one: the shell needs an active
     // session before the work panel can open.
     await rig(
-      `window.__PI_DESKTOP__.selectSession(${JSON.stringify(sidebarSeed.alphaSessionIds[0])})`,
+      `window.__LOOM__.selectSession(${JSON.stringify(sidebarSeed.alphaSessionIds[0])})`,
     );
     await waitFor(
       () =>
@@ -580,8 +580,8 @@ async function main() {
     );
 
     // 1. Opening the panel may not touch the native window.
-    await rig(`window.__PI_DESKTOP__.openWorkPanel()`);
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(720)`);
+    await rig(`window.__LOOM__.openWorkPanel()`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(720)`);
     const opened = await measure();
     check(
       opened.windowWidth === baseline.windowWidth,
@@ -600,13 +600,13 @@ async function main() {
     );
 
     // 2. Divider drag with the sidebar expanded: floor holds mid-drag.
-    await rig(`window.__PI_DESKTOP__.collapseWorkPanel()`);
+    await rig(`window.__LOOM__.collapseWorkPanel()`);
     await delay(700);
     if ((await measure()).sidebarKind !== "sidebar") {
       await clickSidebarToggle();
     }
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(244)`);
-    await rig(`window.__PI_DESKTOP__.openWorkPanel()`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(244)`);
+    await rig(`window.__LOOM__.openWorkPanel()`);
     const dragStart = await measure();
     const drag = await dragDivider(26);
     check(
@@ -637,7 +637,7 @@ async function main() {
     );
 
     // 3. Reopen spends panel width first, otherwise targeting 460px.
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(720)`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(720)`);
     if ((await measure()).sidebarKind === "sidebar") {
       await clickSidebarToggle();
     }
@@ -677,7 +677,7 @@ async function main() {
     await delay(500);
     if ((await measure()).sidebarKind !== "sidebar") await clickSidebarToggle();
     // 360px does not fit beside the sidebar here, so the layout collapses it.
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(360)`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(360)`);
     if ((await measure()).sidebarKind === "sidebar") await clickSidebarToggle();
     const narrowCollapsed = await measure();
     await clickSidebarToggle();
@@ -722,9 +722,9 @@ async function main() {
     if ((await measure()).sidebarKind !== "sidebar") await clickSidebarToggle();
 
     // 4. Closing the panel restores a layout-collapsed sidebar only.
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(720)`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(720)`);
     const pressed = await measure();
-    await rig(`window.__PI_DESKTOP__.collapseWorkPanel()`);
+    await rig(`window.__LOOM__.collapseWorkPanel()`);
     await delay(700);
     const restored = await measure();
     check(
@@ -778,12 +778,12 @@ async function main() {
     );
 
     // 5. Preview (maximize) mode: MainChat yields its width to the panel.
-    await rig(`window.__PI_DESKTOP__.openWorkPanel()`);
+    await rig(`window.__LOOM__.openWorkPanel()`);
     await waitFor(
       () => cdp.evaluate(`!!document.querySelector('[data-testid="work-panel"]')`),
       "work panel mounted for preview mode",
     );
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(500)`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(500)`);
     await waitFor(
       () => cdp.evaluate(`!!document.querySelector(".work-panel-new-tab")`),
       "work panel new-tab action",
@@ -909,7 +909,7 @@ async function main() {
         document.querySelector('.window-chrome-row [data-nav="new-task"]');
       const firstActionBox = firstAction?.getBoundingClientRect();
       return {
-        platform: window.piDesktop?.platform ?? "unknown",
+        platform: window.loom?.platform ?? "unknown",
         fullscreen: document.documentElement.dataset.fullscreen === "true",
         firstActionLeft: firstActionBox ? Math.round(firstActionBox.left) : null,
         // Read the reserve as the layout resolved it instead of restating the
@@ -1095,12 +1095,12 @@ async function main() {
         ),
       "home route returns after preview navigation",
     );
-    await rig(`window.__PI_DESKTOP__.openWorkPanel()`);
+    await rig(`window.__LOOM__.openWorkPanel()`);
     await waitFor(
       () => cdp.evaluate(`!!document.querySelector('[data-testid="work-panel"]')`),
       "work panel remounted after preview navigation",
     );
-    await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(500)`);
+    await rig(`window.__LOOM__.setWorkPanelWidth(500)`);
 
     // 6. Preview-mode details: inert divider, sidebar interop, persistence.
     const storedBefore = await cdp.evaluate(
@@ -1189,7 +1189,7 @@ async function main() {
       "reopening the sidebar from preview mode preserves the preferred width",
       `${storedAfterPreview} -> ${storedAfterReopen}`,
     );
-    await rig(`window.__PI_DESKTOP__.collapseWorkPanel()`);
+    await rig(`window.__LOOM__.collapseWorkPanel()`);
     await delay(900);
     const closedFromPreview = await measure();
     check(
@@ -1232,7 +1232,7 @@ async function main() {
         bandZ: band ? Number(getComputedStyle(band).zIndex) : null,
         bandHeight: band ? Math.round(band.getBoundingClientRect().height) : null,
         bandPointerEvents: band ? getComputedStyle(band).pointerEvents : null,
-        platform: window.piDesktop?.platform ?? "unknown",
+        platform: window.loom?.platform ?? "unknown",
         fullscreen: document.documentElement.dataset.fullscreen === "true",
         firstActionLeft: firstActionBox ? Math.round(firstActionBox.left) : null,
         bandInset,
@@ -1334,7 +1334,7 @@ async function main() {
     await cdp.evaluate(`document.querySelector(".work-panel-maximize")?.click?.()`);
     await e2eChromeSettle(900);
 
-    await rig(`window.__PI_DESKTOP__.collapseWorkPanel()`);
+    await rig(`window.__LOOM__.collapseWorkPanel()`);
     const originalTheme = await cdp.evaluate(`document.documentElement.dataset.theme`);
     const routeActionSelector = ".main-titlebar .title-nav-btn";
     const readChromeAction = (selector) => cdp.evaluate(`(() => {
@@ -1358,7 +1358,7 @@ async function main() {
     };
     for (const route of ["plugins", "scheduled"]) {
       if ((await measure()).sidebarKind !== "sidebar") await clickSidebarToggle();
-      await rig(`window.__PI_DESKTOP__.setPage(${JSON.stringify(route)})`);
+      await rig(`window.__LOOM__.setPage(${JSON.stringify(route)})`);
       await waitFor(
         () => cdp.evaluate(`!!document.querySelector(".route-page .page-frame") && !!document.querySelector(".main-titlebar")`),
         `${route} route mounted`,
@@ -1373,7 +1373,7 @@ async function main() {
         `${route} exercises the ordinary titlebar, not preview chrome`,
       );
       for (const theme of ["light", "dark"]) {
-        await cdp.evaluate(`window.__PI_DESKTOP__.setThemeAttr(${JSON.stringify(theme)})`);
+        await cdp.evaluate(`window.__LOOM__.setThemeAttr(${JSON.stringify(theme)})`);
         await movePointer(500, 300);
         const reference = await readChromeAction(".app-work-panel-toggle");
         await movePointer(reference.x, reference.y);
@@ -1881,7 +1881,7 @@ async function main() {
     await cdp.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(originalTheme)}`);
 
     await checkSidebarSettings({
-      cdp, check, waitFor, artifactDir: process.env.PI_DESKTOP_LAYOUT_ARTIFACT_DIR,
+      cdp, check, waitFor, artifactDir: process.env.LOOM_LAYOUT_ARTIFACT_DIR,
     });
 
     const crashSentinel = `renderer-crash-${Date.now()}`;

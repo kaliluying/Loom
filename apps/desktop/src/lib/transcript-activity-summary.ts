@@ -1,4 +1,4 @@
-import type { UiMessage } from "@pi-desktop/shared";
+import type { UiMessage } from "@loom/shared";
 import type { AssistantActivityItem, AssistantTurnPart } from "./assistant-turns";
 import { activityItemHasIssue } from "./activity-summary";
 import { getToolAction } from "./tool-display";

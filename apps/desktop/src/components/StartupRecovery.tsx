@@ -69,7 +69,7 @@ export function StartupRecovery({
     const report = buildStartupDiagnostics({
       phase,
       elapsedMs: waitedMs(),
-      platform: window.piDesktop?.platform ?? "unknown",
+      platform: window.loom?.platform ?? "unknown",
       locale: i18n.resolvedLanguage ?? i18n.language ?? null,
       appVersion: state.version?.version ?? (await appVersionFromMain()),
       error: state.error ?? null,

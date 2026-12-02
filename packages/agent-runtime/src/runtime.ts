@@ -131,7 +131,7 @@ import {
   type TrustedExtensionDiagnostic,
   type TrustedExtensionSpec,
   type TrustedExtensionUiResponse,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import type {
   TrustedExtensionRunner,
   RegisteredTrustedExtensionAgent,
@@ -169,7 +169,7 @@ import type {
   ThinkingLevel,
   ToolTokenUsage,
   UiMessage,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   addUsage,
   checkpointGeneration,
@@ -196,7 +196,7 @@ import {
   type SubagentPermission,
   GEN_UI_SKILL_ID,
   withoutReasoningReplayPlaceholder,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
 import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
@@ -315,7 +315,7 @@ import type {
   CacheWarmingMode,
   MessageDiagnostic,
   ReasoningDropDiagnostic,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   apiBindingForProviderModel,
   buildProviderModel,
@@ -535,7 +535,7 @@ export type AgentRuntimeOptions = {
   compactionSettings?: ContextCompactionSettings;
   /**
    * Which compaction family to use. Tests set it explicitly; production reads
-   * `PI_DESKTOP_COMPACTION_STRATEGY` and otherwise summarizes.
+   * `LOOM_COMPACTION_STRATEGY` and otherwise summarizes.
    */
   compactionStrategy?: CompactionStrategy;
   /** Plugin agent tools to expose to the model this session. */

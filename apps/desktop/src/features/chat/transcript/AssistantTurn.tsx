@@ -8,11 +8,11 @@ import { useTranslation } from "react-i18next";
 import type {
   AgentActivity,
   ContextCompactionMark,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   formatCompactTokenCount,
   resolveShowCacheDiagnostics,
-} from "@pi-desktop/shared";
+} from "@loom/shared";
 import {
   reuseReadonlyMap,
   type AssistantTurnEntry,

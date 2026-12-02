@@ -7,7 +7,7 @@ import {
   type Model,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import type { CacheWarmingMode } from "@pi-desktop/shared";
+import type { CacheWarmingMode } from "@loom/shared";
 import { PromptCacheWarmer } from "./prompt-cache-warmer.js";
 
 function anthropicModel(overrides: Partial<Model<Api>> = {}): Model<Api> {

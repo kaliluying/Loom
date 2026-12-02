@@ -2,9 +2,9 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
+import { catalogs } from "@loom/i18n";
 import { WorkPanel } from "../../apps/desktop/src/components/workpanel/WorkPanel";
-import { IPC, type WorkPanelTabMenuAction, type WorkPanelTabMenuRequest } from "@pi-desktop/shared";
+import { IPC, type WorkPanelTabMenuAction, type WorkPanelTabMenuRequest } from "@loom/shared";
 import { pluginWorkPanelTab, toolWorkPanelTab } from "../../apps/desktop/src/lib/work-panel-tabs";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 
@@ -68,7 +68,7 @@ const nativeMenuSelections: (WorkPanelTabMenuAction | null)[] = [];
 let deferNextNativeMenu = false;
 let finishNativeMenu: (() => void) | null = null;
 const pluginViewVisibility: boolean[] = [];
-window.piDesktop = {
+window.loom = {
   channels: IPC,
   platform: "darwin",
   invoke: async (channel, ...args) => {

@@ -16,9 +16,9 @@ test("speech IPC contracts are available to a voice host and unregistered in the
     read("../src/lib/api.ts"),
     read("../electron/main/ipc/register.ts"),
   ]);
-  assert.match(protocol, /speechTranscribe: "pi-desktop\/speech\/transcribe"/);
-  assert.match(protocol, /speechSynthesize: "pi-desktop\/speech\/synthesize"/);
-  assert.match(protocol, /speechGetStatus: "pi-desktop\/speech\/getStatus"/);
+  assert.match(protocol, /speechTranscribe: "loom\/speech\/transcribe"/);
+  assert.match(protocol, /speechSynthesize: "loom\/speech\/synthesize"/);
+  assert.match(protocol, /speechGetStatus: "loom\/speech\/getStatus"/);
   assert.doesNotMatch(api, /IPC\.invoke\.speech(?:GetStatus|Transcribe|Synthesize)/);
   assert.match(api, /validateSpeechSettings/);
   assert.doesNotMatch(registerSrc, /register(?:Speech|LiveVoice)Ipc/);
@@ -26,7 +26,7 @@ test("speech IPC contracts are available to a voice host and unregistered in the
 
 
 test("settings reject an illegal speech protocol id", async () => {
-  const { validateSpeechSettings } = await import("@pi-desktop/shared");
+  const { validateSpeechSettings } = await import("@loom/shared");
   assert.throws(
     () =>
       validateSpeechSettings({

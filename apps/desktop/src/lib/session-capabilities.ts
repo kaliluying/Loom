@@ -1,4 +1,4 @@
-import type { SessionCapabilities, SessionSummary } from "@pi-desktop/shared";
+import type { SessionCapabilities, SessionSummary } from "@loom/shared";
 
 /** Native sessions may withhold capabilities; omitted values keep legacy behavior. */
 export function sessionAllows(

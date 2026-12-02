@@ -1,5 +1,5 @@
 import { nonNegativeNumber } from "./non-negative.ts";
-import type { UiMessage } from "@pi-desktop/shared";
+import type { UiMessage } from "@loom/shared";
 
 export type SessionTimingMessage = Pick<
   UiMessage,

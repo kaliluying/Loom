@@ -1,5 +1,5 @@
 import { clearSessionQueue, replaceSessionQueue, removeSessionQueueEntry, sessionQueueHead, sessionQueueWaiting } from "./session-queue.ts";
-import type { ToolPermissionRequest } from "@pi-desktop/shared";
+import type { ToolPermissionRequest } from "@loom/shared";
 
 export type PendingPermission = ToolPermissionRequest;
 

@@ -44,8 +44,8 @@ try {
     define: { "process.env.NODE_ENV": '"production"' },
     loader: { ".css": "empty" },
     alias: {
-      "@pi-desktop/shared": join(root, "packages/shared/src/index.ts"),
-      "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"),
+      "@loom/shared": join(root, "packages/shared/src/index.ts"),
+      "@loom/i18n": join(root, "packages/i18n/src/index.ts"),
       react: join(root, "apps/desktop/node_modules/react"),
       "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
       i18next: join(root, "apps/desktop/node_modules/i18next"),

@@ -48,7 +48,7 @@ jobs:
 
       - name: Typecheck Desktop
         # Workspace dependency builds already run tsc; Vite does not check the app.
-        run: pnpm --filter @pi-desktop/desktop typecheck
+        run: pnpm --filter @loom/desktop typecheck
 
       - name: Lint
         run: pnpm lint
@@ -95,7 +95,7 @@ jobs:
         run: uv sync --locked --directory apps/python-host
 
       - name: Install Electron binary
-        run: pnpm --filter @pi-desktop/desktop exec install-electron
+        run: pnpm --filter @loom/desktop exec install-electron
 
       - name: Configure Chromium SUID sandbox
         run: |
@@ -107,7 +107,7 @@ jobs:
         run: pnpm build:js
 
       - name: Build Desktop bundle
-        run: pnpm --filter @pi-desktop/desktop build
+        run: pnpm --filter @loom/desktop build
 
       - name: Run inline GenUI interaction and isolation E2E
         run: xvfb-run --auto-servernum pnpm test:e2e:gen-ui

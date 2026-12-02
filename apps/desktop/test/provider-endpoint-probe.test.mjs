@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
-import { inferEndpointProfile } from "@pi-desktop/shared";
+import { inferEndpointProfile } from "@loom/shared";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const {

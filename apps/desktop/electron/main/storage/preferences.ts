@@ -1,4 +1,4 @@
-import { isRecord } from "@pi-desktop/shared";
+import { isRecord } from "@loom/shared";
 import { mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";

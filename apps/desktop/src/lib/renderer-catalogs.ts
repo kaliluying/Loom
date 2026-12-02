@@ -2,14 +2,14 @@ import {
   flattenCatalog,
   type AppLocale,
   type EnglishCatalog,
-} from "@pi-desktop/i18n/locale-info";
-import { en } from "@pi-desktop/i18n/locales/en";
+} from "@loom/i18n/locale-info";
+import { en } from "@loom/i18n/locales/en";
 
 type LocaleModule = { default: EnglishCatalog };
 type NonEnglishLocale = Exclude<AppLocale, "en">;
 
 const localeLoaders: Record<NonEnglishLocale, () => Promise<LocaleModule>> = {
-  "zh-CN": () => import("@pi-desktop/i18n/locales/zh-CN"),
+  "zh-CN": () => import("@loom/i18n/locales/zh-CN"),
 };
 
 const catalogCache = new Map<AppLocale, Promise<EnglishCatalog>>();

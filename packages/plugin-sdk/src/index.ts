@@ -200,7 +200,7 @@ export type PluginManifest = {
    * Omitted or empty means no egress, whatever `net.fetch` says.
    */
   net?: { domains?: PluginNetDomain[] };
-  engines?: { piDesktop?: string };
+  engines?: { loom?: string };
   activationEvents?: string[];
 };
 

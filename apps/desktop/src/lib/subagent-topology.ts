@@ -1,4 +1,4 @@
-import { asRecord, type UiMessage } from "@pi-desktop/shared";
+import { asRecord, type UiMessage } from "@loom/shared";
 import { nonNegativeNumber } from "./non-negative.ts";
 import type { AssistantActivityItem } from "./assistant-turns";
 import {
