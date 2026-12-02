@@ -1440,7 +1440,7 @@ host store state. No renderer action sends a message.
 | `apps/desktop/electron/main/plugin-runtime.ts`, `plugin-host-process.mjs` | Broker dispatch, process callbacks, lifecycle, events, audit, and limits |
 | `apps/desktop/electron/preload/plugin-panel.ts` | Actual panel bridge and page-owned chrome |
 | `apps/desktop/test/plugin-*.test.mjs` | Host API, lifecycle, invocation scope, and representative plugin paths |
-| `examples/plugins/hello`, `ui-slots-lab`, `fetch-redirect`, `roundtable` | Working contributions and focused probes |
+| `examples/plugins/hello`, `ui-slots-lab`, `fetch-redirect` | Working contributions and focused probes |
 
 `docs/plugin-plan` contains slot/API review pages and proposed runtime hooks.
 A draft page is not an implemented SDK export. Start with the current SDK and

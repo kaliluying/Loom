@@ -11,15 +11,9 @@ and synthesizes them. Delegates do not message each other.
 - **Agent tool** (`roundtable_start`): Returns an orchestration plan the
   parent follows using Task and TaskWait.
 
-## Install (dev-load)
+## Enable
 
-1. Open PI-Desktop.
-2. Go to **Plugins**.
-3. Open the header overflow menu and choose **Load development plugin**.
-4. Select the `examples/plugins/roundtable` directory.
-
-The plugin activates on startup and the skill and tool are available
-immediately.
+Built in and disabled by default (`enabledByDefault: false`). Open **Extensions → Installed → Disabled**, enable **Roundtable Discussion**, and the skill and tool are available immediately.
 
 ## Usage
 

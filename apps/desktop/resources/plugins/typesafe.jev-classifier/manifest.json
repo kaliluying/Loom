@@ -3,6 +3,8 @@
   "id": "typesafe.jev-classifier",
   "name": "Jev Classifier",
   "version": "0.1.0",
+  "author": "TypeSafe",
+  "enabledByDefault": false,
   "description": "TypeSafe Jev structured classifier tool (choice, score, bool) for Agent mode.",
   "main": "main.js",
   "permissions": [

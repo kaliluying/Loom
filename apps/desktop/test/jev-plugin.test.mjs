@@ -5,8 +5,8 @@ import test from "node:test";
 import { validateManifest } from "@pi-desktop/plugin-sdk";
 
 const require = createRequire(import.meta.url);
-const manifestUrl = new URL("../../../examples/plugins/jev-classifier/manifest.json", import.meta.url);
-const mainPath = new URL("../../../examples/plugins/jev-classifier/main.js", import.meta.url);
+const manifestUrl = new URL("../resources/plugins/typesafe.jev-classifier/manifest.json", import.meta.url);
+const mainPath = new URL("../resources/plugins/typesafe.jev-classifier/main.js", import.meta.url);
 
 function loadJevPlugin(initialSettings = {}, fetchImpl) {
   let settings = { enabled: true, apiKey: "", ...initialSettings };
@@ -56,6 +56,7 @@ test("Jev classifier manifest validates with strict plugin-sdk schema", async ()
   assert.equal(result.ok, true, result.error);
   const manifest = result.manifest;
   assert.equal(manifest.id, "typesafe.jev-classifier");
+  assert.equal(manifest.enabledByDefault, false);
   assert.deepEqual(manifest.net?.domains, ["api.typesafe.ai"]);
   assert.equal(manifest.permissions.includes("agent.tool.register"), true);
   assert.equal(manifest.permissions.includes("net.fetch"), true);

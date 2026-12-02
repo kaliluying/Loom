@@ -42,7 +42,7 @@ PI-Desktop/
 │ ├── voice/                  # 可选 Electron 宿主集成，包含 Live Work
 │ └── voice-runtime/          # 转写、实时音频协议与 PCM 处理
 ├── examples/
-│ ├── plugins/                # hello 与 roundtable 示例插件
+│ ├── plugins/                # hello、ui-slots-lab 与 fetch-redirect 示例插件
 │ └── fixtures/sample-project # E2E 场景使用的工作区 fixture
 ├── docs/                     # 文档目录与英文源事实
 │ ├── spec/                   # 编号的规格领域（见 spec/README.md）

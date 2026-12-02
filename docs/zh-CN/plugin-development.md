@@ -1255,7 +1255,7 @@ SHA-256 并发布该版本，再把目录与安装包同步到
 （模板、检查、打包、提交准备）、`apps/python-host/pi_host/plugins.py`（安装与持久化）、
 `apps/desktop/electron/main/plugin-runtime.ts` 与 `plugin-host-process.mjs`（实际分发与生命周期）、
 `apps/desktop/electron/preload/plugin-panel.ts`（面板桥）、`apps/desktop/test/plugin-*.test.mjs`（验证）。
-示例位于 `examples/plugins/{hello,ui-slots-lab,fetch-redirect,roundtable}`。
+示例位于 `examples/plugins/{hello,ui-slots-lab,fetch-redirect}`。
 
 `docs/plugin-plan` 包含评审材料和规划中的运行时钩子，draft 页面不是已实现的 SDK 导出。
 判断能力是否存在时，以 SDK 与实际运行时为准。应用内置开发说明位于

@@ -3,8 +3,20 @@
   "id": "local.roundtable",
   "name": "Roundtable Discussion",
   "version": "0.1.0",
+  "author": "Loom",
+  "enabledByDefault": false,
   "description": "Run structured multi-agent roundtable discussions",
   "main": "main.js",
+  "i18n": {
+    "en": {
+      "name": "Roundtable Discussion",
+      "description": "Run structured multi-agent roundtable discussions"
+    },
+    "zh-CN": {
+      "name": "圆桌讨论",
+      "description": "编排多 Agent 结构化圆桌讨论"
+    }
+  },
   "contributes": {
     "skills": ["./skills/roundtable.md"],
     "agentTools": [

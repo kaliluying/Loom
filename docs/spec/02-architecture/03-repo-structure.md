@@ -40,7 +40,7 @@ PI-Desktop/
 │ ├── voice/                  # Optional Electron host integration, including Live Work
 │ └── voice-runtime/          # Transcription and Live audio wire/PCM logic
 ├── examples/
-│ ├── plugins/                # hello and roundtable sample plugins
+│ ├── plugins/                # hello, ui-slots-lab, and fetch-redirect sample plugins
 │ └── fixtures/sample-project # workspace fixture for E2E scenarios
 ├── docs/                     # documentation and the English source of truth
 │ ├── spec/                   # numbered specification domains (see spec/README.md)

@@ -290,12 +290,16 @@ def test_sync_builtins_respects_enabled_by_default_false_and_preserves_user_enab
     store.sync_builtins()
 
     rows = {row["id"]: row for row in store.list()}
-    assert "loom.agent-migration" in rows
-    migration = rows["loom.agent-migration"]
-    assert migration["source"] == "builtin"
-    assert migration["bundled"] is True
-    assert migration["enabled"] is False
-    assert migration["status"] == "disabled"
+    for plugin_id in ("loom.agent-migration", "typesafe.jev-classifier", "local.roundtable"):
+        assert plugin_id in rows
+        row = rows[plugin_id]
+        assert row["source"] == "builtin"
+        assert row["bundled"] is True
+        assert row["enabled"] is False
+        assert row["status"] == "disabled"
+
+    for plugin_id in ("pi.browser", "pi.file-manager"):
+        assert rows[plugin_id]["enabled"] is True
 
     enabled = store.set_enabled("loom.agent-migration", True)
     assert enabled is not None

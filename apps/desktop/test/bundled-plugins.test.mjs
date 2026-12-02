@@ -187,6 +187,30 @@ test("Agent Migration bundles disabled by default without network access", () =>
   assert.equal(migManifest.permissions.includes("net.fetch"), false);
 });
 
+test("Jev Classifier and Roundtable bundle disabled by default with CommonJS packages", () => {
+  const jevManifest = JSON.parse(read("resources/plugins/typesafe.jev-classifier/manifest.json"));
+  assert.equal(jevManifest.id, "typesafe.jev-classifier");
+  assert.equal(jevManifest.enabledByDefault, false);
+  assert.equal(typeof jevManifest.i18n?.en?.name, "string");
+  assert.equal(typeof jevManifest.i18n?.["zh-CN"]?.name, "string");
+  assert.deepEqual(jevManifest.net?.domains, ["api.typesafe.ai"]);
+  assert.equal(
+    JSON.parse(read("resources/plugins/typesafe.jev-classifier/package.json")).type,
+    "commonjs",
+  );
+
+  const rtManifest = JSON.parse(read("resources/plugins/local.roundtable/manifest.json"));
+  assert.equal(rtManifest.id, "local.roundtable");
+  assert.equal(rtManifest.enabledByDefault, false);
+  assert.equal(typeof rtManifest.i18n?.en?.name, "string");
+  assert.equal(typeof rtManifest.i18n?.["zh-CN"]?.name, "string");
+  assert.ok(rtManifest.contributes.agentTools.some((t) => t.name === "roundtable_start"));
+  assert.equal(
+    JSON.parse(read("resources/plugins/local.roundtable/package.json")).type,
+    "commonjs",
+  );
+});
+
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
     packageJson.build.extraResources.some(

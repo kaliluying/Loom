@@ -1,6 +1,6 @@
 # Jev Classifier (`typesafe.jev-classifier`)
 
-Standalone Loom plugin providing the TypeSafe Jev `JevClassify` tool for Agent mode (`choice`, `score`, `bool`) using `@pi-desktop/plugin-sdk` (`agent.tool.register`, `net.fetch`, `ui.panel`).
+Built-in (disabled by default) Loom plugin providing the TypeSafe Jev `JevClassify` tool for Agent mode (`choice`, `score`, `bool`) using `@pi-desktop/plugin-sdk` (`agent.tool.register`, `net.fetch`, `ui.panel`). Enable it on demand under **Extensions → Installed → Disabled**.
 
 ## Permissions
 
