@@ -43,10 +43,10 @@ class SettingMixin:
             ).fetchone()
             try:
                 current = json.loads(row[0]) if row else {}
-            except (TypeError, ValueError):
-                current = {}
+            except (TypeError, ValueError) as error:
+                raise ValueError("setting value is corrupt") from error
             if not isinstance(current, dict):
-                current = {}
+                raise ValueError("setting value is corrupt")
             current.update(patch)
             self._connection.execute(
                 """

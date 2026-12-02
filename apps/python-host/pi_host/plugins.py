@@ -212,14 +212,22 @@ class PluginStore:
         for relative in ("plugins/installed", "plugins/disabled", "plugins/data", "plugins/logs", "plugins/cache/download", "plugins/cache/backup", "plugins/market"):
             (self.data_dir / relative).mkdir(parents=True, exist_ok=True)
         self._rows = self._read_registry()
-        self.sync_builtins()
+        if self._registry_readable:
+            self.sync_builtins()
 
     def _read_registry(self) -> list[dict[str, Any]]:
+        self._registry_readable = True
+        if not self.registry_path.exists():
+            return []
         try:
             raw = json.loads(self.registry_path.read_text())
         except (OSError, ValueError, json.JSONDecodeError):
+            self._registry_readable = False
             return []
-        return [row for row in raw if isinstance(row, dict) and isinstance(row.get("id"), str)] if isinstance(raw, list) else []
+        if not isinstance(raw, list):
+            self._registry_readable = False
+            return []
+        return [row for row in raw if isinstance(row, dict) and isinstance(row.get("id"), str)]
 
     def _save(self) -> None:
         with self._registry_lock:

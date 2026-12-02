@@ -357,11 +357,16 @@ def _capability_key(kind: str, level: str, identifier: str, project_path: str | 
 
 def _read_capability_state(kind: str) -> dict[str, bool]:
     try:
-        raw = json.loads(_capability_state_path(kind).read_text())
-        values = raw.get("values", {}) if isinstance(raw, dict) else {}
-        return {key: value is True for key, value in values.items() if isinstance(key, str) and isinstance(value, bool)}
+        return _load_capability_state(kind)
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
         return {}
+
+
+def _load_capability_state(kind: str) -> dict[str, bool]:
+    text = _capability_state_path(kind).read_text()
+    raw = json.loads(text)
+    values = raw.get("values", {}) if isinstance(raw, dict) else {}
+    return {key: value is True for key, value in values.items() if isinstance(key, str) and isinstance(value, bool)}
 
 
 def _write_capability_state(kind: str, values: dict[str, bool]) -> None:
@@ -382,7 +387,11 @@ def _capability_enabled(kind: str, level: str, identifier: str, project_path: st
 
 
 def _set_capability_enabled(kind: str, level: str, identifier: str, enabled: bool, project_path: str | None = None) -> None:
-    values = _read_capability_state(kind)
+    path = _capability_state_path(kind)
+    try:
+        values = {} if not path.exists() else _load_capability_state(kind)
+    except (OSError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise ValueError("capability state is corrupt") from error
     owner = _capability_path(project_path) if project_path else None
     key = _capability_key(kind, level, identifier, owner if level == "project" else owner)
     if enabled:
