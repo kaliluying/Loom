@@ -1,42 +1,12 @@
-/**
- * Scan third-party AI-tool skill directories for Skill definitions.
- *
- * Two on-disk shapes are recognized: a bare `<id>.md` file, and the
- * Claude-style `<name>/SKILL.md` directory. Both carry a YAML frontmatter
- * block with at least `name` and `description`. Anything unreadable or empty
- * is dropped, but the source row still reports it via `count` and `error`.
- */
-import { promises as fs, type Stats } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import type {
-  ExternalSkillCandidate,
-  ExternalSkillScanResult,
-  ExternalSkillSourceKind,
-  ExternalSkillSourceReport,
-} from "@pi-desktop/shared";
-
-export type SkillSourceKind = ExternalSkillSourceKind;
-export type SkillCandidate = ExternalSkillCandidate;
-export type SkillSourceReport = Omit<ExternalSkillSourceReport, "kind"> & {
-  kind: SkillSourceKind;
-};
-export interface SkillScanResult extends ExternalSkillScanResult {
-  candidates: SkillCandidate[];
-  sources: SkillSourceReport[];
-}
-
-export interface SkillScanOptions {
-  projectPath?: string;
-  homeDir?: string;
-  env?: NodeJS.ProcessEnv;
-}
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 
 const MAX_SKILL_BYTES = 128 * 1024;
 const MAX_CANDIDATES_PER_SOURCE = 128;
 
-function slugify(input: string): string {
-  const cleaned = input
+function slugify(input) {
+  const cleaned = String(input ?? "")
     .normalize("NFKD")
     .replace(/[^a-zA-Z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "")
@@ -44,20 +14,23 @@ function slugify(input: string): string {
   return cleaned.slice(0, 64) || "skill";
 }
 
-/**
- * Minimal frontmatter reader — enough for the `--- key: value ---` blocks
- * Claude and PI both emit. A real YAML parser would be strictly bigger risk
- * for the two fields we actually read.
- */
-export function readFrontmatter(text: string): {
-  data: Record<string, string>;
-  body: string;
-  ok: boolean;
-} {
-  const stripped = text.replace(/^\uFEFF/, "");
+function findUnquotedHash(value) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === "#" && !inSingle && !inDouble) return i;
+  }
+  return -1;
+}
+
+function readFrontmatter(text) {
+  const stripped = String(text ?? "").replace(/^\uFEFF/, "");
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(stripped);
   if (!match) return { data: {}, body: stripped, ok: false };
-  const data: Record<string, string> = {};
+  const data = {};
   for (const rawLine of match[1].split(/\r?\n/)) {
     const line = rawLine.replace(/^\s*#.*$/, "").trim();
     if (!line) continue;
@@ -75,19 +48,7 @@ export function readFrontmatter(text: string): {
   return { data, body: match[2] ?? "", ok: true };
 }
 
-function findUnquotedHash(value: string): number {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < value.length; i += 1) {
-    const ch = value[i];
-    if (ch === "'" && !inDouble) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle) inDouble = !inDouble;
-    else if (ch === "#" && !inSingle && !inDouble) return i;
-  }
-  return -1;
-}
-
-async function statSafe(target: string): Promise<Stats | null> {
+async function statSafe(target) {
   try {
     return await fs.stat(target);
   } catch {
@@ -95,20 +56,18 @@ async function statSafe(target: string): Promise<Stats | null> {
   }
 }
 
-async function listDir(dir: string): Promise<{ entries: string[]; error?: string; exists: boolean }> {
+async function listDir(dir) {
   try {
     const entries = await fs.readdir(dir);
     return { entries, exists: true };
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
+    const code = err?.code;
     if (code === "ENOENT") return { entries: [], exists: false };
-    return { entries: [], exists: false, error: `${code ?? "ERR"}: ${(err as Error).message}` };
+    return { entries: [], exists: false, error: `${code ?? "ERR"}: ${err?.message ?? String(err)}` };
   }
 }
 
-async function readSkillFile(
-  filePath: string,
-): Promise<{ text: string | null; bytes: number; error?: string }> {
+async function readSkillFile(filePath) {
   try {
     const stat = await fs.stat(filePath);
     if (!stat.isFile()) return { text: null, bytes: 0 };
@@ -118,22 +77,14 @@ async function readSkillFile(
     const text = await fs.readFile(filePath, "utf8");
     return { text, bytes: stat.size };
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
+    const code = err?.code;
     if (code === "ENOENT") return { text: null, bytes: 0 };
-    return { text: null, bytes: 0, error: `${code ?? "ERR"}: ${(err as Error).message}` };
+    return { text: null, bytes: 0, error: `${code ?? "ERR"}: ${err?.message ?? String(err)}` };
   }
 }
 
-function extractCandidate(
-  source: SkillSourceKind,
-  sourcePath: string,
-  rootDir: string | undefined,
-  shape: "file" | "dir",
-  fallbackId: string,
-  text: string,
-  bytes: number,
-): SkillCandidate | null {
-  const warnings: string[] = [];
+function extractCandidate(source, sourcePath, rootDir, shape, fallbackId, text, bytes) {
+  const warnings = [];
   const parsed = readFrontmatter(text);
   if (!parsed.ok) warnings.push("missing frontmatter");
   if (!parsed.body.trim()) return null;
@@ -158,11 +109,8 @@ function extractCandidate(
   };
 }
 
-async function scanDirectory(
-  source: SkillSourceKind,
-  dir: string,
-): Promise<{ report: SkillSourceReport; candidates: SkillCandidate[] }> {
-  const report: SkillSourceReport = { kind: source, path: dir, exists: false, count: 0 };
+async function scanDirectory(source, dir) {
+  const report = { kind: source, path: dir, exists: false, count: 0 };
   const listing = await listDir(dir);
   if (listing.error) {
     report.error = listing.error;
@@ -171,8 +119,8 @@ async function scanDirectory(
   if (!listing.exists) return { report, candidates: [] };
   report.exists = true;
 
-  const candidates: SkillCandidate[] = [];
-  const errors: string[] = [];
+  const candidates = [];
+  const errors = [];
   for (const entry of listing.entries.sort()) {
     if (candidates.length >= MAX_CANDIDATES_PER_SOURCE) break;
     const abs = path.join(dir, entry);
@@ -203,8 +151,8 @@ async function scanDirectory(
     }
   }
 
-  const deduped: SkillCandidate[] = [];
-  const seen = new Set<string>();
+  const deduped = [];
+  const seen = new Set();
   for (const cand of candidates) {
     if (seen.has(cand.id)) continue;
     seen.add(cand.id);
@@ -215,22 +163,18 @@ async function scanDirectory(
   return { report, candidates: deduped };
 }
 
-function claudeUserDir(home: string): string {
-  return path.join(home, ".claude", "skills");
-}
-
-function piUserDir(home: string, env: NodeJS.ProcessEnv): string {
+function piUserDir(home, env) {
   const override = env.PI_DESKTOP_AGENTS_DIR;
   if (override && override.trim()) return path.join(override, "skills");
   return path.join(home, ".agents", "skills");
 }
 
-export async function scanExternalSkills(opts: SkillScanOptions = {}): Promise<SkillScanResult> {
+async function scanExternalSkills(opts = {}) {
   const home = opts.homeDir ?? os.homedir();
   const env = opts.env ?? process.env;
-  const parts: Array<{ report: SkillSourceReport; candidates: SkillCandidate[] }> = [];
+  const parts = [];
 
-  parts.push(await scanDirectory("claude-user", claudeUserDir(home)));
+  parts.push(await scanDirectory("claude-user", path.join(home, ".claude", "skills")));
   if (opts.projectPath) {
     parts.push(await scanDirectory("claude-project", path.join(opts.projectPath, ".claude", "skills")));
   }
@@ -244,3 +188,8 @@ export async function scanExternalSkills(opts: SkillScanOptions = {}): Promise<S
     sources: parts.map((p) => p.report),
   };
 }
+
+module.exports = {
+  readFrontmatter,
+  scanExternalSkills,
+};

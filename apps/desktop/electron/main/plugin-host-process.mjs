@@ -341,6 +341,13 @@ function buildApi() {
       rename: (input) => call("session.rename", [input ?? {}]),
       delete: (input) => call("session.delete", [input ?? {}]),
     },
+    migration: {
+      requestExternalScanConsent: (input) =>
+        call("migration.requestExternalScanConsent", [input ?? {}]),
+      importProviders: (input) => call("migration.importProviders", [input ?? {}]),
+      importMcpServers: (input) => call("migration.importMcpServers", [input ?? {}]),
+      importSkills: (input) => call("migration.importSkills", [input ?? {}]),
+    },
     // Read-only usage facts (`usage.read`). The main-process dispatch owns
     // the permission check and parameter bounds; the host returns per-turn
     // counters and identifiers only, so no message body crosses this bridge.

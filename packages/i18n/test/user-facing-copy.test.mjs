@@ -120,7 +120,6 @@ const REMOVED_EXPLANATORY_KEYS = [
   "settings.logsDesc",
   "settings.fontDesc",
   "settings.shortcutDescription",
-  "settings.importScanDesc",
   "settings.linkOpenTargetDesc",
   "settings.commandShellDesc",
   "settings.contextUsageDisplayDesc",

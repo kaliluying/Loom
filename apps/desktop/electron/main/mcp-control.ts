@@ -143,7 +143,6 @@ const SESSION_MUTATION_IDS = new Set([
   "session/replaceMessages",
   "session/saveRevision",
   "session/activateRevision",
-  "session/importRun",
 ]);
 
 const objectSchema = (
@@ -213,8 +212,6 @@ const CONTROL_OPERATION_SPECS: OperationSpec[] = [
   spec("sessionMoveProject", "session/moveProject", "Move an idle session to another project.", "write", ["input"]),
   spec("sessionListRevisions", "session/listRevisions", "List transcript revisions.", "read", ["input"]),
   spec("sessionGetScratchPath", "session/getScratchPath", "Return a session scratch path.", "read", ["input"]),
-  spec("sessionImportScan", "session/importScan", "Scan supported external session sources.", "read", []),
-  spec("modelConfigImportScan", "modelConfig/importScan", "Scan supported model configuration sources.", "read", []),
   spec("settingsGet", "settings/get", "Read application settings.", "read", []),
   spec("networkProxyTest", "network/testProxy", "Test a network proxy configuration.", "read", ["settings"]),
   spec("commandShellList", "commandShell/list", "List supported command shells.", "read", []),

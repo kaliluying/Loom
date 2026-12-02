@@ -9,9 +9,6 @@ const source = (path) =>
 const ui = await source("components/ui.tsx");
 const primitives = await source("features/settings/primitives.tsx");
 const settingsPage = await source("features/settings/SettingsPage.tsx");
-const importWorkbench = await source("features/settings/import-workbench.tsx");
-const modelImport = await source("features/settings/imports/ModelConfigImportPanel.tsx");
-const skillImport = await source("features/settings/imports/AgentSkillImportPanel.tsx");
 const networkProxy = await source("components/settings/NetworkProxySection.tsx");
 const styles = await loadStyles();
 
@@ -106,23 +103,4 @@ test("one settings row renderer owns the layout", () => {
     networkProxy,
     /import \{ SettingsRow \} from "\.\.\/\.\.\/features\/settings\/primitives";/,
   );
-});
-
-test("empty import states show scan scope inline while result options keep help", () => {
-  // Scan scope is readable before starting a scan. Result-specific mode
-  // guidance remains available from its existing help control.
-  assert.doesNotMatch(importWorkbench, /className="import-hint"/);
-  assert.match(importWorkbench, /hint\?: string;/);
-  assert.match(skillImport, /hint=\{t\("settings\.importAgentScanModeHint"\)\}/);
-  assert.doesNotMatch(modelImport, /codexCap|importCodexCapped/);
-  const idleStart = importWorkbench.indexOf("export function ImportIdle(");
-  const idleEnd = importWorkbench.indexOf("export function ImportResults(", idleStart);
-  const importIdle = importWorkbench.slice(idleStart, idleEnd);
-  assert.match(
-    importIdle,
-    /<p className="import-idle-description">\{copy\}<\/p>/,
-  );
-  assert.doesNotMatch(importIdle, /<HelpIcon/);
-  assert.match(importWorkbench, /\{hint \? <HelpIcon label=\{hint\} \/> : null\}/);
-  assert.match(cssRule(".import-idle-description"), /color:\s*var\(--ds-text-muted\)/);
 });

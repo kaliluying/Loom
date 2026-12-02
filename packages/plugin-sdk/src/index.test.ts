@@ -666,6 +666,7 @@ describe("PLUGIN_PERMISSIONS", () => {
       "composer.suggest",
       "models.list",
       "project.create",
+      "config.import",
       "session.read",
       "session.autoTitle",
       "usage.read",

@@ -1225,6 +1225,94 @@ export type PluginThemeSummary = {
   base: "light" | "dark";
 };
 
+/** Request for `pi.migration.requestExternalScanConsent` (`config.import`). */
+export type PluginMigrationScanConsentInput = {
+  sources: string[];
+};
+
+/** Response from `pi.migration.requestExternalScanConsent` (`config.import`). */
+export type PluginMigrationScanConsentResult = {
+  granted: boolean;
+};
+
+/** One provider candidate passed to `pi.migration.importProviders` (`config.import`). */
+export type PluginMigrationProviderItem = {
+  name: string;
+  baseUrl?: string;
+  apiStyle?: string;
+  vendorKey?: string;
+  defaultModelId?: string;
+  models?: Array<{
+    id: string;
+    name?: string;
+    reasoning?: boolean;
+    input?: string[];
+    contextWindow?: number;
+    maxTokens?: number;
+  }>;
+  headers?: Record<string, string>;
+  secretValue?: string;
+  supportsReasoning?: boolean;
+};
+
+/** Batch provider import request (`pi.migration.importProviders`). */
+export type PluginMigrationProviderImportInput = {
+  providers: PluginMigrationProviderItem[];
+};
+
+/** One MCP server candidate passed to `pi.migration.importMcpServers` (`config.import`). */
+export type PluginMigrationMcpItem = {
+  id: string;
+  label?: string;
+  description?: string;
+  transport: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+  disabled?: boolean;
+};
+
+/** Batch MCP server import request (`pi.migration.importMcpServers`). */
+export type PluginMigrationMcpImportInput = {
+  level?: "global" | "project";
+  projectPath?: string;
+  servers: PluginMigrationMcpItem[];
+};
+
+/** One skill candidate passed to `pi.migration.importSkills` (`config.import`). */
+export type PluginMigrationSkillItem = {
+  id: string;
+  name: string;
+  description?: string;
+  sourcePath: string;
+  rootDir?: string;
+  shape: "file" | "dir";
+};
+
+/** Batch skill import request (`pi.migration.importSkills`). */
+export type PluginMigrationSkillImportInput = {
+  level?: "global" | "project";
+  projectPath?: string;
+  mode?: "copy" | "link";
+  skills: PluginMigrationSkillItem[];
+};
+
+/** Per-item outcome returned by `pi.migration.import*` calls (`config.import`). */
+export type PluginMigrationImportOutcome = {
+  imported: number;
+  skipped: number;
+  failed: number;
+  results: Array<{
+    index: number;
+    status: "imported" | "skipped" | "failed";
+    id?: string;
+    reason?: string;
+    error?: string;
+  }>;
+};
+
 export type PluginHostApi = {
   app: {
     getVersion: () => Promise<string>;
@@ -1441,6 +1529,25 @@ export type PluginHostApi = {
     }) => Promise<{ deleted: boolean }>;
   };
   /**
+   * Host-governed external migration bridge (`config.import`). External scan
+   * consent and secret-aware provider deduplication stay in Electron Main so a
+   * migration plugin never reads existing host API keys.
+   */
+  migration: {
+    requestExternalScanConsent: (
+      input: PluginMigrationScanConsentInput,
+    ) => Promise<PluginMigrationScanConsentResult>;
+    importProviders: (
+      input: PluginMigrationProviderImportInput,
+    ) => Promise<PluginMigrationImportOutcome>;
+    importMcpServers: (
+      input: PluginMigrationMcpImportInput,
+    ) => Promise<PluginMigrationImportOutcome>;
+    importSkills: (
+      input: PluginMigrationSkillImportInput,
+    ) => Promise<PluginMigrationImportOutcome>;
+  };
+  /**
    * Read-only completed-turn facts served by the host (`usage.read`). Flat
    * counters and identifiers only — no message body, no write path, and no
    * dashboard shape: streaks, heatmaps, and rankings stay the plugin's own
@@ -1589,6 +1696,7 @@ export const PLUGIN_PERMISSIONS = [
   "project.create",
   "session.read",
   "session.import",
+  "config.import",
   "session.read.own",
   "session.update.own",
   "session.delete.own",

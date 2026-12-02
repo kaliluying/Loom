@@ -57,6 +57,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "session.read": "high",
   "session.autoTitle": "high",
   "session.import": "high",
+  "config.import": "high",
   "session.delete.own": "high",
   "browser.cdp": "high",
   // Reading is a tier below writing because what makes a read dangerous is

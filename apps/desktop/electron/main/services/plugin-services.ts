@@ -31,6 +31,8 @@ import {
   type RuntimeProviderConfig,
 } from "@pi-desktop/agent-runtime";
 import { createFsConsentService } from "../plugin-fs-consent";
+import { createMigrationConsentService } from "../plugin-migration-consent";
+import { createPluginMigrationService } from "./plugin-migration-service";
 import { pluginWorkspaceInfo, projectFolderPaths } from "../workspace-roots";
 import { createDesktopConsentService } from "../plugin-desktop-consent";
 import { PluginRuntime } from "../plugin-runtime";
@@ -79,6 +81,7 @@ export type PluginServicesDependencies = {
   getPluginPanelTheme: () => "light" | "dark";
   getAppearance: () => PluginAppearance;
   getWorkspacePath: () => string | null;
+  refreshUserMcp?: () => Promise<unknown>;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
   vendorOAuth: VendorOAuth;
   /** The live turn of one session, read from the host's own turn map. */
@@ -117,6 +120,7 @@ export function createPluginServices({
   getPluginPanelTheme,
   getAppearance,
   getWorkspacePath,
+  refreshUserMcp,
   resolveAgentRuntimeLaunch,
   vendorOAuth,
   getActiveTurn,
@@ -403,6 +407,14 @@ export function createPluginServices({
     usage: {
       listTurns: (pluginId, input) =>
         callPluginSessionHost("plugin.usage.listTurns", pluginId, input),
+    },
+    migration: {
+      requestExternalScanConsent: (pluginId, pluginName, input) =>
+        pluginMigration.requestExternalScanConsent(pluginId, pluginName, input),
+      revokeConsent: (pluginId) => pluginMigration.revokeConsent(pluginId),
+      importProviders: (pluginId, input) => pluginMigration.importProviders(pluginId, input),
+      importMcpServers: (pluginId, input) => pluginMigration.importMcpServers(pluginId, input),
+      importSkills: (pluginId, input) => pluginMigration.importSkills(pluginId, input),
     },
     complete: async (input): Promise<PluginCompleteResult> => {
       if (!getHost()) {
@@ -705,6 +717,33 @@ export function createPluginServices({
   pluginViews.onSurface = (surface) => {
     browserHost.setChromeSurface(surface);
   };
+  const pluginMigration = createPluginMigrationService({
+    callHost: async (method, params) => {
+      const host = getHost();
+      if (!host) {
+        throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });
+      }
+      return host.call(method, params);
+    },
+    requestConsent: createMigrationConsentService({
+      getWindow: () => getMainWindow(),
+      getLocale: () => getAppLocale(),
+      showMessageBox: (options, window) =>
+        window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options),
+    }),
+    refreshUserMcp,
+    onProvidersImported: (pluginId) => {
+      sendToRenderer(IPC.event.pluginChanged, { reason: "providers", pluginId });
+    },
+    onMcpImported: (pluginId) => {
+      sendToRenderer(IPC.event.pluginChanged, { reason: "mcp", pluginId });
+    },
+    onSkillsImported: (pluginId) => {
+      sendToRenderer(IPC.event.pluginChanged, { reason: "skill", pluginId });
+    },
+    log: (level, message, data) => logger.app("plugin", level, message, { data }),
+  });
+
   plugins.setServices({
     /**
      * The richer workspace payload, so `pi.workspace.get` and the

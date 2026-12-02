@@ -36,7 +36,7 @@ const agentSidecarEntrySource = await readFile(
   "utf8",
 );
 const codexImporterSource = await readFile(
-  new URL("../electron/main/importers/codex.ts", import.meta.url),
+  new URL("../../../examples/plugins/agent-migration/lib/sessions.js", import.meta.url),
   "utf8",
 );
 const apiSource = await readFile(

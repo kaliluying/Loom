@@ -87,19 +87,16 @@ test("one search field covers the page and every row carries its level", () => {
   assert.match(styles, /\.agent-capability-badge\.is-level\s*\{/);
 });
 
-test("skills keep file imports in group headers and expose the external scan in-page", () => {
+test("skills keep manual file imports in group headers while external tool migration lives in plugin", () => {
   const toolbar = skills.slice(skills.indexOf("<CapabilityToolbar"), skills.indexOf("<CapabilityPanel"));
   assert.match(toolbar, /actions=\{[\s\S]*?CapabilityButton variant="primary"/);
   assert.match(toolbar, /settings\.newSkill/);
-  assert.match(toolbar, /ImportToggleButton/);
-  assert.match(toolbar, /settings\.importSkillFromTools/);
+  assert.doesNotMatch(toolbar, /ImportToggleButton/);
   assert.doesNotMatch(toolbar, /extensions\.skills\.add/);
   assert.match(skills, /action=\{importButton\("global"\)\}/);
   assert.match(skills, /action=\{selectedProjectPath \? importButton\("project"\) : undefined\}/);
-  assert.match(skills, /<AgentSkillImportPanel/);
-  assert.match(skills, /level=\{targetLevel\}/);
-  assert.match(mcp, /<AgentMcpImportPanel/);
-  assert.match(mcp, /settings\.importMcpFromTools/);
+  assert.doesNotMatch(skills, /<AgentSkillImportPanel/);
+  assert.doesNotMatch(mcp, /<AgentMcpImportPanel/);
   assert.match(layout, /action\?: ReactNode/);
 });
 

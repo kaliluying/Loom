@@ -39,9 +39,6 @@ test("renderer surfaces the loom brand instead of the Codex shell brand", () => 
   assert.match(chinese, /placeholder:\s*"让 loom 帮你做任何事"/);
   assert.doesNotMatch(english, /shellName:\s*"Codex"/);
   assert.doesNotMatch(chinese, /shellName:\s*"Codex"/);
-  // Codex remains a supported external import source, not the app identity.
-  assert.match(english, /importSourceCodex:\s*"Codex"/);
-  assert.match(chinese, /importSourceCodex:\s*"Codex"/);
 });
 
 test("app chrome uses the shared brand asset without branding the composer input", async () => {

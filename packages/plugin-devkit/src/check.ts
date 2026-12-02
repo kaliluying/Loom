@@ -44,6 +44,7 @@ export const HIGH_RISK_PERMISSIONS = [
   "session.read",
   "session.autoTitle",
   "session.import",
+  "config.import",
   "session.delete.own",
   "mcp.server.local",
   "mcp.server.remote",
@@ -98,6 +99,12 @@ const PERMISSION_API_HINTS: Record<string, string[]> = {
     "keyboard.listGlobalShortcuts",
   ],
   "net.websocket": ["net.websocket.connect", "net.websocket.send", "net.websocket.close"],
+  "config.import": [
+    "migration.requestExternalScanConsent",
+    "migration.importProviders",
+    "migration.importMcpServers",
+    "migration.importSkills",
+  ],
   "shell.openExternal": ["shell.openExternal"],
   "browser.cdp": [
     "browser.navigate",

@@ -421,6 +421,18 @@ export type PluginHostServices = {
   usage?: {
     listTurns: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
   };
+  /** Host-governed external migration bridge (`config.import`). */
+  migration?: {
+    requestExternalScanConsent: (
+      pluginId: string,
+      pluginName: string,
+      input: unknown,
+    ) => Promise<{ granted: boolean }>;
+    importProviders: (pluginId: string, input: unknown) => Promise<unknown>;
+    importMcpServers: (pluginId: string, input: unknown) => Promise<unknown>;
+    importSkills: (pluginId: string, input: unknown) => Promise<unknown>;
+    revokeConsent?: (pluginId: string) => void;
+  };
 };
 
 export type PluginOAuthProvider = {

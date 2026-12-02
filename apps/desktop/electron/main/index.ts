@@ -310,6 +310,10 @@ const pluginServices = createPluginServices({
     return applicationLifecycle.resolveAppearance();
   },
   getWorkspacePath: currentWorkspacePath,
+  refreshUserMcp: () =>
+    sessionLaunchRuntime
+      ? sessionLaunchRuntime.refreshUserMcp(currentWorkspacePath())
+      : Promise.resolve([]),
   resolveAgentRuntimeLaunch: (...args) => {
     if (!sessionLaunchRuntime) {
       throw new Error("session launch runtime is not initialized");

@@ -136,12 +136,3 @@ test("Appearance pickers compact while Settings-row selects match their input", 
   // vocabulary; a compact row input would have to declare its own minimum.
   assert.doesNotMatch(rowInput, /height:/);
 });
-
-test("the import toolbar's dropdown keeps the toolbar's own metric", () => {
-  // That row holds 28px action buttons and no text input, so the shared field
-  // metric would leave the dropdown taller than the controls beside it.
-  const select = declarations(sessionsCss, ".import-option-select .settings-menu-select-trigger");
-  assert.equal(heightValue(select, "height"), "28px");
-  const button = declarations(sessionsCss, ".import-toolbar-actions > .btn");
-  assert.equal(heightValue(button, "min-height"), "28px");
-});

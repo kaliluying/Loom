@@ -264,6 +264,10 @@ const HOST_API_ALLOWLIST = new Set([
   "session.importBatch",
   "session.rename",
   "session.delete",
+  "migration.requestExternalScanConsent",
+  "migration.importProviders",
+  "migration.importMcpServers",
+  "migration.importSkills",
   "usage.listTurns",
   "agent.complete",
   "providers.oauth.prompt",
@@ -1265,6 +1269,7 @@ export class PluginRuntime {
       this.devPlugins.delete(pluginId);
     }
     await this.services.closePanel(pluginId);
+    this.services.migration?.revokeConsent?.(pluginId);
     this.services.onPluginUnload?.(pluginId);
     if (loaded) {
       this.services.audit?.({ pluginId, api: "plugin.unload", ok: true, ts: Date.now() });
@@ -2283,6 +2288,61 @@ export class PluginRuntime {
         }
         return this.services.usage.listTurns(loaded.manifest.id, input);
       }
+      case "migration.requestExternalScanConsent": {
+        this.assertPermission(loaded, "config.import");
+        if (!this.services.migration?.requestExternalScanConsent) {
+          throw apiError("UNSUPPORTED", "host api not available: migration.requestExternalScanConsent");
+        }
+        const result = await this.services.migration.requestExternalScanConsent(
+          loaded.manifest.id,
+          loaded.manifest.name,
+          args[0] ?? {},
+        );
+        this.services.audit?.({
+          pluginId,
+          api,
+          ok: true,
+          granted: result.granted,
+          ts: Date.now(),
+        });
+        return result;
+      }
+      case "migration.importProviders": {
+        this.assertPermission(loaded, "config.import");
+        if (!this.services.migration?.importProviders) {
+          throw apiError("UNSUPPORTED", "host api not available: migration.importProviders");
+        }
+        const outcome = await this.services.migration.importProviders(
+          loaded.manifest.id,
+          args[0] ?? {},
+        );
+        this.services.audit?.({ pluginId, api, ok: true, ts: Date.now() });
+        return outcome;
+      }
+      case "migration.importMcpServers": {
+        this.assertPermission(loaded, "config.import");
+        if (!this.services.migration?.importMcpServers) {
+          throw apiError("UNSUPPORTED", "host api not available: migration.importMcpServers");
+        }
+        const outcome = await this.services.migration.importMcpServers(
+          loaded.manifest.id,
+          args[0] ?? {},
+        );
+        this.services.audit?.({ pluginId, api, ok: true, ts: Date.now() });
+        return outcome;
+      }
+      case "migration.importSkills": {
+        this.assertPermission(loaded, "config.import");
+        if (!this.services.migration?.importSkills) {
+          throw apiError("UNSUPPORTED", "host api not available: migration.importSkills");
+        }
+        const outcome = await this.services.migration.importSkills(
+          loaded.manifest.id,
+          args[0] ?? {},
+        );
+        this.services.audit?.({ pluginId, api, ok: true, ts: Date.now() });
+        return outcome;
+      }
       case "agent.complete": {
         return this.runAgentComplete(loaded, (args[0] ?? {}) as PluginCompleteInput);
       }
@@ -2328,6 +2388,7 @@ export class PluginRuntime {
     );
     this.clearContributions(pluginId);
     this.loaded.delete(pluginId);
+    this.services.migration?.revokeConsent?.(pluginId);
     void this.services.closePanel(pluginId);
     this.services.audit?.({
       pluginId,

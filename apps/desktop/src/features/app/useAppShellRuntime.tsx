@@ -529,7 +529,12 @@ export function useAppShellRuntime() {
   useEffect(() => {
     if (!ready) return;
     void useAppStore.getState().refreshPlugins();
-    return api.onPluginChanged(() => void useAppStore.getState().refreshPlugins());
+    return api.onPluginChanged((event) => {
+      void useAppStore.getState().refreshPlugins();
+      if (event?.reason === "providers") {
+        void useAppStore.getState().refreshProviders();
+      }
+    });
   }, [ready]);
 
   // Work panel views are filtered by activation scope, so opening a different

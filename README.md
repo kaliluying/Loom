@@ -86,7 +86,7 @@ Swap models and reasoning levels per session—or across steps—without rebuild
 - Manage multiple local repositories and project groups with pinned, archived, branched, and searchable sessions.
 - Queue follow-up prompts while an agent is already streaming, reference files with `@`, invoke slash commands (`/`), and inspect diffs, command output, generated UI cards, or live HTML previews in the right-side Work Panel.
 - Persist streaming checkpoints in SQLite (`apps/python-host`) so interrupted runs and drafts survive restarts cleanly.
-- Import existing local sessions from **Claude Code**, **Codex**, **OpenCode**, and **Pi**, or run native Pi sessions side by side.
+- Import existing local sessions, provider configurations, MCP servers, and skills from **Claude Code**, **Codex**, **OpenCode**, **Pi**, **Cursor**, and **CC Switch** on demand via the official `loom.agent-migration` plugin (`examples/plugins/agent-migration`), or run native Pi sessions side by side.
 
 ### Three Execution Modes
 | Mode | Purpose | Permission Model |

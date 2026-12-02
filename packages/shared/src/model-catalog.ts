@@ -53,6 +53,36 @@ export function normalizeApiStyle(value?: string | null): CatalogApiStyle {
     : "chat_completions";
 }
 
+const API_STYLE_ALIASES: Record<string, CatalogApiStyle> = {
+  chat: "chat_completions",
+  chat_completions: "chat_completions",
+  "chat-completions": "chat_completions",
+  completions: "chat_completions",
+  "openai-chat": "chat_completions",
+  "openai-completions": "chat_completions",
+  responses: "responses",
+  "openai-responses": "responses",
+  "openai-codex-responses": "openai_codex_responses",
+  openai_codex_responses: "openai_codex_responses",
+  anthropic: "anthropic_messages",
+  anthropic_messages: "anthropic_messages",
+  "anthropic-messages": "anthropic_messages",
+  messages: "anthropic_messages",
+  google: "google_generative_ai",
+  google_generative_ai: "google_generative_ai",
+  "google-generative-ai": "google_generative_ai",
+  gemini: "google_generative_ai",
+  opencode_go: "opencode_go",
+  "opencode-go": "opencode_go",
+};
+
+/** Resolve an external wire-API alias (such as `openai-responses`) to a catalog style. */
+export function resolveApiStyle(raw?: string | null): CatalogApiStyle | undefined {
+  if (!raw) return undefined;
+  const key = raw.trim().toLowerCase().replace(/\s+/g, "-");
+  return API_STYLE_ALIASES[key] ?? API_STYLE_ALIASES[key.replace(/_/g, "-")];
+}
+
 /**
  * models.dev publishes an `npm` adapter package per provider. That value is the
  * most reliable published signal for which wire API a provider speaks, so the

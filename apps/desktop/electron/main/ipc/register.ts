@@ -23,7 +23,6 @@ import { registerSettingsIpc } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
-import { registerAgentImportIpc } from "./agent-import-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
 import { registerWindowIpc } from "./window-ipc";
 import { registerWorktreeIpc } from "./worktree-ipc";
@@ -469,15 +468,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     sendToRenderer,
     logger,
-  });
-
-
-  registerAgentImportIpc({
-    registrar,
-    getHost,
-    sendToRenderer,
-    refreshUserMcp,
-    currentWorkspacePath,
   });
 
   registerPluginUiIpc({

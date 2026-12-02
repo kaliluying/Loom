@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "loom.agent-migration",
+  "name": "Agent Migration",
+  "version": "0.1.0",
+  "description": "Import historical sessions, model providers, MCP servers, and skills from Claude Code, Codex, OpenCode, Pi, Cursor, and CC Switch on demand.",
+  "main": "main.js",
+  "permissions": [
+    "ui.panel",
+    "session.import",
+    "project.create",
+    "config.import"
+  ],
+  "ui": {
+    "panel": "panel.html",
+    "title": {
+      "en": "Agent Migration",
+      "zh-CN": "外部 Agent 迁移"
+    },
+    "width": 760,
+    "height": 640
+  },
+  "activationEvents": [
+    "onStartup"
+  ],
+  "i18n": {
+    "en": {
+      "name": "Agent Migration",
+      "description": "Import historical sessions, model providers, MCP servers, and skills from Claude Code, Codex, OpenCode, Pi, Cursor, and CC Switch on demand.",
+      "safetyNotes": "Local-only migration tool with zero network access. Requests host consent before scanning local external AI tool directories (~/.claude, ~/.codex, ~/.config/opencode, ~/.pi, ~/.cursor, ~/.cc-switch) and never reads existing loom API keys."
+    },
+    "zh-CN": {
+      "name": "外部 Agent 迁移",
+      "description": "按需从 Claude Code、Codex、OpenCode、Pi、Cursor 和 CC Switch 迁移历史会话、模型配置、MCP 服务器和技能。",
+      "safetyNotes": "纯本地迁移工具，无任何网络访问权限。扫描外部工具目录（~/.claude、~/.codex、~/.config/opencode、~/.pi、~/.cursor、~/.cc-switch）前需经宿主弹窗确认，且永远不会读取 loom 现有 API 密钥。"
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "migration.open",
+        "title": "Agent Migration: Open Importer"
+      }
+    ],
+    "sessionSources": [
+      {
+        "id": "claude-code",
+        "label": {
+          "en": "Claude Code",
+          "zh-CN": "Claude Code"
+        }
+      },
+      {
+        "id": "codex",
+        "label": {
+          "en": "Codex",
+          "zh-CN": "Codex"
+        }
+      },
+      {
+        "id": "opencode",
+        "label": {
+          "en": "OpenCode",
+          "zh-CN": "OpenCode"
+        }
+      },
+      {
+        "id": "pi",
+        "label": {
+          "en": "Pi",
+          "zh-CN": "Pi"
+        }
+      }
+    ]
+  }
+}

@@ -159,13 +159,13 @@ test("settings rail labels stay concise and parallel across locales", () => {
   assert.equal(chinese["settings.groupSystem"], "系统");
 });
 
-test("import, project, and temporary-session copy is catalog-backed", () => {
+test("migration, project, and temporary-session copy is catalog-backed", () => {
   for (const key of [
     "nav.temporarySessions",
     "nav.newTemporarySession",
-    "settings.importGroupByPath",
-    "settings.importNoProject",
-    "settings.importSourceClaudeCode",
+    "pluginMigrationConsent.message",
+    "pluginMigrationConsent.detail",
+    "plugins.permissions.config.import",
     "project.selectProject",
     "project.openActions",
     "project.sessions",

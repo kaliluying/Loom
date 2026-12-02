@@ -249,7 +249,6 @@ function forkHarness({ host, sidecar, pythonReadTurn, activeTurns = new Map() })
     "node:path": nodePath,
     "node:fs": { mkdirSync() {} },
     "@pi-desktop/shared": sharedForIpc,
-    "../importers": { convertSession() {}, scanAllSources() {}, scanModelConfigs() {} },
     "../services/session-collaboration": { readSessionCollaboration() {} },
     "../services/session-search": { localNativeProjectPaths, searchSessionsAcrossSources },
     "./types": {

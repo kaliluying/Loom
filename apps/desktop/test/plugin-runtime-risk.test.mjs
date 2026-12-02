@@ -40,6 +40,7 @@ test("plugin runtime exposes gated high-risk host APIs", () => {
     "desktop.control",
     "session.read",
     "session.autoTitle",
+    "config.import",
     "models.list",
     "shell.openExternal",
     "clipboard.read",
@@ -114,6 +115,9 @@ test("the plugins page shows the file scope behind a file permission", () => {
     assert.equal(typeof catalog.plugins.permissionHelp["ui.microphone"], "string");
     assert.equal(typeof catalog.plugins.permissions["desktop.control"], "string");
     assert.equal(typeof catalog.plugins.permissionHelp["desktop.control"], "string");
+    assert.equal(typeof catalog.plugins.permissions["config.import"], "string");
+    assert.equal(typeof catalog.plugins.permissionHelp["config.import"], "string");
+    assert.equal(typeof catalog.pluginMigrationConsent.detail, "string");
   }
 });
 

@@ -2,20 +2,6 @@ import { projectPlanHistory } from "./plan-history";
 import {
   isToolArtifactReadInput,
   isToolArtifactReadResult,
-  type ExternalSkillSourceKind,
-  type ExternalSkillCandidate,
-  type ExternalSkillSourceReport,
-  type ExternalSkillScanResult,
-  type ExternalSkillImportItem,
-  type ExternalSkillImportPayload,
-  type ExternalSkillImportRunResult,
-  type ExternalMcpSourceKind,
-  type ExternalMcpCandidate,
-  type ExternalMcpSourceReport,
-  type ExternalMcpScanResult,
-  type ExternalMcpImportItem,
-  type ExternalMcpImportPayload,
-  type ExternalMcpImportRunResult,
   type ToolArtifactReadInput,
   type ToolArtifactReadResult,
 } from "@pi-desktop/shared";
@@ -165,50 +151,6 @@ import {
   validateNetworkProxy,
   validateSpeechSettings,
 } from "@pi-desktop/shared";
-
-export type ImportSource = "claude-code" | "opencode" | "codex" | "pi";
-// One definition, owned by the shared package (the host and sidecar use the
-// same shape); re-exported so existing renderer imports keep working.
-import type {
-  ModelConfigImportCandidate,
-  ModelConfigImportSource,
-} from "@pi-desktop/shared";
-export type { ModelConfigImportCandidate, ModelConfigImportSource };
-
-export interface ImportCandidate {
-  source: ImportSource;
-  externalId: string;
-  title: string;
-  projectPath: string | null;
-  model: string | null;
-  createdAt: string;
-  updatedAt: string;
-  /** null when the source file was too large to scan without sampling. */
-  messageCount: number | null;
-}
-
-export interface ImportRunResult {
-  imported: number;
-  skipped: number;
-  failed: number;
-}
-
-export type {
-  ExternalSkillSourceKind,
-  ExternalSkillCandidate,
-  ExternalSkillSourceReport,
-  ExternalSkillScanResult,
-  ExternalSkillImportItem,
-  ExternalSkillImportPayload,
-  ExternalSkillImportRunResult,
-  ExternalMcpSourceKind,
-  ExternalMcpCandidate,
-  ExternalMcpSourceReport,
-  ExternalMcpScanResult,
-  ExternalMcpImportItem,
-  ExternalMcpImportPayload,
-  ExternalMcpImportRunResult,
-};
 
 declare global {
   interface Window {
@@ -693,20 +635,6 @@ export const api = {
       id,
       config,
     ).then((result) => ({ ...result, session: normalizeSession(result.session) })),
-  scanImportSessions: () =>
-    invoke<{
-      sessions: ImportCandidate[];
-      truncated?: Partial<Record<ImportSource, number>>;
-    }>(IPC.invoke.sessionImportScan),
-
-  runImportSessions: (items: ImportCandidate[]) =>
-    invoke<ImportRunResult>(IPC.invoke.sessionImportRun, items),
-  scanImportModelConfigs: () =>
-    invoke<{ providers: ModelConfigImportCandidate[] }>(
-      IPC.invoke.modelConfigImportScan,
-    ),
-  runImportModelConfigs: (items: ModelConfigImportCandidate[]) =>
-    invoke<ImportRunResult>(IPC.invoke.modelConfigImportRun, items),
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
   getStorageInfo: () => invoke<StorageInfo>(IPC.invoke.storageGet),
   chooseStorageDirectory: () => invoke<string | null>(IPC.invoke.storageChoose),
@@ -1148,20 +1076,6 @@ export const api = {
       imported: McpServerRecord[];
       failed: Array<{ id: string; reason: string }>;
     }>(IPC.invoke.mcpImport, { text }),
-  /**
-   * Scan third-party AI-tool config files for MCP server definitions. The
-   * scanner never throws; a source that failed to read is reported with an
-   * `error` on its row and a zero count.
-   */
-  scanExternalMcp: (query?: { projectPath?: string }) =>
-    invoke<ExternalMcpScanResult>(IPC.invoke.mcpImportScan, query ?? {}),
-  /**
-   * Import each candidate through `mcp.upsert` one at a time; a `disabled`
-   * item is turned off with `mcp.setEnabled` after it is written. One failure
-   * never aborts the batch.
-   */
-  runExternalMcpImport: (payload: ExternalMcpImportPayload) =>
-    invoke<ExternalMcpImportRunResult>(IPC.invoke.mcpImportRun, payload),
   /** Query the configured market sources; `failedSources` names dead ones. */
   searchMcpMarketRegistry: (query: string, sources: MarketSource[], options?: { more?: boolean }) =>
     invoke<{ entries: McpCatalogEntry[]; failedSources?: string[]; exhausted?: boolean }>(
@@ -1223,19 +1137,6 @@ export const api = {
     imported?: UserSkillRecord[];
     failed?: Array<{ path: string; error: string }>;
   }>(IPC.invoke.skillImport, query),
-  /**
-   * Scan third-party AI-tool skill directories. The scanner never throws;
-   * a source that failed to read is reported with an `error` on its row.
-   */
-  scanExternalSkills: (query?: { projectPath?: string }) =>
-    invoke<ExternalSkillScanResult>(IPC.invoke.skillImportScan, query ?? {}),
-  /**
-   * Import each candidate through `skills.import` one at a time. `mode`
-   * defaults to `"copy"`; a `dir` shape sends its `rootDir` as the source
-   * path so the Host knows it is a `<name>/SKILL.md` skill.
-   */
-  runExternalSkillsImport: (payload: ExternalSkillImportPayload) =>
-    invoke<ExternalSkillImportRunResult>(IPC.invoke.skillImportRun, payload),
   updateUserSkill: (id: string, skill: Omit<UserSkillInput, "id">) =>
     invoke<{ skill: UserSkillRecord }>(IPC.invoke.skillUpdate, { id, ...skill }),
   /** The record plus the document body, for the editor. */
