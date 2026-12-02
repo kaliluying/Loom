@@ -65,12 +65,12 @@ export class InflightCheckpointer {
     if (state.timer || state.inFlight) return;
     const due = state.lastSavedAt + this.intervalMs - this.now();
     if (due <= 0) {
-      this.flush(checkpoint.sessionId);
+      void this.flush(checkpoint.sessionId).catch(() => undefined);
       return;
     }
     state.timer = setTimeout(() => {
       state!.timer = undefined;
-      this.flush(checkpoint.sessionId);
+      void this.flush(checkpoint.sessionId).catch(() => undefined);
     }, due);
     state.timer.unref?.();
   }
@@ -107,7 +107,7 @@ export class InflightCheckpointer {
     const flushes = this.pendingSessions().map((sessionId) =>
       this.flush(sessionId),
     );
-    await Promise.allSettled(flushes);
+    await Promise.all(flushes);
   }
 
   dispose(): void {
@@ -133,13 +133,22 @@ export class InflightCheckpointer {
     const checkpoint = state.pending;
     state.pending = undefined;
     state.lastSavedAt = this.now();
+    let failed = false;
     const run = this.save(checkpoint)
-      .catch(() => undefined)
+      .then(
+        () => undefined,
+        () => {
+          failed = true;
+        },
+      )
       .then(() => {
         // The state object may have been replaced by settle + observe.
         if (this.sessions.get(sessionId) !== state) return;
         state.inFlight = undefined;
-        if (state.pending) this.observe(state.pending);
+        // A failed write is the only copy of this assistant tail.
+        if (failed && !state.pending) state.pending = checkpoint;
+        else if (state.pending) this.observe(state.pending);
+        if (failed) throw new Error("inflight checkpoint was not saved");
       });
     state.inFlight = run;
     return run;
