@@ -2,25 +2,39 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="pi-plugin-chrome" content="v2" />
 <title>Agent Migration</title>
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: Canvas;
-    --fg: CanvasText;
-    --muted: color-mix(in srgb, CanvasText 62%, transparent);
-    --border: color-mix(in srgb, CanvasText 15%, transparent);
-    --card: color-mix(in srgb, CanvasText 4%, transparent);
-    --card-hover: color-mix(in srgb, CanvasText 8%, transparent);
-    --accent: Highlight;
-    --accent-fg: HighlightText;
+    color-scheme: dark;
+    --bg: #181818;
+    --fg: #f5f5f5;
+    --muted: color-mix(in oklab, #ffffff 58%, transparent);
+    --border: color-mix(in oklab, #ffffff 14%, transparent);
+    --card: #212121;
+    --card-hover: color-mix(in oklab, #ffffff 8%, transparent);
+    --accent: #ffffff;
+    --accent-fg: #181818;
+    --warn: #f59e0b;
+  }
+  :root[data-base="light"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --fg: #1a1c1f;
+    --muted: #5d5d5d;
+    --border: color-mix(in oklab, #1a1c1f 14%, transparent);
+    --card: #f7f7f8;
+    --card-hover: color-mix(in oklab, #1a1c1f 6%, transparent);
+    --accent: #1a1c1f;
+    --accent-fg: #ffffff;
     --warn: #d97706;
   }
   * { box-sizing: border-box; }
   body {
     font: 13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     margin: 0;
-    padding: 16px 20px 24px;
+    min-height: 100vh;
+    padding: calc(var(--pi-plugin-titlebar-height, 0px) + 8px) 20px 24px;
     color: var(--fg);
     background: var(--bg);
   }
@@ -502,6 +516,17 @@
   document.getElementById("import-btn").addEventListener("click", importCurrent);
 
   (async () => {
+    const applyAppearance = (appearance) => {
+      const base = appearance?.base;
+      document.documentElement.dataset.base =
+        base === "light" || base === "dark"
+          ? base
+          : window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark";
+    };
+    window.pluginBridge?.on("appearance:changed", applyAppearance);
+    window.pluginBridge?.invoke("app.getAppearance").then(applyAppearance).catch(() => applyAppearance(null));
     try {
       const init = await window.pluginBridge.invoke("migration.init");
       if (String(init?.locale || "").toLowerCase().startsWith("zh")) {

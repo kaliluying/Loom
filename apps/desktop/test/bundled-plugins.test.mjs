@@ -211,6 +211,23 @@ test("Jev Classifier and Roundtable bundle disabled by default with CommonJS pac
   );
 });
 
+test("built-in plugin panels declare chrome v2 and follow host appearance", () => {
+  for (const rel of [
+    "resources/plugins/typesafe.jev-classifier/panel.html",
+    "resources/plugins/loom.agent-migration/panel.html",
+  ]) {
+    const html = read(rel);
+    assert.match(html, /<meta\s+name="pi-plugin-chrome"\s+content="v2"\s*\/?>/);
+    assert.match(html, /:root\[data-base="light"\]/);
+    assert.match(html, /background:\s*var\(--bg\)/);
+    assert.match(html, /color:\s*var\(--fg\)/);
+    assert.match(html, /var\(--pi-plugin-titlebar-height/);
+    assert.match(html, /appearance:changed/);
+    assert.match(html, /app\.getAppearance/);
+    assert.doesNotMatch(html, /color-scheme:\s*light dark|CanvasText/);
+  }
+});
+
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
     packageJson.build.extraResources.some(
