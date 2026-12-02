@@ -309,3 +309,49 @@ def test_sync_builtins_respects_enabled_by_default_false_and_preserves_user_enab
     refreshed = {row["id"]: row for row in store.list()}["loom.agent-migration"]
     assert refreshed["enabled"] is True
     assert refreshed["status"] == "ready"
+
+
+def test_silent_check_updates_without_cached_catalog_returns_empty_without_network(tmp_path, monkeypatch):
+    store = PluginStore(tmp_path / "data")
+    store.install_from_path(str(write_plugin(tmp_path / "source")), granted_permissions=["ui.view"])
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("network request must not run when refresh_remote=False")
+
+    monkeypatch.setattr(store, "_request", fail_if_called)
+
+    result = store.check_updates(False)
+    assert result["updates"] == []
+    assert [plugin["id"] for plugin in result["plugins"]] == ["demo.plugin"]
+
+    store.catalog_path.write_text("{bad")
+    with pytest.raises(PluginStoreError, match="PLUGIN_MARKET_INVALID"):
+        store.check_updates(False)
+
+
+def test_market_search_fetches_catalog_once_when_cache_missing(tmp_path, monkeypatch):
+    store = PluginStore(tmp_path / "data")
+    calls = 0
+
+    def fetch(_url):
+        nonlocal calls
+        calls += 1
+        return 200, json.dumps({
+            "plugins": [{
+                "id": "demo.plugin",
+                "name": "Demo Plugin",
+                "description": "Sample marketplace entry",
+                "versions": [{"version": "1.0.0", "permissions": []}],
+            }],
+        }).encode()
+
+    monkeypatch.setattr(store, "_request", fetch)
+
+    first = store.market_search("demo")
+    assert calls == 1
+    assert [plugin["id"] for plugin in first["plugins"]] == ["demo.plugin"]
+    assert store.catalog_path.exists()
+
+    second = store.market_search("demo")
+    assert calls == 1
+    assert [plugin["id"] for plugin in second["plugins"]] == ["demo.plugin"]

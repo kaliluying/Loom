@@ -530,11 +530,15 @@ class PluginStore:
             if not self.catalog_path.exists():
                 raise
 
-    def _catalog(self, *, refresh: bool = False) -> dict[str, Any]:
+    def _catalog(self, *, refresh: bool = False, allow_missing: bool = False) -> dict[str, Any] | None:
         if refresh:
             self._refresh_market_with_fallback()
         try:
             catalog = json.loads(self.catalog_path.read_text())
+        except FileNotFoundError as error:
+            if allow_missing:
+                return None
+            raise PluginStoreError(f"PLUGIN_MARKET_INVALID: cached catalog is not readable: {error}") from error
         except (OSError, ValueError, json.JSONDecodeError) as error:
             raise PluginStoreError(f"PLUGIN_MARKET_INVALID: cached catalog is not readable: {error}") from error
         return catalog
@@ -562,7 +566,8 @@ class PluginStore:
         }
 
     def market_search(self, query: str = "", category: str = "") -> dict[str, Any]:
-        catalog = self._catalog()
+        catalog = self._catalog(refresh=not self.catalog_path.exists())
+        assert catalog is not None
         needle = query.strip().lower()
         results = []
         for entry in catalog.get("plugins", []):
@@ -575,7 +580,9 @@ class PluginStore:
         return {"plugins": results, "providerId": catalog.get("providerId", "official"), "sourceUrl": self._catalog_url()}
 
     def market_detail(self, plugin_id: str) -> dict[str, Any]:
-        entry = next((item for item in self._catalog().get("plugins", []) if item.get("id") == plugin_id), None)
+        catalog = self._catalog()
+        assert catalog is not None
+        entry = next((item for item in catalog.get("plugins", []) if item.get("id") == plugin_id), None)
         if entry is None:
             raise KeyError(f"PLUGIN_NOT_FOUND: {plugin_id}")
         versions = sorted(entry.get("versions", []), key=lambda item: _version_key(str(item.get("version", "0"))), reverse=True)
@@ -615,6 +622,7 @@ class PluginStore:
     def market_install(self, params: dict[str, Any]) -> dict[str, Any]:
         plugin_id = str(params.get("id") or "").strip()
         catalog = self._catalog(refresh=True)
+        assert catalog is not None
         entry = next((item for item in catalog.get("plugins", []) if item.get("id") == plugin_id), None)
         if entry is None:
             raise KeyError(f"PLUGIN_NOT_FOUND: {plugin_id}")
@@ -656,7 +664,9 @@ class PluginStore:
             self._refresh_market_with_fallback()
         with self._registry_lock:
             # Keep the catalog read and registry publication ordered with cache refreshes.
-            catalog = self._catalog()
+            catalog = self._catalog(allow_missing=not refresh_remote)
+            if catalog is None:
+                return {"updates": [], "plugins": self.list()}
             updates = []
             for row in self._rows:
                 entry = next((item for item in catalog.get("plugins", []) if item.get("id") == row.get("id")), None)
