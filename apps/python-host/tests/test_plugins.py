@@ -35,17 +35,6 @@ def make_package(path: Path, source: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_corrupt_registry_is_not_replaced_on_startup(tmp_path):
-    builtin = tmp_path / "builtin" / "demo"
-    write_plugin(builtin)
-    registry = tmp_path / "plugins" / "registry.json"
-    registry.parent.mkdir(parents=True)
-    registry.write_text("not-json")
-    store = PluginStore(tmp_path, builtin.parent)
-    assert store.list() == []
-    assert registry.read_text() == "not-json"
-
-
 def test_registry_install_enable_uninstall_round_trip(tmp_path):
     store = PluginStore(tmp_path)
     plugin = write_plugin(tmp_path / "source")

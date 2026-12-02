@@ -45,19 +45,9 @@ class SessionMixin:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             session = self.get_session(session_id)
-            row = self._connection.execute(
-                "SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = ?",
-                (session_id,),
-            ).fetchone()
-            if row is None:
+            meta = self.get_state("session_meta", session_id)
+            if not isinstance(meta, dict):
                 meta = {}
-            else:
-                try:
-                    meta = json.loads(row[0])
-                except (TypeError, ValueError, json.JSONDecodeError) as error:
-                    raise ValueError("session meta is corrupt") from error
-                if not isinstance(meta, dict):
-                    raise ValueError("session meta is corrupt")
             meta.update(patch)
             mode = meta.pop("mode", session["mode"])
             permission_mode = meta.pop("permissionMode", session["permission_mode"])

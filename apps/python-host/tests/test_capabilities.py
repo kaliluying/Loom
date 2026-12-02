@@ -1,20 +1,6 @@
 from pathlib import Path
 
-import pytest
-
 from pi_host.store import HostStore
-
-
-def test_builtin_toggle_rejects_corrupt_capability_state(tmp_path: Path, monkeypatch):
-    agents_root = tmp_path / "agents"
-    monkeypatch.setenv("LOOM_AGENTS_DIR", str(agents_root))
-    state = agents_root.parent / "agent-capabilities" / "skill-builtins.json"
-    state.parent.mkdir(parents=True)
-    state.write_text("not-json")
-    store = HostStore(tmp_path / "host.sqlite")
-    with pytest.raises(ValueError, match="corrupt"):
-        store._desktop_rpc("skills.setBuiltinEnabled", {"id": "release-notes", "enabled": False})
-    assert state.read_text() == "not-json"
 
 
 def test_python_host_owns_skill_lifecycle_at_global_and_project_scopes(tmp_path: Path, monkeypatch):

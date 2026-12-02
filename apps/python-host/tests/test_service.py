@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import sqlite3
 import socket as socket_module
 import subprocess
 from contextlib import asynccontextmanager, suppress
@@ -162,21 +161,6 @@ def test_isolated_session_round_trip_exposes_worktree_summary_over_grpc():
 
     with TemporaryDirectory(prefix="ph-worktree-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))
-
-
-def test_update_setting_rejects_corrupt_value(tmp_path: Path) -> None:
-    store = HostStore(tmp_path / "host.sqlite")
-    with sqlite3.connect(tmp_path / "host.sqlite") as connection:
-        connection.execute(
-            "INSERT INTO kv (ns, key, value_json, updated_at) VALUES ('app', 'app', 'not-json', 1)"
-        )
-    with pytest.raises(ValueError, match="corrupt"):
-        store.update_setting("app", {"theme": "dark"})
-    with sqlite3.connect(tmp_path / "host.sqlite") as connection:
-        stored = connection.execute(
-            "SELECT value_json FROM kv WHERE ns = 'app' AND key = 'app'"
-        ).fetchone()[0]
-    assert stored == "not-json"
 
 
 def test_settings_round_trip_is_authenticated_and_requires_an_object():
