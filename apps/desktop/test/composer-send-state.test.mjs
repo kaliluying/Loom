@@ -182,7 +182,10 @@ test("editing a queued prompt needs an empty composer and restores its draft", (
     /const handleEditQueuedPrompt = \(id: string\) => \{[\s\S]{0,400}?readLiveDraft\(\)\.trim\(\)[\s\S]{0,200}?chat\.editQueuedPromptBusy[\s\S]{0,200}?return;[\s\S]{0,200}?editQueuedPrompt\(id\);/,
   );
   assert.match(composer, /editQueuedPrompt=\{handleEditQueuedPrompt\}/);
-  assert.match(queueSlice, /editQueuedPrompt: \(promptId\) => \{[\s\S]*composerPrefill: restored/);
+  assert.match(
+    queueSlice,
+    /editQueuedPrompt: async \(promptId\) => \{[\s\S]*await api\.removeQueuedPrompt\(promptId\);[\s\S]*composerPrefill:/,
+  );
   // `item.content` is token-stripped, so the row's captured draft is restored.
   assert.match(
     queueSlice,
