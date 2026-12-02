@@ -52,4 +52,13 @@ test("settings drag region does not capture control clicks", () => {
   assert.match(settingsSource, /className="settings-back no-drag"/);
   assert.match(settingsSource, /className="settings-search-wrap no-drag"/);
   assert.match(settingsSource, /className="settings-nav-scroll no-drag"/);
+  assert.doesNotMatch(settingsSource, /settings-nav-footer/);
+  const topIndex = settingsSource.indexOf('className="settings-nav-top drag"');
+  const backIndex = settingsSource.indexOf('className="settings-back no-drag"');
+  const searchIndex = settingsSource.indexOf('className="settings-search-wrap no-drag"');
+  const scrollIndex = settingsSource.indexOf('className="settings-nav-scroll no-drag"');
+  assert.ok(
+    topIndex >= 0 && topIndex < backIndex && backIndex < searchIndex && searchIndex < scrollIndex,
+    "expected back-to-app control inside the top rail band above the search input",
+  );
 });

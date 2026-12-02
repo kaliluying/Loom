@@ -127,7 +127,7 @@
 }
 
 .settings-shell-full .settings-nav {
-  /* Column rail: search band, scrolling directory, pinned back-to-app footer. */
+  /* Column rail: top band (back-to-app + search pill) and scrolling directory. */
   display: flex;
   flex-direction: column;
   /* Gold coding-shell settings rail ~275px at 1200-wide captures */
@@ -140,8 +140,8 @@
 }
 
 /*
- * The rail's top band keeps only the search pill: traffic-light clearance plus
- * the rail's control grid.
+ * The rail's top band keeps the back-to-app button and the search pill:
+ * traffic-light clearance plus the rail's control grid.
  */
 .settings-nav-top {
   display: flex;
@@ -152,23 +152,7 @@
   padding: 48px 12px 6px;
 }
 
-/*
- * Back to app is pinned to the foot of the rail, on the same horizontal line as
- * the main shell's sidebar footer icon row. That row centres its 32px controls
- * 24px above the window bottom (.sidebar-body's 6px inset + .sidebar-footer's
- * own 2px + half of the 32px control). The rail has no body inset of its own,
- * so the footer carries the whole 8px and the same 32px control lands on the
- * same centre line. Band height and top padding mirror .sidebar-footer.
- */
-.settings-nav-footer {
-  display: flex;
-  min-height: 40px;
-  flex: 0 0 auto;
-  align-items: center;
-  padding: 7px 12px 8px;
-}
-
-/* 32px, like the footer icon buttons it lines up with. */
+/* 32px control matching the rail's compact button geometry. */
 .settings-back {
   display: inline-flex;
   height: 32px;
