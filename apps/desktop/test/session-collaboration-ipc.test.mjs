@@ -97,6 +97,37 @@ function rendererApi(invoke) {
   return { api, bridge };
 }
 
+test("native session get forwards only the id and window fields", async () => {
+  const calls = [];
+  const { handlers } = (() => {
+    const registered = new Map();
+    registerSessionIpc({
+      registrar: { handle: (channel, handler) => registered.set(channel, handler) },
+      getHost: () => null,
+      getSidecar: () => ({ call: async (method, input) => { calls.push({ method, input }); return { session: { id: input.id } }; } }),
+      sessionCapabilityContext: () => assert.fail("native get must not enrich"),
+      enrichSession: () => assert.fail("native get must not enrich"),
+      acquireSessionOperation: () => {},
+      plugins: { broadcastEvent: () => {} },
+      persistenceOutbox: { dropSession: () => {} },
+      logger: { app: () => {} },
+      activeTurns: new Map(),
+      sessionProjects: new Map(),
+    });
+    return { handlers: registered };
+  })();
+  const handle = handlers.get(IPC.invoke.sessionGet);
+  await handle({
+    id: "native-pi:abc",
+    messageLimit: 20,
+    extra: "nope",
+  });
+  assert.deepEqual(calls, [{
+    method: "native.session.get",
+    input: { id: "native-pi:abc", messageLimit: 20 },
+  }]);
+});
+
 test("the renderer reaches only the summary RPC through the allowed preload channel", async () => {
   const { handle, calls } = harness();
   const { api, bridge } = rendererApi(async (channel, ...args) => {

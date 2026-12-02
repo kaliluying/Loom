@@ -30,6 +30,10 @@ class FakeNotification extends EventEmitter {
   }
 
   show() {
+    if (FakeNotification.failNextShow) {
+      FakeNotification.failNextShow = false;
+      throw new Error("show failed");
+    }
     this.shown = true;
   }
 
@@ -103,6 +107,21 @@ function harness({ hostCall } = {}) {
     clear: () => handlers.get(IPC.invoke.notificationClear)(),
   };
 }
+
+test("a failed native show can be retried", async () => {
+  FakeNotification.failNextShow = true;
+  const h = harness();
+  const input = {
+    id: "durable-fail",
+    sessionId: "session-1",
+    kind: "task",
+    title: "Task finished",
+    body: "Done",
+  };
+  assert.deepEqual(await h.show(input), { shown: false });
+  assert.deepEqual(await h.show(input), { shown: true });
+  assert.equal(FakeNotification.instances.at(-1).shown, true);
+});
 
 test("duplicate task delivery is idempotent and read dismissal leaves a tombstone", async () => {
   const h = harness();

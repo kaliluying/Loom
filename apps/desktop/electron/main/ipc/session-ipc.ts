@@ -309,7 +309,7 @@ export function registerSessionIpc({
       };
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
-        return sidecar.call("native.session.get", { id, ...request });
+        return sidecar.call("native.session.get", { id, ...window });
       }
       if (pythonReadTurn) {
         const detail = Object.keys(window).length ? pythonReadTurn.getSession(id, window) : pythonReadTurn.getSession(id);
