@@ -66,7 +66,6 @@ in `packages/plugin-devkit/src/templates.ts`; generate them with the app or
 `pi-plugin init` rather than looking for separate example folders.
 
 `roundtable` demonstrates model catalog/one-shot completion and an agent tool.
-`agent-migration` (`loom.agent-migration`) is the official on-demand migration plugin for importing external AI tool sessions, model configs, MCP servers, and skills.
 `fetch-redirect` is a local-only network-policy probe, not a marketplace package.
 Load repository examples with **Load development plugin** and inspect their
 manifest grants before exercising them. Source maps and the complete SDK method

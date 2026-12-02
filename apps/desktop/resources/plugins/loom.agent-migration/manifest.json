@@ -3,6 +3,8 @@
   "id": "loom.agent-migration",
   "name": "Agent Migration",
   "version": "0.1.0",
+  "author": "Loom",
+  "enabledByDefault": false,
   "description": "Import historical sessions, model providers, MCP servers, and skills from Claude Code, Codex, OpenCode, Pi, Cursor, and CC Switch on demand.",
   "main": "main.js",
   "permissions": [

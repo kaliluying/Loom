@@ -10,7 +10,7 @@ import { check } from "@pi-desktop/plugin-devkit";
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
-const pluginDir = join(here, "../../../examples/plugins/agent-migration");
+const pluginDir = join(here, "../resources/plugins/loom.agent-migration");
 const manifestPath = join(pluginDir, "manifest.json");
 const mainPath = join(pluginDir, "main.js");
 
@@ -120,6 +120,7 @@ test("agent-migration manifest validates and passes plugin-devkit check with zer
   const validated = validateManifest(raw);
   assert.equal(validated.ok, true, validated.error);
   assert.equal(validated.manifest.id, "loom.agent-migration");
+  assert.equal(validated.manifest.enabledByDefault, false);
   assert.deepEqual(validated.manifest.permissions, [
     "ui.panel",
     "session.import",

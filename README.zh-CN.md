@@ -86,7 +86,7 @@ SQLite 持久化、工作区路径锁、系统钥匙串凭据以及 `允许 / �
 - 管理多个本地仓库与项目分组，支持会话置顶（Pin）、归档、分支（Fork）与全文检索。
 - Agent 运行期间支持继续排队发送提示词（Queue Prompt）、使用 `@` 引用文件、通过 `/` 调用斜杠命令，并在右侧 Work Panel 查看 Diff、命令输出、生成式 UI 卡片或内置浏览器实时预览（BrowserPreview）。
 - 流式检查点写入本地 SQLite（`apps/python-host`），应用重启后可恢复未完成现场与草稿。
-- 支持按需安装官方迁移插件 `loom.agent-migration`（`examples/plugins/agent-migration`）导入 **Claude Code**、**Codex**、**OpenCode**、**Pi**、**Cursor** 与 **CC Switch** 的本地历史会话、模型配置、MCP 服务器和技能，并支持原生 Pi 会话续接。
+- 支持按需启用内置但默认关闭的官方迁移插件 `loom.agent-migration`（`apps/desktop/resources/plugins/loom.agent-migration`），一键导入 **Claude Code**、**Codex**、**OpenCode**、**Pi**、**Cursor** 与 **CC Switch** 的本地历史会话、模型配置、MCP 服务器和技能，并支持原生 Pi 会话续接。
 
 ### 三种工作模式
 | 模式 | 适用场景 | 权限与执行边界 |

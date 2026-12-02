@@ -282,3 +282,26 @@ def test_market_package_follows_only_allowed_redirects(tmp_path, monkeypatch):
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_sync_builtins_respects_enabled_by_default_false_and_preserves_user_enable(tmp_path):
+    builtin_dir = Path(__file__).resolve().parents[2] / "desktop" / "resources" / "plugins"
+    store = PluginStore(tmp_path, builtin_dir=builtin_dir)
+    store.sync_builtins()
+
+    rows = {row["id"]: row for row in store.list()}
+    assert "loom.agent-migration" in rows
+    migration = rows["loom.agent-migration"]
+    assert migration["source"] == "builtin"
+    assert migration["bundled"] is True
+    assert migration["enabled"] is False
+    assert migration["status"] == "disabled"
+
+    enabled = store.set_enabled("loom.agent-migration", True)
+    assert enabled is not None
+    assert enabled["plugin"]["enabled"] is True
+
+    store.sync_builtins()
+    refreshed = {row["id"]: row for row in store.list()}["loom.agent-migration"]
+    assert refreshed["enabled"] is True
+    assert refreshed["status"] == "ready"

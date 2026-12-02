@@ -176,6 +176,17 @@ test("Advisor is temporarily not bundled", () => {
   assert.equal(existsSync(resolve("resources/plugins/pi.advisor")), false);
 });
 
+test("Agent Migration bundles disabled by default without network access", () => {
+  const migManifest = JSON.parse(read("resources/plugins/loom.agent-migration/manifest.json"));
+  assert.equal(migManifest.id, "loom.agent-migration");
+  assert.equal(migManifest.enabledByDefault, false);
+  assert.equal(typeof migManifest.i18n?.en?.name, "string");
+  assert.equal(typeof migManifest.i18n?.["zh-CN"]?.name, "string");
+  assert.equal(typeof migManifest.ui?.panel, "string");
+  assert.ok(migManifest.permissions.includes("config.import"));
+  assert.equal(migManifest.permissions.includes("net.fetch"), false);
+});
+
 test("bundled plugins are packaged and located at runtime", () => {
   assert.ok(
     packageJson.build.extraResources.some(

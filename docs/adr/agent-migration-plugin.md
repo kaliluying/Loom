@@ -20,7 +20,7 @@ At the same time, migrating provider credentials, MCP servers, and skills requir
 
 ## Decision
 
-1. **Move all four external importers out of Core** into an on-demand installable official plugin at `examples/plugins/agent-migration/` (`loom.agent-migration`), following the `examples/plugins/jev-classifier/` precedent without pre-bundling it into the desktop installer.
+1. **Move all four external importers out of Core** into a built-in official plugin at `apps/desktop/resources/plugins/loom.agent-migration/` (`loom.agent-migration`) with `"enabledByDefault": false`, so it is immediately discoverable in **Extensions → Installed → Disabled** and stays idle with zero startup process overhead until the user enables it on demand.
 2. **Add a minimal-privilege high-risk Plugin SDK permission `"config.import"`** and `pi.migration` host namespace (`requestExternalScanConsent`, `importProviders`, `importMcpServers`, `importSkills`):
    - `requestExternalScanConsent` displays a host-owned native consent dialog mapping allowlisted source IDs to host-owned directory descriptions and grants session-scoped consent that is revoked on plugin unload, disable, or crash.
    - `importProviders` performs secret-aware deduplication (`baseUrl`/`apiStyle`/`vendorKey` + secret equality) inside Electron Main so existing Loom API keys are never exposed to plugins.
@@ -31,5 +31,5 @@ At the same time, migrating provider credentials, MCP servers, and skills requir
 ## Consequences
 
 - Desktop Core drops legacy external importer scanners, IPC channels, shared model-config import parsers, and inline Settings import panels, reducing maintenance surface and Core coupling to third-party tool storage formats.
-- Users who want to migrate from Claude Code, Codex, OpenCode, Pi, Cursor, ChatGPT Desktop, or CC Switch can install `loom.agent-migration` on demand as a `.piplug` plugin without inflating the default Core UI.
+- Users who want to migrate from Claude Code, Codex, OpenCode, Pi, Cursor, ChatGPT Desktop, or CC Switch can simply enable the built-in `loom.agent-migration` extension on demand without inflating default Core UI or startup processes.
 - Future upstream format changes in third-party AI tools can be updated independently in the migration plugin without modifying Electron Main or Python Host.
