@@ -92,6 +92,7 @@ export function usePluginsPage() {
   const [services, setServices] = useState<PluginServiceStatus[]>([]);
   const [selectedVersion, setSelectedVersion] = useState("");
   const [settingsPlugin, setSettingsPlugin] = useState<PluginSummary | null>(null);
+  const [migrationPlugin, setMigrationPlugin] = useState<PluginSummary | null>(null);
   /**
    * Public rating summaries for every installed and marketplace plugin id.
    * Batched so the installed tab can show a rating without a marketplace
@@ -805,6 +806,8 @@ export function usePluginsPage() {
     setSelectedVersion,
     settingsPlugin,
     setSettingsPlugin,
+    migrationPlugin,
+    setMigrationPlugin,
     reviewSummaries,
     reviewTickers,
     reviewsStatus,

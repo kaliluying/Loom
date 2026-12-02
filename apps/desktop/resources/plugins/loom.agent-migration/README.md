@@ -4,7 +4,7 @@ Official built-in (disabled by default) migration plugin for **loom**. Imports h
 
 ## Enabling
 
-Open **Extensions → Installed → Disabled**, enable **Agent Migration**, and click **Open panel**.
+Open **Extensions → Installed → Disabled**, enable **Agent Migration**, and click **Migrate** to open the in-app migration dialog.
 
 ## Supported Sources
 
@@ -15,7 +15,6 @@ Open **Extensions → Installed → Disabled**, enable **Agent Migration**, and 
 
 ## Permissions
 
-- `ui.panel` — renders the migration workbench window (`panel.html`)
 - `session.import` — imports converted sessions into declared `sessionSources`
 - `project.create` — creates or reuses durable project records for imported sessions
 - `config.import` — asks host-owned consent before scanning external tool directories and writes imported providers, MCP servers, and skills without exposing existing loom API keys

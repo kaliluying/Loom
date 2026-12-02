@@ -8,20 +8,10 @@
   "description": "Import historical sessions, model providers, MCP servers, and skills from Claude Code, Codex, OpenCode, Pi, Cursor, and CC Switch on demand.",
   "main": "main.js",
   "permissions": [
-    "ui.panel",
     "session.import",
     "project.create",
     "config.import"
   ],
-  "ui": {
-    "panel": "panel.html",
-    "title": {
-      "en": "Agent Migration",
-      "zh-CN": "外部 Agent 迁移"
-    },
-    "width": 760,
-    "height": 640
-  },
   "activationEvents": [
     "onStartup"
   ],
@@ -38,12 +28,6 @@
     }
   },
   "contributes": {
-    "commands": [
-      {
-        "id": "migration.open",
-        "title": "Agent Migration: Open Importer"
-      }
-    ],
     "sessionSources": [
       {
         "id": "claude-code",

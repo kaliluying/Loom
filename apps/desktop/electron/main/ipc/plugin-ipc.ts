@@ -180,6 +180,45 @@ export function registerPluginIpc({
     },
   );
 
+  const MIGRATION_PLUGIN_CHANNELS = new Set([
+    "migration.init",
+    "migration.scanSessions",
+    "migration.importSessions",
+    "migration.scanModels",
+    "migration.importModels",
+    "migration.scanMcp",
+    "migration.importMcp",
+    "migration.scanSkills",
+    "migration.importSkills",
+  ]);
+  const MIGRATION_INVOKE_TIMEOUT_MS = 120_000;
+
+  registrar.handleWithEvent(
+    IPC.invoke.pluginMigrationInvoke,
+    async (event, rawPayload: unknown) => {
+      registrar.assertMainWindowSender(event);
+      const rec =
+        rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload)
+          ? (rawPayload as { channel?: unknown; payload?: unknown })
+          : null;
+      const channel = typeof rec?.channel === "string" ? rec.channel : "";
+      if (!MIGRATION_PLUGIN_CHANNELS.has(channel)) {
+        throw new Error(`INVALID_ARGUMENT: unsupported migration channel: ${channel}`);
+      }
+      const data =
+        rec?.payload && typeof rec.payload === "object" && !Array.isArray(rec.payload)
+          ? (rec.payload as Record<string, unknown>)
+          : undefined;
+      return plugins.invokePanelBridge(
+        "loom.agent-migration",
+        channel,
+        data,
+        undefined,
+        MIGRATION_INVOKE_TIMEOUT_MS,
+      );
+    },
+  );
+
   handle(IPC.invoke.pluginSettingsGet, async (id: string) => {
     const settings = await plugins.getPluginSettings(String(id ?? ""));
     return { settings };

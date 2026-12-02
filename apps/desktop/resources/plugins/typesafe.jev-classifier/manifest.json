@@ -10,21 +10,12 @@
   "permissions": [
     "agent.tool.register",
     "net.fetch",
-    "ui.panel"
+    "net.anyHost"
   ],
   "net": {
     "domains": [
       "api.typesafe.ai"
     ]
-  },
-  "ui": {
-    "panel": "panel.html",
-    "title": {
-      "en": "Jev Classifier",
-      "zh-CN": "Jev 结构化分类器"
-    },
-    "width": 520,
-    "height": 460
   },
   "activationEvents": [
     "onStartup"
@@ -42,12 +33,6 @@
     }
   },
   "contributes": {
-    "commands": [
-      {
-        "id": "jev.configure",
-        "title": "Jev Classifier: Configure"
-      }
-    ],
     "settings": [
       {
         "key": "enabled",
@@ -57,10 +42,17 @@
         "default": true
       },
       {
+        "key": "baseUrl",
+        "type": "string",
+        "title": "Base URL",
+        "description": "Custom TypeSafe System One endpoint or proxy base URL (defaults to https://api.typesafe.ai/v1/systemone).",
+        "default": "https://api.typesafe.ai/v1/systemone"
+      },
+      {
         "key": "apiKey",
         "type": "string",
         "title": "TypeSafe API key",
-        "description": "Bearer key for https://api.typesafe.ai/v1/systemone. Do not include secrets or personal data in JevClassify state payloads.",
+        "description": "Bearer key for the configured Jev endpoint. Do not include secrets or personal data in JevClassify state payloads.",
         "default": ""
       }
     ]

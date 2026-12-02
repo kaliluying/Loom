@@ -11,7 +11,6 @@ const { scanModelConfigs, publicModelConfigCandidate } = require("./lib/model-co
 const { scanExternalMcp } = require("./lib/mcp.js");
 const { scanExternalSkills } = require("./lib/skills.js");
 
-const COMMAND_ID = "migration.open";
 const MAX_IMPORT_BATCH = 64;
 
 const SESSION_CONSENT_SOURCES = ["claude-code", "codex", "opencode", "pi"];
@@ -73,20 +72,10 @@ async function resolveProjectId(projectPath, cache) {
   }
 }
 
-async function onLoad() {
-  await pi.commands.register({
-    id: COMMAND_ID,
-    title: "Agent Migration: Open Importer",
-    keywords: ["import", "migrate", "claude", "codex", "opencode", "pi", "cursor"],
-    run: async () => {
-      await pi.ui.openPanel();
-    },
-  });
-}
+async function onLoad() {}
 
 async function onUnload() {
   clearCaches();
-  await pi.commands.unregister(COMMAND_ID).catch(() => undefined);
 }
 
 async function handleScanSessions() {

@@ -176,24 +176,38 @@ test("Advisor is temporarily not bundled", () => {
   assert.equal(existsSync(resolve("resources/plugins/pi.advisor")), false);
 });
 
-test("Agent Migration bundles disabled by default without network access", () => {
+test("Agent Migration bundles disabled by default inside native modal without panel.html", () => {
   const migManifest = JSON.parse(read("resources/plugins/loom.agent-migration/manifest.json"));
   assert.equal(migManifest.id, "loom.agent-migration");
   assert.equal(migManifest.enabledByDefault, false);
   assert.equal(typeof migManifest.i18n?.en?.name, "string");
   assert.equal(typeof migManifest.i18n?.["zh-CN"]?.name, "string");
-  assert.equal(typeof migManifest.ui?.panel, "string");
+  assert.equal(migManifest.ui, undefined);
+  assert.equal(migManifest.permissions.includes("ui.panel"), false);
   assert.ok(migManifest.permissions.includes("config.import"));
   assert.equal(migManifest.permissions.includes("net.fetch"), false);
+  assert.equal(existsSync(resolve("resources/plugins/loom.agent-migration/panel.html")), false);
+
+  const modalSource = read("src/components/plugins/PluginMigrationModal.tsx");
+  assert.match(modalSource, /plugins-modal-backdrop/);
+  assert.match(modalSource, /api\.invokeMigrationPlugin/);
 });
 
-test("Jev Classifier and Roundtable bundle disabled by default with CommonJS packages", () => {
+test("Jev Classifier uses native settings with custom baseUrl and Roundtable bundles disabled", () => {
   const jevManifest = JSON.parse(read("resources/plugins/typesafe.jev-classifier/manifest.json"));
   assert.equal(jevManifest.id, "typesafe.jev-classifier");
   assert.equal(jevManifest.enabledByDefault, false);
   assert.equal(typeof jevManifest.i18n?.en?.name, "string");
   assert.equal(typeof jevManifest.i18n?.["zh-CN"]?.name, "string");
+  assert.equal(jevManifest.ui, undefined);
+  assert.equal(jevManifest.permissions.includes("ui.panel"), false);
+  assert.ok(jevManifest.permissions.includes("net.anyHost"));
   assert.deepEqual(jevManifest.net?.domains, ["api.typesafe.ai"]);
+  assert.deepEqual(
+    jevManifest.contributes?.settings?.map((s) => s.key),
+    ["enabled", "baseUrl", "apiKey"],
+  );
+  assert.equal(existsSync(resolve("resources/plugins/typesafe.jev-classifier/panel.html")), false);
   assert.equal(
     JSON.parse(read("resources/plugins/typesafe.jev-classifier/package.json")).type,
     "commonjs",
@@ -209,23 +223,6 @@ test("Jev Classifier and Roundtable bundle disabled by default with CommonJS pac
     JSON.parse(read("resources/plugins/local.roundtable/package.json")).type,
     "commonjs",
   );
-});
-
-test("built-in plugin panels declare chrome v2 and follow host appearance", () => {
-  for (const rel of [
-    "resources/plugins/typesafe.jev-classifier/panel.html",
-    "resources/plugins/loom.agent-migration/panel.html",
-  ]) {
-    const html = read(rel);
-    assert.match(html, /<meta\s+name="pi-plugin-chrome"\s+content="v2"\s*\/?>/);
-    assert.match(html, /:root\[data-base="light"\]/);
-    assert.match(html, /background:\s*var\(--bg\)/);
-    assert.match(html, /color:\s*var\(--fg\)/);
-    assert.match(html, /var\(--pi-plugin-titlebar-height/);
-    assert.match(html, /appearance:changed/);
-    assert.match(html, /app\.getAppearance/);
-    assert.doesNotMatch(html, /color-scheme:\s*light dark|CanvasText/);
-  }
 });
 
 test("bundled plugins are packaged and located at runtime", () => {

@@ -121,8 +121,8 @@ test("agent-migration manifest validates and passes plugin-devkit check with zer
   assert.equal(validated.ok, true, validated.error);
   assert.equal(validated.manifest.id, "loom.agent-migration");
   assert.equal(validated.manifest.enabledByDefault, false);
+  assert.equal(validated.manifest.ui, undefined);
   assert.deepEqual(validated.manifest.permissions, [
-    "ui.panel",
     "session.import",
     "project.create",
     "config.import",
@@ -429,10 +429,9 @@ test("main.js gates scans on consent, redacts secrets from panel UI, and cleans 
   assert.deepEqual(deniedRes.providers, []);
   await denied.plugin.onUnload();
 
-  // Granted consent scans, redacts panel response, and forwards secret to host importProviders
+  // Granted consent scans, redacts response, and forwards secret to host importProviders
   const granted = loadMigrationPlugin({ granted: true, workspacePath: home, locale: "zh-CN" });
   await granted.plugin.onLoad();
-  assert.equal(granted.registeredCommands.has("migration.open"), true);
 
   const init = await granted.plugin.onPanelInvoke("migration.init");
   assert.equal(init.locale, "zh-CN");
@@ -462,7 +461,6 @@ test("main.js gates scans on consent, redacts secrets from panel UI, and cleans 
   assert.equal(granted.importedSessions[0].projectId, 42);
 
   await granted.plugin.onUnload();
-  assert.equal(granted.registeredCommands.has("migration.open"), false);
   // Cached scan entries were cleared on unload
   const postUnload = await granted.plugin.onPanelInvoke("migration.importModels", {
     items: [{ source: "claude-code", externalId: "default" }],

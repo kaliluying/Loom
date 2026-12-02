@@ -1,6 +1,7 @@
 import { Button, SettingsToggle, cx, portalOverlay } from "../../components/ui";
 import { IconCheck, IconShield, IconSparkles, IconTriangleAlert } from "../../components/icons";
 import { PluginInstallDialog } from "../../components/plugins/PluginInstallDialog";
+import { PluginMigrationModal } from "../../components/plugins/PluginMigrationModal";
 import { PluginSettingsSheet } from "../../components/plugins/PluginSettingsSheet";
 import { useBlockingOverlay } from "../../lib/blocking-overlay";
 import type { ReactNode } from "react";
@@ -40,6 +41,8 @@ export function PluginDialogs({
   closeInstallDialog,
   settingsPlugin,
   setSettingsPlugin,
+  migrationPlugin,
+  setMigrationPlugin,
   refreshPlugins,
   templatePick,
   creating,
@@ -185,6 +188,12 @@ export function PluginDialogs({
               .plugins.find((plugin) => plugin.id === settingsPlugin.id);
             if (updated) setSettingsPlugin(updated);
           }}
+        />
+      ) : null}
+      {migrationPlugin ? (
+        <PluginMigrationModal
+          plugin={migrationPlugin}
+          onClose={() => setMigrationPlugin(null)}
         />
       ) : null}
       {templatePick

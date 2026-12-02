@@ -3,13 +3,12 @@
  *
  * Replaces core Jev wiring with a self-contained plugin backed solely by
  * `@pi-desktop/plugin-sdk` (`pi.agent.registerTool`, `pi.net.fetch`,
- * `pi.plugin.getSettings/setSettings`, `pi.ui.openPanel`).
+ * `pi.plugin.getSettings`, `pi.events`).
  */
 
 const TYPESAFE_SYSTEM_ONE_URL = "https://api.typesafe.ai/v1/systemone";
 const TYPESAFE_JEV_MODEL_ID = "jev-latest";
 const TOOL_NAME = "JevClassify";
-const COMMAND_ID = "jev.configure";
 
 const MAX_CONTEXT_BYTES = 24 * 1024;
 const MAX_QUESTIONS = 16;
@@ -222,11 +221,37 @@ function taggedError(message, code) {
   return Object.assign(new Error(message), { code });
 }
 
+function resolveSystemOneUrl(rawBaseUrl) {
+  const trimmed = typeof rawBaseUrl === "string" ? rawBaseUrl.trim() : "";
+  if (!trimmed) return TYPESAFE_SYSTEM_ONE_URL;
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw taggedError("Jev Base URL must be a valid http(s) URL.", "JEV_INVALID_ARGUMENT");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw taggedError("Jev Base URL must use http or https.", "JEV_INVALID_ARGUMENT");
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+  if (!normalizedPath) {
+    parsed.pathname = "/v1/systemone";
+  } else if (normalizedPath.endsWith("/v1")) {
+    parsed.pathname = `${normalizedPath}/systemone`;
+  } else {
+    parsed.pathname = normalizedPath;
+  }
+  return parsed.toString();
+}
+
 async function getConfig() {
   const raw = await pi.plugin.getSettings();
   const enabled = raw?.enabled !== false;
+  const baseUrl = typeof raw?.baseUrl === "string" ? raw.baseUrl.trim() : "";
   const apiKey = typeof raw?.apiKey === "string" ? raw.apiKey.trim() : "";
-  return { enabled, apiKey };
+  return { enabled, baseUrl, apiKey };
 }
 
 async function syncToolRegistration() {
@@ -250,7 +275,7 @@ async function syncToolRegistration() {
 }
 
 async function executeJevClassify(args, ctx) {
-  const { enabled, apiKey } = await getConfig();
+  const { enabled, baseUrl, apiKey } = await getConfig();
   if (!enabled || !apiKey) {
     throw taggedError(
       "Jev Classifier is disabled or missing a TypeSafe API key.",
@@ -261,6 +286,7 @@ async function executeJevClassify(args, ctx) {
     throw taggedError("Jev classification was aborted.", "JEV_ABORTED");
   }
 
+  const targetUrl = resolveSystemOneUrl(baseUrl);
   const normalized = normalizeInput(args);
   if (!normalized) {
     throw taggedError(
@@ -272,7 +298,7 @@ async function executeJevClassify(args, ctx) {
   let response;
   try {
     response = await pi.net.fetch({
-      url: TYPESAFE_SYSTEM_ONE_URL,
+      url: targetUrl,
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -313,83 +339,23 @@ async function executeJevClassify(args, ctx) {
   };
 }
 
-async function probeKey(apiKey) {
-  const key = typeof apiKey === "string" ? apiKey.trim() : "";
-  if (!key) {
-    return { ok: false, message: "TypeSafe API key is required." };
-  }
-  try {
-    const response = await pi.net.fetch({
-      url: TYPESAFE_SYSTEM_ONE_URL,
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: TYPESAFE_JEV_MODEL_ID,
-        context: { probe: true },
-        questions: [{ type: "noul" }],
-      }),
-      timeoutMs: REQUEST_TIMEOUT_MS,
-    });
-    if (response.status >= 200 && response.status < 300) {
-      return { ok: true };
-    }
-    return {
-      ok: false,
-      status: response.status,
-      message: extractErrorMessage(response.bodyText, response.status, key),
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      message: redactSecret(error instanceof Error ? error.message : String(error), key),
-    };
-  }
+function handleSettingsChanged() {
+  void syncToolRegistration().catch(() => undefined);
 }
 
 module.exports = {
+  resolveSystemOneUrl,
+
   async onLoad() {
-    await pi.commands.register({
-      id: COMMAND_ID,
-      title: "Jev Classifier: Configure",
-      keywords: ["jev", "typesafe", "classifier"],
-      run: () => pi.ui.openPanel(),
-    });
+    pi.events?.on?.("plugin:settingsChanged", handleSettingsChanged);
     await syncToolRegistration();
   },
 
   async onUnload() {
-    await pi.commands.unregister(COMMAND_ID);
+    pi.events?.off?.("plugin:settingsChanged", handleSettingsChanged);
     if (registered) {
       await pi.agent.unregisterTool(TOOL_NAME);
       registered = false;
-    }
-  },
-
-  async onPanelInvoke(channel, payload) {
-    switch (channel) {
-      case "jev.status":
-        return await syncToolRegistration();
-      case "jev.setEnabled": {
-        const enabled = Boolean(payload?.enabled);
-        await pi.plugin.setSettings({ enabled });
-        return await syncToolRegistration();
-      }
-      case "jev.testAndSave": {
-        const key = typeof payload?.apiKey === "string" ? payload.apiKey.trim() : "";
-        const check = await probeKey(key);
-        if (!check.ok) return { ...check, ...(await syncToolRegistration()) };
-        const enabled = payload?.enabled === undefined ? true : Boolean(payload.enabled);
-        await pi.plugin.setSettings({ apiKey: key, enabled });
-        return { ok: true, ...(await syncToolRegistration()) };
-      }
-      case "jev.clearKey":
-        await pi.plugin.setSettings({ apiKey: "" });
-        return await syncToolRegistration();
-      default:
-        throw taggedError(`Unknown panel channel: ${channel}`, "UNKNOWN_CHANNEL");
     }
   },
 };

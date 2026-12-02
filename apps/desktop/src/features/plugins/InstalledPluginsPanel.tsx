@@ -38,6 +38,7 @@ export function InstalledPluginsPanel({
   refreshPlugins,
   reloadPlugin,
   setSettingsPlugin,
+  setMigrationPlugin,
   servicesByPlugin,
   reviewSummaries,
 }: PluginsPageModel) {
@@ -200,6 +201,15 @@ export function InstalledPluginsPanel({
                                 {isPluginBusy(plugin.id)
                                   ? t("plugins.updating")
                                   : t("plugins.updateTo", { version: update.version })}
+                              </Button>
+                            ) : plugin.enabled && plugin.id === "loom.agent-migration" ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setMigrationPlugin(plugin)}
+                              >
+                                <IconPanel size={14} />
+                                {t("plugins.migration.open")}
                               </Button>
                             ) : canOpenPanel ? (
                               <Button

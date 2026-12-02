@@ -260,6 +260,7 @@ export const IPC = {
     pluginSettingsGet: "pi-desktop/plugin/settings/get",
     pluginSettingsSet: "pi-desktop/plugin/settings/set",
     pluginOpenPanel: "pi-desktop/plugin/openPanel",
+    pluginMigrationInvoke: "pi-desktop/plugin/migrationInvoke",
     pluginLauncherToggle: "pi-desktop/pluginLauncher/toggle",
     pluginLauncherDismiss: "pi-desktop/pluginLauncher/dismiss",
     pluginThemes: "pi-desktop/plugin/themes",

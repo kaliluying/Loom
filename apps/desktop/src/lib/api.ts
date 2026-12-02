@@ -1214,6 +1214,10 @@ export const api = {
   revealSubagent: (target: { id?: string; path?: string }) =>
     invoke(IPC.invoke.subagentReveal, target),
   openPluginPanel: (id: string) => invoke(IPC.invoke.pluginOpenPanel, id),
+  invokeMigrationPlugin: <T = unknown>(
+    channel: string,
+    payload?: Record<string, unknown>,
+  ) => invoke<T>(IPC.invoke.pluginMigrationInvoke, { channel, payload }),
   togglePluginLauncher: () => invoke(IPC.invoke.pluginLauncherToggle),
   dismissPluginLauncher: () => invoke(IPC.invoke.pluginLauncherDismiss),
   listPluginThemes: () => invoke<PluginTheme[]>(IPC.invoke.pluginThemes),

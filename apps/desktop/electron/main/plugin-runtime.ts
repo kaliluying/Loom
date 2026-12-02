@@ -1445,8 +1445,11 @@ export class PluginRuntime {
     channel: string,
     payload?: Record<string, unknown>,
     context?: PluginPanelBridgeContext,
+    timeoutMs: number = PLUGIN_PANEL_TIMEOUT_MS,
   ): Promise<unknown> {
-    return this.toolInvocations.withoutContext(() => this.invokePanelWithoutToolContext(pluginId, channel, payload, context));
+    return this.toolInvocations.withoutContext(() =>
+      this.invokePanelWithoutToolContext(pluginId, channel, payload, context, timeoutMs),
+    );
   }
 
   private async invokePanelWithoutToolContext(
@@ -1454,6 +1457,7 @@ export class PluginRuntime {
     channel: string,
     payload?: Record<string, unknown>,
     context?: PluginPanelBridgeContext,
+    timeoutMs: number = PLUGIN_PANEL_TIMEOUT_MS,
   ): Promise<unknown> {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
@@ -1465,7 +1469,7 @@ export class PluginRuntime {
           method: "panel.invoke",
           payload: { channel, payload: payload ?? {} },
         },
-        PLUGIN_PANEL_TIMEOUT_MS,
+        timeoutMs,
       );
     }
     const api = this.hostApi(loaded);
@@ -1630,7 +1634,7 @@ export class PluginRuntime {
             method: "panel.invoke",
             payload: { channel, payload: payload ?? {} },
           },
-          PLUGIN_PANEL_TIMEOUT_MS,
+          timeoutMs,
         );
     }
   }
