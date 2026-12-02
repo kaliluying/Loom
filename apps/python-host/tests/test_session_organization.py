@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,6 +30,26 @@ async def running_host(root: Path):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+
+def test_configure_session_rejects_corrupt_meta(tmp_path: Path) -> None:
+    store = HostStore(tmp_path / "host.sqlite")
+    root = tmp_path / "repo"
+    root.mkdir()
+    session = store.create_session(str(root), "Original")
+    sid = session["id"]
+    with sqlite3.connect(tmp_path / "host.sqlite") as connection:
+        connection.execute(
+            "INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES ('session_meta', ?, 'not-json', 1)",
+            (sid,),
+        )
+    with pytest.raises(ValueError, match="corrupt"):
+        store.configure_session(sid, {"providerId": "other"})
+    with sqlite3.connect(tmp_path / "host.sqlite") as connection:
+        stored = connection.execute(
+            "SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = ?", (sid,)
+        ).fetchone()[0]
+    assert stored == "not-json"
 
 
 def test_session_rename_lifecycle(tmp_path: Path) -> None:
