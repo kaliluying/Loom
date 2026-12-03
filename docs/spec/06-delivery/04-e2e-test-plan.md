@@ -2342,25 +2342,34 @@ identify the platform validation still needed.
 #### E2E-008b: Bundled Browser plugin chrome and CDP
 
 - **Preconditions**: Packaged or checkout build with bundled plugins; Agent
-  session with a workspace HTML file; Plan session available.
+  session with a workspace HTML file and a visible page element; Plan session
+  available.
 - **Steps**: 1) Confirm Plugins lists `pi.browser`, enabled, not uninstallable.
   2) With the work panel closed, ask the agent to preview a workspace HTML
   file (`BrowserPreview`) and verify the Browser tab opens in the visible work
   panel. 3) Use ToolSearch `cdp` / `Browser` to snapshot and interact while the
-  panel remains visible. 4) Collapse the panel and continue Browser snapshot,
-  click/fill, screenshot and navigation. 5) Switch to a second session and call
-  Browser; verify it uses that session's own page. 6) Continue the first session's
+  panel remains visible. 4) Arm **Select element**, hover the visible page
+  element and confirm its outline. Press Escape and confirm it disarms. Arm it
+  again, navigate to another page and confirm it disarms; arm it once more,
+  click the element, and verify the active Composer receives one element label.
+  5) Collapse the panel and continue Browser snapshot, click/fill, screenshot
+  and navigation. 6) Switch to a second session and call Browser; verify it uses
+  that session's own page. 7) Continue the first session's
   Browser actions while the second session is visible; reload the shell and
-  return to the first page. 7) In Plan/Goal, exercise the read-only Browser
-  actions and verify mutating actions remain denied. 8) Disable
-  `pi.browser`. 9) Call `BrowserPreview` and click an http(s) transcript link.
-  10) From a third-party or test caller, send
+  return to the first page. 8) In Plan/Goal, exercise the read-only Browser
+  actions and verify mutating actions remain denied. 9) Disable
+  `pi.browser`. 10) Call `BrowserPreview` and click an http(s) transcript link.
+  11) From a third-party or test caller, send
   `Network.getAllCookies` through `pi.browser.cdp`.
 - **Expected**: The launcher has no host Browser row. Preview opens the plugin
   view, reveals the work panel, and live-reloads the file. Session-owned Browser
   operations run in the background without opening the panel, borrowing another
-  page, or changing focus. Shell reload retains the native page and form data;
-  its side-panel tabs can be restored. ToolSearch activates the Browser tool.
+  page, or changing focus. Select element outlines the hovered element; one
+  click reports its own tag and classes plus up to 60 characters of text to the
+  active session, then disarms. The plugin toolbar renders the button from the
+  host's published `picking` flag, so a pick, Escape, or a navigation clears it. Escape and navigation disarm without selecting.
+  Shell reload retains the native page and form data; its side-panel tabs can be
+  restored. ToolSearch activates the Browser tool.
   Plan/Goal allow navigate/snapshot/screenshot/console; click/fill/evaluate/cdp
   remain denied. Disable
   hides the view and tools; `BrowserPreview` errors; http(s) chips use
@@ -2370,8 +2379,11 @@ identify the platform validation still needed.
   `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (plugin view + tool) + security allowlist
 - **Milestone**: M5
-- **Status**: Unit-covered (`bundled-plugins`, `browser-cdp`,
-  `browser-preview-tool`); full Electron journey pending
+- **Status**: Partially automated by `pnpm test:e2e:browser-element-pick`
+  (real Electron page injection, hover highlight geometry, one click, and
+  Escape) and `pnpm test:e2e:browser-element-pick-host` (the plugin's session
+  context, the published `picking` flag, and a failed navigation); the full
+  plugin-toolbar-to-composer journey remains pending.
 
 #### E2E-008c: Quiet intervals explain active work
 
@@ -10919,6 +10931,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
 | C / D / Quality — Sidebar row states | E2E-LAYOUT-sidebar-row-states |
 | E / Quality — Browser screenshot timeout recovery | E2E-BROWSER-capture-resize |
+| E / Security — Browser element picker | E2E-008b |
 | A / C / Quality — Sidebar material and settings return | E2E-LAYOUT-sidebar-settings |
 | C / Quality — Destination loading and focus | E2E-087b |
 | A / H / Quality — Renderer process crash recovery | E2E-RUNTIME-renderer-crash-recovery |

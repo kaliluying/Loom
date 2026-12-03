@@ -693,25 +693,33 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 
 #### E2E-008b：随应用打包的浏览器插件 chrome 与 CDP
 
-- **先决条件**：带随应用打包插件的打包或检出构建；带工作区 HTML 文件的 Agent
-  会话；可用 Plan 会话。
-- **步骤**：1) 确认插件页列出 `pi.browser`，已启用，不可卸载。
-  2) 打开工作面板并从插件视图启动浏览器。3) 让代理预览工作区 HTML
-  文件（`BrowserPreview`），再通过 ToolSearch `cdp` / `Browser` 做 snapshot。
-  4) 切到 Plan 并调用插件 Browser 工具。5) 禁用 `pi.browser`。
-  6) 调用 `BrowserPreview` 并点击 http(s) 对话链接。7) 从第三方或测试调用方
-  通过 `pi.browser.cdp` 发送 `Network.getAllCookies`。
-- **预期**：启动项没有宿主 Browser 行。预览打开插件视图并实时重载文件。
-  插件工具 `plugin_pi_browser_Browser` 在 ToolSearch 后可以 snapshot。Plan 拒绝
-  插件工具（`PLUGIN_DISABLED_IN_PLAN`），而 `BrowserPreview` 仍可调用。禁用后
-  隐藏视图和工具；`BrowserPreview` 报错；http(s) 芯片走 `openExternal`。Cookie
-  CDP 被拒绝。访客页边界留在插件视图内。
+- **先决条件**：带随应用打包插件的打包或检出构建；Agent 会话中有工作区 HTML
+  文件和可见页面元素；可用 Plan 会话。
+- **步骤**：1) 确认插件页列出 `pi.browser`，已启用且不可卸载。2) 关闭工作面板，
+  让代理预览工作区 HTML 文件（`BrowserPreview`），并确认 Browser 标签在可见工作面板中打开。
+  3) 保持面板可见，通过 ToolSearch `cdp` / `Browser` 执行 snapshot 和交互。4) 启用
+  **Select element**，将鼠标悬停在页面元素上并确认轮廓出现。按 Escape 确认选择模式已退出。
+  再次启用后导航到另一页面，确认选择模式退出；再启用一次，点击该元素，并确认当前会话的
+  Composer 收到一条元素标签。5) 折叠面板后继续执行 Browser snapshot、click/fill、截图和导航。
+  6) 切换到第二个会话并调用 Browser，确认它使用该会话自己的页面。7) 第二个会话可见时继续
+  对第一个会话执行 Browser 操作；重新加载 shell 并返回第一个页面。8) 在 Plan/Goal 中执行
+  只读 Browser 操作，确认修改操作仍被拒绝。9) 禁用 `pi.browser`。10) 调用
+  `BrowserPreview` 并点击 http(s) 对话链接。11) 从第三方或测试调用方通过 `pi.browser.cdp`
+  发送 `Network.getAllCookies`。
+- **预期**：启动项没有宿主 Browser 行。预览打开插件视图、显示工作面板并实时重载文件。
+  按会话归属的 Browser 操作可在后台执行，不会打开面板、借用其他页面或抢焦点。选择模式会在
+  悬停元素上显示轮廓；点击后只向当前会话报告一次元素自身的标签与类名，以及最多 60 个字符的文本，随后退出。
+  插件工具栏的按钮由宿主发布的 `picking` 状态渲染，选中、Esc 或导航都会让它熄灭。
+  Escape 和导航会退出选择模式且不触发选择。重新加载 shell 后原生页面和表单数据保留，侧栏标签可恢复。
+  ToolSearch 会激活 Browser 工具。Plan/Goal 允许 navigate/snapshot/screenshot/console，拒绝
+  click/fill/evaluate/cdp。禁用后隐藏视图和工具；`BrowserPreview` 报错；http(s) 芯片使用
+  `openExternal`。Cookie CDP 被拒绝，guest 边界保持在插件视图内。
 - **链接规格**：ADR 0170、D333、`07-plugins/03-plugin-api.md`、
   `03-runtime/03-tools-and-permissions.md`
 - **验收**：E（插件视图 + 工具）+ 安全白名单
 - **里程碑**：M5
-- **状态**：单位覆盖（`bundled-plugins`、`browser-cdp`、
-  `browser-preview-tool`）；完整 Electron 旅程待处理
+- **状态**：`pnpm test:e2e:browser-element-pick` 与 `pnpm test:e2e:browser-element-pick-host` 已部分自动化（真实 Electron 页面注入、
+  悬停高亮几何、一次点击和 Esc 取消），后者覆盖插件的会话上下文、发布的 `picking` 状态和失败导航；从插件工具栏到 Composer 的完整旅程仍待处理。
 
 #### E2E-009：UI 中可见的流式令牌
 
@@ -5893,6 +5901,7 @@ eleven-tool-round desktop paths are verified by
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
 | C / D / Quality — 侧边栏行状态 | E2E-LAYOUT-sidebar-row-states |
 | E / Quality — 浏览器截图超时恢复 | E2E-BROWSER-capture-resize |
+| E / Security — 浏览器元素选择器 | E2E-008b |
 | A / C / Quality — 侧栏材质与设置返回 | E2E-LAYOUT-sidebar-settings |
 | C / Quality — 目的页加载与焦点 | E2E-087b |
 | A / H / Quality — 渲染器进程崩溃恢复 | E2E-RUNTIME-renderer-crash-recovery |
