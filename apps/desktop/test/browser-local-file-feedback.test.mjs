@@ -74,8 +74,11 @@ test("select element toggles the picker for the visible page", async () => {
   assert.equal(armed.payload.tabId, "one");
   assert.equal(view.element("pick")["aria-pressed"], "true");
   view.callbacks.get("browser:state")({
-    url: "https://example.com/next", sessionId: "A", tabId: "one", canGoBack: true, canGoForward: false,
+    url: "https://example.com", sessionId: "A", tabId: "one", canGoBack: true, canGoForward: false, picking: true,
   });
-  assert.equal(view.element("pick")["aria-pressed"], "false");
-  assert.equal(view.calls.findLast((call) => call.name === "browser.setElementPicker").payload.armed, false);
+  assert.equal(view.element("pick")["aria-pressed"], "true", "the published state keeps the button lit");
+  view.callbacks.get("browser:state")({
+    url: "https://example.com/next", sessionId: "A", tabId: "one", canGoBack: true, canGoForward: false, picking: false,
+  });
+  assert.equal(view.element("pick")["aria-pressed"], "false", "navigation clears the button through the state");
 });

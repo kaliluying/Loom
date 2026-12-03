@@ -482,7 +482,7 @@ export class BrowserHost {
   }
 
   private stateFor(page: BrowserPage): BrowserState | null {
-    return page.state ? { ...page.state, ...this.contextFor(page) } : null;
+    return page.state ? { ...page.state, picking: page.picking, ...this.contextFor(page) } : null;
   }
 
   action(action: "back" | "forward" | "reload" | "stop", sessionId?: string, tabId?: string): void {
@@ -567,6 +567,7 @@ export class BrowserHost {
     const wc = this.requireWebContents(page);
     const seq = ++page.pickSeq;
     page.picking = armed;
+    this.publishPage(page);
     if (!armed) {
       await page.cdp.cancelElementPicker(wc);
       return;
@@ -577,10 +578,15 @@ export class BrowserHost {
       (picked) => {
         if (page.pickSeq !== seq) return;
         page.picking = false;
+        this.publishPage(page);
         if (!picked) return;
         this.deps.onElementPicked?.({ sessionId: page.sessionId, tabId: page.tabId, text: picked.text });
       },
-      () => { if (page.pickSeq === seq) page.picking = false; },
+      () => {
+        if (page.pickSeq !== seq) return;
+        page.picking = false;
+        this.publishPage(page);
+      },
     );
   }
   console(limit?: number, sessionId?: string, tabId?: string): { messages: ReturnType<BrowserCdp["console"]> } {

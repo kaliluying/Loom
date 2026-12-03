@@ -33,12 +33,13 @@ async function run(): Promise<void> {
   const panes: BrowserPane[] = [];
   let failRoots = false;
   const picked: string[] = [];
+  const states: { picking?: boolean }[] = [];
   const host = new BrowserHost({
     createPane: (onState, onOpenUrl) => { const pane = new BrowserPane(onState, onOpenUrl); panes.push(pane); return pane; },
     isPluginLoaded: () => true,
     getFileRoots: async () => { if (failRoots) throw new Error("workspace unavailable"); return []; },
     getScratchDir: () => output,
-    onState: () => {},
+    onState: (state) => states.push({ picking: state.picking }),
     onRevealView: () => {},
     onElementPicked: (event) => picked.push(event.text),
   });
@@ -63,6 +64,7 @@ async function run(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     assert.equal(await installed(), true, "the picker installs through the host");
+    assert.equal(states.at(-1)?.picking, true, "arming is published to the view");
 
     await wc.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", x: 180, y: 150, button: "none" });
     const highlight = await wc.executeJavaScript("(() => { const s = window.__loomElementPicker; return { shown: s.box.className, width: s.box.getBoundingClientRect().width }; })()");
@@ -75,6 +77,7 @@ async function run(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     assert.deepEqual(picked, ["<button#save> Save"], "the pick reaches the composer callback");
+    assert.equal(states.at(-1)?.picking, false, "the pick clears the button in the view");
 
     // A failed navigation leaves the previous document visible, so the plugin
     // view still offers the picker on a page the host no longer calls `started`.

@@ -93,4 +93,6 @@ export type BrowserState = {
   isLoading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** True while the element picker waits for a pick; the viewlights its button from this. */
+  picking?: boolean;
 };

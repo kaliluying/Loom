@@ -202,7 +202,6 @@
 
       let navigationRequest = 0;
       let displayedContext = "";
-      let displayedUrl = "";
       let navigationContext;
       const t = (key) => copy[locale]?.[key] ?? copy.en[key] ?? key;
 
@@ -241,13 +240,9 @@
           navigationRequest += 1;
           navigationContext = { sessionId: state.sessionId, tabId: state.tabId };
         }
-        const nextUrl = state?.url ?? "";
-        const urlChanged = picking && nextUrl !== displayedUrl;
-        displayedUrl = nextUrl;
-        if (picking && (contextChanged || urlChanged)) {
-          picking = false;
-          void bridge.invoke("browser.setElementPicker", { armed: false, ...navigationContext });
-        }
+        // The host owns the picker: a pick, a cancel, or a navigation clears it
+        // there, and the button follows the published state.
+        picking = state?.picking === true;
         started = Boolean(state?.url) && !state?.loadError;
         empty.hidden = started && !state?.isLoading;
         const phase = state?.loadError === "ERR_ABORTED" ? "stopped" : state?.loadError ? "failed" : state?.isLoading ? "loading" : "empty";
