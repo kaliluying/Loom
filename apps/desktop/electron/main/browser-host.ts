@@ -561,7 +561,9 @@ export class BrowserHost {
     return withCdpDeadline(page, wc, () => page.cdp.evaluate(wc, expression), "evaluate");
   }
   async setElementPicker(armed: boolean, sessionId?: string, tabId?: string): Promise<void> {
-    const page = this.currentPage(sessionId, tabId);
+    // The plugin arms the picker as soon as the tab has a URL, which is often
+    // mid-load, before `started` flips; a live guest is the real precondition.
+    const page = this.operationPage(sessionId, tabId);
     const wc = this.requireWebContents(page);
     const seq = ++page.pickSeq;
     page.picking = armed;
