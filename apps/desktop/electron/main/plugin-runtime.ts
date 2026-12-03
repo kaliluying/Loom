@@ -237,6 +237,7 @@ const HOST_API_ALLOWLIST = new Set([
   "browser.click",
   "browser.fill",
   "browser.evaluate",
+  "browser.setElementPicker",
   "browser.console",
   "net.websocket.connect",
   "net.websocket.send",
@@ -1620,6 +1621,8 @@ export class PluginRuntime {
         return this.invokeBrowser(loaded, "fill", payload);
       case "browser.evaluate":
         return this.invokeBrowser(loaded, "evaluate", payload);
+      case "browser.setElementPicker":
+        return this.invokeBrowser(loaded, "setElementPicker", payload);
       case "browser.console":
         return this.invokeBrowser(loaded, "console", payload);
       case "browser.cdp":
@@ -3962,6 +3965,9 @@ export class PluginRuntime {
         return { ok: true };
       case "evaluate":
         return api.evaluate(String(payload?.expression ?? ""));
+      case "setElementPicker":
+        await api.setElementPicker(payload?.armed === true);
+        return { ok: true };
       case "console":
         return api.console(
           typeof payload?.limit === "number" ? payload.limit : undefined,
@@ -5577,6 +5583,17 @@ export class PluginRuntime {
             ts: Date.now(),
           });
           return this.services.browser.evaluate(expression, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
+        },
+        setElementPicker: async (input: { armed?: boolean }) => {
+          this.assertPermission(loaded, "browser.cdp");
+          if (!this.services.browser) {
+            throw apiError("UNAVAILABLE", "browser host missing");
+          }
+          await this.services.browser.setElementPicker(
+            input?.armed === true,
+            this.browserSessionId(pluginId) ?? browserContext?.sessionId,
+            browserContext?.tabId,
+          );
         },
         console: (input?: number | { limit?: number }) => {
           this.assertPermission(loaded, "browser.cdp");

@@ -397,6 +397,8 @@ export const IPC = {
     browserState: "loom/browser/event/state",
     browserPreview: "loom/browser/event/preview",
     browserOpenFile: "loom/browser/event/openFile",
+    /** A picked browser element, inserted into the visible composer by the shell. */
+    browserElementPicked: "loom/browser/event/elementPicked",
     /**
      * A plugin asked the shell to show one of its own work-panel views
      * (`pi.ui.revealView`). The shell owns tabs, so it — not the plugin — decides

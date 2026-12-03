@@ -6,6 +6,8 @@
  * is recorded, and `detached` collects the WebContents the deadline handler
  * detached.
  */
+export const ELEMENT_PICK_PREFIX = "loom:element-pick:";
+
 export class BrowserCdp {
   static current = null;
 
@@ -40,6 +42,17 @@ export class BrowserCdp {
 
   evaluate(_wc, expression) {
     return this.run("evaluate", { expression });
+  }
+
+  setElementPicker(_wc, armed) {
+    this.webContents = _wc;
+    return this.run("setElementPicker", { armed });
+  }
+
+  emitConsole(text) {
+    this.webContents?.debugger.emit("message", {}, "Runtime.consoleAPICalled", {
+      args: [{ value: text }],
+    });
   }
 
   send(_wc, method, params) {

@@ -1,7 +1,7 @@
 import type { BrowserWindow, WebContents } from "electron";
 import type { BrowserState } from "@loom/shared";
 import type { BrowserPane } from "./browser-view";
-import { BrowserCdp } from "./browser-cdp";
+import { BrowserCdp, ELEMENT_PICK_PREFIX } from "./browser-cdp";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -86,6 +86,7 @@ export type BrowserHostDeps = {
   onState: (state: BrowserState) => void;
   onPresentationState?: (state: BrowserState) => void;
   onRevealView?: (sessionId: string, tabId?: string, location?: BrowserNavigateInput) => void;
+  onElementPicked?: (event: { sessionId: string; tabId: string | null; text: string }) => void;
 };
 
 type ChromeSurface = {
@@ -114,6 +115,7 @@ type BrowserPage = {
   tabId: string | null;
   pane: BrowserPane;
   cdp: BrowserCdp;
+  picking: boolean;
   state: BrowserState | null;
   started: boolean;
   navigationVersion: number;
@@ -152,6 +154,12 @@ function withCdpDeadline<T>(
   });
   return Promise.race([Promise.resolve().then(run), timedOut])
     .finally(() => { if (timeout) clearTimeout(timeout); });
+}
+
+function consolePickText(params: unknown): string | null {
+  if (!params || typeof params !== "object" || !Array.isArray((params as { args?: unknown }).args)) return null;
+  const first = (params as { args: Array<{ value?: unknown }> }).args[0];
+  return typeof first?.value === "string" ? first.value : null;
 }
 
 function captureScreenshotWithDeadline<T>(
@@ -295,7 +303,7 @@ export class BrowserHost {
     const existing = this.pages.get(key);
     if (existing) return existing;
     const page: BrowserPage = {
-      key, sessionId, tabId, cdp: new BrowserCdp(), state: null,
+      key, sessionId, tabId, cdp: new BrowserCdp(), picking: false, state: null,
       started: false, navigationVersion: 0, navigating: false,
       pane: this.deps.createPane(
         (state) => {
@@ -410,6 +418,7 @@ export class BrowserHost {
   private async navigatePage(page: BrowserPage, target: string): Promise<BrowserState | null> {
     const version = ++page.navigationVersion;
     page.navigating = true;
+    page.picking = false;
     this.locations.set(page.key, target);
     const current = () => this.pages.get(page.key) === page && page.navigationVersion === version;
     let roots: readonly string[];
@@ -554,6 +563,28 @@ export class BrowserHost {
     const page = this.currentPage(sessionId, tabId);
     const wc = this.requireWebContents(page);
     return withCdpDeadline(page, wc, () => page.cdp.evaluate(wc, expression), "evaluate");
+  }
+  async setElementPicker(armed: boolean, sessionId?: string, tabId?: string): Promise<void> {
+    const page = this.currentPage(sessionId, tabId);
+    const wc = this.requireWebContents(page);
+    await withCdpDeadline(page, wc, () => page.cdp.setElementPicker(wc, armed), "element picker");
+    page.picking = armed;
+    if (armed) this.watchElementPick(page, wc);
+  }
+  private watchElementPick(page: BrowserPage, wc: WebContents): void {
+    const onMessage = (_event: unknown, method: string, params: unknown) => {
+      if (!page.picking || method !== "Runtime.consoleAPICalled") return;
+      const text = consolePickText(params);
+      if (!text?.startsWith(ELEMENT_PICK_PREFIX)) return;
+      page.picking = false;
+      wc.debugger.off("message", onMessage);
+      this.deps.onElementPicked?.({
+        sessionId: page.sessionId,
+        tabId: page.tabId,
+        text: text.slice(ELEMENT_PICK_PREFIX.length).trim(),
+      });
+    };
+    wc.debugger.on("message", onMessage);
   }
   console(limit?: number, sessionId?: string, tabId?: string): { messages: ReturnType<BrowserCdp["console"]> } {
     const page = this.operationPage(sessionId, tabId);

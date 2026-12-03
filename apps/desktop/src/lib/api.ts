@@ -1525,6 +1525,14 @@ export const api = {
       listener(payload as BrowserState),
     );
   },
+  onBrowserElementPicked: (listener: (event: { sessionId: string; text: string }) => void) => {
+    if (!window.loom?.on) return () => undefined;
+    return window.loom.on(IPC.event.browserElementPicked, (payload) => {
+      const event = payload as { sessionId?: unknown; text?: unknown };
+      if (typeof event?.sessionId !== "string" || typeof event?.text !== "string" || !event.text.trim()) return;
+      listener({ sessionId: event.sessionId, text: event.text });
+    });
+  },
   onBrowserPreview: (
     listener: (event: {
       sessionId: string;

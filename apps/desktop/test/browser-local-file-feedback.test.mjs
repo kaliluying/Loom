@@ -58,3 +58,24 @@ for (const [locale, expected] of [
     });
   }
 }
+
+test("select element toggles the picker for the visible page", async () => {
+  const view = render("zh-CN");
+  await new Promise(setImmediate);
+  view.callbacks.get("browser:state")({
+    url: "https://example.com", sessionId: "A", tabId: "one", canGoBack: false, canGoForward: false,
+  });
+  assert.equal(view.element("pick").disabled, false);
+  assert.equal(view.element("pick").title, "选择元素");
+  view.element("pick").handlers.get("click")();
+  const armed = view.calls.findLast((call) => call.name === "browser.setElementPicker");
+  assert.equal(armed.payload.armed, true);
+  assert.equal(armed.payload.sessionId, "A");
+  assert.equal(armed.payload.tabId, "one");
+  assert.equal(view.element("pick")["aria-pressed"], "true");
+  view.callbacks.get("browser:state")({
+    url: "https://example.com/next", sessionId: "A", tabId: "one", canGoBack: true, canGoForward: false,
+  });
+  assert.equal(view.element("pick")["aria-pressed"], "false");
+  assert.equal(view.calls.findLast((call) => call.name === "browser.setElementPicker").payload.armed, false);
+});

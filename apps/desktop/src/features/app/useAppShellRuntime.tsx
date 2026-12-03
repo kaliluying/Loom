@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
 import { StartupSplash } from "../../components/StartupSplash";
 import { api } from "../../lib/api";
+import { composerDraftBridge } from "../chat/composer/plugins/draft-bridge";
 import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
 import { playNotificationChime } from "../../lib/notification-sound";
 import {
@@ -681,6 +682,14 @@ export function useAppShellRuntime() {
     // Agent-driven HTML preview: surface the browser tab when the agent
     // opens a workspace file in the embedded browser (BrowserPreview tool).
     const offBrowserState = api.onBrowserState((event) => useAppStore.getState().updateBrowserWorkPanelTab(event));
+    const offBrowserElement = api.onBrowserElementPicked((event) => {
+      if (useAppStore.getState().activeSessionId !== event.sessionId) return;
+      try {
+        composerDraftBridge.insertText(` ${event.text.replace(/\s+/g, " ").trim()} `);
+      } catch {
+        // The composer is absent on home. Drop the pick instead of surfacing it.
+      }
+    });
     const offBrowserPreview = api.onBrowserPreview((event) => {
       const state = useAppStore.getState();
       if (event.revealOnly) {
@@ -937,6 +946,7 @@ export function useAppShellRuntime() {
       offBrowserPreview();
       offBrowserOpenFile();
       offBrowserState();
+      offBrowserElement();
       offPluginViewReveal();
       offHostStatus();
       offNotificationChanged();

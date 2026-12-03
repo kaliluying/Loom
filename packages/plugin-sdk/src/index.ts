@@ -1612,6 +1612,7 @@ export type PluginHostApi = {
     click: (input: { uid: string }) => Promise<void>;
     fill: (input: { uid: string; text: string }) => Promise<void>;
     evaluate: (input: { expression: string }) => Promise<unknown>;
+    setElementPicker: (input: { armed: boolean }) => Promise<void>;
     console: (input?: { limit?: number }) => Promise<{ messages: unknown[] }>;
     cdp: (input: { method: string; params?: unknown }) => Promise<unknown>;
   };
