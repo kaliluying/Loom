@@ -132,6 +132,11 @@ test("the browser service forwards element picking to the host", () => {
   assert.match(services, /setElementPicker: \(armed, sessionId, tabId\) => browserHost\.setElementPicker\(armed, sessionId, tabId\)/);
 });
 
+test("the panel arm hands the picker state to the host api shape", () => {
+  const runtime = readFileSync(resolve("electron/main/plugin-runtime.ts"), "utf8");
+  assert.match(runtime, /case "setElementPicker":\s*\n\s*await api\.setElementPicker\(\{ armed: payload\?\.armed === true \}\);/);
+});
+
 test("a picked element is inserted only for the visible session", () => {
   const shell = readFileSync(resolve("src/features/app/useAppShellRuntime.tsx"), "utf8");
   assert.match(shell, /onBrowserElementPicked\(\(event\) => \{[\s\S]*activeSessionId !== event\.sessionId[\s\S]*try \{[\s\S]*composerDraftBridge\.insertText\(` \$\{event\.text\.replace\(\/\\s\+\/g, " "\)\.trim\(\)\} `\)/);

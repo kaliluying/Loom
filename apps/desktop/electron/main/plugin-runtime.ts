@@ -3966,7 +3966,7 @@ export class PluginRuntime {
       case "evaluate":
         return api.evaluate(String(payload?.expression ?? ""));
       case "setElementPicker":
-        await api.setElementPicker(payload?.armed === true);
+        await api.setElementPicker({ armed: payload?.armed === true });
         return { ok: true };
       case "console":
         return api.console(
