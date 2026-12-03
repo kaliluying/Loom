@@ -41,11 +41,16 @@ function fakeClock(t) {
   };
 }
 
-function harness() {
+function harness(extra = {}) {
   const roots = [], loads = [];
   const createPane = (onState) => {
     let state = null;
-    const wc = { isDestroyed: () => false };
+    const wc = { isDestroyed: () => false, debugger: {
+      handler: null,
+      on(_name, handler) { this.handler = handler; },
+      off() { this.handler = null; },
+      emit(_event, sender, method, params) { this.handler?.(sender, method, params); },
+    } };
     const pane = {
       visible: false, disposed: false,
       setWindow: () => {}, setBounds: () => {},
@@ -75,6 +80,7 @@ function harness() {
     },
     onState: () => {},
     onRevealView: () => {},
+    ...extra,
   });
   host.setChromeSurface({
     pluginId: "pi.browser", viewId: "browser", visible: true,
@@ -101,6 +107,16 @@ test("a hung snapshot is rejected by the deadline and detaches the debugger sess
   clock.advance(30_000);
   await pending;
   assert.equal(cdp.detached.length, 1, "timeout recovery detaches the debugger session");
+});
+
+test("element picker arms the current page and reports one picked element", async () => {
+  const picked = [];
+  const h = harness({ onElementPicked: (event) => picked.push(event) });
+  await open(h, "A", "one", "a.html");
+  await h.host.setElementPicker(true);
+  assert.equal(BrowserCdp.current.calls.at(-1), "setElementPicker");
+  BrowserCdp.current.emitConsole("loom:element-pick:<button#save> Save");
+  assert.deepEqual(picked, [{ sessionId: "A", tabId: "one", text: "<button#save> Save" }]);
 });
 
 test("click, fill and evaluate share the same deadline", async (t) => {

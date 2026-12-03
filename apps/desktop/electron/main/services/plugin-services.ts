@@ -713,6 +713,7 @@ export function createPluginServices({
     onPresentationState: emitBrowserPresentationState,
     onRevealView: (sessionId, tabId, location) =>
       sendToRenderer(IPC.event.browserPreview, { sessionId, tabId, ...(location ?? { revealOnly: true }) }),
+    onElementPicked: (event) => sendToRenderer(IPC.event.browserElementPicked, event),
   });
   pluginViews.onSurface = (surface) => {
     browserHost.setChromeSurface(surface);

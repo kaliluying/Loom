@@ -342,6 +342,19 @@ export class BrowserCdp {
     });
   }
 
+  /**
+   * Arm or clear the in-page element picker. The page reports one click
+   * through `console`; the host reads that line and clears the picker.
+   */
+  async setElementPicker(wc: WebContents, armed: boolean): Promise<void> {
+    await this.attach(wc);
+    await wc.debugger.sendCommand("Runtime.evaluate", {
+      expression: armed ? INSTALL_ELEMENT_PICKER : REMOVE_ELEMENT_PICKER,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+  }
+
   async evaluate(wc: WebContents, expression: string): Promise<unknown> {
     await this.attach(wc);
     const result = (await wc.debugger.sendCommand("Runtime.evaluate", {
@@ -386,3 +399,58 @@ export class BrowserCdp {
     return id;
   }
 }
+
+/** Marker the page console uses so the host can tell a pick from page logs. */
+export const ELEMENT_PICK_PREFIX = "loom:element-pick:";
+
+const CLEAR_ELEMENT_PICKER = `
+  const current = window.__loomElementPicker;
+  if (current) {
+    current.overlay.remove();
+    document.removeEventListener("mousemove", current.move, true);
+    document.removeEventListener("click", current.click, true);
+    document.removeEventListener("keydown", current.key, true);
+    delete window.__loomElementPicker;
+  }`;
+
+const REMOVE_ELEMENT_PICKER = `(() => {${CLEAR_ELEMENT_PICKER}})()`;
+
+const INSTALL_ELEMENT_PICKER = `(() => {
+  ${CLEAR_ELEMENT_PICKER}
+  const overlay = document.createElement("div");
+  overlay.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #1a73e8;background:rgba(26,115,232,0.15);display:none";
+  document.documentElement.append(overlay);
+  const label = (element) => {
+    const tag = element.tagName.toLowerCase();
+    const id = element.id ? "#" + element.id : "";
+    const text = (element.innerText || element.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 80);
+    return "<" + tag + id + ">" + (text ? " " + text : "");
+  };
+  const move = (event) => {
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    if (!element || element === overlay) { overlay.style.display = "none"; return; }
+    const rect = element.getBoundingClientRect();
+    overlay.style.display = "block";
+    overlay.style.left = rect.left + "px";
+    overlay.style.top = rect.top + "px";
+    overlay.style.width = rect.width + "px";
+    overlay.style.height = rect.height + "px";
+  };
+  const click = (event) => {
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    event.preventDefault();
+    event.stopPropagation();
+    if (element && element !== overlay) console.info(${JSON.stringify(ELEMENT_PICK_PREFIX)} + label(element));
+    ${CLEAR_ELEMENT_PICKER}
+  };
+  const key = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    ${CLEAR_ELEMENT_PICKER}
+  };
+  const current = { overlay, move, click, key };
+  window.__loomElementPicker = current;
+  document.addEventListener("mousemove", move, true);
+  document.addEventListener("click", click, true);
+  document.addEventListener("keydown", key, true);
+})()`;

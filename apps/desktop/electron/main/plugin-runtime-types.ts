@@ -363,6 +363,7 @@ export type PluginHostServices = {
     click: (uid: string, sessionId?: string, tabId?: string) => Promise<void>;
     fill: (uid: string, text: string, sessionId?: string, tabId?: string) => Promise<void>;
     evaluate: (expression: string, sessionId?: string, tabId?: string) => Promise<unknown>;
+    setElementPicker: (armed: boolean, sessionId?: string, tabId?: string) => Promise<void>;
     console: (limit?: number, sessionId?: string, tabId?: string) => unknown;
     cdp: (method: string, params?: unknown, sessionId?: string, tabId?: string) => Promise<unknown>;
   };

@@ -127,6 +127,11 @@ test("in-flight tool.execute session survives the child host-api round trip", ()
   assert.match(runtimeSource, /this\.browserSessionId\(pluginId\)/);
 });
 
+test("a picked element is inserted only for the visible session", () => {
+  const shell = readFileSync(resolve("src/features/app/useAppShellRuntime.tsx"), "utf8");
+  assert.match(shell, /onBrowserElementPicked\(\(event\) => \{[\s\S]*activeSessionId !== event\.sessionId[\s\S]*try \{[\s\S]*composerDraftBridge\.insertText\(` \$\{event\.text\.replace\(\/\\s\+\/g, " "\)\.trim\(\)\} `\)/);
+});
+
 test("legacy renderer browser IPC cannot place an unclamped guest", () => {
   const bounds = mainSource.slice(mainSource.indexOf("IPC.invoke.browserSetBounds"));
   const body = bounds.slice(0, bounds.indexOf("\n  handle("));

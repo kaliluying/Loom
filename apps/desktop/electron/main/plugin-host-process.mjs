@@ -421,6 +421,7 @@ function buildApi() {
       click: (input) => call("browser.click", [input]),
       fill: (input) => call("browser.fill", [input]),
       evaluate: (input) => call("browser.evaluate", [input]),
+      setElementPicker: (input) => call("browser.setElementPicker", [input]),
       console: (input) => call("browser.console", [input ?? {}]),
       cdp: (input) => call("browser.cdp", [input]),
     },
