@@ -6,8 +6,6 @@
  * is recorded, and `detached` collects the WebContents the deadline handler
  * detached.
  */
-export const ELEMENT_PICK_PREFIX = "loom:element-pick:";
-
 export class BrowserCdp {
   static current = null;
 
@@ -44,15 +42,22 @@ export class BrowserCdp {
     return this.run("evaluate", { expression });
   }
 
-  setElementPicker(_wc, armed) {
+  pickElement(_wc) {
     this.webContents = _wc;
-    return this.run("setElementPicker", { armed });
+    this.calls.push("pickElement");
+    if (this.hang.has("pickElement")) return new Promise(() => {});
+    return new Promise((resolve) => { this.settlePick = resolve; });
   }
 
-  emitConsole(text) {
-    this.webContents?.debugger.emit("message", {}, "Runtime.consoleAPICalled", {
-      args: [{ value: text }],
-    });
+  cancelElementPicker(_wc) {
+    this.calls.push("cancelElementPicker");
+    return Promise.resolve();
+  }
+
+  /** Resolve the pending pick the way the page script does. */
+  pick(picked) {
+    this.settlePick?.(picked);
+    this.settlePick = null;
   }
 
   send(_wc, method, params) {

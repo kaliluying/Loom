@@ -343,22 +343,44 @@ export class BrowserCdp {
   }
 
   /**
-   * Arm or clear the in-page element picker. The page reports one click
-   * through `console`; the host reads that line and clears the picker.
+   * Arm the in-page element picker and wait for one pick. The page resolves the
+   * promise it installs, so the caller gets the element directly instead of
+   * sniffing the console; Escape or `cancelElementPicker` resolves `null`, and
+   * navigating away drops the page context, which rejects here.
    */
-  async setElementPicker(wc: WebContents, armed: boolean): Promise<void> {
+  async pickElement(wc: WebContents): Promise<PickedElement | null> {
     await this.attach(wc);
+    const value = await this.runScript(wc, ELEMENT_PICKER_SCRIPT);
+    if (typeof value !== "string") return null;
+    const payload = JSON.parse(value) as Pick<PickedElement, "selector" | "tag" | "text"> & { cancelled?: boolean };
+    if (payload.cancelled) return null;
+    const head = payload.selector.startsWith("#") ? payload.tag + payload.selector : payload.selector;
+    const text = payload.text ? ` ${payload.text}` : "";
+    return { selector: payload.selector, tag: payload.tag, text: `<${head}>${text}` };
+  }
+
+  /** Dismiss an armed picker without picking; the pending `pickElement` resolves null. */
+  async cancelElementPicker(wc: WebContents): Promise<void> {
+    await this.attach(wc);
+    await this.runScript(wc, CANCEL_ELEMENT_PICKER);
+  }
+
+  private async runScript(wc: WebContents, expression: string): Promise<unknown> {
     const result = (await wc.debugger.sendCommand("Runtime.evaluate", {
-      expression: armed ? INSTALL_ELEMENT_PICKER : REMOVE_ELEMENT_PICKER,
+      expression,
       returnByValue: true,
       awaitPromise: true,
-    })) as { exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    })) as {
+      result?: { value?: unknown };
+      exceptionDetails?: { text?: string; exception?: { description?: string } };
+    };
     if (result.exceptionDetails) {
       throw Object.assign(
         new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "element picker failed"),
         { code: "TOOL_FAILED" },
       );
     }
+    return result.result?.value;
   }
 
   async evaluate(wc: WebContents, expression: string): Promise<unknown> {
@@ -406,58 +428,83 @@ export class BrowserCdp {
   }
 }
 
-/** Marker the page console uses so the host can tell a pick from page logs. */
-export const ELEMENT_PICK_PREFIX = "loom:element-pick:";
+/** One element the page picker resolved, formatted for the chat composer. */
+export interface PickedElement {
+  selector: string;
+  tag: string;
+  text: string;
+}
 
-const CLEAR_ELEMENT_PICKER = `
-  const current = window.__loomElementPicker;
-  if (current) {
-    current.overlay.remove();
-    document.removeEventListener("mousemove", current.move, true);
-    document.removeEventListener("click", current.click, true);
-    document.removeEventListener("keydown", current.key, true);
-    delete window.__loomElementPicker;
-  }`;
+const CANCEL_ELEMENT_PICKER = `(() => { window.__loomElementPicker?.cancel(); })()`;
 
-const REMOVE_ELEMENT_PICKER = `(() => {${CLEAR_ELEMENT_PICKER}})()`;
-
-const INSTALL_ELEMENT_PICKER = `(() => {
-  ${CLEAR_ELEMENT_PICKER}
-  const overlay = document.createElement("div");
-  overlay.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #1a73e8;background:rgba(26,115,232,0.15);display:none";
-  (document.body ?? document.documentElement).append(overlay);
-  const label = (element) => {
-    const tag = element.tagName.toLowerCase();
-    const id = element.id ? "#" + element.id : "";
-    const text = (element.innerText || element.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 80);
-    return "<" + tag + id + ">" + (text ? " " + text : "");
-  };
-  const move = (event) => {
-    const element = document.elementFromPoint(event.clientX, event.clientY);
-    if (!element || element === overlay) { overlay.style.display = "none"; return; }
-    const rect = element.getBoundingClientRect();
-    overlay.style.display = "block";
-    overlay.style.left = rect.left + "px";
-    overlay.style.top = rect.top + "px";
-    overlay.style.width = rect.width + "px";
-    overlay.style.height = rect.height + "px";
-  };
-  const click = (event) => {
-    const element = document.elementFromPoint(event.clientX, event.clientY);
-    event.preventDefault();
-    event.stopPropagation();
-    if (element && element !== overlay) console.info(${JSON.stringify(ELEMENT_PICK_PREFIX)} + label(element));
-    ${CLEAR_ELEMENT_PICKER}
-  };
-  const key = (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    ${CLEAR_ELEMENT_PICKER}
-  };
-  const state = { overlay, move, click, key };
-  window.__loomElementPicker = state;
-  document.addEventListener("mousemove", move, true);
-  document.addEventListener("click", click, true);
-  document.addEventListener("keydown", key, true);
-  return true;
+const ELEMENT_PICKER_SCRIPT = `(() => {
+  window.__loomElementPicker?.cancel();
+  return new Promise((resolve) => {
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+    const root = host.attachShadow({ mode: "closed" });
+    root.innerHTML = "<style>.box{position:fixed;display:none;box-sizing:border-box;border:2px solid #1a73e8;border-radius:2px;background:rgba(26,115,232,.15);transition:all .06s ease-out}.box.on{display:block}</style><div class='box'></div>";
+    (document.body ?? document.documentElement).append(host);
+    const box = root.querySelector(".box");
+    const escape = (value) => (window.CSS?.escape ? CSS.escape(value) : value.replace(/[^\\w-]/g, "_"));
+    const selectorOf = (element) => {
+      const parts = [];
+      let node = element;
+      while (node && node.nodeType === 1 && parts.length < 4) {
+        if (node.id) { parts.unshift("#" + escape(node.id)); break; }
+        let part = node.tagName.toLowerCase();
+        const classes = [...node.classList].filter((name) => /^[a-zA-Z_][\\w-]*$/.test(name)).slice(0, 2);
+        if (classes.length > 0) part += "." + classes.join(".");
+        const parent = node.parentElement;
+        if (parent) {
+          const siblings = [...parent.children].filter((child) => child.tagName === node.tagName);
+          if (siblings.length > 1) part += ":nth-of-type(" + (siblings.indexOf(node) + 1) + ")";
+        }
+        parts.unshift(part);
+        node = parent;
+      }
+      return parts.join(" > ");
+    };
+    const listeners = [];
+    const finish = (payload) => {
+      for (const [name, handler] of listeners) document.removeEventListener(name, handler, true);
+      host.remove();
+      delete window.__loomElementPicker;
+      resolve(JSON.stringify(payload));
+    };
+    // Capture phase: a click must select the element, never activate the page.
+    const swallow = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+    const move = (event) => {
+      const element = event.target?.nodeType === 1 ? event.target : null;
+      if (!element || element === document.documentElement) { box.classList.remove("on"); return; }
+      const rect = element.getBoundingClientRect();
+      box.classList.add("on");
+      box.style.left = rect.left + "px";
+      box.style.top = rect.top + "px";
+      box.style.width = rect.width + "px";
+      box.style.height = rect.height + "px";
+    };
+    const click = (event) => {
+      swallow(event);
+      const element = event.target?.nodeType === 1 ? event.target : null;
+      if (!element) return;
+      finish({
+        selector: selectorOf(element),
+        tag: element.tagName.toLowerCase(),
+        text: (element.innerText || element.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ").slice(0, 80),
+      });
+    };
+    const key = (event) => {
+      if (event.key !== "Escape") return;
+      swallow(event);
+      finish({ cancelled: true });
+    };
+    listeners.push(
+      ["mousemove", move], ["click", click], ["keydown", key],
+      ["mousedown", swallow], ["mouseup", swallow],
+      ["pointerdown", swallow], ["pointerup", swallow],
+    );
+    for (const [name, handler] of listeners) document.addEventListener(name, handler, true);
+    window.__loomElementPicker = { box, cancel: () => finish({ cancelled: true }) };
+  });
 })()`;

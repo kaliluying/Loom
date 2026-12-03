@@ -114,9 +114,24 @@ test("element picker arms the current page and reports one picked element", asyn
   const h = harness({ onElementPicked: (event) => picked.push(event) });
   await open(h, "A", "one", "a.html");
   await h.host.setElementPicker(true);
-  assert.equal(BrowserCdp.current.calls.at(-1), "setElementPicker");
-  BrowserCdp.current.emitConsole("loom:element-pick:<button#save> Save");
+  assert.equal(BrowserCdp.current.calls.at(-1), "pickElement");
+  BrowserCdp.current.pick({ selector: "#save", tag: "button", text: "<button#save> Save" });
+  await new Promise(setImmediate);
   assert.deepEqual(picked, [{ sessionId: "A", tabId: "one", text: "<button#save> Save" }]);
+});
+
+test("a disarmed or superseded pick never reaches the composer", async () => {
+  const picked = [];
+  const h = harness({ onElementPicked: (event) => picked.push(event) });
+  await open(h, "A", "one", "a.html");
+  const cdp = BrowserCdp.current;
+  await h.host.setElementPicker(true);
+  const first = cdp.settlePick;
+  await h.host.setElementPicker(false);
+  first?.({ selector: "#save", tag: "button", text: "<button#save> Save" });
+  await new Promise(setImmediate);
+  assert.deepEqual(picked, [], "an escaped pick stays out of the composer");
+  assert.equal(cdp.calls.at(-1), "cancelElementPicker");
 });
 
 test("click, fill and evaluate share the same deadline", async (t) => {
