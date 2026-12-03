@@ -348,11 +348,17 @@ export class BrowserCdp {
    */
   async setElementPicker(wc: WebContents, armed: boolean): Promise<void> {
     await this.attach(wc);
-    await wc.debugger.sendCommand("Runtime.evaluate", {
+    const result = (await wc.debugger.sendCommand("Runtime.evaluate", {
       expression: armed ? INSTALL_ELEMENT_PICKER : REMOVE_ELEMENT_PICKER,
       returnByValue: true,
       awaitPromise: true,
-    });
+    })) as { exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    if (result.exceptionDetails) {
+      throw Object.assign(
+        new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "element picker failed"),
+        { code: "TOOL_FAILED" },
+      );
+    }
   }
 
   async evaluate(wc: WebContents, expression: string): Promise<unknown> {
@@ -419,7 +425,7 @@ const INSTALL_ELEMENT_PICKER = `(() => {
   ${CLEAR_ELEMENT_PICKER}
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #1a73e8;background:rgba(26,115,232,0.15);display:none";
-  document.documentElement.append(overlay);
+  (document.body ?? document.documentElement).append(overlay);
   const label = (element) => {
     const tag = element.tagName.toLowerCase();
     const id = element.id ? "#" + element.id : "";
@@ -448,9 +454,10 @@ const INSTALL_ELEMENT_PICKER = `(() => {
     event.preventDefault();
     ${CLEAR_ELEMENT_PICKER}
   };
-  const current = { overlay, move, click, key };
-  window.__loomElementPicker = current;
+  const state = { overlay, move, click, key };
+  window.__loomElementPicker = state;
   document.addEventListener("mousemove", move, true);
   document.addEventListener("click", click, true);
   document.addEventListener("keydown", key, true);
+  return true;
 })()`;
