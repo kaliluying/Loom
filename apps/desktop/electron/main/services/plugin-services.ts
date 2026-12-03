@@ -809,6 +809,7 @@ export function createPluginServices({
       click: (uid, sessionId, tabId) => browserHost.click(uid, sessionId, tabId),
       fill: (uid, text, sessionId, tabId) => browserHost.fill(uid, text, sessionId, tabId),
       evaluate: (expression, sessionId, tabId) => browserHost.evaluate(expression, sessionId, tabId),
+      setElementPicker: (armed, sessionId, tabId) => browserHost.setElementPicker(armed, sessionId, tabId),
       console: (limit, sessionId, tabId) => browserHost.console(limit, sessionId, tabId),
       cdp: (method, params, sessionId, tabId) => browserHost.cdpCommand(method, params, sessionId, tabId),
     },
