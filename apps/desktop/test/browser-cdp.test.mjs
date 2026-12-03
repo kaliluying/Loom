@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { draftText } from "../electron/main/browser-cdp.ts";
 
 const cdpSource = readFileSync(
   resolve("electron/main/browser-cdp.ts"),
@@ -130,6 +131,20 @@ test("in-flight tool.execute session survives the child host-api round trip", ()
 test("the browser service forwards element picking to the host", () => {
   const services = readFileSync(resolve("electron/main/services/plugin-services.ts"), "utf8");
   assert.match(services, /setElementPicker: \(armed, sessionId, tabId\) => browserHost\.setElementPicker\(armed, sessionId, tabId\)/);
+});
+
+test("a picked element reaches the composer as one short line", () => {
+  const deep = {
+    tag: "h3",
+    selector: "article.markdown-body.entry-content > div:nth-of-type(1) > div.markdown-heading:nth-of-type(2) > h3.heading-element",
+    text: "A local-first, modular desktop workspace for AI agents and the team that runs it",
+  };
+  assert.equal(
+    draftText(deep),
+    "<h3.heading-element> A local-first, modular desktop workspace for AI agents and t…",
+  );
+  assert.equal(draftText({ tag: "button", selector: "body > #save", text: "Save" }), "<button#save> Save");
+  assert.equal(draftText({ tag: "div", selector: "div", text: "   " }), "<div>");
 });
 
 test("the panel arm hands the picker state to the host api shape", () => {

@@ -354,9 +354,7 @@ export class BrowserCdp {
     if (typeof value !== "string") return null;
     const payload = JSON.parse(value) as Pick<PickedElement, "selector" | "tag" | "text"> & { cancelled?: boolean };
     if (payload.cancelled) return null;
-    const head = payload.selector.startsWith("#") ? payload.tag + payload.selector : payload.selector;
-    const text = payload.text ? ` ${payload.text}` : "";
-    return { selector: payload.selector, tag: payload.tag, text: `<${head}>${text}` };
+    return { selector: payload.selector, tag: payload.tag, text: draftText(payload) };
   }
 
   /** Dismiss an armed picker without picking; the pending `pickElement` resolves null. */
@@ -443,7 +441,7 @@ const ELEMENT_PICKER_SCRIPT = `(() => {
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
     const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = "<style>.box{position:fixed;display:none;box-sizing:border-box;border:2px solid #1a73e8;border-radius:2px;background:rgba(26,115,232,.15);transition:all .06s ease-out}.box.on{display:block}</style><div class='box'></div>";
+    root.innerHTML = "<style>.box{position:fixed;display:none;box-sizing:border-box;border:2px solid rgba(255,255,255,.95);border-radius:4px;background:rgba(255,255,255,.12);box-shadow:0 0 0 1px rgba(0,0,0,.45),0 6px 20px rgba(0,0,0,.22);transition:left .08s ease-out,top .08s ease-out,width .08s ease-out,height .08s ease-out}.box.on{display:block}</style><div class='box'></div>";
     (document.body ?? document.documentElement).append(host);
     const box = root.querySelector(".box");
     const escape = (value) => (window.CSS?.escape ? CSS.escape(value) : value.replace(/[^\\w-]/g, "_"));
@@ -508,3 +506,18 @@ const ELEMENT_PICKER_SCRIPT = `(() => {
     window.__loomElementPicker = { box, cancel: () => finish({ cancelled: true }) };
   });
 })()`;
+
+/**
+ * What lands in the composer: the element's own tag and classes, plus the
+ * start of its text. The full ancestor path stays on `selector` for callers
+ * that need it, but in a draft it buries the message under noise.
+ */
+export const ELEMENT_PICK_TEXT_LIMIT = 60;
+
+export function draftText(picked: { selector: string; tag: string; text: string }): string {
+  const own = picked.selector.split(" > ").pop() ?? picked.selector;
+  const head = own.startsWith("#") ? picked.tag + own : own;
+  const snippet = picked.text.trim().replace(/\s+/g, " ");
+  const text = snippet.length > ELEMENT_PICK_TEXT_LIMIT ? `${snippet.slice(0, ELEMENT_PICK_TEXT_LIMIT).trimEnd()}…` : snippet;
+  return text ? `<${head}> ${text}` : `<${head}>`;
+}
