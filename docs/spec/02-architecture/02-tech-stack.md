@@ -26,7 +26,7 @@
 | Node runtime | Node.js | `>= 22.19` | pi requirement |
 | DB | SQLite | Python Host via `sqlite3` | sessions/settings |
 | Packaging | electron-builder | stable | macOS arm64 and Intel x64, and Linux x64 and arm64 release lanes |
-| Package manager | pnpm | 12.8.1 | JS monorepo |
+| Package manager | pnpm | 12.26.0 | JS monorepo |
 | Lint/test | Biome + Vitest + Node tests + pytest | locked workspace tools | JS and Python Host quality |
 | Schema (TS) | typebox | frozen (D011) | shared contracts |
 | i18n | i18next + react-i18next | frozen (D012) | English source locale |
