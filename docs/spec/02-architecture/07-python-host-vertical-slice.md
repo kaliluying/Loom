@@ -13,10 +13,12 @@ Windows desktop path is unsupported; the Python Host is shipped only for the
 supported macOS/Linux Desktop path.
 The Python Host owns its SQLite database and opens only
 `python-host/host.sqlite`. Supported Python schemas upgrade in place. The
-current schema, v19, adds and backfills `turn_messages.search_text`; v18 retired
-the old import bookkeeping. A data-root `pi.sqlite`, its transcripts, and
+current schema, v20, adds nullable `providers.owner_plugin_id` and its partial
+index so plugin-declared providers materialize as plugin-owned rows (ADR 0259);
+v19 added and backfilled `turn_messages.search_text`, and v18 retired the old
+import bookkeeping. A data-root `pi.sqlite`, its transcripts, and
 legacy secret files are ignored and left untouched. Unknown schema versions,
-databases with unrelated tables, and v19 databases with residual retired
+databases with unrelated tables, and v20 databases with residual retired
 migration metadata are rejected before schema writes. The SQLite schema version
 is independent of gRPC negotiation (v1) and the shared application protocol (v11).
 

@@ -1218,6 +1218,24 @@ export class PluginRuntime {
     // declared shortcut whose command was never registered is reported and
     // skipped rather than held against a command that cannot run.
     this.registerDeclaredShortcuts(loaded);
+    // ADR 0259: every load re-reads the declaration, so an edited manifest is
+    // reflected without a restart. A failed sync is a warning, not a load error.
+    await this.services
+      .syncProviderDeclarations?.({
+        pluginId: manifest.id,
+        declarations: (manifest.contributes?.providers ?? []) as PluginProviderContrib[],
+        enabled: true,
+      })
+      .catch((error: unknown) => {
+        this.services.audit?.({
+          pluginId: manifest.id,
+          api: "plugin.providers.sync.error",
+          ok: false,
+          errorCode: "PROVIDER_SYNC_FAILED",
+          ts: Date.now(),
+          data: { message: error instanceof Error ? error.message : String(error) },
+        });
+      });
     this.services.audit?.({
       pluginId: manifest.id,
       api: "plugin.load.success",
@@ -1270,6 +1288,13 @@ export class PluginRuntime {
       this.devPlugins.delete(pluginId);
     }
     await this.services.closePanel(pluginId);
+    // Disabling keeps the rows (rows follow the declaration, enabled 0); only
+    // uninstall removes them, so the plugin id is all that is needed here.
+    await this.services.syncProviderDeclarations?.({
+      pluginId,
+      declarations: (loaded?.manifest.contributes?.providers ?? []) as PluginProviderContrib[],
+      enabled: false,
+    }).catch(() => undefined);
     this.services.migration?.revokeConsent?.(pluginId);
     this.services.onPluginUnload?.(pluginId);
     if (loaded) {

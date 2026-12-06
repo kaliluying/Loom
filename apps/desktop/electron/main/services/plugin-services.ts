@@ -768,6 +768,33 @@ export function createPluginServices({
     getWorkspacePathForSession: (sessionId) => sessionProjects.get(sessionId) ?? null,
     agentExtensionsChanged: () =>
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
+    /**
+     * ADR 0259: the plugin declares, the Host owns the row. A plugin provider
+     * therefore appears in Settings and resolves like any other provider.
+     */
+    syncProviderDeclarations: async ({ pluginId, declarations, enabled, deleteAll }) => {
+      const host = getHost();
+      if (!host) return;
+      await host.call("providers.syncPluginProviders", {
+        pluginId,
+        enabled,
+        deleteAll: deleteAll === true,
+        providers: declarations.map((provider) => ({
+          id: provider.id,
+          name: provider.name,
+          vendorKey: provider.vendorKey ?? "custom",
+          baseUrl: provider.baseUrl ?? "",
+          apiStyle: provider.apiStyle ?? "",
+          authKind:
+            provider.authKind === "oauth"
+              ? "oauth"
+              : provider.authKind === "none"
+                ? "none"
+                : "api_key_and_base_url",
+          modelsJson: JSON.stringify(provider.models ?? []),
+        })),
+      });
+    },
     /** `pi.session.getActive`: the selected session as the shell shows it. */
     getActiveSession: () => pluginSession.snapshot(),
     /**

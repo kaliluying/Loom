@@ -437,6 +437,21 @@ export function registerPluginIpc({
     plugins.purgePluginData?.(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
     const res = await host.call("plugins.uninstall", { id });
+    // ADR 0259: the rows follow the declaration, so an uninstalled plugin takes
+    // its provider rows and their credentials with it.
+    await host
+      .call("providers.syncPluginProviders", {
+        pluginId: id,
+        enabled: false,
+        deleteAll: true,
+        providers: [],
+      })
+      .catch((error: unknown) => {
+        logger.app("plugin", "warn", "plugin.providers.sync.error", {
+          pluginId: id,
+          data: { message: error instanceof Error ? error.message : String(error) },
+        });
+      });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "uninstall", pluginId: id });
     return res;
   });

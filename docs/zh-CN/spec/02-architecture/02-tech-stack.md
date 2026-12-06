@@ -28,7 +28,7 @@
 | Node 运行时 | Node.js | `>= 22.19` | 圆周率要求 |
 | 数据库 | SQLite | Python Host 通过 `sqlite3` | sessions/settings |
 | 包装 | 电子制造商 | 稳定 | macOS arm64、Intel x64 及 Linux x64、arm64 发布通道 |
-| 包管理器 | PNPM | 12.8.1 | JS 单一仓库 |
+| 包管理器 | PNPM | 12.26.0 | JS 单一仓库 |
 | Lint/test | Biome + Vitest + Node tests + pytest | 锁定的工作区工具 | JavaScript 与 Python Host 质量 |
 | 架构 (TS) | 打字机 | 冷冻（D011） | 共享合约 |
 | 国际化 | i18next + 反应-i18next | 冷冻 (D012) | 英语源语言环境 |
@@ -45,7 +45,7 @@
 Python Host 是受支持 macOS/Linux 桌面版唯一的本地特权 Host，独占 SQLite、工作区能力、权限、插件和 Host RPC。
 Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其数据导入。当前程序只打开
 `python-host/host.sqlite`；数据根目录下的 `pi.sqlite` 和旧转录会被忽略并保持不变。
-已有 Python Host schema 会原地升级到 v19。
+已有 Python Host schema 会原地升级到 v20。
 
 ## 4. 为什么将 pi 保留在 Node/TS 中
 

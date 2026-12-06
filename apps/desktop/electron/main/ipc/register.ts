@@ -389,6 +389,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       return loaded;
     },
     runCommand: async (input) => {
+      if (pythonReadTurn) return pythonReadTurn.runExtensionCommand(input);
       const currentSidecar = getSidecar();
       if (!currentSidecar) throw new Error("agent sidecar unavailable");
       return currentSidecar.call<{ handled: boolean }>("extensions.command.run", input);

@@ -608,6 +608,12 @@ async function handle(method: string, params: any): Promise<unknown> {
       }
       return runtime.resolveAskTool(params as AskToolResolution);
     }
+    case "runtime.ensure": {
+      // Extension commands run outside a turn, so Main creates the runtime
+      // without a prompt (spec 16 §8).
+      await runtimeFor(params as RuntimeParams, "");
+      return { ok: true };
+    }
     case "extensions.command.run": {
       const sessionId = String(params.sessionId ?? "");
       const runtime = runtimes.get(sessionId);

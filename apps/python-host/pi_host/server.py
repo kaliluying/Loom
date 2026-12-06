@@ -228,6 +228,8 @@ def _provider_message(provider: dict[str, Any]) -> host_pb2.ProviderRecord:
         enabled=bool(provider.get("enabled", True)),
         created_at_ms=int(provider.get("created_at_ms") or 0),
         updated_at_ms=int(provider.get("updated_at_ms") or 0),
+        owner_plugin_id=str(provider.get("owner_plugin_id") or ""),
+        has_oauth=bool(provider.get("has_oauth", False)),
     )
 
 
@@ -1376,12 +1378,48 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except ValueError as error:
+            if str(error).startswith("PROVIDER_OWNED_BY_PLUGIN"):
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
     async def DeleteProvider(self, request, context):
         await self._authorize(context)
-        ok = self._store.delete_provider(request.id)
+        try:
+            ok = self._store.delete_provider(request.id)
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
         return host_pb2.DeleteProviderResponse(ok=ok)
+
+    async def SyncPluginProviders(self, request, context):
+        await self._authorize(context)
+        declarations: list[dict[str, Any]] = []
+        for entry in request.providers:
+            declarations.append(
+                {
+                    "id": entry.id,
+                    "name": entry.name,
+                    "vendor_key": entry.vendor_key,
+                    "base_url": entry.base_url,
+                    "api_style": entry.api_style,
+                    "auth_kind": entry.auth_kind,
+                    "models_json": entry.models_json,
+                    "default_model_id": entry.default_model_id,
+                    "config_json": entry.config_json,
+                }
+            )
+        try:
+            providers = self._store.sync_plugin_providers(
+                plugin_id=request.plugin_id,
+                providers=declarations,
+                enabled=request.enabled,
+                delete_all=request.delete_all,
+            )
+        except ValueError as error:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return host_pb2.SyncPluginProvidersResponse()
+        return host_pb2.SyncPluginProvidersResponse(
+            providers=[_provider_message(provider) for provider in providers]
+        )
 
     async def SetProviderSecret(self, request, context):
         await self._authorize(context)

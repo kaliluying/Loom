@@ -187,6 +187,15 @@ class HostStore(
                         "UPDATE turn_messages SET search_text = ? WHERE rowid = ?",
                         (self._search_text(message), row["rowid"]),
                     )
+        provider_columns = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(providers)")
+        }
+        if "owner_plugin_id" not in provider_columns:
+            self._connection.execute("ALTER TABLE providers ADD COLUMN owner_plugin_id TEXT")
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_providers_owner "
+            "ON providers(owner_plugin_id) WHERE owner_plugin_id IS NOT NULL"
+        )
         notification_columns = {
             row[1] for row in self._connection.execute("PRAGMA table_info(turn_notifications)")
         }

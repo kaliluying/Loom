@@ -364,6 +364,11 @@ class HostControlStub:
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersRequest.SerializeToString,
                 response_deserializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersResponse.FromString,
                 _registered_method=True)
+        self.SyncPluginProviders = channel.unary_unary(
+                '/agent_host.v1.HostControl/SyncPluginProviders',
+                request_serializer=agent__host_dot_v1_dot_host__pb2.SyncPluginProvidersRequest.SerializeToString,
+                response_deserializer=agent__host_dot_v1_dot_host__pb2.SyncPluginProvidersResponse.FromString,
+                _registered_method=True)
         self.ListProviderModels = channel.unary_unary(
                 '/agent_host.v1.HostControl/ListProviderModels',
                 request_serializer=agent__host_dot_v1_dot_host__pb2.ListProviderModelsRequest.SerializeToString,
@@ -955,6 +960,12 @@ class HostControlServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def SyncPluginProviders(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ListProviderModels(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -1515,6 +1526,11 @@ def add_HostControlServicer_to_server(servicer, server):
                     servicer.ReorderProviders,
                     request_deserializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersRequest.FromString,
                     response_serializer=agent__host_dot_v1_dot_host__pb2.ReorderProvidersResponse.SerializeToString,
+            ),
+            'SyncPluginProviders': grpc.unary_unary_rpc_method_handler(
+                    servicer.SyncPluginProviders,
+                    request_deserializer=agent__host_dot_v1_dot_host__pb2.SyncPluginProvidersRequest.FromString,
+                    response_serializer=agent__host_dot_v1_dot_host__pb2.SyncPluginProvidersResponse.SerializeToString,
             ),
             'ListProviderModels': grpc.unary_unary_rpc_method_handler(
                     servicer.ListProviderModels,
@@ -3489,6 +3505,33 @@ class HostControl:
             '/agent_host.v1.HostControl/ReorderProviders',
             agent__host_dot_v1_dot_host__pb2.ReorderProvidersRequest.SerializeToString,
             agent__host_dot_v1_dot_host__pb2.ReorderProvidersResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SyncPluginProviders(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent_host.v1.HostControl/SyncPluginProviders',
+            agent__host_dot_v1_dot_host__pb2.SyncPluginProvidersRequest.SerializeToString,
+            agent__host_dot_v1_dot_host__pb2.SyncPluginProvidersResponse.FromString,
             options,
             channel_credentials,
             insecure,

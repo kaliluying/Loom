@@ -62,7 +62,21 @@ function readRequests() {
 
 async function waitForTurn(sessionId, turnId, userText, timeoutMs = 60_000) {
   if (typeof turnId !== "string" || !turnId) throw new Error("prompt was not accepted with a turn id");
-  return waitForReply(sessionId, userText, timeoutMs);
+  const reply = await waitForReply(sessionId, userText, timeoutMs);
+  // The reply is persisted before the turn's teardown finishes; the runtime still
+  // holds the session busy until then, so the next prompt has to wait it out.
+  await waitForIdle(sessionId, timeoutMs);
+  return reply;
+}
+
+async function waitForIdle(sessionId, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const detail = await tool("pi_session_get", { id: sessionId });
+    if (!detail?.session?.activeTurnId) return;
+    await sleep(50);
+  }
+  throw new Error("session stayed busy after the turn replied");
 }
 
 async function waitForReply(sessionId, userText, timeoutMs = 10_000) {

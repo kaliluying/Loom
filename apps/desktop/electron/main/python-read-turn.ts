@@ -10,6 +10,7 @@ import type {
   SessionWorktreeSummary, SessionThinkingLevel, PermissionMode,
 } from "@loom/shared";
 import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
+import type { TrustedExtensionSidecarBridge } from "./agent-sidecar";
 import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
 import { PythonHostClient, readHostSessionConfiguration, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";
 
@@ -78,6 +79,10 @@ export type PythonReadTurnOptions = {
   userMcp?: any;
   pluginRuntime?: any;
   pluginActiveInProject?: (pluginId: string, projectPath: string) => boolean;
+  extensionBridge?: TrustedExtensionSidecarBridge;
+  /** Signs OAuth vendor-account requests (ADR 0098); without it the turn has no auth. */
+  vendorOAuth?: { resolveAuth(providerId: string): Promise<unknown> };
+  sessionLaunchParams?: (sessionId: string) => Promise<Record<string, unknown> | null>;
   agent?: PythonHostAgent;
   resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
 };
@@ -118,6 +123,9 @@ export class PythonReadTurn {
       userMcp: options.userMcp,
       pluginRuntime: options.pluginRuntime,
       pluginActiveInProject: options.pluginActiveInProject,
+      extensionBridge: options.extensionBridge,
+      vendorOAuth: options.vendorOAuth,
+      sessionLaunchParams: options.sessionLaunchParams,
       onEvent: (event) => this.onEvent(event),
       beforeTool: (input) => this.confirmTool(input),
     });
@@ -251,7 +259,14 @@ export class PythonReadTurn {
         request.truncateBefore !== undefined || request.voiceOrigin) {
       throw new Error("Python Read Turn requires a text prompt without transcript replacement");
     }
-    if (this.running.has(request.sessionId)) throw new Error("Session already has an active turn");
+    // The reply is persisted before the turn's teardown finishes, so a prompt
+    // sent in that window would be refused mid-teardown. Wait the turn out and
+    // only report busy if it is genuinely still running.
+    const inflight = this.running.get(request.sessionId);
+    if (inflight) {
+      await inflight.catch(() => undefined);
+      if (this.running.has(request.sessionId)) throw new Error("Session already has an active turn");
+    }
     // Reserve the Session before asynchronous admission so two IPC calls cannot
     // clear each other's live transcript or pending approvals.
     let accepted!: (value: { accepted: boolean; turnId: string }) => void;
@@ -332,10 +347,28 @@ export class PythonReadTurn {
     this.sessionGrants.clear();
   }
 
+  /**
+   * Run a trusted extension command in the session's runtime. The runtime
+   * outlives the turn, so a command works between turns (spec 16 §8).
+   */
+  async runExtensionCommand(input: {
+    sessionId: string;
+    name: string;
+    args?: string;
+  }): Promise<{ handled: boolean }> {
+    if (this.disposed) throw new Error("Python Read Turn is disposed");
+    return this.agent.runExtensionCommand(input);
+  }
+
   async abort(input: { sessionId: string; turnId?: string }): Promise<{ ok: boolean; aborted: boolean }> {
     await this.admissions.get(input.sessionId);
     const active = this.agent.activeTurn(input.sessionId);
-    if (!active || (input.turnId && active.turnId !== input.turnId)) return { ok: false, aborted: false };
+    if (!active) {
+      // No turn to interrupt: a command run may still hold a prompt open.
+      await this.agent.abortRuntime(input.sessionId);
+      return { ok: true, aborted: true };
+    }
+    if (input.turnId && active.turnId !== input.turnId) return { ok: false, aborted: false };
     await this.agent.cancelTurn({ sessionId: input.sessionId, turnId: active.turnId });
     await this.running.get(input.sessionId);
     return { ok: true, aborted: true };
@@ -470,6 +503,7 @@ export class PythonReadTurn {
     if (this.disposed) throw new Error("Python Read Turn is disposed");
     const res = await this.options.client.deleteSession(id, mode);
     this.messages.delete(id);
+    await this.agent.disposeSession(id);
     return { ok: res.ok };
   }
 
