@@ -14,9 +14,10 @@ import {
   type AgentExtensionBridge,
 } from "./agent-extensions.js";
 import { installDependenciesWithNpmRecovery, type NpmRecoveryDependencies } from "./npm-install-recovery";
+import type { IpcRegistrar } from "./ipc/types";
 
 export type AgentExtensionIpcDeps = NpmRecoveryDependencies & {
-  handle: (channel: string, fn: (...args: any[]) => Promise<any>) => void;
+  handle: IpcRegistrar["handle"];
   bridge: AgentExtensionBridge;
   /** Directory the generated plugins live in, e.g. `<dataDir>/plugins/imported`. */
   importRoot: string;

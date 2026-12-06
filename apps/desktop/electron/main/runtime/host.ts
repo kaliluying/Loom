@@ -1,11 +1,12 @@
-import { ErrorCodes, IPC, type AgentEventEnvelope, type PlanExecutionFinishStatus, type Risk } from "@loom/shared";
+import { ErrorCodes, IPC, type AgentEventEnvelope, type AppSettings, type PlanExecutionFinishStatus, type Risk } from "@loom/shared";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
-import type { FinishTurn } from "./plans";
+import type { ActiveToolCall, FinishTurn } from "./plans";
+import type { SessionLaunchRuntime } from "./session-launch";
 import type { PythonHostProcess } from "../python-host-process";
 import { initializeProjectGroups } from "../project-group-host";
 import { PythonHostBridge } from "../python-host-bridge";
@@ -20,7 +21,7 @@ export type HostRuntimeDependencies = {
   dataDir: string;
   logger: Logger;
   persistenceOutbox: PersistenceOutbox;
-  activeToolCalls: Map<string, any>;
+  activeToolCalls: Map<string, ActiveToolCall>;
   activeToolCallKey: (sessionId: string, toolCallId: string) => string;
   sessionProjects: Map<string, string | null>;
   plugins: PluginRuntime;
@@ -54,7 +55,7 @@ export type HostRuntimeDependencies = {
   ensureSystemProxyRelay: () => Promise<string>;
   pythonHost: PythonHostProcess;
   browserHost?: BrowserHost;
-  resolveAgentRuntimeLaunch?: (...args: any[]) => Promise<any>;
+  resolveAgentRuntimeLaunch?: SessionLaunchRuntime["resolveAgentRuntimeLaunch"];
 };
 
 export function createHostRuntime({
@@ -398,8 +399,12 @@ export function createHostRuntime({
       // prompt time; an out-of-turn command runtime reuses the same source.
       const launchFor = async (sessionId: string) => {
         if (!resolveAgentRuntimeLaunch) return null;
-        const sessionRes = await bridge.call<any>("session.get", { id: sessionId }).catch(() => null);
-        const settings = await bridge.call<any>("settings.get").catch(() => ({}));
+        const sessionRes = await bridge
+          .call<{ session?: Parameters<SessionLaunchRuntime["resolveAgentRuntimeLaunch"]>[1] }>("session.get", { id: sessionId })
+          .catch(() => null);
+        const settings = await bridge
+          .call<Partial<AppSettings>>("settings.get")
+          .catch((): Partial<AppSettings> => ({}));
         return await resolveAgentRuntimeLaunch(sessionId, sessionRes?.session ?? {}, settings);
       };
       wireHost(bridge as unknown as HostProcess);

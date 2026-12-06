@@ -23,6 +23,11 @@ import { isWindowFullScreen, setWindowFullScreen } from "../window-fullscreen";
 import { createTraySessions } from "../tray-sessions";
 import { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
 import { createWindow, type WindowLifecycleState } from "./window";
+import type {
+  DisplayTransition,
+  WindowBounds,
+  WorkPanelReservationState,
+} from "../work-panel-window";
 import { windowToggleAction } from "./window-visibility";
 import type { BrowserHost } from "../browser-host";
 import type { Logger } from "../logger";
@@ -58,11 +63,14 @@ export type ApplicationLifecycleDependencies = {
   windowMinHeight: number;
   windowBoundsSettleMs: number;
   workPanelNativeResizeSettleMs: number;
-  applyWorkPanelReservation: () => any;
+  applyWorkPanelReservation: () => WorkPanelReservationState;
   markWorkPanelChatResizeActive: () => void;
   workPanelMinimumWindowWidth: () => number;
-  observedWorkPanelBaseBounds: (...args: any[]) => any;
-  classifyDisplayTransition: (...args: any[]) => any;
+  observedWorkPanelBaseBounds: (
+    windowBounds: WindowBounds,
+    transition: DisplayTransition,
+  ) => WindowBounds;
+  classifyDisplayTransition: (displayKey: string) => DisplayTransition;
   sendToRenderer: (channel: string, payload: unknown) => void;
   safeOpenExternal: (rawUrl: unknown) => Promise<void>;
   showPluginLauncher: () => Promise<void>;

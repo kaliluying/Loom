@@ -1,6 +1,6 @@
 import {
   app,
-  BrowserWindow,
+  type BrowserWindow,
   ipcMain,
   powerMonitor,
   session,
@@ -318,11 +318,7 @@ const pluginServices = createPluginServices({
     if (!sessionLaunchRuntime) {
       throw new Error("session launch runtime is not initialized");
     }
-    return (
-      sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
-        ...args: any[]
-      ) => Promise<any>
-    )(...args);
+    return sessionLaunchRuntime.resolveAgentRuntimeLaunch(...args);
   },
   /**
    * The live turn of one session, read through the one map that owns turn
@@ -810,11 +806,7 @@ const { startHost } = createHostRuntime({
     if (!sessionLaunchRuntime) {
       throw new Error("session launch runtime is not initialized");
     }
-    return (
-      sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
-        ...args: any[]
-      ) => Promise<any>
-    )(...args);
+    return sessionLaunchRuntime.resolveAgentRuntimeLaunch(...args);
   },
 });
 

@@ -372,6 +372,20 @@ const MAX_WRITE_LEDGER_ENTRIES = 2000;
 /** Host-owned file inside the plugin's data dir; the plugin API cannot reach it. */
 const WRITE_LEDGER_FILE = "fs-write-ledger.json";
 
+/** Frames the plugin child process sends over its IPC channel. */
+type PluginChildMessage = {
+  t: string;
+  id?: string;
+  ok?: boolean;
+  value?: unknown;
+  error?: { code?: string; message?: string };
+  level?: string;
+  message?: string;
+  invocationId?: string;
+  api?: string;
+  args?: unknown[];
+};
+
 type PendingCall = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
@@ -1725,41 +1739,43 @@ export class PluginRuntime {
     });
   }
 
-  private handleChildMessage(loaded: LoadedPlugin, message: any): void {
+  private handleChildMessage(loaded: LoadedPlugin, message: unknown): void {
     if (!message || typeof message !== "object") return;
-    if (message.t === "res") {
-      const entry = loaded.pending.get(message.id);
+    const frame = message as PluginChildMessage;
+    if (frame.t === "res") {
+      const id = typeof frame.id === "string" ? frame.id : "";
+      const entry = id ? loaded.pending.get(id) : undefined;
       if (!entry) return;
-      loaded.pending.delete(message.id);
+      loaded.pending.delete(id);
       clearTimeout(entry.timer);
-      if (message.ok) entry.resolve(message.value);
-      else entry.reject(apiError(message.error?.code ?? "UNKNOWN", message.error?.message ?? "plugin call failed"));
+      if (frame.ok) entry.resolve(frame.value);
+      else entry.reject(apiError(frame.error?.code ?? "UNKNOWN", frame.error?.message ?? "plugin call failed"));
       return;
     }
-    if (message.t === "log") {
+    if (frame.t === "log") {
       this.services.audit?.({
         pluginId: loaded.manifest.id,
         api: "plugin.log",
-        level: message.level,
-        message: String(message.message ?? ""),
+        level: frame.level,
+        message: String(frame.message ?? ""),
         ts: Date.now(),
       });
       return;
     }
-    if (message.t === "call") {
-      void this.toolInvocations.run(loaded, message.invocationId, async () => {
+    if (frame.t === "call") {
+      void this.toolInvocations.run(loaded, frame.invocationId, async () => {
         if (this.loaded.get(loaded.manifest.id) !== loaded) {
           throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
         }
-        return this.dispatchHostCall(loaded, String(message.api ?? ""), message.args ?? []);
+        return this.dispatchHostCall(loaded, String(frame.api ?? ""), frame.args ?? []);
       })
         .then((value) =>
-          loaded.child?.postMessage({ t: "res", id: message.id, ok: true, value: value ?? null }),
+          loaded.child?.postMessage({ t: "res", id: frame.id, ok: true, value: value ?? null }),
         )
         .catch((error: PluginApiError) =>
           loaded.child?.postMessage({
             t: "res",
-            id: message.id,
+            id: frame.id,
             ok: false,
             error: {
               code: pluginCallErrorCode(error),
@@ -2392,7 +2408,11 @@ export class PluginRuntime {
           throw apiError("UNSUPPORTED", `host api not available: ${api}`);
         }
         const [group, member] = api.split(".");
-        const target = (this.hostApi(loaded) as any)[group]?.[member];
+        const groups = this.hostApi(loaded) as Record<
+          string,
+          Record<string, unknown> | undefined
+        >;
+        const target = groups[group]?.[member];
         if (typeof target !== "function") {
           throw apiError("UNSUPPORTED", `host api not available: ${api}`);
         }

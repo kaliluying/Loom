@@ -405,6 +405,7 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
             role="img"
             aria-label={t("chat.mermaidDiagram")}
             // Mermaid strict mode output is sanitized again in renderMermaidSvg.
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: svg is sanitized by renderMermaidSvg before it reaches this node
             dangerouslySetInnerHTML={{ __html: svg }}
           />
         ) : (

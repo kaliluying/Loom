@@ -80,8 +80,6 @@ const DEFAULT_ANSWER_TIMEOUT_MS = 2_000;
  */
 const MAX_TRACKED_SESSIONS = 64;
 
-const UNSHOWN: ComposerSuggestionOutcome = { shown: false, reason: "unsupported" };
-
 type PendingOffer = {
   requestId: string;
   pluginId: string;

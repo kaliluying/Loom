@@ -36,6 +36,7 @@ const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
   "../importers": {},
   "../services/session-collaboration": collaboration,
   "../services/session-search": { searchSessionsAcrossSources: async () => ({ hits: [], nextOffset: null }) },
+    "../coded-error": load("../electron/main/coded-error.ts", {}),
   "./types": load("../electron/main/ipc/types.ts", {}),
 });
 const summary = {

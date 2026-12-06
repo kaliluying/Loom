@@ -17,6 +17,8 @@ import { readSessionCollaboration } from "../services/session-collaboration";
 import { localNativeProjectPaths, searchSessionsAcrossSources } from "../services/session-search";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
 import type { PythonReadTurn } from "../python-read-turn";
+import type { ProviderCatalogRuntime } from "../runtime/provider-catalog";
+import { errorCodeOf } from "../coded-error";
 
 type RuntimeSession = {
   id?: string;
@@ -26,6 +28,13 @@ type RuntimeSession = {
   thinkingLevel?: SessionThinkingLevel;
   [key: string]: unknown;
 };
+
+/** Session rows sort newest first; a row without a timestamp sinks to the end. */
+function updatedAtKey(session: unknown): string {
+  if (typeof session !== "object" || session === null) return "";
+  const updatedAt = (session as { updatedAt?: unknown }).updatedAt;
+  return typeof updatedAt === "string" ? updatedAt : "";
+}
 
 function rejectNativeMutation(sessionId: unknown, action: string): void {
   if (typeof sessionId === "string" && sessionId.startsWith("native-pi:")) {
@@ -46,8 +55,8 @@ export type SessionIpcDependencies = {
   persistenceOutbox: PersistenceOutbox;
   logger: Pick<Logger, "app">;
   plugins: Pick<PluginRuntime, "broadcastEvent">;
-  sessionCapabilityContext: () => Promise<{ providers: any; defaults: any }>;
-  enrichSession: (session: any, providers: any, defaults: any) => any;
+  sessionCapabilityContext: ProviderCatalogRuntime["sessionCapabilityContext"];
+  enrichSession: ProviderCatalogRuntime["enrichSession"];
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   beginTranscriptRewrite: (sessionId: string) => {
     commit: () => void;
@@ -182,7 +191,7 @@ export function registerSessionIpc({
           source: "desktop",
         })),
         ...native.sessions,
-      ].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))),
+      ].sort((a, b) => updatedAtKey(b).localeCompare(updatedAtKey(a))),
     };
   });
   handle(
@@ -258,8 +267,8 @@ export function registerSessionIpc({
           throughMessageId:
             String(input.throughMessageId ?? "").trim() || undefined,
         });
-      } catch (error: any) {
-        if (error?.data?.errorCode === ErrorCodes.CONFLICT) {
+      } catch (error) {
+        if (errorCodeOf(error) === ErrorCodes.CONFLICT) {
           throw Object.assign(new Error("Cannot fork a running session"), {
             errorCode: ErrorCodes.AGENT_BUSY,
           });
@@ -451,10 +460,10 @@ export function registerSessionIpc({
       let result: { session?: (RuntimeSession & { projectPath?: string | null }) | null };
       try {
         result = await host.call("session.moveProject", { sessionId, projectPath });
-      } catch (error: any) {
+      } catch (error) {
         // The durable running-turn guard can still reject a session whose turn
         // began between the check above and the host call.
-        if (error?.data?.errorCode === ErrorCodes.CONFLICT) {
+        if (errorCodeOf(error) === ErrorCodes.CONFLICT) {
           throw Object.assign(new Error("Cannot move a running session"), {
             errorCode: ErrorCodes.AGENT_BUSY,
           });

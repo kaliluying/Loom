@@ -112,7 +112,10 @@ test("every path that loads a dev plugin arms the watcher", () => {
 
 test("manual reload measures the manifest against the approval, not the registry", () => {
   const reload = slice(mainSrc, "handle(IPC.invoke.pluginReload,", "handle(\n    IPC.invoke.pluginReloadConfirm");
-  assert.match(reload, /const listed = await host\.call<\{ plugins: any\[\] \}>\("plugins\.list"\)/);
+  assert.match(
+    reload,
+    /const listed = await host\.call<\{ plugins\?: PluginSummary\[\] \}>\("plugins\.list"\)/,
+  );
   assert.match(reload, /find\(\(candidate\) => candidate\?\.id === id\)/);
   // The comparison is the recorded approval, which is what the user answered.
   assert.match(reload, /const \{ added, widened \} = beyondApproval\(id, plugin\.path\)/);

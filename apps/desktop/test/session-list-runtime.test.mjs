@@ -18,6 +18,7 @@ const imports = {
   "../importers": {},
   "../services/session-collaboration": {},
   "../services/session-search": { localNativeProjectPaths },
+    "../coded-error": { errorCodeOf: () => undefined },
   "./types": {
     scopedRegistrar: (registrar, beforeInvoke) => ({
       ...registrar,

@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
-import {
-  type AppSettings,
-  type ImageGenerationBinding,
-  type ProviderPublic,
+import type {
+  AppSettings,
+  ImageGenerationBinding,
+  ProviderPublic,
 } from "@loom/shared";
 import { sameComposerModelId } from "../../lib/composer-models";
 import {

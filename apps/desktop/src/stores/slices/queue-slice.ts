@@ -30,9 +30,9 @@ import {
   untitledTaskTitle,
 } from "../../lib/session-title-utils";
 import type { AppState } from "../app-state";
-import {
-  type SessionRuntime,
-  type SubmittedComposerDraft,
+import type {
+  SessionRuntime,
+  SubmittedComposerDraft,
 } from "../runtime/session-runtime";
 import type { StoreAccess } from "./types";
 
@@ -505,7 +505,7 @@ export function createQueueSlice({
           });
           return false;
         }
-      } catch (error) {
+      } catch {
         // Keep sendPrompt's Promise<boolean> contract so the composer can
         // restore a draft cleared before submission, even on unexpected setup errors.
         return false;

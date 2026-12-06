@@ -73,7 +73,7 @@ test("an approved load registers the folder with exactly what was accepted", () 
   const loader = slice(pluginIpcSrc, "const loadDevPlugin = async (", "/** A development plugin folder as a review");
   // Registry row first (it rewrites the declaration), then the load, then the
   // watch whose ceiling is the approval.
-  assert.match(loader, /host\.call<\{ plugin: any \}>\("plugins\.loadDev", \{ path \}\)/);
+  assert.match(loader, /host\.call<\{ plugin\?: PluginSummary \}>\("plugins\.loadDev", \{ path \}\)/);
   assert.match(loader, /await plugins\.loadFromPath\(path, grantedPermissions, \{ development: true \}\)/);
   assert.match(loader, /if \(loaded\.plugin\?\.id\) plugins\.watchDevPlugin\(loaded\.plugin\.id\)/);
   assert.ok(
@@ -114,7 +114,10 @@ test("a widening reload is answered in the renderer, never applied on its own", 
     "// Scaffold a starter plugin",
   );
   // The path comes from the host's own registry, never from the renderer.
-  assert.match(confirm, /const listed = await host\.call<\{ plugins: any\[\] \}>\("plugins\.list"\)/);
+  assert.match(
+    confirm,
+    /const listed = await host\.call<\{ plugins\?: PluginSummary\[\] \}>\("plugins\.list"\)/,
+  );
   assert.doesNotMatch(confirm, /input\?\.path/);
   assert.match(confirm, /const loaded = await loadDevPlugin\(plugin\.path, granted, "reload"\)/);
 });

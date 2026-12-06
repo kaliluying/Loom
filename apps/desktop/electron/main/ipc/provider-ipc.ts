@@ -9,6 +9,7 @@ import {
   type OAuthRespondInput,
 } from "@loom/shared";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
+import type { ProviderCatalogRuntime } from "../runtime/provider-catalog";
 import { probeProviderEndpoint } from "../model-discovery";
 import {
   probeDiscoveryCandidates,
@@ -77,7 +78,7 @@ export type ProviderIpcDependencies = {
   >;
   vendorOAuth: VendorOAuth;
   logger: Pick<Logger, "app">;
-  enrichProvider: (provider: RuntimeProvider, selectedModelId?: string) => any;
+  enrichProvider: ProviderCatalogRuntime["enrichProvider"];
   listRuntimeProviders: () => Promise<RuntimeProvider[]>;
   enrichProviderList: (result: { providers: RuntimeProvider[] }) => Promise<unknown>;
   bindingForModel: (provider: Pick<RuntimeProvider, "models">, modelId: string) => ModelBinding | undefined;

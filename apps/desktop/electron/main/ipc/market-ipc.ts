@@ -1,5 +1,5 @@
 import { IPC, ErrorCodes, trustedExtensionCommandId, trustedExtensionCommandName } from "@loom/shared";
-import type { PluginReviewQuery } from "@loom/shared";
+import type { PluginReviewQuery, PluginSummary } from "@loom/shared";
 import { builtinPaletteItems } from "../builtin-commands";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { HostProcess } from "../host-process";
@@ -56,7 +56,7 @@ export function registerMarketIpc({
     grantedPermissions?: string[];
   }) => {
     if (!host) throw new Error("host unavailable");
-    const installed = await host.call<{ result: any }>("market.install", payload);
+    const installed = await host.call<{ result?: { plugin?: PluginSummary } }>("market.install", payload);
     const plugin = installed.result?.plugin;
     if (plugin?.enabled && plugin?.path) {
       await plugins.loadFromPath(plugin.path, plugin.permissions ?? []);
@@ -80,7 +80,7 @@ export function registerMarketIpc({
 
   handle(IPC.invoke.marketApplyUpdates, async (payload?: { onlyAuto?: boolean }) => {
     if (!host) throw new Error("host unavailable");
-    const applied = await host.call<{ results: any[]; plugins: any[] }>("market.applyUpdates", {
+    const applied = await host.call<{ results?: Array<{ plugin?: PluginSummary }>; plugins?: PluginSummary[] }>("market.applyUpdates", {
       onlyAuto: payload?.onlyAuto ?? true,
     });
     for (const item of applied.results ?? []) {
@@ -147,7 +147,7 @@ export function registerMarketIpc({
     return {
       commands: [...builtin, ...pluginCmds, ...extensionCmds].filter((c) => {
         if (!q) return true;
-        const hay = `${c.title} ${c.category ?? ""} ${(c as any).keywords?.join(" ") ?? ""}`.toLowerCase();
+        const hay = `${c.title} ${c.category ?? ""} ${c.keywords?.join(" ") ?? ""}`.toLowerCase();
         return hay.includes(q);
       }),
     };

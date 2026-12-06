@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, TooltipButton } from "../../components/ui";
 import { IconBranch, IconChat, IconFolder, IconPencil, IconPlus } from "../../components/icons";
