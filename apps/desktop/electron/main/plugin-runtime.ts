@@ -4468,7 +4468,7 @@ export class PluginRuntime {
   /** Host-side implementation of the allowlisted APIs; shared with panel bridge. */
   /**
    * The audio surface fails closed. The permission gate runs first, so an
-   * ungranted plugin gets the same `PERMISSION_DENIED` as any other API, and a
+   * ungranted plugin gets the same `PERMISSION_DENIED` as every other API, and a
    * granted one gets an audited `UNSUPPORTED` instead of a silent success or an
    * uncoded crash. Nothing here touches a device.
    */

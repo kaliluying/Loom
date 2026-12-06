@@ -8,7 +8,7 @@ import { ErrorCodes, isProxyFakeIpAddress, type PublicNetworkAddressKind } from 
  *
  * `fake-ip` is that same refusal applied to an address the *local proxy* invented
  * for the name — Clash, Mihomo, sing-box and Surge all ship `198.18.0.0/15` as
- * their default fake-IP pool. It is refused exactly as any other non-public
+ * their default fake-IP pool. It is refused like any other non-public
  * address, so it is not a weaker finding; it is a different one, and only advice
  * about the proxy mode helps. The guard classifies the host with a *local*
  * resolver while the request itself would go through that proxy (ADR 0177,

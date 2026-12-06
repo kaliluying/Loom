@@ -34,7 +34,7 @@ export type CatalogRequest = (
  * Why a source failed. `policy` means the guard judged an address (or the URL
  * itself) and refused it, and the address is the target's own. `fake-ip` is a
  * refusal of an address the *local proxy* invented for the name — Clash's
- * `198.18.0.0/15`, refused exactly as any other non-public address, but a
+ * `198.18.0.0/15`, refused like any other non-public address, but a
  * condition of the local network rather than a fact about the source.
  * `unresolved` means the local resolver produced no answer at all, so nothing
  * was judged — also an environment condition, and likewise never an

@@ -601,7 +601,7 @@ function resultBlocks(
       // Workspace edits already own a ReviewChangeCard with the real diff;
       // only scratch edits and imported sessions need the model's stated ops.
       const reviewed =
-        reviewChangeFromMessage(message as unknown as UiMessage) !== null;
+        reviewChangeFromMessage(message as UiMessage) !== null;
       if (ops !== null && !reviewed) {
         blocks.push(codeBlock("input", ops));
       }

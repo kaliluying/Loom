@@ -35,7 +35,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
 
   function planUiProbeHostChildPid(instance: HostProcess | null): number | null {
     const child = (
-      instance as unknown as { child?: { pid?: unknown } } | null
+      instance as { child?: { pid?: unknown } } | null
     )?.child;
     return typeof child?.pid === "number" && Number.isInteger(child.pid)
       ? child.pid
@@ -53,7 +53,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
     instance: AgentSidecar | null = deps.getSidecar(),
   ): number | null {
     const child = (
-      instance as unknown as { child?: { pid?: unknown } } | null
+      instance as { child?: { pid?: unknown } } | null
     )?.child;
     return typeof child?.pid === "number" && Number.isInteger(child.pid)
       ? child.pid

@@ -550,7 +550,7 @@ export function SessionLinkChip({ sessionId, ...position }: { sessionId: string 
 }
 
 /**
- * User-message image attachment as the same compact chip as any other file
+ * User-message image attachment as the same compact chip as every other file
  * reference. The host resolves the ref into a bounded data URL that the hover
  * (or focus) card shows; an unresolved load simply keeps the chip. Clicking
  * opens the files viewer on the same contained ref.

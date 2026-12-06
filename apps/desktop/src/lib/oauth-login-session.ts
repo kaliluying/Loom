@@ -86,7 +86,7 @@ export function beginOAuthLogin({
     (error: unknown) => {
       pending = [];
       // No login exists, so main will never report this; it travels the same
-      // stream as any other outcome and replays to a later subscriber.
+      // stream like any other outcome and replays to a later subscriber.
       deliver({
         loginId: "",
         vendorId,
