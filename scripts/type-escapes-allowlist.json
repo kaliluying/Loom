@@ -1,0 +1,290 @@
+{
+	"$comment": "Baseline for scripts/check-type-escapes.mjs. Every entry is a deliberate `as unknown as` / `as any` that could not be removed without exporting types for an assertion or restructuring a runtime boundary; the reason says which. A new escape fails CI, and an entry whose count drops is rewritten by the script, so the file only shrinks.",
+	"files": {
+		"apps/desktop/electron/main/ipc/workspace-ipc.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "one host instance answers as ProjectGroupHost too; the interfaces overlap only in the members this channel uses."
+		},
+		"apps/desktop/electron/main/python-host-client.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "grpc.loadPackageDefinition returns a namespace keyed at runtime by the .proto; the HostStub shape is asserted against that file, not declared by @grpc/grpc-js."
+		},
+		"apps/desktop/electron/main/runtime/host.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "the Python host bridge implements HostProcess structurally and is wired at startup; the two cannot share a nominal type without the bridge importing main-process internals."
+		},
+		"apps/desktop/electron/main/services/desktop-services.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "a native Notification is read for its private fields when forwarding to the renderer."
+		},
+		"apps/desktop/electron/main/services/plugin-migration-service.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "the providers.create payload is assembled per migration step from untrusted plugin data."
+		},
+		"apps/desktop/src/lib/frame-batcher.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "setTimeout returns a Node Timeout in main-process types and a number in the renderer; one frame handle has to hold both."
+		},
+		"apps/desktop/src/lib/renderer-catalogs.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "i18next catalogues are nested resource objects; flattening walks them as records."
+		},
+		"apps/desktop/src/lib/renderer-language.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "i18next catalogues are nested resource objects; flattening walks them as records."
+		},
+		"apps/desktop/src/main.tsx": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "i18next resource bundles are nested catalogues; they are flattened as records."
+		},
+		"apps/desktop/src/plugins/renderer-host/import-map.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "plugin import-map namespaces come from evaluated modules at runtime, not from a declared type."
+		},
+		"apps/desktop/test/plugin-isolation.test.mjs": {
+			"asUnknownAs": 0,
+			"asAny": 1,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"apps/desktop/test/renderer-review-fixes.test.mjs": {
+			"asUnknownAs": 0,
+			"asAny": 1,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"apps/desktop/test/session-collaboration-navigation.test.mjs": {
+			"asUnknownAs": 0,
+			"asAny": 1,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/agent-errors.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 4,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/codemode-tool.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 8,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/compaction-request.test.ts": {
+			"asUnknownAs": 8,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/compaction-tail.test.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/compaction-tail.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "retained-tail entries are untyped JSON records, written from AgentMessage values when the tail was stored."
+		},
+		"packages/agent-runtime/src/delegation-registry.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/empty-delegate-summary.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/extensions/bundle.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 1,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/extensions/runner.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 4,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/extensions/runtime-lifecycle.test.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/fast-mode-reuse.test.ts": {
+			"asUnknownAs": 4,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/flash-transcript.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/hosted-search-consumers.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/hosted-search-contract.test.ts": {
+			"asUnknownAs": 15,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/image-admission.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/image-generation/download.test.ts": {
+			"asUnknownAs": 3,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/image-generation/download.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "undici Response does not overlap the DOM Response type the byte reader is typed on."
+		},
+		"packages/agent-runtime/src/native-pi-session.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 7,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/node-proxy.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "undici's fetch does not overlap the DOM fetch type this module is written against."
+		},
+		"packages/agent-runtime/src/parent-host-proxy.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 2,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/pi-file-ops.test.ts": {
+			"asUnknownAs": 4,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/pi-runtime-estimates.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "the estimator is typed on pi-ai Message; this caller holds the runtime's own message union, already narrowed by role."
+		},
+		"packages/agent-runtime/src/pi-upstream-1.5-contract.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/provider-binding.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 17,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/provider-retry.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 4,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/provider-stream-frame-fields.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/responses-stream-termination.test.ts": {
+			"asUnknownAs": 0,
+			"asAny": 1,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/runtime-todos.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/runtime.test.ts": {
+			"asUnknownAs": 39,
+			"asAny": 689,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/runtime.ts": {
+			"asUnknownAs": 4,
+			"asAny": 0,
+			"reason": "agent.state is pi-agent-core's private surface: the runtime writes systemPrompt and reads tool names the SDK does not publish, and pi event payloads are re-serialized before they cross the host boundary."
+		},
+		"packages/agent-runtime/src/subagent-context.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/subagent-loop-context.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/subagent.test.ts": {
+			"asUnknownAs": 14,
+			"asAny": 4,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/system-transcript-runtime.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/tool-call-dedupe.test.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/agent-runtime/src/tool-schema.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/host-runtime/src/binary-storage.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/host-runtime/src/binary-storage.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "the envelope is decoded from disk JSON and validated field by field before this cast; the value keeps its runtime shape."
+		},
+		"packages/host-runtime/src/sidecar-dispose.test.ts": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/plugin-sdk/src/index.test.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"packages/shared/src/native-web-search.test.ts": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
+		},
+		"scripts/e2e/composer-ime-stack.tsx": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "E2E harness drives the real renderer code with a partial app or session state built by the script."
+		},
+		"scripts/e2e/composer-paste.tsx": {
+			"asUnknownAs": 2,
+			"asAny": 0,
+			"reason": "E2E harness drives the real renderer code with a partial app or session state built by the script."
+		},
+		"scripts/e2e/python-read-turn.tsx": {
+			"asUnknownAs": 1,
+			"asAny": 0,
+			"reason": "E2E harness drives the real renderer code with a partial app or session state built by the script."
+		}
+	}
+}

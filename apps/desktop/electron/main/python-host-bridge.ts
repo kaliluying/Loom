@@ -172,6 +172,7 @@ export class PythonHostBridge {
     return this.pythonProcess.onExit(handler);
   }
 
+  // biome-ignore lint/suspicious/noExplicitAny: one dispatcher forwards ~150 differently shaped RPC payloads, each narrowed by the typed PythonHostClient method it reaches.
   async call<T = unknown>(method: string, params: any = {}, _timeoutMs?: number): Promise<T> {
     switch (method) {
       case "settings.get": {

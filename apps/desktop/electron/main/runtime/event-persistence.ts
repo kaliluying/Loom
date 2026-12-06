@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { usageForEvent, ownsUsageTurn, applyMessageUpdate, tagMessageToolLineage, toolCallLineage, type AgentEventEnvelope, type UiMessage } from "@loom/shared";
-import type { FinishTurn } from "./plans";
+import { usageForEvent, ownsUsageTurn, applyMessageUpdate, tagMessageToolLineage, toolCallLineage, type AgentEventEnvelope, type MessageUsage, type UiMessage } from "@loom/shared";
+import type { ActiveToolCall, ApprovedExecutionTurn, FinishTurn, PendingExecutionFinish, PlanRuntime } from "./plans";
 import type { RuntimeState } from "./context";
 import type { InflightCheckpointer } from "@loom/host-runtime";
 import type { Logger } from "../logger";
@@ -13,16 +13,16 @@ export type EventPersistenceDependencies = {
   /** Host-verified completion notice turns awaiting their first settled reply. */
   completionNoticeTurns: Set<string>;
   activeTurns: Map<string, string>;
-  activeToolCalls: Map<string, any>;
+  activeToolCalls: Map<string, ActiveToolCall>;
   activeToolCallKey: (sessionId: string, toolCallId: string) => string;
   approvedExecutionIdsBySession: Map<string, string>;
-  approvedExecutionTurns: Map<string, any>;
-  pendingExecutionFinishes: Map<string, any>;
+  approvedExecutionTurns: Map<string, ApprovedExecutionTurn>;
+  pendingExecutionFinishes: Map<string, PendingExecutionFinish>;
   planSubmissionTurnIds: Set<string>;
   planSubmissionTurnKey: (sessionId: string, turnId: string) => string;
   inflightCheckpointer: InflightCheckpointer;
   persistenceOutbox: PersistenceOutbox;
-  addActiveTurnUsage: (sessionId: string, usage: any) => void;
+  addActiveTurnUsage: (sessionId: string, usage: MessageUsage | undefined) => void;
   logger: Logger;
   finishTurn: FinishTurn;
   /**
@@ -36,7 +36,7 @@ export type EventPersistenceDependencies = {
     SessionCoordination,
     "beginTranscriptRewrite" | "deferTranscriptEvent" | "isStaleTranscriptEvent"
   >;
-  finishApprovedExecution: (...args: any[]) => Promise<void>;
+  finishApprovedExecution: PlanRuntime["finishApprovedExecution"];
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
 };
 
@@ -415,7 +415,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       toolResult: event.result,
       ...(event.toolUsage ? { toolUsage: event.toolUsage } : {}),
       toolCompletedAt: new Date(envelope.ts).toISOString(),
-      toolDurationMs: started
+      toolDurationMs: started?.createdAt
         ? Math.max(0, envelope.ts - Date.parse(started.createdAt))
         : undefined,
       isError: event.isError,

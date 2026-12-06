@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   type ActivationScope,
   type HostStatusEvent,
+  type PluginSummary,
 } from "@loom/shared";
 import { isGlibcUnsupportedError, GLIBC_UNSUPPORTED_STATUS } from "../linux-glibc";
 import {
@@ -237,7 +238,7 @@ export function createRuntimeLifecycle({
       getWorkspacePath: () => {
         try {
           // Best-effort sync cache; refreshed on demand by callers that await host.
-          return (globalThis as any).__piWorkspacePath ?? null;
+          return (globalThis as { __piWorkspacePath?: string }).__piWorkspacePath ?? null;
         } catch {
           return null;
         }
@@ -255,7 +256,7 @@ export function createRuntimeLifecycle({
 
     // Restore enabled plugins.
     try {
-      const listed = await runtimeState.host!.call<{ plugins: any[] }>("plugins.list");
+      const listed = await runtimeState.host!.call<{ plugins?: PluginSummary[] }>("plugins.list");
       rememberPluginScopes(listed.plugins ?? []);
       for (const plugin of listed.plugins ?? []) {
         if (plugin.enabled && plugin.path) {

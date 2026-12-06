@@ -29,7 +29,7 @@ test("moving a running session is rejected in Electron and in the host", () => {
   assert.match(handler, /errorCode: ErrorCodes\.AGENT_BUSY/);
   assert.match(handler, /errorCode: ErrorCodes\.INVALID_ARGUMENT/);
   assert.match(handler, /host\.call\("session\.moveProject", \{ sessionId, projectPath \}\)/);
-  assert.match(handler, /error\?\.data\?\.errorCode === ErrorCodes\.CONFLICT/);
+  assert.match(handler, /errorCodeOf\(error\) === ErrorCodes\.CONFLICT/);
 });
 
 test("a successful move rebinds the live agent to the new project", () => {

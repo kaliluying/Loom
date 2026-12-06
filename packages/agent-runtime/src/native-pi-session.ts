@@ -30,8 +30,10 @@ import {
   parseSessionEntries,
   type AgentSession,
   type AgentSessionEvent,
+  type SessionHeader,
   type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type {
   AgentEvent,
   AgentEventEnvelope,
@@ -195,6 +197,15 @@ function topLevelJsonl(dir: string): string[] {
   }
 }
 
+/** The session file's header line, told apart from the entries that follow it. */
+function sessionHeaderOf(
+  entries: ReturnType<typeof parseSessionEntries>,
+): SessionHeader | undefined {
+  return entries.find(
+    (entry): entry is SessionHeader => "type" in entry && entry.type === "session",
+  );
+}
+
 function textContent(content: unknown): { text: string; thinking?: string } {
   if (typeof content === "string") return { text: content };
   if (!Array.isArray(content)) return { text: "" };
@@ -212,8 +223,26 @@ function textContent(content: unknown): { text: string; thinking?: string } {
   return { text: text.join("\n"), ...(thinking.length ? { thinking: thinking.join("\n") } : {}) };
 }
 
+/**
+ * A projected message entry, read field by field. `AgentMessage` is the SDK's
+ * whole message union; a transcript row only reads these members, and each read
+ * is guarded at the point of use.
+ */
+type SessionMessageView = {
+  role?: unknown;
+  content?: unknown;
+  stopReason?: unknown;
+  diagnostics?: Pick<AssistantMessage, "diagnostics">["diagnostics"];
+  model?: unknown;
+  provider?: unknown;
+  toolCallId?: unknown;
+  toolName?: unknown;
+  details?: unknown;
+  isError?: unknown;
+};
+
 function uiMessage(entry: SessionMessageEntry): UiMessage | undefined {
-  const message = entry.message as any;
+  const message = entry.message as SessionMessageView;
   const content = textContent(message.content);
   if (message.role === "user") {
     return { id: entry.id, role: "user", content: content.text, createdAt: entry.timestamp, status: "complete" };
@@ -783,7 +812,7 @@ export class NativePiSessionService {
       try {
         const snapshot = nativePiSnapshot(record.path);
         const entries = parseSessionEntries(snapshot.bytes.toString("utf8"));
-        const header = entries.find((entry) => entry.type === "session") as any;
+        const header = sessionHeaderOf(entries);
         this.validateIdentity(record, header);
         const manager = SessionManager.inMemory(record.cwd, undefined, entries);
         const messages = visibleMessages(manager).filter(
@@ -837,7 +866,7 @@ export class NativePiSessionService {
     const record = this.record(id);
     const snap = nativePiSnapshot(record.path);
     const entries = parseSessionEntries(snap.bytes.toString("utf8"));
-    const header = entries.find((entry) => entry.type === "session") as any;
+    const header = sessionHeaderOf(entries);
     this.validateIdentity(record, header);
     const manager = SessionManager.inMemory(record.cwd, undefined, entries);
     const all = visibleMessages(manager);
@@ -877,7 +906,10 @@ export class NativePiSessionService {
       source: "pi-native",
       capabilities: { canPrompt: !reason, canStop: this.runtimes.get(id)?.isRunning ?? false, canRefresh: true },
       ...(reason ? { readOnlyReason: reason } : {}),
-      createdAt: typeof header.timestamp === "string" ? header.timestamp : new Date(snap.mtimeMs).toISOString(),
+      createdAt:
+        typeof header?.timestamp === "string"
+          ? header.timestamp
+          : new Date(snap.mtimeMs).toISOString(),
       updatedAt: manager.getBranch().at(-1)?.timestamp ?? new Date(snap.mtimeMs).toISOString(),
       messages,
       messageStart: start,
@@ -923,7 +955,7 @@ export class NativePiSessionService {
     }
     const before = nativePiSnapshot(record.path);
     const entries = parseSessionEntries(before.bytes.toString("utf8"));
-    const header = entries.find((entry) => entry.type === "session") as any;
+    const header = sessionHeaderOf(entries);
     this.validateIdentity(record, header);
     const structuralReason = this.structuralReadOnlyReason(before, header, record.cwd);
     if (structuralReason) {
@@ -1069,8 +1101,9 @@ export class NativePiSessionService {
           errorCode: "NATIVE_PI_SESSION_CHANGED",
         });
       }
-      const writtenHeader = parseSessionEntries(childSnapshot.bytes.toString("utf8"))
-        .find((entry) => entry.type === "session") as any;
+      const writtenHeader = sessionHeaderOf(
+        parseSessionEntries(childSnapshot.bytes.toString("utf8")),
+      );
       if (!writtenHeader || writtenHeader.id !== childId || childSnapshot.bytes.at(-1) !== 0x0a) {
         throw new Error("Native Pi fork produced an invalid session file");
       }
@@ -1116,7 +1149,7 @@ export class NativePiSessionService {
   private projectChildDetail(
     record: NativeSessionRecord,
     snap: NativePiSnapshot,
-    header: any,
+    header: SessionHeader | undefined,
     context: { model?: { provider: string; modelId: string } | null; thinkingLevel: string },
     messages: UiMessage[],
     title: string,
@@ -1148,7 +1181,10 @@ export class NativePiSessionService {
       source: "pi-native",
       capabilities: { canPrompt: !reason, canStop: false, canRefresh: true },
       ...(reason ? { readOnlyReason: reason } : {}),
-      createdAt: typeof header.timestamp === "string" ? header.timestamp : new Date(snap.mtimeMs).toISOString(),
+      createdAt:
+        typeof header?.timestamp === "string"
+          ? header.timestamp
+          : new Date(snap.mtimeMs).toISOString(),
       updatedAt: new Date(snap.mtimeMs).toISOString(),
       messages,
       messageStart: 0,
@@ -1174,7 +1210,7 @@ export class NativePiSessionService {
         ts: Date.now(),
         event: {
           type: "error",
-          error: { code: (error as any)?.errorCode ?? "NATIVE_PI_RUNTIME_ERROR", message: error instanceof Error ? error.message : String(error), retriable: false },
+          error: { code: (error as { errorCode?: string } | null)?.errorCode ?? "NATIVE_PI_RUNTIME_ERROR", message: error instanceof Error ? error.message : String(error), retriable: false },
         },
       });
       runtime?.dispose();
@@ -1240,18 +1276,22 @@ export class NativePiSessionService {
     return { ...record, path };
   }
 
-  private validateIdentity(record: NativeSessionRecord, header: any): void {
+  private validateIdentity(record: NativeSessionRecord, header: SessionHeader | undefined): void {
     if (!header || header.type !== "session" || header.id !== record.nativeId || header.cwd !== record.cwd) {
       throw Object.assign(new Error("Native Pi session identity changed; refresh before continuing"), { errorCode: "NATIVE_PI_SESSION_CHANGED" });
     }
   }
 
-  private structuralReadOnlyReason(snap: NativePiSnapshot, header: any, cwd: string): NativePiReadOnlyReason | undefined {
+  private structuralReadOnlyReason(
+    snap: NativePiSnapshot,
+    header: SessionHeader | undefined,
+    cwd: string,
+  ): NativePiReadOnlyReason | undefined {
     return this.structuralReason({
       nonEmpty: snap.bytes.length > 0,
       validJsonl: snap.validJsonl,
       trailingNewline: snap.bytes.at(-1) === 0x0a,
-      validHeader: Boolean(header) && header.type === "session",
+      validHeader: header?.type === "session",
       headerVersion: header?.version,
       cwd,
     });
@@ -1295,7 +1335,7 @@ export class NativePiSessionService {
     }
     const snap = nativePiSnapshot(path);
     const entries = parseSessionEntries(snap.bytes.toString("utf8"));
-    const header = entries.find((entry) => entry.type === "session") as any;
+    const header = sessionHeaderOf(entries);
     if (!header || typeof header.id !== "string") {
       this.projections.delete(path);
       return undefined;
@@ -1321,7 +1361,7 @@ export class NativePiSessionService {
       cwd: typeof header.cwd === "string" ? header.cwd : "",
       title:
         manager.getSessionName() ??
-        (firstUser ? textContent((firstUser.message as any).content).text.slice(0, 80) : header.id),
+        (firstUser ? textContent((firstUser.message as SessionMessageView).content).text.slice(0, 80) : header.id),
       messageCount: branch.filter((entry) => entry.type === "message").length,
       createdAt,
       updatedAt: branch.at(-1)?.timestamp ?? createdAt,
@@ -1336,7 +1376,7 @@ export class NativePiSessionService {
     const record = this.record(id);
     const snap = nativePiSnapshot(record.path);
     const entries = parseSessionEntries(snap.bytes.toString("utf8"));
-    const header = entries.find((entry) => entry.type === "session") as any;
+    const header = sessionHeaderOf(entries);
     this.validateIdentity(record, header);
     const structuralReason = this.structuralReadOnlyReason(snap, header, record.cwd);
     if (structuralReason) throw Object.assign(new Error(`Native Pi session is read-only: ${structuralReason}`), { errorCode: `NATIVE_PI_${structuralReason.toUpperCase().replaceAll("-", "_")}` });

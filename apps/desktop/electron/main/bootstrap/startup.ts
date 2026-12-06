@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter, Menu } from "electron";
+import { app, type BrowserWindow, crashReporter, Menu } from "electron";
 import { createScheduledRunner } from "../runtime/scheduled-runner";
 import {
   APP_NAME,

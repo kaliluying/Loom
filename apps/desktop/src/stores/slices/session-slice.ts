@@ -50,8 +50,8 @@ import type {
   DraftSessionConfiguration,
   SessionHistoryWindow,
 } from "../app-state";
-import {
-  type SessionRuntime,
+import type {
+  SessionRuntime,
 } from "../runtime/session-runtime";
 import type { StoreAccess } from "./types";
 import { switchWorkPanelSession } from "./work-panel-slice";
@@ -639,7 +639,6 @@ export function createSessionSlice({
     },
 
     newSession: async (options) => {
-      const activeSession = get().sessions.find((session) => session.id === get().activeSessionId);
       const requestedProjectPath =
         options && "projectPath" in options
           ? options.projectPath ?? null

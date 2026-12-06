@@ -144,7 +144,7 @@ export function permissionRisk(key: string): RiskTier {
   return PERMISSION_RISK[key] ?? "high";
 }
 
-export function permissionLabel(key: string, t: (k: string, o?: any) => string): string {
+export function permissionLabel(key: string, t: (k: string, o?: Record<string, unknown>) => string): string {
   return t(`plugins.permissions.${key}`, { defaultValue: key });
 }
 

@@ -7,15 +7,15 @@
  */
 
 import { relative } from "node:path";
-import { type PluginFetchTransport } from "./plugin-net-fetch";
-import { type ClipboardHistoryEntry, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginLlmContext, type PluginModelInfo, type PluginNativeNotificationInput, type PluginNativeNotificationResult, type PluginNotificationPermission, type PluginProviderOAuthEvent, type PluginProviderOAuthPrompt, type PluginProviderContrib } from "@loom/plugin-sdk";
-import { type PluginServiceStatus, type PluginWorkspaceInfo } from "@loom/shared";
-import { type McpServerClientOptions } from "./plugin-mcp";
+import type { PluginFetchTransport } from "./plugin-net-fetch";
+import type { ClipboardHistoryEntry, PluginActiveSession, PluginCompleteInput, PluginCompleteResult, PluginFsMode, PluginLlmContext, PluginModelInfo, PluginNativeNotificationInput, PluginNativeNotificationResult, PluginNotificationPermission, PluginProviderOAuthEvent, PluginProviderOAuthPrompt, PluginProviderContrib } from "@loom/plugin-sdk";
+import type { PluginServiceStatus, PluginWorkspaceInfo } from "@loom/shared";
+import type { McpServerClientOptions } from "./plugin-mcp";
 import type { PluginAppearance } from "../shared/plugin-panel-chrome";
 import type { McpControlController } from "./mcp-control";
-import { type PluginWebSocketRegistry } from "./plugin-websocket";
-import { type PluginShortcutRegistry } from "./plugin-shortcut-registry";
-import { type LegacyPromptEnhancementSettings } from "./plugin-prompt-enhancement-migration";
+import type { PluginWebSocketRegistry } from "./plugin-websocket";
+import type { PluginShortcutRegistry } from "./plugin-shortcut-registry";
+import type { LegacyPromptEnhancementSettings } from "./plugin-prompt-enhancement-migration";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./services/composer-suggestion";
 
 export type RegisteredCommand = {
@@ -149,7 +149,7 @@ export type PluginPanelBridgeContext = {
 /** Transport to one plugin host process (ADR 0008). */
 export type PluginProcessHandle = {
   postMessage: (message: unknown) => void;
-  onMessage: (handler: (message: any) => void) => void;
+  onMessage: (handler: (message: unknown) => void) => void;
   onExit: (handler: (code: number) => void) => void;
   onLog?: (handler: (level: string, message: string) => void) => void;
   kill: () => void;

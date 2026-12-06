@@ -117,12 +117,17 @@ function redactSensitiveErrorText(message: string): string {
  * fields (walking the `cause` chain), then a leading "<status>:" or a
  * "(status)" / "status code NNN" marker in the message.
  */
+/** An SDK error's `cause` chain, read field by field without trusting its shape. */
+type StatusBearing = { statusCode?: unknown; status?: unknown; cause?: unknown };
+type CodeBearing = { code?: unknown; errorCode?: unknown; cause?: unknown };
+
 function extractStatus(err: unknown, message: string): number | undefined {
-  let current: any = err;
+  let current: unknown = err;
   for (let depth = 0; depth < 4 && current; depth += 1) {
-    if (typeof current.statusCode === "number") return current.statusCode;
-    if (typeof current.status === "number") return current.status;
-    current = current.cause;
+    const node = current as StatusBearing;
+    if (typeof node.statusCode === "number") return node.statusCode;
+    if (typeof node.status === "number") return node.status;
+    current = node.cause;
   }
   const patterns = [
     /^\s*(\d{3})\s*:/,
@@ -142,32 +147,34 @@ function extractStatus(err: unknown, message: string): number | undefined {
 
 function hasNetworkCause(err: unknown, message: string): boolean {
   if (NETWORK_PATTERN.test(message)) return true;
-  let current: any = err;
+  let current: unknown = err;
   for (let depth = 0; depth < 4 && current; depth += 1) {
-    const code = typeof current.code === "string" ? current.code : "";
+    const node = current as CodeBearing;
+    const code = typeof node.code === "string" ? node.code : "";
     const msg = current instanceof Error ? current.message : "";
     if (NETWORK_PATTERN.test(code) || NETWORK_PATTERN.test(msg)) return true;
-    current = current.cause;
+    current = node.cause;
   }
   return false;
 }
 
 function extractErrorCode(err: unknown): string | number | undefined {
-  let current: any = err;
+  let current: unknown = err;
   for (let depth = 0; depth < 4 && current; depth += 1) {
-    if (typeof current.errorCode === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(current.errorCode)) {
-      return current.errorCode;
+    const node = current as CodeBearing;
+    if (typeof node.errorCode === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(node.errorCode)) {
+      return node.errorCode;
     }
-    if (typeof current.code === "number") {
-      return Number.isSafeInteger(current.code) ? current.code : undefined;
+    if (typeof node.code === "number") {
+      return Number.isSafeInteger(node.code) ? node.code : undefined;
     }
     if (
-      typeof current.code === "string" &&
-      /^[A-Za-z0-9_.:-]{1,64}$/.test(current.code)
+      typeof node.code === "string" &&
+      /^[A-Za-z0-9_.:-]{1,64}$/.test(node.code)
     ) {
-      return current.code;
+      return node.code;
     }
-    current = current.cause;
+    current = node.cause;
   }
   return undefined;
 }

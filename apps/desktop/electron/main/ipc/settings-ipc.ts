@@ -4,6 +4,7 @@ import type { HostProcess } from "../host-process";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
 import type { AppSettings } from "@loom/shared";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
+import type { ProviderCatalogRuntime } from "../runtime/provider-catalog";
 
 export type SettingsIpcDependencies = {
   registrar: IpcRegistrar;
@@ -11,7 +12,7 @@ export type SettingsIpcDependencies = {
   getSidecar: () => AgentSidecar | null;
   dataDir: string;
   normalizeSettings: (settings: unknown) => unknown;
-  validateSettingsWrite: (settings: unknown) => any;
+  validateSettingsWrite: ProviderCatalogRuntime["validateSettingsWrite"];
   testNetworkProxy: (settings: unknown) => Promise<unknown>;
   applyNetworkProxyFromAppSettings: (settings: unknown) => Promise<unknown>;
   currentNetworkProxy: () => unknown;

@@ -163,9 +163,6 @@ function ToolIcon({ item, size = 15 }: { item: WorkPanelTool; size?: number }) {
 }
 
 export function WorkPanel(props: Parameters<typeof LocalWorkPanel>[0]) {
-  const session = useAppStore((state) => state.sessions.find((item) => item.id === state.activeSessionId));
-  const sessionId = useAppStore((state) => state.activeSessionId);
-  const width = useAppStore((state) => state.workPanelWidth);
   return <LocalWorkPanel {...props} />;
 }
 

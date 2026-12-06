@@ -251,6 +251,7 @@ function forkHarness({ host, sidecar, pythonReadTurn, activeTurns = new Map() })
     "@loom/shared": sharedForIpc,
     "../services/session-collaboration": { readSessionCollaboration() {} },
     "../services/session-search": { localNativeProjectPaths, searchSessionsAcrossSources },
+    "../coded-error": { errorCodeOf: (error) => error?.data?.errorCode || error?.errorCode },
     "./types": {
       scopedRegistrar: (registrar, beforeInvoke) => ({
         ...registrar,

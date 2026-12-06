@@ -26,7 +26,7 @@ import type {
   RacpApprovalResult,
   RacpEventEnvelope,
 } from "@loom/shared";
-import { IPC, isGlobalPermissionMode } from "@loom/shared";
+import { type IPC, isGlobalPermissionMode } from "@loom/shared";
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
 

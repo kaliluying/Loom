@@ -10,6 +10,7 @@ import {
   normalizeMode,
   normalizePromptCacheRetention,
   trustedExtensionAgentKeyFromProviderId,
+  type AppSettings,
   type CommandShellCatalog,
   type McpServerRecord,
   type ModelBinding,
@@ -25,7 +26,7 @@ import {
   loadCustomSystemPrompt,
   loadInstructionChain,
   loadSubagentDefinitions,
-  modelConfigWithBinding,
+  type modelConfigWithBinding,
   optionalProviderHeaders,
   resolveSubagentProviders,
   visionFromModelConfig,
@@ -319,10 +320,22 @@ export function createSessionLaunchRuntime({
     return root;
   }
 
+  type LaunchSession = {
+    providerId?: string;
+    modelId?: string;
+    projectPath?: string | null;
+    thinkingLevel?: SessionThinkingLevel;
+    worktree?: unknown;
+    mode?: Mode;
+    fastMode?: boolean;
+  };
+
   async function resolveAgentRuntimeLaunch(
     sessionId: string,
-    session: any,
-    settings: any,
+    session: LaunchSession,
+    // A failed `settings.get` leaves the launch with whatever partial settings
+    // it could read, so every field is optional here.
+    settings: Partial<AppSettings>,
     overrides: {
       mode?: Mode;
       turnId?: string;
@@ -804,3 +817,5 @@ export function createSessionLaunchRuntime({
     resolveAgentRuntimeLaunch,
   };
 }
+
+export type SessionLaunchRuntime = ReturnType<typeof createSessionLaunchRuntime>;

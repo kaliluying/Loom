@@ -1694,11 +1694,11 @@ export class PythonHostClient {
   private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "syncPluginProviders" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutMs): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const options = timeoutMs > 0 ? { deadline: deadline(timeoutMs) } : {};
-      const call = this.client[method](request, this.metadata, options, (error, response) => {
+      const call = this.client[method](request, this.metadata, options, (error: grpc.ServiceError | null, response) => {
         signal?.removeEventListener("abort", abort);
         if (error) {
-          const details = (error as any).details;
-          const code = (error as any).code;
+          const details = error.details;
+          const code = error.code;
           const enriched = Object.assign(error, {
             errorCode: code === grpc.status.UNAVAILABLE
               ? ErrorCodes.HOST_UNAVAILABLE

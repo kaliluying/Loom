@@ -14,10 +14,10 @@ import {
   type Model,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import {
-  type CacheWarmingMode,
-  type CacheWarmingStatusSummary,
-  type MessageUsage,
+import type {
+  CacheWarmingMode,
+  CacheWarmingStatusSummary,
+  MessageUsage,
 } from "@loom/shared";
 import { usageFromPi } from "./agent-messages.js";
 import { nativeCostStatus, requestUsageIdentity } from "./request-usage.js";

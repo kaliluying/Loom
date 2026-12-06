@@ -1,5 +1,5 @@
 import { dialog } from "electron";
-import { IPC, type ActivationScope } from "@loom/shared";
+import { IPC, type ActivationScope, type PluginSummary } from "@loom/shared";
 import { isTemplateName, scaffold } from "@loom/plugin-devkit";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { BrowserHost } from "../browser-host";
@@ -11,7 +11,7 @@ import {
   widenedFsScope,
   type PluginRuntime,
 } from "../plugin-runtime";
-import { PluginViewHost } from "../plugin-view-host";
+import type { PluginViewHost } from "../plugin-view-host";
 import { rendererCallError } from "../plugin-renderer-extension";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
 
@@ -23,7 +23,7 @@ export type PluginIpcDependencies = {
   browserHost: BrowserHost;
   pluginViews: PluginViewHost;
   pluginScopes: Map<string, ActivationScope>;
-  rememberPluginScopes: (list: any[]) => void;
+  rememberPluginScopes: (list: PluginSummary[]) => void;
   sendToRenderer: (channel: string, payload?: unknown) => void;
   logger: Pick<Logger, "app">;
 };
@@ -60,7 +60,7 @@ export function registerPluginIpc({
     reason: "loadDev" | "reload",
   ) => {
     if (!host) throw new Error("host unavailable");
-    const loaded = await host.call<{ plugin: any }>("plugins.loadDev", { path });
+    const loaded = await host.call<{ plugin?: PluginSummary }>("plugins.loadDev", { path });
     await plugins.loadFromPath(path, grantedPermissions, { development: true });
     if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
     for (const toast of plugins.drainToasts()) {
@@ -112,7 +112,7 @@ export function registerPluginIpc({
   };
   handle(IPC.invoke.pluginList, async () => {
     if (!host) throw new Error("host unavailable");
-    const result = await host.call<{ plugins: any[] }>("plugins.list");
+    const result = await host.call<{ plugins?: PluginSummary[] }>("plugins.list");
     rememberPluginScopes(result.plugins ?? []);
     const pluginsWithSettings = await Promise.all(
       (result.plugins ?? []).map(async (plugin) => {
@@ -270,7 +270,7 @@ export function registerPluginIpc({
 
   handle(IPC.invoke.pluginReload, async (id: string) => {
     if (!host) throw new Error("host unavailable");
-    const listed = await host.call<{ plugins: any[] }>("plugins.list");
+    const listed = await host.call<{ plugins?: PluginSummary[] }>("plugins.list");
     const plugin = (listed.plugins ?? []).find((candidate) => candidate?.id === id);
     if (!plugin?.path) throw new Error(`PLUGIN_NOT_FOUND: ${id}`);
     if (plugin.source === "dev") {
@@ -301,7 +301,7 @@ export function registerPluginIpc({
       if (!host) throw new Error("host unavailable");
       const id = typeof input?.id === "string" ? input.id : "";
       if (!id) throw new Error("INVALID_PARAMS: id required");
-      const listed = await host.call<{ plugins: any[] }>("plugins.list");
+      const listed = await host.call<{ plugins?: PluginSummary[] }>("plugins.list");
       const plugin = (listed.plugins ?? []).find((candidate) => candidate?.id === id);
       if (!plugin?.path) throw new Error(`PLUGIN_NOT_FOUND: ${id}`);
       const granted = Array.isArray(input?.grantedPermissions)
@@ -353,7 +353,7 @@ export function registerPluginIpc({
       return { canceled: true };
     }
     const path = result.filePaths[0];
-    const installed = await host.call<{ result: any }>("plugins.installFromPath", {
+    const installed = await host.call<{ result?: { plugin?: PluginSummary } }>("plugins.installFromPath", {
       path,
       enable: true,
     });
@@ -385,7 +385,7 @@ export function registerPluginIpc({
       return { canceled: true };
     }
     const path = result.filePaths[0];
-    const installed = await host.call<{ result: any }>("plugins.installFromPackage", {
+    const installed = await host.call<{ result?: { plugin?: PluginSummary } }>("plugins.installFromPackage", {
       path,
       enable: true,
     });
@@ -407,7 +407,7 @@ export function registerPluginIpc({
 
   handle(IPC.invoke.pluginEnable, async (id: string) => {
     if (!host) throw new Error("host unavailable");
-    const res = await host.call<{ plugin: any }>("plugins.enable", { id });
+    const res = await host.call<{ plugin?: PluginSummary }>("plugins.enable", { id });
     if (res.plugin?.path) {
       await plugins.loadFromPath(res.plugin.path, res.plugin.permissions ?? [], {
         development: res.plugin.source === "dev",

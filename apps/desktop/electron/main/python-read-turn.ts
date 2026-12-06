@@ -9,10 +9,11 @@ import type {
   ScheduledTask, ScheduledTaskRun,
   SessionWorktreeSummary, SessionThinkingLevel, PermissionMode,
 } from "@loom/shared";
-import { PythonHostAgent, type PythonHostTurnEvent } from "./python-host-agent.ts";
+import { PythonHostAgent, type PythonHostAgentOptions, type PythonHostTurnEvent } from "./python-host-agent.ts";
 import type { TrustedExtensionSidecarBridge } from "./agent-sidecar";
 import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
-import { PythonHostClient, readHostSessionConfiguration, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";
+import { errorCodeOf, errorDetailsOf } from "./coded-error.ts";
+import { type PythonHostClient, readHostSessionConfiguration, type HostSession, type HostSessionReadWindow } from "./python-host-client.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
   let worktree: SessionWorktreeSummary | undefined;
@@ -75,9 +76,9 @@ export type PythonReadTurnOptions = {
   onTurnStarted?: (sessionId: string, turnId: string) => void;
   onTurnEnded?: (sessionId: string, turnId: string) => void;
   onStderr?: (text: string) => void;
-  browserHost?: any;
-  userMcp?: any;
-  pluginRuntime?: any;
+  browserHost?: PythonHostAgentOptions["browserHost"];
+  userMcp?: PythonHostAgentOptions["userMcp"];
+  pluginRuntime?: PythonHostAgentOptions["pluginRuntime"];
   pluginActiveInProject?: (pluginId: string, projectPath: string) => boolean;
   extensionBridge?: TrustedExtensionSidecarBridge;
   /** Signs OAuth vendor-account requests (ADR 0098); without it the turn has no auth. */
@@ -574,11 +575,11 @@ export class PythonReadTurn {
         content: `Execute approved plan:\n\n${execution.plan}`,
       });
       await this.options.client.finishPlanExecution(execution.id, "completed");
-    } catch (error: any) {
+    } catch (error) {
       await this.options.client.finishPlanExecution(
         execution.id,
         "interrupted",
-        error?.errorCode || error?.details || "PLAN_EXECUTION_FAILED",
+        errorCodeOf(error) || errorDetailsOf(error) || "PLAN_EXECUTION_FAILED",
       ).catch(() => {});
     }
   }
@@ -588,12 +589,16 @@ export class PythonReadTurn {
     return this.options.client.listScheduledTasks();
   }
 
-  async createScheduled(input: any): Promise<{ task: ScheduledTask }> {
+  async createScheduled(
+    input: Parameters<PythonHostClient["createScheduledTask"]>[0],
+  ): Promise<{ task: ScheduledTask }> {
     if (this.disposed) throw new Error("Python Read Turn is disposed");
     return this.options.client.createScheduledTask(input);
   }
 
-  async updateScheduled(input: any): Promise<{ task: ScheduledTask }> {
+  async updateScheduled(
+    input: Parameters<PythonHostClient["updateScheduledTask"]>[0],
+  ): Promise<{ task: ScheduledTask }> {
     if (this.disposed) throw new Error("Python Read Turn is disposed");
     return this.options.client.updateScheduledTask(input);
   }
@@ -648,12 +653,12 @@ export class PythonReadTurn {
         content: launch.prompt,
       });
       return launch;
-    } catch (error: any) {
+    } catch (error) {
       await this.options.client
         .finishScheduledTaskRun(
           launch.runId,
           "error",
-          error?.errorCode || error?.details || "SCHEDULE_DISPATCH_FAILED",
+          errorCodeOf(error) || errorDetailsOf(error) || "SCHEDULE_DISPATCH_FAILED",
         )
         .catch(() => {});
       throw error;

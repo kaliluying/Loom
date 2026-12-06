@@ -428,3 +428,5 @@ export function createProviderCatalogRuntime({
     enrichSession,
   };
 }
+
+export type ProviderCatalogRuntime = ReturnType<typeof createProviderCatalogRuntime>;

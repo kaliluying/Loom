@@ -73,6 +73,7 @@ for (const outcome of ["success", "exception", "reply_started"]) {
 }
 const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
   electron: { shell: {} }, "node:fs": fs, "node:path": path, "@loom/shared": { ErrorCodes, IPC }, "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {}, "./types": load("../electron/main/ipc/types.ts", {}),
+    "../coded-error": load("../electron/main/coded-error.ts", {}),
 });
 function ipcHarness(pending = false, result = { ok: true }) {
   const handlers = new Map(); const events = [];

@@ -1,0 +1,102 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.5.13/schema.json",
+	"files": {
+		"includes": [
+			"apps/desktop/electron/**/*.ts",
+			"apps/desktop/src/**/*.ts",
+			"apps/desktop/src/**/*.tsx",
+			"packages/shared/src/**/*.ts",
+			"packages/agent-runtime/src/**/*.ts",
+			"scripts/check-architecture.mjs",
+			"scripts/check-type-escapes.mjs",
+			"scripts/check-type-escapes.test.mjs",
+			"scripts/e2e/*.mjs"
+		]
+	},
+	"formatter": {
+		"enabled": false
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"noUnusedVariables": "error"
+			},
+			"suspicious": {
+				"noExplicitAny": "error"
+			},
+			"style": {
+				"useImportType": "error"
+			},
+			"security": {
+				"noDangerouslySetInnerHtml": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"apps/desktop/src/**/*.ts",
+				"apps/desktop/src/**/*.tsx"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"electron": "Renderer must not import Electron directly; go through the preload bridge (AGENTS.md)."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			// Tests poke private runtime internals (`runtime as any`, mock options
+			// bags, recorder arrays) and build partial host/sidecar doubles. The
+			// precise types either do not exist outside the module under test or
+			// would have to be exported only for the assertions. `unknown` is not
+			// an option: every internal write would need its own cast, so the
+			// escapes would stay and only get noisier.
+			//
+			// Boundary: this covers test files only. Production sources in
+			// `packages/agent-runtime/src` keep `noExplicitAny` at error, and so
+			// does every other package. A test that hides a *type error* in code
+			// it imports is still caught by `typecheck`, which runs on tests too.
+			"includes": [
+				"**/*.test.ts",
+				"**/*.test.tsx"
+			],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noExplicitAny": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"packages/shared/src/**/*.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"@loom/desktop": "packages/shared must not depend on desktop implementation code (AGENTS.md)."
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}

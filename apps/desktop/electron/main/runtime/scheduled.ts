@@ -37,8 +37,8 @@ export function createScheduledRuntime({
         });
       }
       await rename(path, path + ".imported.bak");
-    } catch (error: any) {
-      if (error?.code !== "ENOENT") {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         logger.app("persistence", "warn", "legacy scheduled import failed", {
           data: String(error),
         });

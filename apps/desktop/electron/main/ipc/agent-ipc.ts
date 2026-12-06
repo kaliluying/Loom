@@ -1,6 +1,15 @@
 import { expandMcpInvocation } from "../composer-mcp";
-import { IPC, ErrorCodes, compactionRecordId, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@loom/shared";
+import { IPC, ErrorCodes, compactionRecordId, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AppSettings, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@loom/shared";
 import type { FinishTurn } from "../runtime/plans";
+import type { RuntimeSession } from "../runtime/provider-catalog";
+
+/** `session.get` answers with the host record plus the project and messages agent-ipc reads. */
+type SessionRecord = RuntimeSession & {
+  projectPath?: string | null;
+  messages?: Array<{ id?: unknown }>;
+};
+import type { SessionLaunchRuntime } from "../runtime/session-launch";
+import { errorCodeOf } from "../coded-error";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@loom/agent-runtime";
 import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
 import { resolveSessionReferences } from "../session-references";
@@ -34,7 +43,7 @@ export type AgentIpcDependencies = {
   activeTurnUsages: Map<string, MessageUsage>;
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
-  resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  resolveAgentRuntimeLaunch: SessionLaunchRuntime["resolveAgentRuntimeLaunch"];
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   finishTurn: FinishTurn;
   /**
@@ -222,8 +231,8 @@ export function registerAgentIpc({
         ? requestedViewingSessionId
         : null,
     );
-    const settings = await host.call<any>("settings.get");
-    const sessionResult = await host.call<{ session?: any }>("session.get", {
+    const settings = await host.call<AppSettings>("settings.get");
+    const sessionResult = await host.call<{ session?: SessionRecord }>("session.get", {
       id: req.sessionId,
       messageLimit: 1,
     });
@@ -324,7 +333,7 @@ export function registerAgentIpc({
           .call("agent.disposeSession", { sessionId: req.sessionId })
           .catch(() => undefined);
       }
-      const refreshed = await host.call<{ session?: any }>("session.get", {
+      const refreshed = await host.call<{ session?: SessionRecord }>("session.get", {
         id: req.sessionId,
         messageLimit: 1,
       });
@@ -433,7 +442,7 @@ export function registerAgentIpc({
         promptContent,
       );
     } catch (error) {
-      await finishTurn(req.sessionId, "error", (error as any)?.errorCode, {
+      await finishTurn(req.sessionId, "error", errorCodeOf(error), {
         turnId: durableTurnId,
       });
       throw error;
@@ -569,7 +578,7 @@ export function registerAgentIpc({
       );
     } catch (e) {
       completionNoticeTurns.delete(durableTurnId);
-      await finishTurn(req.sessionId, "error", (e as any)?.errorCode, {
+      await finishTurn(req.sessionId, "error", errorCodeOf(e), {
         turnId: durableTurnId,
       });
       throw e;
@@ -593,8 +602,8 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.AGENT_BUSY,
       });
     }
-    const settings = await host.call<any>("settings.get");
-    const detail = await host.call<{ session?: any }>("session.get", {
+    const settings = await host.call<AppSettings>("settings.get");
+    const detail = await host.call<{ session?: SessionRecord }>("session.get", {
       id: req.sessionId,
     });
     if (!detail.session) {

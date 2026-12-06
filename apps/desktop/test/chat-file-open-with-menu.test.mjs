@@ -371,7 +371,7 @@ test("every transcript surface that names a file opens that item", () => {
     /const \{ fileMenu, openFileMenu, closeFileMenu \} = useChatFileMenu\(\)/,
   );
   assert.match(shared, /onContextMenu=\{\(event\) => openFileMenu\(event, \{ path \}\)/);
-  // An image attachment is the same chip as any other attachment now, so that
+  // An image attachment is the same chip as every other attachment now, so that
   // chip carries the file menu and the shared preview card hangs off it.
   assert.match(
     shared,

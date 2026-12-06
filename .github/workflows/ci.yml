@@ -53,6 +53,11 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Check type escapes
+        # `as unknown as` / `as any` are baselined in scripts/type-escapes-allowlist.json;
+        # a new one fails, and one that disappeared lowers the baseline.
+        run: node scripts/check-type-escapes.mjs
+
       - name: Check architecture budgets
         env:
           ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
@@ -60,6 +65,9 @@ jobs:
 
       - name: Unit-test the Pi patch checks
         run: node --test scripts/pi-patch-hash.test.mjs
+
+      - name: Unit-test the type escape gate
+        run: node --test scripts/check-type-escapes.test.mjs
 
       - name: Unit tests
         run: pnpm -r --if-present test

@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/ui";
 import { IconChevronRight, IconFolder, IconStar } from "../../components/icons";

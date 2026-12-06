@@ -6,6 +6,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import type { PlanProposal } from "@loom/shared";
 import type { AgentSidecar } from "./agent-sidecar";
 import type { HostProcess } from "./host-process";
 import type { Logger } from "./logger";
@@ -34,7 +35,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
 
   function planUiProbeHostChildPid(instance: HostProcess | null): number | null {
     const child = (
-      instance as unknown as { child?: { pid?: unknown } } | null
+      instance as { child?: { pid?: unknown } } | null
     )?.child;
     return typeof child?.pid === "number" && Number.isInteger(child.pid)
       ? child.pid
@@ -52,7 +53,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
     instance: AgentSidecar | null = deps.getSidecar(),
   ): number | null {
     const child = (
-      instance as unknown as { child?: { pid?: unknown } } | null
+      instance as { child?: { pid?: unknown } } | null
     )?.child;
     return typeof child?.pid === "number" && Number.isInteger(child.pid)
       ? child.pid
@@ -286,7 +287,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
       const toolCallId = `plan-ui-probe-${revision}`;
       const response = await activeHost.call<{
         status?: string;
-        proposal?: Record<string, any> | null;
+        proposal?: PlanProposal | null;
       }>("plans.submit", {
         sessionId,
         turnId,
@@ -351,7 +352,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
 
   function installPlanUiProbe() {
     if (process.env.LOOM_PLAN_UI_PROBE !== "1") return;
-    (globalThis as any)[PLAN_UI_PROBE_GLOBAL] = runPlanUiProbe;
+    Object.assign(globalThis, { [PLAN_UI_PROBE_GLOBAL]: runPlanUiProbe });
     deps.logger.app("diagnostics", "info", "Plan UI test probe enabled", {
       data: planUiProbeIdentity(),
     });

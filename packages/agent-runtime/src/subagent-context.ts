@@ -14,10 +14,10 @@
  * would compute for the same model.
  */
 
-import {
-  type AgentMessage,
-  type PrepareNextTurnContext,
-  type ThinkingLevel,
+import type {
+  AgentMessage,
+  PrepareNextTurnContext,
+  ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import type {
   Api,

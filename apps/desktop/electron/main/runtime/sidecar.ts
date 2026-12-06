@@ -10,7 +10,7 @@ import {
 } from "@loom/shared";
 import {
   findSubagentProviderSource,
-  modelConfigWithBinding,
+  type modelConfigWithBinding,
   loadInstructionChain,
   subagentProviderLookupError,
   classifySidecarCrash,
@@ -35,7 +35,9 @@ import { summarizeToolResult, type Logger } from "../logger";
 import type { ModelsDevCatalog } from "../models-dev-catalog";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
-import type { FinishTurn } from "./plans";
+import type { FinishTurn, PlanRuntime } from "./plans";
+import type { ProviderCatalogRuntime } from "./provider-catalog";
+import type { SessionLaunchRuntime } from "./session-launch";
 import { formatSkillToolContent, type LoadedSkillDocument } from "../skill-document";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
 
@@ -50,7 +52,7 @@ export type SidecarRuntimeDependencies = {
   claimedExecutionSessions: Map<string, string>;
   inflightCheckpointer: InflightCheckpointer;
   finishTurn: FinishTurn;
-  finishApprovedExecution: (...args: any[]) => Promise<void>;
+  finishApprovedExecution: PlanRuntime["finishApprovedExecution"];
   superviseRestart: (kind: "host" | "sidecar") => Promise<void>;
   /**
    * Terminal identity, shared with the persistence pass. A terminal event for a
@@ -62,9 +64,9 @@ export type SidecarRuntimeDependencies = {
   dataDir: string;
   agentExtensions: AgentExtensionBridge;
   vendorOAuth: VendorOAuth;
-  listRuntimeProviders: (includeDisabled?: boolean) => Promise<any[]>;
+  listRuntimeProviders: ProviderCatalogRuntime["listRuntimeProviders"];
   modelsDevCatalog: ModelsDevCatalog;
-  effectiveSubagentModelConfig: (...args: any[]) => any;
+  effectiveSubagentModelConfig: ProviderCatalogRuntime["effectiveSubagentModelConfig"];
   browserHost: BrowserHost;
   plugins: PluginRuntime;
   sessionProjects: Map<string, string | null>;
@@ -72,10 +74,10 @@ export type SidecarRuntimeDependencies = {
     id: string,
     projectPath: string | null,
   ) => Promise<LoadedSkillDocument | null>;
-  activeUserSkills: (projectPath: string | undefined) => Promise<any[]>;
+  activeUserSkills: SessionLaunchRuntime["activeUserSkills"];
   disabledBuiltinSkills: () => Promise<string[]>;
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
-  currentNetworkProxy: () => any;
+  currentNetworkProxy: () => import("@loom/shared").NetworkProxySettings;
 };
 
 export function createSidecarRuntime({
@@ -479,7 +481,7 @@ export function createSidecarRuntime({
 
     // Check if the model has availableForSubagents enabled
     const binding = provider.models?.find(
-      (m: any) => m.id === modelId || m.id.toLowerCase() === modelId.toLowerCase(),
+      (m) => m.id === modelId || m.id.toLowerCase() === modelId.toLowerCase(),
     );
     if (!binding?.availableForSubagents) {
       throw new Error(

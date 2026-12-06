@@ -1,4 +1,10 @@
 import type { TrustedExtensionSidecarBridge } from "../agent-sidecar";
+import type {
+  TrustedExtensionCommand,
+  TrustedExtensionDiagnostic,
+  TrustedExtensionLoadReport,
+  TrustedExtensionUiRequestEnvelope,
+} from "@loom/shared";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
@@ -18,15 +24,23 @@ export function createTrustedExtensionBridge(options: {
     publishCommands: (params) =>
       agentExtensions.publishCommands(
         String(params.sessionId ?? ""),
-        Array.isArray(params.commands) ? (params.commands as any[]) : [],
+        Array.isArray(params.commands)
+          ? (params.commands as TrustedExtensionCommand[])
+          : [],
       ),
     publishDiagnostics: (params) =>
       agentExtensions.publishDiagnostics(
         String(params.sessionId ?? ""),
-        Array.isArray(params.diagnostics) ? (params.diagnostics as any[]) : [],
-        Array.isArray(params.reports) ? (params.reports as any[]) : [],
+        Array.isArray(params.diagnostics)
+          ? (params.diagnostics as TrustedExtensionDiagnostic[])
+          : [],
+        Array.isArray(params.reports)
+          ? (params.reports as TrustedExtensionLoadReport[])
+          : [],
       ),
-    requestUi: (params) => agentExtensions.requestUi(params as any),
+    requestUi: (params) => agentExtensions.requestUi(
+        params as TrustedExtensionUiRequestEnvelope,
+      ),
     configureModel: async (params) => {
       if (!runtimeState.host) throw new Error("host unavailable");
       const sessionId = String(params.sessionId ?? "").trim();

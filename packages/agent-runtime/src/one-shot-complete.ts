@@ -11,7 +11,7 @@ import type {
   Model,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { addUsage, type MessageUsage, type ThinkingLevel } from "@loom/shared";
+import { addUsage, type MessageUsage, type SessionThinkingLevel } from "@loom/shared";
 import { accountModelStream } from "./request-usage.js";
 import { requestThinkingLevel } from "./thinking-level.js";
 import { classifyAgentError } from "./agent-errors.js";
@@ -83,7 +83,7 @@ function completeError(
 export async function completeOneShot(
   provider: RuntimeProviderConfig,
   context: Context,
-  thinkingLevel: ThinkingLevel,
+  thinkingLevel: SessionThinkingLevel,
   options: OneShotCompleteOptions = {},
 ): Promise<OneShotCompleteResult> {
   const model = buildProviderModel(provider);

@@ -8,6 +8,7 @@ import {
   ErrorCodes,
   IPC,
   PROTOCOL_VERSION,
+  type AppSettings,
 } from "@loom/shared";
 import { globalInstructionPath } from "@loom/agent-runtime";
 import type { HostProcess } from "../host-process";
@@ -76,7 +77,7 @@ export function registerAppIpc({
   handle(IPC.invoke.appDismissOnboarding, async () => {
     const host = getHost();
     if (!host) throw new Error("host unavailable");
-    const settings = await host.call<any>("settings.get");
+    const settings = await host.call<AppSettings>("settings.get");
     await host.call("settings.set", { ...settings, onboardingDismissed: true });
     return { ok: true };
   });

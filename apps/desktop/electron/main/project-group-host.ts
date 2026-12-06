@@ -1,6 +1,6 @@
 import type { ProjectGroupRecord } from "@loom/shared";
 import type { PythonHostProcess } from "./python-host-process";
-import { PythonHostClient, type HostProjectGroup, type HostProjectMemory } from "./python-host-client";
+import type { PythonHostClient, HostProjectGroup, HostProjectMemory } from "./python-host-client";
 
 type GroupCall = {
   isAvailable: () => boolean;

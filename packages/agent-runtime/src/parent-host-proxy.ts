@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { rpcErrorFromWire, rpcTimeoutMs } from "@loom/shared";
+import { rpcErrorFromWire, rpcTimeoutMs, type RpcErrorValue } from "@loom/shared";
 
 export type ParentHostCloseHandler = (error: Error) => void;
+
+/** One JSON-RPC line from the parent process; every field is untrusted. */
+export type ParentMessage = {
+  id?: unknown;
+  result?: unknown;
+  error?: RpcErrorValue;
+  method?: unknown;
+  params?: { method?: string; params?: unknown };
+};
 
 /**
  * Host client that proxies RPC calls to the Electron main process
@@ -11,7 +20,7 @@ export class ParentHostProxy {
   private pending = new Map<
     string,
     {
-      resolve: (v: any) => void;
+      resolve: (v: unknown) => void;
       reject: (e: Error) => void;
       timer?: ReturnType<typeof setTimeout>;
     }
@@ -50,7 +59,7 @@ export class ParentHostProxy {
   }
 
   /** Handle a response/notification line coming from parent on stdin. */
-  handleParentMessage(msg: any) {
+  handleParentMessage(msg: ParentMessage) {
     if (this.closed) return true;
     if (
       msg.id !== undefined &&
@@ -70,8 +79,11 @@ export class ParentHostProxy {
       return true;
     }
     if (msg.method === "host.notification") {
-      for (const h of this.notificationHandlers) {
-        h(msg.params?.method, msg.params?.params);
+      const method = msg.params?.method;
+      if (typeof method === "string") {
+        for (const h of this.notificationHandlers) {
+          h(method, msg.params?.params);
+        }
       }
       return true;
     }
@@ -115,7 +127,7 @@ export class ParentHostProxy {
             }
           }, deadlineMs);
       this.pending.set(id, {
-        resolve: resolve as (v: any) => void,
+        resolve: resolve as (v: unknown) => void,
         reject,
         timer,
       });

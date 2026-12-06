@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage, type ContextCompactionRecord } from "@loom/shared";
+import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type PlanExecutionFinishStatus, type UiMessage, type ContextCompactionRecord } from "@loom/shared";
 import { AgentSidecar, type TrustedExtensionSidecarBridge } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@loom/host-runtime";
 import type { BrowserHost } from "./browser-host.ts";
+import type { RegisteredAgentExtension, RegisteredPluginTool } from "./plugin-runtime-types.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
-import {
+import type {
   PythonHostClient,
-  type HostSession,
-  type HostExecutionTask,
-  type HostTurnCancellation,
-  type HostTurnAdmission,
-  type HostTurnResult,
+  HostSession,
+  HostExecutionTask,
+  HostTurnCancellation,
+  HostTurnAdmission,
+  HostTurnResult,
 } from "./python-host-client.ts";
 
 export type PythonHostTurnEvent = {
@@ -36,7 +37,15 @@ export type PythonHostTurnProposal = {
   errorCode?: string;
 };
 
-type PythonHostAgentOptions = {
+/** gRPC/host failures reach tool handlers as unknown values carrying these fields. */
+type ToolErrorFields = {
+  code?: number;
+  errorCode?: string;
+  details?: string;
+  message?: string;
+};
+
+export type PythonHostAgentOptions = {
   client: PythonHostClient;
   runtimeGeneration?: number;
   owner?: string;
@@ -45,25 +54,9 @@ type PythonHostAgentOptions = {
   browserHost?: BrowserHost;
   userMcp?: Pick<UserMcpRuntime, "callTool" | "hasTool" | "toolsForProject" | "cancelSessionCalls" | "findTool">;
   pluginRuntime?: {
-    getTools(): Array<{
-      fullName: string;
-      pluginId: string;
-      name: string;
-      description: string;
-      risk?: string;
-      schema?: unknown;
-      outputSchema?: unknown;
-      planSafeActions?: readonly string[];
-      execute: (args: unknown, ctx?: any) => Promise<unknown>;
-    }>;
+    getTools(): RegisteredPluginTool[];
     cancelSessionInvocations?: (sessionId: string) => void;
-    getAgentExtensions(): Array<{
-      id: string;
-      pluginId: string;
-      pluginName: string;
-      entry: string;
-      root: string;
-    }>;
+    getAgentExtensions(): RegisteredAgentExtension[];
   };
   pluginActiveInProject?: (pluginId: string, projectPath: string) => boolean;
   /**
@@ -458,18 +451,30 @@ export class PythonHostAgent {
           return { ok: true } as T;
         }
         if (method === "plans.enter") {
-          const res = await this.options.client.enterPlan(inputParams as any);
-          session.mode = (inputParams.kind as string) || "plan";
+          const kind = typeof inputParams.kind === "string" ? inputParams.kind : undefined;
+          const res = await this.options.client.enterPlan({
+            sessionId: String(inputParams.sessionId ?? input.sessionId),
+            turnId: String(inputParams.turnId ?? ""),
+            toolCallId: String(inputParams.toolCallId ?? ""),
+            kind,
+          });
+          session.mode = kind === "goal" ? "goal" : "plan";
           return res as T;
         }
         if (method === "plans.submit") {
-          return this.options.client.submitPlan(inputParams as any) as T;
+          // The sidecar sends this input as JSON; the host client re-normalizes it.
+          return this.options.client.submitPlan(
+            inputParams as Parameters<PythonHostClient["submitPlan"]>[0],
+          ) as T;
         }
         if (method === "plans.pending") {
           return this.options.client.getPendingPlans(String(inputParams.sessionId ?? input.sessionId)) as T;
         }
         if (method === "plans.resolve") {
-          return this.options.client.resolvePlan(inputParams as any) as T;
+          // The sidecar sends this input as JSON; the host client re-normalizes it.
+          return this.options.client.resolvePlan(
+            inputParams as Parameters<PythonHostClient["resolvePlan"]>[0],
+          ) as T;
         }
         if (method === "plans.claimExecution") {
           return this.options.client.claimPlanExecution(String(inputParams.executionId)) as T;
@@ -477,7 +482,7 @@ export class PythonHostAgent {
         if (method === "plans.finishExecution") {
           return this.options.client.finishPlanExecution(
             String(inputParams.executionId),
-            inputParams.status as any,
+            inputParams.status as PlanExecutionFinishStatus,
             typeof inputParams.errorCode === "string" ? inputParams.errorCode : undefined,
           ) as T;
         }
@@ -495,10 +500,15 @@ export class PythonHostAgent {
           return this.options.client.listScheduledTasks() as T;
         }
         if (method === "scheduled.create") {
-          return this.options.client.createScheduledTask(inputParams as any) as T;
+          // The sidecar sends this input as JSON; the host client re-normalizes it.
+          return this.options.client.createScheduledTask(
+            inputParams as Parameters<PythonHostClient["createScheduledTask"]>[0],
+          ) as T;
         }
         if (method === "scheduled.update") {
-          return this.options.client.updateScheduledTask(inputParams as any) as T;
+          return this.options.client.updateScheduledTask(
+            inputParams as Parameters<PythonHostClient["updateScheduledTask"]>[0],
+          ) as T;
         }
         if (method === "scheduled.delete") {
           return this.options.client.deleteScheduledTask(inputParams.id as string) as T;
@@ -521,7 +531,9 @@ export class PythonHostAgent {
           ) as T;
         }
         if (method === "scheduled.listRuns") {
-          return this.options.client.listScheduledTaskRuns(inputParams as any) as T;
+          return this.options.client.listScheduledTaskRuns(
+            inputParams as Parameters<PythonHostClient["listScheduledTaskRuns"]>[0],
+          ) as T;
         }
         if (method === "session.rename") {
           if (String(inputParams.id ?? input.sessionId) !== input.sessionId) {
@@ -720,14 +732,15 @@ export class PythonHostAgent {
                   return { ok: false, isError: true, errorCode: "INVALID_ARGUMENT", content: `unknown action "${action}"` } as T;
               }
               return payload as T;
-            } catch (err: any) {
-              const details = err?.details || err?.message || String(err);
-              const isDenied = err?.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace");
+            } catch (caught) {
+              const err = caught as ToolErrorFields;
+              const details = err.details || err.message || String(caught);
+              const isDenied = err.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace");
               return {
                 ok: false,
                 denied: isDenied,
                 isError: true,
-                errorCode: err?.details || (err?.code ? String(err.code) : "BROWSER_ERROR"),
+                errorCode: err.details || (err.code ? String(err.code) : "BROWSER_ERROR"),
                 content: details,
               } as T;
             } finally {
@@ -794,10 +807,14 @@ export class PythonHostAgent {
                 toolCallId,
               }, signal));
 
+              const requestedMode = inputParams.mode;
               const res = await registered.execute(args, {
                 sessionId: input.sessionId,
                 turnId: active.admission.turnId,
-                mode: inputParams.mode,
+                mode:
+                  requestedMode === "plan" || requestedMode === "goal" || requestedMode === "agent"
+                    ? requestedMode
+                    : undefined,
                 signal,
               });
               if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
@@ -825,14 +842,15 @@ export class PythonHostAgent {
                 ok: true,
                 content: res,
               } as T;
-            } catch (err: any) {
-              const details = err?.details || err?.message || String(err);
-              const isDenied = err?.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
+            } catch (caught) {
+              const err = caught as ToolErrorFields;
+              const details = err.details || err.message || String(caught);
+              const isDenied = err.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
               return {
                 ok: false,
                 denied: isDenied,
                 isError: true,
-                errorCode: err?.errorCode || err?.details || (err?.code ? String(err.code) : "PLUGIN_ERROR"),
+                errorCode: err.errorCode || err.details || (err.code ? String(err.code) : "PLUGIN_ERROR"),
                 content: details,
               } as T;
             } finally {
@@ -910,14 +928,15 @@ export class PythonHostAgent {
                 ok: true,
                 content: res,
               } as T;
-            } catch (err: any) {
-              const details = err?.details || err?.message || String(err);
-              const isDenied = err?.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
+            } catch (caught) {
+              const err = caught as ToolErrorFields;
+              const details = err.details || err.message || String(caught);
+              const isDenied = err.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
               return {
                 ok: false,
                 denied: isDenied,
                 isError: true,
-                errorCode: err?.errorCode || err?.details || (err?.code ? String(err.code) : "MCP_ERROR"),
+                errorCode: err.errorCode || err.details || (err.code ? String(err.code) : "MCP_ERROR"),
                 content: details,
               } as T;
             } finally {

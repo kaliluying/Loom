@@ -67,14 +67,14 @@ export function registerScheduledIpc({
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.list");
   });
-  handle(IPC.invoke.scheduledCreate, async (host: HostProcess | null, input: any = {}) => {
+  handle(IPC.invoke.scheduledCreate, async (host: HostProcess | null, input: Parameters<PythonReadTurn["createScheduled"]>[0]) => {
     if (pythonReadTurn) return pythonReadTurn.createScheduled(input);
     if (!host) throw new Error("host unavailable");
     const prompt = String(input.prompt || "").trim();
     if (!prompt) throw new Error("prompt required");
     return host.call("scheduled.create", { ...input, prompt });
   });
-  handle(IPC.invoke.scheduledUpdate, async (host: HostProcess | null, input: any = {}) => {
+  handle(IPC.invoke.scheduledUpdate, async (host: HostProcess | null, input: Parameters<PythonReadTurn["updateScheduled"]>[0]) => {
     if (pythonReadTurn) return pythonReadTurn.updateScheduled(input);
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.update", input);

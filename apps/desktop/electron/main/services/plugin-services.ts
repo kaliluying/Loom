@@ -18,6 +18,8 @@ import type {
   PluginNativeNotificationResult,
   PluginNotificationPermission,
 } from "@loom/plugin-sdk";
+import type { RuntimeSession } from "../runtime/provider-catalog";
+import type { SessionLaunchRuntime } from "../runtime/session-launch";
 import {
   asPluginThinkingLevel,
   listReadyPluginModels,
@@ -82,7 +84,7 @@ export type PluginServicesDependencies = {
   getAppearance: () => PluginAppearance;
   getWorkspacePath: () => string | null;
   refreshUserMcp?: () => Promise<unknown>;
-  resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  resolveAgentRuntimeLaunch: SessionLaunchRuntime["resolveAgentRuntimeLaunch"];
   vendorOAuth: VendorOAuth;
   /** The live turn of one session, read from the host's own turn map. */
   getActiveTurn: (sessionId: string) => string | null;
@@ -427,10 +429,11 @@ export function createPluginServices({
         });
       }
       const thinkingLevel = asPluginThinkingLevel(input.thinkingLevel);
-      const settings = await getHost()!.call<any>("settings.get");
+      const settings = await getHost()!.call<AppSettings>("settings.get");
       const launchSessionId = input.sessionId || `plugin-complete:${crypto.randomUUID()}`;
       const session = input.sessionId
-        ? (await getHost()!.call<{ session?: any }>("session.get", { id: input.sessionId })).session
+        ? (await getHost()!.call<{ session?: RuntimeSession }>("session.get", { id: input.sessionId }))
+            .session
         : {};
       const launch = await resolveAgentRuntimeLaunch(launchSessionId, session ?? {}, settings, {
         mode: "agent",

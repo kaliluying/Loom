@@ -1,6 +1,9 @@
-import { ErrorCodes, IPC, type AgentEventEnvelope, type AppNotification, type PlanExecution, type PlanExecutionFinishStatus, type UiMessage } from "@loom/shared";
+import { ErrorCodes, IPC, type AgentEventEnvelope, type AppSettings, type AppNotification, type PlanExecution, type PlanExecutionFinishStatus, type UiMessage } from "@loom/shared";
 import { executionFromResponse, executionListFromResponse, planExecutionFromUnknown } from "@loom/host-runtime";
 import type { RuntimeState } from "./context";
+import { errorCodeOf } from "../coded-error";
+import type { Logger } from "../logger";
+import type { SessionLaunchRuntime } from "./session-launch";
 import type {
   SessionCoordination,
   TurnEndedPayload,
@@ -34,10 +37,34 @@ export type PlanRuntimeState = {
   approvedExecutionDrain: Promise<void> | null;
 };
 
+/** Tool calls in flight, kept until their result is persisted. */
+export type ActiveToolCall = {
+  toolName: string;
+  args?: unknown;
+  createdAt?: string;
+  startedAt?: number;
+  sessionId?: string;
+  toolCallId?: string;
+  turnId?: string;
+  parentToolCallId?: string;
+  nestedParentToolCallId?: string;
+  agentName?: string;
+};
+
+export type ApprovedExecutionTurn = {
+  sessionId: string;
+  turnId: string;
+};
+
+export type PendingExecutionFinish = {
+  status: PlanExecutionFinishStatus;
+  errorCode?: string;
+};
+
 export type PlanRuntimeDependencies = {
   runtimeState: RuntimeState;
   planState: PlanRuntimeState;
-  logger: { app: (...args: any[]) => void };
+  logger: Pick<Logger, "app">;
   sendToRenderer: (channel: string, payload: unknown) => void;
   /**
    * The single turn coordination instance: active turns, their usage, the
@@ -46,16 +73,16 @@ export type PlanRuntimeDependencies = {
    */
   coordination: SessionCoordination;
   scheduledRunsBySession: Map<string, string>;
-  activeToolCalls: Map<string, any>;
+  activeToolCalls: Map<string, ActiveToolCall>;
   planSubmissionTurnIds: Set<string>;
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
-  approvedExecutionTurns: Map<string, any>;
+  approvedExecutionTurns: Map<string, ApprovedExecutionTurn>;
   startedApprovedExecutions: Set<string>;
   finishedApprovedExecutions: Set<string>;
   dispatchingApprovedExecutions: Set<string>;
   inFlightExecutionFinishes: Set<string>;
-  pendingExecutionFinishes: Map<string, any>;
+  pendingExecutionFinishes: Map<string, PendingExecutionFinish>;
   /**
    * Announce a finished turn to the plugin surfaces. Composed by the plugin
    * services factory; this module never reaches a global plugin instance.
@@ -63,7 +90,7 @@ export type PlanRuntimeDependencies = {
   announceTurnEnded: (payload: TurnEndedPayload) => void;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
-  resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  resolveAgentRuntimeLaunch: SessionLaunchRuntime["resolveAgentRuntimeLaunch"];
   isQuitting: () => boolean;
   onTurnSettled?: (sessionId: string, turnId: string) => Promise<void>;
 };
@@ -431,8 +458,8 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
     claimedExecutionSessions.set(execution.id, execution.sessionId);
 
     const [settings, sessionResult] = await Promise.all([
-      runtimeState.host.call("settings.get"),
-      runtimeState.host.call<{ session?: any }>("session.get", { id: execution.sessionId }),
+      runtimeState.host.call<Partial<AppSettings>>("settings.get"),
+      runtimeState.host.call<{ session?: Parameters<SessionLaunchRuntime["resolveAgentRuntimeLaunch"]>[1] }>("session.get", { id: execution.sessionId }),
     ]);
     if (!sessionResult.session) {
       throw Object.assign(new Error("Session not found"), {
@@ -477,9 +504,9 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
       sessionId: execution.sessionId,
       data: { executionId: execution.id, turnId },
     });
-  } catch (error: any) {
+  } catch (error) {
     const errorCode =
-      error?.data?.errorCode || error?.errorCode || ErrorCodes.PLAN_EXECUTION_INTERRUPTED;
+      errorCodeOf(error) || ErrorCodes.PLAN_EXECUTION_INTERRUPTED;
     // The identity captured before the awaits is the one this turn owns; the
     // finalizer refuses it when the session has moved on.
     if (turnId) {
@@ -546,3 +573,5 @@ async function dispatchExecutionForProposal(proposalId: string): Promise<void> {
     dispatchExecutionForProposal,
   };
 }
+
+export type PlanRuntime = ReturnType<typeof createPlanRuntime>;

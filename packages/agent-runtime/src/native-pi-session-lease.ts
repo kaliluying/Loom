@@ -206,7 +206,7 @@ export class NativePiSessionLease {
   acceptOwnAppend(entryId: string, parentId: string | null): void {
     const next = nativePiSnapshot(this.path);
     const suffix = next.bytes.subarray(this.expected.bytes.length).toString("utf8");
-    let appended: any;
+    let appended: { id?: unknown; parentId?: unknown } | undefined;
     try {
       appended = JSON.parse(suffix.trimEnd());
     } catch {
@@ -260,9 +260,14 @@ export function guardNativePiSessionManager(
     "appendLabelChange",
     "branchWithSummary",
   ] as const;
+  type AppenderName = (typeof names)[number];
+  const appenders = manager as Partial<{
+    [K in AppenderName]: (...args: unknown[]) => unknown;
+  }>;
   for (const name of names) {
-    const original = (manager as any)[name].bind(manager);
-    (manager as any)[name] = (...args: unknown[]) => {
+    const original = appenders[name]?.bind(manager);
+    if (!original) continue;
+    appenders[name] = (...args: unknown[]) => {
       lease.assertUnchanged();
       const parentId = manager.getLeafId();
       const entryId = original(...args) as string;

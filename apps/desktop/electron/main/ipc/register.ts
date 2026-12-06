@@ -1,38 +1,65 @@
 import { join } from "node:path";
 import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
-import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@loom/shared";
+import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type PluginSummary, type Result } from "@loom/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
-import { registerAgentIpc } from "./agent-ipc";
-import { registerAppIpc } from "./app-ipc";
-import { registerDiagnosticsIpc } from "./diagnostics-ipc";
-import { registerMarketIpc } from "./market-ipc";
-import { registerMcpIpc } from "./mcp-ipc";
+import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
+import { registerAppIpc, type AppIpcDependencies } from "./app-ipc";
+import { registerBackgroundTasksIpc, type BackgroundTasksIpcDependencies } from "./background-tasks-ipc";
+import { registerDiagnosticsIpc, type DiagnosticsIpcDependencies } from "./diagnostics-ipc";
+import { registerMarketIpc, type MarketIpcDependencies } from "./market-ipc";
+import { registerMcpIpc, type McpIpcDependencies } from "./mcp-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
 import { searchMcpMarket } from "../mcp-registry-catalog";
-import { registerNotificationIpc } from "./notification-ipc";
-import { registerPluginIpc } from "./plugin-ipc";
-import { registerPluginUiIpc } from "./plugin-ui-ipc";
-import { registerProviderIpc } from "./provider-ipc";
-import { registerScheduledIpc } from "./scheduled-ipc";
-import { registerSessionIpc } from "./session-ipc";
-import { registerSettingsIpc } from "./settings-ipc";
+import { registerNotificationIpc, type NotificationIpcDependencies } from "./notification-ipc";
+import { registerPluginIpc, type PluginIpcDependencies } from "./plugin-ipc";
+import { registerPluginUiIpc, type PluginUiIpcDependencies } from "./plugin-ui-ipc";
+import { registerProviderIpc, type ProviderIpcDependencies } from "./provider-ipc";
+import { registerScheduledIpc, type ScheduledIpcDependencies } from "./scheduled-ipc";
+import { registerSessionIpc, type SessionIpcDependencies } from "./session-ipc";
+import { registerSettingsIpc, type SettingsIpcDependencies } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
-import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
-import { registerSkillsIpc } from "./skills-ipc";
+import { registerSkillsIpc, type SkillsIpcDependencies } from "./skills-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
-import { registerWindowIpc } from "./window-ipc";
-import { registerWorktreeIpc } from "./worktree-ipc";
-import { createComposerTemplateLoader, registerWorkspaceIpc } from "./workspace-ipc";
-import { registerComposerIpc } from "./composer-ipc";
+import { registerWindowIpc, type WindowIpcDependencies } from "./window-ipc";
+import { registerWorktreeIpc, type WorktreeIpcDependencies } from "./worktree-ipc";
+import {
+  createComposerTemplateLoader,
+  registerWorkspaceIpc,
+  type WorkspaceIpcDependencies,
+} from "./workspace-ipc";
+import { registerComposerIpc, type ComposerIpcDependencies } from "./composer-ipc";
 
 import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
 import type { IpcRegistrar } from "./types";
+import type { SessionLaunchRuntime } from "../runtime/session-launch";
+import { errorCodeOf } from "../coded-error";
 import type { createTraySessions } from "../tray-sessions";
 import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+
+/**
+ * Dependencies each `register*Ipc` receives from the caller object, plus the
+ * ones this function builds itself (`registrar`, the workspace-root helper, the
+ * composer template loader, tool cancellation, and the market catalogues).
+ */
+type LocalDependency =
+  | "registrar"
+  | "optionalWorkspaceRoot"
+  | "loadComposerTemplatesCached"
+  | "cancelSessionTools"
+  | "composerCommandService"
+  | "searchMcpMarket"
+  | "fetchSkillMarketDocument"
+  | "searchSkillMarket"
+  | "getViewingSessionId"
+  | "setViewingSessionId"
+  | "invoke"
+  | "setTraySessionPreferences"
+  | "openPath"
+  | "oauth";
 
 export type RegisterIpcDependencies = {
   isQuitting: () => boolean;
@@ -53,7 +80,7 @@ export type RegisterIpcDependencies = {
   ) => void;
   /** The shell's answer to a composer suggestion it was offered (ADR 0333). */
   settleComposerSuggestion: (answer: ComposerSuggestionAnswer) => boolean;
-  activeUserSubagentDocuments: (...args: any[]) => Promise<any>;
+  activeUserSubagentDocuments: SessionLaunchRuntime["activeUserSubagentDocuments"];
   disabledBuiltinSubagents: () => Promise<string[]>;
   disabledBuiltinSkills: () => Promise<string[]>;
   /** Host activation plus the inline-visualization switch, for runtime consumers. */
@@ -63,18 +90,36 @@ export type RegisterIpcDependencies = {
   mcpOAuth?: McpOAuthManager;
   markLifecycleDialogRendererReady: (window: BrowserWindow) => boolean;
   respondLifecycleDialog: (senderWindowId: number, requestId: unknown, choice: LifecycleDialogChoice) => boolean;
-  [name: string]: any;
-};
+} & (  Omit<AgentIpcDependencies, LocalDependency> &
+  Omit<AppIpcDependencies, LocalDependency> &
+  Omit<BackgroundTasksIpcDependencies, LocalDependency> &
+  Omit<ComposerIpcDependencies, LocalDependency> &
+  Omit<DiagnosticsIpcDependencies, LocalDependency> &
+  Omit<MarketIpcDependencies, LocalDependency> &
+  Omit<McpIpcDependencies, LocalDependency> &
+  Omit<NotificationIpcDependencies, LocalDependency> &
+  Omit<PluginIpcDependencies, LocalDependency> &
+  Omit<PluginUiIpcDependencies, LocalDependency> &
+  Omit<ProviderIpcDependencies, LocalDependency> &
+  Omit<ScheduledIpcDependencies, LocalDependency> &
+  Omit<SessionIpcDependencies, LocalDependency> &
+  Omit<SettingsIpcDependencies, LocalDependency> &
+  Omit<SkillsIpcDependencies, LocalDependency> &
+  Omit<WindowIpcDependencies, LocalDependency> &
+  Omit<WorkspaceIpcDependencies, LocalDependency> &
+  Omit<WorktreeIpcDependencies, LocalDependency>
+);
 
 function wrap<T>(fn: () => Promise<T>): Promise<Result<T>> {
   return fn()
     .then((data) => ok(data))
-    .catch((e: any) => {
+    .catch((e) => {
       console.error("[IPC handler error]", e);
+      const data = typeof e === "object" && e !== null ? (e as { data?: { retriable?: unknown } }).data : undefined;
       return err(
-        e?.data?.errorCode || e?.errorCode || ErrorCodes.INTERNAL,
+        errorCodeOf(e) || ErrorCodes.INTERNAL,
         e instanceof Error ? e.message : String(e),
-        { retriable: e?.data?.retriable === true, details: e?.data },
+        { retriable: data?.retriable === true, details: data },
       );
     });
 }
@@ -382,7 +427,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     loadDevPlugin: async (path) => {
       const currentHost = getHost();
       if (!currentHost) throw new Error("host unavailable");
-      const loaded = await currentHost.call<{ plugin: any }>("plugins.loadDev", { path });
+      const loaded = await currentHost.call<{ plugin?: PluginSummary }>("plugins.loadDev", { path });
       await plugins.loadFromPath(path, loaded.plugin?.permissions ?? [], { development: true });
       if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
       sendToRenderer(IPC.event.pluginChanged, { reason: "importExtension", pluginId: loaded.plugin?.id });

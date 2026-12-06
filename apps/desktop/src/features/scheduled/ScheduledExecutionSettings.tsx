@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  type GlobalPermissionMode,
-  type ProjectRecord,
-  type ScheduledSessionMode,
-  type SessionThinkingLevel,
+import type {
+  GlobalPermissionMode,
+  ProjectRecord,
+  ScheduledSessionMode,
+  SessionThinkingLevel,
 } from "@loom/shared";
 import { IconChat, IconFolder } from "../../components/icons";
 import { SettingsMenuSelect } from "../../components/settings/SettingsMenuSelect";
