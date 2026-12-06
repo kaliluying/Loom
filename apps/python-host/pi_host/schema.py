@@ -7,7 +7,7 @@ store: they use its helpers and run against existing user data.
 
 import sqlite3
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 def validate_schema(connection: sqlite3.Connection) -> int:
@@ -211,9 +211,12 @@ def create_schema(connection: sqlite3.Connection) -> None:
             default_model_id TEXT,
             config_json TEXT NOT NULL DEFAULT '{}',
             enabled INTEGER NOT NULL DEFAULT 1,
+            owner_plugin_id TEXT,
             created_at_ms INTEGER NOT NULL,
             updated_at_ms INTEGER NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_providers_owner
+            ON providers(owner_plugin_id) WHERE owner_plugin_id IS NOT NULL;
         CREATE TABLE IF NOT EXISTS credentials (
             id TEXT PRIMARY KEY,
             credential_type TEXT NOT NULL DEFAULT 'user',

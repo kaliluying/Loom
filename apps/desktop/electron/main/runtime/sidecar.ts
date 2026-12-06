@@ -28,6 +28,7 @@ import { AgentSidecar } from "../agent-sidecar";
 import { relaxedNetworkPolicyEnabled } from "../endpoint-policy";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
+import { createTrustedExtensionBridge } from "./extension-bridge";
 import type { BrowserHost } from "../browser-host";
 import type { InflightCheckpointer } from "@loom/host-runtime";
 import { summarizeToolResult, type Logger } from "../logger";
@@ -111,6 +112,7 @@ export function createSidecarRuntime({
   wireSidecar: (sidecar: AgentSidecar) => void;
   startSidecar: () => Promise<void>;
 } {
+  const extensionBridge = createTrustedExtensionBridge({ runtimeState, agentExtensions, plugins });
   const emitAgentEvent = (envelope: AgentEventEnvelope) => {
     // A terminal event for a turn that no longer owns its session must not clear
     // the current turn's state in Agent Host or the renderer. Persistence is a
@@ -455,61 +457,10 @@ export function createSidecarRuntime({
       return instructions;
     }
   });
-    // Request auth for a vendor account (ADR 0098). The sidecar names a provider
+  s.setTrustedExtensionBridge(extensionBridge);
+  // Request auth for a vendor account (ADR 0098). The sidecar names a provider
   // row it was launched with; main resolves that row's account and returns a
   // short-lived `ModelAuth`. The refresh token never crosses this boundary.
-  s.setTrustedExtensionBridge({
-    publishCommands: (params) =>
-      agentExtensions.publishCommands(
-        String(params.sessionId ?? ""),
-        Array.isArray(params.commands) ? (params.commands as any[]) : [],
-      ),
-    publishDiagnostics: (params) =>
-      agentExtensions.publishDiagnostics(
-        String(params.sessionId ?? ""),
-        Array.isArray(params.diagnostics) ? (params.diagnostics as any[]) : [],
-        Array.isArray(params.reports) ? (params.reports as any[]) : [],
-      ),
-    requestUi: (params) => agentExtensions.requestUi(params as any),
-    configureModel: async (params) => {
-      if (!runtimeState.host) throw new Error("host unavailable");
-      const sessionId = String(params.sessionId ?? "").trim();
-      const result = await runtimeState.host.call<{ session?: {
-        providerId?: string;
-        modelId?: string;
-        thinkingLevel?: string;
-      } | null }>("session.configure", {
-        id: sessionId,
-        mode: String(params.mode ?? "agent"),
-        providerId: String(params.providerId ?? ""),
-        modelId: String(params.modelId ?? ""),
-        thinkingLevel: typeof params.thinkingLevel === "string" ? params.thinkingLevel : undefined,
-      });
-      if (result.session) {
-        plugins.broadcastEvent("session:modelChanged", [{
-          sessionId,
-          modelKey: result.session.providerId && result.session.modelId
-            ? `${result.session.providerId}/${result.session.modelId}`
-            : null,
-          thinkingLevel: result.session.thinkingLevel,
-        }]);
-      }
-      return { ok: Boolean(result.session), session: result.session ?? null };
-    },
-    queuePush: async (params) => {
-      if (!runtimeState.agentHostBridge) throw new Error("agent host unavailable");
-      return runtimeState.agentHostBridge.queue.push({
-        sessionId: String(params.sessionId ?? ""),
-        content: String(params.content ?? ""),
-        ...(typeof params.idempotencyKey === "string" ? { idempotencyKey: params.idempotencyKey } : {}),
-      });
-    },
-    queuePrioritize: async (params) => {
-      if (!runtimeState.agentHostBridge) throw new Error("agent host unavailable");
-      await runtimeState.agentHostBridge.queue.prioritize(String(params.id ?? ""));
-      return { ok: true };
-    },
-  });
   s.setVendorAuthResolver(async ({ providerId }) =>
     vendorOAuth.resolveAuth(providerId),
   );

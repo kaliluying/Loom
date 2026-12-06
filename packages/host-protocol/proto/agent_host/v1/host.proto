@@ -69,6 +69,7 @@ service HostControl {
   rpc SetProviderSecret(SetProviderSecretRequest) returns (ProviderResponse);
   rpc ResolveProviderSecret(ResolveProviderSecretRequest) returns (ResolveProviderSecretResponse);
   rpc ReorderProviders(ReorderProvidersRequest) returns (ReorderProvidersResponse);
+  rpc SyncPluginProviders(SyncPluginProvidersRequest) returns (SyncPluginProvidersResponse);
   rpc ListProviderModels(ListProviderModelsRequest) returns (ProviderModelsResponse);
   rpc CacheProviderModels(CacheProviderModelsRequest) returns (ProviderModelsResponse);
   rpc SetSecret(SetSecretRequest) returns (SecretResponse);
@@ -807,6 +808,8 @@ message ProviderRecord {
   bool enabled = 12;
   int64 created_at_ms = 13;
   int64 updated_at_ms = 14;
+  string owner_plugin_id = 15;
+  bool has_oauth = 16;
 }
 
 message ListProvidersRequest {
@@ -894,6 +897,29 @@ message ReorderProvidersRequest {
 
 message ReorderProvidersResponse {
   bool moved = 1;
+}
+
+message PluginProviderDeclaration {
+  string id = 1;
+  string name = 2;
+  string vendor_key = 3;
+  string base_url = 4;
+  string api_style = 5;
+  string auth_kind = 6;
+  string models_json = 7;
+  string default_model_id = 8;
+  string config_json = 9;
+}
+
+message SyncPluginProvidersRequest {
+  string plugin_id = 1;
+  repeated PluginProviderDeclaration providers = 2;
+  bool enabled = 3;
+  bool delete_all = 4;
+}
+
+message SyncPluginProvidersResponse {
+  repeated ProviderRecord providers = 1;
 }
 
 message ListProviderModelsRequest {

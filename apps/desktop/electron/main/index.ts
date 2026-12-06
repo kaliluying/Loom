@@ -788,6 +788,8 @@ const { startHost } = createHostRuntime({
   plugins,
   userMcp,
   pluginActiveInProject,
+  agentExtensions,
+  vendorOAuth,
   sendToRenderer,
   emitAgentEvent,
   recordTurnStart,

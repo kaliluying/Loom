@@ -45,7 +45,7 @@
 Python Host 是受支持 macOS/Linux 桌面版唯一的本地特权 Host，独占 SQLite、工作区能力、权限、插件和 Host RPC。
 Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其数据导入。当前程序只打开
 `python-host/host.sqlite`；数据根目录下的 `pi.sqlite` 和旧转录会被忽略并保持不变。
-已有 Python Host schema 会原地升级到 v19。
+已有 Python Host schema 会原地升级到 v20。
 
 ## 4. 为什么将 pi 保留在 Node/TS 中
 

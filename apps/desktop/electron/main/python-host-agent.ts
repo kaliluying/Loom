@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type UiMessage, type ContextCompactionRecord } from "@loom/shared";
-import { AgentSidecar } from "./agent-sidecar.ts";
+import { AgentSidecar, type TrustedExtensionSidecarBridge } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@loom/host-runtime";
 import type { BrowserHost } from "./browser-host.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
@@ -57,8 +57,28 @@ type PythonHostAgentOptions = {
       execute: (args: unknown, ctx?: any) => Promise<unknown>;
     }>;
     cancelSessionInvocations?: (sessionId: string) => void;
+    getAgentExtensions(): Array<{
+      id: string;
+      pluginId: string;
+      pluginName: string;
+      entry: string;
+      root: string;
+    }>;
   };
   pluginActiveInProject?: (pluginId: string, projectPath: string) => boolean;
+  /**
+   * Answers the sidecar's `extensions.*` calls. Without it a turn loads the
+   * extensions but their commands, diagnostics, prompts and model switches are
+   * dropped, and the plugin rows never leave "enabled".
+   */
+  extensionBridge?: TrustedExtensionSidecarBridge;
+  /** Launch parameters for out-of-turn runtimes, built the same way a turn is. */
+  sessionLaunchParams?: (sessionId: string) => Promise<Record<string, unknown> | null>;
+  /**
+   * Resolves short-lived auth for an OAuth provider row (ADR 0098). The refresh
+   * token stays in main; the turn only ever sees the access token.
+   */
+  vendorOAuth?: { resolveAuth(providerId: string): Promise<unknown> };
   beforeTool?: (input: {
     toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string;
@@ -185,6 +205,13 @@ export class PythonHostAgent {
   private readonly owner: string;
   private readonly options: PythonHostAgentOptions;
   private readonly activeTurns = new Map<string, ActivePythonHostTurn>();
+  /**
+   * The sidecar is the session's runtime, so it outlives one turn: an extension
+   * command, its prompts, and the abort that cancels it all run outside a turn
+   * (spec 16 §8). A sidecar is dropped when the session is deleted or the app
+   * disposes this agent.
+   */
+  private readonly commandSidecars = new Map<string, AgentSidecar>();
 
   constructor(options: PythonHostAgentOptions) {
     this.options = options;
@@ -204,6 +231,61 @@ export class PythonHostAgent {
     return this.activeTurns.get(sessionId)?.admission;
   }
 
+  /**
+   * Extension commands run outside a turn (spec 16 §8), so they need a runtime
+   * that outlives one. A turn still gets its own sidecar: a fresh runtime
+   * replays the Host transcript, which stays the source of truth.
+   */
+  private async commandSidecar(sessionId: string): Promise<AgentSidecar> {
+    const existing = this.commandSidecars.get(sessionId);
+    if (existing) return existing;
+    const params = await this.options.sessionLaunchParams?.(sessionId);
+    if (!params) throw new Error("session launch parameters unavailable");
+    const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
+    if (this.options.extensionBridge) sidecar.setTrustedExtensionBridge(this.options.extensionBridge);
+    const vendorOAuth = this.options.vendorOAuth;
+    const provider = params.provider as { id?: unknown; authKind?: unknown } | undefined;
+    const providerId = typeof provider?.id === "string" ? provider.id : "";
+    if (vendorOAuth) {
+      sidecar.setVendorAuthResolver(({ providerId: row }) => vendorOAuth.resolveAuth(row));
+      if (providerId && provider?.authKind === "oauth") {
+        sidecar.setVendorAuthBindings(sessionId, [{ providerId }]);
+      }
+    }
+    this.commandSidecars.set(sessionId, sidecar);
+    sidecar.setHost(this.commandHostLink(sessionId));
+    await sidecar.call("runtime.ensure", params);
+    return sidecar;
+  }
+
+  /** Run a trusted extension command in the session's command runtime. */
+  async runExtensionCommand(input: {
+    sessionId: string;
+    name: string;
+    args?: string;
+  }): Promise<{ handled: boolean }> {
+    const sidecar = await this.commandSidecar(input.sessionId);
+    return sidecar.call("extensions.command.run", {
+      sessionId: input.sessionId,
+      name: input.name,
+      args: input.args ?? "",
+    });
+  }
+
+  /** Abort whatever the session's runtime is doing, command runs included. */
+  async abortRuntime(sessionId: string): Promise<void> {
+    const sidecar = this.commandSidecars.get(sessionId);
+    if (!sidecar) return;
+    await sidecar.call("agent.abort", { sessionId }).catch(() => undefined);
+  }
+
+  async disposeSession(sessionId: string): Promise<void> {
+    const sidecar = this.commandSidecars.get(sessionId);
+    if (!sidecar) return;
+    this.commandSidecars.delete(sessionId);
+    await sidecar.dispose();
+  }
+
   async dispose(): Promise<void> {
     for (const sessionId of this.activeTurns.keys()) {
       this.options.userMcp?.cancelSessionCalls?.(sessionId);
@@ -212,8 +294,10 @@ export class PythonHostAgent {
     await Promise.all([...this.activeTurns.values()].map(async (active) => {
       active.abort.abort();
       active.fail(new Error("Python Host agent disposed"));
-      await active.sidecar?.dispose();
     }));
+    const sidecars = [...this.commandSidecars.values()];
+    this.commandSidecars.clear();
+    await Promise.all(sidecars.map((sidecar) => sidecar.dispose()));
   }
 
   async cancelTurn(input: {
@@ -264,6 +348,37 @@ export class PythonHostAgent {
     return cancellation;
   }
 
+
+  /**
+   * Host calls a command runtime may make outside a turn. Turn-scoped methods
+   * (tools, tasks, plans) stay unavailable: they need an admission to lease.
+   */
+  commandHostLink(sessionId: string): SidecarHostLink {
+    const sidecar = this.commandSidecars.get(sessionId);
+    return {
+      onNotification: () => () => undefined,
+      onExit: (handler) => (sidecar ? sidecar.onExit(handler) : () => undefined),
+      call: async <T>(method: string, params: unknown = {}): Promise<T> => {
+        const inputParams = params as Record<string, unknown>;
+        if (method === "session.get") {
+          if (String(inputParams.id ?? sessionId) !== sessionId) throw new Error("session scope mismatch");
+          return { session: await this.getSession(sessionId) } as T;
+        }
+        if (method === "session.rename") {
+          if (String(inputParams.id ?? sessionId) !== sessionId) throw new Error("session scope mismatch");
+          return (await this.options.client.renameSession(
+            sessionId,
+            String(inputParams.title ?? ""),
+          )) as T;
+        }
+        if (method === "app.health") return { ok: true } as T;
+        throw Object.assign(new Error(`Python Host bridge does not expose ${method}`), {
+          code: 9,
+          details: "UNIMPLEMENTED",
+        });
+      },
+    };
+  }
 
   createHostLink(
     input: { sessionId: string; projectPath: string },
@@ -407,6 +522,15 @@ export class PythonHostAgent {
         }
         if (method === "scheduled.listRuns") {
           return this.options.client.listScheduledTaskRuns(inputParams as any) as T;
+        }
+        if (method === "session.rename") {
+          if (String(inputParams.id ?? input.sessionId) !== input.sessionId) {
+            throw new Error("session scope mismatch");
+          }
+          return (await this.options.client.renameSession(
+            input.sessionId,
+            String(inputParams.title ?? ""),
+          )) as T;
         }
         if (method === "session.appendMessage") {
           if (String(inputParams.sessionId ?? input.sessionId) !== input.sessionId) {
@@ -1001,6 +1125,17 @@ export class PythonHostAgent {
     // Startup or transport failure may precede the await below.
     void terminal.catch(() => undefined);
     const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
+    if (this.options.extensionBridge) sidecar.setTrustedExtensionBridge(this.options.extensionBridge);
+    const vendorOAuth = this.options.vendorOAuth;
+    if (vendorOAuth) {
+      sidecar.setVendorAuthResolver(({ providerId }) => vendorOAuth.resolveAuth(providerId));
+      // Only the row this turn was launched with may be signed here; the set is
+      // rewritten per turn, so a model switch drops the old row.
+      const providerId = typeof input.provider?.id === "string" ? input.provider.id : "";
+      if (providerId && input.provider?.authKind === "oauth") {
+        sidecar.setVendorAuthBindings(input.sessionId, [{ providerId }]);
+      }
+    }
     const hostLink = this.createHostLink(input, session, admission, staged, sidecar, toolCalls, userMessage.id);
     const events: PythonHostTurnEvent[] = [];
     const unsubscribe = sidecar.onNotification((method, params) => {
@@ -1152,7 +1287,9 @@ export class PythonHostAgent {
         const providerId = typeof input.provider?.id === "string" ? input.provider.id : undefined;
         const authKind = typeof input.provider?.authKind === "string" ? input.provider.authKind : undefined;
         const hasSecret = Boolean(input.provider?.hasSecret);
-        if (!input.provider?.apiKey && providerId && (hasSecret || (authKind && authKind !== "none"))) {
+        // An OAuth row has no API key to read: the runtime asks for a
+        // short-lived credential per request through `provider.resolveAuth`.
+        if (!input.provider?.apiKey && providerId && authKind !== "oauth" && (hasSecret || (authKind && authKind !== "none"))) {
           const resolved = await activeTurn.withLease(() => this.options.client.resolveProviderSecret({
             sessionId: input.sessionId,
             providerId,
@@ -1208,6 +1345,22 @@ export class PythonHostAgent {
               parameters: tool.schema ?? { type: "object", properties: {} },
               ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
             })),
+          ],
+          // Trusted extensions enabled for this project (spec 16 §3.2). Without
+          // this the host-proxy turn loads none, so plugin hooks and tools vanish.
+          trustedExtensions: [
+            ...(this.options.pluginRuntime?.getAgentExtensions() ?? [])
+              .filter(
+                (extension) =>
+                  this.options.pluginActiveInProject?.(extension.pluginId, session.projectRoot) ?? true,
+              )
+              .map((extension) => ({
+                id: extension.id,
+                entry: extension.entry,
+                label: extension.pluginName,
+                source: "plugin" as const,
+                root: extension.root,
+              })),
           ],
           commandShell: {
             id: "bash",

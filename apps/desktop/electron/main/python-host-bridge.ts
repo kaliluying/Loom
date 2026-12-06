@@ -68,6 +68,8 @@ function toRuntimeProvider(p: HostProviderRecord, warn?: ProviderWarning) {
     defaultModelId: p.defaultModelId || undefined,
     models,
     enabled: p.enabled !== false,
+    ownerPluginId: p.ownerPluginId || undefined,
+    hasOauth: p.hasOauth === true,
     headers: config.headers as Record<string, string> | undefined,
     supportsVision: config.supportsVision as boolean | undefined,
   };
@@ -238,6 +240,18 @@ export class PythonHostBridge {
           enabled: params.enabled,
         });
         return { provider: toRuntimeProvider(provider, this.warn) } as T;
+      }
+
+      case "providers.syncPluginProviders": {
+        const { providers } = await this.client.syncPluginProviders({
+          pluginId: params.pluginId,
+          providers: Array.isArray(params.providers) ? params.providers : [],
+          enabled: params.enabled !== false,
+          deleteAll: params.deleteAll === true,
+        });
+        return {
+          providers: providers.map((provider) => toRuntimeProvider(provider, this.warn)),
+        } as T;
       }
 
       case "providers.delete": {

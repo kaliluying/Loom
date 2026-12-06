@@ -8,7 +8,7 @@
 - 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
 - 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
-- 当前版本：Python Host SQLite schema **v19**，Python Host gRPC 协商版本 **v1**，共享应用协议 **v11**（`packages/shared/src/protocol.ts` 保留兼容常量 `SCHEMA_VERSION = 16`，实际数据库架构由 `apps/python-host/pi_host/schema.py` 的 `v19` 拥有）。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md)。
+- 当前版本：Python Host SQLite schema **v20**，Python Host gRPC 协商版本 **v1**，共享应用协议 **v11**（`packages/shared/src/protocol.ts` 保留兼容常量 `SCHEMA_VERSION = 16`，实际数据库架构由 `apps/python-host/pi_host/schema.py` 的 `v20` 拥有）。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md)。
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
 > (D001–D033)。 `0.4.0` 吸收了 Codex 视觉平价决策系列
@@ -90,7 +90,7 @@
 > ADR 0347 退役了冻结基线中的 Rust Host 实现。当前支持的 macOS/Linux 桌面版
 > 由 Python Host 独占本地 Host 与 SQLite。ADR 0348 已停止 Rust Host 数据导入：
 > 当前程序忽略数据根目录下的 `pi.sqlite` 和旧转录，只打开
-> `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v19。旧 Rust
+> `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v20。旧 Rust
 > 文件保持不变，供旧版本程序或人工恢复使用。Windows 本地 Host 仍不受支持。
 
 1.产品名称：**PI-Desktop**

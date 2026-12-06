@@ -11,6 +11,9 @@ import { initializeProjectGroups } from "../project-group-host";
 import { PythonHostBridge } from "../python-host-bridge";
 import { PythonReadTurn } from "../python-read-turn";
 import type { BrowserHost } from "../browser-host";
+import type { AgentExtensionBridge } from "../agent-extensions";
+import type { VendorOAuth } from "../oauth";
+import { createTrustedExtensionBridge } from "./extension-bridge";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -23,6 +26,8 @@ export type HostRuntimeDependencies = {
   plugins: PluginRuntime;
   userMcp: UserMcpRuntime;
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
+  agentExtensions: AgentExtensionBridge;
+  vendorOAuth: VendorOAuth;
   sendToRenderer: (channel: string, payload: unknown) => void;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   recordTurnStart: (sessionId: string, turnId: string) => void;
@@ -63,6 +68,8 @@ export function createHostRuntime({
   plugins,
   userMcp,
   pluginActiveInProject,
+  agentExtensions,
+  vendorOAuth,
   sendToRenderer,
   emitAgentEvent,
   recordTurnStart,
@@ -84,6 +91,7 @@ export function createHostRuntime({
   wireHost: (host: HostProcess) => void;
   startHost: () => Promise<void>;
 } {
+  const extensionBridge = createTrustedExtensionBridge({ runtimeState, agentExtensions, plugins });
   const wireHost = (h: HostProcess) => {
   h.onNotification((method, params) => {
     // Notifications from a previous host generation must never reach the
@@ -386,6 +394,14 @@ export function createHostRuntime({
       const bridge = new PythonHostBridge(dataDir, pythonClient, pythonHost, (message, providerId) =>
         logger.app("runtime", "warn", message, { data: providerId }),
       );
+      // Launch parameters describe a session's runtime. A turn builds them at
+      // prompt time; an out-of-turn command runtime reuses the same source.
+      const launchFor = async (sessionId: string) => {
+        if (!resolveAgentRuntimeLaunch) return null;
+        const sessionRes = await bridge.call<any>("session.get", { id: sessionId }).catch(() => null);
+        const settings = await bridge.call<any>("settings.get").catch(() => ({}));
+        return await resolveAgentRuntimeLaunch(sessionId, sessionRes?.session ?? {}, settings);
+      };
       wireHost(bridge as unknown as HostProcess);
       runtimeState.host = bridge as unknown as HostProcess;
       try {
@@ -407,16 +423,21 @@ export function createHostRuntime({
         userMcp,
         pluginRuntime: plugins,
         pluginActiveInProject,
+        extensionBridge,
+        vendorOAuth,
         emit: emitAgentEvent,
         onTurnStarted: onPythonTurnStarted,
         onTurnEnded: onPythonTurnEnded,
         onStderr: (text) => logger.child("host", `[python-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};
-          const sessionRes = await bridge.call<any>("session.get", { id: sessionId }).catch(() => null);
-          const settings = await bridge.call<any>("settings.get").catch(() => ({}));
-          const launch = await resolveAgentRuntimeLaunch(sessionId, sessionRes?.session ?? {}, settings);
+          const launch = await launchFor(sessionId);
           return (launch?.sidecarParams?.provider as Record<string, unknown>) ?? {};
+        },
+        sessionLaunchParams: async (sessionId) => {
+          if (!resolveAgentRuntimeLaunch) return null;
+          const launch = await launchFor(sessionId);
+          return (launch?.sidecarParams as Record<string, unknown>) ?? null;
         },
       });
       logger.app("runtime", "info", "Python Host initialized as the only local host", { data: { generation: bridge.generation } });

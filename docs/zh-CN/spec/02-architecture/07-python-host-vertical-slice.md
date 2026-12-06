@@ -9,7 +9,7 @@
 ## 当前边界
 
 桌面启动 Python Host 和 Node Agent Runtime。Python Host 是本地 SQLite
-数据的权威持有者，并且只打开 `python-host/host.sqlite`。受支持的 Python schema 可原地升级到当前 v19。v19 新增并回填 `turn_messages.search_text`。
+数据的权威持有者，并且只打开 `python-host/host.sqlite`。受支持的 Python schema 可原地升级到当前 v20。v20 新增可空的 `providers.owner_plugin_id` 及其部分索引，让插件声明的 provider 成为插件拥有的行（ADR 0259）；v19 新增并回填了 `turn_messages.search_text`。
 SQLite schema 的版本独立于本地 gRPC 协商版本（v1）和共享应用协议版本（v11）。
 数据根目录下的旧 Rust `pi.sqlite`、旧转录和密钥文件会被忽略并
 保持不变。Electron Main 通过现有 Python Host Bridge 路由本地能力，Renderer

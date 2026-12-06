@@ -12,7 +12,7 @@
 当前应用程序中的功能。当前的实现添加了 Goal 合约，
 独立 MCP/Skills/Subagents、插件市场和启动器流程、会话
 导入、计划任务和下一轮输入框配置。主机使用认证的本地 gRPC；
-SQLite schema 为 v19（见 Python Host 迁移切片）。
+SQLite schema 为 v20（见 Python Host 迁移切片）。
 
 ## 快速进入
 
@@ -88,7 +88,7 @@ docs/spec/
    `.pi/plan/*.md`神器； title/question 保持结构化
    `plan_approvals`，批准打开工件，仅限 approve/reject，并且
    `PLAN_APPROVAL_TIMEOUT` 在 30 绝对分钟后过期
-9. Python Host RPC 和 SQLite schema v19 对 Plan/Goal 检查点、
+9. Python Host RPC 和 SQLite schema v20 对 Plan/Goal 检查点、
    `plan_approvals` 执行字段、启动中断、外壳身份和 Python Host
    会话协作具有权威性。
 10、本地权限确认无自动截止时间；Bash 超时默认 60 秒

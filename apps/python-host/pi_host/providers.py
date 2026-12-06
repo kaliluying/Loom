@@ -88,6 +88,16 @@ class ProviderMixin:
             except Exception:
                 has_secret = False
         data["has_secret"] = has_secret
+        # A plugin OAuth row keeps its credential outside `secret_ref` (ADR 0259,
+        # ADR 0320), so the row reports whether that signed-in credential exists.
+        has_oauth = False
+        if auth_kind == "oauth" and data.get("owner_plugin_id"):
+            oauth_ref = secret_ref_for_provider_oauth(str(data.get("id") or ""))
+            try:
+                has_oauth = self.secrets.has(oauth_ref)
+            except Exception:
+                has_oauth = False
+        data["has_oauth"] = has_oauth
         return data
 
     def list_providers(self, include_disabled: bool = False) -> list[dict[str, Any]]:
@@ -197,6 +207,10 @@ class ProviderMixin:
             if not row:
                 raise KeyError("provider not found")
             curr = dict(row)
+            if curr.get("owner_plugin_id"):
+                raise ValueError(
+                    f"PROVIDER_OWNED_BY_PLUGIN: provider {id} is declared by plugin {curr['owner_plugin_id']}"
+                )
             new_name = name.strip() if name is not None else curr["name"]
             if not new_name:
                 raise ValueError("name must not be empty")
@@ -265,12 +279,131 @@ class ProviderMixin:
                 row = self._connection.execute("SELECT * FROM providers WHERE id = ?", (id,)).fetchone()
                 if not row:
                     return False
+                if row["owner_plugin_id"]:
+                    raise ValueError(
+                        f"PROVIDER_OWNED_BY_PLUGIN: provider {id} is declared by plugin {row['owner_plugin_id']}"
+                    )
                 self._queue_provider_secret_cleanup(
                     row["secret_ref"], secret_ref_for_provider(id), secret_ref_for_provider_oauth(id),
                 )
                 self._connection.execute("DELETE FROM providers WHERE id = ?", (id,))
                 self._connection.execute("DELETE FROM kv WHERE ns = 'provider_models' AND key = ?", (f"models:{id}",))
             return True
+
+    def sync_plugin_providers(
+        self,
+        *,
+        plugin_id: str,
+        providers: list[dict[str, Any]],
+        enabled: bool = True,
+        delete_all: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Materialize one plugin's `contributes.providers` as owned rows.
+
+        The declaration is authoritative for the fields it owns; stored headers
+        and the OAuth account stay untouched by a refresh.
+        """
+        plugin_id = (plugin_id or "").strip()
+        if not plugin_id:
+            raise ValueError("INVALID_ARGUMENT: pluginId is required")
+        desired: dict[str, dict[str, Any]] = {}
+        for item in providers:
+            if not isinstance(item, dict):
+                raise ValueError("INVALID_ARGUMENT: provider declaration is invalid")
+            declaration_id = str(item.get("id") or "").strip()
+            if not declaration_id or len(declaration_id) > 64:
+                raise ValueError("INVALID_ARGUMENT: provider declaration id is invalid")
+            row_id = f"plugin:{plugin_id}:{declaration_id}"
+            if len(row_id) > 128:
+                raise ValueError("INVALID_ARGUMENT: provider declaration id is too long")
+            name = str(item.get("name") or "").strip()
+            if not name:
+                raise ValueError("INVALID_ARGUMENT: provider declaration name is required")
+            try:
+                models = json.loads(item.get("models_json") or "[]")
+            except (TypeError, ValueError):
+                raise ValueError("INVALID_ARGUMENT: provider declaration models are invalid")
+            if not isinstance(models, list) or not models:
+                raise ValueError("INVALID_ARGUMENT: provider declaration needs at least one model")
+            desired[row_id] = {
+                "name": name,
+                "vendor_key": str(item.get("vendor_key") or "custom"),
+                "base_url": str(item.get("base_url") or ""),
+                "api_style": str(item.get("api_style") or ""),
+                "auth_kind": str(item.get("auth_kind") or "api_key_and_base_url"),
+                "models_json": item.get("models_json") or "[]",
+                "default_model_id": str(item.get("default_model_id") or ""),
+                "config_json": item.get("config_json") or "{}",
+            }
+        now = self._now_ms()
+        with self._provider_write():
+            existing = {
+                row["id"]: dict(row)
+                for row in self._connection.execute(
+                    "SELECT * FROM providers WHERE owner_plugin_id = ?", (plugin_id,)
+                )
+            }
+            with self._connection:
+                for row_id, row in existing.items():
+                    if delete_all or row_id not in desired:
+                        self._queue_provider_secret_cleanup(
+                            row["secret_ref"],
+                            secret_ref_for_provider(row_id),
+                            secret_ref_for_provider_oauth(row_id),
+                        )
+                        self._connection.execute("DELETE FROM providers WHERE id = ?", (row_id,))
+                        self._connection.execute(
+                            "DELETE FROM kv WHERE ns = 'provider_models' AND key = ?",
+                            (f"models:{row_id}",),
+                        )
+                if not delete_all:
+                    for row_id, declaration in desired.items():
+                        current = existing.get(row_id)
+                        if current is None:
+                            self._connection.execute(
+                                """
+                                INSERT INTO providers (
+                                    id, name, vendor_key, base_url, api_style, auth_kind,
+                                    secret_ref, models_json, default_model_id, config_json,
+                                    enabled, owner_plugin_id, created_at_ms, updated_at_ms
+                                ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    row_id, declaration["name"], declaration["vendor_key"],
+                                    declaration["base_url"], declaration["api_style"],
+                                    declaration["auth_kind"], declaration["models_json"],
+                                    declaration["default_model_id"], declaration["config_json"],
+                                    1 if enabled else 0, plugin_id, now, now,
+                                ),
+                            )
+                            continue
+                        self._connection.execute(
+                            """
+                            UPDATE providers SET
+                                name = ?, vendor_key = ?, base_url = ?, api_style = ?,
+                                auth_kind = ?, models_json = ?, default_model_id = ?,
+                                config_json = ?, enabled = ?, updated_at_ms = ?
+                            WHERE id = ?
+                            """,
+                            (
+                                declaration["name"], declaration["vendor_key"],
+                                declaration["base_url"], declaration["api_style"],
+                                declaration["auth_kind"], declaration["models_json"],
+                                declaration["default_model_id"], declaration["config_json"],
+                                1 if enabled else 0, now, row_id,
+                            ),
+                        )
+                        if (current["base_url"], current["api_style"]) != (
+                            declaration["base_url"], declaration["api_style"]
+                        ):
+                            self._connection.execute(
+                                "DELETE FROM kv WHERE ns = 'provider_models' AND key = ?",
+                                (f"models:{row_id}",),
+                            )
+            rows = self._connection.execute(
+                "SELECT * FROM providers WHERE owner_plugin_id = ? ORDER BY id ASC", (plugin_id,)
+            ).fetchall()
+            return [self._provider_from_row(row) for row in rows]
 
     def reorder_providers(self, *, id: str, target_id: str, placement: str) -> bool:
         if placement not in {"before", "after"}:

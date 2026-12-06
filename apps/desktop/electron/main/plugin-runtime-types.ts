@@ -8,7 +8,7 @@
 
 import { relative } from "node:path";
 import { type PluginFetchTransport } from "./plugin-net-fetch";
-import { type ClipboardHistoryEntry, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginLlmContext, type PluginModelInfo, type PluginNativeNotificationInput, type PluginNativeNotificationResult, type PluginNotificationPermission, type PluginProviderOAuthEvent, type PluginProviderOAuthPrompt } from "@loom/plugin-sdk";
+import { type ClipboardHistoryEntry, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginLlmContext, type PluginModelInfo, type PluginNativeNotificationInput, type PluginNativeNotificationResult, type PluginNotificationPermission, type PluginProviderOAuthEvent, type PluginProviderOAuthPrompt, type PluginProviderContrib } from "@loom/plugin-sdk";
 import { type PluginServiceStatus, type PluginWorkspaceInfo } from "@loom/shared";
 import { type McpServerClientOptions } from "./plugin-mcp";
 import type { PluginAppearance } from "../shared/plugin-panel-chrome";
@@ -207,6 +207,19 @@ export type PluginHostServices = {
   getWorkspacePathForSession?: (sessionId: string) => string | null;
   /** The set of `contributes.agentExtensions` modules changed (load/unload). */
   agentExtensionsChanged?: () => void;
+
+  /**
+   * Reflect `contributes.providers` into Host-owned provider rows (ADR 0259).
+   * The declaration is authoritative for its own fields, so this runs on every
+   * load and unload; `deleteAll` covers uninstall. A failure is a warning: it
+   * never changes whether the plugin is enabled.
+   */
+  syncProviderDeclarations?: (input: {
+    pluginId: string;
+    declarations: PluginProviderContrib[];
+    enabled: boolean;
+    deleteAll?: boolean;
+  }) => Promise<void>;
   getLocale?: () => string;
   getAppVersion?: () => string;
   /** Legacy host-owned prompt enhancement settings, used only for one-time migration. */

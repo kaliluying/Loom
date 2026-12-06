@@ -45,7 +45,7 @@ It owns SQLite, workspace capabilities, permissions, plugins, and host RPC.
 The Rust Host was retired by ADR 0347, and ADR 0348 stops importing its data.
 The current application opens only `python-host/host.sqlite`; a data-root
 `pi.sqlite` and legacy transcripts are ignored and kept intact. Existing Python
-Host schemas upgrade in place to v19.
+Host schemas upgrade in place to v20.
 
 ## 4. Why keep pi in Node/TS
 

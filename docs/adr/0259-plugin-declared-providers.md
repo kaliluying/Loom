@@ -31,9 +31,11 @@ Ownership is the part that needs a decision: a provider row is no longer only
    plugin-side registry. The row id is `plugin:<pluginId>:<declaredId>`, it is
    owned by that plugin, and it appears in the native Settings → Provider list, so
    it is selectable for a session like any user-created row.
-3. Schema v17 adds the nullable `providers.owner_plugin_id` column and its
-   partial index. The migration is additive: every pre-v17 row is a user row and
-   keeps a NULL owner. The public provider payload carries `ownerPluginId`.
+3. The schema adds the nullable `providers.owner_plugin_id` column and its
+   partial index (delivered as schema v20, the first schema written after the
+   Python Host migration). The migration is additive: every earlier row is a user
+   row and keeps a NULL owner. The public provider payload carries
+   `ownerPluginId`.
 4. The declaration is re-read from the manifest on every plugin load and is
    authoritative for the fields it declares (name, vendorKey, baseUrl, authKind,
    apiStyle, models). Values the declaration does not own — stored headers and
