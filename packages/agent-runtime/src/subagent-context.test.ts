@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  type AgentMessage,
-  type PrepareNextTurnContext,
+import type {
+  AgentMessage,
+  PrepareNextTurnContext,
 } from "@earendil-works/pi-agent-core";
 import { createCompactionSummaryMessage } from "./pi-runtime-messages.js";
 import type {

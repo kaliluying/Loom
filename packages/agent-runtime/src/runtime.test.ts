@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Type } from "typebox";
-import { type Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import {
   createAssistantMessageEventStream,
   getCurrentTools,
@@ -11936,7 +11936,6 @@ describe("compaction fallback retention (#827)", () => {
       true,
     );
 
-    const checkpoint = appendedCheckpoint(host);
     const replayed = replayedMessages(runtime);
     expect(replayed.map((message: any) => message.role)).toEqual([
       "compactionSummary",

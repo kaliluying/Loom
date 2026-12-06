@@ -609,6 +609,16 @@ function trustedExtensionIds(specs: TrustedExtensionSpec[]): string {
   return specs.map((spec) => spec.id).sort().join("\n");
 }
 
+/**
+ * A streamed message read field by field: the SDK message union covers every
+ * message kind, while a turn only reads these members off an assistant message.
+ */
+type StreamMessageView = {
+  content?: unknown;
+  errorMessage?: unknown;
+  usage?: unknown;
+};
+
 type CheckpointPersistResult = "persisted" | "oversized" | "failed";
 
 
@@ -1743,7 +1753,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       }
     })();
     if (!payload || !runner.hasHandlers(payload.type as string)) return;
-    void runner.emit(payload.type as any, payload);
+    void runner.emit(payload.type as Parameters<typeof runner.emit>[0], payload);
   }
 
   private async beforeToolCall(
@@ -3558,7 +3568,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const cached = grants[key];
     if (cached) return cached;
     try {
-      const result = await (this.host as any).call(
+      const result = await this.host.call(
         "provider.resolveSubagentModel",
         { key },
       );
@@ -3577,10 +3587,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         // back to Electron main — the same pattern sidecar.ts uses at launch.
         if (provider.authKind === OAUTH_AUTH_KIND) {
           provider.resolveAuth = () =>
-            (this.host as any).call("provider.resolveAuth", {
+            this.host.call("provider.resolveAuth", {
               sessionId: this.sessionId,
               providerId: provider.id,
-            });
+            }) as ReturnType<NonNullable<RuntimeProviderConfig["resolveAuth"]>>;
         }
         grants[key] = provider;
         return provider;
@@ -7161,7 +7171,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (event.message.role === "assistant") {
           this.clearAgentActivity();
           this.streamStartedAt = Date.now();
-          const content = assistantContent((event.message as any).content);
+          const content = assistantContent((event.message as StreamMessageView).content);
           const retryingAssistant =
             this.providerRetryInProgress ||
             this.overflowRecoveryInProgress ||
@@ -7225,7 +7235,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       case "message_update": {
         if (this.currentAssistant && event.message.role === "assistant") {
           this.applyHostedSearch(event.message);
-          const content = assistantContent((event.message as any).content);
+          const content = assistantContent((event.message as StreamMessageView).content);
           const previousText = this.currentAssistant.content;
           const previousThinking = this.currentAssistant.thinking ?? "";
           const nextText = content.hasText ? content.text : previousText;
@@ -7292,7 +7302,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         }
         if (this.currentAssistant && event.message.role === "assistant") {
           const assistantId = this.currentAssistant.id;
-          const content = assistantContent((event.message as any).content);
+          const content = assistantContent((event.message as StreamMessageView).content);
           // pi-agent-core encodes stream failures in the final message
           // (stopReason "error"/"aborted" + errorMessage) and resolves the
           // prompt normally, so this is where provider/model errors surface.
@@ -7304,11 +7314,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           );
           const aborted = stopReason === "aborted" || localError?.causeName === "AbortError";
           const failed = !aborted && (stopReason === "error" || overflow);
+          const failureText = (event.message as StreamMessageView).errorMessage;
           const errorMessage =
-            failed &&
-            typeof (event.message as any).errorMessage === "string" &&
-            (event.message as any).errorMessage
-              ? ((event.message as any).errorMessage as string)
+            failed && typeof failureText === "string" && failureText
+              ? failureText
               : failed
                 ? "provider stream failed"
                 : undefined;
@@ -7343,7 +7352,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               `[agent-runtime] assistant emitted a tool call as text (session=${this.sessionId} turn=${this.turnId})\n`,
             );
           }
-          const usage = usageFromPi((event.message as any).usage as Usage | undefined);
+          const usage = usageFromPi((event.message as StreamMessageView).usage as Usage | undefined);
           // Measure the estimator against this request: the parked estimate
           // describes the same context, and only a settled, non-aborted
           // response actually carried the request. Consumed either way, so a
@@ -8192,7 +8201,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    */
   private withExtensionProviderHooks(
     options: SimpleStreamOptions,
-    model: Model<any>,
+    model: Model<Api>,
   ): SimpleStreamOptions {
     const runner = this.extensionRunner;
     if (!runner) return options;

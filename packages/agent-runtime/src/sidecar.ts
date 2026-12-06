@@ -16,6 +16,7 @@ import {
   type PluginToolDef,
   type RuntimeProviderConfig,
 } from "./runtime.js";
+import type { ParentMessage } from "./parent-host-proxy.js";
 import type { RuntimePrompt, RuntimePromptAttachment } from "./runtime-prompt.js";
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
 import type { SessionMessageOrigin, TrustedExtensionSpec } from "@loom/shared";
@@ -406,6 +407,10 @@ function classifiedRuntimeError(err: unknown) {
 // it to the renderer directly; re-emitting it here would duplicate the
 // permission dialog delivery).
 
+/** One NDJSON frame from the parent: a JSON-RPC request or a proxy response. */
+type SidecarFrame = ParentMessage & { method?: unknown; params?: unknown };
+
+// biome-ignore lint/suspicious/noExplicitAny: one dispatcher forwards the JSON-RPC payloads of ~19 methods, each read by one case that names its own fields.
 async function handle(method: string, params: any): Promise<unknown> {
   switch (method) {
     case "sidecar.configure": {
@@ -664,9 +669,9 @@ async function handle(method: string, params: any): Promise<unknown> {
 
 readNdjsonLines(process.stdin, async (line) => {
   if (!line.trim()) return;
-  let msg: any;
+  let msg: SidecarFrame;
   try {
-    msg = JSON.parse(line);
+    msg = JSON.parse(line) as SidecarFrame;
   } catch {
     process.stderr.write(
       `[agent-sidecar] Invalid NDJSON frame (${Buffer.byteLength(line, "utf8")} bytes)\n`,
@@ -676,17 +681,24 @@ readNdjsonLines(process.stdin, async (line) => {
   // Responses to host.proxy requests from parent
   if (hostProxy.handleParentMessage(msg)) return;
 
-  if (!msg.method || msg.id === undefined) return;
+  const id = msg.id;
+  if (
+    typeof msg.method !== "string" ||
+    (typeof id !== "string" && typeof id !== "number")
+  ) {
+    return;
+  }
   try {
     const result = await handle(msg.method, msg.params ?? {});
-    respond(msg.id, result);
-  } catch (err: any) {
+    respond(id, result);
+  } catch (caught) {
+    const err = caught as { rpcCode?: number; errorCode?: string };
     // Restore validation can fail before a runtime/stream exists. Preserve its
     // safe provenance in the existing RPC error data instead of flattening it.
-    const local = readLocalRequestErrorDetails(err) ? classifyAgentError(err) : undefined;
-    respond(msg.id, undefined, {
+    const local = readLocalRequestErrorDetails(caught) ? classifyAgentError(caught) : undefined;
+    respond(id, undefined, {
       code: err.rpcCode ?? -32000,
-      message: local?.message ?? (err instanceof Error ? err.message : String(err)),
+      message: local?.message ?? (caught instanceof Error ? caught.message : String(caught)),
       data: local
         ? { errorCode: local.code, retriable: local.retriable, details: local.details }
         : { errorCode: err.errorCode ?? "INTERNAL" },

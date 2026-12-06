@@ -1,5 +1,5 @@
-import {
-  type AgentMessage,
+import type {
+  AgentMessage,
 } from "@earendil-works/pi-agent-core";
 import type { RetryPolicy, Usage } from "@earendil-works/pi-ai";
 import { truncateMessageText } from "./agent-messages.js";
