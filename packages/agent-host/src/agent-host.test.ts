@@ -1052,4 +1052,76 @@ describe("AgentHost queue extras", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(runtime.prompts.map((prompt) => prompt.content)).toEqual(["later"]);
   });
+
+  it("attributes idempotent approval settlement to the owning session and continues evicting past an active first turn", async () => {
+    const { host, sessions } = build();
+    sessions.summaries.set("s2", summary("s2"));
+
+    // Seed s1 first so Object/Map iteration visits s1 before s2.
+    host.ingest(envelope("s1", "rt_s1_active", { type: "agent_start" }));
+    host.ingest(envelope("s2", "rt_s2", {
+      type: "tool_permission_request",
+      request: {
+        requestId: "req_s2",
+        sessionId: "s2",
+        toolCallId: "c_s2",
+        toolName: "Bash",
+        argsPreview: { command: "ls" },
+        risk: "high",
+        reason: "high risk",
+      },
+    }));
+
+    const approvalS2 = host.pendingApprovals("s2")[0]!;
+    const s2SnapBefore = await host.snapshot("s2");
+    const first = await host.respondApproval(approver, {
+      approvalId: approvalS2.id,
+      decision: "allow-once",
+      context: { requestId: "approve-s2-1" },
+    });
+    expect(first.alreadyResolved).toBe(false);
+
+    // Repeat call hits remembered result path (`sessionOfResult`), which must resolve `s2`, not `s1`.
+    const second = await host.respondApproval(approver, {
+      approvalId: approvalS2.id,
+      decision: "allow-once",
+      context: { requestId: "approve-s2-2" },
+    });
+    expect(second.alreadyResolved).toBe(true);
+    expect(second.revision).toBeGreaterThanOrEqual(s2SnapBefore.revision);
+
+    // Create a second host with a larger queue limit where rt_s1_active stays active first
+    // while >200 queued+canceled turns accumulate behind it: eviction must skip rt_s1_active
+    // (`continue`) and evict oldest completed turns rather than breaking early.
+    const sessions2 = new FakeSessions();
+    sessions2.summaries.set("s1", summary("s1"));
+    const runtime2 = new FakeRuntime();
+    const busyHost = new AgentHost({
+      runtime: runtime2,
+      sessions: sessions2,
+      approvals: new FakeApprovals(),
+      clock: new FixedClock(),
+      ids: new SeqIds(),
+      limits: { maxQueuedTurnsPerSession: 300 },
+    });
+    const activeTurn = await busyHost.startTurn(owner, {
+      sessionId: "s1",
+      input: { text: "keep running" },
+      context: { requestId: "req_active" },
+    });
+    const queuedIds: string[] = [];
+    for (let i = 0; i < 205; i += 1) {
+      const queued = await busyHost.startTurn(owner, {
+        sessionId: "s1",
+        admission: "queue",
+        input: { text: `q_${i}` },
+        context: { requestId: `req_q_${i}` },
+      });
+      queuedIds.push(queued.turn.id);
+      await busyHost.cancelTurn(owner, queued.turn.id);
+    }
+    expect(busyHost.getTurn(activeTurn.turn.id).status).toBe("running");
+    expect(() => busyHost.getTurn(queuedIds[0]!)).toThrow();
+    expect(busyHost.getTurn(queuedIds.at(-1)!).status).toBe("canceled");
+  });
 });

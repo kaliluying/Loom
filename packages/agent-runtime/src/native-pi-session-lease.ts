@@ -8,6 +8,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 
@@ -33,9 +34,7 @@ export function hashNativePiBytes(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function nativePiSnapshot(path: string): NativePiSnapshot {
-  const stats = statSync(path);
-  const bytes = readFileSync(path);
+function buildSnapshot(bytes: Buffer, size: number, dev: number, ino: number, mtimeMs: number): NativePiSnapshot {
   let leafId: string | null = null;
   let validJsonl = true;
   let parsedLines = 0;
@@ -53,13 +52,24 @@ export function nativePiSnapshot(path: string): NativePiSnapshot {
   return {
     bytes,
     hash: hashNativePiBytes(bytes),
-    dev: stats.dev,
-    ino: stats.ino,
-    size: stats.size,
-    mtimeMs: stats.mtimeMs,
+    dev,
+    ino,
+    size,
+    mtimeMs,
     validJsonl,
     leafId,
   };
+}
+
+export function nativePiSnapshot(path: string): NativePiSnapshot {
+  const stats = statSync(path);
+  const bytes = readFileSync(path);
+  return buildSnapshot(bytes, stats.size, stats.dev, stats.ino, stats.mtimeMs);
+}
+
+export async function nativePiSnapshotAsync(path: string): Promise<NativePiSnapshot> {
+  const [stats, bytes] = await Promise.all([stat(path), readFile(path)]);
+  return buildSnapshot(bytes, stats.size, stats.dev, stats.ino, stats.mtimeMs);
 }
 
 function isCompleteAppendOnlyExtension(

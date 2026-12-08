@@ -185,6 +185,8 @@ export class AgentHost {
   private readonly states = new Map<string, SessionState>();
   private readonly turnIndex = new Map<string, string>();
   private readonly runtimeAliases = new Map<string, string>();
+  private readonly approvalSessions = new Map<string, string>();
+  private readonly resolvingInputs = new Set<string>();
   /** The dequeued turn whose runtime prompt acknowledgement is still pending. */
   private readonly startingQueuedTurns = new Map<string, TurnRecord>();
   private readonly idempotency = new Map<string, IdempotencyEntry>();
@@ -319,6 +321,7 @@ export class AgentHost {
           lifetimeMs: this.approvalLifetime(state),
           allowSession: true,
         });
+        this.rememberApprovalSession(approval.id, state.id);
         this.emit(state, "approval.requested", approval, meta2);
         return;
       }
@@ -338,6 +341,7 @@ export class AgentHost {
           revision: state.revision + 1,
           lifetimeMs: this.approvalLifetime(state),
         });
+        if (approval) this.rememberApprovalSession(approval.id, state.id);
         this.emit(state, "session.changed", { event: planning }, meta2);
         if (approval) this.emit(state, "approval.requested", approval, meta2);
         this.emitHostSessionChanged(state);
@@ -368,6 +372,7 @@ export class AgentHost {
   ): RacpApprovalResult | null {
     const request = this.approvals.get(approvalId);
     if (!request) return null;
+    this.rememberApprovalSession(request.id, request.sessionId);
     const state = this.state(request.sessionId);
     const result = this.approvals.settle(approvalId, {
       status: outcome.status ?? "resolved",
@@ -733,6 +738,7 @@ export class AgentHost {
     const request = this.approvals.get(response.approvalId);
     const remembered = this.approvals.result(response.approvalId);
     if (!request && !remembered) throw racpError("NOT_FOUND", `approval ${response.approvalId} is not open`);
+    if (request) this.rememberApprovalSession(request.id, request.sessionId);
     const state = this.state((request ?? { sessionId: this.sessionOfResult(response.approvalId) }).sessionId);
     const result = await this.approvals.resolve(response, principal, state.revision + 1);
     if (!result.alreadyResolved) {
@@ -744,26 +750,37 @@ export class AgentHost {
 
   async respondInput(principal: Principal, response: RacpInputResponse): Promise<{ inputId: string; status: "resolved" }> {
     this.requireRole(principal, "input/respond");
+    if (this.resolvingInputs.has(response.inputId)) {
+      throw racpError("CONFLICT", `input request ${response.inputId} is already resolving`);
+    }
     let found: { state: SessionState; entry: { request: RacpInputRequest; original: AskToolRequest } } | undefined;
     for (const state of this.states.values()) {
       const entry = state.pendingInputs.get(response.inputId);
-      if (entry) found = { state, entry };
+      if (entry) {
+        found = { state, entry };
+        break;
+      }
     }
     if (!found) throw racpError("NOT_FOUND", `input request ${response.inputId} is not open`);
     const { state, entry } = found;
     if (response.answers.length !== entry.request.questions.length) {
       throw racpError("INVALID_ARGUMENT", "answers must match the number of questions");
     }
-    await this.runtime.respondInput({
-      requestId: entry.original.requestId,
-      sessionId: entry.original.sessionId,
-      answers: response.answers,
-    });
-    state.pendingInputs.delete(response.inputId);
-    const turn = state.turns.get(entry.request.turnId);
-    if (turn && turn.status === "waiting_input") turn.status = "running";
-    this.emit(state, "input.resolved", { inputId: response.inputId, status: "resolved", by: principal.subject }, { turnId: entry.request.turnId });
-    return { inputId: response.inputId, status: "resolved" };
+    this.resolvingInputs.add(response.inputId);
+    try {
+      await this.runtime.respondInput({
+        requestId: entry.original.requestId,
+        sessionId: entry.original.sessionId,
+        answers: response.answers,
+      });
+      state.pendingInputs.delete(response.inputId);
+      const turn = state.turns.get(entry.request.turnId);
+      if (turn && turn.status === "waiting_input") turn.status = "running";
+      this.emit(state, "input.resolved", { inputId: response.inputId, status: "resolved", by: principal.subject }, { turnId: entry.request.turnId });
+      return { inputId: response.inputId, status: "resolved" };
+    } finally {
+      this.resolvingInputs.delete(response.inputId);
+    }
   }
 
   async history(
@@ -966,7 +983,6 @@ export class AgentHost {
           state.activeTurnId = turn.id;
           state.status = "running";
           this.renumberQueue(state);
-          this.renumberQueue(state);
           this.notifyQueue(sessionId);
           // The rest of the promoted block joins this turn as user input, so the
           // messages stay adjacent instead of waiting for their own turns
@@ -1166,6 +1182,9 @@ export class AgentHost {
       lifetimeMs: this.approvalLifetime(state),
       allowSession: true,
     });
+    for (const approval of this.approvals.list(state.id)) {
+      this.rememberApprovalSession(approval.id, state.id);
+    }
   }
 
   private approvalLifetime(state: SessionState): number {
@@ -1220,7 +1239,9 @@ export class AgentHost {
   private boundPayload(payload: unknown): unknown {
     if (deltaStreamPayloadFits(payload, this.limits.maxFrameBytes)) return payload;
     const encoded = JSON.stringify(payload);
-    if (encoded === undefined || encoded.length <= this.limits.maxFrameBytes) return payload;
+    if (encoded === undefined || Buffer.byteLength(encoded, "utf8") <= this.limits.maxFrameBytes) {
+      return payload;
+    }
     const record = (payload ?? {}) as { event?: { type?: string }; itemId?: string; itemType?: string };
     return {
       truncated: true,
@@ -1350,11 +1371,16 @@ export class AgentHost {
       };
       state.turns.set(turnId, turn);
       this.turnIndex.set(turnId, state.id);
-      while (state.turns.size > MAX_TURNS_PER_SESSION) {
-        const oldest = state.turns.keys().next().value;
-        if (oldest === undefined || oldest === state.activeTurnId) break;
-        state.turns.delete(oldest);
-        this.turnIndex.delete(oldest);
+      if (state.turns.size > MAX_TURNS_PER_SESSION) {
+        for (const [candidateId, candidateTurn] of state.turns) {
+          if (state.turns.size <= MAX_TURNS_PER_SESSION) break;
+          if (candidateId === state.activeTurnId) continue;
+          state.turns.delete(candidateId);
+          this.turnIndex.delete(candidateId);
+          if (candidateTurn.runtimeTurnId) {
+            this.runtimeAliases.delete(candidateTurn.runtimeTurnId);
+          }
+        }
       }
     }
     return turn;
@@ -1380,9 +1406,21 @@ export class AgentHost {
     return this.state(sessionId);
   }
 
+  private rememberApprovalSession(approvalId: string, sessionId: string): void {
+    this.approvalSessions.set(approvalId, sessionId);
+    while (this.approvalSessions.size > 4_096) {
+      const oldest = this.approvalSessions.keys().next().value;
+      if (oldest === undefined) break;
+      this.approvalSessions.delete(oldest);
+    }
+  }
+
   private sessionOfResult(approvalId: string): string {
-    for (const state of this.states.values()) {
-      if (this.approvals.result(approvalId) && state.turns.size >= 0) return state.id;
+    const known = this.approvalSessions.get(approvalId);
+    if (known && this.states.has(known)) return known;
+    if (this.approvals.result(approvalId)) {
+      const request = this.approvals.get(approvalId);
+      if (request) return request.sessionId;
     }
     throw racpError("NOT_FOUND", `approval ${approvalId} is unknown`);
   }

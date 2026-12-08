@@ -74,7 +74,27 @@ function nativeProjectPaths(params: { projectPaths?: unknown } | undefined): str
 }
 
 const runtimes: RuntimeMap = new Map();
+const sessionOperationLocks = new Map<string, Promise<unknown>>();
 let currentCacheWarmingMode: CacheWarmingMode = DEFAULT_CACHE_WARMING_MODE;
+
+function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionOperationLocks.get(sessionId) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  const tail = next.then(
+    () => {
+      if (sessionOperationLocks.get(sessionId) === tail) {
+        sessionOperationLocks.delete(sessionId);
+      }
+    },
+    () => {
+      if (sessionOperationLocks.get(sessionId) === tail) {
+        sessionOperationLocks.delete(sessionId);
+      }
+    },
+  );
+  sessionOperationLocks.set(sessionId, tail);
+  return next;
+}
 let currentCacheRetention: PromptCacheRetention = DEFAULT_PROMPT_CACHE_RETENTION;
 const hostProxy = new ParentHostProxy();
 const testRuntimeIds = new WeakMap<DesktopAgentRuntime, string>();
@@ -355,21 +375,29 @@ async function runtimeFor(
     onDiagnostic: (diagnostic) => notify("agent.diagnostic", diagnostic),
   });
   runtimes.set(sessionId, runtime);
-  // Load failures are diagnostics, never a failed prompt (spec 16 §4.4).
-  await runtime.loadTrustedExtensions().catch(() => undefined);
-  if (provider.extensionAgentKey) {
-    const activated = await runtime.activateTrustedExtensionAgent(
-      provider.extensionAgentKey,
-      provider.modelId,
-    );
-    if (!activated) {
-      throw Object.assign(new Error("plugin agent is not available"), {
-        rpcCode: -32000,
-        errorCode: "MODEL_NOT_CONFIGURED",
-      });
+  try {
+    // Load failures are diagnostics, never a failed prompt (spec 16 §4.4).
+    await runtime.loadTrustedExtensions().catch(() => undefined);
+    if (provider.extensionAgentKey) {
+      const activated = await runtime.activateTrustedExtensionAgent(
+        provider.extensionAgentKey,
+        provider.modelId,
+      );
+      if (!activated) {
+        throw Object.assign(new Error("plugin agent is not available"), {
+          rpcCode: -32000,
+          errorCode: "MODEL_NOT_CONFIGURED",
+        });
+      }
     }
+    return runtime;
+  } catch (error) {
+    if (runtimes.get(sessionId) === runtime) {
+      runtimes.delete(sessionId);
+    }
+    await runtime.dispose().catch(() => undefined);
+    throw error;
   }
-  return runtime;
 }
 
 function classifiedRuntimeError(err: unknown) {
@@ -492,7 +520,7 @@ async function handle(method: string, params: any): Promise<unknown> {
       const attachments = Array.isArray(params.attachments)
         ? (params.attachments as RuntimePromptAttachment[])
         : undefined;
-      const runtime = await runtimeFor(params, content);
+      const runtime = await withSessionLock(sessionId, () => runtimeFor(params, content));
       const userMessageId =
         typeof params.userMessageId === "string" && params.userMessageId
           ? params.userMessageId
@@ -573,13 +601,15 @@ async function handle(method: string, params: any): Promise<unknown> {
       if (sessionId.startsWith(NATIVE_PI_SESSION_PREFIX)) {
         return (await getNativePiService()).abort(sessionId, turnId);
       }
-      const runtime = runtimes.get(sessionId);
-      if (!matchesExpectedTurnId(runtime?.getStatus().currentTurnId, turnId)) return { ok: false, aborted: false };
-      await hostProxy.call("plans.abort", { sessionId, ...(turnId ? { turnId } : {}) }).catch(() => undefined);
-      if (runtime && runtimes.get(sessionId) === runtime && matchesExpectedTurnId(runtime.getStatus().currentTurnId, turnId)) {
-        await runtime.abort();
-      }
-      return { ok: true };
+      return withSessionLock(sessionId, async () => {
+        const runtime = runtimes.get(sessionId);
+        if (!matchesExpectedTurnId(runtime?.getStatus().currentTurnId, turnId)) return { ok: false, aborted: false };
+        await hostProxy.call("plans.abort", { sessionId, ...(turnId ? { turnId } : {}) }).catch(() => undefined);
+        if (runtime && runtimes.get(sessionId) === runtime && matchesExpectedTurnId(runtime.getStatus().currentTurnId, turnId)) {
+          await runtime.abort();
+        }
+        return { ok: true };
+      });
     }
     case "agent.stopSubagents": {
       const runtime = runtimes.get(String(params.sessionId));
@@ -616,7 +646,8 @@ async function handle(method: string, params: any): Promise<unknown> {
     case "runtime.ensure": {
       // Extension commands run outside a turn, so Main creates the runtime
       // without a prompt (spec 16 §8).
-      await runtimeFor(params as RuntimeParams, "");
+      const ensureParams = params as RuntimeParams;
+      await withSessionLock(String(ensureParams.sessionId), () => runtimeFor(ensureParams, ""));
       return { ok: true };
     }
     case "extensions.command.run": {
@@ -653,11 +684,13 @@ async function handle(method: string, params: any): Promise<unknown> {
         (await getNativePiService()).dispose(sessionId);
         return { ok: true };
       }
-      const runtime = runtimes.get(sessionId);
-      if (runtime) {
-        await runtime.dispose();
-        runtimes.delete(sessionId);
-      }
+      await withSessionLock(sessionId, async () => {
+        const runtime = runtimes.get(sessionId);
+        if (runtime) {
+          runtimes.delete(sessionId);
+          await runtime.dispose();
+        }
+      });
       return { ok: true };
     }
     default:

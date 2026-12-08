@@ -114,13 +114,23 @@ const ESTIMATED_CHARS_PER_IMAGE = 4800;
 
 function countCjkChars(text: string): number {
   let count = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    // High surrogate for U+20000..U+2EBFF (Extension B..F): D840..D87A
+    if (code >= 0xd840 && code <= 0xd87a && i + 1 < text.length) {
+      const low = text.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        const cp = ((code - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
+        if (cp >= 0x20000 && cp <= 0x2ebef) {
+          count += 1;
+        }
+        i += 1;
+        continue;
+      }
+    }
     if (
       // CJK Unified Ideographs + Extension A.
       (code >= 0x3400 && code <= 0x9fff) ||
-      // CJK Extension B..F (historical/supplementary plane).
-      (code >= 0x20000 && code <= 0x2ebef) ||
       // CJK punctuation and full-width forms.
       (code >= 0x3000 && code <= 0x303f) ||
       (code >= 0xff00 && code <= 0xffef)

@@ -6,6 +6,9 @@ import { connect as netConnect, type Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import type { ParsedProxyUrl } from "@loom/shared";
 
+const PROXY_CONNECT_TIMEOUT_MS = 15_000;
+const MAX_PROXY_HEADER_BYTES = 65_536;
+
 export function proxyListenPort(proxy: ParsedProxyUrl): number {
   if (proxy.port) return proxy.port;
   if (proxy.scheme === "https") return 443;
@@ -98,7 +101,7 @@ export async function httpProxyConnect(
     let extra = "";
     if (proxy.username || proxy.password) {
       const token = Buffer.from(
-        `${proxy.username}:${proxy.password}`,
+        `${proxy.username ?? ""}:${proxy.password ?? ""}`,
         "utf8",
       ).toString("base64");
       extra += `Proxy-Authorization: Basic ${token}\r\n`;
@@ -212,19 +215,34 @@ async function readSocksBind(reader: SocketReader, atyp: number): Promise<void> 
   }
 }
 
-export function connectTcp(host: string, port: number): Promise<Socket> {
+export function connectTcp(
+  host: string,
+  port: number,
+  timeoutMs = PROXY_CONNECT_TIMEOUT_MS,
+): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = netConnect({ host, port });
+    const cleanup = () => {
+      clearTimeout(timer);
+      socket.off("error", onError);
+      socket.off("connect", onConnect);
+    };
     const onError = (error: Error) => {
+      cleanup();
       socket.destroy();
       reject(error);
     };
-    socket.once("error", onError);
-    socket.once("connect", () => {
-      socket.off("error", onError);
+    const onConnect = () => {
+      cleanup();
       socket.setNoDelay(true);
       resolve(socket);
-    });
+    };
+    const timer = setTimeout(() => {
+      onError(new Error(`SOCKS5: connect timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    timer.unref?.();
+    socket.once("error", onError);
+    socket.once("connect", onConnect);
   });
 }
 
@@ -238,6 +256,10 @@ export class SocketReader {
   private closed = false;
 
   private readonly onData = (chunk: Buffer) => {
+    if (this.buffer.length + chunk.length > MAX_PROXY_HEADER_BYTES && this.waiters.some((w) => typeof w.size !== "number")) {
+      this.fail(new Error("SOCKS5: header too large"));
+      return;
+    }
     this.buffer = this.buffer.length
       ? Buffer.concat([this.buffer, chunk])
       : chunk;

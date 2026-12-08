@@ -610,42 +610,64 @@ export function withStreamIdleTimeout(
 
   void (async () => {
     const iterator = inner[Symbol.asyncIterator]();
-    for (;;) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const idle = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(streamIdleTimeoutMessage(timeoutMs))),
-          timeoutMs,
-        );
-      });
-      let step: IteratorResult<AssistantMessageEvent>;
-      try {
-        step = await Promise.race([iterator.next(), idle]);
-      } catch {
-        clearTimeout(timer);
-        // Stop before draining: the abort is what keeps the adapter from
-        // starting another request behind the retry the runtime is already
-        // running (see the doc comment above).
-        onStall?.();
-        drainAbandonedStream(iterator);
-        const message = setupErrorMessage(
-          model,
-          new Error(streamIdleTimeoutMessage(timeoutMs)),
-          false,
-        );
-        outer.push({ type: "error", reason: "error", error: message });
-        outer.end(message);
+    let lastEventAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let rejectIdle: ((error: Error) => void) | undefined;
+    let idleError: Error | undefined;
+    const armWatchdog = () => {
+      const remaining = timeoutMs - (Date.now() - lastEventAt);
+      if (remaining <= 0) {
+        const err = new Error(streamIdleTimeoutMessage(timeoutMs));
+        idleError = err;
+        rejectIdle?.(err);
         return;
       }
+      timer = setTimeout(armWatchdog, remaining);
+    };
+    const idle = new Promise<never>((_resolve, reject) => {
+      rejectIdle = reject;
+      timer = setTimeout(armWatchdog, timeoutMs);
+    });
+    try {
+      for (;;) {
+        let step: IteratorResult<AssistantMessageEvent>;
+        try {
+          step = await Promise.race([iterator.next(), idle]);
+        } catch (caught) {
+          clearTimeout(timer);
+          timer = undefined;
+          const timedOut = idleError !== undefined && caught === idleError;
+          if (timedOut) {
+            // Stop before draining: the abort is what keeps the adapter from
+            // starting another request behind the retry the runtime is already
+            // running (see the doc comment above).
+            onStall?.();
+            drainAbandonedStream(iterator);
+          } else {
+            drainAbandonedStream(iterator);
+          }
+          const message = setupErrorMessage(
+            model,
+            timedOut ? caught : caught instanceof Error ? caught : new Error(String(caught)),
+            false,
+          );
+          outer.push({ type: "error", reason: "error", error: message });
+          outer.end(message);
+          return;
+        }
+        lastEventAt = Date.now();
+        if (step.done) {
+          outer.end(await inner.result());
+          return;
+        }
+        outer.push(step.value);
+        if (step.value.type === "done" || step.value.type === "error") {
+          return;
+        }
+      }
+    } finally {
       clearTimeout(timer);
-      if (step.done) {
-        outer.end(await inner.result());
-        return;
-      }
-      outer.push(step.value);
-      if (step.value.type === "done" || step.value.type === "error") {
-        return;
-      }
+      timer = undefined;
     }
   })().catch((error) => {
     // The driver only rejects on a programming error; surface it the way the

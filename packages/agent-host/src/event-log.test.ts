@@ -160,4 +160,16 @@ describe("EventHub", () => {
     expect(received).toEqual(["session.created"]);
     expect(events.hostStream().lastSequence).toBe(1);
   });
+
+  it("evicts excess count and expired entries in a single batch", () => {
+    const clock = new FixedClock();
+    const log = stream({ maxEvents: 3, maxAgeMs: 1_000 }, clock);
+    log.append(draft("item.completed"));
+    log.append(draft("item.completed"));
+    log.append(draft("item.completed"));
+    clock.current += 2_000;
+    log.append(draft("item.completed"));
+    log.append(draft("item.completed"));
+    expect(log.oldestRetained).toBe(4);
+  });
 });

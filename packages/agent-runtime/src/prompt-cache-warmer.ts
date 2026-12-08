@@ -302,7 +302,17 @@ export class PromptCacheWarmer {
       if (!this.validateRun(run)) {
         return;
       }
-      if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+      if (message.stopReason === "error") {
+        this.opts.onLog?.({
+          outcome: "error",
+          phase: run.phase,
+          modelId: run.model.id,
+          error: "warm request returned error stopReason",
+        });
+        this.stop("warm request errored", run.phase, decision);
+        return;
+      }
+      if (message.stopReason !== "aborted") {
         const costStatus = nativeCostStatus(this.opts.nativeCost ?? run.model.cost);
         const usage = usageFromPi(message.usage, {
           ...requestUsageIdentity(run.model, this.opts.providerId),
