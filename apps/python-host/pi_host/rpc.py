@@ -371,8 +371,8 @@ class DesktopRpcMixin:
                     )
                     for sequence, message in enumerate(normalized):
                         self._connection.execute(
-                            "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text) VALUES (?, ?, ?, ?)",
-                            (turn_id, sequence, self._json(message), self._search_text(message)),
+                            "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) VALUES (?, ?, ?, ?, ?)",
+                            (turn_id, sequence, self._json(message), self._search_text(message), message.get("id")),
                         )
                 self._append_event("session.imported", session_id, {
                     "sessionId": session_id, "messageCount": len(normalized),

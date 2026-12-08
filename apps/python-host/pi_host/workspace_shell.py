@@ -430,9 +430,10 @@ def execute_shell(
             )
         return result
     except (sqlite3.Error, OSError):
-        return json.loads(
-            connection.execute(
-                "SELECT result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
-                (session_id, idempotency_key),
-            ).fetchone()["result_json"]
-        )
+        with store._lock:
+            return json.loads(
+                connection.execute(
+                    "SELECT result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?",
+                    (session_id, idempotency_key),
+                ).fetchone()["result_json"]
+            )

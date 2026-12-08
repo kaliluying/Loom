@@ -121,11 +121,20 @@ class TurnQueueMixin:
             row = self._connection.execute("SELECT * FROM turn_queue WHERE id = ?", (entry_id,)).fetchone()
             if row is None:
                 raise KeyError("queue entry not found")
-            step = -1 if direction == "up" else 1
-            sibling = self._connection.execute(
-                "SELECT * FROM turn_queue WHERE session_id = ? AND position = ?",
-                (row["session_id"], row["position"] + step),
-            ).fetchone()
+            if row["priority"] is not None:
+                return False
+            if direction == "up":
+                sibling = self._connection.execute(
+                    "SELECT * FROM turn_queue WHERE session_id = ? AND priority IS NULL AND position < ? "
+                    "ORDER BY position DESC LIMIT 1",
+                    (row["session_id"], row["position"]),
+                ).fetchone()
+            else:
+                sibling = self._connection.execute(
+                    "SELECT * FROM turn_queue WHERE session_id = ? AND priority IS NULL AND position > ? "
+                    "ORDER BY position ASC LIMIT 1",
+                    (row["session_id"], row["position"]),
+                ).fetchone()
             if sibling is None:
                 return False
             self._connection.execute("UPDATE turn_queue SET position = ? WHERE id = ?", (sibling["position"], entry_id))

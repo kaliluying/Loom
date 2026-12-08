@@ -7,7 +7,7 @@ store: they use its helpers and run against existing user data.
 
 import sqlite3
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 def validate_schema(connection: sqlite3.Connection) -> int:
@@ -178,6 +178,7 @@ def create_schema(connection: sqlite3.Connection) -> None:
             sequence INTEGER NOT NULL,
             message_json TEXT NOT NULL,
             search_text TEXT,
+            message_id TEXT,
             PRIMARY KEY (turn_id, sequence)
         );
         CREATE TABLE IF NOT EXISTS turn_usage (
@@ -408,5 +409,43 @@ def create_schema(connection: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_task_runs ON task_runs(task_id, started_at DESC);
         CREATE INDEX IF NOT EXISTS idx_task_runs_session ON task_runs(session_id);
+        """
+    )
+
+
+def ensure_indexes(connection: sqlite3.Connection) -> None:
+    """Create secondary performance indexes after schema columns are up to date."""
+    connection.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_turns_session_created
+            ON turns(session_id, created_at_ms);
+        CREATE INDEX IF NOT EXISTS idx_turn_messages_turn_msg_id
+            ON turn_messages(turn_id, message_id);
+        CREATE INDEX IF NOT EXISTS idx_turn_messages_msg_id
+            ON turn_messages(message_id);
+        CREATE INDEX IF NOT EXISTS idx_events_session_rev
+            ON events(session_id, revision);
+        CREATE INDEX IF NOT EXISTS idx_capability_grants_session
+            ON capability_grants(session_id, capability, capability_class, revoked);
+        CREATE INDEX IF NOT EXISTS idx_tasks_session
+            ON tasks(session_id);
+        CREATE INDEX IF NOT EXISTS idx_sessions_project_root
+            ON sessions(project_root);
+        CREATE INDEX IF NOT EXISTS idx_sessions_updated
+            ON sessions(updated_at_ms DESC, created_at_ms DESC, id ASC);
+        CREATE INDEX IF NOT EXISTS idx_sessions_deleted
+            ON sessions(deleted_at_ms) WHERE deleted_at_ms IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_sessions_status
+            ON sessions(status);
+        CREATE INDEX IF NOT EXISTS idx_turn_queue_session_msg
+            ON turn_queue(session_message_id) WHERE session_message_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_turn_notifications_unread
+            ON turn_notifications(read_at) WHERE read_at IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_task_runs_status
+            ON task_runs(status);
+        CREATE INDEX IF NOT EXISTS idx_providers_owner
+            ON providers(owner_plugin_id) WHERE owner_plugin_id IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS project_group_roots_path_unique
+            ON project_group_roots(path);
         """
     )

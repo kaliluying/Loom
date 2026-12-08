@@ -15,9 +15,12 @@ import urllib.parse
 from typing import Any, Callable
 
 from .artifacts import needs_artifact
+from .network_policy import is_cloud_metadata_host
 from .secrets import secret_ref_for_credential
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_search import search as search_workspace
+
+MAX_NETWORK_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 class ToolExecutionMixin:
@@ -84,11 +87,7 @@ class ToolExecutionMixin:
             if parsed.scheme not in {"http", "https"}:
                 raise ValueError("only http(s) URLs allowed")
             host = (parsed.hostname or "").lower()
-            cloud_metadata_hosts = {
-                "169.254.169.254", "metadata.google.internal", "metadata",
-                "instance-data", "100.100.100.200", "fd00:ec2::254",
-            }
-            if host in cloud_metadata_hosts:
+            if is_cloud_metadata_host(host):
                 raise PermissionError("egress to cloud metadata host is disallowed")
 
             def is_allowed_dest(h: str, port: int | None, patterns: list[str]) -> bool:
@@ -140,7 +139,9 @@ class ToolExecutionMixin:
                     resp = conn.getresponse()
                     status = resp.status
                     resp_headers = {k: v for k, v in resp.getheaders()}
-                    body_data = resp.read()
+                    raw_data = resp.read(MAX_NETWORK_RESPONSE_BYTES + 1)
+                    truncated = len(raw_data) > MAX_NETWORK_RESPONSE_BYTES
+                    body_data = raw_data[:MAX_NETWORK_RESPONSE_BYTES]
                     body_text = body_data.decode("utf-8", errors="replace")
                 except socket.timeout:
                     raise TimeoutError("network request timed out")
@@ -160,14 +161,17 @@ class ToolExecutionMixin:
                         raise ValueError("TOO_MANY_REDIRECTS: too many redirects")
                     new_url = urllib.parse.urljoin(current_url, location)
                     new_p = urllib.parse.urlsplit(new_url)
+                    if new_p.scheme not in {"http", "https"}:
+                        raise PermissionError("redirect to non-http(s) URL disallowed")
                     new_host = (new_p.hostname or "").lower()
-                    if new_host in cloud_metadata_hosts:
+                    if is_cloud_metadata_host(new_host):
                         raise PermissionError("egress to cloud metadata host is disallowed")
                     if allowed_destinations and not is_allowed_dest(new_host, new_p.port, allowed_destinations):
                         raise PermissionError(f"redirect to unauthorized destination {new_host} refused")
-                    if new_p.netloc != p.netloc:
-                        current_headers.pop("Authorization", None)
-                        current_headers.pop("authorization", None)
+                    if new_p.scheme != p.scheme or new_p.netloc != p.netloc:
+                        for key in list(current_headers.keys()):
+                            if key.lower() in {"authorization", "proxy-authorization", "cookie"}:
+                                current_headers.pop(key, None)
                     current_url = new_url
                     hop += 1
                     continue
@@ -197,7 +201,7 @@ class ToolExecutionMixin:
                     "body": body_text,
                     "final_url": current_url,
                     "redirect_count": hop,
-                    "truncated": False,
+                    "truncated": truncated,
                     "result_hash": hashlib.sha256(body_data).hexdigest(),
                     "error_code": "",
                 }
@@ -394,6 +398,9 @@ class ToolExecutionMixin:
                 candidate = (root / raw_path).resolve(strict=True)
                 if candidate != root and root not in candidate.parents:
                     raise PermissionError("Read path escapes the session project")
+                protected = tuple(Path(path).resolve() for path in self._protected_paths)
+                if any(candidate == path or path in candidate.parents for path in protected):
+                    raise PermissionError("Read path targets protected host storage")
                 max_bytes = args.get("maxBytes", 1_048_576)
                 if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 1_048_576:
                     raise ValueError("maxBytes must be between 1 and 1048576")

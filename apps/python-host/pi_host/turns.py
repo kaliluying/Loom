@@ -467,8 +467,10 @@ class TurnMixin:
                 raise RuntimeError("TURN_QUEUE_PENDING")
             if user_message is not None and self._connection.execute(
                 """SELECT 1 FROM turn_messages m JOIN turns t ON t.id = m.turn_id
-                   WHERE t.session_id = ? AND json_extract(m.message_json, '$.id') = ? LIMIT 1""",
-                (session_id, user_message["id"]),
+                   WHERE t.session_id = ?
+                     AND (m.message_id = ? OR (m.message_id IS NULL AND json_extract(m.message_json, '$.id') = ?))
+                   LIMIT 1""",
+                (session_id, user_message["id"], user_message["id"]),
             ).fetchone():
                 raise RuntimeError("IDEMPOTENCY_CONFLICT")
             now = self._next_turn_created_at(session_id)
@@ -617,7 +619,7 @@ class TurnMixin:
                     notification_json, error_code, now, turn_id,
                 ),
             )
-            self._append_event(
+            event_revision = self._append_event(
                 {
                     "completed": "turn.completed",
                     "error": "turn.failed",
@@ -630,7 +632,6 @@ class TurnMixin:
                     **({"errorCode": error_code} if isinstance(error_code, str) else {}),
                 },
             )
-            event_revision = self._current_revision()
             result["eventRevision"] = event_revision
             self._connection.execute(
                 "UPDATE turns SET result_json = ? WHERE id = ?",

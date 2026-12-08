@@ -320,6 +320,16 @@ def _result_size(result: dict) -> int:
     return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
+def _encoded_item_bytes(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+_GLOB_BASE_BYTES = _result_size({"matches": [], "count": 0, "truncated": True}) + 8
+_GREP_CONTENT_BASE_BYTES = _result_size({"matches": [], "count": 0, "files": 0, "truncated": True, "tags": {}}) + 16
+_GREP_FILES_BASE_BYTES = _result_size({"files": [], "count": 0, "truncated": True, "tags": {}}) + 16
+_GREP_COUNT_BASE_BYTES = _result_size({"counts": [], "count": 0, "truncated": True, "tags": {}}) + 16
+
+
 def search(
     root_path: str, tool: str, args: dict, cancelled: Callable[[], bool], protected_paths=(),
     record_snapshot: Callable[[Path, bytes, set[int]], None] | None = None,
@@ -356,6 +366,7 @@ def search(
         limit = args.get("limit", 100)
         limit = min(limit, 1000) if type(limit) is int and limit > 0 else 100
         matches: list[str] = []
+        matches_bytes = _GLOB_BASE_BYTES
         truncated = candidates_capped
         for _, path in candidates:
             if cancelled():
@@ -365,11 +376,17 @@ def search(
             relative_to_start = path.relative_to(start).as_posix()
             if not _glob_matches(pattern, relative_to_start):
                 continue
-            relative = path.relative_to(root).as_posix()
-            candidate = {"matches": matches + [relative], "count": len(matches) + 1, "truncated": truncated}
-            if len(matches) >= limit or _result_size(candidate) > MAX_RESULT_BYTES:
+            if len(matches) >= limit:
                 truncated = True
                 break
+            relative = path.relative_to(root).as_posix()
+            delta_bytes = _encoded_item_bytes(relative) + 1
+            if matches_bytes + delta_bytes + 64 > MAX_RESULT_BYTES:
+                candidate = {"matches": matches + [relative], "count": len(matches) + 1, "truncated": truncated}
+                if _result_size(candidate) > MAX_RESULT_BYTES:
+                    truncated = True
+                    break
+            matches_bytes += delta_bytes
             matches.append(relative)
         result = {"matches": matches, "count": len(matches), "truncated": truncated}
         if truncated:
@@ -394,8 +411,14 @@ def search(
     head = min(head, MAX_LINES) if type(head) is int and head > 0 else 200
     matches: list[dict] = []
     files: list[str] = []
+    seen_files: set[str] = set()
     counts: list[dict] = []
     tags: dict[str, str] = {}
+    approx_bytes = (
+        _GREP_CONTENT_BASE_BYTES
+        if mode == "content"
+        else (_GREP_FILES_BASE_BYTES if mode == "filesWithMatches" else _GREP_COUNT_BASE_BYTES)
+    )
     tags_unavailable = False
     total_count = 0
     consumed = 0
@@ -411,6 +434,8 @@ def search(
         relative_start = path.name if start.is_file() else path.relative_to(start).as_posix()
         if include and not _glob_matches(include, relative_start):
             continue
+        if path.suffix.lower() in BINARY_SUFFIXES:
+            continue
         remaining = MAX_BYTES - consumed
         if remaining <= 0:
             truncated = True
@@ -419,7 +444,7 @@ def search(
             data = _read_candidate(root, path, remaining + 1)
         except OSError:
             continue
-        if data is None or b"\0" in data or path.suffix.lower() in BINARY_SUFFIXES:
+        if data is None or b"\0" in data:
             continue
         sample = data[:4096]
         if sum(byte < 9 or 13 < byte < 32 for byte in sample) * 10 > len(sample) * 3:
@@ -435,7 +460,11 @@ def search(
                 file_tag = tag_of_bytes(data)
             except UnicodeDecodeError:
                 pass
-        next_tags = tags | ({relative: file_tag} if file_tag else {})
+        tag_delta = (
+            _encoded_item_bytes(relative) + 1 + _encoded_item_bytes(file_tag) + 1
+            if file_tag and relative not in tags
+            else 0
+        )
         seen: set[int] = set()
         for number, line in enumerate(split_lines(text)[0], 1):
             line = line.removesuffix("\r")
@@ -468,43 +497,80 @@ def search(
                     truncated = True
                     result_limited = True
                     break
-                next_matches = matches + [{"path": relative, "line": number, "text": clipped}]
-                next_files = files if relative in files else files + [relative]
+                entry = {"path": relative, "line": number, "text": clipped}
+                entry_bytes = _encoded_item_bytes(entry) + 1
+                pending_tag = tag_delta if relative not in tags else 0
+                if approx_bytes + entry_bytes + pending_tag + 128 > MAX_RESULT_BYTES:
+                    next_matches = matches + [entry]
+                    next_files = files if relative in seen_files else files + [relative]
+                    next_tags = tags | ({relative: file_tag} if file_tag else {})
+                    candidate = {
+                        "matches": next_matches, "count": len(next_matches), "files": len(next_files),
+                        "truncated": truncated, "tags": next_tags,
+                    }
+                    if _result_size(candidate) > MAX_RESULT_BYTES:
+                        truncated = True
+                        result_limited = True
+                        break
+                matches.append(entry)
+                if relative not in seen_files:
+                    seen_files.add(relative)
+                    files.append(relative)
+                if file_tag and relative not in tags:
+                    tags[relative] = file_tag
+                    approx_bytes += tag_delta
+                approx_bytes += entry_bytes
+                if len(clipped) == len(line):
+                    seen.add(number)
+            elif mode == "filesWithMatches":
+                if relative not in seen_files:
+                    if len(files) >= head:
+                        truncated = True
+                        result_limited = True
+                        break
+                    entry_bytes = _encoded_item_bytes(relative) + 1
+                    pending_tag = tag_delta if relative not in tags else 0
+                    if approx_bytes + entry_bytes + pending_tag + 128 > MAX_RESULT_BYTES:
+                        next_tags = tags | ({relative: file_tag} if file_tag else {})
+                        candidate_files = files + [relative]
+                        candidate = {
+                            "files": candidate_files, "count": len(candidate_files),
+                            "truncated": truncated, "tags": next_tags,
+                        }
+                        if _result_size(candidate) > MAX_RESULT_BYTES:
+                            truncated = True
+                            result_limited = True
+                            break
+                    seen_files.add(relative)
+                    files.append(relative)
+                    if file_tag and relative not in tags:
+                        tags[relative] = file_tag
+                        approx_bytes += tag_delta
+                    approx_bytes += entry_bytes
+                break
+        if mode == "count" and file_matches:
+            if len(counts) >= head:
+                truncated = True
+                break
+            entry = {"path": relative, "count": file_matches}
+            entry_bytes = _encoded_item_bytes(entry) + 1
+            pending_tag = tag_delta if relative not in tags else 0
+            if approx_bytes + entry_bytes + pending_tag + 128 > MAX_RESULT_BYTES:
+                next_tags = tags | ({relative: file_tag} if file_tag else {})
+                next_counts = counts + [entry]
                 candidate = {
-                    "matches": next_matches, "count": len(next_matches), "files": len(next_files),
+                    "counts": next_counts, "count": total_count + file_matches,
                     "truncated": truncated, "tags": next_tags,
                 }
                 if _result_size(candidate) > MAX_RESULT_BYTES:
                     truncated = True
-                    result_limited = True
                     break
-                matches = next_matches
-                files = next_files
-                tags = next_tags
-                if len(clipped) == len(line):
-                    seen.add(number)
-            elif mode == "filesWithMatches":
-                if relative not in files:
-                    candidate_files = files + [relative]
-                    candidate = {"files": candidate_files, "count": len(candidate_files),
-                                 "truncated": truncated, "tags": next_tags}
-                    if len(files) >= head or _result_size(candidate) > MAX_RESULT_BYTES:
-                        truncated = True
-                        result_limited = True
-                        break
-                    files = candidate_files
-                    tags = next_tags
-                break
-        if mode == "count" and file_matches:
-            next_counts = counts + [{"path": relative, "count": file_matches}]
-            candidate = {"counts": next_counts, "count": total_count + file_matches,
-                         "truncated": truncated, "tags": next_tags}
-            if len(counts) >= head or _result_size(candidate) > MAX_RESULT_BYTES:
-                truncated = True
-                break
-            counts = next_counts
+            counts.append(entry)
             total_count += file_matches
-            tags = next_tags
+            if file_tag and relative not in tags:
+                tags[relative] = file_tag
+                approx_bytes += tag_delta
+            approx_bytes += entry_bytes
         if relative in tags and record_snapshot is not None:
             record_snapshot(path, data, seen)
         if file_matches and file_tag is None:

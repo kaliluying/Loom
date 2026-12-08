@@ -5,7 +5,7 @@
 - Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
 - Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
-- Current versions: Python Host SQLite schema **v20**, Python Host gRPC negotiation **v1**, and shared application protocol **v11** (note `packages/shared/src/protocol.ts` retains legacy `SCHEMA_VERSION = 16` for historical contract compatibility while `apps/python-host/pi_host/schema.py` owns SQLite `v20`). See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md).
+- Current versions: Python Host SQLite schema **v21**, Python Host gRPC negotiation **v1**, and shared application protocol **v11** (note `packages/shared/src/protocol.ts` retains legacy `SCHEMA_VERSION = 16` for historical contract compatibility while `apps/python-host/pi_host/schema.py` owns SQLite `v21`). See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md).
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
 > (D001–D033). `0.4.0` absorbs the Codex visual-parity decision series
@@ -113,7 +113,7 @@
 > ADR 0348 stops Rust Host data import: the current application ignores a
 > data-root `pi.sqlite` and legacy transcripts, opens only
 > `python-host/host.sqlite`, and upgrades existing Python schemas in place to
-> v20. Retired Rust files remain untouched for an older release or manual
+> v21. Retired Rust files remain untouched for an older release or manual
 > recovery. Local Windows Host support remains unsupported.
 >
 > The current post-baseline amendments add the P0/P1 host-owned plugin session

@@ -25,6 +25,7 @@ class ArtifactStore:
         connection: sqlite3.Connection,
         *,
         legacy_directory: Path | None = None,
+        ensure_schema: bool = True,
     ) -> None:
         directory.mkdir(mode=0o700, exist_ok=True)
         info = directory.lstat()
@@ -33,24 +34,34 @@ class ArtifactStore:
         self.directory = directory
         self.legacy_directory = legacy_directory if legacy_directory != directory else None
         self.connection = connection
-        self.connection.execute(
-            """CREATE TABLE IF NOT EXISTS artifacts (
-                id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL REFERENCES sessions(id),
-                principal TEXT NOT NULL,
-                tool_call_id TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                sha256 TEXT NOT NULL,
-                media_type TEXT NOT NULL
-            )"""
-        )
+        if ensure_schema:
+            self.connection.execute(
+                """CREATE TABLE IF NOT EXISTS artifacts (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL REFERENCES sessions(id),
+                    principal TEXT NOT NULL,
+                    tool_call_id TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    media_type TEXT NOT NULL
+                )"""
+            )
+            self.connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id)"
+            )
         # A crash can publish a file before its SQLite transaction commits.
         # Sweep only our unreferenced outputs; unrelated files stay untouched.
+        known_ids: set[str] | None = None
         for path in directory.iterdir():
             incomplete = PARTIAL_NAME.fullmatch(path.name)
-            orphan = ARTIFACT_ID.fullmatch(path.name) and not connection.execute(
-                "SELECT 1 FROM artifacts WHERE id = ?", (path.name,)
-            ).fetchone()
+            is_artifact = bool(ARTIFACT_ID.fullmatch(path.name))
+            if not incomplete and not is_artifact:
+                continue
+            if is_artifact and known_ids is None:
+                known_ids = {
+                    row[0] for row in connection.execute("SELECT id FROM artifacts")
+                }
+            orphan = is_artifact and path.name not in known_ids
             if (incomplete or orphan) and stat.S_ISREG(path.lstat().st_mode):
                 path.unlink()
 

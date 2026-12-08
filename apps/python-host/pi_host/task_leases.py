@@ -152,33 +152,34 @@ class TaskLeaseMixin:
         *,
         allow_cancellation: bool = False,
     ) -> sqlite3.Row:
-        row = self._connection.execute(
-            "SELECT * FROM turns WHERE id = ? AND session_id = ?",
-            (turn_id, session_id),
-        ).fetchone()
-        if row is None:
-            raise KeyError("turn not found")
-        if row["task_id"] or task_id:
-            if row["task_id"] != task_id:
-                raise PermissionError("TURN_TASK")
-        if row["status"] == "interrupted":
-            raise PermissionError("TURN_INTERRUPTED")
-        if row["status"] == "cancellation_requested" and not allow_cancellation:
-            raise PermissionError("TURN_CANCELLED")
-        if row["status"] not in {"running", "cancellation_requested"}:
-            raise PermissionError("TURN_TERMINAL")
-        if row["runtime_generation"] != runtime_generation:
-            raise PermissionError("RUNTIME_GENERATION")
-        if row["owner"] != owner:
-            raise PermissionError("TURN_OWNER")
-        if row["lease_token"] != lease_token:
-            raise PermissionError("TURN_LEASE")
-        if self._clock() >= row["lease_expires_at_ms"] and not allow_cancellation:
-            self._interrupt_turn(row, "lease_expired")
-            # Preserve the terminal fence even though the caller receives an RPC error.
-            self._connection.commit()
-            raise PermissionError("LEASE_EXPIRED")
-        return row
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE id = ? AND session_id = ?",
+                (turn_id, session_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError("turn not found")
+            if row["task_id"] or task_id:
+                if row["task_id"] != task_id:
+                    raise PermissionError("TURN_TASK")
+            if row["status"] == "interrupted":
+                raise PermissionError("TURN_INTERRUPTED")
+            if row["status"] == "cancellation_requested" and not allow_cancellation:
+                raise PermissionError("TURN_CANCELLED")
+            if row["status"] not in {"running", "cancellation_requested"}:
+                raise PermissionError("TURN_TERMINAL")
+            if row["runtime_generation"] != runtime_generation:
+                raise PermissionError("RUNTIME_GENERATION")
+            if row["owner"] != owner:
+                raise PermissionError("TURN_OWNER")
+            if row["lease_token"] != lease_token:
+                raise PermissionError("TURN_LEASE")
+            if self._clock() >= row["lease_expires_at_ms"] and not allow_cancellation:
+                self._interrupt_turn(row, "lease_expired")
+                # Preserve the terminal fence even though the caller receives an RPC error.
+                self._connection.commit()
+                raise PermissionError("LEASE_EXPIRED")
+            return row
 
     def _renew_turn_lease(
         self,
