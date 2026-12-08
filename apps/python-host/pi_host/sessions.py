@@ -150,21 +150,22 @@ class SessionMixin:
         (SELECT setup_status FROM worktrees w WHERE w.session_id = sessions.id AND w.delegation_id IS NULL) AS worktree_setup_status
         FROM sessions WHERE 1=1"""
         params: list[Any] = []
-        session_cols = {
-            col[1] for col in self._connection.execute("PRAGMA table_info(sessions)")
-        }
-        if not include_deleted:
-            if "deleted_at_ms" in session_cols:
-                query += " AND (sessions.deleted_at_ms IS NULL OR sessions.deleted_at_ms = 0)"
-            query += " AND sessions.status != 'soft_deleted'"
-        if not include_archived:
-            query += " AND sessions.status != 'archived'"
         if project_root:
             root = str(self.canonical_project_root(project_root))
-            query += " AND sessions.project_root = ?"
             params.append(root)
-        query += " ORDER BY sessions.updated_at_ms DESC, sessions.created_at_ms DESC, sessions.id ASC"
         with self._lock:
+            session_cols = {
+                col[1] for col in self._connection.execute("PRAGMA table_info(sessions)")
+            }
+            if not include_deleted:
+                if "deleted_at_ms" in session_cols:
+                    query += " AND (sessions.deleted_at_ms IS NULL OR sessions.deleted_at_ms = 0)"
+                query += " AND sessions.status != 'soft_deleted'"
+            if not include_archived:
+                query += " AND sessions.status != 'archived'"
+            if project_root:
+                query += " AND sessions.project_root = ?"
+            query += " ORDER BY sessions.updated_at_ms DESC, sessions.created_at_ms DESC, sessions.id ASC"
             return self._connection.execute(query, params).fetchall()
 
     def rename_session(
@@ -339,6 +340,7 @@ class SessionMixin:
                     "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
                 )
                 self._connection.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+                self._edit_registers.pop(session_id, None)
                 self._append_event(
                     "session.deleted",
                     session_id,
@@ -352,8 +354,7 @@ class SessionMixin:
                 )
         if worktree is not None:
             try:
-                with self._connection:
-                    cleaned = self._remove_worktree(worktree, session_id, project_root)
+                cleaned = self._remove_worktree(worktree, session_id, project_root)
                 if not cleaned:
                     print(
                         f"worktree cleanup deferred for session {session_id}: git repository is unavailable",
@@ -454,22 +455,18 @@ class SessionMixin:
                 "FROM turn_messages tm JOIN turns t ON t.id = tm.turn_id "
                 f"JOIN sessions s ON s.id = t.session_id WHERE {match_filter}"
             )
-            match_counts = {
-                row["session_id"]: row["total"]
-                for row in self._connection.execute(
-                    f"SELECT t.session_id AS session_id, COUNT(*) AS total {join_sessions} "
-                    "GROUP BY t.session_id",
-                    {"query": q_lower},
-                )
-            }
+            match_counts: dict[str, int] = {}
             match_snippets: dict[str, list[dict[str, Any]]] = {}
             for row in self._connection.execute(
-                "SELECT session_id, message_json FROM ("
-                " SELECT t.session_id AS session_id, tm.message_json AS message_json,"
+                "SELECT session_id, total, message_json FROM ("
+                " SELECT t.session_id AS session_id,"
+                " COUNT(*) OVER (PARTITION BY t.session_id) AS total,"
+                " tm.message_json AS message_json,"
                 " ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, tm.sequence ASC) AS rank"
                 f" {join_sessions}) WHERE rank <= 2",
                 {"query": q_lower},
             ):
+                match_counts[row["session_id"]] = row["total"]
                 try:
                     message = json.loads(row["message_json"])
                 except (TypeError, ValueError, json.JSONDecodeError):
@@ -510,14 +507,15 @@ class SessionMixin:
             return {"hits": paged_hits, "nextOffset": next_offset}
 
     def _session_messages(self, session_id: str) -> list[dict[str, Any]]:
-        self.get_session(session_id)
-        rows = self._connection.execute(
-            """SELECT tm.message_json FROM turn_messages tm
-               JOIN turns t ON t.id = tm.turn_id
-               WHERE t.session_id = ?
-               ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
-            (session_id,),
-        ).fetchall()
+        with self._lock:
+            self.get_session(session_id)
+            rows = self._connection.execute(
+                """SELECT tm.message_json FROM turn_messages tm
+                   JOIN turns t ON t.id = tm.turn_id
+                   WHERE t.session_id = ?
+                   ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
+                (session_id,),
+            ).fetchall()
         messages: list[dict[str, Any]] = []
         for row in rows:
             try:
@@ -724,9 +722,10 @@ class SessionMixin:
             if around:
                 target = self._connection.execute(
                     f"SELECT position, message_json FROM (SELECT ROW_NUMBER() OVER (ORDER BY {order}) - 1 "
-                    f"AS position, m.message_json {source}) WHERE json_extract(message_json, '$.id') = ? "
+                    f"AS position, m.message_json, m.message_id {source}) "
+                    "WHERE message_id = ? OR (message_id IS NULL AND json_extract(message_json, '$.id') = ?) "
                     "ORDER BY position DESC LIMIT 1",
-                    (session_id, around),
+                    (session_id, around, around),
                 ).fetchone()
                 if target is None:
                     yield None
@@ -784,7 +783,7 @@ class SessionMixin:
         if workspace_path and Path(workspace_path).is_dir():
             target_path = str(self.canonical_project_root(workspace_path))
         else:
-            target_path = str(self._database_path.parent)
+            target_path = str(self._scheduled_scratch_dir())
         with self._lock:
             row = self._connection.execute(
                 "SELECT r.session_id FROM task_runs r "

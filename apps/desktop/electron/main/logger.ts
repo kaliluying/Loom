@@ -129,12 +129,37 @@ const URL_CREDENTIAL_RE = /(https?:\/\/)[^/\s:@]+:[^@\s]+@/gi;
 const PATH_KEY_RE = /(?:path|cwd|root|file|filename|directory|dir|workspace|project|datadir|logdir)$/i;
 const ABSOLUTE_PATH_RE = /(^|[\s("'=])((?:\/|[A-Za-z]:[\\/]|\\\\)[^\s"'=,;)}]*)/g;
 const ANSI_ESCAPE_RE = /\u001B\[[0-?]*[ -/]*[@-~]/g;
-const DEFAULT_REDACTION_ROOTS = [homedir()]
+const DEFAULT_REDACTION_ROOTS: ReadonlyArray<{ path: string; label: string }> = [homedir()]
   .filter((root) => root !== "/")
   .map((path) => ({ path, label: "<home>" }));
 
+type CompiledRedactionRoot = {
+  path: string;
+  label: string;
+  regex: RegExp;
+};
+
+function compileRedactionRoots(
+  roots: ReadonlyArray<{ path: string; label: string }>,
+): CompiledRedactionRoot[] {
+  return [...roots]
+    .filter((root) => Boolean(root.path) && root.path !== "/")
+    .sort((left, right) => right.path.length - left.path.length)
+    .map((root) => {
+      const escapedPath = root.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return {
+        path: root.path,
+        label: root.label,
+        regex: new RegExp(`${escapedPath}(?=$|[/\\\\])`, "g"),
+      };
+    });
+}
+
+const COMPILED_DEFAULT_ROOTS = compileRedactionRoots(DEFAULT_REDACTION_ROOTS);
+
 export type RedactionOptions = {
   roots?: ReadonlyArray<{ path: string; label: string }>;
+  compiledRoots?: ReadonlyArray<CompiledRedactionRoot>;
   maxStringChars?: number;
 };
 
@@ -150,16 +175,11 @@ function redactString(value: string, options: RedactionOptions): string {
   safe = safe.replace(BEARER_RE, (match) => `${match.split(/\s+/, 1)[0]} ***REDACTED***`);
   safe = safe.replace(SECRET_ASSIGNMENT_RE, "$1***REDACTED***");
   safe = safe.replace(SECRET_VALUE_RE, "***REDACTED***");
-  const roots = [...(options.roots ?? [])].sort(
-    (left, right) => right.path.length - left.path.length,
-  );
+  const roots =
+    options.compiledRoots ??
+    (options.roots ? compileRedactionRoots(options.roots) : COMPILED_DEFAULT_ROOTS);
   for (const root of roots) {
-    if (!root.path || root.path === "/") continue;
-    const escapedPath = root.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    safe = safe.replace(
-      new RegExp(`${escapedPath}(?=$|[/\\\\])`, "g"),
-      root.label,
-    );
+    safe = safe.replace(root.regex, root.label);
   }
   safe = safe.replace(ABSOLUTE_PATH_RE, "$1<local-path>");
   return truncateText(safe, options.maxStringChars ?? MAX_MESSAGE_CHARS);
@@ -216,7 +236,9 @@ function redactPath(value: string, options: RedactionOptions): string {
 export function redactValue(value: unknown, options: RedactionOptions = {}): unknown {
   return redactValueInternal(
     value,
-    { ...options, roots: options.roots ?? DEFAULT_REDACTION_ROOTS },
+    options.compiledRoots || options.roots
+      ? options
+      : { ...options, compiledRoots: COMPILED_DEFAULT_ROOTS },
     new WeakSet<object>(),
     0,
   );
@@ -231,6 +253,8 @@ export class Logger {
   private dataDir: string;
   private minLevel: LogLevel;
   private mirrorConsole: boolean;
+  private compiledRoots: CompiledRedactionRoot[];
+  private ensuredDirs = new Set<string>();
   private sizes = new Map<string, number>();
   private childBuffers = new Map<LogChannel, string>();
 
@@ -244,7 +268,13 @@ export class Logger {
     this.minLevel = minLevel;
     this.mirrorConsole =
       options.mirrorConsole ?? process.env.NODE_ENV !== "production";
+    this.compiledRoots = compileRedactionRoots([
+      ...DEFAULT_REDACTION_ROOTS,
+      { path: this.dataDir, label: "<data-dir>" },
+      { path: this.dir, label: "<log-dir>" },
+    ]);
     mkdirSync(this.dir, { recursive: true });
+    this.ensuredDirs.add(this.dir);
   }
 
   private levelAt(level: LogLevel): number {
@@ -264,10 +294,17 @@ export class Logger {
     return `${channel}/${category}`;
   }
 
+  private ensureChannelDir(channel: LogChannel): void {
+    const channelDir = join(this.dir, channel);
+    if (this.ensuredDirs.has(channelDir)) return;
+    mkdirSync(channelDir, { recursive: true });
+    this.ensuredDirs.add(channelDir);
+  }
+
   private rotateIfNeeded(channel: LogChannel, category: LogCategory) {
     const key = this.sizeKey(channel, category);
     const path = this.pathFor(channel, category);
-    mkdirSync(join(this.dir, channel), { recursive: true });
+    this.ensureChannelDir(channel);
 
     let size = this.sizes.get(key);
     if (size === undefined) {
@@ -304,22 +341,18 @@ export class Logger {
     fields: LogFields = {},
   ) {
     if (this.levelAt(level) < this.levelAt(this.minLevel)) return;
-    const roots = [
-      ...DEFAULT_REDACTION_ROOTS,
-      { path: this.dataDir, label: "<data-dir>" },
-      { path: this.dir, label: "<log-dir>" },
-    ];
     const safeFields = redactValue(fields, {
-      roots,
+      compiledRoots: this.compiledRoots,
       maxStringChars: MAX_DATA_STRING_CHARS,
     }) as LogFields;
     const event = normalizeEventName(safeFields.event ?? message);
     const safeMessage = redactString(message, {
-      roots,
+      compiledRoots: this.compiledRoots,
       maxStringChars: MAX_MESSAGE_CHARS,
     });
     const { event: _event, data, ...attributes } = safeFields;
-    const safeData = data === undefined ? undefined : boundData(data);
+    const safeData =
+      data === undefined ? undefined : boundAlreadyRedactedData(data, this.compiledRoots);
     const record: LogRecord = {
       ts: new Date().toISOString(),
       level,
@@ -330,7 +363,8 @@ export class Logger {
       ...attributes,
       ...(safeData === undefined ? {} : { data: safeData }),
     };
-    const line = safeJson(record) + "\n";
+    const json = safeJson(record);
+    const line = `${json}\n`;
     try {
       this.rotateIfNeeded(channel, category);
       appendFileSync(this.pathFor(channel, category), line, "utf8");
@@ -345,7 +379,7 @@ export class Logger {
     if (this.mirrorConsole || level === "error") {
       try {
         const mirror = level === "error" || level === "warn" ? console.error : console.log;
-        mirror(`[${channel}/${category}] ${safeJson(record)}`);
+        mirror(`[${channel}/${category}] ${json}`);
       } catch {
         // Console mirroring is best-effort. A closed stdout (EPIPE on Linux
         // AppImage) must never become an uncaught main-process exception.
@@ -463,13 +497,14 @@ export function summarizeToolResult(result: unknown): Record<string, unknown> {
   return summary;
 }
 
-function boundData(value: unknown): unknown {
-  const options: RedactionOptions = { maxStringChars: MAX_DATA_STRING_CHARS };
-  const bounded = redactValue(value, options);
-  const serialized = safeJson(bounded);
-  if (Buffer.byteLength(serialized, "utf8") <= MAX_DATA_BYTES) return bounded;
+function boundAlreadyRedactedData(
+  value: unknown,
+  compiledRoots: ReadonlyArray<CompiledRedactionRoot>,
+): unknown {
+  const serialized = safeJson(value);
+  if (Buffer.byteLength(serialized, "utf8") <= MAX_DATA_BYTES) return value;
 
-  const compact = redactValue(value, { maxStringChars: 256 });
+  const compact = redactValue(value, { compiledRoots, maxStringChars: 256 });
   if (Buffer.byteLength(safeJson(compact), "utf8") <= MAX_DATA_BYTES) return compact;
   if (Array.isArray(value)) {
     return { truncated: true, type: "array", itemCount: value.length };

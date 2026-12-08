@@ -173,7 +173,13 @@ export class PythonHostBridge {
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: one dispatcher forwards ~150 differently shaped RPC payloads, each narrowed by the typed PythonHostClient method it reaches.
-  async call<T = unknown>(method: string, params: any = {}, _timeoutMs?: number): Promise<T> {
+  async call<T = unknown>(method: string, params: any = {}, timeoutMs?: number): Promise<T> {
+    if (timeoutMs === undefined) return this.dispatchCall<T>(method, params);
+    return this.client.withCallTimeout(timeoutMs, () => this.dispatchCall<T>(method, params));
+  }
+
+  // biome-ignore lint/suspicious/noExplicitAny: one dispatcher forwards ~150 differently shaped RPC payloads, each narrowed by the typed PythonHostClient method it reaches.
+  private async dispatchCall<T = unknown>(method: string, params: any = {}): Promise<T> {
     switch (method) {
       case "settings.get": {
         const settings = await this.client.getSettings();

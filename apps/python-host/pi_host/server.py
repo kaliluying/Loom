@@ -10,6 +10,7 @@ import stat
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 import grpc
 
@@ -269,8 +270,23 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         # is deliberately no RPC or model-controlled trigger for this seam.
         self._fail_commit_once = fail_commit_once
         self._subscriptions: dict[str, int] = {}
+        self._event_waiters: dict[str, set[asyncio.Event]] = {}
         self._notification_queues: set[asyncio.Queue[tuple[str, str]]] = set()
         self._loop = asyncio.get_running_loop()
+        if hasattr(store, "set_event_notifier"):
+            store.set_event_notifier(self._notify_session_event)
+
+    def _notify_session_event(self, session_id: str) -> None:
+        def wake() -> None:
+            waiters = self._event_waiters.get(session_id)
+            if waiters:
+                for waiter in tuple(waiters):
+                    waiter.set()
+
+        try:
+            self._loop.call_soon_threadsafe(wake)
+        except RuntimeError:
+            pass
 
     def notify(self, method: str, params: dict) -> None:
         value = (method, json.dumps(params, sort_keys=True, separators=(",", ":")))
@@ -500,33 +516,42 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except (ValueError, OSError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid session request")
 
+    def _build_session_response(self, request):
+        if request.metadata_only:
+            return self._session_metadata(request.session_id)
+        if not request.HasField("window"):
+            detail = self._store.get_session_detail(
+                request.session_id,
+                exclude_turn_id=request.runtime_history_turn_id,
+                exclude_user_message_id=request.runtime_history_user_message_id,
+            )
+            return _session_message(detail, detail["messages"], detail.get("compactions", ()))
+        window = request.window
+        around = window.message_around.strip()
+        before = window.message_before if window.HasField("message_before") else None
+        limit = window.message_limit if window.HasField("message_limit") else 100
+        content_limit = window.content_limit if window.HasField("content_limit") else (64 * 1024 if around else None)
+        if (
+            not limit
+            or content_limit == 0
+            or (around and (before is not None or not window.HasField("message_limit")))
+        ):
+            raise ValueError("invalid session history window")
+        with self._store.session_transcript_window(request.session_id, before, around, limit) as rows:
+            if rows is None:
+                return host_pb2.Session()
+            response = self._session_metadata(request.session_id, rows[0])
+            return project_session_window(
+                response,
+                rows,
+                content_limit,
+                self._store.list_compactions(request.session_id, display=True),
+            )
+
     async def GetSession(self, request, context):
         await self._authorize(context)
         try:
-            if request.metadata_only:
-                return self._session_metadata(request.session_id)
-            if not request.HasField("window"):
-                detail = self._store.get_session_detail(
-                    request.session_id,
-                    exclude_turn_id=request.runtime_history_turn_id,
-                    exclude_user_message_id=request.runtime_history_user_message_id,
-                )
-                return _session_message(detail, detail["messages"], detail.get("compactions", ()))
-            window = request.window
-            around = window.message_around.strip()
-            before = window.message_before if window.HasField("message_before") else None
-            limit = window.message_limit if window.HasField("message_limit") else 100
-            content_limit = window.content_limit if window.HasField("content_limit") else (64 * 1024 if around else None)
-            if (not limit or content_limit == 0 or
-                    (around and (before is not None or not window.HasField("message_limit")))):
-                raise ValueError("invalid session history window")
-            with self._store.session_transcript_window(request.session_id, before, around, limit) as rows:
-                if rows is None:
-                    return host_pb2.Session()
-                response = self._session_metadata(request.session_id, rows[0])
-                return project_session_window(
-                    response, rows, content_limit, self._store.list_compactions(request.session_id, display=True),
-                )
+            return await asyncio.to_thread(self._build_session_response, request)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except ValueError as error:
@@ -554,16 +579,13 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             if request.HasField("include_deleted")
             else False
         )
-        return host_pb2.Sessions(
-            sessions=[
-                _session_message(row)
-                for row in self._store.list_sessions(
-                    include_archived=include_archived,
-                    include_deleted=include_deleted,
-                    project_root=request.project_root,
-                )
-            ]
+        rows = await asyncio.to_thread(
+            self._store.list_sessions,
+            include_archived=include_archived,
+            include_deleted=include_deleted,
+            project_root=request.project_root,
         )
+        return host_pb2.Sessions(sessions=[_session_message(row) for row in rows])
 
     async def RenameSession(self, request, context):
         await self._authorize(context)
@@ -931,7 +953,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 proposal["notification"] = _strict_json_loads(request.notification_json)
             if request.error_code:
                 proposal["errorCode"] = request.error_code
-            return _turn_result_message(self._store.commit_turn_result(proposal))
+            committed = await asyncio.to_thread(self._store.commit_turn_result, proposal)
+            return _turn_result_message(committed)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except PermissionError as error:
@@ -1248,23 +1271,26 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         finally:
             cancellation.set()
 
+    def _build_snapshot_response(self, request):
+        snapshot = self._store.snapshot(
+            request.session_id, request.last_seen_revision, request.snapshot_revision
+        )
+        return host_pb2.Snapshot(
+            session=_session_message(snapshot["session"], snapshot["messages"], snapshot.get("compactions", ())),
+            session_id=request.session_id,
+            event_revision=snapshot["event_revision"],
+            events=[_event_message(row) for row in snapshot["events"]],
+            requires_full_refresh=snapshot["requires_full_refresh"],
+            has_more=snapshot["has_more"],
+            next_revision=snapshot["next_revision"],
+            turns=[_turn_state_message(turn) for turn in snapshot["turns"]],
+            tasks=[_task_message(task) for task in snapshot["tasks"]],
+        )
+
     async def GetSnapshot(self, request, context):
         await self._authorize(context)
         try:
-            snapshot = self._store.snapshot(
-                request.session_id, request.last_seen_revision, request.snapshot_revision
-            )
-            return host_pb2.Snapshot(
-                session=_session_message(snapshot["session"], snapshot["messages"], snapshot.get("compactions", ())),
-                session_id=request.session_id,
-                event_revision=snapshot["event_revision"],
-                events=[_event_message(row) for row in snapshot["events"]],
-                requires_full_refresh=snapshot["requires_full_refresh"],
-                has_more=snapshot["has_more"],
-                next_revision=snapshot["next_revision"],
-                turns=[_turn_state_message(turn) for turn in snapshot["turns"]],
-                tasks=[_task_message(task) for task in snapshot["tasks"]],
-            )
+            return await asyncio.to_thread(self._build_snapshot_response, request)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except ValueError as error:
@@ -1275,7 +1301,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def SubscribeEvents(self, request, context) -> None:
         await self._authorize(context)
         try:
-            rows = self._store.events_after(request.session_id, request.after_revision)
+            rows = await asyncio.to_thread(
+                self._store.events_after, request.session_id, request.after_revision
+            )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except ValueError as error:
@@ -1288,6 +1316,11 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         ):
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "subscription admission limit")
         self._subscriptions[request.session_id] = self._subscriptions.get(request.session_id, 0) + 1
+        waiter = asyncio.Event()
+        waiters = self._event_waiters.setdefault(request.session_id, set())
+        waiters.add(waiter)
+        if hasattr(context, "add_done_callback"):
+            context.add_done_callback(lambda _: self._loop.call_soon_threadsafe(waiter.set))
         revision = request.after_revision
         try:
             await context.send_initial_metadata((("subscription-admitted", "1"),))
@@ -1297,8 +1330,21 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                         context.write(_event_message(row)), EVENT_WRITE_TIMEOUT_SECONDS
                     )
                     revision = row["revision"]
-                await asyncio.sleep(0.05)
-                rows = self._store.events_after(request.session_id, revision)
+                waiter.clear()
+                rows = await asyncio.to_thread(
+                    self._store.events_after, request.session_id, revision
+                )
+                if rows or context.done():
+                    continue
+                try:
+                    await asyncio.wait_for(waiter.wait(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    pass
+                if context.done():
+                    break
+                rows = await asyncio.to_thread(
+                    self._store.events_after, request.session_id, revision
+                )
         except OverflowError as error:
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
         except asyncio.TimeoutError:
@@ -1307,6 +1353,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
                 "subscription write timed out; recover with GetSnapshot pagination",
             )
         finally:
+            waiters.discard(waiter)
+            if not waiters:
+                self._event_waiters.pop(request.session_id, None)
             remaining = self._subscriptions[request.session_id] - 1
             if remaining:
                 self._subscriptions[request.session_id] = remaining
@@ -1326,12 +1375,14 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def ListProviders(self, request, context):
         await self._authorize(context)
-        providers = self._store.list_providers(include_disabled=request.include_disabled)
+        providers = await asyncio.to_thread(
+            self._store.list_providers, include_disabled=request.include_disabled
+        )
         return host_pb2.Providers(providers=[_provider_message(p) for p in providers])
 
     async def GetProvider(self, request, context):
         await self._authorize(context)
-        p = self._store.get_provider(request.id)
+        p = await asyncio.to_thread(self._store.get_provider, request.id)
         if p is None:
             return host_pb2.ProviderResponse(found=False)
         return host_pb2.ProviderResponse(provider=_provider_message(p), found=True)
@@ -1339,7 +1390,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def CreateProvider(self, request, context):
         await self._authorize(context)
         try:
-            p = self._store.create_provider(
+            p = await asyncio.to_thread(
+                self._store.create_provider,
                 id=request.id,
                 name=request.name,
                 vendor_key=request.vendor_key,
@@ -1361,7 +1413,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def UpdateProvider(self, request, context):
         await self._authorize(context)
         try:
-            p = self._store.update_provider(
+            p = await asyncio.to_thread(
+                self._store.update_provider,
                 id=request.id,
                 name=request.name if request.name else None,
                 vendor_key=request.vendor_key if request.vendor_key else None,
@@ -1385,7 +1438,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def DeleteProvider(self, request, context):
         await self._authorize(context)
         try:
-            ok = self._store.delete_provider(request.id)
+            ok = await asyncio.to_thread(self._store.delete_provider, request.id)
         except ValueError as error:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
         return host_pb2.DeleteProviderResponse(ok=ok)
@@ -1424,7 +1477,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def SetProviderSecret(self, request, context):
         await self._authorize(context)
         try:
-            p = self._store.set_provider_secret(request.id, request.secret_value)
+            p = await asyncio.to_thread(
+                self._store.set_provider_secret, request.id, request.secret_value
+            )
             return host_pb2.ProviderResponse(provider=_provider_message(p), found=True)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
@@ -1469,7 +1524,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def ListProviderModels(self, request, context):
         await self._authorize(context)
-        models = self._store.list_provider_models(request.provider_id)
+        models = await asyncio.to_thread(
+            self._store.list_provider_models, request.provider_id
+        )
         return host_pb2.ProviderModelsResponse(
             models_json=json.dumps(models, separators=(",", ":")),
         )
@@ -1496,7 +1553,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def SetSecret(self, request, context):
         await self._authorize(context)
         try:
-            self._store.set_secret(request.secret_ref, request.value)
+            await asyncio.to_thread(self._store.set_secret, request.secret_ref, request.value)
             return host_pb2.SecretResponse(ok=True, has=True)
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))

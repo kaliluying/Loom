@@ -47,7 +47,9 @@ export const ChatSurface = memo(function ChatSurface({
   const activeSessionId = useAppStore((state) => state.activeSessionId);
   const selectingSessionId = useAppStore((state) => state.selectingSessionId);
   const retainedSessionIds = useAppStore((state) => state.retainedSessionIds);
-  const messages = useAppStore((state) => state.messages);
+  const hasMessageContent = useAppStore((state) =>
+    state.messages.some((message) => messageHasTranscriptContent(message)),
+  );
   // Only the error layer's retry affordance needs the run state here; each pane
   // reads its own session's flag.
   const isRunning = useAppStore((state) => state.isRunning);
@@ -114,7 +116,7 @@ export const ChatSurface = memo(function ChatSurface({
   const hasTranscript =
     Boolean(activePermission) ||
     askPending ||
-    messages.some((message) => messageHasTranscriptContent(message));
+    hasMessageContent;
   // The empty state belongs to the session on screen. While a cold switch is
   // still resolving, the visible pane keeps its own transcript, so the hero must
   // not take over just because the destination projection is still empty.

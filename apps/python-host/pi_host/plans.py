@@ -1,4 +1,3 @@
-from .utc_time import utc_iso
 """Contract-mode plans: entering, submitting, approving, and executing them.
 
 A plan outlives the turn that proposed it, so its approval timeout, artifact
@@ -6,6 +5,8 @@ verification, and execution queue share nothing with turn persistence. They
 lived in store.py; they live here now, mixed into HostStore so every caller
 keeps using `store.submit_plan` and friends.
 """
+
+from .utc_time import utc_iso
 
 import hashlib
 import os
@@ -25,55 +26,56 @@ class PlanMixin:
 
     def _recover_plan_approvals(self) -> None:
         now = self._clock()
-        pending_rows = self._connection.execute(
-            "SELECT request_id, session_id, turn_id, tool_call_id FROM plan_approvals WHERE status = 'pending'"
-        ).fetchall()
-        if pending_rows:
-            self._connection.execute(
-                "UPDATE plan_approvals "
-                "SET status = 'interrupted', resolved_at = ?, updated_at = ?, "
-                "error_code = 'PLAN_APPROVAL_INTERRUPTED', version = version + 1 "
-                "WHERE status = 'pending'",
-                (now, now),
-            )
-            for row in pending_rows:
-                self._append_event(
-                    "plan_approval_interrupted",
-                    row["session_id"],
-                    {
-                        "proposalId": row["request_id"],
-                        "sessionId": row["session_id"],
-                        "turnId": row["turn_id"],
-                        "toolCallId": row["tool_call_id"],
-                        "status": "interrupted",
-                        "errorCode": "PLAN_APPROVAL_INTERRUPTED",
-                        "reason": "host_restart",
-                    },
+        with self._lock, self._connection:
+            pending_rows = self._connection.execute(
+                "SELECT request_id, session_id, turn_id, tool_call_id FROM plan_approvals WHERE status = 'pending'"
+            ).fetchall()
+            if pending_rows:
+                self._connection.execute(
+                    "UPDATE plan_approvals "
+                    "SET status = 'interrupted', resolved_at = ?, updated_at = ?, "
+                    "error_code = 'PLAN_APPROVAL_INTERRUPTED', version = version + 1 "
+                    "WHERE status = 'pending'",
+                    (now, now),
                 )
-        exec_rows = self._connection.execute(
-            "SELECT request_id, session_id, execution_id FROM plan_approvals WHERE execution_state IN ('queued', 'running')"
-        ).fetchall()
-        if exec_rows:
-            self._connection.execute(
-                "UPDATE plan_approvals "
-                "SET execution_state = 'interrupted', updated_at = ?, "
-                "error_code = 'PLAN_EXECUTION_INTERRUPTED', version = version + 1 "
-                "WHERE execution_state IN ('queued', 'running')",
-                (now,),
-            )
-            for row in exec_rows:
-                self._append_event(
-                    "plan_execution_interrupted",
-                    row["session_id"],
-                    {
-                        "proposalId": row["request_id"],
-                        "sessionId": row["session_id"],
-                        "executionId": row["execution_id"],
-                        "state": "interrupted",
-                        "errorCode": "PLAN_EXECUTION_INTERRUPTED",
-                        "reason": "host_restart",
-                    },
+                for row in pending_rows:
+                    self._append_event(
+                        "plan_approval_interrupted",
+                        row["session_id"],
+                        {
+                            "proposalId": row["request_id"],
+                            "sessionId": row["session_id"],
+                            "turnId": row["turn_id"],
+                            "toolCallId": row["tool_call_id"],
+                            "status": "interrupted",
+                            "errorCode": "PLAN_APPROVAL_INTERRUPTED",
+                            "reason": "host_restart",
+                        },
+                    )
+            exec_rows = self._connection.execute(
+                "SELECT request_id, session_id, execution_id FROM plan_approvals WHERE execution_state IN ('queued', 'running')"
+            ).fetchall()
+            if exec_rows:
+                self._connection.execute(
+                    "UPDATE plan_approvals "
+                    "SET execution_state = 'interrupted', updated_at = ?, "
+                    "error_code = 'PLAN_EXECUTION_INTERRUPTED', version = version + 1 "
+                    "WHERE execution_state IN ('queued', 'running')",
+                    (now,),
                 )
+                for row in exec_rows:
+                    self._append_event(
+                        "plan_execution_interrupted",
+                        row["session_id"],
+                        {
+                            "proposalId": row["request_id"],
+                            "sessionId": row["session_id"],
+                            "executionId": row["execution_id"],
+                            "state": "interrupted",
+                            "errorCode": "PLAN_EXECUTION_INTERRUPTED",
+                            "reason": "host_restart",
+                        },
+                    )
 
     def enter_plan_mode(self, session_id: str, turn_id: str, tool_call_id: str, kind: str = "plan") -> dict[str, Any]:
         if not session_id.strip() or not turn_id.strip() or not tool_call_id.strip():
@@ -85,6 +87,8 @@ class PlanMixin:
             session = self._connection.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
             if session is None:
                 raise ValueError("PLAN_SESSION_NOT_FOUND")
+            if not str(session["project_root"] or "").strip():
+                raise ValueError("PLAN_WORKSPACE_REQUIRED")
             if session["mode"] != "agent":
                 raise ValueError("PLAN_ALREADY_ACTIVE")
             now = self._clock()
@@ -149,7 +153,10 @@ class PlanMixin:
             ).fetchone()
             if has_pending:
                 raise ValueError("PLAN_ALREADY_PENDING")
-            root = Path(session["project_root"])
+            raw_root = str(session["project_root"] or "").strip()
+            if not raw_root:
+                raise ValueError("PLAN_WORKSPACE_REQUIRED")
+            root = Path(raw_root)
             artifact, path = _publish_plan_artifact(root, kind, title, markdown)
             proposal_id = str(uuid.uuid4())
             now = self._clock()
@@ -272,7 +279,10 @@ class PlanMixin:
                 artifact = current.get("artifact")
                 if not artifact:
                     raise ValueError("PLAN_ARTIFACT_NOT_READY")
-                workspace_root = Path(session_row["project_root"])
+                raw_root = str(session_row["project_root"] or "").strip()
+                if not raw_root:
+                    raise ValueError("PLAN_WORKSPACE_REQUIRED")
+                workspace_root = Path(raw_root)
                 _verify_plan_artifact(workspace_root, kind, artifact)
 
             now = self._clock()

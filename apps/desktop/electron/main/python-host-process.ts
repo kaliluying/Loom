@@ -148,6 +148,12 @@ export class PythonHostProcess {
       },
     );
     this.child = child;
+    child.on("error", (error) => {
+      this.options.onStderr?.(`[python-host] spawn error: ${error.message}\n`);
+    });
+    child.stdin.on("error", () => {
+      // Child exited before consuming the bootstrap token; handshake/exit handles reporting.
+    });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (text: string) => this.options.onStderr?.(text));
     child.once("exit", (code, signal) => {
@@ -165,6 +171,7 @@ export class PythonHostProcess {
       }
     });
     child.stdin.write(`${authToken}\n`);
+    child.stdin.end();
 
     const client = new PythonHostClient({ socketPath, authToken, connectTimeoutMs: 10_000 });
     try {

@@ -147,6 +147,11 @@ export function registerPluginUiIpc({
       width: manifest.ui.width ?? 480,
       height: manifest.ui.height ?? 360,
       htmlPath,
+      netDomains: manifest.net?.domains?.map((domain) => String(domain)),
+      netAnyHost: loaded.permissions.has("net.anyHost"),
+      allowMicrophone: loaded.permissions.has("ui.microphone"),
+      ...(loaded.development ? { development: true } : {}),
+      pluginRootPath: loaded.path,
     });
     return { ok: true };
   });
@@ -168,6 +173,7 @@ export function registerPluginUiIpc({
       const contributed = loaded.manifest.contributes?.views ?? [];
       contributed.forEach((view, index) => {
         if (!view?.id || !view.entry) return;
+        if (!resolveInsidePluginRoot(loaded.path, view.entry)) return;
         // The manifest is validated at install, but a development plugin's
         // files change under us; a missing entry must not become a blank pane.
         if (!existsSync(join(loaded.path, view.entry))) return;
@@ -287,8 +293,8 @@ export function registerPluginUiIpc({
         (candidate) => candidate?.id === viewId,
       );
       if (!view) throw new Error("plugin has no such view");
-      const htmlPath = join(loaded.path, view.entry);
-      if (!existsSync(htmlPath)) throw new Error("view entry missing");
+      const htmlPath = resolveInsidePluginRoot(loaded.path, view.entry);
+      if (!htmlPath || !existsSync(htmlPath)) throw new Error("view entry missing");
       if (isBrowserView && sessionId) {
         browserHost.setChromeSession(sessionId, typeof payload.tabId === "string" ? payload.tabId : undefined, location);
       }
@@ -298,6 +304,8 @@ export function registerPluginUiIpc({
         locale: getAppLocale(),
         theme: getPluginPanelTheme(),
         htmlPath,
+        pluginRootPath: loaded.path,
+        allowOpenExternal: loaded.permissions.has("shell.openExternal"),
         netDomains: loaded.manifest.net?.domains?.map((domain) => String(domain)),
         netAnyHost: loaded.permissions.has("net.anyHost"),
         // The browser view owns an address bar and its own history, so its

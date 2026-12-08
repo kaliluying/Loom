@@ -77,10 +77,14 @@ export class EventStream {
   }
 
   private evict(now: number): void {
-    while (this.durable.length > this.retention.maxEvents) this.durable.shift();
-    while (this.durable.length > 0 && now - this.durable[0]!.appendedAt > this.retention.maxAgeMs) {
-      this.durable.shift();
+    let dropCount = Math.max(0, this.durable.length - this.retention.maxEvents);
+    while (
+      dropCount < this.durable.length &&
+      now - this.durable[dropCount]!.appendedAt > this.retention.maxAgeMs
+    ) {
+      dropCount += 1;
     }
+    if (dropCount > 0) this.durable.splice(0, dropCount);
   }
 
   /** Decide how a subscriber that presents `after` catches up (spec §8). */
@@ -147,6 +151,8 @@ export class EventHub {
   private readonly streams = new Map<string, EventStream>();
   private readonly host: EventStream;
   private readonly subscriptions = new Map<string, Subscription>();
+  private readonly sessionSubscriptions = new Map<string, Set<Subscription>>();
+  private readonly hostSubscriptions = new Set<Subscription>();
   private readonly retention: Retention;
   private readonly defaultMaxOutstanding: number;
 
@@ -176,10 +182,14 @@ export class EventHub {
   publish(draft: EventDraft): RacpEventEnvelope {
     const stream = draft.scope === "host" ? this.host : this.stream(requireSession(draft));
     const envelope = stream.append(draft);
-    for (const subscription of [...this.subscriptions.values()]) {
-      if (subscription.scope !== draft.scope) continue;
-      if (draft.scope === "session" && subscription.sessionId !== draft.sessionId) continue;
-      this.deliver(subscription, envelope);
+    const targets =
+      draft.scope === "host"
+        ? this.hostSubscriptions
+        : this.sessionSubscriptions.get(draft.sessionId!);
+    if (targets && targets.size > 0) {
+      for (const subscription of [...targets]) {
+        this.deliver(subscription, envelope);
+      }
     }
     return envelope;
   }
@@ -197,7 +207,7 @@ export class EventHub {
       lastDelivered: params.after ?? stream.cursor(),
     };
     const decision = stream.replay(params.after);
-    this.subscriptions.set(id, subscription);
+    this.registerSubscription(subscription);
     let replayComplete = true;
     let resyncReason: SubscribeResult["resyncReason"];
     if (decision.status === "replay") {
@@ -220,7 +230,37 @@ export class EventHub {
   }
 
   unsubscribe(subscriptionId: string): boolean {
-    return this.subscriptions.delete(subscriptionId);
+    const existing = this.subscriptions.get(subscriptionId);
+    if (!existing) return false;
+    this.unregisterSubscription(existing);
+    return true;
+  }
+
+  private registerSubscription(subscription: Subscription): void {
+    this.subscriptions.set(subscription.id, subscription);
+    if (subscription.scope === "host") {
+      this.hostSubscriptions.add(subscription);
+    } else if (subscription.sessionId) {
+      let bucket = this.sessionSubscriptions.get(subscription.sessionId);
+      if (!bucket) {
+        bucket = new Set<Subscription>();
+        this.sessionSubscriptions.set(subscription.sessionId, bucket);
+      }
+      bucket.add(subscription);
+    }
+  }
+
+  private unregisterSubscription(subscription: Subscription): void {
+    this.subscriptions.delete(subscription.id);
+    if (subscription.scope === "host") {
+      this.hostSubscriptions.delete(subscription);
+    } else if (subscription.sessionId) {
+      const bucket = this.sessionSubscriptions.get(subscription.sessionId);
+      if (bucket) {
+        bucket.delete(subscription);
+        if (bucket.size === 0) this.sessionSubscriptions.delete(subscription.sessionId);
+      }
+    }
   }
 
   /** The subscriber applied every durable event up to `sequence`. */
@@ -245,7 +285,7 @@ export class EventHub {
       return;
     }
     if (subscription.outstanding >= subscription.maxOutstanding) {
-      this.subscriptions.delete(subscription.id);
+      this.unregisterSubscription(subscription);
       subscription.sink.close(
         racpError("CLIENT_TOO_SLOW", "subscriber did not acknowledge durable events in time", {
           details: { lastSafeCursor: subscription.lastDelivered },

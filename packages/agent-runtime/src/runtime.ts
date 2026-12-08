@@ -161,7 +161,6 @@ import type {
   PlanExecution,
   PlanProposal,
   PlanningState,
-  Risk,
   SubagentDefinition,
   SubagentRunStatus,
   SessionThinkingLevel,
@@ -197,6 +196,15 @@ import {
   GEN_UI_SKILL_ID,
   withoutReasoningReplayPlaceholder,
 } from "@loom/shared";
+import {
+  buildRuntimeMatchDigest,
+  matchesRuntimeDigest,
+  withUpdatedProviderDigest,
+  type PluginToolDef,
+  type RuntimeMatchConfig,
+  type RuntimeMatchDigest,
+} from "./runtime-match.js";
+export type { PluginToolDef, RuntimeMatchConfig } from "./runtime-match.js";
 import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
 import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
@@ -413,7 +421,6 @@ import {
 } from "./compaction-tail.js";
 import {
   mergeProviderHeaders,
-  providerHeadersEqual,
   withProviderHeaders,
 } from "./provider-headers.js";
 import {
@@ -472,26 +479,6 @@ type ToolStartEvent = {
   toolCallId: string;
   toolName: string;
   args?: unknown;
-};
-
-export type PluginToolDef = {
-  /** Present only on tools resolved from a user MCP server by Electron main. */
-  mcpServerId?: string;
-  /** Full exposed name (`plugin_<pluginIdSafe>_<toolName>`, D015). */
-  name: string;
-  description?: string;
-  /** JSON schema for arguments (manifest agentTools[].schema). */
-  parameters?: unknown;
-  /** Optional JSON schema for `structuredContent` returned by MCP/plugin tools. */
-  outputSchema?: unknown;
-  /** Declared plugin risk, when the plugin supplied a bounded value. */
-  risk?: Risk;
-  /**
-   * Action names that may run in Plan or Goal mode (ADR 0211). When set
-   * and non-empty the runtime may expose this plugin tool in Plan/Goal
-   * modes; the Python Host enforces the per-action restriction.
-   */
-  planSafeActions?: readonly string[];
 };
 
 export type AgentRuntimeOptions = {
@@ -583,31 +570,6 @@ export type AgentRuntimeDiagnostic = {
   requestId: string;
   data: Record<string, unknown>;
 };
-
-export type RuntimeMatchConfig = {
-  mode: Mode;
-  provider: RuntimeProviderConfig;
-  thinkingLevel: SessionThinkingLevel;
-  pluginTools?: PluginToolDef[];
-  pluginSkills?: PluginSkillDef[];
-  trustedExtensions?: TrustedExtensionSpec[];
-  customSystemPrompt?: CustomSystemPrompt;
-  projectInstructions?: ProjectInstructions;
-  projectMemory?: string;
-  projectPath?: string;
-  /** Remote tool root. Model requests and runtime state remain on this machine. */
-  workspaceRoot?: string;
-  commandShell: CommandShellOption;
-  subagents?: SubagentDefinition[];
-  hostTaskLeases?: boolean;
-  subagentProviders?: Record<string, RuntimeProviderConfig>;
-  /** Resolved keys explicitly opted into Task.model selection; pins alone grant no override. */
-  subagentModelKeys?: string[];
-};
-
-function trustedExtensionIds(specs: TrustedExtensionSpec[]): string {
-  return specs.map((spec) => spec.id).sort().join("\n");
-}
 
 /**
  * A streamed message read field by field: the SDK message union covers every
@@ -1044,6 +1006,9 @@ export class DesktopAgentRuntime {
   };
   private terminatingToolCalls = new Set<string>();
   private fullEntries: MessageEntry[];
+  private readonly fullEntryIds = new Set<string>();
+  private matchDigest: RuntimeMatchDigest;
+  private usesTranscriptSystemMessagesCache?: boolean;
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
   private readonly systemJournal = new SystemTranscriptJournal();
   private composedSections: Record<string, string> = {};
@@ -1134,6 +1099,21 @@ export class DesktopAgentRuntime {
     this.projectMemory = opts.projectMemory?.trim() || undefined;
     this.compactionEnabled = compactionEnabled(opts.compactionSettings);
     this.compactionStrategy = resolveCompactionStrategy(opts.compactionStrategy);
+    this.matchDigest = buildRuntimeMatchDigest({
+      provider: this.provider,
+      pluginTools: this.pluginTools,
+      commandShell: this.commandShell,
+      baseProjectInstructions: this.baseProjectInstructions,
+      customSystemPrompt: this.customSystemPrompt,
+      projectMemory: this.projectMemory,
+      projectPath: this.projectPath,
+      workspaceRoot: this.workspaceRoot,
+      subagents: this.subagents,
+      hostTaskLeases: this.hostTaskLeases,
+      subagentProviders: this.subagentProviders,
+      subagentModelKeys: this.subagentModelKeys,
+      trustedExtensionSpecs: this.trustedExtensionSpecs,
+    });
 
     this.rebuildToolCatalog();
     const model = buildProviderModel(this.provider);
@@ -1144,6 +1124,9 @@ export class DesktopAgentRuntime {
 
     this.transcriptHistory = [...(opts.history ?? [])];
     this.fullEntries = this.historyToEntries(this.transcriptHistory);
+    for (const entry of this.fullEntries) {
+      if (entry.id) this.fullEntryIds.add(entry.id);
+    }
     this.uniqueToolCalls = createToolCallIdentity(this.fullEntries.map((entry) => entry.message));
     this.activeCompaction = opts.compaction;
     this.cacheTracker.hydrateFromHistory(this.transcriptHistory, opts.compaction);
@@ -1545,12 +1528,20 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private agentUsesTranscriptSystemMessages(): boolean {
+    if (this.usesTranscriptSystemMessagesCache !== undefined) {
+      return this.usesTranscriptSystemMessagesCache;
+    }
     let current: object | null = this.agent.state as unknown as object;
     while (current) {
       const descriptor = Object.getOwnPropertyDescriptor(current, "systemPrompt");
-      if (descriptor) return typeof descriptor.get === "function" && !descriptor.set;
+      if (descriptor) {
+        const result = typeof descriptor.get === "function" && !descriptor.set;
+        this.usesTranscriptSystemMessagesCache = result;
+        return result;
+      }
       current = Object.getPrototypeOf(current) as object | null;
     }
+    this.usesTranscriptSystemMessagesCache = false;
     return false;
   }
 
@@ -1826,64 +1817,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
-    const requestedPluginTools = config.pluginTools ?? [];
-    const current = safeJson([...this.pluginTools].sort((a, b) => a.name.localeCompare(b.name)));
-    const next = safeJson([...requestedPluginTools].sort((a, b) => a.name.localeCompare(b.name)));
-    const currentThinkingLevels = [
-      ...(this.provider.supportedThinkingLevels ?? ["off"]),
-    ]
-      .sort()
-      .join(",");
-    const nextThinkingLevels = [
-      ...(config.provider.supportedThinkingLevels ?? ["off"]),
-    ]
-      .sort()
-      .join(",");
-    const extensionAgentMatches =
-      Boolean(this.provider.extensionAgentKey) &&
-      this.provider.extensionAgentKey === config.provider.extensionAgentKey &&
-      this.provider.modelId === config.provider.modelId;
-    const providerMatches = extensionAgentMatches || (
-      this.provider.id === config.provider.id &&
-      this.provider.modelId === config.provider.modelId &&
-      (this.provider.baseUrl ?? "") === (config.provider.baseUrl ?? "") &&
-      this.provider.apiKey === config.provider.apiKey &&
-      this.provider.authKind === config.provider.authKind &&
-      (this.provider.apiStyle ?? "") === (config.provider.apiStyle ?? "") &&
-      providerHeadersEqual(this.provider.headers, config.provider.headers) &&
-      this.provider.supportsReasoning === config.provider.supportsReasoning &&
-      currentThinkingLevels === nextThinkingLevels &&
-      safeJson(this.provider.modelConfig ?? null) === safeJson(config.provider.modelConfig ?? null)
-    );
     return (
       !this.disposed &&
-      providerMatches &&
-      this.mode === config.mode &&
-      this.thinkingLevel ===
-        clampThinkingLevel(config.provider, config.thinkingLevel) &&
-      current === next &&
-      safeJson(this.commandShell) === safeJson(config.commandShell) &&
-      safeJson(this.baseProjectInstructions ?? null) ===
-        safeJson(config.projectInstructions ?? null) &&
-      // Editing SYSTEM.md / APPEND_SYSTEM.md retires the runtime so the next
-      // prompt recomposes from the fresh content.
-      safeJson(this.customSystemPrompt ?? null) ===
-        safeJson(config.customSystemPrompt ?? null) &&
-      (this.projectMemory ?? "") === (config.projectMemory?.trim() ?? "") &&
-      (this.projectPath ?? "") === (config.projectPath?.trim() ?? "") &&
-      (this.workspaceRoot ?? "") === (config.workspaceRoot?.trim() ?? "") &&
-      // Editing `~/.agents/subagents/*.md` must reach the next prompt. Definition
-      // bodies are part of the `Task` tool's behavior, so unlike skills they
-      // are compared in full.
-      safeJson(this.subagents) === safeJson(config.subagents ?? []) &&
-      this.hostTaskLeases === (config.hostTaskLeases === true) &&
-      safeJson(this.subagentProviders) === safeJson(config.subagentProviders ?? {}) &&
-      safeJson([...this.subagentModelKeys].sort()) ===
-        safeJson([...new Set(config.subagentModelKeys ?? [])].sort()) &&
-      // Enabling or disabling a trusted extension retires the runtime so the
-      // next prompt reloads the set (spec 16 §4.3).
-      trustedExtensionIds(this.trustedExtensionSpecs) ===
-        trustedExtensionIds(config.trustedExtensions ?? [])
+      matchesRuntimeDigest(
+        this.matchDigest,
+        {
+          mode: this.mode,
+          thinkingLevel: this.thinkingLevel,
+          provider: this.provider,
+        },
+        config,
+      )
     );
   }
 
@@ -1950,6 +1894,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // stored model through `setFastMode`.
     this.fastMode = false;
     this.provider = this.extensionProviderFor(agent, model);
+    this.matchDigest = withUpdatedProviderDigest(this.matchDigest, this.provider);
     this.model = model;
     this.models = createExtensionAgentModels({
       providerId: agent.providerId,
@@ -2372,7 +2317,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private appendLiveEntry(id: string, message: AgentMessage): void {
-    if (!id || this.fullEntries.some((entry) => entry.id === id)) return;
+    if (!id || this.fullEntryIds.has(id)) return;
+    this.fullEntryIds.add(id);
     this.fullEntries.push({
       type: "message",
       id,
@@ -5337,6 +5283,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private applyProjectInstructions(resolved: ProjectInstructions | undefined): void {
+    if (
+      this.projectInstructions === resolved ||
+      safeJson(this.projectInstructions ?? null) === safeJson(resolved ?? null)
+    ) {
+      return;
+    }
     this.projectInstructions = resolved;
     this.setAgentSystemPrompt(this.composeSystemPrompt());
   }
@@ -5374,6 +5326,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     ts = Date.now(),
     extra?: { nestedParentToolCallId?: string },
   ) {
+    if (this.disposed) return;
     this.onEvent({
       sessionId: this.sessionId,
       turnId: turnId ?? this.turnId,
@@ -5811,8 +5764,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   setCompactionSettings(settings?: ContextCompactionSettings): void {
-    this.compactionEnabled = compactionEnabled(settings);
+    const nextEnabled = compactionEnabled(settings);
     this.pendingModelCompaction = false;
+    if (nextEnabled === this.compactionEnabled) return;
+    this.compactionEnabled = nextEnabled;
     this.rebuildToolCatalog();
     this.setAgentTools(this.activeTools());
   }
@@ -6579,6 +6534,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     ) {
       return "oversized";
     }
+    if (this.compactionAborted || this.runCancelled || this.disposed) {
+      return "failed";
+    }
     try {
       await this.host.call("session.appendCompaction", {
         sessionId: this.sessionId,
@@ -6587,6 +6545,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.emitCompactionFailure(reason, checkpoint.tokensBefore, message);
+      return "failed";
+    }
+    if (this.compactionAborted || this.runCancelled || this.disposed) {
       return "failed";
     }
 
@@ -8348,7 +8309,20 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     for (const abortTool of [...this.activeToolAborts]) abortTool();
     await settlement;
     if (this.hostTaskLeases) {
-      await Promise.all(this.runningDelegations().map((record) => record.completion));
+      const completions = this.runningDelegations().map((record) => record.completion);
+      if (completions.length > 0) {
+        let abortWaitTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            Promise.allSettled(completions),
+            new Promise<void>((resolve) => {
+              abortWaitTimer = setTimeout(resolve, 5_000);
+            }),
+          ]);
+        } finally {
+          if (abortWaitTimer !== undefined) clearTimeout(abortWaitTimer);
+        }
+      }
     }
   }
 
@@ -8411,11 +8385,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
+    this.disposed = true;
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
     const closingExtensions = runner?.dispose();
-    this.streamSink.dispose();
-    this.disposed = true;
     this.cacheContextRevision += 1;
     this.cacheWarmer.cancel("disposed");
     this.acceptingSteering = false;
@@ -8443,6 +8416,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.cleanupActiveToolProgress();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
+    this.streamSink.dispose();
     await closingExtensions;
   }
 }

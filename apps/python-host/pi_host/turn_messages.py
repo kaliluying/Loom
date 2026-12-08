@@ -200,10 +200,20 @@ class TurnMessageMixin:
         return message
 
     def _message_row(self, session_id: str, message_id: str) -> sqlite3.Row | None:
+        indexed = self._connection.execute(
+            """SELECT tm.* FROM turn_messages tm
+               JOIN turns t ON t.id = tm.turn_id
+               WHERE t.session_id = ? AND tm.message_id = ?
+               ORDER BY t.created_at_ms, t.rowid, tm.sequence LIMIT 1""",
+            (session_id, message_id),
+        ).fetchone()
+        if indexed is not None:
+            return indexed
         rows = self._connection.execute(
             """SELECT tm.* FROM turn_messages tm
                JOIN turns t ON t.id = tm.turn_id
-               WHERE t.session_id = ? ORDER BY t.created_at_ms, t.rowid, tm.sequence""",
+               WHERE t.session_id = ? AND tm.message_id IS NULL
+               ORDER BY t.created_at_ms, t.rowid, tm.sequence""",
             (session_id,),
         ).fetchall()
         for row in rows:
@@ -216,22 +226,33 @@ class TurnMessageMixin:
 
     def _upsert_turn_message(self, turn_id: str, message: dict[str, Any]) -> bool:
         encoded = self._json(message)
-        existing = self._connection.execute(
-            "SELECT turn_id, sequence, message_json FROM turn_messages WHERE turn_id = ?",
-            (turn_id,),
-        ).fetchall()
         message_id = message["id"]
-        for row in existing:
+        existing_row = self._connection.execute(
+            "SELECT turn_id, sequence, message_json FROM turn_messages WHERE turn_id = ? AND message_id = ? LIMIT 1",
+            (turn_id, message_id),
+        ).fetchone()
+        if existing_row is None:
+            legacy_rows = self._connection.execute(
+                "SELECT turn_id, sequence, message_json FROM turn_messages WHERE turn_id = ? AND message_id IS NULL",
+                (turn_id,),
+            ).fetchall()
+            for row in legacy_rows:
+                try:
+                    previous = json.loads(row["message_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if previous.get("id") == message_id:
+                    existing_row = row
+                    break
+        if existing_row is not None:
             try:
-                previous = json.loads(row["message_json"])
+                previous = json.loads(existing_row["message_json"])
             except (TypeError, ValueError, json.JSONDecodeError):
-                continue
-            if previous.get("id") != message_id:
-                continue
+                previous = {}
             if previous.get("status") == "streaming" and message.get("status") != "streaming":
                 self._connection.execute(
-                    "UPDATE turn_messages SET message_json = ?, search_text = ? WHERE turn_id = ? AND sequence = ?",
-                    (encoded, self._search_text(message), turn_id, row["sequence"]),
+                    "UPDATE turn_messages SET message_json = ?, search_text = ?, message_id = ? WHERE turn_id = ? AND sequence = ?",
+                    (encoded, self._search_text(message), message_id, turn_id, existing_row["sequence"]),
                 )
             return False
         sequence = self._connection.execute(
@@ -239,8 +260,8 @@ class TurnMessageMixin:
             (turn_id,),
         ).fetchone()[0]
         self._connection.execute(
-            "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text) VALUES (?, ?, ?, ?)",
-            (turn_id, sequence, encoded, self._search_text(message)),
+            "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) VALUES (?, ?, ?, ?, ?)",
+            (turn_id, sequence, encoded, self._search_text(message), message_id),
         )
         return True
 
@@ -457,23 +478,24 @@ class TurnMessageMixin:
         return recovered
 
     def _recover_inflight_for_turn(self, session_id: str, turn_id: str) -> dict[str, Any] | None:
-        found, checkpoint = self.get_state_entry("session_inflight", session_id)
-        if not found or not isinstance(checkpoint, dict):
+        with self._lock:
+            found, checkpoint = self.get_state_entry("session_inflight", session_id)
+            if not found or not isinstance(checkpoint, dict):
+                return None
+            message = checkpoint.get("message")
+            if not isinstance(message, dict) or str(checkpoint.get("turnId") or "") != turn_id:
+                return None
+            message_id = str(message.get("id") or "")
+            if not message_id or self.recover_inflight_messages(session_id=session_id) != 1:
+                return None
+            for row in self._connection.execute(
+                "SELECT message_json FROM turn_messages WHERE turn_id = ? AND (message_id = ? OR message_id IS NULL) ORDER BY sequence",
+                (turn_id, message_id),
+            ).fetchall():
+                try:
+                    value = json.loads(row["message_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if value.get("id") == message_id:
+                    return value
             return None
-        message = checkpoint.get("message")
-        if not isinstance(message, dict) or str(checkpoint.get("turnId") or "") != turn_id:
-            return None
-        message_id = str(message.get("id") or "")
-        if not message_id or self.recover_inflight_messages(session_id=session_id) != 1:
-            return None
-        for row in self._connection.execute(
-            "SELECT message_json FROM turn_messages WHERE turn_id = ? ORDER BY sequence",
-            (turn_id,),
-        ).fetchall():
-            try:
-                value = json.loads(row["message_json"])
-            except (TypeError, ValueError, json.JSONDecodeError):
-                continue
-            if value.get("id") == message_id:
-                return value
-        return None

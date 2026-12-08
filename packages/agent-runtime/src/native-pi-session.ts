@@ -9,13 +9,13 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   statSync,
   unlinkSync,
   writeFileSync,
   type Stats,
 } from "node:fs";
+import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, dirname } from "node:path";
 import {
@@ -34,23 +34,27 @@ import {
   type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type {
-  AgentEvent,
-  AgentEventEnvelope,
-  SessionDetail,
-  SessionSearchPage,
-  SessionSummary,
-  ThinkingLevel,
-  UiMessage,
+import {
+  cumulativeDelta,
+  streamingMessageIdentity,
+  type AgentEvent,
+  type AgentEventEnvelope,
+  type SessionDetail,
+  type SessionSearchPage,
+  type SessionSummary,
+  type ThinkingLevel,
+  type UiMessage,
 } from "@loom/shared";
 import {
   NativePiSessionLease,
   guardNativePiSessionManager,
   hashNativePiBytes,
   nativePiSnapshot,
+  nativePiSnapshotAsync,
   type NativePiSnapshot,
 } from "./native-pi-session-lease.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
+import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
 import { extractProviderReasoningDrops } from "./turn-diagnostics.js";
 
 export { NATIVE_PI_SESSION_PREFIX };
@@ -184,10 +188,10 @@ function projectSessionDir(projectPath: string, agentDir: string, seen: Set<stri
  * itself and does not encode a cwd subdirectory, so session files in
  * subdirectories of a configured sessionDir are ignored.
  */
-function topLevelJsonl(dir: string): string[] {
+async function topLevelJsonl(dir: string): Promise<string[]> {
   try {
     const files: string[] = [];
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
       // `isFile()` is false for a symlink, same as the default-root walk.
       if (entry.isFile() && entry.name.endsWith(".jsonl")) files.push(join(dir, entry.name));
     }
@@ -312,13 +316,23 @@ function thinkingLevel(value: string): ThinkingLevel {
     : "off";
 }
 
-function walkJsonl(root: string): string[] {
-  if (!existsSync(root)) return [];
+async function walkJsonl(root: string): Promise<string[]> {
+  try {
+    await access(root);
+  } catch {
+    return [];
+  }
   const files: string[] = [];
   const pending = [root];
   while (pending.length) {
     const directory = pending.pop()!;
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) pending.push(path);
       else if (entry.isFile() && entry.name.endsWith(".jsonl")) files.push(path);
@@ -455,6 +469,7 @@ class NativePiRuntime {
   private turnId?: string;
   private userMessageId?: string;
   private currentAssistant?: UiMessage;
+  private readonly streamSink: StreamCoalescer;
 
   constructor(
     readonly id: string,
@@ -462,6 +477,7 @@ class NativePiRuntime {
     private readonly lease: NativePiSessionLease,
     private readonly notify: NativePiRuntimeNotifier,
   ) {
+    this.streamSink = createStreamCoalescer(notify);
     this.unsubscribe = session.subscribe((event) => this.onEvent(event));
   }
 
@@ -508,7 +524,7 @@ class NativePiRuntime {
     const turnId = this.turnId;
     this.turnId = undefined;
     this.userMessageId = undefined;
-    this.notify({ sessionId: this.id, turnId, ts: Date.now(), event: { type: "agent_end", messageIds: [] } });
+    this.emit({ type: "agent_end", messageIds: [] }, turnId);
   }
 
   async abort(expectedTurnId?: string): Promise<boolean> {
@@ -519,12 +535,13 @@ class NativePiRuntime {
 
   dispose(): void {
     this.unsubscribe?.();
+    this.streamSink.dispose();
     this.session.dispose();
     this.lease.release();
   }
 
-  private emit(event: AgentEvent): void {
-    this.notify({ sessionId: this.id, turnId: this.turnId, ts: Date.now(), event });
+  private emit(event: AgentEvent, turnId = this.turnId): void {
+    this.streamSink.push({ sessionId: this.id, turnId, ts: Date.now(), event });
   }
 
   private onEvent(event: AgentSessionEvent): void {
@@ -549,13 +566,31 @@ class NativePiRuntime {
     } else if (event.type === "message_update") {
       if (this.currentAssistant && event.message.role === "assistant") {
         const content = textContent((event.message as { content?: unknown }).content);
+        const textDiff = cumulativeDelta(this.currentAssistant.content ?? "", content.text);
+        const thinkingDiff = cumulativeDelta(
+          this.currentAssistant.thinking ?? "",
+          content.thinking ?? "",
+        );
+        const identity = streamingMessageIdentity(this.currentAssistant);
         this.currentAssistant = {
           ...this.currentAssistant,
           content: content.text,
           thinking: content.thinking,
           status: "streaming",
         };
-        this.emit({ type: "message_update", message: this.currentAssistant });
+        if (textDiff.delta || textDiff.reset || thinkingDiff.delta || thinkingDiff.reset) {
+          this.emit({
+            type: "message_update",
+            stream: "delta",
+            message: identity,
+            ...(textDiff.delta ? { deltaText: textDiff.delta } : {}),
+            ...(textDiff.reset ? { resetText: true } : {}),
+            ...(thinkingDiff.delta ? { deltaThinking: thinkingDiff.delta } : {}),
+            ...(thinkingDiff.reset ? { resetThinking: true } : {}),
+          });
+        } else {
+          this.emit({ type: "message_update", message: this.currentAssistant });
+        }
       }
     } else if (event.type === "turn_end") {
       this.emit({ type: "turn_end" });
@@ -657,14 +692,14 @@ export class NativePiSessionService {
     const projectPaths = normalizeProjectPaths(options?.projectPaths);
     let defaultRoot: string | undefined;
     try {
-      defaultRoot = realpathSync(this.root);
+      defaultRoot = await realpath(this.root);
     } catch {
       defaultRoot = undefined;
     }
     const extraRoots: string[] = [];
     for (const dir of this.configuredSessionDirs(projectPaths)) {
       try {
-        const real = realpathSync(dir);
+        const real = await realpath(dir);
         if (defaultRoot && (real === defaultRoot || pathInside(defaultRoot, real))) continue;
         if (!extraRoots.includes(real)) extraRoots.push(real);
       } catch {
@@ -676,10 +711,14 @@ export class NativePiSessionService {
     for (const root of allowed) {
       if (!this.admittedRoots.includes(root)) this.admittedRoots.push(root);
     }
+    const [defaultCandidates, extraCandidates] = await Promise.all([
+      defaultRoot ? walkJsonl(defaultRoot) : Promise.resolve([]),
+      Promise.all(extraRoots.map((dir) => topLevelJsonl(dir))),
+    ]);
     const seenCandidates = new Set<string>();
     const candidates = [
-      ...(defaultRoot ? walkJsonl(defaultRoot) : []),
-      ...extraRoots.flatMap((dir) => topLevelJsonl(dir)),
+      ...defaultCandidates,
+      ...extraCandidates.flat(),
     ].filter((candidate) => {
       if (seenCandidates.has(candidate)) return false;
       seenCandidates.add(candidate);
@@ -692,9 +731,9 @@ export class NativePiSessionService {
     const summaries = await Promise.all(
       candidates.map(async (candidate) => {
         try {
-          const path = realpathSync(candidate);
+          const path = await realpath(candidate);
           observed.add(path);
-          if (!allowed.some((root) => pathInside(root, path)) || lstatSync(path).isSymbolicLink()) return undefined;
+          if (!allowed.some((root) => pathInside(root, path)) || (await lstat(path)).isSymbolicLink()) return undefined;
           const projection = this.projectSession(path);
           if (!projection) return undefined;
           const { nativeId, cwd } = projection;
@@ -713,11 +752,12 @@ export class NativePiSessionService {
             reason = "provider-unavailable";
           }
           if (!reason) reason = this.ownershipReadOnlyReason(id, path);
+          const hasCwd = cwd ? await stat(cwd).then(() => true, () => false) : false;
           return {
             id,
             title: projection.title,
             messageCount: projection.messageCount,
-            ...(cwd && existsSync(cwd) ? { projectPath: cwd } : {}),
+            ...(cwd && hasCwd ? { projectPath: cwd } : {}),
             ...(projection.model
               ? { providerId: projection.model.provider, modelId: projection.model.modelId }
               : {}),
@@ -810,7 +850,7 @@ export class NativePiSessionService {
       const record = this.records.get(session.id);
       if (!record) continue;
       try {
-        const snapshot = nativePiSnapshot(record.path);
+        const snapshot = await nativePiSnapshotAsync(record.path);
         const entries = parseSessionEntries(snapshot.bytes.toString("utf8"));
         const header = sessionHeaderOf(entries);
         this.validateIdentity(record, header);

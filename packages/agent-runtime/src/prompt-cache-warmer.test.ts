@@ -312,4 +312,25 @@ describe("PromptCacheWarmer", () => {
     expect(warmer.status.warmCount).toBe(1);
     warmer.cancel();
   });
+
+  it("stops instead of rescheduling indefinitely when warm response returns stopReason error", async () => {
+    let calls = 0;
+    const warmer = new PromptCacheWarmer({
+      getMode: () => "idle",
+      getLastPromptTokens: () => 150_000,
+      executeWarm: async () => {
+        calls += 1;
+        return emptyAssistant({ stopReason: "error" });
+      },
+    });
+
+    warmer.start({ model: anthropicModel(), context: dummyContext, options: {} }, () => true);
+    await vi.advanceTimersByTimeAsync(270_000);
+    expect(calls).toBe(1);
+    expect(warmer.status.state).toBe("inactive");
+    expect(warmer.status.reason).toBe("warm request errored");
+
+    await vi.advanceTimersByTimeAsync(540_000);
+    expect(calls).toBe(1);
+  });
 });

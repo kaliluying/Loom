@@ -139,6 +139,8 @@ export type PluginPanelRequest = {
   allowMicrophone?: boolean;
   /** Development panels show the host drag-band reminder in their chrome. */
   development?: boolean;
+  /** Canonical plugin root directory for confining file:// navigation and frames. */
+  pluginRootPath?: string;
 };
 
 export type PluginPanelBridgeContext = {

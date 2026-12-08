@@ -42,6 +42,12 @@ export function PluginViewTab({
   const viewLocation = pluginId === "pi.browser" && viewId === "browser" ? undefined : location;
   const [failed, setFailed] = useState(false);
   const boundsFrameRef = useRef(0);
+  const lastBoundsRef = useRef<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const reportBounds = useCallback(() => {
     // Replacing a pending frame on every commit can starve bounds updates.
     if (boundsFrameRef.current) return;
@@ -50,6 +56,22 @@ export function PluginViewTab({
       const surface = surfaceRef.current;
       if (!surface || failed) return;
       const rect = surface.getBoundingClientRect();
+      const prev = lastBoundsRef.current;
+      if (
+        prev &&
+        prev.x === rect.x &&
+        prev.y === rect.y &&
+        prev.width === rect.width &&
+        prev.height === rect.height
+      ) {
+        return;
+      }
+      lastBoundsRef.current = {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+      };
       void api.pluginViewSetBounds({
         x: rect.x,
         y: rect.y,
@@ -69,6 +91,7 @@ export function PluginViewTab({
   // underneath us: a crash, a development reload, or a re-enable all destroy
   // the previous web contents while this tab stays open.
   useEffect(() => {
+    lastBoundsRef.current = null;
     let current = true;
     const open = () => {
       void api.pluginViewOpen(pluginId, viewId, { sessionId, location: locationRef.current, tabId }).then(
@@ -94,6 +117,7 @@ export function PluginViewTab({
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface || failed) return;
+    if (!blocked) lastBoundsRef.current = null;
     void api.pluginViewSetVisible(pluginId, viewId, !blocked, sessionId);
     return () => {
       void api.pluginViewSetVisible(pluginId, viewId, false);

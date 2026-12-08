@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -35,6 +36,8 @@ import { useSessionTiming } from "../features/chat/context-usage/useSessionTimin
 
 const CONTEXT_RING_RADIUS = 9;
 const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_RING_RADIUS;
+const EMPTY_MESSAGES: UiMessage[] = [];
+const EMPTY_TOOL_ROWS: ReturnType<typeof aggregateToolTokenUsage> = [];
 
 export function ContextUsageInspector({
   usage,
@@ -69,26 +72,30 @@ export function ContextUsageInspector({
     useState<ContextInspectorPlacement | null>(null);
   const sessionId = useAppStore((state) => state.activeSessionId);
   const session = useAppStore((state) =>
-    state.sessions.find((candidate) => candidate.id === state.activeSessionId),
+    open
+      ? state.sessions.find((candidate) => candidate.id === state.activeSessionId)
+      : undefined,
   );
-  const sessionMessages = useAppStore((state) => state.messages);
+  const sessionMessages = useAppStore((state) =>
+    open ? state.messages : EMPTY_MESSAGES,
+  );
   const sessionHistory = useAppStore((state) =>
-    state.activeSessionId
+    open && state.activeSessionId
       ? state.sessionHistory[state.activeSessionId]
       : undefined,
   );
   const isSessionRunning = useAppStore((state) =>
-    state.activeSessionId
+    open && state.activeSessionId
       ? state.runningSessions[state.activeSessionId] ?? state.isRunning
       : false,
   );
   const modelRequestActivity = useAppStore((state) =>
-    state.activeSessionId
+    open && state.activeSessionId
       ? state.agentStatuses[state.activeSessionId]?.activity
       : undefined,
   );
   const cacheWarming = useAppStore((state) =>
-    state.activeSessionId
+    open && state.activeSessionId
       ? state.agentStatuses[state.activeSessionId]?.cacheWarming
       : undefined,
   );
@@ -117,9 +124,12 @@ export function ContextUsageInspector({
     }
     return parts.join(" · ");
   })();
-  const sessionSummary = summarizeSessionCacheAndCost(
-    sessionMessages,
-    cacheWarming,
+  const sessionSummary = useMemo(
+    () =>
+      open
+        ? summarizeSessionCacheAndCost(sessionMessages, cacheWarming)
+        : null,
+    [open, sessionMessages, cacheWarming],
   );
   const sessionTiming = useSessionTiming({
     enabled: open,
@@ -171,10 +181,17 @@ export function ContextUsageInspector({
     timingBreakdown?.toolCallMs,
     timingBreakdown?.toolCallPercent,
   );
-  const toolRows = aggregateToolTokenUsage(tools);
-  const toolTotal = toolRows.reduce(
-    (total, row) => total + row.totalTokens,
-    0,
+  const toolRows = useMemo(
+    () => (open ? aggregateToolTokenUsage(tools) : EMPTY_TOOL_ROWS),
+    [open, tools],
+  );
+  const toolTotal = useMemo(
+    () =>
+      toolRows.reduce(
+        (total, row) => total + row.totalTokens,
+        0,
+      ),
+    [toolRows],
   );
   const level =
     context.remainingPercent <= 10
@@ -486,7 +503,7 @@ export function ContextUsageInspector({
             </span>
           </div>
         ) : null}
-        {sessionSummary.hasData ? (
+        {sessionSummary?.hasData ? (
           <div className="context-inspector-summary-row">
             <strong>{t("chat.usageSessionCache")}</strong>
             <span className="context-inspector-summary-values">
@@ -510,7 +527,7 @@ export function ContextUsageInspector({
             </span>
           </div>
         ) : null}
-        {sessionSummary.cacheMissCount > 0 ? (
+        {sessionSummary && sessionSummary.cacheMissCount > 0 ? (
           <div className="context-inspector-summary-row">
             <strong>{t("chat.usageSessionCacheWaste")}</strong>
             <span className="context-inspector-summary-values context-inspector-waste-value">
@@ -525,7 +542,7 @@ export function ContextUsageInspector({
             </span>
           </div>
         ) : null}
-        {sessionSummary.byModel.length > 1 ? (
+        {sessionSummary && sessionSummary.byModel.length > 1 ? (
           <div className="context-inspector-summary-row">
             <strong>{t("chat.usageSessionByModel")}</strong>
             <span className="context-inspector-summary-values">

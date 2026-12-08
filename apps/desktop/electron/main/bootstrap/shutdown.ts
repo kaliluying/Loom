@@ -52,6 +52,7 @@ export type ShutdownDependencies = {
   confirmQuitDialog: () => Promise<boolean>;
   disposePowerSaveBlockers: () => void;
   disposeSystemProxyRelay?: () => Promise<void>;
+  getScheduledRunner?: () => { stop(): void } | null;
 };
 
 /** Register the last-window and before-quit resource lifecycle handlers. */
@@ -78,6 +79,7 @@ export function registerShutdownHandlers({
   confirmQuitDialog,
   disposePowerSaveBlockers,
   disposeSystemProxyRelay,
+  getScheduledRunner,
 }: ShutdownDependencies): void {
   let quitConfirmationPending = false;
   app.on("window-all-closed", () => {
@@ -135,6 +137,7 @@ export function registerShutdownHandlers({
     // Persist the confirmed shutdown before any awaited cleanup so a forced
     // process termination still leaves an observable lifecycle boundary.
     logger.app("lifecycle", "info", "app shutdown");
+    getScheduledRunner?.()?.stop();
     disposePowerSaveBlockers();
     state.tray?.destroy();
     state.tray = null;

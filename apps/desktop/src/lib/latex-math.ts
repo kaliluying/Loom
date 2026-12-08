@@ -9,8 +9,33 @@ type MdastLike = {
   children?: MdastLike[];
 };
 
+const NORMALIZE_LATEX_CACHE_LIMIT = 256;
+const normalizeLatexCache = new Map<string, string>();
+
 /** Convert TeX-style delimiters to remark-math's equal-width dollar syntax. */
 export function normalizeLatexMathDelimiters(source: string): string {
+  if (!source.includes("\\(") && !source.includes("\\[")) {
+    return source;
+  }
+  const cached = normalizeLatexCache.get(source);
+  if (cached !== undefined) {
+    // Refresh insertion order for true LRU eviction on long streaming transcripts.
+    normalizeLatexCache.delete(source);
+    normalizeLatexCache.set(source, cached);
+    return cached;
+  }
+  const normalized = normalizeLatexMathDelimitersUncached(source);
+  if (normalizeLatexCache.size >= NORMALIZE_LATEX_CACHE_LIMIT) {
+    const oldestKey = normalizeLatexCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      normalizeLatexCache.delete(oldestKey);
+    }
+  }
+  normalizeLatexCache.set(source, normalized);
+  return normalized;
+}
+
+function normalizeLatexMathDelimitersUncached(source: string): string {
   const output = source.split("");
   let offset = 0;
   let codeTicks = 0;
@@ -99,8 +124,14 @@ export function normalizeLatexMathDelimiters(source: string): string {
   return output.join("");
 }
 
+const noopRemarkTreeTransform = () => {};
+const noopRemarkLatexBracketDisplay = () => noopRemarkTreeTransform;
+
 /** Preserve TeX bracket display semantics after remark-math parses `$$…$$`. */
 export function remarkLatexBracketDisplay(source: string) {
+  if (!source.includes("\\[")) {
+    return noopRemarkLatexBracketDisplay;
+  }
   return function latexBracketDisplay() {
     return (tree: MdastLike) => {
       const visit = (node: MdastLike) => {

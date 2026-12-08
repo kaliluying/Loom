@@ -139,4 +139,34 @@ describe("TurnQueue", () => {
     expect(queue.list("s1").map((entry) => entry.id)).toEqual(["clicked", "clicked-later", "plain"]);
     expect(queue.isHeld("s1")).toBe(true);
   });
+
+  it("serializes concurrent mutations per session across store awaits", async () => {
+    let releaseFirst!: () => void;
+    const firstRemove = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const store: QueueStore = {
+      listAll: async () => [],
+      push: async () => {},
+      remove: async (id) => {
+        if (id === "a") await firstRemove;
+        return true;
+      },
+      prioritize: async () => {},
+    };
+    const queue = new TurnQueue(store, 8);
+    await queue.push(record("a", "s1", 1));
+    await queue.push(record("b", "s1", 2));
+    await queue.push(record("c", "s1", 3));
+
+    const removingA = queue.remove("s1", "a");
+    const reorderingC = queue.reorder("s1", "c", "up");
+    await Promise.resolve();
+    releaseFirst();
+
+    const [removedA, movedC] = await Promise.all([removingA, reorderingC]);
+    expect(removedA?.id).toBe("a");
+    expect(movedC).toBe(true);
+    expect(queue.list("s1").map((entry) => entry.id)).toEqual(["c", "b"]);
+  });
 });

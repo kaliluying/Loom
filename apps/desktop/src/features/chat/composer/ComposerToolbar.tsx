@@ -1,14 +1,22 @@
-import type { Dispatch, SetStateAction } from "react";
+import { memo, type Dispatch, type SetStateAction } from "react";
 import type { TFunction } from "i18next";
 import {
   keybindingDisplayParts,
+  type ContextCompactionMark,
   type Mode,
+  type ModelInfo,
   type PermissionMode,
+  type ProviderPublic,
   type ShortcutPlatform,
   type SessionThinkingLevel,
   type PluginComposerTransformMeta,
+  type UiMessage,
 } from "@loom/shared";
-import type { AppState } from "../../../stores/app-store";
+import { useAppStore, type AppState } from "../../../stores/app-store";
+import {
+  latestTurnContextInspector,
+  type LatestTurnContextInspector,
+} from "../../../lib/latest-turn-context";
 import { ComposerModePicker } from "./ComposerModePicker";
 import { ComposerPermissionPicker } from "./ComposerPermissionPicker";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
@@ -52,7 +60,7 @@ export type ComposerToolbarProps = {
   thinkingLabel: string;
   /** The selected model asks for OpenAI's priority tier (ADR 0334). */
   modelFastMode?: boolean;
-  contextUsage: ContextUsage | null;
+  contextUsage?: ContextUsage | null;
   value: string;
   modelReady: boolean;
   sendBlocked: boolean;
@@ -68,6 +76,51 @@ export type ComposerToolbarProps = {
   workSessionId?: string;
   workSessionLabel?: string;
 };
+
+let cachedContextInput: {
+  messages: UiMessage[];
+  providerModels: Record<string, ModelInfo[]>;
+  providers: ProviderPublic[];
+  compactions: readonly ContextCompactionMark[] | undefined;
+  result: LatestTurnContextInspector | undefined;
+} | null = null;
+
+function selectComposerContextUsage(
+  state: AppState,
+): LatestTurnContextInspector | undefined {
+  const compactions = state.activeSessionId
+    ? state.sessionCompactions[state.activeSessionId]
+    : undefined;
+  const cached = cachedContextInput;
+  if (
+    cached &&
+    cached.messages === state.messages &&
+    cached.providerModels === state.providerModels &&
+    cached.providers === state.providers &&
+    cached.compactions === compactions
+  ) {
+    return cached.result;
+  }
+  const result = latestTurnContextInspector(
+    state.messages,
+    state.providerModels,
+    state.providers,
+    compactions,
+  );
+  cachedContextInput = {
+    messages: state.messages,
+    providerModels: state.providerModels,
+    providers: state.providers,
+    compactions,
+    result,
+  };
+  return result;
+}
+
+const ComposerContextUsage = memo(function ComposerContextUsage() {
+  const contextUsage = useAppStore(selectComposerContextUsage);
+  return contextUsage ? <ContextUsageInspector {...contextUsage} /> : null;
+});
 
 /** Composer controls: mode, permission, model, plugin actions, and send/stop. */
 export function ComposerToolbar({
@@ -184,7 +237,11 @@ export function ComposerToolbar({
 
       <div className="composer-right">
         {localToolsAllowed ? <ComposerControlSlots side="right" /> : null}
-        {contextUsage ? <ContextUsageInspector {...contextUsage} /> : null}
+        {contextUsage === undefined ? (
+          <ComposerContextUsage />
+        ) : contextUsage ? (
+          <ContextUsageInspector {...contextUsage} />
+        ) : null}
         <ComposerModelPicker
           t={t}
           controller={modelMenu}

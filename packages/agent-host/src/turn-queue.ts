@@ -48,11 +48,27 @@ function adjacentIndex(
 export class TurnQueue {
   private readonly bySession = new Map<string, QueuedTurnRecord[]>();
   private readonly held = new Set<string>();
+  private readonly sessionLocks = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly store: QueueStore,
     private readonly maxPerSession: number,
   ) {}
+
+  private withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.sessionLocks.get(sessionId) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    const tail = next.then(
+      () => {
+        if (this.sessionLocks.get(sessionId) === tail) this.sessionLocks.delete(sessionId);
+      },
+      () => {
+        if (this.sessionLocks.get(sessionId) === tail) this.sessionLocks.delete(sessionId);
+      },
+    );
+    this.sessionLocks.set(sessionId, tail);
+    return next;
+  }
 
   /** Load persisted records and hold every session that has any. */
   async restore(): Promise<number> {
@@ -109,35 +125,48 @@ export class TurnQueue {
   }
 
   async push(record: QueuedTurnRecord): Promise<number> {
-    const queue = this.bySession.get(record.sessionId) ?? [];
-    if (queue.length >= this.maxPerSession) {
-      throw racpError("AGENT_BUSY", "the session queue is full", {
-        details: { queueFull: true, maxQueuedTurnsPerSession: this.maxPerSession },
-      });
-    }
-    await this.store.push(record);
-    // A plain entry always lands after the priority block.
-    queue.push(record);
-    this.bySession.set(record.sessionId, queue);
-    return queue.length;
+    return this.withSessionLock(record.sessionId, async () => {
+      const queue = this.bySession.get(record.sessionId) ?? [];
+      if (queue.length >= this.maxPerSession) {
+        throw racpError("AGENT_BUSY", "the session queue is full", {
+          details: { queueFull: true, maxQueuedTurnsPerSession: this.maxPerSession },
+        });
+      }
+      await this.store.push(record);
+      const latestQueue = this.bySession.get(record.sessionId) ?? queue;
+      // A plain entry always lands after the priority block.
+      latestQueue.push(record);
+      this.bySession.set(record.sessionId, latestQueue);
+      return latestQueue.length;
+    });
   }
 
   async remove(sessionId: string, id: string): Promise<QueuedTurnRecord | undefined> {
+    return this.withSessionLock(sessionId, () => this.removeUnlocked(sessionId, id));
+  }
+
+  private async removeUnlocked(sessionId: string, id: string): Promise<QueuedTurnRecord | undefined> {
     const queue = this.bySession.get(sessionId);
     if (!queue) return undefined;
-    const index = queue.findIndex((record) => record.id === id);
-    if (index === -1) return undefined;
+    const existingIndex = queue.findIndex((record) => record.id === id);
+    if (existingIndex === -1) return undefined;
     await this.store.remove(id);
-    const [record] = queue.splice(index, 1);
-    if (queue.length === 0) this.bySession.delete(sessionId);
+    const latestQueue = this.bySession.get(sessionId);
+    if (!latestQueue) return undefined;
+    const index = latestQueue.findIndex((record) => record.id === id);
+    if (index === -1) return undefined;
+    const [record] = latestQueue.splice(index, 1);
+    if (latestQueue.length === 0) this.bySession.delete(sessionId);
     return record;
   }
 
   /** Take the head for execution. */
   async shift(sessionId: string): Promise<QueuedTurnRecord | undefined> {
-    const head = this.peek(sessionId);
-    if (!head) return undefined;
-    return this.remove(sessionId, head.id);
+    return this.withSessionLock(sessionId, async () => {
+      const head = this.peek(sessionId);
+      if (!head) return undefined;
+      return this.removeUnlocked(sessionId, head.id);
+    });
   }
 
   /**
@@ -146,14 +175,20 @@ export class TurnQueue {
    * one-way, so the mirror never moves a promoted entry again.
    */
   async promote(sessionId: string, id: string): Promise<boolean> {
-    const queue = this.bySession.get(sessionId);
-    if (!queue) return false;
-    const record = queue.find((candidate) => candidate.id === id);
-    if (!record || record.priority !== undefined) return false;
-    if (this.store.prioritize) await this.store.prioritize(id);
-    record.priority = nextPriority(queue);
-    this.bySession.set(sessionId, orderQueue(queue));
-    return true;
+    return this.withSessionLock(sessionId, async () => {
+      const queue = this.bySession.get(sessionId);
+      if (!queue) return false;
+      const existing = queue.find((candidate) => candidate.id === id);
+      if (!existing || existing.priority !== undefined) return false;
+      if (this.store.prioritize) await this.store.prioritize(id);
+      const latestQueue = this.bySession.get(sessionId);
+      if (!latestQueue) return false;
+      const record = latestQueue.find((candidate) => candidate.id === id);
+      if (!record || record.priority !== undefined) return false;
+      record.priority = nextPriority(latestQueue);
+      this.bySession.set(sessionId, orderQueue(latestQueue));
+      return true;
+    });
   }
 
   /**
@@ -162,18 +197,26 @@ export class TurnQueue {
    * promoted entry is never used as a neighbour.
    */
   async reorder(sessionId: string, id: string, direction: QueueReorderDirection): Promise<boolean> {
-    const queue = this.bySession.get(sessionId);
-    if (!queue) return false;
-    const index = queue.findIndex((record) => record.id === id);
-    if (index === -1 || queue[index]?.priority !== undefined) return false;
-    const neighbourIndex = adjacentIndex(queue, index, direction);
-    if (neighbourIndex === -1) return false;
-    if (this.store.reorder && !(await this.store.reorder(id, direction))) return false;
-    const current = queue[index];
-    const neighbour = queue[neighbourIndex];
-    if (!current || !neighbour) return false;
-    queue[neighbourIndex] = current;
-    queue[index] = neighbour;
-    return true;
+    return this.withSessionLock(sessionId, async () => {
+      const queue = this.bySession.get(sessionId);
+      if (!queue) return false;
+      const existingIndex = queue.findIndex((record) => record.id === id);
+      if (existingIndex === -1 || queue[existingIndex]?.priority !== undefined) return false;
+      const existingNeighbour = adjacentIndex(queue, existingIndex, direction);
+      if (existingNeighbour === -1) return false;
+      if (this.store.reorder && !(await this.store.reorder(id, direction))) return false;
+      const latestQueue = this.bySession.get(sessionId);
+      if (!latestQueue) return false;
+      const index = latestQueue.findIndex((record) => record.id === id);
+      if (index === -1 || latestQueue[index]?.priority !== undefined) return false;
+      const neighbourIndex = adjacentIndex(latestQueue, index, direction);
+      if (neighbourIndex === -1) return false;
+      const current = latestQueue[index];
+      const neighbour = latestQueue[neighbourIndex];
+      if (!current || !neighbour) return false;
+      latestQueue[neighbourIndex] = current;
+      latestQueue[index] = neighbour;
+      return true;
+    });
   }
 }

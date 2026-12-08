@@ -378,7 +378,7 @@ class ScheduledTaskMixin:
             if workspace_path and Path(workspace_path).is_dir():
                 root = str(self.canonical_project_root(workspace_path))
             else:
-                root = str(self._database_path.parent)
+                root = str(self._scheduled_scratch_dir())
             title = task["title"]
             perm = task.get("permission_mode") or ("ask" if automatic else "inherit")
             sess_record = self.create_session(
@@ -406,7 +406,7 @@ class ScheduledTaskMixin:
         except Exception:
             if starting_fresh:
                 try:
-                    self.delete_session(session_id, mode="purge")
+                    self.delete_session(session_id, mode="permanent")
                 except Exception:
                     pass
             raise

@@ -6,9 +6,11 @@ import {
   type WebContents,
 } from "electron";
 import { join } from "node:path";
+import { isNetUrlAllowedWithGrant } from "@loom/plugin-sdk";
 import { getModuleDirectory } from "./module-path";
 import { parseAllowedExternalUrl } from "./safe-open-external";
 import { PanelSenders, pageGoneWithin } from "./plugin-panel-senders";
+import { isFileUrlInsidePluginRoot } from "./plugin-paths";
 import {
   PLUGIN_VIEW_LOCATION_EVENT,
   PLUGIN_VIEW_LOCATION_PARAM,
@@ -69,6 +71,10 @@ export type PluginViewOpenRequest = {
   netDomains?: readonly string[];
   /** The install-time `net.anyHost` grant, passed through to the egress policy. */
   netAnyHost?: boolean;
+  /** Canonical plugin root directory for confining file:// navigation and frames. */
+  pluginRootPath?: string;
+  /** Whether the plugin holds `shell.openExternal` for window-open links. */
+  allowOpenExternal?: boolean;
   /**
    * What this view should show, when the opener knows (D320 follow-up).
    *
@@ -132,6 +138,7 @@ export class PluginViewHost {
    * still belongs to its own plugin.
    */
   private senders = new PanelSenders();
+  private senderRoots = new Map<number, string>();
 
   constructor(onBlockedRequest?: PluginPanelBlockedRequest) {
     this.onBlockedRequest = onBlockedRequest;
@@ -230,6 +237,11 @@ export class PluginViewHost {
     return this.senders.pluginFor(senderId);
   }
 
+  /** Canonical root registered for a docked view web contents, when supplied. */
+  pluginRootForSender(senderId: number): string | null {
+    return this.senderRoots.get(senderId) ?? null;
+  }
+
   /**
    * Create the view if needed and mark it as the most recently used. Nothing is
    * attached here: the renderer follows with `setBounds` / `setVisible` once it
@@ -264,8 +276,14 @@ export class PluginViewHost {
     // registered before the document loads and released only when the page is
     // gone — never when the host merely drops the cached surface around it.
     const senderId = view.webContents.id;
+    if (request.pluginRootPath) {
+      this.senderRoots.set(senderId, request.pluginRootPath);
+    }
     this.senders.register(senderId, request.pluginId);
-    view.webContents.once("destroyed", () => this.senders.release(senderId));
+    view.webContents.once("destroyed", () => {
+      this.senderRoots.delete(senderId);
+      this.senders.release(senderId);
+    });
     view.webContents.once("did-finish-load", () => {
       entry.loaded = true;
     });
@@ -513,6 +531,7 @@ export class PluginViewHost {
       pluginId: request.pluginId,
       netDomains: request.netDomains,
       netAnyHost: request.netAnyHost,
+      pluginRootPath: request.pluginRootPath,
       onBlockedRequest: this.onBlockedRequest,
     });
 
@@ -535,10 +554,28 @@ export class PluginViewHost {
       },
     });
     const wc = view.webContents;
+    if (request.pluginRootPath) {
+      const rootPath = request.pluginRootPath;
+      wc.on("will-navigate", (event, url) => {
+        if (!isFileUrlInsidePluginRoot(url, rootPath)) {
+          event.preventDefault();
+        }
+      });
+    }
     // A docked view gets exactly one web contents. `window.open` would mint a
     // chromeless window outside the egress policy applied above.
+    const viewGrant = {
+      domains: request.netDomains ?? [],
+      anyHost: request.netAnyHost === true,
+    };
     wc.setWindowOpenHandler(({ url }) => {
-      const allowed = parseAllowedExternalUrl(url);
+      const parsed = parseAllowedExternalUrl(url);
+      const allowed =
+        parsed &&
+        request.allowOpenExternal === true &&
+        (parsed.startsWith("mailto:") || isNetUrlAllowedWithGrant(parsed, viewGrant))
+          ? parsed
+          : null;
       if (allowed) void shell.openExternal(allowed);
       return { action: "deny" };
     });

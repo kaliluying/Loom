@@ -11,9 +11,11 @@ import hashlib
 import json
 import sqlite3
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+from .network_policy import is_cloud_metadata_host
 from .secrets import secret_ref_for_credential
 
 
@@ -509,21 +511,38 @@ class AdmissionMixin:
                     failure = ValueError(f"disallowed URL scheme: {parsed.scheme}")
                 elif parsed.scheme in {"http", "https"}:
                     host = (parsed.hostname or "").lower()
-                    cloud_metadata_hosts = {
-                        "169.254.169.254", "metadata.google.internal", "metadata",
-                        "instance-data", "100.100.100.200", "fd00:ec2::254",
-                    }
-                    if host in cloud_metadata_hosts:
+                    if is_cloud_metadata_host(host):
                         failure = PermissionError("access to cloud metadata host is disallowed")
                     else:
                         target_summary = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
                 elif parsed.scheme == "file":
-                    file_path = urllib.request.url2pathname(parsed.path)
-                    root = Path(session["project_root"]).resolve()
-                    candidate = Path(file_path).resolve()
+                    raw_root = str(session["project_root"] or "").strip()
+                    if not raw_root:
+                        failure = PermissionError("temporary session has no project workspace")
+                    else:
+                        file_path = urllib.request.url2pathname(parsed.path)
+                        root = Path(raw_root).resolve()
+                        candidate = Path(file_path).resolve()
+                        try:
+                            candidate.relative_to(root)
+                            target_summary = f"file://{candidate}"
+                        except ValueError:
+                            failure = PermissionError("file target is outside project workspace")
+                        if failure is None and candidate.exists():
+                            try:
+                                candidate.resolve().relative_to(root)
+                            except ValueError:
+                                failure = PermissionError("file target is outside project workspace")
+            elif raw_path:
+                raw_root = str(session["project_root"] or "").strip()
+                if not raw_root:
+                    failure = PermissionError("temporary session has no project workspace")
+                else:
+                    root = Path(raw_root).resolve()
+                    candidate = (root / raw_path).resolve()
                     try:
                         candidate.relative_to(root)
-                        target_summary = f"file://{candidate}"
+                        target_summary = raw_path
                     except ValueError:
                         failure = PermissionError("file target is outside project workspace")
                     if failure is None and candidate.exists():
@@ -531,19 +550,6 @@ class AdmissionMixin:
                             candidate.resolve().relative_to(root)
                         except ValueError:
                             failure = PermissionError("file target is outside project workspace")
-            elif raw_path:
-                root = Path(session["project_root"]).resolve()
-                candidate = (root / raw_path).resolve()
-                try:
-                    candidate.relative_to(root)
-                    target_summary = raw_path
-                except ValueError:
-                    failure = PermissionError("file target is outside project workspace")
-                if failure is None and candidate.exists():
-                    try:
-                        candidate.resolve().relative_to(root)
-                    except ValueError:
-                        failure = PermissionError("file target is outside project workspace")
 
         if cancelled():
             raise InterruptedError("BROWSER_ACTION_CANCELLED")

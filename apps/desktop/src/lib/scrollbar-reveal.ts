@@ -64,9 +64,9 @@ export function installScrollbarReveal(
     // so the mark goes on <html>. Anything else markable is the scroller.
     const element = isMarkable(event.target) ? event.target : root.documentElement;
     if (!element) return;
-    element.setAttribute(SCROLLING_ATTRIBUTE, "");
     const pending = timers.get(element);
     if (pending !== undefined) clearTimeout(pending);
+    else element.setAttribute(SCROLLING_ATTRIBUTE, "");
     timers.set(
       element,
       setTimeout(() => {

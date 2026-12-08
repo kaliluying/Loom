@@ -1234,4 +1234,24 @@ describe("stream idle watchdog", () => {
       vi.useRealTimers();
     }
   });
+
+  it("preserves underlying stream iterator error instead of overwriting with stall message", async () => {
+    const failing = createAssistantMessageEventStream();
+    failing[Symbol.asyncIterator] = () => ({
+      async next(): Promise<IteratorResult<import("@earendil-works/pi-ai").AssistantMessageEvent>> {
+        throw new Error("socket reset by peer");
+      },
+    });
+    failing.result = async () =>
+      assistantMessage({ stopReason: "error", errorMessage: "socket reset by peer" });
+
+    const wrapped = withStreamIdleTimeout(failing, model, 5_000);
+    const events: Array<{ type: string; message?: string }> = [];
+    for await (const event of wrapped) {
+      if (event.type === "error") {
+        events.push({ type: "error", message: event.error.errorMessage });
+      }
+    }
+    expect(events).toEqual([{ type: "error", message: "socket reset by peer" }]);
+  });
 });

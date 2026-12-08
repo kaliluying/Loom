@@ -30,8 +30,9 @@ class EventMixin:
     ) -> dict[str, Any]:
         if principal not in {"electron-main", "agent-runtime"}:
             raise PermissionError("unauthorized principal")
-        self.get_session(session_id)
-        return self._artifacts.put(session_id, tool_call_id, data, media_type=media_type)
+        with self._lock, self._connection:
+            self.get_session(session_id)
+            return self._artifacts.put(session_id, tool_call_id, data, media_type=media_type)
 
     def list_notifications(self, *, unread_only: bool = False, limit: int = 50) -> dict[str, Any]:
         limit = max(1, min(int(limit or 50), 512))
@@ -174,8 +175,11 @@ class EventMixin:
     def events_after(self, session_id: str, after_revision: int) -> list[sqlite3.Row]:
         with self._lock:
             self.get_session(session_id)
-            if not 0 <= after_revision <= self._current_revision():
+            current = self._current_revision()
+            if not 0 <= after_revision <= current:
                 raise ValueError("event revision is outside the available history")
+            if after_revision == current:
+                return []
             pending = self._connection.execute(
                 "SELECT revision FROM events WHERE session_id = ? AND revision > ? ORDER BY revision LIMIT 1 OFFSET ?",
                 (session_id, after_revision, MAX_PENDING_EVENTS),
@@ -207,4 +211,7 @@ class EventMixin:
                 or event_type.endswith("succeeded"),
             ),
         )
+        notifier = getattr(self, "_event_notifier", None)
+        if notifier is not None:
+            notifier(session_id)
         return int(cursor.lastrowid)

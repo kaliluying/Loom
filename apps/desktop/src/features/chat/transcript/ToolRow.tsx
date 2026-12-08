@@ -185,7 +185,21 @@ function HostToolRow({
   const openTarget = useOpenPreviewTarget();
   const { fileMenu, openFileMenu, closeFileMenu } = useChatFileMenu();
   const openSubagentTab = useAppStore((s) => s.openSubagentTab);
-  const activeWorkPanelTabId = useAppStore((s) => s.activeWorkPanelTabId);
+  const delegationPayload =
+    variant === "topology" ? toolResultPayload(message) : undefined;
+  const delegationId =
+    delegationPayload && typeof delegationPayload === "object"
+      ? (delegationPayload as { delegationId?: unknown }).delegationId
+      : undefined;
+  const panelSelectionId =
+    typeof delegationId === "string" && delegationId
+      ? delegationId
+      : message.toolCallId || message.id;
+  const panelOpen = useAppStore(
+    (s) =>
+      variant === "topology" &&
+      s.activeWorkPanelTabId === `subagent:${panelSelectionId}`,
+  );
   const status = message.toolStatus;
   const action = getToolAction(message.toolName);
   // A run row states what the command did, not what the call around it did: an
@@ -306,19 +320,6 @@ function HostToolRow({
               : status === "denied"
                 ? t("chat.toolDenied")
                 : t("chat.toolCompleted");
-  const delegationPayload =
-    variant === "topology" ? toolResultPayload(message) : undefined;
-  const delegationId =
-    delegationPayload && typeof delegationPayload === "object"
-      ? (delegationPayload as { delegationId?: unknown }).delegationId
-      : undefined;
-  const panelSelectionId =
-    typeof delegationId === "string" && delegationId
-      ? delegationId
-      : message.toolCallId || message.id;
-  const panelOpen =
-    variant === "topology" &&
-    activeWorkPanelTabId === `subagent:${panelSelectionId}`;
   const renderedOpen = variant === "topology" ? panelOpen : open;
   const inlineOpen = variant !== "topology" && open;
   const delegationTiming =
@@ -367,12 +368,15 @@ function HostToolRow({
     const body = disclosure.bodyRef.current;
     if (!body) return;
     const containers = body.querySelectorAll<HTMLElement>(".tool-row-content");
+    const pendingScrolls: Array<{ el: HTMLElement; targetTop: number }> = [];
     for (const el of containers) {
-      const nearBottom =
-        el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      if (nearBottom) {
-        el.scrollTop = el.scrollHeight;
+      const scrollHeight = el.scrollHeight;
+      if (scrollHeight - el.scrollTop - el.clientHeight < 40) {
+        pendingScrolls.push({ el, targetTop: scrollHeight });
       }
+    }
+    for (const { el, targetTop } of pendingScrolls) {
+      el.scrollTop = targetTop;
     }
   }, [status, open, message, disclosure.bodyRef]);
 

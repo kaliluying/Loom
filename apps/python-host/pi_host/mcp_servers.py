@@ -11,6 +11,8 @@ import sqlite3
 import urllib.parse
 from typing import Any
 
+from .network_policy import is_cloud_metadata_host
+
 
 class McpServerMixin:
     """MCP server configuration of one Host store."""
@@ -109,11 +111,7 @@ class McpServerMixin:
                 raise ValueError("http URL requires host")
             if parsed.username or parsed.password:
                 raise ValueError("credentials in URL not allowed")
-            cloud_metadata_hosts = {
-                "169.254.169.254", "metadata.google.internal", "metadata",
-                "instance-data", "100.100.100.200", "fd00:ec2::254",
-            }
-            if parsed.hostname.lower() in cloud_metadata_hosts:
+            if is_cloud_metadata_host(parsed.hostname):
                 raise PermissionError("access to cloud metadata host is disallowed")
 
         timeout_seconds = int(server.get("timeout_seconds") or 0)

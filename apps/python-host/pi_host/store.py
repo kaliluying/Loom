@@ -1,108 +1,68 @@
 from __future__ import annotations
-from contextlib import contextmanager
-from datetime import datetime, timezone, timedelta
 
-import base64
+from datetime import datetime, timezone
 import hashlib
 import json
-import math
 import os
-import re
 import signal
-import shutil
-import secrets
 import sqlite3
 import stat
 import subprocess
-import sys
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable
-from .artifacts import ArtifactStore
-import http.client
-import urllib.parse
-import urllib.request
-from .schema import SCHEMA_VERSION, create_schema, validate_schema
-from .secrets import SecretStore, secret_ref_for_provider, secret_ref_for_provider_oauth, secret_ref_for_credential
+
 from .admission import AdmissionMixin
-from .scheduled import ScheduledTaskMixin
-from .plans import PLAN_APPROVAL_TIMEOUT_MS, PLAN_MAX_MARKDOWN_BYTES, PlanMixin
-from .tool_execution import ToolExecutionMixin
-from .collaboration import CollaborationMixin
-from .rpc import TASK_PERMISSION_MODES, DesktopRpcMixin
-from .sessions import SessionMixin
-from .providers import ProviderMixin
-from .project_groups import ProjectGroupMixin
+from .artifacts import ArtifactStore
 from .background_tasks import BackgroundTaskMixin
-from .turn_queue import TurnQueueMixin
-from .events import EventMixin
-from .settings import SettingMixin
-from .turn_messages import TurnMessageMixin
-from .turns import ACTIVE_TURN_STATUSES, MAX_QUEUED_TURNS_PER_SESSION, TurnMixin
-from .worktrees import (
-    WORKTREE_BRANCH_NAMESPACE,
-    WORKTREE_SETUP_LOG_LIMIT,
-    WorktreeError,
-    WorktreeMixin,
-)
 from .capabilities import (
     CAPABILITY_TOOLS,
     MAX_CAPABILITY_DESCRIPTION_CHARS,
-    MAX_CAPABILITY_NAME_CHARS,
-    MAX_SKILL_BYTES,
     MAX_SUBAGENT_BYTES,
-    THINKING_LEVELS,
     CapabilityMixin,
     _capability_enabled,
     _capability_list_value,
-    _capability_path,
     _capability_root,
     _clip,
     _parse_capability_document,
-    _read_capability_state,
-    _set_capability_enabled,
     _slug,
 )
+from .collaboration import CollaborationMixin
+from .events import EventMixin
 from .mcp_servers import McpServerMixin
-from .task_leases import TaskLeaseMixin
-from .workspace_edit import execute_edit
-from .workspace_write import execute_write
-from .workspace_shell import execute_shell
+from .plans import PLAN_APPROVAL_TIMEOUT_MS, PlanMixin
 from .plugins import PluginStore
+from .project_groups import ProjectGroupMixin
+from .providers import ProviderMixin
+from .rpc import DesktopRpcMixin
+from .scheduled import ScheduledTaskMixin
+from .schema import SCHEMA_VERSION, create_schema, ensure_indexes, validate_schema
+from .secrets import SecretStore
+from .sessions import SessionMixin
+from .settings import SettingMixin
+from .task_leases import TaskLeaseMixin
+from .tool_execution import ToolExecutionMixin
+from .turn_messages import TurnMessageMixin
+from .turn_queue import TurnQueueMixin
+from .turns import MAX_QUEUED_TURNS_PER_SESSION, TurnMixin
+from .workspace_edit import execute_edit
+from .workspace_shell import execute_shell
+from .workspace_write import execute_write
+from .worktrees import WorktreeError, WorktreeMixin
 
 TURN_LEASE_DURATION_MS = 30_000
 TASK_SESSION_MODES = ("perRun", "reuse")
 MAX_SUBAGENTS = 64
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+__all__ = [
+    "HostStore",
+    "MAX_QUEUED_TURNS_PER_SESSION",
+    "PLAN_APPROVAL_TIMEOUT_MS",
+    "SCHEMA_VERSION",
+    "WorktreeError",
+]
 
 
 class HostStore(
@@ -151,8 +111,14 @@ class HostStore(
         )
         self.secrets = SecretStore(database.parent)
         self._protected_paths = (
-            database, Path(f"{database}-wal"), Path(f"{database}-shm"), Path(f"{database}.lock"),
-            Path(f"{database}.artifacts"), database.parent / "artifacts", database.parent / "secrets", *protected_paths,
+            database,
+            Path(f"{database}-wal"),
+            Path(f"{database}-shm"),
+            Path(f"{database}.lock"),
+            Path(f"{database}.artifacts"),
+            database.parent / "artifacts",
+            database.parent / "secrets",
+            *protected_paths,
         )
         self._edit_registers: dict[str, dict[str, list[str]]] = {}
         self._background_tasks: dict[str, dict[str, Any]] = {}
@@ -162,83 +128,106 @@ class HostStore(
         self._background_lock = threading.RLock()
         self._lock = threading.RLock()
         self._clock = now_ms or self._now_ms
+        self._event_notifier: Callable[[str], None] | None = None
         if lease_duration_ms <= 0:
             raise ValueError("lease_duration_ms must be positive")
         self._lease_duration_ms = lease_duration_ms
+
         version = validate_schema(self._connection)
-        create_schema(self._connection)
-        turn_columns = {
-            row[1] for row in self._connection.execute("PRAGMA table_info(turns)")
-        }
-        if "task_id" not in turn_columns:
-            self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
-        message_columns = {
-            row[1] for row in self._connection.execute("PRAGMA table_info(turn_messages)")
-        }
-        if "search_text" not in message_columns:
-            self._connection.execute("ALTER TABLE turn_messages ADD COLUMN search_text TEXT")
-            for row in self._connection.execute("SELECT rowid, message_json FROM turn_messages").fetchall():
-                try:
-                    message = json.loads(row["message_json"])
-                except (TypeError, ValueError, json.JSONDecodeError):
-                    continue
-                if isinstance(message, dict):
-                    self._connection.execute(
-                        "UPDATE turn_messages SET search_text = ? WHERE rowid = ?",
-                        (self._search_text(message), row["rowid"]),
+        self._connection.executescript(
+            """
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA cache_size = -32000;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA mmap_size = 268435456;
+            PRAGMA busy_timeout = 5000;
+            """
+        )
+        needs_migration = version < SCHEMA_VERSION
+        if needs_migration:
+            create_schema(self._connection)
+            turn_columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(turns)")
+            }
+            if "task_id" not in turn_columns:
+                self._connection.execute("ALTER TABLE turns ADD COLUMN task_id TEXT")
+
+            message_columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(turn_messages)")
+            }
+            missing_search = "search_text" not in message_columns
+            missing_message_id = "message_id" not in message_columns
+            if missing_search:
+                self._connection.execute("ALTER TABLE turn_messages ADD COLUMN search_text TEXT")
+            if missing_message_id:
+                self._connection.execute("ALTER TABLE turn_messages ADD COLUMN message_id TEXT")
+            if missing_search or missing_message_id:
+                for row in self._connection.execute(
+                    "SELECT rowid, message_json, search_text, message_id FROM turn_messages"
+                ).fetchall():
+                    try:
+                        message = json.loads(row["message_json"])
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(message, dict):
+                        continue
+                    next_search = self._search_text(message) if missing_search else row["search_text"]
+                    msg_id = message.get("id")
+                    next_msg_id = (
+                        msg_id if (missing_message_id and isinstance(msg_id, str)) else row["message_id"]
                     )
-        provider_columns = {
-            row[1] for row in self._connection.execute("PRAGMA table_info(providers)")
-        }
-        if "owner_plugin_id" not in provider_columns:
-            self._connection.execute("ALTER TABLE providers ADD COLUMN owner_plugin_id TEXT")
-        self._connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_providers_owner "
-            "ON providers(owner_plugin_id) WHERE owner_plugin_id IS NOT NULL"
-        )
-        notification_columns = {
-            row[1] for row in self._connection.execute("PRAGMA table_info(turn_notifications)")
-        }
-        if "read_at" not in notification_columns:
-            self._connection.execute("ALTER TABLE turn_notifications ADD COLUMN read_at INTEGER")
-        # A root belongs to at most one Python project group, including when
-        # two Main callers race to create groups in the same database.
-        self._connection.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS project_group_roots_path_unique "
-            "ON project_group_roots(path)"
-        )
-        if version in (1, 2):
-            self._migrate_v1_project_groups()
+                    self._connection.execute(
+                        "UPDATE turn_messages SET search_text = ?, message_id = ? WHERE rowid = ?",
+                        (next_search, next_msg_id, row["rowid"]),
+                    )
+
+            provider_columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(providers)")
+            }
+            if "owner_plugin_id" not in provider_columns:
+                self._connection.execute("ALTER TABLE providers ADD COLUMN owner_plugin_id TEXT")
+
+            notification_columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(turn_notifications)")
+            }
+            if "read_at" not in notification_columns:
+                self._connection.execute("ALTER TABLE turn_notifications ADD COLUMN read_at INTEGER")
+
+            if version in (1, 2):
+                self._migrate_v1_project_groups()
+
         self._artifacts = ArtifactStore(
             db_path.parent / f"{db_path.name}.artifacts",
             self._connection,
             legacy_directory=db_path.parent / "artifacts",
+            ensure_schema=needs_migration,
         )
-        snapshot_columns = {
-            row[1] for row in self._connection.execute("PRAGMA table_info(workspace_snapshots)")
-        }
-        if "seen_lines_json" not in snapshot_columns:
-            self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
-        session_cols = {
-            row[1] for row in self._connection.execute("PRAGMA table_info(sessions)")
-        }
-        if "deleted_at_ms" not in session_cols:
-            self._connection.execute("ALTER TABLE sessions ADD COLUMN deleted_at_ms INTEGER DEFAULT NULL")
-        if "mode" not in session_cols:
-            self._connection.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'agent'")
-        if "permission_mode" not in session_cols:
-            self._connection.execute("ALTER TABLE sessions ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'inherit'")
-        self._connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_sessions_deleted ON sessions(deleted_at_ms) WHERE deleted_at_ms IS NOT NULL"
-        )
-        self._connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status)"
-        )
-        if version < SCHEMA_VERSION:
+
+        if needs_migration:
+            snapshot_columns = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(workspace_snapshots)")
+            }
+            if "seen_lines_json" not in snapshot_columns:
+                self._connection.execute("ALTER TABLE workspace_snapshots ADD COLUMN seen_lines_json TEXT")
+
+            session_cols = {
+                row[1] for row in self._connection.execute("PRAGMA table_info(sessions)")
+            }
+            if "deleted_at_ms" not in session_cols:
+                self._connection.execute("ALTER TABLE sessions ADD COLUMN deleted_at_ms INTEGER DEFAULT NULL")
+            if "mode" not in session_cols:
+                self._connection.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'agent'")
+            if "permission_mode" not in session_cols:
+                self._connection.execute("ALTER TABLE sessions ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'inherit'")
+
+            ensure_indexes(self._connection)
             self._connection.execute("DROP TABLE IF EXISTS host_migrations")
             self._connection.execute("DROP TABLE IF EXISTS migration_checkpoints")
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        self._connection.commit()
+            self._connection.commit()
+
         self._recover_running_turns()
         self._recover_collaboration()
         self._recover_plan_approvals()
@@ -246,27 +235,12 @@ class HostStore(
         self._recover_scheduled_runs()
         self._recover_orphaned_worktrees()
 
+    def set_event_notifier(self, callback: Callable[[str], None] | None) -> None:
+        self._event_notifier = callback
+
     @staticmethod
     def _now_ms() -> int:
-        import time
-
         return int(time.time() * 1000)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     @staticmethod
     def _json(value: object) -> str:
@@ -277,14 +251,6 @@ class HostStore(
     @staticmethod
     def _id(prefix: str) -> str:
         return f"{prefix}_{uuid.uuid4().hex}"
-
-
-
-
-
-
-
-
 
     def _session_workspace(self, session: sqlite3.Row | dict[str, Any]) -> Path:
         """Resolve a session's tool workspace (ADR 0124).
@@ -299,10 +265,10 @@ class HostStore(
         root.mkdir(parents=True, exist_ok=True)
         return root
 
-
-
-
-
+    def _scheduled_scratch_dir(self) -> Path:
+        root = self._data_dir / "scheduled-scratch"
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return root
 
     def close(self) -> None:
         self._closed = True
@@ -317,11 +283,6 @@ class HostStore(
         self._close_worktree_setups()
         with self._lock:
             self._connection.close()
-
-
-
-
-
 
     def _command_request_hash(self, idempotency_key: str, request: dict[str, Any]) -> str:
         if len(idempotency_key) > 256:
@@ -347,8 +308,12 @@ class HostStore(
     def _git(path: Path, args: list[str], *, timeout: float = 30.0) -> subprocess.CompletedProcess[str]:
         try:
             return subprocess.run(
-                ["git", *args], cwd=path, text=True, capture_output=True,
-                timeout=timeout, check=False,
+                ["git", *args],
+                cwd=path,
+                text=True,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
             )
         except FileNotFoundError as error:
             raise WorktreeError("WORKTREE_GIT_MISSING", "git was not found") from error
@@ -363,60 +328,12 @@ class HostStore(
             raise WorktreeError("WORKTREE_GIT_FAILED", detail or "git operation failed")
         return result.stdout.strip()
 
-
     @staticmethod
     def _repo_key(toplevel: str) -> str:
         name = Path(toplevel).name or "repo"
         safe = "".join(char if char.isascii() and (char.isalnum() or char in "-_") else "-" for char in name)[:24]
         digest = hashlib.sha256(toplevel.encode()).hexdigest()[:8]
         return f"{safe or 'repo'}-{digest}"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     def _subagent_records(self) -> list[dict[str, Any]]:
         root = _capability_root("global", "", "subagents")
@@ -434,31 +351,42 @@ class HostStore(
             name = _slug(front.get("name") or path.stem, 40)
             description = _clip(front.get("description", ""), MAX_CAPABILITY_DESCRIPTION_CHARS)
             tools = _capability_list_value(front.get("tools")) or ["Read", "Glob", "Grep"]
-            tools = [tool if tool.lower() == "inherit" else next((known for known in CAPABILITY_TOOLS if known.lower() == tool.lower()), "") for tool in tools]
+            tools = [
+                tool
+                if tool.lower() == "inherit"
+                else next((known for known in CAPABILITY_TOOLS if known.lower() == tool.lower()), "")
+                for tool in tools
+            ]
             tools = list(dict.fromkeys(tool for tool in tools if tool))
             if not name or not description or not tools:
                 continue
             updated = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
             records.append({
-                "id": name, "name": name, "level": "global", "description": description,
+                "id": name,
+                "name": name,
+                "level": "global",
+                "description": description,
                 "enabled": _capability_enabled("subagents", "global", name),
-                "scope": {"mode": "global", "projects": []}, "tools": tools,
+                "scope": {"mode": "global", "projects": []},
+                "tools": tools,
                 "model": front.get("model") or None,
                 "fallbackModels": _capability_list_value(front.get("fallbackmodels")),
                 "thinkingLevel": (front.get("thinkinglevel") or "").lower() or None,
                 "maxTokens": int(front["maxtokens"]) if front.get("maxtokens", "").isdigit() and int(front["maxtokens"]) > 0 else None,
-                "path": str(path), "sizeBytes": len(raw.encode()), "createdAt": updated, "updatedAt": updated,
+                "path": str(path),
+                "sizeBytes": len(raw.encode()),
+                "createdAt": updated,
+                "updatedAt": updated,
             })
         return sorted(records, key=lambda item: item["name"])
-
-
 
     def _mark_review_rolled_back(self, session_id: str, message_id: str) -> None:
         with self._lock, self._connection:
             rows = self._connection.execute(
                 "SELECT tm.turn_id, tm.sequence, tm.message_json FROM turn_messages tm "
-                "JOIN turns t ON t.id = tm.turn_id WHERE t.session_id = ?",
-                (session_id,),
+                "JOIN turns t ON t.id = tm.turn_id "
+                "WHERE t.session_id = ? AND (tm.message_id = ? OR tm.message_id IS NULL)",
+                (session_id, message_id),
             ).fetchall()
             for row in rows:
                 try:
@@ -474,30 +402,9 @@ class HostStore(
                     continue
                 review["state"] = "rolledBack"
                 self._connection.execute(
-                    "UPDATE turn_messages SET message_json = ?, search_text = ? WHERE turn_id = ? AND sequence = ?",
-                    (self._json(message), self._search_text(message), row["turn_id"], row["sequence"]),
+                    "UPDATE turn_messages SET message_json = ?, search_text = ?, message_id = ? WHERE turn_id = ? AND sequence = ?",
+                    (self._json(message), self._search_text(message), message_id, row["turn_id"], row["sequence"]),
                 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     @staticmethod
     def _path_matches(entry: str, target: str) -> bool:
@@ -509,27 +416,6 @@ class HostStore(
             return True
         prefix = e + "/"
         return t.startswith(prefix)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     @staticmethod
     def _empty_admission() -> dict[str, Any]:
@@ -545,14 +431,6 @@ class HostStore(
             "status": "idle",
             "queue_position": 0,
         }
-
-
-
-
-
-
-
-
 
     @staticmethod
     def _raw_search_text(message: dict[str, Any]) -> str:
@@ -590,8 +468,6 @@ class HostStore(
             "snippet": snippet,
         }
 
-
-
     @staticmethod
     def _usage_operations(usage: Any) -> list[dict[str, Any]]:
         if not isinstance(usage, dict):
@@ -603,26 +479,13 @@ class HostStore(
             return [{key: value for key, value in usage.items() if key not in {"operations", "aggregation"}}]
         return []
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     @staticmethod
     def _audit_payload(
-        session: sqlite3.Row, decision: str, outcome: str, *, principal: str = "electron-main",
+        session: sqlite3.Row,
+        decision: str,
+        outcome: str,
+        *,
+        principal: str = "electron-main",
         capability: str = "read",
     ) -> dict[str, Any]:
         return {
@@ -632,11 +495,25 @@ class HostStore(
             "capability": capability,
             "capabilityClass": (
                 capability
-                if capability in {
-                    "provider.secret", "credentials.provider", "network.outbound",
-                    "credentials.user", "credentials.mcp", "browser.open", "browser.inspect",
-                    "browser.control", "mcp.call", "mcp", "plugin.call", "plugin", "credentials.plugin",
-                } or capability.startswith("browser.") or capability.startswith("mcp.") or capability.startswith("plugin.")
+                if capability
+                in {
+                    "provider.secret",
+                    "credentials.provider",
+                    "network.outbound",
+                    "credentials.user",
+                    "credentials.mcp",
+                    "browser.open",
+                    "browser.inspect",
+                    "browser.control",
+                    "mcp.call",
+                    "mcp",
+                    "plugin.call",
+                    "plugin",
+                    "credentials.plugin",
+                }
+                or capability.startswith("browser.")
+                or capability.startswith("mcp.")
+                or capability.startswith("plugin.")
                 else f"workspace.{capability}"
             ),
             "decision": decision,
@@ -671,69 +548,6 @@ class HostStore(
         finally:
             os.close(directory)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     execute_write = execute_write
     execute_edit = execute_edit
     execute_shell = execute_shell
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

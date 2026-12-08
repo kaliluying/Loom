@@ -63,9 +63,10 @@ class WorktreeMixin:
         }
 
     def _worktree_row(self, session_id: str) -> sqlite3.Row | None:
-        return self._connection.execute(
-            "SELECT * FROM worktrees WHERE session_id = ? AND delegation_id IS NULL", (session_id,)
-        ).fetchone()
+        with self._lock:
+            return self._connection.execute(
+                "SELECT * FROM worktrees WHERE session_id = ? AND delegation_id IS NULL", (session_id,)
+            ).fetchone()
 
     @staticmethod
     def _worktree_summary(row: sqlite3.Row) -> dict[str, Any]:
@@ -103,10 +104,11 @@ class WorktreeMixin:
                 shutil.copy2(source_path, target_path, follow_symlinks=False)
 
     def _worktree_setup_command(self, project_root: str) -> str | None:
-        row = self._connection.execute(
-            "SELECT command FROM worktree_setup_commands WHERE project_path = ?", (project_root,)
-        ).fetchone()
-        return str(row["command"]) if row else None
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT command FROM worktree_setup_commands WHERE project_path = ?", (project_root,)
+            ).fetchone()
+            return str(row["command"]) if row else None
 
     @staticmethod
     def _terminate_process_group(process: subprocess.Popen[str]) -> None:
@@ -273,9 +275,11 @@ class WorktreeMixin:
                     "WORKTREE_GIT_FAILED",
                     (branch.stderr or branch.stdout).strip() or "git show-ref failed",
                 )
-            self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row["id"],))
+            with self._lock, self._connection:
+                self._connection.execute("DELETE FROM worktrees WHERE id = ?", (row["id"],))
             return True
-        self._connection.execute("UPDATE worktrees SET port_base = NULL WHERE id = ?", (row["id"],))
+        with self._lock, self._connection:
+            self._connection.execute("UPDATE worktrees SET port_base = NULL WHERE id = ?", (row["id"],))
         return False
 
     @staticmethod
@@ -290,8 +294,7 @@ class WorktreeMixin:
         for row in rows:
             root_existed = Path(row["path"]).exists()
             try:
-                with self._connection:
-                    cleaned = self._remove_worktree(row, "", self._worktree_project_path(row))
+                cleaned = self._remove_worktree(row, "", self._worktree_project_path(row))
             except Exception as error:
                 if root_existed:
                     print(f"worktree cleanup deferred for {row['id']}: {error}", file=sys.stderr)

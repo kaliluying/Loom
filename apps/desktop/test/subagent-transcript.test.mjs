@@ -115,10 +115,14 @@ test("a live delegate row keeps the attribution its stream carried", () => {
 
 test("a terminal tool event repairs a row lost during renderer reload", () => {
   assert.match(sessionRuntimeSource, /const toolStartsByCallId = new Map/);
-  assert.match(eventsSource, /const existing = state\.messages\.some\(/);
+  assert.match(eventsSource, /const indices = getSessionToolMessagePositions\(/);
   assert.match(
     eventsSource,
-    /messages: existing\s*\? state\.messages\.map\([\s\S]*?: \[\.\.\.state\.messages, completed\]/,
+    /registerSessionMessageReplacements\(state\.messages, next, indices\)/,
+  );
+  assert.match(
+    eventsSource,
+    /registerSessionMessageAppend\(state\.messages, \[\s*\.\.\.state\.messages,\s*completed,\s*\]\)/,
   );
   assert.match(eventsSource, /toolDurationMs: toolStart\s*\n\s*\? Math\.max/);
   assert.match(eventsSource, /toolName: message\.toolName \?\? completed\.toolName/);

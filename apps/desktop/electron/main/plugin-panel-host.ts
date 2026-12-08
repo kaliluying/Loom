@@ -11,6 +11,7 @@ import { suppressLinuxFramelessSystemMenu } from "./frameless-system-menu";
 import { getModuleDirectory } from "./module-path";
 import { PanelSenders, panelReadyWithin, pageGoneWithin, resolvePanelInvocation } from "./plugin-panel-senders";
 import { PanelOperationSerializer } from "./plugin-panel-senders";
+import { isFileUrlInsidePluginRoot } from "./plugin-paths";
 import {
   isPluginPanelWindowControlAction,
   PLUGIN_PANEL_MIN_SIZE,
@@ -57,8 +58,10 @@ export type PluginPanelOpenRequest = {
   netAnyHost?: boolean;
   /** Allows microphone audio for plugins with the explicit ui.microphone grant. */
   allowMicrophone?: boolean;
-  /** Adds a development-only reminder for the non-clickable drag band. */
+  /** Development-only reminder for the non-clickable drag band. */
   development?: boolean;
+  /** Canonical plugin root directory for confining file:// navigation and frames. */
+  pluginRootPath?: string;
 };
 
 /**
@@ -109,6 +112,7 @@ export function applyPluginEgressPolicy(
     netDomains?: readonly string[];
     netAnyHost?: boolean;
     allowMicrophone?: boolean;
+    pluginRootPath?: string;
     onBlockedRequest?: PluginPanelBlockedRequest;
   },
 ): void {
@@ -120,6 +124,15 @@ export function applyPluginEgressPolicy(
       scheme = new URL(details.url).protocol;
     } catch {
       // An unparseable URL cannot be matched against the allowlist; drop it.
+      callback({ cancel: true });
+      return;
+    }
+    if (scheme === "file:" && input.pluginRootPath) {
+      if (isFileUrlInsidePluginRoot(details.url, input.pluginRootPath)) {
+        callback({ cancel: false });
+        return;
+      }
+      input.onBlockedRequest?.({ pluginId: input.pluginId, url: details.url });
       callback({ cancel: true });
       return;
     }
@@ -189,6 +202,8 @@ export class PluginPanelHost {
    * plugin's detached panel window.
    */
   private senderResolvers: Array<(senderId: number) => string | null> = [];
+  private senderRootResolvers: Array<(senderId: number) => string | null> = [];
+  private senderRoots = new Map<number, string>();
   /** Observer for failures of the fire-and-forget legacy sync bridge. */
   private onBridgeError?: (pluginId: string, channel: string, error: unknown) => void;
   /**
@@ -222,6 +237,27 @@ export class PluginPanelHost {
     this.senderResolvers.push(resolve);
   }
 
+  /** Resolves a docked view sender's plugin root so IPC validates senderFrame. */
+  addSenderRootResolver(resolve: (senderId: number) => string | null): void {
+    this.senderRootResolvers.push(resolve);
+  }
+
+  private rootPathForSender(senderId: number): string | null {
+    const own = this.senderRoots.get(senderId);
+    if (own) return own;
+    for (const resolveRoot of this.senderRootResolvers) {
+      const root = resolveRoot(senderId);
+      if (root) return root;
+    }
+    return null;
+  }
+
+  private isSenderFrameAllowed(senderId: number, frameUrl: string | undefined): boolean {
+    const rootPath = this.rootPathForSender(senderId);
+    if (!rootPath) return true;
+    return isFileUrlInsidePluginRoot(frameUrl, rootPath);
+  }
+
   private ensureHandlers(): void {
     if (this.handlerReady) return;
     this.handlerReady = true;
@@ -238,6 +274,9 @@ export class PluginPanelHost {
         // tail of the teardown that closed its surface. Settle it rather than
         // dispatching into a plugin runtime that may already be stopping.
         if (invocation.kind === "gone") return;
+        if (!this.isSenderFrameAllowed(event.sender.id, event.senderFrame?.url)) {
+          throw new Error("invalid panel invoker");
+        }
         const pluginId = invocation.pluginId;
         const channel = String(rawChannel ?? "");
         const payload =
@@ -255,6 +294,7 @@ export class PluginPanelHost {
     ipcMain.on("pi-plugin-panel-drop", (event, rawPaths: unknown) => {
       const pluginId = this.pluginIdForSender(event.sender.id);
       if (!pluginId || !Array.isArray(rawPaths)) return;
+      if (!this.isSenderFrameAllowed(event.sender.id, event.senderFrame?.url)) return;
       this.recordDroppedPaths(
         event.sender.id,
         rawPaths.filter((value): value is string => typeof value === "string"),
@@ -270,6 +310,13 @@ export class PluginPanelHost {
           event.returnValue = {
             ok: false,
             error: { code: "NOT_FOUND", message: "invalid panel invoker" },
+          };
+          return;
+        }
+        if (!this.isSenderFrameAllowed(event.sender.id, event.senderFrame?.url)) {
+          event.returnValue = {
+            ok: false,
+            error: { code: "PERMISSION_DENIED", message: "invalid panel frame" },
           };
           return;
         }
@@ -442,7 +489,9 @@ export class PluginPanelHost {
     applyPluginEgressPolicy(ses, {
       pluginId: request.pluginId,
       netDomains: request.netDomains,
+      netAnyHost: request.netAnyHost,
       allowMicrophone: request.allowMicrophone,
+      pluginRootPath: request.pluginRootPath,
       onBlockedRequest: this.onBlockedRequest,
     });
   }
@@ -523,6 +572,14 @@ export class PluginPanelHost {
       // A panel gets exactly one web contents. `window.open` would otherwise mint
       // a chromeless window outside the egress policy applied above.
       win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      if (request.pluginRootPath) {
+        const rootPath = request.pluginRootPath;
+        win.webContents.on("will-navigate", (event, url) => {
+          if (!isFileUrlInsidePluginRoot(url, rootPath)) {
+            event.preventDefault();
+          }
+        });
+      }
 
       const sendWindowState = () => {
         if (win.isDestroyed() || win.webContents.isDestroyed()) return;
@@ -542,6 +599,7 @@ export class PluginPanelHost {
       win.on("closed", () => {
         this.pendingDrops.delete(webContentsId);
         this.widgetLocales.delete(webContentsId);
+        this.senderRoots.delete(webContentsId);
         this.senders.release(webContentsId);
         // Only when this window is still the registered one: a page that closes
         // slowly can already have been replaced by a newer panel window for the
@@ -555,6 +613,9 @@ export class PluginPanelHost {
       // The page can call the bridge from its first script, so its identity is
       // registered before the document loads and released only when the page is
       // gone (see the `closed` handler above).
+      if (request.pluginRootPath) {
+        this.senderRoots.set(webContentsId, request.pluginRootPath);
+      }
       this.senders.register(webContentsId, request.pluginId);
       try {
         // The window stays hidden until this settles, so a load that never

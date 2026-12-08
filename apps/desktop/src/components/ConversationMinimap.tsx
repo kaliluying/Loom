@@ -84,6 +84,8 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   );
   const markersRef = useRef(markers);
   markersRef.current = markers;
+  const hasEarlierRef = useRef(hasEarlier);
+  hasEarlierRef.current = hasEarlier;
 
   /* Recompute cached offsets from DOM. Called on resize / marker changes only. */
   const recomputeOffsets = useCallback(() => {
@@ -93,6 +95,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       return;
     }
     const baseTop = el.getBoundingClientRect().top;
+    const scrollTop = el.scrollTop;
     const markerIds = new Set(markersRef.current.map((marker) => marker.id));
     const out: { id: string; offset: number }[] = [];
     el.querySelectorAll<HTMLElement>("[data-minimap-id]").forEach((node) => {
@@ -100,7 +103,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       if (!markerIds.has(id)) return;
       out.push({
         id,
-        offset: node.getBoundingClientRect().top - baseTop + el.scrollTop,
+        offset: node.getBoundingClientRect().top - baseTop + scrollTop,
       });
     });
     cachedOffsetsRef.current = out;
@@ -133,6 +136,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
     const el = scrollRef.current;
     if (!el) return [];
     const baseTop = el.getBoundingClientRect().top;
+    const scrollTop = el.scrollTop;
     const markerIds = new Set(markersRef.current.map((marker) => marker.id));
     const out: { id: string; offset: number }[] = [];
     el.querySelectorAll<HTMLElement>("[data-minimap-id]").forEach((node) => {
@@ -140,7 +144,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       if (!markerIds.has(id)) return;
       out.push({
         id,
-        offset: node.getBoundingClientRect().top - baseTop + el.scrollTop,
+        offset: node.getBoundingClientRect().top - baseTop + scrollTop,
       });
     });
     return out;
@@ -238,9 +242,18 @@ export const ConversationMinimap = memo(function ConversationMinimap({
     const scheduleResize = () => {
       cancelAnimationFrame(resizeRaf);
       resizeRaf = requestAnimationFrame(() => {
+        updateOverflow();
+        if (
+          !shouldRenderConversationMinimap({
+            markerCount: markersRef.current.length,
+            overflows: overflowsRef.current,
+            hasEarlier: hasEarlierRef.current,
+          })
+        ) {
+          return;
+        }
         recomputeOffsets();
         updateActive();
-        updateOverflow();
         // The rail's gap is marker-count dependent and its height follows the
         // composer, so dash centers move without the marker set changing.
         measureMagnifyCenters();

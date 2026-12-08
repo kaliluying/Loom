@@ -5,13 +5,14 @@ import { readMainSource } from "./helpers/main-source.mjs";
 
 const read = (relativePath) => readFile(new URL(relativePath, import.meta.url), "utf8");
 
-const [dialog, page, api, protocol, main, runtime, sidecar] = await Promise.all([
+const [dialog, page, api, protocol, main, runtime, runtimeMatch, sidecar] = await Promise.all([
   read("../src/components/ProjectMemoryDialog.tsx"),
   read("../src/pages/ProjectsPage.tsx"),
   read("../src/lib/api.ts"),
   read("../../../packages/shared/src/protocol.ts"),
   readMainSource(),
   read("../../../packages/agent-runtime/src/runtime.ts"),
+  read("../../../packages/agent-runtime/src/runtime-match.ts"),
   read("../../../packages/agent-runtime/src/sidecar.ts"),
 ]);
 
@@ -44,5 +45,6 @@ test("project memory crosses the IPC and runtime boundary", () => {
   assert.match(main, /projectMemory/);
   assert.match(sidecar, /projectMemory: params\.projectMemory/);
   assert.match(runtime, /projectMemoryPrompt/);
-  assert.match(runtime, /config\.projectMemory/);
+  assert.match(runtime, /matchesRuntimeDigest/);
+  assert.match(runtimeMatch, /config\.projectMemory/);
 });

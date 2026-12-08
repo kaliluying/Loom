@@ -1,6 +1,6 @@
 import { pluginProtocolNotFound } from "./plugin-protocol-response.ts";
 import { protocol, type CustomScheme } from "electron";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { PLUGIN_RENDERER_SCHEME } from "@loom/plugin-sdk";
 
 /**
@@ -83,7 +83,7 @@ export const PLUGIN_RENDERER_SCHEME_PRIVILEGES: CustomScheme = {
 
 /** Install the request handler. Call once, after the app is ready. */
 export function installPluginRendererProtocol(resolve: PluginRendererSourceResolver): void {
-  protocol.handle(PLUGIN_RENDERER_SCHEME, (request) => {
+  protocol.handle(PLUGIN_RENDERER_SCHEME, async (request) => {
     // A renderer module is fetched, never posted to; anything but a read is a
     // caller that has gone wrong rather than a plugin that needs the verb.
     if (request.method !== "GET") return pluginProtocolNotFound();
@@ -110,13 +110,15 @@ export function installPluginRendererProtocol(resolve: PluginRendererSourceResol
     if (!absolute) return pluginProtocolNotFound();
     let body: Buffer;
     try {
-      body = readFileSync(absolute);
+      body = await readFile(absolute);
     } catch {
       return pluginProtocolNotFound();
     }
-    // Copy into a plain view: `Buffer` is a `Uint8Array` subtype that the DOM
-    // `BodyInit` union does not accept, and this tsconfig loads both libs.
-    const bytes = new Uint8Array(body);
+    // Wrap the Buffer slice directly when backed by an ArrayBuffer to avoid an extra byte copy.
+    const bytes =
+      body.buffer instanceof ArrayBuffer
+        ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+        : new Uint8Array(body);
     return new Response(bytes, {
       status: 200,
       headers: {

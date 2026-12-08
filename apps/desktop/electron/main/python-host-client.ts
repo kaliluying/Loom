@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -657,12 +658,34 @@ function deadline(timeoutMs: number): Date {
   return new Date(Date.now() + timeoutMs);
 }
 
+const hostControlServiceCache = new Map<string, grpc.ServiceClientConstructor>();
+
+function loadHostControlService(explicitProtoPath?: string): grpc.ServiceClientConstructor {
+  const protoPath = resolveProtoPath(explicitProtoPath);
+  const cached = hostControlServiceCache.get(protoPath);
+  if (cached) return cached;
+  const packageDefinition = protoLoader.loadSync(protoPath, {
+    keepCase: false,
+    longs: Number,
+    enums: String,
+    defaults: true,
+    oneofs: true,
+  });
+  const loaded = grpc.loadPackageDefinition(packageDefinition) as unknown as {
+    agent_host: { v1: { HostControl: grpc.ServiceClientConstructor } };
+  };
+  const service = loaded.agent_host.v1.HostControl;
+  hostControlServiceCache.set(protoPath, service);
+  return service;
+}
+
 export class PythonHostClient {
   private readonly client: HostStub;
   private readonly connectTimeoutMs: number;
   private readonly callTimeoutMs: number;
   private readonly metadata = new grpc.Metadata();
   private readonly streams = new Set<grpc.ClientReadableStream<HostEvent | HostTransportNotification>>();
+  private readonly callTimeoutStorage = new AsyncLocalStorage<number>();
   private connected = false;
 
   constructor(options: PythonHostClientOptions) {
@@ -670,22 +693,21 @@ export class PythonHostClient {
       throw new Error("Python Host requires a per-process bootstrap token");
     }
     this.metadata.set("x-pi-host-token", options.authToken);
-    const packageDefinition = protoLoader.loadSync(resolveProtoPath(options.protoPath), {
-      keepCase: false,
-      longs: Number,
-      enums: String,
-      defaults: true,
-      oneofs: true,
-    });
-    const loaded = grpc.loadPackageDefinition(packageDefinition) as unknown as {
-      agent_host: { v1: { HostControl: grpc.ServiceClientConstructor } };
-    };
-    this.client = new loaded.agent_host.v1.HostControl(
+    const HostControl = loadHostControlService(options.protoPath);
+    this.client = new HostControl(
       targetFor(options.socketPath),
       grpc.credentials.createInsecure(),
     ) as unknown as HostStub;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 5_000;
     this.callTimeoutMs = options.callTimeoutMs ?? 60_000;
+  }
+
+  /** Scope a per-call timeout override across async RPC dispatch without mutating shared client state. */
+  withCallTimeout<T>(timeoutMs: number | undefined, fn: () => Promise<T>): Promise<T> {
+    if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 0) {
+      return fn();
+    }
+    return this.callTimeoutStorage.run(timeoutMs, fn);
   }
 
   async connect(): Promise<void> {
@@ -1664,7 +1686,7 @@ export class PythonHostClient {
     const response = await this.call<{ resultJson: string }>("executeDesktopRpc", {
       method,
       paramsJson: JSON.stringify(params),
-    }, undefined, 0);
+    }, undefined, this.callTimeoutStorage.getStore() ?? 0);
     return JSON.parse(response.resultJson) as T;
   }
 
@@ -1691,7 +1713,7 @@ export class PythonHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "syncPluginProviders" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutMs): Promise<T> {
+  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "syncPluginProviders" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutStorage.getStore() ?? this.callTimeoutMs): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const options = timeoutMs > 0 ? { deadline: deadline(timeoutMs) } : {};
       const call = this.client[method](request, this.metadata, options, (error: grpc.ServiceError | null, response) => {

@@ -87,8 +87,9 @@ def _version_key(value: str) -> tuple[int, ...]:
 
 def _package_url_allowed(url: str, catalog_url: str) -> bool:
     parsed = urllib.parse.urlparse(url)
+    catalog_scheme = urllib.parse.urlparse(catalog_url).scheme
     if parsed.scheme == "file":
-        return not parsed.netloc or parsed.netloc == "localhost"
+        return catalog_scheme == "file" and (not parsed.netloc or parsed.netloc == "localhost")
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
         return False
     host = parsed.hostname.lower().rstrip(".")
@@ -378,7 +379,8 @@ class PluginStore:
             members = archive.infolist()
             if len(members) > MAX_PACKAGE_FILES:
                 raise PluginStoreError("PLUGIN_INVALID: package has too many files")
-            total = 0
+            declared_total = 0
+            actual_total = 0
             for member in members:
                 name = member.filename.replace("\\", "/")
                 if name.startswith("/") or ".." in Path(name).parts or member.is_dir():
@@ -387,13 +389,17 @@ class PluginStore:
                     continue
                 if member.external_attr >> 16 & 0o170000 == 0o120000:
                     raise PluginStoreError("PLUGIN_INVALID: symlinks are not allowed in plugin packages")
-                total += member.file_size
-                if total > MAX_PACKAGE_BYTES:
+                declared_total += member.file_size
+                if declared_total > MAX_PACKAGE_BYTES:
                     raise PluginStoreError("PLUGIN_INVALID: package exceeds 50MB limit")
                 destination = _safe_child(target, name)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, destination.open("wb") as output:
-                    shutil.copyfileobj(source, output, 1024 * 1024)
+                    while chunk := source.read(64 * 1024):
+                        actual_total += len(chunk)
+                        if actual_total > MAX_PACKAGE_BYTES:
+                            raise PluginStoreError("PLUGIN_INVALID: package exceeds 50MB limit")
+                        output.write(chunk)
 
     def install_from_path(self, source_path: str, *, enable: bool = True, source: str = "installed",
                           expected_shasum: str | None = None, auto_update: bool = False,
@@ -467,7 +473,11 @@ class PluginStore:
     ) -> tuple[int, bytes]:
         parsed = urllib.parse.urlparse(url)
         if parsed.scheme == "file":
-            return 200, Path(urllib.request.url2pathname(parsed.path)).read_bytes()
+            with Path(urllib.request.url2pathname(parsed.path)).open("rb") as handle:
+                body = handle.read(limit + 1)
+            if len(body) > limit:
+                raise PluginStoreError("PLUGIN_MARKET_INVALID: marketplace response exceeds size limit")
+            return 200, body
         if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or not parsed.hostname:
             raise PluginStoreError("PLUGIN_NETWORK: marketplace URL is not allowed")
         request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", "User-Agent": "loom-python-host"})
@@ -647,10 +657,13 @@ class PluginStore:
         if not _package_url_allowed(url, catalog_url):
             raise PluginStoreError("PLUGIN_MARKET_UNTRUSTED_HOST: package URL is not allowed")
         cancel = threading.Event(); self._install_cancel = cancel
+        package: Path | None = None
         try:
             package = self._download_market(url, shasum, cancel, catalog_url)
             return self.install_from_path(str(package), enable=bool(params.get("enable", True)), source="marketplace", expected_shasum=shasum, auto_update=bool(params.get("autoUpdate", False)), granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None, marketplace={"providerId": catalog.get("providerId", "official"), "shasum": shasum, "publisherId": entry.get("publisherId"), "trust": _resolved_trust(entry, catalog_url), "provenance": version.get("provenance")})
         finally:
+            if package is not None:
+                package.unlink(missing_ok=True)
             self._install_cancel = None
 
     def cancel_install(self, plugin_id: str) -> dict[str, Any]:

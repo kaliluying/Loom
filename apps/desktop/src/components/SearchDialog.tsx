@@ -71,6 +71,11 @@ function highlightMatch(text: string, query: string) {
 }
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return <SearchDialogContent open={open} onClose={onClose} />;
+}
+
+function SearchDialogContent({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const sessions = useAppStore((s) => s.sessions);
   const sessionMeta = useAppStore((s) => s.sessionMeta);
