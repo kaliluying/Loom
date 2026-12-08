@@ -75,6 +75,8 @@ export class MainProcessState {
   mcpControl: McpControlServer | null = null;
   agentHostBridge: AgentHostBridge | null = null;
   desktopControl: McpControlController | null = null;
+  scheduledRunner: { stop(): void } | null = null;
+  bootSettings: Record<string, unknown> | null = null;
 
   quitting = false;
   shutdownComplete = false;
@@ -400,6 +402,18 @@ export class MainProcessState {
       },
       set mcpControl(value) {
         self.mcpControl = value;
+      },
+      get scheduledRunner() {
+        return self.scheduledRunner;
+      },
+      set scheduledRunner(value) {
+        self.scheduledRunner = value;
+      },
+      get bootSettings() {
+        return self.bootSettings;
+      },
+      set bootSettings(value) {
+        self.bootSettings = value;
       },
     };
 

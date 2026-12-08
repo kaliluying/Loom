@@ -47,6 +47,8 @@ export type StartupState = {
   agentHostBridge: AgentHostBridge | null;
   desktopControl: McpControlController | null;
   mcpControl: McpControlServer | null;
+  scheduledRunner?: { stop(): void } | null;
+  bootSettings?: Record<string, unknown> | null;
 };
 
 export type StartupDependencies = {
@@ -247,8 +249,8 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       execute: (id) => invokeIpc(IPC.invoke.scheduledExecute, [id, true]),
       report: (error) => logger.app("runtime", "warn", "scheduled task dispatch failed", { data: String(error) }),
     });
+    state.scheduledRunner = scheduledRunner;
     scheduledRunner.start();
-    app.once("before-quit", () => scheduledRunner.stop());
     if (!bootError && state.agentHostBridge) {
       // Restore the persisted turn queue now that the Python Host answers. Restored
       // entries stay held until a controller attaches (D375).
@@ -261,7 +263,9 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     const host = getHost();
     if (host) {
       try {
-        const stored = (await host.call("settings.get")) as {
+        const preloaded = state.bootSettings;
+        state.bootSettings = null;
+        const stored = (preloaded ?? (await host.call("settings.get"))) as {
           language?: unknown;
           theme?: unknown;
           keybindings?: unknown;
@@ -276,11 +280,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         applyMacosWindowTranslucency(stored);
         applyPreventScreenSleep(stored);
         applyKeepAwakeWhileRunning(stored);
-        await applyNetworkProxyFromAppSettings(stored);
+        if (!preloaded) {
+          await applyNetworkProxyFromAppSettings(stored);
+        }
       } catch {
         // Keep the OS-locale menu until settings can be read again, while
         // retaining the historical default launcher fallback for this failure.
-        applyPluginLauncherShortcut();
         applyPluginLauncherShortcut();
         applyToggleWindowShortcut();
       }

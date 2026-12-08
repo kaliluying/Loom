@@ -45,6 +45,7 @@ export type RuntimeLifecycleDependencies = {
    * a host is (re)started.
    */
   getDisplayLocale: () => string;
+  onBootSettings?: (settings: Record<string, unknown>) => void;
 };
 
 export function createRuntimeLifecycle({
@@ -62,6 +63,7 @@ export function createRuntimeLifecycle({
   refreshUserMcp,
   isQuitting,
   getDisplayLocale,
+  onBootSettings,
 }: RuntimeLifecycleDependencies): {
   superviseRestart: (kind: RestartKind) => Promise<void>;
   bootHostStatus: (bootError: unknown) => HostStatusEvent;
@@ -228,6 +230,9 @@ export function createRuntimeLifecycle({
     try {
       const stored = await runtimeState.host!.call("settings.get");
       await applyNetworkProxyFromAppSettings(stored);
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+        onBootSettings?.(stored as Record<string, unknown>);
+      }
     } catch {
       await applyNetworkProxyFromAppSettings({ mode: "system" });
     }
@@ -254,12 +259,17 @@ export function createRuntimeLifecycle({
       setCurrentWorkspacePath(null);
     }
 
-    // Restore enabled plugins.
+    // Restore enabled plugins concurrently while waiting for every plugin to settle
+    // before notifying the renderer.
     try {
       const listed = await runtimeState.host!.call<{ plugins?: PluginSummary[] }>("plugins.list");
       rememberPluginScopes(listed.plugins ?? []);
-      for (const plugin of listed.plugins ?? []) {
-        if (plugin.enabled && plugin.path) {
+      const toRestore = (listed.plugins ?? []).filter(
+        (plugin): plugin is PluginSummary & { path: string } =>
+          Boolean(plugin.enabled && plugin.path),
+      );
+      await Promise.allSettled(
+        toRestore.map(async (plugin) => {
           try {
             await plugins.loadFromPath(plugin.path, plugin.permissions ?? [], {
               development: plugin.source === "dev",
@@ -276,8 +286,8 @@ export function createRuntimeLifecycle({
               data: String(error),
             });
           }
-        }
-      }
+        }),
+      );
       // Renderer-side plugin surfaces — the Extensions page and every plugin
       // `renderer` module — re-read the plugin list only when this event
       // arrives, and the window has already fetched the list by now. Without it

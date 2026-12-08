@@ -1,16 +1,21 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   MAX_WINDOW_CORNER_RADIUS,
   THEME_ASSET_MAX_BYTES,
   WINDOW_BACKGROUND_COLOR_PATTERN,
   busTopicAllowed,
+  isDeniedFsPath,
+  isFsPathInScope,
+  matchFsGlob,
   resolveFsAccess,
   validateManifest,
   isExternalThemeAssetPath,
   isValidBusTopic,
   normalizeThemeAssetPath,
   type PluginFsPolicy,
+  type PluginFsRule,
   type PluginManifest,
 } from "@loom/plugin-sdk";
 import {
@@ -134,15 +139,124 @@ export function realpathOrSelf(path: string): string {
 }
 
 /**
+ * Canonicalize symlinks even when the leaf entry does not exist yet so
+ * symlinked parent directories cannot disguise an out-of-root path.
+ */
+function resolveSymlinksBestEffort(targetPath: string): string {
+  const resolved = resolve(targetPath);
+  const pendingSegments: string[] = [];
+  let probe = resolved;
+  while (!existsSync(probe)) {
+    const parent = dirname(probe);
+    if (parent === probe) return resolved;
+    pendingSegments.push(basename(probe));
+    probe = parent;
+  }
+  let realBase: string;
+  try {
+    realBase = realpathSync(probe);
+  } catch {
+    return resolved;
+  }
+  return pendingSegments.length
+    ? join(realBase, ...pendingSegments.reverse())
+    : realBase;
+}
+
+/**
  * Resolve a plugin-relative path, or null when it would leave the plugin
  * directory. Manifest validation already rejects `..`, so this is defense in
  * depth against symlinked or oddly-cased contributions.
  */
 export function resolveInsidePlugin(pluginPath: string, relative: string): string | null {
-  const root = resolve(pluginPath);
-  const target = resolve(root, relative);
+  const lexicalRoot = resolve(pluginPath);
+  const lexicalTarget = resolve(lexicalRoot, relative);
+  const lexicalPrefix = lexicalRoot.endsWith(sep) ? lexicalRoot : lexicalRoot + sep;
+  if (lexicalTarget === lexicalRoot || !lexicalTarget.startsWith(lexicalPrefix)) return null;
+
+  const realRoot = resolveSymlinksBestEffort(lexicalRoot);
+  const realTarget = resolveSymlinksBestEffort(lexicalTarget);
+  const realPrefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+  if (realTarget === realRoot || !realTarget.startsWith(realPrefix)) return null;
+
+  return lexicalTarget;
+}
+
+/** Resolve `target` when its realpath stays strictly inside `base` (or equals it if `allowRoot`). */
+export function resolveInsideBase(base: string, target: string, allowRoot = false): string | null {
+  const basePrefix = base.endsWith(sep) ? base : base + sep;
+  const resolved = realpathOrSelf(target);
+  if (resolved === base) return allowRoot ? resolved : null;
+  return resolved.startsWith(basePrefix) ? resolved : null;
+}
+
+/** Walk a workspace/root directory tree with symlink loop protection and protected/scope filtering. */
+export function walkPluginGlob(options: {
+  root: string;
+  pattern: string;
+  rule: PluginFsRule;
+  skipDirs: ReadonlySet<string>;
+  maxMatches: number;
+  isProtectedPath: (target: string) => boolean;
+}): string[] {
+  const base = realpathOrSelf(options.root);
+  const visitedDirs = new Set<string>();
+  const matches: string[] = [];
+  const visit = (dir: string, rel = "") => {
+    if (matches.length >= options.maxMatches) return;
+    const realDir = resolveInsideBase(base, dir, true);
+    if (!realDir || visitedDirs.has(realDir) || options.isProtectedPath(realDir)) return;
+    visitedDirs.add(realDir);
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(realDir);
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (matches.length >= options.maxMatches) return;
+      const nextRel = rel ? `${rel}/${entry}` : entry;
+      const resolvedChild = resolveInsideBase(base, join(realDir, entry));
+      if (!resolvedChild || options.isProtectedPath(resolvedChild)) continue;
+      let st: ReturnType<typeof statSync>;
+      try {
+        st = statSync(resolvedChild);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) {
+        if (options.skipDirs.has(entry)) continue;
+        visit(resolvedChild, nextRel);
+        continue;
+      }
+      if (!matchFsGlob(nextRel, options.pattern) || isDeniedFsPath(nextRel)) continue;
+      if (options.rule.root !== "userSelected" && !isFsPathInScope(nextRel, options.rule.scope)) {
+        continue;
+      }
+      matches.push(nextRel);
+    }
+  };
+  visit(base);
+  return matches;
+}
+
+/**
+ * Return true when a `file:` URL points inside `pluginRootPath` after symlink
+ * resolution. DevTools, malformed URLs, and arbitrary filesystem paths return false.
+ */
+export function isFileUrlInsidePluginRoot(rawUrl: string | undefined, pluginRootPath: string): boolean {
+  if (!rawUrl || !pluginRootPath) return false;
+  let targetPath: string;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "file:") return false;
+    targetPath = resolveSymlinksBestEffort(fileURLToPath(parsed));
+  } catch {
+    return false;
+  }
+  const root = resolveSymlinksBestEffort(pluginRootPath);
   const prefix = root.endsWith(sep) ? root : root + sep;
-  return target !== root && target.startsWith(prefix) ? target : null;
+  return targetPath === root || targetPath.startsWith(prefix);
 }
 
 /**

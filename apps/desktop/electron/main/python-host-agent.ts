@@ -205,6 +205,7 @@ export class PythonHostAgent {
    * disposes this agent.
    */
   private readonly commandSidecars = new Map<string, AgentSidecar>();
+  private readonly commandSidecarStarts = new Map<string, Promise<AgentSidecar>>();
 
   constructor(options: PythonHostAgentOptions) {
     this.options = options;
@@ -232,23 +233,40 @@ export class PythonHostAgent {
   private async commandSidecar(sessionId: string): Promise<AgentSidecar> {
     const existing = this.commandSidecars.get(sessionId);
     if (existing) return existing;
-    const params = await this.options.sessionLaunchParams?.(sessionId);
-    if (!params) throw new Error("session launch parameters unavailable");
-    const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
-    if (this.options.extensionBridge) sidecar.setTrustedExtensionBridge(this.options.extensionBridge);
-    const vendorOAuth = this.options.vendorOAuth;
-    const provider = params.provider as { id?: unknown; authKind?: unknown } | undefined;
-    const providerId = typeof provider?.id === "string" ? provider.id : "";
-    if (vendorOAuth) {
-      sidecar.setVendorAuthResolver(({ providerId: row }) => vendorOAuth.resolveAuth(row));
-      if (providerId && provider?.authKind === "oauth") {
-        sidecar.setVendorAuthBindings(sessionId, [{ providerId }]);
+    const inflight = this.commandSidecarStarts.get(sessionId);
+    if (inflight) return inflight;
+    const startPromise = (async () => {
+      const params = await this.options.sessionLaunchParams?.(sessionId);
+      if (!params) throw new Error("session launch parameters unavailable");
+      const sidecar = new AgentSidecar(this.options.onStderr, { hostTaskLeases: true });
+      if (this.options.extensionBridge) sidecar.setTrustedExtensionBridge(this.options.extensionBridge);
+      const vendorOAuth = this.options.vendorOAuth;
+      const provider = params.provider as { id?: unknown; authKind?: unknown } | undefined;
+      const providerId = typeof provider?.id === "string" ? provider.id : "";
+      if (vendorOAuth) {
+        sidecar.setVendorAuthResolver(({ providerId: row }) => vendorOAuth.resolveAuth(row));
+        if (providerId && provider?.authKind === "oauth") {
+          sidecar.setVendorAuthBindings(sessionId, [{ providerId }]);
+        }
+      }
+      sidecar.setHost(this.commandHostLink(sessionId));
+      try {
+        await sidecar.call("runtime.ensure", params);
+      } catch (error) {
+        await sidecar.dispose().catch(() => {});
+        throw error;
+      }
+      this.commandSidecars.set(sessionId, sidecar);
+      return sidecar;
+    })();
+    this.commandSidecarStarts.set(sessionId, startPromise);
+    try {
+      return await startPromise;
+    } finally {
+      if (this.commandSidecarStarts.get(sessionId) === startPromise) {
+        this.commandSidecarStarts.delete(sessionId);
       }
     }
-    this.commandSidecars.set(sessionId, sidecar);
-    sidecar.setHost(this.commandHostLink(sessionId));
-    await sidecar.call("runtime.ensure", params);
-    return sidecar;
   }
 
   /** Run a trusted extension command in the session's command runtime. */

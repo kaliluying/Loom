@@ -65,7 +65,10 @@ export async function disposeSystemProxyRelay(): Promise<void> {
   const relay = systemProxyRelay ?? (pending ? await pending : null);
   systemProxyRelay = null;
   if (systemProxyRelayStart === pending) systemProxyRelayStart = null;
-  await relay?.close();
+  const authRelay = activeRelay;
+  activeRelay = null;
+  relayUpstreamHref = null;
+  await Promise.allSettled([relay?.close(), authRelay?.close()]);
 }
 
 export function currentNetworkProxy(): NetworkProxySettings {
@@ -127,7 +130,7 @@ function installSessionHook(): void {
   if (sessionHookInstalled) return;
   sessionHookInstalled = true;
   app.on("session-created", (ses) => {
-    void applyToSession(ses, chromiumConfigFromApplied());
+    void applyToSession(ses, chromiumConfigFromApplied()).catch(() => {});
   });
 }
 

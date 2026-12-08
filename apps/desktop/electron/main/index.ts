@@ -825,6 +825,9 @@ runtimeLifecycle = createRuntimeLifecycle({
   refreshUserMcp,
   isQuitting: () => mainState.quitting,
   getDisplayLocale: () => applicationAppearanceState.appLocale,
+  onBootSettings: (settings) => {
+    mainState.bootSettings = settings;
+  },
 });
 const { bootHostStatus, bootBackends } = runtimeLifecycle;
 
@@ -1014,6 +1017,7 @@ registerShutdownHandlers({
   confirmQuitDialog,
   disposePowerSaveBlockers,
   disposeSystemProxyRelay,
+  getScheduledRunner: () => mainState.scheduledRunner,
 });
 
 registerApplicationActivation({

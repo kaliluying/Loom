@@ -170,10 +170,12 @@ import {
   widenedFsScope,
   readDevPluginDeclaration,
   realpathOrSelf,
+  resolveInsideBase,
   resolveInsidePlugin,
   resolveThemeAssets,
   resolveWindowBackground,
   resolveWindowCornerRadius,
+  walkPluginGlob,
 } from "./plugin-paths.js";
 import { childExitHex, childExitLabel, childExitUnsigned, netFetchAuditEntry, rateWindowExceeded } from "./plugin-host-notes.js";
 import { validatePluginSettingValue } from "./plugin-settings.js";
@@ -4716,6 +4718,7 @@ export class PluginRuntime {
             netAnyHost: loaded.permissions.has("net.anyHost"),
             allowMicrophone: loaded.permissions.has("ui.microphone"),
             ...(loaded.development ? { development: true } : {}),
+            pluginRootPath: loaded.path,
           });
           this.services.audit?.({
             pluginId,
@@ -5179,7 +5182,10 @@ export class PluginRuntime {
             throw apiError("INVALID_ARGUMENT", "path must stay inside the root");
           }
           const base = realpathOrSelf(root);
-          const dir = rel ? join(base, rel) : base;
+          const dir = resolveInsideBase(base, rel ? join(base, rel) : base, true);
+          if (!dir) {
+            throw apiError("PERMISSION_DENIED", "path must stay inside the root");
+          }
           if (this.isProtectedPath(dir)) {
             throw apiError("PERMISSION_DENIED", "path is protected");
           }
@@ -5199,12 +5205,12 @@ export class PluginRuntime {
           for (const name of names.sort()) {
             if (entries.length >= PLUGIN_FS_LIST_MAX_ENTRIES) break;
             const childRel = rel ? `${rel}/${name}` : name;
-            const full = join(dir, name);
             if (isDeniedFsPath(childRel)) continue;
-            if (this.isProtectedPath(full)) continue;
+            const resolvedChild = resolveInsideBase(base, join(dir, name));
+            if (!resolvedChild || this.isProtectedPath(resolvedChild)) continue;
             let st: ReturnType<typeof statSync>;
             try {
-              st = statSync(full);
+              st = statSync(resolvedChild);
             } catch {
               continue;
             }
@@ -5262,47 +5268,14 @@ export class PluginRuntime {
           const root = this.fsRoot(loaded, rule);
           assertLocalPluginRoot(root);
           if (!root) throw apiError("NOT_FOUND", "No workspace is open");
-          const matches: string[] = [];
-          const visit = (dir: string, rel = "") => {
-            if (matches.length >= MAX_GLOB_MATCHES) return;
-            let entries: string[] = [];
-            try {
-              entries = readdirSync(dir);
-            } catch {
-              return;
-            }
-            for (const entry of entries) {
-              if (matches.length >= MAX_GLOB_MATCHES) return;
-              const full = join(dir, entry);
-              const nextRel = rel ? `${rel}/${entry}` : entry;
-              let st: ReturnType<typeof statSync>;
-              try {
-                st = statSync(full);
-              } catch {
-                continue;
-              }
-              if (st.isDirectory()) {
-                // Skipped rather than filtered: walking a node_modules tree to
-                // discard every hit is the slow way to return nothing.
-                if (GLOB_SKIP_DIRS.has(entry)) continue;
-                if (this.isProtectedPath(full)) continue;
-                visit(full, nextRel);
-                continue;
-              }
-              if (!matchFsGlob(nextRel, pattern)) continue;
-              if (isDeniedFsPath(nextRel)) continue;
-              // A name is a read too: what the plugin may not open, it may not
-              // learn the existence of.
-              if (this.isProtectedPath(full)) continue;
-              // A listing is a read: what the plugin may not open, it may not
-              // learn the name of either.
-              if (rule.root !== "userSelected" && !isFsPathInScope(nextRel, rule.scope)) {
-                continue;
-              }
-              matches.push(nextRel);
-            }
-          };
-          visit(realpathOrSelf(root));
+          const matches = walkPluginGlob({
+            root,
+            pattern,
+            rule,
+            skipDirs: GLOB_SKIP_DIRS,
+            maxMatches: MAX_GLOB_MATCHES,
+            isProtectedPath: (target) => this.isProtectedPath(target),
+          });
           this.services.audit?.({
             pluginId,
             api: "fs.glob",

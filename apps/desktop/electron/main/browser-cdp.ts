@@ -131,6 +131,7 @@ function consoleText(args: unknown): string {
  */
 export class BrowserCdp {
   private attachedId: number | null = null;
+  private attachedWc: WebContents | null = null;
   private uids = new Map<string, number>();
   private messages: BrowserConsoleMessage[] = [];
   private onDebuggerMessage?: (
@@ -148,11 +149,12 @@ export class BrowserCdp {
       throw new Error("browser guest is not available");
     }
     if (this.isAttached(wc)) return;
-    this.detach();
+    this.detach(this.attachedWc ?? wc);
     if (!wc.debugger.isAttached()) {
       wc.debugger.attach(BROWSER_CDP_PROTOCOL);
     }
     this.attachedId = wc.id;
+    this.attachedWc = wc;
     this.onDebuggerMessage = (_event, method, params) => {
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
         return;
@@ -197,6 +199,7 @@ export class BrowserCdp {
     }
     this.onDebuggerMessage = undefined;
     this.attachedId = null;
+    this.attachedWc = null;
     this.uids.clear();
   }
 

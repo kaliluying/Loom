@@ -80,7 +80,10 @@ export function installPluginAssetProtocol(resolve: PluginAssetResolver): void {
       return pluginProtocolNotFound();
     }
     if (!body) return pluginProtocolNotFound();
-    const bytes = new Uint8Array(body);
+    const bytes =
+      body.buffer instanceof ArrayBuffer
+        ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+        : new Uint8Array(body);
     return new Response(bytes, {
       status: 200,
       headers: {

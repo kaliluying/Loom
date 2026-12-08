@@ -829,10 +829,18 @@ export async function createWindow({
   let lastCgAt = 0;
   let lastCg: { x: number; y: number; width: number; height: number } | null = null;
   let missingCgStreak = 0;
-  // The CG helper is dev tooling; without it, CG-based shelf detection must
-  // stay inert or every machine would look permanently "shelved".
+  // The CG helper is dev tooling (explicit opt-in only); in production builds or
+  // without opt-in it stays inert so untrusted /tmp binaries are never executed.
+  const hasEnv = typeof process !== "undefined" && Boolean(process.env);
+  const isDevBuild =
+    (typeof app !== "undefined" && !app.isPackaged) ||
+    (hasEnv && process.env.LOOM_DEV === "1");
   const cgHelperPath = "/tmp/pi-window-bounds";
-  const cgHelperAvailable = existsSync(cgHelperPath);
+  const cgHelperAvailable =
+    isDevBuild &&
+    hasEnv &&
+    process.env.LOOM_ENABLE_CG_BOUNDS_HELPER === "1" &&
+    existsSync(cgHelperPath);
 
   const readCgBounds = (): { x: number; y: number; width: number; height: number } | null => {
     if (!cgHelperAvailable) return null;
@@ -1143,7 +1151,10 @@ export async function createWindow({
     }
   }, 1500)
     : null;
+  let settleTimers: ReturnType<typeof setTimeout>[] = [];
   window.on("closed", () => {
+    for (const timer of settleTimers) clearTimeout(timer);
+    settleTimers = [];
     if (boundsTimer) {
       clearTimeout(boundsTimer);
       boundsTimer = null;
@@ -1174,7 +1185,7 @@ export async function createWindow({
     window.focus();
     // Burst re-assert only while Stage Manager initially settles / shelves us.
     for (const ms of [100, 250, 500, 1000, 2000, 3500, 5000, 8000, 12000]) {
-      setTimeout(() => ensureStableBounds(false), ms);
+      settleTimers.push(setTimeout(() => ensureStableBounds(false), ms));
     }
   });
 
