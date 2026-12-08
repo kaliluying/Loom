@@ -162,9 +162,6 @@ async function ensureFileManagerView(workspacePath: string | null): Promise<bool
 function useResolveChatFileRef() {
   const paneSessionId = useSlotSessionId();
   const { t } = useTranslation();
-  const workspacePath = useAppStore((s) => s.workspace?.path ?? null);
-  const sessionId = useAppStore((s) => s.activeSessionId);
-  const showToast = useAppStore((s) => s.showToast);
 
   return useCallback(
     async (
@@ -172,6 +169,8 @@ function useResolveChatFileRef() {
       baseDir?: string,
     ): Promise<ResolvedChatFileRef | null> => {
       const state = useAppStore.getState();
+      const workspacePath = state.workspace?.path ?? null;
+      const showToast = state.showToast;
       const ownerId = paneSessionId || state.activeSessionId;
       const session = state.sessions.find((item) => item.id === ownerId);
       if (!sessionAllows(session, "canUseLocalTools")) return null;
@@ -225,7 +224,7 @@ function useResolveChatFileRef() {
         scratch: false,
       };
     },
-    [paneSessionId, sessionId, showToast, t, workspacePath],
+    [paneSessionId, t],
   );
 }
 
@@ -245,12 +244,6 @@ export function useOpenChatFileRef() {
   const { t } = useTranslation();
   const paneSessionId = useSlotSessionId();
   const resolveRef = useResolveChatFileRef();
-  const workspacePath = useAppStore((s) => s.workspace?.path ?? null);
-  const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
-  const openFile = useAppStore((s) => s.openFileInWorkPanel);
-  const openUrl = useAppStore((s) => s.openUrlInWorkPanel);
-  const openTab = useAppStore((s) => s.openWorkPanelTab);
-  const showToast = useAppStore((s) => s.showToast);
 
   return useCallback(
     (
@@ -263,6 +256,15 @@ export function useOpenChatFileRef() {
       const column = options?.column;
       const destination = options?.destination;
       void (async () => {
+        const initial = useAppStore.getState();
+        const workspacePath = initial.workspace?.path ?? null;
+        const sessionId = paneSessionId || initial.activeSessionId;
+        const {
+          openFileInWorkPanel: openFile,
+          openUrlInWorkPanel: openUrl,
+          openWorkPanelTab: openTab,
+          showToast,
+        } = initial;
         const resolved = await resolveRef(path, baseDir);
         if (!resolved) return;
         const current = useAppStore.getState();
@@ -349,16 +351,7 @@ export function useOpenChatFileRef() {
         openFile(resolved.path, mimeType, { line, column });
       })();
     },
-    [
-      openFile,
-      openTab,
-      openUrl,
-      resolveRef,
-      sessionId,
-      showToast,
-      t,
-      workspacePath,
-    ],
+    [paneSessionId, resolveRef, t],
   );
 }
 
@@ -374,7 +367,6 @@ export function useOpenChatFileRef() {
 export function useCopyChatFileRef() {
   const { t } = useTranslation();
   const resolveRef = useResolveChatFileRef();
-  const showToast = useAppStore((s) => s.showToast);
 
   return useCallback(
     (
@@ -383,6 +375,7 @@ export function useCopyChatFileRef() {
       kind: "absolute" | "relative",
     ) => {
       void (async () => {
+        const showToast = useAppStore.getState().showToast;
         const resolved = await resolveRef(path, baseDir);
         if (!resolved) return;
         const value =
@@ -399,6 +392,6 @@ export function useCopyChatFileRef() {
         }
       })();
     },
-    [resolveRef, showToast, t],
+    [resolveRef, t],
   );
 }

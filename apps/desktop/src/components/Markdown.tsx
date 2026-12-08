@@ -434,6 +434,11 @@ const MarkdownBlockContext = createContext({
 
 const MarkdownBaseDirContext = createContext("");
 
+const MarkdownSessionContext = createContext<{
+  localToolsAllowed: boolean;
+  root?: string;
+}>({ localToolsAllowed: true, root: undefined });
+
 /**
  * File references inside one rendered markdown tree share a single menu.
  *
@@ -524,8 +529,7 @@ function InlineCode({
   children,
   ...rest
 }: ComponentProps<"code"> & { node?: unknown }) {
-  const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
-  const root = useAppStore((s) => localToolsAllowed ? s.workspace?.path : undefined);
+  const { localToolsAllowed, root } = useContext(MarkdownSessionContext);
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
@@ -583,13 +587,10 @@ function Anchor({
   ...rest
 }: ComponentProps<"a"> & { node?: unknown }) {
   const { t } = useTranslation();
-  const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
-  const root = useAppStore((s) => localToolsAllowed ? s.workspace?.path : undefined);
+  const { localToolsAllowed, root } = useContext(MarkdownSessionContext);
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
-  const openUrl = useAppStore((s) => s.openUrlInWorkPanel);
-  const showToast = useAppStore((s) => s.showToast);
 
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
 
@@ -598,6 +599,7 @@ function Anchor({
     runs, so there is no button left to carry its own copied state.
   */
   const copyLink = async (target: string) => {
+    const showToast = useAppStore.getState().showToast;
     try {
       await navigator.clipboard.writeText(target);
       showToast(t("settings.linkCopied", { defaultValue: "Link copied to clipboard" }), {
@@ -654,7 +656,7 @@ function Anchor({
           }),
           icon: <IconGlobe size={14} />,
           disabled: !localToolsAllowed,
-          onSelect: () => { if (localToolsAllowed) openUrl(target); },
+          onSelect: () => { if (localToolsAllowed) useAppStore.getState().openUrlInWorkPanel(target); },
         },
         {
           id: "copy-address",
@@ -712,8 +714,7 @@ function MarkdownImage({
   alt,
   ...rest
 }: ComponentProps<"img"> & SourcePositionProps & { node?: unknown }) {
-  const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
-  const root = useAppStore((s) => localToolsAllowed ? s.workspace?.path : undefined);
+  const { localToolsAllowed, root } = useContext(MarkdownSessionContext);
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
@@ -989,7 +990,15 @@ export const Markdown = memo(function Markdown({
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
 }) {
+  const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
+  const sessionScope = useMemo(
+    () => ({
+      localToolsAllowed,
+      root: localToolsAllowed ? workspaceRoot : undefined,
+    }),
+    [localToolsAllowed, workspaceRoot],
+  );
 
   /*
     One menu for every file reference in this tree. Its blocks are memoized and
@@ -1036,8 +1045,9 @@ export const Markdown = memo(function Markdown({
   );
   let sourceOffset = 0;
   return (
-    <MarkdownFileMenuContext.Provider value={openMarkdownFileMenu}>
-      <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
+    <MarkdownSessionContext.Provider value={sessionScope}>
+      <MarkdownFileMenuContext.Provider value={openMarkdownFileMenu}>
+        <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
         {fullSourceTooLarge ? (
           <div
             className="markdown-plain-fallback"
@@ -1080,5 +1090,6 @@ export const Markdown = memo(function Markdown({
       </MarkdownBaseDirContext.Provider>
       <ContextMenu state={fileMenu} onClose={closeFileMenu} />
     </MarkdownFileMenuContext.Provider>
+    </MarkdownSessionContext.Provider>
   );
 });

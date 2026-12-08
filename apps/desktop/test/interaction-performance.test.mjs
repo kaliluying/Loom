@@ -32,7 +32,7 @@ test("streaming state stays inside the chat render boundary", () => {
   assert.doesNotMatch(app, /useAppStore\(\(s\) => s\.messages\)/);
   assert.doesNotMatch(app, /<ChatTranscript/);
   assert.match(chatSurface, /export const ChatSurface = memo/);
-  assert.match(chatSurface, /const messages = useAppStore/);
+  assert.match(chatSurface, /const hasMessageContent = useAppStore\(\(state\) =>\s*state\.messages\.some/);
   assert.match(chatSurface, /visible=\{visible && id === visibleSessionId\}/);
   assert.match(chatSurface, /const StableComposer = memo\(Composer\)/);
 });

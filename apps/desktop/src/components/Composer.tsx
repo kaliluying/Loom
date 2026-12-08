@@ -20,7 +20,6 @@ import {
   normalizeLargePasteThreshold,
 } from "@loom/shared";
 import { useAppStore } from "../stores/app-store";
-import { latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
@@ -117,21 +116,6 @@ export function Composer({
   const workspacePath = localWorkspacePath;
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
-  const liveMessages = useAppStore((s) => s.messages);
-  const sessionCompactions = useAppStore((s) =>
-    s.activeSessionId ? s.sessionCompactions[s.activeSessionId] : undefined,
-  );
-  // One inspector in the composer toolbar, always the newest turn with usage.
-  const composerContextUsage = useMemo(
-    () =>
-      latestTurnContextInspector(
-        liveMessages,
-        providerModels,
-        providers,
-        sessionCompactions,
-      ),
-    [liveMessages, providerModels, providers, sessionCompactions],
-  );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);
   const showToast = useAppStore((s) => s.showToast);
   const composerPrefill = useAppStore((s) => s.composerPrefill);
@@ -621,7 +605,6 @@ export function Composer({
             modelLabel={modelLabel}
             thinkingLabel={thinkingLabel}
             modelFastMode={sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
-            contextUsage={composerContextUsage ?? null}
             value={value}
             modelReady={modelReady}
             sendBlocked={sendBlocked}

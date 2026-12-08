@@ -9,15 +9,18 @@ import {
 import {
   getSessionMessageSnapshot,
   getSessionToolMessagePositions,
+  registerSessionMessageAppend,
   registerSessionMessageReplacements,
 } from "../../lib/session-transcript-updates";
 import type {
+  AgentEvent,
   AgentEventEnvelope,
   PlanningStateEvent,
   PlanProposal,
   SessionTodoSnapshot,
   UiMessage,
 } from "@loom/shared";
+import { recordPaneTranscript } from "../../lib/session-panes";
 import {
   applyMessageUpdate,
   mergeAgentEventEnvelopes,
@@ -97,6 +100,60 @@ function isSessionTodoSnapshot(value: unknown): value is SessionTodoSnapshot {
   });
 }
 
+function withActiveMessages(
+  state: AppState,
+  messages: UiMessage[],
+): Partial<AppState> {
+  const id = state.activeSessionId;
+  if (!id || !state.retainedSessionIds || !state.retainedTranscripts) {
+    return { messages };
+  }
+  const pane = recordPaneTranscript(state, id, messages);
+  return pane === state
+    ? { messages }
+    : { messages, retainedTranscripts: pane.retainedTranscripts };
+}
+
+function applyActiveMessageUpdate(
+  messages: UiMessage[],
+  event: Extract<AgentEvent, { type: "message_update" }>,
+): UiMessage[] {
+  const normalized = dedupeSessionMessages(messages);
+  const index = getSessionMessageSnapshot(normalized).positions.get(
+    event.message.id,
+  );
+  const nextMessage = applyMessageUpdate(
+    index === undefined ? undefined : normalized[index],
+    event,
+  );
+  return upsertLiveSessionMessage(normalized, nextMessage);
+}
+
+function applyActiveToolUpdate(
+  messages: UiMessage[],
+  event: Extract<AgentEvent, { type: "tool_update" }>,
+): UiMessage[] {
+  if (event.partialResult === undefined) return messages;
+  const indices = getSessionToolMessagePositions(
+    messages,
+    event.toolCallId,
+  ).filter((index) => messages[index].toolStatus === "running");
+  if (indices.length === 0) return messages;
+  const content =
+    typeof event.partialResult === "string"
+      ? event.partialResult
+      : formatToolValue(event.partialResult);
+  const next = messages.slice();
+  for (const index of indices) {
+    next[index] = {
+      ...next[index],
+      content,
+      toolResult: event.partialResult,
+    };
+  }
+  return registerSessionMessageReplacements(messages, next, indices);
+}
+
 export function createEventsSlice({
   get,
   set,
@@ -115,10 +172,52 @@ export function createEventsSlice({
   let flushingStreamUpdates = false;
   const streamUpdates = createFrameBatcher<AgentEventEnvelope>((envelopes) => {
     flushingStreamUpdates = true;
+    const activeBatch: Array<
+      AgentEventEnvelope & {
+        event: Extract<AgentEvent, { type: "message_update" | "tool_update" }>;
+      }
+    > = [];
+    const flushActiveBatch = () => {
+      if (activeBatch.length === 0) return;
+      const queued = activeBatch.splice(0, activeBatch.length);
+      set((state) => {
+        let next = state.messages;
+        for (const item of queued) {
+          if (item.sessionId !== state.activeSessionId) continue;
+          next =
+            item.event.type === "message_update"
+              ? applyActiveMessageUpdate(next, item.event)
+              : applyActiveToolUpdate(next, item.event);
+        }
+        return next === state.messages ? state : withActiveMessages(state, next);
+      });
+    };
     try {
+      const activeSessionId = get().activeSessionId;
       for (const envelope of envelopes) {
+        runtime.liveSessionTranscripts.add(envelope.sessionId);
+        if (envelope.sessionId !== activeSessionId) {
+          runtime.cacheBackgroundTranscriptEvent(envelope);
+          continue;
+        }
+        if (
+          envelope.event.type === "message_update" ||
+          envelope.event.type === "tool_update"
+        ) {
+          activeBatch.push(
+            envelope as AgentEventEnvelope & {
+              event: Extract<
+                AgentEvent,
+                { type: "message_update" | "tool_update" }
+              >;
+            },
+          );
+          continue;
+        }
+        flushActiveBatch();
         get().handleAgentEvent(envelope);
       }
+      flushActiveBatch();
     } finally {
       flushingStreamUpdates = false;
     }
@@ -472,7 +571,7 @@ export function createEventsSlice({
           return pendingPermissions === state.pendingPermissions &&
             pendingAsks === state.pendingAsks &&
             askDrafts === state.askDrafts
-            ? {}
+            ? state
             : { pendingPermissions, pendingAsks, askDrafts };
         });
       }
@@ -562,63 +661,64 @@ export function createEventsSlice({
           set((state) =>
             getSessionMessageSnapshot(state.messages).positions.has(event.message.id)
               ? state
-              : { messages: upsertLiveSessionMessage(state.messages, event.message) },
+              : withActiveMessages(
+                  state,
+                  upsertLiveSessionMessage(state.messages, event.message),
+                ),
           );
           break;
         case "message_update":
           set((state) => {
-            const normalized = dedupeSessionMessages(state.messages);
-            const index = getSessionMessageSnapshot(normalized).positions.get(event.message.id);
-            const nextMessage = applyMessageUpdate(
-              index === undefined ? undefined : normalized[index],
-              event,
-            );
-            const messages = upsertLiveSessionMessage(normalized, nextMessage);
-            return messages === state.messages ? state : { messages };
+            const messages = applyActiveMessageUpdate(state.messages, event);
+            return messages === state.messages
+              ? state
+              : withActiveMessages(state, messages);
           });
           break;
         case "message_end":
-          set((state) => ({
-            messages: projectMessageEnd(state.messages, event),
-          }));
+          set((state) => {
+            const messages = projectMessageEnd(state.messages, event);
+            return messages === state.messages
+              ? state
+              : withActiveMessages(state, messages);
+          });
           break;
         case "tool_start":
-          set((state) => ({
-            messages: [
-              ...state.messages,
-              {
-                id: event.toolCallId,
-                role: "tool",
-                content: "",
-                createdAt: new Date(envelope.ts).toISOString(),
-                toolCallId: event.toolCallId,
-                toolName: event.toolName,
-                toolArgs: event.args,
-                toolStatus: "running",
-                status: "streaming",
-                ...(envelope.parentToolCallId
-                  ? { parentToolCallId: envelope.parentToolCallId }
-                  : {}),
-                ...(envelope.nestedParentToolCallId ? { nestedParentToolCallId: envelope.nestedParentToolCallId } : {}),
-                ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
-              },
-            ],
-          }));
+          set((state) => {
+            const toolMessage: UiMessage = {
+              id: event.toolCallId,
+              role: "tool",
+              content: "",
+              createdAt: new Date(envelope.ts).toISOString(),
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              toolArgs: event.args,
+              toolStatus: "running",
+              status: "streaming",
+              ...(envelope.parentToolCallId
+                ? { parentToolCallId: envelope.parentToolCallId }
+                : {}),
+              ...(envelope.nestedParentToolCallId
+                ? { nestedParentToolCallId: envelope.nestedParentToolCallId }
+                : {}),
+              ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
+            };
+            return withActiveMessages(
+              state,
+              registerSessionMessageAppend(state.messages, [
+                ...state.messages,
+                toolMessage,
+              ]),
+            );
+          });
           break;
         case "tool_update":
           if (event.partialResult === undefined) break;
           set((state) => {
-            const indices = getSessionToolMessagePositions(state.messages, event.toolCallId)
-              .filter((index) => state.messages[index].toolStatus === "running");
-            if (indices.length === 0) return state;
-            const content = typeof event.partialResult === "string"
-              ? event.partialResult
-              : formatToolValue(event.partialResult);
-            const messages = state.messages.slice();
-            for (const index of indices) {
-              messages[index] = { ...messages[index], content, toolResult: event.partialResult };
-            }
-            return { messages: registerSessionMessageReplacements(state.messages, messages, indices) };
+            const messages = applyActiveToolUpdate(state.messages, event);
+            return messages === state.messages
+              ? state
+              : withActiveMessages(state, messages);
           });
           break;
         case "tool_end":
@@ -626,8 +726,9 @@ export function createEventsSlice({
             const toolStart = runtime.getToolStart(event.toolCallId);
             runtime.removeToolStart(event.toolCallId);
             const completedAt = new Date(envelope.ts).toISOString();
-            const existing = state.messages.some(
-              (message) => message.toolCallId === event.toolCallId,
+            const indices = getSessionToolMessagePositions(
+              state.messages,
+              event.toolCallId,
             );
             const completed = {
               id: event.toolCallId,
@@ -655,21 +756,30 @@ export function createEventsSlice({
               status: "complete" as const,
               isError: event.isError,
             } satisfies UiMessage;
-            return {
-              messages: existing
-                ? state.messages.map((message) =>
-                    message.toolCallId === event.toolCallId
-                      ? {
-                          ...message,
-                          ...completed,
-                          toolName: message.toolName ?? completed.toolName,
-                          toolArgs: message.toolArgs ?? completed.toolArgs,
-                          createdAt: message.createdAt || completed.createdAt,
-                        }
-                      : message,
-                  )
-                : [...state.messages, completed],
-            };
+            if (indices.length > 0) {
+              const next = state.messages.slice();
+              for (const index of indices) {
+                const message = next[index];
+                next[index] = {
+                  ...message,
+                  ...completed,
+                  toolName: message.toolName ?? completed.toolName,
+                  toolArgs: message.toolArgs ?? completed.toolArgs,
+                  createdAt: message.createdAt || completed.createdAt,
+                };
+              }
+              return withActiveMessages(
+                state,
+                registerSessionMessageReplacements(state.messages, next, indices),
+              );
+            }
+            return withActiveMessages(
+              state,
+              registerSessionMessageAppend(state.messages, [
+                ...state.messages,
+                completed,
+              ]),
+            );
           });
           break;
         case "tool_permission_request":
@@ -725,15 +835,16 @@ export function createEventsSlice({
                       }
                     : message,
               );
+            const nextMessages =
+              aborted || hasErrorMessage
+                ? messages
+                : [...messages, assistantErrorMessage(event.error)];
             return {
               isRunning: false,
               error: null,
               errorCode: null,
               errorRetriable: null,
-              messages:
-                aborted || hasErrorMessage
-                  ? messages
-                  : [...messages, assistantErrorMessage(event.error)],
+              ...withActiveMessages(state, nextMessages),
             };
           });
           break;
