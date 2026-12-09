@@ -334,6 +334,8 @@ export const IPC = {
     commandPaletteExecute: "loom/commandPalette/execute",
     logOpenFolder: "loom/log/openFolder",
     devtoolsToggle: "loom/devtools/toggle",
+    startupTimingMark: "loom/diagnostics/startupTimingMark",
+    startupTimingGet: "loom/diagnostics/startupTimingGet",
     composerPickFiles: "loom/composer/pickFiles",
     composerPickPhotos: "loom/composer/pickPhotos",
     composerImportFiles: "loom/composer/importFiles",

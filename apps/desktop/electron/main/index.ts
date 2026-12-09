@@ -771,7 +771,7 @@ const sidecarRuntime = createSidecarRuntime({
   currentNetworkProxy,
 });
 emitAgentEvent = sidecarRuntime.emitAgentEvent;
-const { startSidecar } = sidecarRuntime;
+const { prewarmSidecar, disposePrewarmedSidecar, startSidecar } = sidecarRuntime;
 
 const { startHost } = createHostRuntime({
   runtimeState,
@@ -816,6 +816,8 @@ runtimeLifecycle = createRuntimeLifecycle({
   logger,
   sendToRenderer,
   startHost,
+  prewarmSidecar,
+  disposePrewarmedSidecar,
   startSidecar,
   drainApprovedPlanExecutions,
   applyNetworkProxyFromAppSettings,
@@ -828,8 +830,15 @@ runtimeLifecycle = createRuntimeLifecycle({
   onBootSettings: (settings) => {
     mainState.bootSettings = settings;
   },
+  onPluginsRestored: () => {
+    if (applicationAppearanceState.appThemePreference.startsWith("plugin:")) {
+      applicationLifecycle?.applyAppThemePreference(
+        applicationAppearanceState.appThemePreference,
+      );
+    }
+  },
 });
-const { bootHostStatus, bootBackends } = runtimeLifecycle;
+const { bootHostStatus, bootBackends, whenPostBootSettled } = runtimeLifecycle;
 
 function registerIpc() {
   return registerIpcHandlers({
@@ -984,6 +993,9 @@ registerApplicationStartup({
   applyPluginLauncherShortcut,
   applyToggleWindowShortcut,
   ensureWindow,
+  waitForMenuRenderer: applicationLifecycle!.waitForMenuRenderer,
+  whenPostBootSettled,
+  isQuitting: () => mainState.quitting,
   bootHostStatus,
   flushPendingApplicationMenuCommands,
   invokeSessionCollaboration: sessionCollaboration.invoke,

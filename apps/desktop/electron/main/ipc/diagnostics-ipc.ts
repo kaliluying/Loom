@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { IPC } from "@loom/shared";
 import type { BrowserWindow } from "electron";
 import type { IpcRegistrar } from "./types";
+import { startupProfiler, type StartupTimingInput } from "../bootstrap/startup-profiler";
 
 export type DiagnosticsIpcDependencies = {
   registrar: IpcRegistrar;
@@ -12,6 +13,15 @@ export type DiagnosticsIpcDependencies = {
   isDeveloperMode: () => boolean;
   getMainWindow: () => BrowserWindow | null;
 };
+
+function isTimingItem(value: unknown): value is StartupTimingInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    (record.kind === "mark" || record.kind === "span") &&
+    typeof record.name === "string"
+  );
+}
 
 /** Register developer diagnostics and log navigation channels. */
 export function registerDiagnosticsIpc({
@@ -42,5 +52,22 @@ export function registerDiagnosticsIpc({
     if (open) contents.openDevTools({ mode: "detach" });
     else contents.closeDevTools();
     return { open };
+  });
+
+  handle(IPC.invoke.startupTimingMark, async (input: unknown) => {
+    if (Array.isArray(input)) {
+      const validItems = input.slice(0, 64).filter(isTimingItem);
+      const recorded = startupProfiler.recordRendererBatch(validItems);
+      return { recorded };
+    }
+    if (isTimingItem(input)) {
+      const recorded = startupProfiler.recordRendererTiming(input) ? 1 : 0;
+      return { recorded };
+    }
+    return { recorded: 0 };
+  });
+
+  handle(IPC.invoke.startupTimingGet, async () => {
+    return startupProfiler.snapshot();
   });
 }

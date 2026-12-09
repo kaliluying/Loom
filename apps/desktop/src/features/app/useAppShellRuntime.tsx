@@ -36,6 +36,11 @@ import {
   pluginWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
+import {
+  flushRendererStartupTimings,
+  markRendererStartup,
+  startRendererStartupSpan,
+} from "../../lib/startup-timing";
 import { useSidebarTransition } from "./useSidebarTransition";
 import { useStartupWatchdog } from "./useStartupWatchdog";
 import { useTraySessions } from "./useTraySessions";
@@ -978,24 +983,42 @@ export function useAppShellRuntime() {
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const minMs = reduceMotion ? 0 : 420;
-    const exitMs = reduceMotion ? 0 : 280;
+    // Start exiting as soon as bootstrap publishes `ready`; `exitMs` matches
+    // `--motion-duration-fast` on `.startup-splash.is-exiting`.
+    const minMs = 0;
+    const exitMs = reduceMotion ? 0 : 150;
     const wait = Math.max(
       0,
       minMs - (performance.now() - splashStartedAt.current),
     );
+    const endSplashWait = startRendererStartupSpan("renderer.splashWait", {
+      configuredMinMs: minMs,
+      scheduledWaitMs: Math.round(wait),
+    });
 
     let cancelled = false;
     let endTimer: number | undefined;
     const startTimer = window.setTimeout(() => {
       if (cancelled) return;
+      endSplashWait();
       if (exitMs === 0) {
         setSplashPhase("done");
+        markRendererStartup("renderer.splashDone");
+        flushRendererStartupTimings(true);
         return;
       }
+      const endSplashExit = startRendererStartupSpan("renderer.splashExit", {
+        configuredExitMs: exitMs,
+      });
+      markRendererStartup("renderer.splashExitStart");
       setSplashPhase("exiting");
       endTimer = window.setTimeout(() => {
-        if (!cancelled) setSplashPhase("done");
+        if (!cancelled) {
+          endSplashExit();
+          setSplashPhase("done");
+          markRendererStartup("renderer.splashDone");
+          flushRendererStartupTimings(true);
+        }
       }, exitMs);
     }, wait);
 

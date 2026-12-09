@@ -697,6 +697,11 @@ export class PythonHostClient {
     this.client = new HostControl(
       targetFor(options.socketPath),
       grpc.credentials.createInsecure(),
+      {
+        // Local Unix domain socket reconnects must not stall for gRPC's default 1s backoff.
+        "grpc.initial_reconnect_backoff_ms": 25,
+        "grpc.max_reconnect_backoff_ms": 500,
+      },
     ) as unknown as HostStub;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 5_000;
     this.callTimeoutMs = options.callTimeoutMs ?? 60_000;

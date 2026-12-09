@@ -35,6 +35,7 @@ import {
   ensureCrashDumpsDirectory,
   reportPreviousCrashDumps,
 } from "../crash-report";
+import { startupProfiler } from "./startup-profiler";
 
 type IpcInvoker = (
   channel: string,
@@ -92,6 +93,9 @@ export type StartupDependencies = {
   applyPluginLauncherShortcut: (keybindings?: KeybindingOverrides) => void;
   applyToggleWindowShortcut: (keybindings?: KeybindingOverrides) => void;
   ensureWindow: () => Promise<boolean>;
+  waitForMenuRenderer?: (window: BrowserWindow) => Promise<boolean>;
+  whenPostBootSettled?: () => Promise<void>;
+  isQuitting?: () => boolean;
   bootHostStatus: (bootError: unknown) => unknown;
   flushPendingApplicationMenuCommands: () => void;
   getSidecar?: () => unknown;
@@ -153,6 +157,9 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       applyPluginLauncherShortcut,
       applyToggleWindowShortcut,
       ensureWindow,
+      waitForMenuRenderer,
+      whenPostBootSettled,
+      isQuitting,
       bootHostStatus,
       flushPendingApplicationMenuCommands,
     } = deps;
@@ -161,6 +168,22 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // create a window, a tray, or a child process on top of the running app.
     if (!hasSingleInstanceLock) return;
     applyDevelopmentBranding();
+    startupProfiler.setIsPackaged(app.isPackaged);
+    startupProfiler.mark("main.appWhenReady");
+    const emitProfileReport = (report: ReturnType<typeof startupProfiler.snapshot>) => {
+      logger.app("lifecycle", "info", "startup timing summary", {
+        event: "startup.timing",
+        data: report,
+      });
+      if (process.env.LOOM_STARTUP_PROFILE === "1") {
+        console.log("STARTUP_PROFILE", JSON.stringify(report));
+      }
+      if (process.env.LOOM_STARTUP_PROFILE_QUIT === "1") {
+        setTimeout(() => app.quit(), 50);
+      }
+    };
+    startupProfiler.onFinalize(emitProfileReport);
+    const endPreBootSetup = startupProfiler.startSpan("main.preBootSetup");
 
     // A Chromium-process crash from a previous run left a minidump, and nothing
     // else would ever mention it. Report one durable line per new dump set,
@@ -201,10 +224,6 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       dispatch: dispatchApplicationMenuCommand,
       dispatchNative: dispatchNativeMenuAction,
     });
-    // Start the retained launcher as soon as Electron is ready. It can load in
-    // parallel with host/plugin boot, so the first post-boot Option+Space does
-    // not race the renderer allocation just because backend startup was slow.
-    prewarmPluginLauncher();
     const invokeIpc = registerIpc();
     state.agentHostBridge = createAgentHostBridge({
       invoke: invokeIpc,
@@ -228,14 +247,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     });
     state.desktopControl = control;
     plugins.setServices({ desktopControl: control });
-    // Load the bundled model snapshot at startup without blocking the first
-    // window. Startup neither fetches nor rewrites the catalog; the snapshot
-    // is refreshed on demand from Settings (see models-dev-catalog / the
-    // 13-model-catalog-and-selection spec).
-    void modelsDevCatalog.ensureLoaded();
+    endPreBootSetup();
     let bootError: unknown = null;
     try {
-      await bootBackends();
+      await startupProfiler.span("main.bootBackends", () => bootBackends());
     } catch (error) {
       bootError = error;
       logger.app("runtime", "error", "backend boot failed", {
@@ -260,6 +275,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         });
       });
     }
+    const endApplyBootSettings = startupProfiler.startSpan("main.applyBootSettings");
     const host = getHost();
     if (host) {
       try {
@@ -294,7 +310,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       applyPluginLauncherShortcut();
       applyToggleWindowShortcut();
     }
+    endApplyBootSettings();
+    const endEnsureWindow = startupProfiler.startSpan("main.ensureWindow");
     await ensureWindow();
+    endEnsureWindow();
     if (process.env.LOOM_MCP_CONTROL === "1") {
       try {
         state.mcpControl = new McpControlServer({
@@ -317,13 +336,51 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       }
     }
     // createWindow awaits the initial load (loadFile resolves on
-    // did-finish-load), so the page is up; give React a beat to mount its
-    // event subscriptions before pushing the boot outcome.
-    setTimeout(() => {
+    // did-finish-load), so push the boot outcome as soon as the renderer
+    // signals readiness — with a 300ms backstop so a failed bootstrap still
+    // receives the status banner promptly.
+    const mainWin = getMainWindow();
+    const hostStatusFallback = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 300);
+      timer.unref?.();
+    });
+    const hostStatusGate =
+      mainWin && !mainWin.isDestroyed() && waitForMenuRenderer
+        ? Promise.race([waitForMenuRenderer(mainWin).then(() => undefined), hostStatusFallback])
+        : hostStatusFallback;
+    void hostStatusGate.then(() => {
+      startupProfiler.mark("main.hostStatusPush");
       sendToRenderer(IPC.event.hostStatus, bootHostStatus(bootError));
       state.applicationBooted = true;
       flushPendingApplicationMenuCommands();
-    }, 300);
+      if (isQuitting?.()) return;
+      // Defer background warm-ups (5.6MB model catalog parse + hidden launcher
+      // BrowserWindow) until the main shell is up so they never contend with
+      // first paint or host boot.
+      const deferWarmupTimer = setTimeout(() => {
+        if (isQuitting?.()) return;
+        const endModelsDevCatalog = startupProfiler.startSpan("main.modelsDevCatalog");
+        void modelsDevCatalog.ensureLoaded().then(
+          (loaded) => {
+            endModelsDevCatalog({ loaded });
+          },
+          () => {
+            endModelsDevCatalog({ failed: true });
+          },
+        );
+        prewarmPluginLauncher();
+      }, 250);
+      deferWarmupTimer.unref?.();
+    });
+
+    // Fallback finalization in case the renderer splash never completes
+    // (e.g., headless boot error or early exit).
+    const profileFallbackTimer = setTimeout(() => {
+      if (!startupProfiler.isFinalized()) {
+        startupProfiler.finalize();
+      }
+    }, 15_000);
+    profileFallbackTimer.unref?.();
 
     // Headless boot probe for automated e2e (scripts/e2e-electron-boot.mjs):
     // verifies the preload bridge, IPC round-trips, and Ctrl+R guard, then quits.
@@ -331,6 +388,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       setTimeout(() => {
         void (async () => {
           try {
+            await whenPostBootSettled?.();
             const window = getMainWindow();
             const probe = await window!.webContents.executeJavaScript(
               `(async () => {

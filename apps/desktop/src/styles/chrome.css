@@ -44,11 +44,11 @@
 :root[data-platform="darwin"] .app-shell.is-booting:has(.startup-splash.is-exiting)
   > :not(.startup-splash) {
   opacity: 1;
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .startup-splash.is-exiting {
-  animation: startup-splash-out var(--motion-duration-normal) var(--motion-ease-in) both;
+  animation: startup-splash-out var(--motion-duration-fast) var(--motion-ease-in) both;
   pointer-events: none;
 }
 

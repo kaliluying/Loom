@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { assertLinuxGlibcSupported } from "./linux-glibc.ts";
 import { PythonHostClient } from "./python-host-client.ts";
 import { getModuleDirectory } from "./module-path.ts";
+import { startupProfiler } from "./bootstrap/startup-profiler.ts";
 
 export type ProcessExitHandler = (info: {
   code: number | null;
@@ -20,7 +21,7 @@ type PythonHostProcessOptions = {
   onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
 };
 
-type PythonHostChild = ChildProcessByStdio<Writable, null, Readable>;
+type PythonHostChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
 function resolvePythonHostRoot(): string {
   const moduleDirectory = getModuleDirectory(import.meta.url);
@@ -77,6 +78,49 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
       clearTimeout(timer);
       resolve();
     });
+  });
+}
+
+function waitForReadySignal(child: PythonHostChild, fallbackTimeoutMs: number): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.reject(
+      new Error(`Python Host exited before ready (code=${child.exitCode}, signal=${child.signalCode})`),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    let buffer = "";
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout.off("data", onData);
+      child.off("exit", onExit);
+      child.off("error", onError);
+      // Keep draining stdout so the child never blocks on a full pipe.
+      child.stdout.resume();
+      if (error) reject(error);
+      else resolve();
+    };
+    const onData = (chunk: string) => {
+      buffer += chunk;
+      if (/(?:^|\r?\n)READY\r?\n/.test(buffer)) {
+        finish();
+      } else if (buffer.length > 4096) {
+        buffer = buffer.slice(-256);
+      }
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      finish(new Error(`Python Host exited before ready (code=${code}, signal=${signal})`));
+    };
+    const onError = (error: Error) => {
+      finish(error);
+    };
+    const timer = setTimeout(() => finish(), fallbackTimeoutMs);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", onData);
+    child.once("exit", onExit);
+    child.once("error", onError);
   });
 }
 
@@ -138,13 +182,14 @@ export class PythonHostProcess {
       pythonEnv.VIRTUAL_ENV = dirname(binDir);
       pythonEnv.PATH = `${binDir}:${pythonEnv.PATH || ""}`;
     }
+    const endSpawnToConnect = startupProfiler.startSpan("host.pythonSpawnToConnect");
     const child = spawn(
       pythonBin,
       ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
       {
         cwd: root,
         env: pythonEnv,
-        stdio: ["pipe", "ignore", "pipe"],
+        stdio: ["pipe", "pipe", "pipe"],
       },
     );
     this.child = child;
@@ -173,10 +218,15 @@ export class PythonHostProcess {
     child.stdin.write(`${authToken}\n`);
     child.stdin.end();
 
+    const readyPromise = waitForReadySignal(child, 1_500);
     const client = new PythonHostClient({ socketPath, authToken, connectTimeoutMs: 10_000 });
     try {
+      await readyPromise;
       await client.connect();
-      const { capabilities } = await client.handshake("electron-main", "loom-python-host");
+      endSpawnToConnect();
+      const { capabilities } = await startupProfiler.span("host.handshake", () =>
+        client.handshake("electron-main", "loom-python-host"),
+      );
       const missing = ["turn.durable-prompt", "sessions.history-window"]
         .filter((capability) => !capabilities?.includes(capability));
       if (missing.length) {
@@ -185,6 +235,7 @@ export class PythonHostProcess {
       this.client = client;
       return client;
     } catch (error) {
+      endSpawnToConnect({ failed: true });
       client.close();
       await this.dispose();
       throw error;

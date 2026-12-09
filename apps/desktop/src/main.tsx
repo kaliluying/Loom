@@ -9,7 +9,10 @@ import App from "./App";
 import { ErrorBoundary, RoutePending } from "./features/app/chrome";
 import { initLanguageSync } from "./lib/app-language";
 import { installScrollbarReveal } from "./lib/scrollbar-reveal";
+import { markRendererStartup, startRendererStartupSpan } from "./lib/startup-timing";
 import "./styles/globals.css";
+
+markRendererStartup("renderer.scriptStart");
 
 const rendererSurface = new URLSearchParams(window.location.search).get("surface");
 if (rendererSurface) document.documentElement.dataset.surface = rendererSurface;
@@ -71,6 +74,7 @@ const PluginLauncher = React.lazy(() =>
 
 async function startRenderer(): Promise<void> {
   const root = ReactDOM.createRoot(rootContainer);
+  const endI18nEnInit = startRendererStartupSpan("renderer.i18nEnInit");
   await i18n.use(initReactI18next).init({
     lng: "en",
     fallbackLng: "en",
@@ -83,15 +87,19 @@ async function startRenderer(): Promise<void> {
     },
     interpolation: { escapeValue: false },
   });
+  endI18nEnInit();
   document.documentElement.lang = "en";
   root.render(
     <React.StrictMode>
       <RoutePending />
     </React.StrictMode>,
   );
+  const endLanguageSync = startRendererStartupSpan("renderer.languageSync");
   await initLanguageSync();
+  endLanguageSync();
 
   try {
+    markRendererStartup("renderer.reactMount");
     root.render(
       <React.StrictMode>
         <React.Suspense fallback={<RoutePending />}>

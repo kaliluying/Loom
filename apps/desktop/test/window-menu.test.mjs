@@ -68,8 +68,8 @@ test("macOS installs a standard application menu before window creation", () => 
     /installApplicationMenu\(\{\s+locale: app\.getLocale\(\),\s+dispatch: dispatchApplicationMenuCommand,\s+dispatchNative: dispatchNativeMenuAction,\s+\}\);/,
   );
   assert.ok(
-    mainSource.indexOf("prewarmPluginLauncher();") < mainSource.indexOf("registerIpc();"),
-    "launcher warm-up should start before IPC registration completes",
+    mainSource.indexOf("registerIpc();") < mainSource.indexOf("prewarmPluginLauncher();"),
+    "launcher warm-up should wait until after IPC registration and main window startup",
   );
 });
 

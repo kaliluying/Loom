@@ -14,6 +14,7 @@ import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { WindowLifecycleState } from "./window";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
+import { startupProfiler } from "./startup-profiler";
 
 export type LauncherState = {
   creationPromise: Promise<BrowserWindow> | null;
@@ -173,11 +174,18 @@ export function createLauncher({
   }
 
   function prewarmPluginLauncher(): void {
-    void createPluginLauncherWindow().catch((error) => {
-      logger.app("diagnostics", "warn", "plugin launcher warm-up failed", {
-        data: String(error),
-      });
-    });
+    const endPrewarm = startupProfiler.startSpan("main.pluginLauncherPrewarm");
+    void createPluginLauncherWindow().then(
+      () => {
+        endPrewarm();
+      },
+      (error) => {
+        endPrewarm({ failed: true });
+        logger.app("diagnostics", "warn", "plugin launcher warm-up failed", {
+          data: String(error),
+        });
+      },
+    );
   }
 
   async function showPluginLauncher(): Promise<void> {

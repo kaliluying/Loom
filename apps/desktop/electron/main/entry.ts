@@ -1,3 +1,5 @@
+import { startupProfiler } from "./bootstrap/startup-profiler";
+startupProfiler.mark("main.entry");
 import { app, BrowserWindow } from "electron";
 import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
 import { prepareStorage } from "./storage/bootstrap";
@@ -12,10 +14,13 @@ if (hasSingleInstanceLock) {
     window?.show();
     window?.focus();
   });
-  void prepareStorage(defaultDataDir, !singleInstanceRequired)
+  void startupProfiler
+    .span("main.prepareStorage", () =>
+      prepareStorage(defaultDataDir, !singleInstanceRequired),
+    )
     .then(() => {
       booted = true;
-      return import("./index");
+      return startupProfiler.span("main.importIndex", () => import("./index"));
     })
     .catch((error: unknown) => {
       console.error("Storage startup failed", error instanceof Error ? error.message : String(error));
