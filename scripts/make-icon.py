@@ -9,6 +9,7 @@ truth. This script preserves that file and emits:
   apps/desktop/build/icon.ico       - multi-size Windows application icon
   apps/desktop/build/icon.png       - 512px Windows/Linux package icon
   apps/desktop/build/tray-icon-mac.png - transparent macOS template icon
+  docs/public/readme/logo.png       - 512px README brand mark
 
 Run: python3 scripts/make-icon.py
 """
@@ -24,6 +25,7 @@ from PIL import Image, ImageChops, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "apps" / "desktop" / "build"
 SOURCE = BUILD / "icon_1024.png"
+README_LOGO = ROOT / "docs" / "public" / "readme" / "logo.png"
 
 BASE = 1024
 
@@ -54,7 +56,10 @@ def main() -> None:
         ],
     )
     package_icon = BUILD / "icon.png"
-    master.resize((512, 512), Image.LANCZOS).save(package_icon)
+    icon_512 = master.resize((512, 512), Image.LANCZOS)
+    icon_512.save(package_icon, optimize=True)
+    README_LOGO.parent.mkdir(parents=True, exist_ok=True)
+    icon_512.save(README_LOGO, optimize=True)
 
     # macOS menu bar icons are template images: the opaque pixels are tinted
     # by the system. The application icon has an opaque rounded tile, so using
@@ -120,6 +125,7 @@ def main() -> None:
         print(f"used {SOURCE}")
         print(f"wrote {windows_icon}")
         print(f"wrote {package_icon}")
+        print(f"wrote {README_LOGO}")
         print(f"wrote {tray_icon_mac_path}")
         print("skipped icon.icns (iconutil is unavailable)")
         return
@@ -132,6 +138,7 @@ def main() -> None:
     print(f"used {SOURCE}")
     print(f"wrote {windows_icon}")
     print(f"wrote {package_icon}")
+    print(f"wrote {README_LOGO}")
     print(f"wrote {tray_icon_mac_path}")
     print(f"wrote {icns}")
 
