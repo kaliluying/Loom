@@ -57,32 +57,50 @@ def main() -> None:
     master.resize((512, 512), Image.LANCZOS).save(package_icon)
 
     # macOS menu bar icons are template images: the opaque pixels are tinted
-    # by the system. The application icon has an opaque light tile, so using
-    # it directly would turn that tile into the tray silhouette. Derive the
-    # dark PI mark as a transparent, monochrome image instead.
-    tray_icon = master.convert("L")
-    tray_alpha = ImageChops.multiply(
-        tray_icon.point(
-            lambda luminance: max(0, min(255, (160 - luminance) * 255 // 80))
-        ),
-        master.getchannel("A"),
-    )
-    # The source artwork also contains a soft outline around its light app
-    # tile. Keep the known PI mark area so that outline cannot leak into the
-    # menu bar template silhouette.
+    # by the system. The application icon has an opaque rounded tile, so using
+    # it directly would turn that tile into the tray silhouette. Detect whether
+    # the tile is dark or light and derive the foreground Loom mark as a
+    # transparent, monochrome template image instead.
+    tray_luma = master.convert("L")
+    tile_sample = sum(
+        tray_luma.getpixel(pt)
+        for pt in ((180, 180), (844, 180), (180, 844), (844, 844))
+    ) / 4
+    if tile_sample < 128:
+        # Dark tile + light foreground mark
+        tray_alpha = ImageChops.multiply(
+            tray_luma.point(
+                lambda luminance: max(0, min(255, (luminance - 80) * 255 // 70))
+            ),
+            master.getchannel("A"),
+        )
+    else:
+        # Light tile + dark foreground mark
+        tray_alpha = ImageChops.multiply(
+            tray_luma.point(
+                lambda luminance: max(0, min(255, (160 - luminance) * 255 // 80))
+            ),
+            master.getchannel("A"),
+        )
+    # Clip to the inner mark safe zone so subtle tile rim highlights/outlines
+    # never leak into the menu bar template silhouette.
     mark_clip = Image.new("L", master.size, 0)
     mark_draw = ImageDraw.Draw(mark_clip)
-    mark_draw.rectangle((120, 115, 850, 800), fill=255)
-    mark_draw.rectangle((120, 115, 250, 250), fill=0)
+    mark_draw.rectangle((210, 210, 814, 814), fill=255)
     tray_alpha = ImageChops.multiply(tray_alpha, mark_clip)
     tray_icon_mac = Image.new("RGBA", master.size, (0, 0, 0, 0))
     tray_icon_mac.putalpha(tray_alpha)
     mark_bounds = tray_alpha.getbbox()
     if mark_bounds is None:
-        raise ValueError("canonical logo does not contain a dark PI mark")
-    mark = tray_icon_mac.crop(mark_bounds).resize((768, 768), Image.LANCZOS)
+        raise ValueError("canonical logo does not contain a foreground mark")
+    crop = tray_icon_mac.crop(mark_bounds)
+    # Preserve aspect ratio cleanly inside a 768x768 box centered in 1024x1024.
+    scale = 768 / max(crop.width, crop.height)
+    target_w = max(1, round(crop.width * scale))
+    target_h = max(1, round(crop.height * scale))
+    mark = crop.resize((target_w, target_h), Image.LANCZOS)
     tray_icon_mac = Image.new("RGBA", master.size, (0, 0, 0, 0))
-    tray_icon_mac.paste(mark, (128, 128), mark)
+    tray_icon_mac.paste(mark, ((BASE - target_w) // 2, (BASE - target_h) // 2), mark)
     tray_icon_mac_path = BUILD / "tray-icon-mac.png"
     tray_icon_mac.save(tray_icon_mac_path)
 
@@ -110,6 +128,7 @@ def main() -> None:
     subprocess.run(
         [iconutil, "-c", "icns", str(iconset), "-o", str(icns)], check=True
     )
+    shutil.rmtree(iconset, ignore_errors=True)
     print(f"used {SOURCE}")
     print(f"wrote {windows_icon}")
     print(f"wrote {package_icon}")
