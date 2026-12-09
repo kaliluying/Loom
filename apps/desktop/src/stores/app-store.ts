@@ -32,6 +32,11 @@ import {
 } from "../lib/plan-mode-state";
 import { settleBootstrapRequests } from "../lib/bootstrap-result";
 import {
+  flushRendererStartupTimings,
+  markRendererStartup,
+  startRendererStartupSpan,
+} from "../lib/startup-timing";
+import {
   createSessionRuntime,
   type SessionRuntime,
 } from "./runtime/session-runtime";
@@ -240,7 +245,10 @@ export const useAppStore = create<AppState>((set, get) => {
     // without touching the store.
     const generation = ++bootstrapGeneration;
     let recoveredSettings: AppSettings | undefined;
+    markRendererStartup("renderer.bootstrapStart");
+    const endBootstrapTotal = startRendererStartupSpan("renderer.bootstrap");
     try {
+      const endBootstrapSnapshot = startRendererStartupSpan("renderer.bootstrapSnapshot");
       const settingsRequest = api.getSettings().then(async (settingsRaw) => {
         let settings = settingsRaw
           ? {
@@ -282,8 +290,10 @@ export const useAppStore = create<AppState>((set, get) => {
         settingsRequest,
         snapshotRequest,
       );
+      endBootstrapSnapshot();
       recoveredSettings = bootstrapResult.settings;
       if (!bootstrapResult.ok) {
+        endBootstrapTotal({ failed: true });
         throw bootstrapResult.error;
       }
       const settings = bootstrapResult.settings;
@@ -304,25 +314,7 @@ export const useAppStore = create<AppState>((set, get) => {
           errorCode: "PROTOCOL_MISMATCH",
         });
       }
-      const cachedProviderModels = Object.fromEntries(
-        (
-          await Promise.all(
-            (providers?.providers ?? []).map(async (provider) => {
-              try {
-                const cached = await api.listProviderModels({
-                  providerId: provider.id,
-                  source: "cache",
-                });
-                return (cached?.models?.length ?? 0) > 0
-                  ? ([provider.id, cached.models] as const)
-                  : null;
-              } catch {
-                return null;
-              }
-            }),
-          )
-        ).filter((entry): entry is readonly [string, ModelInfo[]] => entry !== null),
-      );
+      const providerList = providers?.providers ?? [];
       const currentWorkspace = project.workspace
         ? withProjectDisplayName(project.workspace, get().projectMeta)
         : null;
@@ -363,6 +355,13 @@ export const useAppStore = create<AppState>((set, get) => {
         planningStates[proposal.sessionId] = "awaiting_approval";
       }
       if (generation !== bootstrapGeneration) return;
+      endBootstrapTotal({
+        sessions: hydratedSessions.length,
+        providers: providers.providers.length,
+        plugins: plugins.plugins.length,
+      });
+      markRendererStartup("renderer.ready");
+      flushRendererStartupTimings(false);
       set((state) => ({
         ready: true,
         version,
@@ -375,7 +374,6 @@ export const useAppStore = create<AppState>((set, get) => {
           ...state.runningSessions,
         },
         providers: providers.providers,
-        providerModels: cachedProviderModels,
         workspace: currentWorkspace,
         activeProjectPath: currentWorkspace?.path,
         openProjectPaths,
@@ -389,6 +387,47 @@ export const useAppStore = create<AppState>((set, get) => {
         unreadNotificationCount: notifications.unreadCount,
         sessionOutcomes: latestSessionOutcomes(notifications.notifications),
       }));
+
+      // Hydrate cached provider models in the background after the shell is
+      // ready so multi-provider accounts never hold back first paint.
+      if (providerList.length > 0) {
+        const endProviderModels = startRendererStartupSpan("renderer.bootstrapProviderModels", {
+          providerCount: providerList.length,
+        });
+        void Promise.all(
+          providerList.map(async (provider) => {
+            try {
+              const cached = await api.listProviderModels({
+                providerId: provider.id,
+                source: "cache",
+              });
+              return (cached?.models?.length ?? 0) > 0
+                ? ([provider.id, cached.models] as const)
+                : null;
+            } catch {
+              return null;
+            }
+          }),
+        ).then((entries) => {
+          endProviderModels();
+          if (generation !== bootstrapGeneration) return;
+          const cachedProviderModels = Object.fromEntries(
+            entries.filter(
+              (entry): entry is readonly [string, ModelInfo[]] => entry !== null,
+            ),
+          );
+          if (Object.keys(cachedProviderModels).length === 0) return;
+          set((state) => {
+            const next = { ...state.providerModels };
+            for (const [providerId, models] of Object.entries(cachedProviderModels)) {
+              if (!next[providerId] || next[providerId].length === 0) {
+                next[providerId] = models;
+              }
+            }
+            return { providerModels: next };
+          });
+        });
+      }
 
       // The artifact's surface depends on which plugin views are launchable, and
       // the launcher list is only read after `ready`. Resolve it before the

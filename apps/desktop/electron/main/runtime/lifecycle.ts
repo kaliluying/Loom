@@ -21,6 +21,7 @@ import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
 import { RuntimeSupervisor } from "@loom/host-runtime";
+import { startupProfiler } from "../bootstrap/startup-profiler";
 
 type RestartKind = "host" | "sidecar";
 export type RuntimeLifecycleDependencies = {
@@ -29,7 +30,9 @@ export type RuntimeLifecycleDependencies = {
   logger: Logger;
   sendToRenderer: (channel: string, payload: unknown) => void;
   startHost: () => Promise<void>;
-  startSidecar: () => Promise<void>;
+  prewarmSidecar?: () => void;
+  disposePrewarmedSidecar?: () => Promise<void>;
+  startSidecar: (bootSettings?: Record<string, unknown> | null) => Promise<void>;
   drainApprovedPlanExecutions: () => Promise<void>;
   applyNetworkProxyFromAppSettings: (settings: unknown) => Promise<unknown>;
   plugins: PluginRuntime;
@@ -46,6 +49,7 @@ export type RuntimeLifecycleDependencies = {
    */
   getDisplayLocale: () => string;
   onBootSettings?: (settings: Record<string, unknown>) => void;
+  onPluginsRestored?: () => void;
 };
 
 export function createRuntimeLifecycle({
@@ -54,6 +58,8 @@ export function createRuntimeLifecycle({
   logger,
   sendToRenderer,
   startHost,
+  prewarmSidecar,
+  disposePrewarmedSidecar,
   startSidecar,
   drainApprovedPlanExecutions,
   applyNetworkProxyFromAppSettings,
@@ -64,13 +70,16 @@ export function createRuntimeLifecycle({
   isQuitting,
   getDisplayLocale,
   onBootSettings,
+  onPluginsRestored,
 }: RuntimeLifecycleDependencies): {
   superviseRestart: (kind: RestartKind) => Promise<void>;
   bootHostStatus: (bootError: unknown) => HostStatusEvent;
   runtimeArch: () => ReturnType<typeof detectRuntimeArch>;
   bootBackends: () => Promise<void>;
+  whenPostBootSettled: () => Promise<void>;
 } {
   let runtimeArchCache: ReturnType<typeof detectRuntimeArch> | null = null;
+  let postBootPromise: Promise<void> = Promise.resolve();
 
   /**
    * Fatal boot refusals a restart can never fix (D380): the schema check comes
@@ -222,21 +231,15 @@ export function createRuntimeLifecycle({
     logger.app("lifecycle", "info", "app boot " + APP_NAME + " " + APP_VERSION, {
       data: { protocolVersion: PROTOCOL_VERSION },
     });
-    await startHost();
-    // Plugin rows are resolved in the host, so the app language is pushed once
-    // the process answers. The startup sequence re-applies it with the stored
-    // settings; this keeps a host that boots without that write honest.
-    await syncPluginDisplayLocale(runtimeState.host, getDisplayLocale());
+    // Spawn the agent sidecar process concurrently with the Python Host so V8
+    // cold-start overlaps host boot instead of adding serially afterward.
+    prewarmSidecar?.();
     try {
-      const stored = await runtimeState.host!.call("settings.get");
-      await applyNetworkProxyFromAppSettings(stored);
-      if (stored && typeof stored === "object" && !Array.isArray(stored)) {
-        onBootSettings?.(stored as Record<string, unknown>);
-      }
-    } catch {
-      await applyNetworkProxyFromAppSettings({ mode: "system" });
+      await startupProfiler.span("backend.startHost", () => startHost());
+    } catch (error) {
+      await disposePrewarmedSidecar?.();
+      throw error;
     }
-    await startSidecar();
 
     // Keep plugin host services wired to live workspace / app metadata.
     plugins.setServices({
@@ -250,64 +253,120 @@ export function createRuntimeLifecycle({
       },
       getAppVersion: () => APP_VERSION,
     });
-    try {
-      const workspace = await runtimeState.host!.call<{
-        workspace: { path?: string } | null;
-      }>("workspace.get");
-      setCurrentWorkspacePath(workspace.workspace?.path ?? null);
-    } catch {
-      setCurrentWorkspacePath(null);
-    }
 
-    // Restore enabled plugins concurrently while waiting for every plugin to settle
-    // before notifying the renderer.
-    try {
-      const listed = await runtimeState.host!.call<{ plugins?: PluginSummary[] }>("plugins.list");
-      rememberPluginScopes(listed.plugins ?? []);
-      const toRestore = (listed.plugins ?? []).filter(
-        (plugin): plugin is PluginSummary & { path: string } =>
-          Boolean(plugin.enabled && plugin.path),
-      );
-      await Promise.allSettled(
-        toRestore.map(async (plugin) => {
-          try {
-            await plugins.loadFromPath(plugin.path, plugin.permissions ?? [], {
-              development: plugin.source === "dev",
-            });
-            // Dev plugins keep hot reload across restarts: the folder was picked
-            // once, and the edit loop should not have to pick it again.
-            if (plugin.source === "dev") plugins.watchDevPlugin(plugin.id);
-            logger.app("plugin", "info", "plugin restored", {
-              pluginId: plugin.id,
-            });
-          } catch (error) {
-            logger.app("plugin", "error", "plugin restore failed", {
-              pluginId: plugin.id,
-              data: String(error),
-            });
+    // Run independent host bootstrap reads concurrently once the host answers.
+    let storedSettings: Record<string, unknown> | null = null;
+    await Promise.all([
+      startupProfiler.span("backend.syncLocale", () =>
+        syncPluginDisplayLocale(runtimeState.host, getDisplayLocale()),
+      ),
+      startupProfiler.span("backend.settingsAndProxy", async () => {
+        try {
+          const stored = await runtimeState.host!.call("settings.get");
+          await applyNetworkProxyFromAppSettings(stored);
+          if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+            storedSettings = stored as Record<string, unknown>;
+            onBootSettings?.(storedSettings);
           }
-        }),
-      );
-      // Renderer-side plugin surfaces — the Extensions page and every plugin
-      // `renderer` module — re-read the plugin list only when this event
-      // arrives, and the window has already fetched the list by now. Without it
-      // a restored plugin keeps no renderer UI until something else changes.
-      sendToRenderer(IPC.event.pluginChanged, { reason: "restore" });
-    } catch (error) {
-      logger.app("plugin", "error", "plugin list failed", {
-        data: String(error),
-      });
-    }
-
-    // The user's MCP servers are only registered here; each one connects the
-    // first time a session that can see it is assembled.
-    await refreshUserMcp();
-    await drainApprovedPlanExecutions().catch((error) =>
-      logger.app("runtime", "warn", "queued approved plan drain failed", {
-        data: String(error),
+        } catch {
+          await applyNetworkProxyFromAppSettings({ mode: "system" });
+        }
       }),
+      startupProfiler.span("backend.workspaceGet", async () => {
+        try {
+          const workspace = await runtimeState.host!.call<{
+            workspace: { path?: string } | null;
+          }>("workspace.get");
+          setCurrentWorkspacePath(workspace.workspace?.path ?? null);
+        } catch {
+          setCurrentWorkspacePath(null);
+        }
+      }),
+    ]);
+
+    // Configure the prewarmed sidecar (already booted in parallel with the host).
+    await startupProfiler.span("backend.startSidecar", () =>
+      startSidecar(storedSettings),
     );
+
+    // Restore plugins, register user MCP definitions, and drain queued approved
+    // plans in the background so the main window can open immediately.
+    postBootPromise = (async () => {
+      const endPluginsRestore = startupProfiler.startSpan("backend.pluginsRestore");
+      let restoredCount = 0;
+      const pluginsTask = (async () => {
+        try {
+          const listed = await startupProfiler.span("backend.pluginsList", () =>
+            runtimeState.host!.call<{ plugins?: PluginSummary[] }>("plugins.list"),
+          );
+          rememberPluginScopes(listed.plugins ?? []);
+          const toRestore = (listed.plugins ?? []).filter(
+            (plugin): plugin is PluginSummary & { path: string } =>
+              Boolean(plugin.enabled && plugin.path),
+          );
+          restoredCount = toRestore.length;
+          await Promise.allSettled(
+            toRestore.map(async (plugin) => {
+              const endPluginLoad = startupProfiler.startSpan(`backend.plugin:${plugin.id}`);
+              try {
+                await plugins.loadFromPath(plugin.path, plugin.permissions ?? [], {
+                  development: plugin.source === "dev",
+                });
+                // Dev plugins keep hot reload across restarts: the folder was picked
+                // once, and the edit loop should not have to pick it again.
+                if (plugin.source === "dev") plugins.watchDevPlugin(plugin.id);
+                endPluginLoad();
+                logger.app("plugin", "info", "plugin restored", {
+                  pluginId: plugin.id,
+                });
+              } catch (error) {
+                endPluginLoad({ failed: true });
+                logger.app("plugin", "error", "plugin restore failed", {
+                  pluginId: plugin.id,
+                  data: String(error),
+                });
+              }
+            }),
+          );
+          // Notify renderer-side plugin surfaces and re-sync plugin themes once
+          // restored plugins have registered their contributions.
+          onPluginsRestored?.();
+          sendToRenderer(IPC.event.pluginChanged, { reason: "restore" });
+          endPluginsRestore({ count: restoredCount });
+        } catch (error) {
+          endPluginsRestore({ count: restoredCount, failed: true });
+          logger.app("plugin", "error", "plugin list failed", {
+            data: String(error),
+          });
+        }
+      })();
+
+      // The user's MCP servers are only registered here; each one connects the
+      // first time a session that can see it is assembled.
+      const mcpTask = startupProfiler.span("backend.refreshUserMcp", () =>
+        refreshUserMcp().catch((error) =>
+          logger.app("runtime", "warn", "user MCP refresh failed", {
+            data: String(error),
+          }),
+        ),
+      );
+      const plansTask = startupProfiler.span("backend.drainPlans", () =>
+        drainApprovedPlanExecutions().catch((error) =>
+          logger.app("runtime", "warn", "queued approved plan drain failed", {
+            data: String(error),
+          }),
+        ),
+      );
+
+      await Promise.allSettled([pluginsTask, mcpTask, plansTask]);
+    })();
   };
 
-  return { superviseRestart, bootHostStatus, runtimeArch, bootBackends };
+  return {
+    superviseRestart,
+    bootHostStatus,
+    runtimeArch,
+    bootBackends,
+    whenPostBootSettled: () => postBootPromise,
+  };
 }

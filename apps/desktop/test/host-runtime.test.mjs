@@ -12,7 +12,7 @@ const serverSource = await readFile(
 );
 
 test("Python Host receives its authentication token through private stdin", () => {
-  assert.match(processSource, /stdio: \["pipe", "ignore", "pipe"\]/);
+  assert.match(processSource, /stdio: \["pipe", "pipe", "pipe"\]/);
   assert.match(processSource, /child\.stdin\.write\(`\$\{authToken\}\\n`\)/);
   assert.match(serverSource, /x-pi-host-token/);
   assert.match(serverSource, /StatusCode\.UNAUTHENTICATED/);

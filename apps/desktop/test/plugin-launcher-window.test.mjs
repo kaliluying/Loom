@@ -30,8 +30,8 @@ test("global plugin launcher is a centered frameless cross-platform utility wind
   );
   assert.match(main, /function prewarmPluginLauncher\(\): void/);
   assert.ok(
-    main.indexOf("prewarmPluginLauncher();") < main.indexOf("await bootBackends();"),
-    "launcher warm-up should start before backend boot",
+    main.indexOf("await ensureWindow();") < main.indexOf("prewarmPluginLauncher();"),
+    "launcher warm-up should be deferred until after the main window is created so it never contends with first paint",
   );
   assert.doesNotMatch(main, /await ensureWindow\(\);\s+prewarmPluginLauncher\(\)/);
   assert.match(main, /window\.show\(\);\s+\/\/ `show\(\)` already activates and focuses a macOS panel\./);

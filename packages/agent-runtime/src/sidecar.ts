@@ -30,6 +30,7 @@ import { matchesExpectedTurnId } from "./turn-target.js";
 import { applyNodeNetworkProxy } from "./node-proxy.js";
 import { applyAdditiveDefaultCaCertificates } from "./system-ca.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
+import { hasNativePiSessionCandidates } from "./native-pi-candidates.js";
 import {
   DEFAULT_CACHE_WARMING_MODE,
   DEFAULT_PROMPT_CACHE_RETENTION,
@@ -469,13 +470,21 @@ async function handle(method: string, params: any): Promise<unknown> {
     case "sidecar.health":
       return { ok: true, runtimes: runtimes.size };
     case "native.session.list": {
+      const projectPaths = nativeProjectPaths(params);
+      if (!nativePiServiceFactory && !hasNativePiSessionCandidates(projectPaths)) {
+        return { sessions: [] };
+      }
       const service = await getNativePiService();
-      return { sessions: await service.list({ projectPaths: nativeProjectPaths(params) }) };
+      return { sessions: await service.list({ projectPaths }) };
     }
     case "native.session.search": {
+      const projectPaths = nativeProjectPaths(params);
+      if (!nativePiServiceFactory && !hasNativePiSessionCandidates(projectPaths)) {
+        return { hits: [], nextOffset: 0, hasMore: false };
+      }
       const service = await getNativePiService();
       return service.search(String(params?.query ?? ""), {
-        projectPaths: nativeProjectPaths(params),
+        projectPaths,
       });
     }
     case "native.session.get": {

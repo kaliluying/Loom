@@ -316,6 +316,7 @@ export function createProviderCatalogRuntime({
       "providers.list",
       { includeDisabled },
     );
+    if (result.providers.length === 0) return result.providers;
     await modelsDevCatalog.ensureLoaded();
     for (const provider of result.providers) modelsDevCatalog.configureAccount(provider);
     return result.providers;
@@ -324,6 +325,7 @@ export function createProviderCatalogRuntime({
   const enrichProviderList = async <T extends RuntimeProvider>(result: {
     providers: T[];
   }) => {
+    if (result.providers.length === 0) return { ...result, providers: [] as T[] };
     await modelsDevCatalog.ensureLoaded();
     return {
       ...result,

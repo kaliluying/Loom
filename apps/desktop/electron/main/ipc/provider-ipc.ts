@@ -99,6 +99,29 @@ export function registerProviderIpc({
   onProviderInvalidated,
 }: ProviderIpcDependencies): void {
   let host: HostProcess | null = null;
+  // Coalesce concurrent `providers.list` reads made by parallel cache-hydration
+  // calls during bootstrap so N providers issue 1 host RPC instead of N.
+  let inFlightCacheProviderList: {
+    host: HostProcess;
+    promise: Promise<RuntimeProvider[]>;
+  } | null = null;
+  const loadCacheProviders = (currentHost: HostProcess): Promise<RuntimeProvider[]> => {
+    if (inFlightCacheProviderList && inFlightCacheProviderList.host === currentHost) {
+      return inFlightCacheProviderList.promise;
+    }
+    const promise = currentHost
+      .call<{ providers: RuntimeProvider[] }>("providers.list", {
+        includeDisabled: true,
+      })
+      .then((res) => res.providers)
+      .finally(() => {
+        if (inFlightCacheProviderList?.promise === promise) {
+          inFlightCacheProviderList = null;
+        }
+      });
+    inFlightCacheProviderList = { host: currentHost, promise };
+    return promise;
+  };
   const { handle } = scopedRegistrar(registrar, () => {
     host = getHost();
   });
@@ -349,9 +372,7 @@ export function registerProviderIpc({
       if (!host) throw new Error("host unavailable");
       const req = typeof input === "string" ? { providerId: input } : input ?? {};
       const providers = req.source === "cache"
-        ? (await host.call<{ providers: RuntimeProvider[] }>("providers.list", {
-            includeDisabled: true,
-          })).providers
+        ? await loadCacheProviders(host)
         : await listRuntimeProviders();
       const provider = req.providerId
         ? providers.find((p) => p.id === req.providerId)

@@ -287,6 +287,10 @@ class PluginStore:
         if not self.builtin_dir or not self.builtin_dir.is_dir():
             return
         shipped: set[str] = set()
+        by_id: dict[str, dict[str, Any]] = {
+            row["id"]: row for row in self._rows if isinstance(row.get("id"), str)
+        }
+        changed = False
         for child in self.builtin_dir.iterdir():
             if not child.is_dir() or not (child / "manifest.json").exists():
                 continue
@@ -294,13 +298,40 @@ class PluginStore:
                 manifest = self._manifest(child)
             except PluginStoreError:
                 continue
-            shipped.add(manifest["id"])
-            existing = self._find(manifest["id"])
+            plugin_id = manifest["id"]
+            shipped.add(plugin_id)
+            existing = by_id.get(plugin_id)
             if existing and existing.get("source") not in {"builtin", "marketplace"}:
                 continue
-            self._replace(_manifest_summary(manifest, locale=self.locale, path=str(child), enabled=bool((existing or {}).get("enabled", manifest.get("enabledByDefault", True))), source="builtin", bundled=True, existing=existing, permissions=list((existing or {}).get("permissions", manifest.get("permissions", []))), marketplace=(existing or {}).get("marketplace"), auto_update=(existing or {}).get("autoUpdate", False)))
-        self._rows = [row for row in self._rows if not (row.get("source") == "builtin" and row.get("id") not in shipped)]
-        self._save()
+            candidate = _manifest_summary(
+                manifest,
+                locale=self.locale,
+                path=str(child),
+                enabled=bool((existing or {}).get("enabled", manifest.get("enabledByDefault", True))),
+                source="builtin",
+                bundled=True,
+                existing=existing,
+                permissions=list((existing or {}).get("permissions", manifest.get("permissions", []))),
+                marketplace=(existing or {}).get("marketplace"),
+                auto_update=(existing or {}).get("autoUpdate", False),
+            )
+            if existing is not None:
+                comparable_old = {k: v for k, v in existing.items() if k != "updatedAt"}
+                comparable_new = {k: v for k, v in candidate.items() if k != "updatedAt"}
+                if comparable_old == comparable_new:
+                    continue
+            by_id[plugin_id] = candidate
+            changed = True
+        next_rows = [
+            row
+            for row in by_id.values()
+            if not (row.get("source") == "builtin" and row.get("id") not in shipped)
+        ]
+        if len(next_rows) != len(self._rows):
+            changed = True
+        if changed:
+            self._rows = next_rows
+            self._save()
 
     def load_dev(self, path: str) -> dict[str, Any]:
         root = Path(path).expanduser().resolve()

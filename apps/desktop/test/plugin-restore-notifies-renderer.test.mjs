@@ -62,6 +62,13 @@ test("startup plugin restore notifies the renderer after every enabled plugin lo
       schemaTooNewOf: () => null,
     },
     "../plugin-display-locale": { syncPluginDisplayLocale: async () => {} },
+    "../bootstrap/startup-profiler": {
+      startupProfiler: {
+        mark() {},
+        startSpan: () => () => 0,
+        span: async (_name, fn) => fn(),
+      },
+    },
     "@loom/host-runtime": {
       RuntimeSupervisor: class {
         superviseRestart() {
@@ -123,13 +130,14 @@ test("startup plugin restore notifies the renderer after every enabled plugin lo
   });
 
   const boot = lifecycle.bootBackends();
+  await boot;
   await firstStarted.promise;
   assert.deepEqual(events, [], "the renderer stays untouched while restore is in flight");
   firstLoad.resolve();
   await secondStarted.promise;
   assert.deepEqual(events, [], "the event waits for the entire restore pass");
   secondLoad.resolve();
-  await boot;
+  await lifecycle.whenPostBootSettled();
 
   assert.deepEqual(events, [{
     channel: "pluginChanged",

@@ -48,6 +48,7 @@ import {
   mainWindowBackgroundOptions,
 } from "../window-background";
 import { recoverRendererAfterGone } from "../renderer-recovery";
+import { startupProfiler } from "./startup-profiler";
 
 function windowsIconPath(): string | undefined {
   if (process.platform !== "win32") return undefined;
@@ -160,10 +161,12 @@ export async function createWindow({
   windowState.workPanelChatResizeTimer = null;
   windowState.workPanelChatResizeActive = false;
   windowState.setWorkPanelChatWidthForWindow = null;
-  const savedState = await readWindowState(
-    dataDir,
-    windowMinWidth,
-    windowMinHeight,
+  const savedState = await startupProfiler.span("window.readState", () =>
+    readWindowState(
+      dataDir,
+      windowMinWidth,
+      windowMinHeight,
+    ),
   );
   // A persisted rect can exceed the current work area when the display scale or
   // the Windows accessibility "text size" changed since it was saved: fit it
@@ -189,6 +192,7 @@ export async function createWindow({
     process.platform,
     process.getSystemVersion(),
   );
+  const endWindowCreate = startupProfiler.startSpan("window.create");
   windowState.mainWindow = new BrowserWindow({
     ...(restoredBounds ?? { width: 1200, height: 800 }),
     minWidth: initialMinWidth,
@@ -245,6 +249,7 @@ export async function createWindow({
     },
   });
   const window = windowState.mainWindow;
+  endWindowCreate();
   if (process.platform === "win32") {
     if (windows11NativeCorners) {
       await installWindows11CornerController(
@@ -1180,6 +1185,7 @@ export async function createWindow({
 
   window.once("ready-to-show", () => {
     if (!isLiveWindow()) return;
+    startupProfiler.mark("window.readyToShow");
     ensureStableBounds(false);
     window.show();
     window.focus();
@@ -1190,13 +1196,17 @@ export async function createWindow({
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    await window.loadURL(process.env.ELECTRON_RENDERER_URL);
+    await startupProfiler.span("window.load", () =>
+      window.loadURL(process.env.ELECTRON_RENDERER_URL!),
+    );
     if (process.env.LOOM_DEVTOOLS === "1") {
       window.webContents.openDevTools({ mode: "detach" });
     }
   } else {
-    await window.loadFile(
-      join(getModuleDirectory(import.meta.url), "../renderer/index.html"),
+    await startupProfiler.span("window.load", () =>
+      window.loadFile(
+        join(getModuleDirectory(import.meta.url), "../renderer/index.html"),
+      ),
     );
   }
 }

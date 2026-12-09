@@ -2410,6 +2410,10 @@ async def serve(socket_path: str, db_path: str, auth_token: str) -> None:
         await server.start()
         socket_identity = socket.stat().st_ino
         os.chmod(socket, 0o600)
+        # Signal readiness to the parent launcher so it can connect immediately
+        # without triggering gRPC's default reconnect backoff before bind completes.
+        sys.stdout.write("READY\n")
+        sys.stdout.flush()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda: asyncio.create_task(server.stop(1)))
             handlers.append(sig)

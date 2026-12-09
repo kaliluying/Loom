@@ -15,6 +15,7 @@ import type { BrowserHost } from "../browser-host";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { VendorOAuth } from "../oauth";
 import { createTrustedExtensionBridge } from "./extension-bridge";
+import { startupProfiler } from "../bootstrap/startup-profiler";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -410,7 +411,9 @@ export function createHostRuntime({
       wireHost(bridge as unknown as HostProcess);
       runtimeState.host = bridge as unknown as HostProcess;
       try {
-        await initializeProjectGroups(pythonHost, runtimeState);
+        await startupProfiler.span("host.projectGroups", () =>
+          initializeProjectGroups(pythonHost, runtimeState),
+        );
         logger.app("runtime", "info", "project groups initialized on Python Host");
       } catch (error) {
         logger.app("runtime", "error", "Python project group initialization failed", { data: String(error) });
@@ -447,7 +450,9 @@ export function createHostRuntime({
       });
       logger.app("runtime", "info", "Python Host initialized as the only local host", { data: { generation: bridge.generation } });
       void importLegacyScheduled();
-      await persistenceOutbox.flush(() => runtimeState.host);
+      await startupProfiler.span("host.outboxFlush", () =>
+        persistenceOutbox.flush(() => runtimeState.host),
+      );
     } catch (error) {
       runtimeState.host = null;
       logger.flushChild("host");

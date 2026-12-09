@@ -40,6 +40,7 @@ import type { ProviderCatalogRuntime } from "./provider-catalog";
 import type { SessionLaunchRuntime } from "./session-launch";
 import { formatSkillToolContent, type LoadedSkillDocument } from "../skill-document";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
+import { startupProfiler } from "../bootstrap/startup-profiler";
 
 export type SidecarRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -112,7 +113,9 @@ export function createSidecarRuntime({
 }: SidecarRuntimeDependencies): {
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   wireSidecar: (sidecar: AgentSidecar) => void;
-  startSidecar: () => Promise<void>;
+  prewarmSidecar: () => void;
+  disposePrewarmedSidecar: () => Promise<void>;
+  startSidecar: (bootSettings?: Partial<AppSettings> | null) => Promise<void>;
 } {
   const extensionBridge = createTrustedExtensionBridge({ runtimeState, agentExtensions, plugins });
   const emitAgentEvent = (envelope: AgentEventEnvelope) => {
@@ -397,9 +400,49 @@ export function createSidecarRuntime({
     void superviseRestart("sidecar");
   });
   };
-  const startSidecar = async (): Promise<void> => {
+  let prewarmedSidecar: {
+    instance: AgentSidecar;
+    exited: boolean;
+    unsubscribeExit: () => void;
+  } | null = null;
 
-  const s = new AgentSidecar((text) => logger.child("agent", text));
+  const prewarmSidecar = (): void => {
+    if (prewarmedSidecar || runtimeState.sidecar || isQuitting()) return;
+    const instance = new AgentSidecar((text) => logger.child("agent", text));
+    const entry = {
+      instance,
+      exited: false,
+      unsubscribeExit: () => {},
+    };
+    entry.unsubscribeExit = instance.onExit(() => {
+      entry.exited = true;
+      if (prewarmedSidecar === entry) prewarmedSidecar = null;
+    });
+    prewarmedSidecar = entry;
+  };
+
+  const disposePrewarmedSidecar = async (): Promise<void> => {
+    const entry = prewarmedSidecar;
+    prewarmedSidecar = null;
+    if (!entry) return;
+    entry.unsubscribeExit();
+    if (!entry.exited) {
+      await entry.instance.dispose().catch(() => undefined);
+    }
+  };
+
+  const startSidecar = async (bootSettings?: Partial<AppSettings> | null): Promise<void> => {
+  const endSidecarSpawnAndConfigure = startupProfiler.startSpan("sidecar.spawnAndConfigure");
+  const prewarmed = prewarmedSidecar;
+  prewarmedSidecar = null;
+  let s: AgentSidecar;
+  if (prewarmed && !prewarmed.exited) {
+    prewarmed.unsubscribeExit();
+    s = prewarmed.instance;
+  } else {
+    prewarmed?.unsubscribeExit();
+    s = new AgentSidecar((text) => logger.child("agent", text));
+  }
   wireSidecar(s);
   // The directory a session's file tools work in: its isolated worktree
   // (ADR 0329), resolved by the Python Host from its own registry, or its project.
@@ -675,24 +718,35 @@ export function createSidecarRuntime({
   if (runtimeState.host) s.setHost(runtimeState.host);
   let cacheWarmingMode = DEFAULT_CACHE_WARMING_MODE;
   let cacheRetention = DEFAULT_PROMPT_CACHE_RETENTION;
-  if (runtimeState.host) {
-    try {
-      const settings = await runtimeState.host.call<AppSettings>("settings.get");
-      cacheWarmingMode = normalizeCacheWarmingMode(settings?.cacheWarmingMode);
-      cacheRetention = normalizePromptCacheRetention(settings?.cacheRetention);
-    } catch {
-      // Fall back to defaults if settings are not ready yet.
-    }
+  if (bootSettings && typeof bootSettings === "object") {
+    cacheWarmingMode = normalizeCacheWarmingMode(bootSettings.cacheWarmingMode);
+    cacheRetention = normalizePromptCacheRetention(bootSettings.cacheRetention);
+  } else if (runtimeState.host) {
+    await startupProfiler.span("sidecar.settingsGet", async () => {
+      try {
+        const settings = await runtimeState.host!.call<AppSettings>("settings.get");
+        cacheWarmingMode = normalizeCacheWarmingMode(settings?.cacheWarmingMode);
+        cacheRetention = normalizePromptCacheRetention(settings?.cacheRetention);
+      } catch {
+        // Fall back to defaults if settings are not ready yet.
+      }
+    });
   }
-  await s.call("sidecar.configure", {
-    hostBinary: runtimeState.host?.binaryPath,
-    dataDir,
-    networkProxy: currentNetworkProxy(),
-    systemProxyRelayUrl: currentSystemProxyRelayUrl(),
-    cacheWarmingMode,
-    cacheRetention,
-  });
+  try {
+    await s.call("sidecar.configure", {
+      hostBinary: runtimeState.host?.binaryPath,
+      dataDir,
+      networkProxy: currentNetworkProxy(),
+      systemProxyRelayUrl: currentSystemProxyRelayUrl(),
+      cacheWarmingMode,
+      cacheRetention,
+    });
+    endSidecarSpawnAndConfigure({ prewarmed: Boolean(prewarmed && !prewarmed.exited) });
+  } catch (error) {
+    endSidecarSpawnAndConfigure({ failed: true });
+    throw error;
+  }
   logger.app("runtime", "info", "agent sidecar configured");
   };
-  return { emitAgentEvent, wireSidecar, startSidecar };
+  return { emitAgentEvent, wireSidecar, prewarmSidecar, disposePrewarmedSidecar, startSidecar };
 }
