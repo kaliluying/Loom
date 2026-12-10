@@ -1,0 +1,28 @@
+{
+  "$comment": "Ratchet baseline for scripts/check-architecture.mjs. Every entry is a production module over 1,000 LOC treated as shrink-or-stay-stable (AGENTS.md §7). Growing past maxLoc fails CI; shrinking lowers maxLoc automatically, and dropping to or below the graduation threshold (800 LOC for TS/TSX, 700 LOC for Python) removes the entry.",
+  "files": {
+    "apps/desktop/electron/main/bootstrap/window.ts": 1212,
+    "apps/desktop/electron/main/index.ts": 1040,
+    "apps/desktop/electron/main/ipc/workspace-ipc.ts": 1023,
+    "apps/desktop/electron/main/mcp-control.ts": 1348,
+    "apps/desktop/electron/main/mcp-oauth.ts": 1099,
+    "apps/desktop/electron/main/models-dev-catalog.ts": 1913,
+    "apps/desktop/electron/main/oauth.ts": 1589,
+    "apps/desktop/electron/main/plugin-runtime.ts": 5658,
+    "apps/desktop/electron/main/python-host-agent.ts": 1545,
+    "apps/desktop/electron/main/python-host-client.ts": 1742,
+    "apps/desktop/src/components/Markdown.tsx": 1095,
+    "apps/desktop/src/components/Sidebar.tsx": 2866,
+    "apps/desktop/src/components/settings/ModelSelectionPanes.tsx": 1176,
+    "apps/desktop/src/components/workpanel/WorkPanel.tsx": 1183,
+    "apps/desktop/src/features/app/useAppShellRuntime.tsx": 1126,
+    "apps/desktop/src/lib/api.ts": 1807,
+    "apps/python-host/pi_host/server.py": 2495,
+    "packages/agent-host/src/agent-host.ts": 1547,
+    "packages/agent-runtime/src/extensions/runner.ts": 1014,
+    "packages/agent-runtime/src/native-pi-session.ts": 1508,
+    "packages/agent-runtime/src/runtime.ts": 8422,
+    "packages/agent-runtime/src/subagent.ts": 1024,
+    "packages/plugin-sdk/src/index.ts": 2737
+  }
+}

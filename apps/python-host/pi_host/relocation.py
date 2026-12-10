@@ -189,17 +189,17 @@ def _decode_binary(value: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
             raise RelocationError("invalid binary storage reference")
         try:
             _set_path(decoded, ref["path"], data[ref["image"]])
-        except (KeyError, IndexError, TypeError):
-            raise RelocationError("invalid binary storage reference")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RelocationError("invalid binary storage reference") from exc
     restored = _restore_binary_texts(envelope)
-    for text, content in zip(texts, restored):
+    for text, content in zip(texts, restored, strict=True):
         if not isinstance(text, dict) or not isinstance(text.get("path"), list):
             raise RelocationError("invalid binary storage text path")
         try:
             _set_path(decoded, text["path"], content)
-        except (KeyError, IndexError, TypeError):
-            raise RelocationError("invalid binary storage text path")
-    for text, content in zip(texts, restored):
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RelocationError("invalid binary storage text path") from exc
+    for text, content in zip(texts, restored, strict=True):
         path = text["path"]
         if not path or path[-1] not in {"text", "content"}:
             raise RelocationError("invalid binary storage mirror path")
@@ -261,7 +261,7 @@ def _relocate_binary(value: dict[str, Any], roots: "Roots") -> dict[str, Any]:
         _set_path(relocated, path, new_texts[index])
     encoded = deepcopy(value)
     roots.rewrite(encoded)
-    for path, text in zip(text_paths, new_texts):
+    for path, text in zip(text_paths, new_texts, strict=True):
         _set_path(encoded, path, text)
     _rewrite_binary_parts(envelope, new_texts)
     for path in text_paths:

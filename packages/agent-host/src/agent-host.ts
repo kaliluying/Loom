@@ -1521,11 +1521,6 @@ function highestRole(roles: RacpRole[]): RacpRole {
   return "viewer";
 }
 
-function requireSessionId(sessionId: string | undefined): string {
-  if (!sessionId) throw racpError("INVALID_ARGUMENT", "sessionId is required");
-  return sessionId;
-}
-
 /** Small stable hash so a reused idempotency key with other input is detected. */
 export function hashInput(input: StartTurnParams["input"]): string {
   const encoded = JSON.stringify({

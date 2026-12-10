@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Sessions: their lifecycle, transcript, and search.
 
 A session is the unit the desktop lists, renames, archives, moves between
@@ -378,8 +379,8 @@ class SessionMixin:
             root = self.canonical_project_root(new_project_root)
             if not root.is_dir():
                 raise ValueError(f"Project path is not a directory: {new_project_root}")
-        except (ValueError, FileNotFoundError, OSError):
-            raise ValueError(f"Project path is not a directory: {new_project_root}")
+        except (ValueError, FileNotFoundError, OSError) as exc:
+            raise ValueError(f"Project path is not a directory: {new_project_root}") from exc
         request_hash = self._command_request_hash(
             idempotency_key,
             {"operation": "MoveSessionProject", "sessionId": session_id, "projectRoot": str(root)},

@@ -244,7 +244,7 @@ def _candidates(
     limit = MAX_GLOB_CANDIDATES if tool == "Glob" else MAX_CANDIDATES
     rules = [] if scoped else _base_rules(root, cancelled, deadline)
     start_parts = start.relative_to(root).parts
-    pending = [(start_parts, (), rules)]
+    pending: list[tuple[tuple[str, ...], tuple[str, ...], list[IgnoreRule]]] = [(start_parts, (), rules)]
     candidates: list[tuple[float, Path]] = []
     capped = False
     visited_directories = 0
@@ -365,7 +365,7 @@ def search(
     if tool == "Glob":
         limit = args.get("limit", 100)
         limit = min(limit, 1000) if type(limit) is int and limit > 0 else 100
-        matches: list[str] = []
+        glob_matches: list[str] = []
         matches_bytes = _GLOB_BASE_BYTES
         truncated = candidates_capped
         for _, path in candidates:
@@ -376,19 +376,19 @@ def search(
             relative_to_start = path.relative_to(start).as_posix()
             if not _glob_matches(pattern, relative_to_start):
                 continue
-            if len(matches) >= limit:
+            if len(glob_matches) >= limit:
                 truncated = True
                 break
             relative = path.relative_to(root).as_posix()
             delta_bytes = _encoded_item_bytes(relative) + 1
             if matches_bytes + delta_bytes + 64 > MAX_RESULT_BYTES:
-                candidate = {"matches": matches + [relative], "count": len(matches) + 1, "truncated": truncated}
+                candidate = {"matches": glob_matches + [relative], "count": len(glob_matches) + 1, "truncated": truncated}
                 if _result_size(candidate) > MAX_RESULT_BYTES:
                     truncated = True
                     break
             matches_bytes += delta_bytes
-            matches.append(relative)
-        result = {"matches": matches, "count": len(matches), "truncated": truncated}
+            glob_matches.append(relative)
+        result = {"matches": glob_matches, "count": len(glob_matches), "truncated": truncated}
         if truncated:
             result["notice"] = "more files match; raise limit (max 1000) or narrow pattern/path"
         return result

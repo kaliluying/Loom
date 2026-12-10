@@ -165,8 +165,8 @@ def test_mcp_principal_capability_ceilings(store: HostStore, tmp_path: Path):
     session_id = session["id"]
 
     # Store a user credential and an mcp credential
-    user_cred = store.set_credential(id="user-token", credential_type="user", purpose="github", secret_value="secret-user-token")
-    mcp_cred = store.set_credential(id="mcp-token", credential_type="mcp", purpose="custom-api", secret_value="secret-mcp-token")
+    store.set_credential(id="user-token", credential_type="user", purpose="github", secret_value="secret-user-token")
+    store.set_credential(id="mcp-token", credential_type="mcp", purpose="custom-api", secret_value="secret-mcp-token")
 
     # 1. MCP principal cannot resolve user credential
     mcp_principal = "mcp:test-server"

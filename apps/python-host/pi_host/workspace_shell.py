@@ -285,7 +285,9 @@ def execute_shell(
         }).encode()
     ).hexdigest()
 
-    failure = None
+    failure: Exception | None = None
+    audit: dict[str, Any] | None = None
+    unknown: dict[str, Any] | None = None
     with store._lock, store._connection as connection:
         connection.execute("BEGIN IMMEDIATE")
         previous = connection.execute(
@@ -358,6 +360,7 @@ def execute_shell(
 
     if failure is not None:
         raise failure
+    assert audit is not None and unknown is not None
 
     cwd = store._session_workspace(session)
     if run_in_background:

@@ -106,6 +106,7 @@ const REQUIRED_ANCHORS = [
   {
     id: "architecture-ratchet-hotspots",
     anyOf: [
+      "docs/architecture/hotspots.json",
       "apps/desktop/src/stores/app-store.ts",
       "apps/python-host/pi_host/store.py",
     ],

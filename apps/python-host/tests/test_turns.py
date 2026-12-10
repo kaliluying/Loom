@@ -135,8 +135,8 @@ def test_commit_turn_result_updates_usage_checkpoint_written_during_turn(tmp_pat
 def test_python_owned_provider_secret_queue_and_notifications_are_durable(tmp_path: Path) -> None:
     store, session = make_store(tmp_path)
     try:
-        first = store.create_provider(id="first", name="First", secret_value="secret")
-        second = store.create_provider(id="second", name="Second")
+        store.create_provider(id="first", name="First", secret_value="secret")
+        store.create_provider(id="second", name="Second")
         assert store.has_secret("secret:provider:first:api_key")
         assert store.get_secret("secret:provider:first:api_key") == "secret"
         assert store.reorder_providers(id="second", target_id="first", placement="before")

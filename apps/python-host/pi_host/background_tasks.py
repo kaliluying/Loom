@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Background shell tasks owned by a session.
 
 A background task outlives the tool call that started it and is stopped
@@ -8,11 +9,9 @@ HostStore mixes the class in.
 import os
 import shutil
 import signal
-import sqlite3
 import subprocess
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 

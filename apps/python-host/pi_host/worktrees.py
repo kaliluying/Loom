@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Isolated worktrees: creation, status, setup, and cleanup.
 
 A session that writes needs somewhere to write that is not the user's
@@ -294,7 +295,7 @@ class WorktreeMixin:
         for row in rows:
             root_existed = Path(row["path"]).exists()
             try:
-                cleaned = self._remove_worktree(row, "", self._worktree_project_path(row))
+                cleaned = self._remove_worktree(row, "", str(self._worktree_project_path(row)))
             except Exception as error:
                 if root_existed:
                     print(f"worktree cleanup deferred for {row['id']}: {error}", file=sys.stderr)

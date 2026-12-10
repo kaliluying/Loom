@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Project groups: how repositories are grouped in the sidebar.
 
 A group owns roots, a memory note, and instructions that every session in

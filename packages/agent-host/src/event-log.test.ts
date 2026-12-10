@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EventHub, EventStream } from "./event-log.js";
-import { RacpError } from "./errors.js";
+import type { RacpError } from "./errors.js";
 import type { Clock, IdSource } from "./ports.js";
 
 class FixedClock implements Clock {

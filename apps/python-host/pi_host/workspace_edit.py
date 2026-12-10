@@ -7,7 +7,7 @@ import json
 import os
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from .workspace_hashline import encode_text, join_lines, normalize_text, section_header, split_lines, tag_of_bytes, tag_of_text
 from .review import record_change
@@ -71,8 +71,8 @@ def _parse_ops(ops: str, path: str, tag: str) -> list[tuple[str, object]]:
     index = 0
     if rows and rows[0].startswith("[") and rows[0].endswith("]"):
         header = rows.pop(0)
-        body = header[1:-1]
-        header_path, separator, header_tag = body.rpartition("#")
+        header_body = header[1:-1]
+        header_path, separator, header_tag = header_body.rpartition("#")
         if not separator or header_path != path or header_tag.upper() != tag:
             raise EditError("INVALID_ARGUMENT", f"ops header disagrees with path={path} tag={tag}")
     parsed: list[tuple[str, object]] = []
@@ -234,7 +234,7 @@ def _apply_ops(text: str, parsed: list[tuple[str, object]], registers: dict[str,
     return updated, False, move
 
 
-def _position_stable(parsed: list[tuple[str, object]]) -> bool:
+def _position_stable(parsed: list[tuple[str, Any]]) -> bool:
     return all(
         kind == "put" and value[0][0] in {"before", "end"} and (value[0][1] in {None, 1})
         for kind, value in parsed

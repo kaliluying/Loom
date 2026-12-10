@@ -53,7 +53,7 @@ def test_isolated_session_creates_and_merges_a_python_owned_worktree(tmp_path: P
     assert reopened.worktree_summary(session_id)["status"] == "merged"
     reopened.delete_session(session_id, "permanent")
     assert not worktree.exists()
-    assert f"loom/" not in git(project, "branch", "--list")
+    assert "loom/" not in git(project, "branch", "--list")
 
 
 def test_failed_session_delete_preserves_the_worktree(

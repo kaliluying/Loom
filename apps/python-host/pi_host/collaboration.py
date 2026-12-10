@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Collaboration between sessions: hops, spawning, and settlement.
 
 A collaboration message travels from one session to another with a hop

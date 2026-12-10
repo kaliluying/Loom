@@ -324,7 +324,7 @@ def test_startup_interruption_recovery():
 
         # Start a run that is never finished
         run = store.run_scheduled_task(task_id, now_ms=1000)
-        run_id = run["run_id"]
+        assert run["run_id"]
         assert store.is_scheduled_task_running(task_id) is True
         store.close()
 

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from .utc_time import utc_iso, utc_now_iso
+from .utc_time import utc_now_iso
 
 import hashlib
 import ipaddress
@@ -12,7 +12,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +118,8 @@ def _manifest_summary(manifest: dict[str, Any], *, locale: str, path: str, enabl
                       source: str, bundled: bool, existing: dict[str, Any] | None = None,
                       permissions: list[str] | None = None, marketplace: dict[str, Any] | None = None,
                       auto_update: bool | None = None) -> dict[str, Any]:
-    contributes = manifest.get("contributes") if isinstance(manifest.get("contributes"), dict) else {}
+    raw_contributes = manifest.get("contributes")
+    contributes: dict[str, Any] = raw_contributes if isinstance(raw_contributes, dict) else {}
     capabilities: list[str] = []
     if isinstance(manifest.get("ui"), dict) and manifest["ui"].get("panel"):
         capabilities.append("panel")
@@ -178,7 +178,7 @@ def _manifest_summary(manifest: dict[str, Any], *, locale: str, path: str, enabl
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, response, code, msg, headers, new_url):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
@@ -190,11 +190,11 @@ class _PackageRedirect(urllib.request.HTTPRedirectHandler):
         super().__init__()
         self.catalog_url = catalog_url
 
-    def redirect_request(self, request, response, code, msg, headers, new_url):
-        resolved = urllib.parse.urljoin(request.full_url, new_url)
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
         if not _package_url_allowed(resolved, self.catalog_url):
             return None
-        return super().redirect_request(request, response, code, msg, headers, resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
 class PluginStore:
@@ -589,7 +589,6 @@ class PluginStore:
         latest = max(versions, key=lambda item: _version_key(str(item.get("version", "0"))), default={})
         installed = self._find(str(entry.get("id", "")))
         url = str(latest.get("url", ""))
-        parsed = urllib.parse.urlparse(url)
         installable = bool(
             latest.get("shasum") and url and _package_url_allowed(url, self._catalog_url())
         )
@@ -645,14 +644,16 @@ class PluginStore:
                     while chunk := input_file.read(1024 * 1024):
                         if cancel.is_set():
                             raise PluginStoreError("PLUGIN_MARKET_CANCELLED: install cancelled")
-                        digest.update(chunk); output.write(chunk)
+                        digest.update(chunk)
+                        output.write(chunk)
             else:
                 _, body = self._request(
                     url, limit=MAX_PACKAGE_BYTES, package_catalog_url=catalog_url,
                 )
                 if cancel.is_set():
                     raise PluginStoreError("PLUGIN_MARKET_CANCELLED: install cancelled")
-                digest.update(body); stage.write_bytes(body)
+                digest.update(body)
+                stage.write_bytes(body)
             if digest.hexdigest().lower() != expected.lower():
                 raise PluginStoreError("PLUGIN_INTEGRITY: checksum mismatch")
             return stage
@@ -687,7 +688,8 @@ class PluginStore:
         catalog_url = self._catalog_url()
         if not _package_url_allowed(url, catalog_url):
             raise PluginStoreError("PLUGIN_MARKET_UNTRUSTED_HOST: package URL is not allowed")
-        cancel = threading.Event(); self._install_cancel = cancel
+        cancel = threading.Event()
+        self._install_cancel = cancel
         package: Path | None = None
         try:
             package = self._download_market(url, shasum, cancel, catalog_url)
@@ -738,14 +740,19 @@ class PluginStore:
             return {"updates": updates, "plugins": self.list()}
 
     def apply_updates(self, only_auto: bool) -> dict[str, Any]:
-        pending = [(row, row.get("updateAvailable")) for row in self._rows if isinstance(row.get("updateAvailable"), dict) and (not only_auto or row.get("autoUpdate"))]
+        pending: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        for row in self._rows:
+            update_available = row.get("updateAvailable")
+            if isinstance(update_available, dict) and (not only_auto or row.get("autoUpdate")):
+                pending.append((row, update_available))
         results = []
         for row, update in pending:
             if only_auto and update.get("permissionDiff"):
                 continue
             granted = list(row.get("permissions", []))
             for permission in update.get("permissionDiff", []):
-                if permission not in granted: granted.append(permission)
+                if permission not in granted:
+                    granted.append(permission)
             results.append(self.market_install({"id": row["id"], "version": update["version"], "enable": True, "autoUpdate": bool(row.get("autoUpdate")), "grantedPermissions": granted})["result"])
         return {"results": results, "plugins": self.list()}
 
@@ -758,25 +765,31 @@ class PluginStore:
     def reviews(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "market.reviewSummaries":
             ids = params.get("pluginIds")
-            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids): raise PluginStoreError("pluginIds must be an array of strings")
-            if not ids: return {"summaries": {}}
+            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+                raise PluginStoreError("pluginIds must be an array of strings")
+            if not ids:
+                return {"summaries": {}}
             url = self._review_origin() + "/api/v1/review-summaries?pluginIds=" + urllib.parse.quote(",".join(dict.fromkeys(ids)), safe=",")
             _, raw = self._request(url, limit=1024 * 1024)
             payload = json.loads(raw)
             return {"summaries": {key: value for key, value in payload.get("summaries", {}).items() if key in ids}}
         if method == "market.reviewTickers":
             ids = params.get("pluginIds")
-            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids): raise PluginStoreError("pluginIds must be an array of strings")
-            if not ids: return {"tickers": {}}
+            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+                raise PluginStoreError("pluginIds must be an array of strings")
+            if not ids:
+                return {"tickers": {}}
             url = self._review_origin() + "/api/v1/review-tickers?pluginIds=" + urllib.parse.quote(",".join(dict.fromkeys(ids)), safe=",")
             _, raw = self._request(url, limit=1024 * 1024)
             payload = json.loads(raw)
             return {"tickers": {key: value for key, value in payload.get("tickers", {}).items() if key in ids}}
         plugin_id = str(params.get("pluginId") or "").strip()
-        if not plugin_id or len(plugin_id) > 128: raise PluginStoreError("pluginId is required")
+        if not plugin_id or len(plugin_id) > 128:
+            raise PluginStoreError("pluginId is required")
         limit = min(max(int(params.get("limit", 20)), 1), 100)
         query = {"limit": limit, "sentiment": params.get("sentiment", "all"), "sort": params.get("sort", "newest")}
-        if params.get("cursor") is not None: query["cursor"] = str(params["cursor"])
+        if params.get("cursor") is not None:
+            query["cursor"] = str(params["cursor"])
         url = self._review_origin() + f"/api/v1/plugins/{urllib.parse.quote(plugin_id, safe='')}/reviews?" + urllib.parse.urlencode(query)
         _, raw = self._request(url, limit=1024 * 1024)
         page = json.loads(raw)

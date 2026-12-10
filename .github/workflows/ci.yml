@@ -53,21 +53,33 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Check Pi dependencies and patches
+        run: pnpm check:pi-dependencies && pnpm check:pi-patches
+
+      - name: Lint Python Host
+        run: pnpm lint:python-host
+
+      - name: Typecheck Python Host
+        run: pnpm typecheck:python-host
+
       - name: Check type escapes
         # `as unknown as` / `as any` are baselined in scripts/type-escapes-allowlist.json;
         # a new one fails, and one that disappeared lowers the baseline.
-        run: node scripts/check-type-escapes.mjs
+        run: pnpm check:type-escapes
 
       - name: Check architecture budgets
         env:
           ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
-        run: node scripts/check-architecture.mjs
+        run: pnpm check:architecture
 
       - name: Unit-test the Pi patch checks
         run: node --test scripts/pi-patch-hash.test.mjs
 
       - name: Unit-test the type escape gate
         run: node --test scripts/check-type-escapes.test.mjs
+
+      - name: Unit-test the architecture gate
+        run: node --test scripts/check-architecture.test.mjs
 
       - name: Unit tests
         run: pnpm -r --if-present test

@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """The event log, artifacts, snapshots, and notifications.
 
 Every write appends an event with a revision the desktop resumes from;
@@ -9,7 +10,6 @@ import hashlib
 import json
 import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Callable
 
 

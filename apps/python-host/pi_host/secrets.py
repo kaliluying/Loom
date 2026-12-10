@@ -71,7 +71,7 @@ class SecretStore:
         if not hmac.compare_digest(tag, expected_tag):
             raise ValueError("secret authentication failed")
         keystream = self._keystream(nonce, len(ciphertext))
-        plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream))
+        plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream, strict=True))
         return plaintext.decode("utf-8")
 
     def _sync_directory(self) -> None:
@@ -110,12 +110,12 @@ class SecretStore:
         nonce = blob[:12]
         try:
             return AESGCM(self._key).decrypt(nonce, blob[12:], None).decode("utf-8")
-        except (InvalidTag, UnicodeDecodeError):
+        except (InvalidTag, UnicodeDecodeError) as exc:
             # Older Python slices used a private HMAC stream format. Read it so
             # existing files can be upgraded on the next write without loss.
             if len(blob) >= 48:
                 return self._legacy_get(blob)
-            raise ValueError("secret authentication failed")
+            raise ValueError("secret authentication failed") from exc
 
     def has(self, secret_ref: str) -> bool:
         return self._path_for(secret_ref).exists()

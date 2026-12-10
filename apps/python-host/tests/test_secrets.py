@@ -52,7 +52,7 @@ def test_secret_store_reads_legacy_python_blob(tmp_path: Path) -> None:
     nonce = bytes(range(16))
     plaintext = b"legacy-value"
     keystream = store._keystream(nonce, len(plaintext))
-    ciphertext = bytes(a ^ b for a, b in zip(plaintext, keystream))
+    ciphertext = bytes(a ^ b for a, b in zip(plaintext, keystream, strict=True))
     tag = hmac.new(store._key, b"auth:" + nonce + ciphertext, hashlib.sha256).digest()
     store._path_for(ref).write_text(base64.b64encode(nonce + tag + ciphertext).decode("ascii"))
 

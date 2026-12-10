@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Agents and skills as capability documents.
 
 An agent or skill is a Markdown file with front matter plus a per-project
@@ -81,7 +82,8 @@ class CapabilityMixin:
         return output + f"---\n\n{body.strip()}\n"
 
     def _skill_mutation(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        payload = params.get("skill") if isinstance(params.get("skill"), dict) else params
+        raw_skill = params.get("skill")
+        payload: dict[str, Any] = raw_skill if isinstance(raw_skill, dict) else params
         if method == "skills.list":
             level = str(params.get("level") or "global")
             project = str(params.get("projectPath") or "")
@@ -239,7 +241,8 @@ class CapabilityMixin:
         raise NotImplementedError(f"skills RPC is not implemented: {method}")
 
     def _agent_mutation(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        payload = params.get("subagent") if isinstance(params.get("subagent"), dict) else params
+        raw_subagent = params.get("subagent")
+        payload: dict[str, Any] = raw_subagent if isinstance(raw_subagent, dict) else params
         if method in {"agents.list", "agents.active"}:
             records = self._subagent_records()
             if method == "agents.active":
@@ -295,7 +298,7 @@ class CapabilityMixin:
             tools = list(dict.fromkeys(tool for tool in tools if tool))
             if not tools:
                 raise ValueError("SUBAGENT_INVALID: grant at least one known tool")
-            body = str(payload.get("body") or (_parse_capability_document(Path(record["path"]).read_text())[1] if record else f"Do the work the task names and report only what the parent needs."))
+            body = str(payload.get("body") or (_parse_capability_document(Path(record["path"]).read_text())[1] if record else "Do the work the task names and report only what the parent needs."))
             front = {"name": name, "description": description, "tools": "inherit" if tools == ["inherit"] else "[" + ", ".join(tools) + "]"}
             model = payload.get("model", (record or {}).get("model"))
             if model:

@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Tool execution the agent asks the Host to perform.
 
 `Read`, `Grep`, and outbound HTTP requests reach the store through these,
@@ -51,7 +52,7 @@ class ToolExecutionMixin:
         is_mcp = principal.startswith("mcp:")
         if principal not in {"electron-main", "agent-runtime"} and not is_mcp:
             raise PermissionError("unauthorized principal")
-        session = self.get_session(session_id)
+        self.get_session(session_id)
         if turn_id:
             self._turn_for_lease(
                 turn_id=turn_id,
@@ -64,6 +65,8 @@ class ToolExecutionMixin:
         cred_ref = ""
         cred_purpose = ""
         req_headers = dict(headers or {})
+        request_hash = ""
+        hop = 0
         try:
             if not self.has_capability(session_id, "network.outbound", "network.outbound"):
                 raise PermissionError("capability network.outbound not granted")
@@ -131,6 +134,8 @@ class ToolExecutionMixin:
                 path = p.path or "/"
                 if p.query:
                     path = f"{path}?{p.query}"
+                if not p.hostname:
+                    raise ValueError("INVALID_URL: missing hostname")
                 conn_class = http.client.HTTPSConnection if is_https else http.client.HTTPConnection
                 conn = conn_class(p.hostname, port, timeout=timeout_sec)
                 try:
@@ -143,10 +148,10 @@ class ToolExecutionMixin:
                     truncated = len(raw_data) > MAX_NETWORK_RESPONSE_BYTES
                     body_data = raw_data[:MAX_NETWORK_RESPONSE_BYTES]
                     body_text = body_data.decode("utf-8", errors="replace")
-                except socket.timeout:
-                    raise TimeoutError("network request timed out")
+                except socket.timeout as exc:
+                    raise TimeoutError("network request timed out") from exc
                 except OSError as e:
-                    raise OSError(f"network connection failed: {e}")
+                    raise OSError(f"network connection failed: {e}") from e
                 finally:
                     conn.close()
 
@@ -227,7 +232,7 @@ class ToolExecutionMixin:
                             "decision": "denied",
                             "credentialRef": cred_ref,
                             "credentialPurpose": cred_purpose,
-                            "redirectCount": hop if "hop" in locals() else 0,
+                            "redirectCount": hop,
                             "bytes": 0,
                             "reason": str(error),
                         },
@@ -314,6 +319,7 @@ class ToolExecutionMixin:
                     "search_timeout" if isinstance(failure, TimeoutError) else
                     "not_found" if isinstance(failure, FileNotFoundError) else "search_failed"
                 )
+            payload: dict[str, Any] | None = None
             if result_fields is not None and failure is None:
                 for path, data, seen in snapshots:
                     self.record_workspace_snapshot(session_id, str(path), tag_of_bytes(data), data, seen)
@@ -322,7 +328,7 @@ class ToolExecutionMixin:
                 payload["sha256"] = hashlib.sha256(encoded).hexdigest()
                 audit.update({"resultHash": payload["sha256"], "count": payload.get("count", 0)})
             self._append_event("audit.read", session_id, audit)
-            if failure is None and result_fields is not None:
+            if failure is None and payload is not None:
                 revision = self._append_event("tool.succeeded", session_id, {
                     "toolCallId": tool_call_id, "toolName": tool_name, "count": payload.get("count", 0),
                 })
@@ -464,10 +470,10 @@ class ToolExecutionMixin:
                     "idempotency_conflict" if isinstance(failure, RuntimeError) else
                     "not_found" if isinstance(failure, FileNotFoundError) else "unsafe_path_or_io"
                 )
-            else:
+            elif result is not None:
                 audit.update({"size": result["size"], "sha256": result["sha256"]})
             self._append_event("audit.read", session_id, audit)
-            if failure is None:
+            if failure is None and result is not None:
                 revision = self._append_event(
                     "tool.succeeded",
                     session_id,
@@ -480,4 +486,6 @@ class ToolExecutionMixin:
                 )
                 return result
         # Denials are durable even though the caller receives an RPC error.
-        raise failure
+        if failure is not None:
+            raise failure
+        raise RuntimeError("READ_RESULT_MISSING")

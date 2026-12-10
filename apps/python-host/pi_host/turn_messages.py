@@ -1,4 +1,4 @@
-from .utc_time import utc_iso
+# pyright: reportAttributeAccessIssue=none
 """Turn messages: appending, usage, and compaction.
 
 A turn's messages are written while the agent streams and rewritten when
@@ -12,6 +12,8 @@ import math
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
+
+from .utc_time import utc_iso
 
 
 class TurnMessageMixin:
@@ -367,8 +369,19 @@ class TurnMessageMixin:
             or (isinstance(incoming, dict) and int(incoming.get(field) or 0) > sum(int(record.get(field) or 0) for record in right))
             for field in token_fields
         )
-        if not has_legacy and all(isinstance(cost, dict) and all(isinstance(cost.get(key), (int, float)) and math.isfinite(cost[key]) and cost[key] >= 0 for key in ("input", "output", "cacheRead", "cacheWrite", "total")) for cost in costs):
-            merged["cost"] = {key: sum(float(cost[key]) for cost in costs) for key in ("input", "output", "cacheRead", "cacheWrite", "total")}
+        valid_costs = [
+            cost
+            for cost in costs
+            if isinstance(cost, dict)
+            and all(
+                isinstance(cost.get(key), (int, float))
+                and math.isfinite(cost[key])
+                and cost[key] >= 0
+                for key in ("input", "output", "cacheRead", "cacheWrite", "total")
+            )
+        ]
+        if not has_legacy and len(valid_costs) == len(costs):
+            merged["cost"] = {key: sum(float(cost[key]) for cost in valid_costs) for key in ("input", "output", "cacheRead", "cacheWrite", "total")}
             merged["costStatus"] = "reported" if all(record.get("costStatus") == "reported" for record in records) else "estimated"
         else:
             merged["costStatus"] = "unknown"
@@ -442,37 +455,37 @@ class TurnMessageMixin:
                     "SELECT key, value_json FROM kv WHERE ns = 'session_inflight'"
                 ).fetchall()
             for row in rows:
-                session_id = row["key"]
+                row_session_id = str(row["key"])
                 try:
                     checkpoint = json.loads(row["value_json"])
                     message = self._validate_turn_message(checkpoint["message"])
                     turn_id = str(checkpoint.get("turnId") or "")
                 except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                     self._connection.execute(
-                        "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                        "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (row_session_id,)
                     )
                     continue
-                session = self._connection.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone()
+                session = self._connection.execute("SELECT 1 FROM sessions WHERE id = ?", (row_session_id,)).fetchone()
                 turn = self._connection.execute(
-                    "SELECT status FROM turns WHERE id = ? AND session_id = ?", (turn_id, session_id)
+                    "SELECT status FROM turns WHERE id = ? AND session_id = ?", (turn_id, row_session_id)
                 ).fetchone() if turn_id else None
                 if session is None or turn is None:
                     self._connection.execute(
-                        "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                        "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (row_session_id,)
                     )
                     continue
-                existing = self._message_row(session_id, message["id"])
+                existing = self._message_row(row_session_id, message["id"])
                 if existing is not None:
                     previous = json.loads(existing["message_json"])
                     if previous.get("status") != "streaming":
                         self._connection.execute(
-                            "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                            "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (row_session_id,)
                         )
                         continue
                 message = {**message, "status": "complete" if turn["status"] == "completed" else "aborted"}
                 self._upsert_turn_message(turn_id, message)
                 self._connection.execute(
-                    "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (session_id,)
+                    "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", (row_session_id,)
                 )
                 recovered += 1
         return recovered
