@@ -22,6 +22,7 @@ pnpm docs:check
 - [Specification index](spec/README.md)
 - [ADR index](adr/README.md)
 - [Plugin development](plugin-development.md)
+- [Upstream portability matrix](upstream-portability-matrix.md)
 
 The Chinese entry point mirrors the English reading paths and includes a
 path-for-path companion for every specification. Each translated page links to
