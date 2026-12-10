@@ -164,7 +164,7 @@
       产品明确为该频道提供应用内注释。
 - [ ] `packages/shared/src/changelog.test.ts` 将新版本列在首位。
 - [ ] `pnpm --filter @pi-desktop/shared test` 通过目录对齐。
-- [ ] `README.md` 与 `README.zh-CN.md` 声明当前 `<major>.<minor>.x` 版本线，
+- [ ] `README.md` 与 `README.en.md` 声明当前 `<major>.<minor>.x` 版本线，
       且不含被本次发布推翻的工具链、命令、亮点或路线图描述。
 - [ ] `node scripts/check-release-docs.mjs` 通过（版本面、已发货语言目录、
       README 版本线）。

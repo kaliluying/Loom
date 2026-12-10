@@ -16,7 +16,7 @@
  *   - packages/shared/src/changelog*.ts (one entry for <version> in every
  *     shipped locale, matching highlight counts) and its newest-first list in
  *     changelog.test.ts
- *   - the release line stated in README.md and README.zh-CN.md
+ *   - the release line stated in README.md and README.en.md
  * GitHub auto-generated release bodies are web-only and are not a substitute.
  *
  * This script runs `scripts/check-release-docs.mjs <version>` after bumping and

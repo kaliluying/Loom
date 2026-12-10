@@ -54,7 +54,7 @@ PI-Desktop/
 ├── AGENTS.md                 # mandatory rules for AI coding agents
 ├── package.json              # root scripts, pnpm workspace
 ├── pnpm-workspace.yaml
-└── README.md · README.zh-CN.md
+└── README.md · README.en.md
 ```
 
 ## Split-domain facades

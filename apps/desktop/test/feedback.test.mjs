@@ -47,7 +47,7 @@ test("feature request form requires a problem and a proposal", () => {
 test("public project entry points omit upstream downloads and issue reporting", async () => {
   const paths = [
     "README.md",
-    "README.zh-CN.md",
+    "README.en.md",
   ];
   const sources = await Promise.all(paths.map((path) => read(`../../../${path}`)));
   for (const [index, source] of sources.entries()) {
