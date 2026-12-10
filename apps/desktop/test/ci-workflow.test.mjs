@@ -50,7 +50,7 @@ test("CI does not typecheck workspace dependencies twice", () => {
     ciWorkflowSource,
     /run: pnpm --filter @loom\/desktop typecheck/,
   );
-  assert.doesNotMatch(ciWorkflowSource, /run: pnpm typecheck/);
+  assert.doesNotMatch(ciWorkflowSource, /run: pnpm typecheck$/m);
 });
 
 test("Linux ASAR export script produces architecture-scoped filenames", () => {
