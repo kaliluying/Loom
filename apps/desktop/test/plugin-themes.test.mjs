@@ -18,6 +18,8 @@ const desktopRoot = join(here, "..");
 const repoRoot = join(desktopRoot, "../..");
 
 const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const themeRegistrySrc = readFileSync(join(desktopRoot, "electron/main/plugin-theme-registry.ts"), "utf8");
+const panelBridgeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-panel-bridge.ts"), "utf8");
 const typesSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime-types.ts"), "utf8");
 const pathsSrc = readFileSync(join(desktopRoot, "electron/main/plugin-paths.ts"), "utf8");
 const mainSrc = readMainSourceSync();
@@ -28,12 +30,12 @@ const storeSrc = readStoreSourceSync();
 const protocolSrc = readFileSync(join(repoRoot, "packages/shared/src/protocol.ts"), "utf8");
 
 test("contributed css is sanitized in the main process, not the renderer", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = themeRegistrySrc.slice(themeRegistrySrc.indexOf("registerThemes(loaded: LoadedPlugin)"));
   assert.match(register, /sanitizeThemeCss\(raw,\s*THEME_CSS_MAX_BYTES,/);
   assert.match(register, /resolveInsidePlugin/);
   assert.match(register, /INVALID_CSS/);
   // The hard per-plugin theme cap was removed (ADR 0260 / issue #352).
-  assert.doesNotMatch(runtimeSrc, /MAX_THEMES_PER_PLUGIN/);
+  assert.doesNotMatch(`${runtimeSrc}\n${themeRegistrySrc}`, /MAX_THEMES_PER_PLUGIN/);
   // The renderer injects the stored text verbatim, so it must not re-filter.
   assert.doesNotMatch(appSrc, /sanitizeThemeCss/);
 });
@@ -44,7 +46,7 @@ test("runtime theme APIs and setTheme are allowlisted and wired", () => {
   assert.match(runtimeSrc, /"themes\.remove"/);
   assert.match(runtimeSrc, /"themes\.list"/);
   assert.match(runtimeSrc, /setThemePreference/);
-  assert.match(runtimeSrc, /onPluginThemesChanged/);
+  assert.match(themeRegistrySrc, /onPluginThemesChanged/);
   assert.match(mainSrc, /wirePluginThemeRuntimeServices/);
   const themeServicesSrc = readFileSync(
     join(desktopRoot, "electron/main/plugin-theme-services.ts"),
@@ -61,9 +63,9 @@ test("runtime theme APIs and setTheme are allowlisted and wired", () => {
   assert.match(childSrc, /setTheme:\s*\(themeId\)/);
   assert.match(childSrc, /themes:\s*\{/);
   // Panel bridge channels.
-  assert.match(runtimeSrc, /case "app\.setTheme"/);
-  assert.match(runtimeSrc, /case "themes\.upsert"/);
-  assert.match(runtimeSrc, /case "themes\.list"/);
+  assert.match(panelBridgeSrc, /case "app\.setTheme"/);
+  assert.match(panelBridgeSrc, /case "themes\.upsert"/);
+  assert.match(panelBridgeSrc, /case "themes\.list"/);
   // Renderer applies host-originated theme writes.
   assert.match(appSrc, /api\.onSettingsChanged/);
 });
@@ -152,14 +154,19 @@ test("host-rendered scenic Settings destinations leave native controls outside e
 
 
 test("themes only load with ui.theme and are withdrawn on unload", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = themeRegistrySrc.slice(themeRegistrySrc.indexOf("registerThemes(loaded: LoadedPlugin)"));
   assert.match(register, /permissions\.has\("ui\.theme"\)/);
   assert.match(register, /plugin\.themes\.skipped/);
   const clear = runtimeSrc.slice(
     runtimeSrc.indexOf("private clearContributions"),
     runtimeSrc.indexOf("private registerSkills"),
   );
-  assert.match(clear, /this\.themes/);
+  assert.match(clear, /this\.themeRegistry\.clearPlugin\(pluginId\)/);
+  const clearPlugin = themeRegistrySrc.slice(
+    themeRegistrySrc.indexOf("clearPlugin(pluginId: string)"),
+    themeRegistrySrc.indexOf("private externalThemeAsset"),
+  );
+  assert.match(clearPlugin, /this\.themes/);
 });
 
 test("the theme list has its own channel and is refreshed on plugin changes", () => {
@@ -225,21 +232,26 @@ test("declared theme assets are served over a host-owned scheme", () => {
 });
 
 test("theme css only reaches package bytes through the declared list", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = themeRegistrySrc.slice(themeRegistrySrc.indexOf("registerThemes(loaded: LoadedPlugin)"));
   assert.match(register, /resolveThemeAssets\(/);
   assert.match(register, /themeAssetUrl\(pluginId, normalized\)/);
   assert.match(register, /assets\.files\.has\(normalized\)/);
-  assert.match(runtimeSrc, /sanitizeThemeCss\(raw, THEME_CSS_MAX_BYTES/);
+  assert.match(themeRegistrySrc, /sanitizeThemeCss\(raw, THEME_CSS_MAX_BYTES/);
   // A disabled plugin stops serving its assets.
   const clear = runtimeSrc.slice(
     runtimeSrc.indexOf("private clearContributions"),
     runtimeSrc.indexOf("private registerSkills"),
   );
-  assert.match(clear, /this\.themeAssets\.delete\(pluginId\)/);
+  assert.match(clear, /this\.themeRegistry\.clearPlugin\(pluginId\)/);
+  const clearPlugin = themeRegistrySrc.slice(
+    themeRegistrySrc.indexOf("clearPlugin(pluginId: string)"),
+    themeRegistrySrc.indexOf("private externalThemeAsset"),
+  );
+  assert.match(clearPlugin, /this\.themeAssets\.delete\(pluginId\)/);
 });
 
 test("a contributed window background needs its own grant", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = themeRegistrySrc.slice(themeRegistrySrc.indexOf("registerThemes(loaded: LoadedPlugin)"));
   assert.match(register, /permissions\.has\("ui\.window\.appearance"\)/);
   assert.match(register, /resolveWindowBackground\(/);
   assert.match(register, /resolveWindowCornerRadius\(/);
@@ -302,8 +314,8 @@ test("package-relative theme assets stay canonicalized inside their plugin", asy
     }
 
     assert.match(pathsSrc, /resolvePackageThemeAssetPath\(pluginPath,\s*normalized\)/);
-    assert.match(runtimeSrc, /resolvePackageThemeAssetPath\(loaded\.path,\s*normalized\)/);
-    assert.match(runtimeSrc, /themeAssetGroupWithinBudget\(loaded\.path, group\)/);
+    assert.match(themeRegistrySrc, /resolvePackageThemeAssetPath\(loaded\.path,\s*normalized\)/);
+    assert.match(themeRegistrySrc, /themeAssetGroupWithinBudget\(loaded\.path, group\)/);
     const assetProtocolSrc = readFileSync(join(desktopRoot, "electron/main/plugin-asset-protocol.ts"), "utf8");
     assert.match(assetProtocolSrc, /PluginAssetResolver = .*Uint8Array \| null/);
     assert.doesNotMatch(assetProtocolSrc, /readFileSync/);

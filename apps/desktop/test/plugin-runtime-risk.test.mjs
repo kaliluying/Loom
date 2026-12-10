@@ -19,7 +19,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
 const repoRoot = join(desktopRoot, "../..");
 
-const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const runtimeSrc = [
+  "electron/main/plugin-runtime.ts",
+  "electron/main/plugin-fs-policy.ts",
+  "electron/main/plugin-fs-host.ts",
+  "electron/main/plugin-host-dispatch.ts",
+  "electron/main/plugin-session-complete.ts",
+  "electron/main/plugin-panel-bridge.ts",
+]
+  .map((file) => readFileSync(join(desktopRoot, file), "utf8"))
+  .join("\n");
 const panelSrc = readFileSync(join(desktopRoot, "electron/main/plugin-panel-host.ts"), "utf8");
 const mainSrc = readMainSourceSync();
 const pageSrc = readPluginsSourceSync();
