@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const patchDependencyCheck = join(here, "check-pi-dependencies.mjs");
 const patchCheck = join(here, "check-pi-patches.mjs");
 
-const TARGET = "1.7.0";
+const TARGET = "1.9.0";
 const PATCHED = [
   {
     name: "@earendil-works/pi-agent-core",
@@ -44,10 +44,16 @@ const RELEASE_AGE_EXCLUDE = [
   "pi-codemode",
   "pi-coding-agent",
   "pi-mcp",
+  "pi-schema",
   "pi-telemetry",
   "pi-tui",
 ].map((name) => `@earendil-works/${name}@${TARGET}`);
 const HASH = `${"0".repeat(63)}1`;
+const DEEPSEEK_FLASH = {
+  "openai-completions": {
+    "chat:deepseek-flash": { baseUrl: "https://api.deepseek.com", compat: { supportsMidConvoSystemMessages: true } },
+  },
+};
 
 function patchPath(name) {
   return `patches/${name.replace("@earendil-works/", "@earendil-works__")}@${TARGET}.patch`;
@@ -103,6 +109,7 @@ function workspace({
   storeNames = PATCHED.map((entry) => entry.name),
   storeHash = HASH,
   lockHash = HASH,
+  deepseekFlash = DEEPSEEK_FLASH,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pi-desktop-patches-"));
 
@@ -145,6 +152,9 @@ function workspace({
   for (const name of PATCHED.map((entry) => entry.name)) {
     const entryDir = join(dir, storeEntryDir(name, storeHash, shorten), "node_modules", name);
     write(dir, relative(dir, join(entryDir, "package.json")), JSON.stringify({ name, version: TARGET }));
+    if (name === "@earendil-works/pi-ai") {
+      write(dir, relative(dir, join(entryDir, "dist/providers/data/deepseek.json")), JSON.stringify(deepseekFlash));
+    }
     link(join(dir, "packages/agent-runtime/node_modules", name), entryDir);
   }
   for (const [scope, name] of [
@@ -189,6 +199,17 @@ test("check-pi-patches accepts a shortened virtual store entry name", () => {
   try {
     const result = run(patchCheck, dir);
     assert.equal(result.code, 0, result.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("check-pi-patches rejects a catalog without mid-conversation system support", () => {
+  const dir = workspace({ deepseekFlash: {} });
+  try {
+    const result = run(patchCheck, dir);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /DeepSeek Flash endpoint/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

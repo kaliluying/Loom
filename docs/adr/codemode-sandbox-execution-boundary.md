@@ -75,7 +75,7 @@ mode-isolation, and bundle boundaries of the desktop runtime.
 - `store(key, value)` / `load(key)` state is retained per session runtime in
   memory without altering Python Host SQLite schemas.
 - `packages/agent-runtime` depends directly on `@earendil-works/pi-codemode`
-  aligned at the pinned Pi release version (`1.7.0`), guarded by
+  aligned at the pinned Pi release version (`1.9.0`), guarded by
   `scripts/check-pi-dependencies.mjs` and standalone bundle asset tests.
 
 ## Alternatives

@@ -5655,3 +5655,24 @@ Markdown 源码，不是 `text/html` 负载；对禁用行内 HTML 的外部编�
 - 由 `apps/desktop/test/radial-menu.test.mjs`、Chromium 组件检查
   `pnpm test:e2e:radial-menu`，以及截图场景 `pi-radial`、`pi-radial-dark` 覆盖。见
   `04-ux/09-interaction-patterns.md` 第 1.11 节与 E2E-CHAT-radial-background-menu。
+
+## 2026-12-10 — Pi 运行时固定在 1.9.0（D679）
+
+- D679 把所有 `@earendil-works/pi-*` 锁版本从 `1.7.0` 升到 `1.9.0`：Sidecar 的
+  `pi-agent-core`、`pi-ai`、`pi-codemode`、`pi-coding-agent`，以及 Desktop 的 `pi-ai`
+  与 `pi-mcp` 开发依赖。`pnpm-workspace.yaml` 同步了精确的发布年龄豁免与补丁映射，
+  包含 pnpm 因发布年龄窗口新增的 `pi-schema` 传递依赖。
+- 三个已审计补丁按 1.9.0 发行产物重做，新增与删除行完全不变：hosted-search 流式、
+  本地请求错误详情、Anthropic OAuth 重试、投影重放与上下文估算器保持 1.7.0 语义。
+- DeepSeek Flash 的 `supportsMidConvoSystemMessages` 目录记录已由上游提供，AI 补丁
+  删除该目录 hunk；`scripts/check-pi-patches.mjs` 改为校验已安装的目录文件，
+  `scripts/pi-patch-hash.test.mjs` 覆盖拒绝场景。
+- 1.8 把 OpenRouter 图像生成拆成原生 `openrouter-images` 与聊天补全
+  `openrouter-chat-images` 两套 API，并把所有 OpenRouter 图像模型迁到后者。
+  `image-generation/binding.ts` 改为导入并选择 `openrouter-chat-images`，OpenRouter
+  图像请求仍走 `/chat/completions`，认证接缝与不重试付费请求的行为不变。
+- 另外两条 1.8 breaking 变更不适用：代码中没有调用 `getShellConfig()`，
+  `SessionManager.open()` 只用于打开已存在的会话文件。
+- 由 `scripts/check-pi-dependencies.mjs`、`scripts/check-pi-patches.mjs`、
+  `scripts/pi-patch-hash.test.mjs`、`pnpm build:js`、desktop 与 agent-runtime 的
+  typecheck、`pnpm lint`，以及 agent-runtime 测试套件（121 个文件、1,608 个用例）验证。

@@ -10,7 +10,7 @@ JavaScript 包。上游包演进时，必须保持这一职责划分清晰。
 ## 2. 当前职责
 
 Sidecar 将 `@earendil-works/pi-agent-core`、`pi-ai`、`pi-codemode` 与 `pi-coding-agent` 精确固定在
-`1.7.0`；Desktop 的 `pi-ai` 和 `pi-mcp` 开发依赖也使用同一版本。补丁与迁移边界由 `patches/`
+`1.9.0`；Desktop 的 `pi-ai` 和 `pi-mcp` 开发依赖也使用同一版本。补丁与迁移边界由 `patches/`
 与 `scripts/check-pi-patches.mjs` 约束；Codemode QuickJS 沙箱边界见 `docs/adr/codemode-sandbox-execution-boundary.md`。
 
 - `@earendil-works/pi-agent-core` 提供 Agent 循环，以及稳定的 agent、event、tool

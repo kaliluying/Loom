@@ -1,5 +1,5 @@
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index fc41fb4..099d867 100644
+index 0be74a1..f204e33 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -79,10 +79,10 @@ function withoutDeletedHeaders(headers) {
@@ -15,7 +15,7 @@ index fc41fb4..099d867 100644
      }
      return tokens;
  }
-@@ -477,7 +477,7 @@ export class AgentSession {
+@@ -490,7 +490,7 @@ export class AgentSession {
      _exceedsCompactionThreshold(model, projection) {
          if (model.contextWindow <= 0)
              return false;
@@ -24,7 +24,7 @@ index fc41fb4..099d867 100644
      }
      async _compactBeforeNextAssistantResponse(context) {
          const projection = this.sessionManager.buildSessionProjection();
-@@ -649,7 +649,7 @@ export class AgentSession {
+@@ -662,7 +662,7 @@ export class AgentSession {
                      entryId = manager.appendContextEdit(draft.targetId, draft.replacement);
                      break;
                  case "compaction": {
@@ -33,7 +33,7 @@ index fc41fb4..099d867 100644
                      entryId = manager.appendCompaction(draft.summary, draft.firstKeptEntryId, tokensBefore, draft.details, true, draft.usage);
                      break;
                  }
-@@ -2345,7 +2345,7 @@ export class AgentSession {
+@@ -2376,7 +2376,7 @@ export class AgentSession {
              }
              const settings = this.settingsManager.getCompactionSettings(model);
              const pathEntries = this.sessionManager.getBranch();
@@ -42,7 +42,7 @@ index fc41fb4..099d867 100644
              if (!preparation) {
                  // Check why we can't compact
                  const lastEntry = pathEntries[pathEntries.length - 1];
-@@ -2402,7 +2402,7 @@ export class AgentSession {
+@@ -2433,7 +2433,7 @@ export class AgentSession {
              this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
              const newEntries = this.sessionManager.getEntries();
              this._refreshFinalizedContext();
@@ -51,7 +51,7 @@ index fc41fb4..099d867 100644
              // Get the saved compaction entry for the extension event
              const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary);
              if (this._extensionRunner && savedCompactionEntry) {
-@@ -2585,11 +2585,11 @@ export class AgentSession {
+@@ -2616,11 +2616,11 @@ export class AgentSession {
          const hasContextEdits = projection.entries.some((entry) => entry.sourceEntry.type === "context_edit");
          const directContextTokens = assistantMessage.usage ? calculateContextTokens(assistantMessage.usage) : 0;
          if (hasContextEdits) {
@@ -65,7 +65,7 @@ index fc41fb4..099d867 100644
              // Without provider usage, estimate.tokens is the pure message-size estimate.
              // Only usage-backed estimates need the stale pre-compaction check.
              if (estimate.lastUsageIndex !== null) {
-@@ -2635,7 +2635,7 @@ export class AgentSession {
+@@ -2666,7 +2666,7 @@ export class AgentSession {
                  return false;
              }
              const pathEntries = this.sessionManager.getBranch();
@@ -74,7 +74,7 @@ index fc41fb4..099d867 100644
              if (!preparation) {
                  return false;
              }
-@@ -2691,7 +2691,7 @@ export class AgentSession {
+@@ -2722,7 +2722,7 @@ export class AgentSession {
              this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
              const newEntries = this.sessionManager.getEntries();
              this._refreshFinalizedContext();
@@ -83,7 +83,7 @@ index fc41fb4..099d867 100644
              // Get the saved compaction entry for the extension event
              const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary);
              if (this._extensionRunner && savedCompactionEntry) {
-@@ -3639,7 +3639,7 @@ export class AgentSession {
+@@ -3660,7 +3660,7 @@ export class AgentSession {
              if (!hasPostCompactionUsage)
                  return { tokens: null, contextWindow, percent: null };
          }
@@ -121,10 +121,10 @@ index bc4af31..24a4f8e 100644
      const prompt = [
          messages.length < options.messages.length
 diff --git a/dist/core/compaction/branch-summarization.js b/dist/core/compaction/branch-summarization.js
-index 9952cf5..22b959b 100644
+index 43773bd..cb9bc2a 100644
 --- a/dist/core/compaction/branch-summarization.js
 +++ b/dist/core/compaction/branch-summarization.js
-@@ -98,7 +98,7 @@ function getMessageFromEntry(entry, edit) {
+@@ -99,7 +99,7 @@ function getMessageFromEntry(entry, edit) {
   * @param entries - Entries in chronological order
   * @param tokenBudget - Maximum tokens to include (0 = no limit)
   */
@@ -133,7 +133,7 @@ index 9952cf5..22b959b 100644
      const messages = [];
      const fileOps = createFileOps();
      let totalTokens = 0;
-@@ -134,7 +134,7 @@ export function prepareBranchEntries(entries, tokenBudget = 0) {
+@@ -135,7 +135,7 @@ export function prepareBranchEntries(entries, tokenBudget = 0) {
              continue;
          // Extract file ops from assistant messages (tool calls)
          extractFileOpsFromMessage(message, fileOps);
@@ -142,7 +142,7 @@ index 9952cf5..22b959b 100644
          // Check budget before adding
          if (tokenBudget > 0 && totalTokens + tokens > tokenBudget) {
              // If this is a summary entry, try to fit it anyway as it's important context
-@@ -198,7 +198,7 @@ export async function generateBranchSummary(entries, options) {
+@@ -199,7 +199,7 @@ export async function generateBranchSummary(entries, options) {
      // Token budget = context window minus reserved space for prompt + response
      const contextWindow = model.contextWindow || 128000;
      const tokenBudget = contextWindow - reserveTokens;

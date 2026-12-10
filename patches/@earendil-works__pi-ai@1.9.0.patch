@@ -353,7 +353,7 @@ index 2f592b4..2a9c9f0 100644
                      id: block.id,
                      type: "function",
 diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
-index 255f14d..f7d8afd 100644
+index 0f4e1a0..f54daf5 100644
 --- a/dist/api/openai-codex-responses.js
 +++ b/dist/api/openai-codex-responses.js
 @@ -430,6 +430,11 @@ function buildRequestBody(model, context, options, cacheSessionId, grammarToolIn
@@ -369,10 +369,10 @@ index 255f14d..f7d8afd 100644
          const effort = requestEffortBaseline ?? resolveReasoningEffort(model, options.reasoningEffort);
          if (effort !== null) {
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index 433aa30..f6175c6 100644
+index add2925..01e3b65 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
-@@ -982,21 +982,27 @@ export function convertMessages(model, context, compat, options) {
+@@ -983,21 +983,27 @@ export function convertMessages(model, context, compat, options) {
              else if (reasoningReplay?.kind === "opaque") {
                  assistantMsg.reasoning_opaque = reasoningReplay.opaque;
              }
@@ -406,7 +406,7 @@ index 433aa30..f6175c6 100644
              }
              params.push(assistantMsg);
          }
-@@ -1064,6 +1070,49 @@ export function convertMessages(model, context, compat, options) {
+@@ -1065,6 +1071,49 @@ export function convertMessages(model, context, compat, options) {
          }
          lastRole = msg.role;
      }
@@ -456,7 +456,7 @@ index 433aa30..f6175c6 100644
      return params;
  }
  /**
-@@ -1239,6 +1288,9 @@ function detectCompat(model) {
+@@ -1240,6 +1289,9 @@ function detectCompat(model) {
          requiresToolsWithToolHistory: false,
          requiresThinkingAsText: false,
          requiresReasoningContentOnAssistantMessages: isDeepSeek,
@@ -466,7 +466,7 @@ index 433aa30..f6175c6 100644
          thinkingFormat: isDeepSeek || isAntLing
              ? "deepseek"
              : isZai
-@@ -1292,6 +1344,8 @@ function getCompat(model) {
+@@ -1293,6 +1345,8 @@ function getCompat(model) {
          requiresThinkingAsText: model.compat.requiresThinkingAsText ?? detected.requiresThinkingAsText,
          requiresReasoningContentOnAssistantMessages: model.compat.requiresReasoningContentOnAssistantMessages ??
              detected.requiresReasoningContentOnAssistantMessages,
@@ -930,10 +930,10 @@ index 0823512..338b157 100644
      return {
          type: "oauth",
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 5d104ef..fff9bec 100644
+index fd27ce5..75deca0 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -35,5 +35,8 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
+@@ -36,5 +36,8 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
  export * from "./utils/transcript.ts";
  export { uuidv7 } from "./utils/uuid.ts";
  export * from "./utils/validation.ts";
@@ -998,18 +998,11 @@ index 83a0c47..d609960 100644
      thinkingFormat: opt(union([
          stringLiteral("openai"),
          stringLiteral("openrouter"),
-diff --git a/dist/providers/data/deepseek.json b/dist/providers/data/deepseek.json
-index 4f6c083..10f7140 100644
---- a/dist/providers/data/deepseek.json
-+++ b/dist/providers/data/deepseek.json
-@@ -1 +1 @@
--{"openai-completions":{"chat:deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek V4.1 Flash","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"thinkingLevelMap":{"minimal":null,"low":"low","medium":null,"high":"high","max":"max"},"input":["text","image"],"cost":{"input":0.3,"output":1.2,"cacheRead":0.006,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"input":["text"],"cost":{"input":1.32,"output":3.96,"cacheRead":0.044,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"thinkingLevelMap":{"minimal":null,"low":null,"medium":null,"high":"high","max":"max"},"type":"chat"}}}
-+{"openai-completions":{"chat:deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek V4.1 Flash","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"thinkingLevelMap":{"minimal":null,"low":"low","medium":null,"high":"high","max":"max"},"input":["text","image"],"cost":{"input":0.3,"output":1.2,"cacheRead":0.006,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","api":"openai-completions","baseUrl":"https://api.deepseek.com","provider":"deepseek","reasoning":true,"input":["text"],"cost":{"input":1.32,"output":3.96,"cacheRead":0.044,"cacheWrite":0},"contextWindow":1000000,"maxTokens":384000,"compat":{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true},"thinkingLevelMap":{"minimal":null,"low":null,"medium":null,"high":"high","max":"max"},"type":"chat"}}}
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index da7e14b..1f86df5 100644
+index b09fa45..a0250b8 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
-@@ -254,6 +254,8 @@ export interface SimpleStreamOptions extends StreamOptions {
+@@ -260,6 +260,8 @@ export interface SimpleStreamOptions extends StreamOptions {
      };
      /** Custom token budgets for thinking levels (token-based providers only) */
      thinkingBudgets?: ThinkingBudgets;
@@ -1018,7 +1011,7 @@ index da7e14b..1f86df5 100644
  }
  export type StreamFunction<TApi extends Api = Api, TOptions extends StreamOptions = StreamOptions> = (model: Model<TApi>, context: TranscriptContext, options?: TOptions) => AssistantMessageEventStream;
  export type ImagesFunction<TOptions extends ImagesOptions = ImagesOptions> = (model: ImageModel<ImageApi>, context: ImagesContext, options?: TOptions) => Promise<AssistantImages>;
-@@ -296,6 +298,30 @@ export interface ToolCall {
+@@ -302,6 +304,30 @@ export interface ToolCall {
       */
      argumentsError?: string;
  }
@@ -1049,7 +1042,7 @@ index da7e14b..1f86df5 100644
  export interface Usage {
      input: number;
      output: number;
-@@ -394,7 +420,7 @@ export interface UserMessage {
+@@ -400,7 +426,7 @@ export interface UserMessage {
  }
  export interface AssistantMessage {
      role: "assistant";
@@ -1058,7 +1051,7 @@ index da7e14b..1f86df5 100644
      api: Api;
      provider: ProviderId;
      model: string;
-@@ -409,6 +435,8 @@ export interface AssistantMessage {
+@@ -415,6 +441,8 @@ export interface AssistantMessage {
      stopReason: StopReason;
      deferred?: DeferredHandle;
      errorMessage?: string;
@@ -1067,7 +1060,7 @@ index da7e14b..1f86df5 100644
      rawStopReason?: string;
      /**
       * Provider indication of whether the model explicitly ended its turn.
-@@ -652,6 +680,10 @@ export type AssistantMessageEvent = {
+@@ -658,6 +686,10 @@ export type AssistantMessageEvent = {
      contentIndex: number;
      toolCall: ToolCall;
      partial: AssistantMessage;
@@ -1078,7 +1071,7 @@ index da7e14b..1f86df5 100644
  } | {
      type: "done";
      reason: Extract<StopReason, "stop" | "length" | "toolUse" | "deferred">;
-@@ -683,6 +715,8 @@ export interface Model<TApi extends Api> extends BaseModel<TApi> {
+@@ -697,6 +729,8 @@ export interface Model<TApi extends Api> extends BaseModel<TApi> {
       */
      type?: "chat";
      reasoning: boolean;

@@ -25,7 +25,7 @@ function parseArgs(argv) {
 }
 
 const root = parseArgs(process.argv.slice(2));
-const targetVersion = "1.7.0";
+const targetVersion = "1.9.0";
 const entries = [
   {
     name: "@earendil-works/pi-agent-core",
@@ -79,18 +79,12 @@ for (const entry of entries) {
 }
 
 const piAiPatch = readFileSync(join(root, entries[1].patch), "utf8");
-const patchedDeepseekCatalogLine = piAiPatch
-  .split("\n")
-  .find((line) => line.startsWith('+{"openai-completions":') && line.includes('"chat:deepseek-flash"'));
-if (!patchedDeepseekCatalogLine) {
-  throw new Error("Pi AI patch is missing its DeepSeek Flash transcript-capability record");
-}
-const patchedDeepseekCatalog = JSON.parse(patchedDeepseekCatalogLine.slice(1));
-if (
-  patchedDeepseekCatalog["openai-completions"]?.["chat:deepseek-flash"]?.baseUrl !== "https://api.deepseek.com" ||
-  patchedDeepseekCatalog["openai-completions"]?.["chat:deepseek-flash"]?.compat?.supportsMidConvoSystemMessages !== true
-) {
-  throw new Error("Pi AI patch must scope mid-conversation system support to the published DeepSeek Flash endpoint");
+const deepseekCatalog = JSON.parse(
+  readFileSync(join(root, entries[1].packagePath, "dist/providers/data/deepseek.json"), "utf8"),
+);
+const deepseekFlash = deepseekCatalog["openai-completions"]?.["chat:deepseek-flash"];
+if (deepseekFlash?.baseUrl !== "https://api.deepseek.com" || deepseekFlash.compat?.supportsMidConvoSystemMessages !== true) {
+  throw new Error("Pi AI must scope mid-conversation system support to the published DeepSeek Flash endpoint");
 }
 for (const declarationPath of [
   "dist/index.d.ts",
