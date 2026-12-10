@@ -226,7 +226,7 @@
 | 用户体验变化 | 相关 `04-ux/` 规范 | — | — | 新的UI场景 | — |
 | 仅规格更新 | 规范本身 | — | — | — | — |
 | 杂务（部门、工具） | — | — | 如果模具决定 | — | — |
-| **应用程序版本发布/稳定标签** | `06-delivery/06-release-runbook.md`（打标签前的强制版本面门禁：双语 `packages/shared/src/changelog.ts` 及其测试清单、全部工作区/`APP_VERSION` 版本号，以及 `README.md` + `README.zh-CN.md` 中的版本线） | — | 如果发布政策发生变化 | 确认 E2E-067B 仍然准确 | 如果里程碑船 |
+| **应用程序版本发布/稳定标签** | `06-delivery/06-release-runbook.md`（打标签前的强制版本面门禁：双语 `packages/shared/src/changelog.ts` 及其测试清单、全部工作区/`APP_VERSION` 版本号，以及 `README.md` + `README.en.md` 中的版本线） | — | 如果发布政策发生变化 | 确认 E2E-067B 仍然准确 | 如果里程碑船 |
 
 ---
 
@@ -391,7 +391,7 @@ git push origin --delete <type>/<short-description>
 中的已发货语言应用内变更日志条目（英语和每个已发货产品语言，亮点条数一致）及其
 `changelog.test.ts` 清单、每个工作区 `package.json`（含 `docs/package.json`）、
 Python Host 的 `uv.lock`、`APP_VERSION`，以及 `README.md` +
-`README.zh-CN.md` 中声明的版本线。`node scripts/check-release-docs.mjs` 必须
+`README.en.md` 中声明的版本线。`node scripts/check-release-docs.mjs` 必须
 通过；`scripts/release.mjs` 会执行它，未通过则拒绝打标签。参见
 [06-release-runbook.md §4.1](/zh-CN/spec/06-delivery/06-release-runbook#_4-1-强制发布版本面门禁-d164-d260)、
 D164 与 D260。 GitHub 发行说明并不能替代。
@@ -425,7 +425,7 @@ D164 与 D260。 GitHub 发行说明并不能替代。
 | 合入引入危害阻塞的链接 pull request | 违反 R6 |
 | 为落地链接 pull request 而对贡献者分支 force-push | 违反 R6；落地修复加在作者提交之上 |
 | 在不为每个已发货语言更新 `packages/shared/src/changelog.ts` 的情况下标记稳定的应用程序版本 | 违反 D164/D345/发布操作手册；该语言版本的应用内新增功能为空 |
-| 在 `README.md` / `README.zh-CN.md` 仍声明旧版本线时标记稳定版本，或用 `--skip-docs-check` 绕过 `scripts/check-release-docs.mjs` | 违反 D260/发布操作手册；已发布文档宣传的版本与实际发布不符 |
+| 在 `README.md` / `README.en.md` 仍声明旧版本线时标记稳定版本，或用 `--skip-docs-check` 绕过 `scripts/check-release-docs.mjs` | 违反 D260/发布操作手册；已发布文档宣传的版本与实际发布不符 |
 | 在必需的 E2E 于已集成的本地 `main` 上运行之前推送请求分支或创建 PR/MR，或在缺少该结果（已记录的 `NOT RUN` 限制除外）的情况下宣告含代码变更已交付 | 违反 R7 的固定顺序；审查将从未经验证的提交开始 |
 
 ---

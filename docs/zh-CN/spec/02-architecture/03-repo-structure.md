@@ -56,7 +56,7 @@ PI-Desktop/
 ├── AGENTS.md                 # AI 编码代理的强制规则
 ├── package.json              # 根脚本、pnpm 工作区
 ├── pnpm-workspace.yaml
-└── README.md · README.zh-CN.md
+└── README.md · README.en.md
 ```
 
 ## 2. 包职责

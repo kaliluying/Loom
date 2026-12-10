@@ -4,235 +4,116 @@
 
 # loom
 
-### A local-first, modular desktop workspace for AI agents
+### 本地优先的 AI Agent 桌面工作台
 
-**Bring projects, persistent sessions, multi-agent orchestration, QuickJS codemode, plugins, and models into one desktop environment.**
+把项目、持久化会话、子 Agent、Codemode、插件和模型装进一个桌面应用——不用寄生在 IDE 里，也不用守着一个终端会话。
 
-Local-first · Model-agnostic · Plugin-powered · macOS / Linux
+本地优先 · 模型自由 · 插件驱动 · macOS / Linux
 
 <br />
 
 [![License: LGPL v3](https://img.shields.io/badge/License-LGPLv3-blue.svg)](LICENSE)
 
-[Documentation](docs/guide/index.md) ·
-[Plugin Guide](docs/plugin-development.md) ·
-[Architecture](docs/spec/02-architecture/01-architecture.md) ·
-[简体中文](README.zh-CN.md)
+[使用文档](docs/zh-CN/guide/index.md) ·
+[插件开发](docs/plugin-development.md) ·
+[架构说明](docs/zh-CN/spec/02-architecture/01-architecture.md) ·
+[English](README.en.md)
 
 <br />
 
-<img src="docs/public/readme/home.webp" alt="loom workspace" width="94%" />
-
-<br />
-
-**Your projects stay local · Your models stay replaceable · Your workspace stays yours**
+<img src="docs/public/readme/home_zh.webp" alt="loom 工作台" width="94%" />
 
 </div>
 
-> **Current release line: `0.1.x` (Early Preview).** Usable for daily agent workflows while plugin APIs, specs, and desktop surfaces continue to evolve.
+> **0.1.x — Early Preview。** 已能承担真实工作，插件接口和桌面能力仍在演进。
 
 ---
 
-## Why loom?
+## loom 是什么
 
-Terminal agents excel at command execution, and IDE agents live inside a single editor. **loom** gives AI agents an independent, persistent, extensible desktop workspace of their own:
+终端 Agent 擅长执行命令，IDE Agent 被困在单一编辑器里。**loom** 给 Agent 一个自己的桌面工作空间：一个项目、一个重启后还在的会话、一块 diff 与预览面板，以及在一个上下文窗口不够用时可以并行的子任务。
 
-<table>
-<tr>
-<td width="25%" valign="top">
+它是 [PI-Desktop](https://github.com/vastsa/PI-Desktop) 的下游 fork，构建在 [pi](https://github.com/badlogic/pi-mono) 之上，版本锁定在 `1.7.0`。
 
-### Independent Workspace
+## 它真正不同的地方
 
-No tie-in to a specific IDE or terminal.
+**工作台本身就是产品。** `项目 → 会话 → Agent → 工作`。会话、流式检查点和草稿都存在 SQLite 里，中断的运行会接着走而不是消失。diff、命令输出、生成的卡片和实时 HTML 预览都在对话旁边打开。
 
-Projects, sessions, diffs, previews, automations, and agents live together in one dedicated desktop app.
+**特权只跨一道边界。** 所有触碰文件、shell、网络或密钥的工具调用都经过 Python Host：路径锁、系统钥匙串凭证、审计记录，以及权限模式（`ask` / `accept-edits` / `auto`）。
 
-</td>
-<td width="25%" valign="top">
+**一个上下文窗口装不下所有事。** 在隔离的 QuickJS 沙箱里批量执行工具调用，或把任务委派给带 git worktree 隔离和备用模型链的子 Agent。
 
-### Host-Governed Safety
+## 三种执行模式
 
-Every privileged tool call crosses the Python Host boundary.
-
-SQLite persistence, workspace locks, OS keychain secrets, and `Allow / Ask / Deny` approvals stay under local host control.
-
-</td>
-<td width="25%" valign="top">
-
-### Multi-Agent & Codemode
-
-One context window does not fit every job.
-
-Batch tool calls inside an isolated QuickJS sandbox, delegate to Subagents with git worktree isolation, or coordinate parallel Worker Sessions.
-
-</td>
-<td width="25%" valign="top">
-
-### Model Freedom
-
-Cloud APIs, OAuth providers, custom gateways, or local models.
-
-Swap models and reasoning levels per session—or across steps—without rebuilding your workflow.
-
-</td>
-</tr>
-</table>
-
----
-
-## Key Capabilities
-
-### Persistent Workspaces (`Project → Session → Agent → Work`)
-- Manage multiple local repositories and project groups with pinned, archived, branched, and searchable sessions.
-- Queue follow-up prompts while an agent is already streaming, reference files with `@`, invoke slash commands (`/`), and inspect diffs, command output, generated UI cards, or live HTML previews in the right-side Work Panel.
-- Persist streaming checkpoints in SQLite (`apps/python-host`) so interrupted runs and drafts survive restarts cleanly.
-- Import existing local sessions, provider configurations, MCP servers, and skills from **Claude Code**, **Codex**, **OpenCode**, **Pi**, **Cursor**, and **CC Switch** on demand via the built-in (disabled by default) `loom.agent-migration` extension (`apps/desktop/resources/plugins/loom.agent-migration`), or run native Pi sessions side by side.
-
-### Three Execution Modes
-| Mode | Purpose | Permission Model |
-| --- | --- | --- |
-| **Agent** | Read files, edit code, run commands, test, and iterate directly | Governed by Python Host approval rules (`Allow / Ask / Deny`) |
-| **Plan** | Explore the codebase and produce a structured implementation plan first | Contract-mode tool restriction before any edits |
-| **Goal** | Lock objectives and acceptance criteria, then drive execution toward completion | Host-enforced mode boundaries and tool confirmation policy |
-
-### QuickJS WASI Codemode
-Built on `@earendil-works/pi-codemode`, **loom** lets agents execute multi-step JavaScript orchestration scripts inside an isolated QuickJS WebAssembly worker (`codemode`):
-- Call workspace, image-generation, classifier, plugin, and MCP tools via `tools.<name>(args)` in a single model turn without polluting the conversation context with raw intermediate outputs.
-- Preserve mode isolation (`Agent` / `Plan` / `Goal`), host permission checks, path locking, and nested call lineage (`nestedParentToolCallId`).
-- Support typed `outputSchema` / `structuredContent` return values, session-scoped `store()` / `load()`, progressive `searchTools()` / `describeTool()`, `// @options:` (`timeout_ms`, `max_output_tokens`), and `CODEMODE_SOURCE_GRAMMAR`.
-
-### Subagents & Session Orchestrator
-- **Subagents:** Delegate focused exploration, implementation, testing, research, or review tasks into isolated child contexts with optional **Git worktree isolation** and ordered **fallback model chains**.
-- **Session Orchestrator:** Coordinate long-lived parallel Worker Sessions from a parent session—each Worker keeps its own full transcript, context, project scope, and inspectable history.
-
-<table>
-<tr>
-<td width="50%">
-
-<img src="docs/public/readme/delegation_dark_en.webp" alt="Subagent Delegation (Dark)" />
-
-<p align="center"><sub>Parallel Subagent delegation inside a parent session</sub></p>
-
-</td>
-<td width="50%">
-
-<img src="docs/public/readme/delegation_light_en.webp" alt="Subagent Delegation (Light)" />
-
-<p align="center"><sub>Isolated child runs report status and diffs back cleanly</sub></p>
-
-</td>
-</tr>
-</table>
-
-### Model Freedom & Local-First Privacy
-Use **OpenAI · Anthropic · Google · Amazon Bedrock · GitHub Copilot · OpenAI-Compatible APIs · Custom Gateways · Ollama · LM Studio · Local Models**.
-
-| Data | Default Behavior |
+| 模式 | 做什么 |
 | --- | --- |
-| Projects, sessions, settings & logs | Stored locally (SQLite owned by Python Host) |
-| API keys & OAuth credentials | Stored in OS Keychain |
-| loom telemetry | None |
-| Model requests | Sent directly from your machine to your configured provider |
+| **Agent** | 直接在项目里读、改、跑、测、迭代。 |
+| **Plan** | 先探索并产出结构化方案，再按方案执行。 |
+| **Goal** | 锁定目标和验收标准，然后推进到完成。 |
 
-No mandatory loom account and no mandatory cloud relay.
+## 能力
 
-### Plugins, Skills & MCP
-**loom** treats extensibility as a core desktop capability rather than just extra tool schemas:
-- **Workspace UI:** Commands, standalone Panels, Work Panel Views, Floating Widgets, and Themes.
-- **Agent Extensions:** Agent Tools, reusable Skills (`Skill`), Model Completion (`completion`), and trusted Pi Extensions.
-- **Platform:** Plugin and user-configured **MCP Servers** (stdio & Streamable HTTP with `outputSchema` / OAuth), Resident Background Services, and inter-plugin Message Bus.
-- Package and share extensions as `.piplug` archives with `@pi-desktop/plugin-devkit` (`pi-plugin`) or install them from the Marketplace.
-
----
-
-## Screenshots
+- **Codemode** — `@earendil-works/pi-codemode` 在 QuickJS/WASI worker 里执行编排脚本：`tools.<name>(args)`、带类型的 `outputSchema`、`store()` / `load()`、`searchTools()`、`// @options:`、嵌套调用链路，同时不把中间输出灌进对话。
+- **模型** — OpenAI、Anthropic、Google、GitHub Copilot、OpenAI 兼容网关、Ollama、LM Studio。按会话切换模型和推理档位，运行中也能换。
+- **插件** — 命令、面板、工作面板视图、悬浮组件、主题、Agent 工具、技能和常驻后台服务；用 `@loom/plugin-devkit` 打包成 `.piplug`。
+- **MCP** — 用户自行配置的 stdio 与 Streamable HTTP 服务器，支持 `outputSchema` 和 OAuth。
+- **迁移** — 通过 `loom.agent-migration`（默认关闭）导入 Claude Code、Codex、OpenCode、Pi、Cursor、CC Switch 的会话、供应商配置、MCP 服务器和技能。
 
 <table>
 <tr>
 <td width="50%">
 
-<img src="docs/public/readme/chat_en.webp" alt="loom Session" />
+<img src="docs/public/readme/chat_zh.webp" alt="loom 会话" />
 
-<p align="center"><sub>Persistent sessions with transcript minimap and Work Panel</sub></p>
-
-</td>
-<td width="50%">
-
-<img src="docs/public/readme/model_en.webp" alt="loom Model Selection" />
-
-<p align="center"><sub>Switch models and reasoning effort inside any session</sub></p>
-
-</td>
-</tr>
-<tr>
-<td width="50%">
-
-<img src="docs/public/readme/plugins_en.webp" alt="loom Plugins" />
-
-<p align="center"><sub>Plugins and Marketplace extending both the agent and desktop UI</sub></p>
+<p align="center"><sub>带对话小地图和工作面板的会话</sub></p>
 
 </td>
 <td width="50%">
 
-<img src="docs/public/readme/addmodel_en.webp" alt="loom Providers" />
+<img src="docs/public/readme/plugins_zh.webp" alt="loom 插件" />
 
-<p align="center"><sub>Connect cloud providers, custom gateways, or local servers</sub></p>
+<p align="center"><sub>插件同时扩展 Agent 和桌面界面</sub></p>
 
 </td>
 </tr>
 </table>
 
----
+## 隐私
 
-## Architecture & Pi Foundation
+| 数据 | 存在哪 |
+| --- | --- |
+| 项目、会话、设置、日志 | 本地 SQLite，由 Python Host 持有 |
+| API Key、OAuth 凭证 | 系统钥匙串 |
+| 遥测 | 无 |
+| 模型请求 | 从你的机器直接发给你配置的供应商 |
 
-**loom** separates UI presentation, Electron orchestration, privileged host persistence, and agent execution across strict process boundaries:
+不需要 loom 账号，也没有中转服务。
+
+## 架构
 
 ```text
-Renderer (React + Zustand UI)
-   ↓ Preload IPC
-Electron Main (Thin Orchestrator & Plugin/MCP Broker)
-   ├──→ Python Host (SQLite, Tool Execution, Permissions, Audit, Worktrees)
-   └──→ Node Agent Runtime (pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0)
+Renderer（React + Zustand）
+   ↓ preload IPC
+Electron Main（薄编排层，插件 / MCP 代理）
+   ├──→ Python Host（SQLite、工具执行、权限、审计、worktree）
+   └──→ Agent Runtime（pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0）
 ```
 
-- **Agent Engine:** Built on the [pi](https://github.com/badlogic/pi-mono) ecosystem pinned at **`1.7.0`** (`@earendil-works/pi-agent-core`, `pi-ai`, `pi-codemode`, `pi-coding-agent`, `pi-mcp`).
-- **Privileged Host:** `apps/python-host` owns SQLite state, filesystem mutations, command execution, credential resolution, and read/write audit trails.
+## 快速开始
 
----
-
-## Getting Started
-
-### Packages
-
-| Platform | Architecture | Format |
-| --- | --- | --- |
-| macOS | Apple Silicon / Intel | `.dmg` / `.zip` |
-| Linux | x64 / ARM64 | `.AppImage` / `.deb` / `.rpm` / `.asar` |
-
-> macOS release builds support Developer ID signing and Apple notarization. Linux packages require **glibc 2.35+** (Ubuntu 22.04+, Debian 12+, Fedora 36+; check with `ldd --version`).
-
-### Run from Source
-
-#### Requirements
-- **Node.js** `>= 22.19.0`
-- **pnpm** `>= 10`
-- **Python** `>= 3.10`
-- **uv**
-
-#### Setup & Start
+依赖：**Node.js** `>= 22.19.0`、**pnpm** `>= 10`、**Python** `>= 3.10`、**uv**。
 
 ```bash
 pnpm install
 uv sync --locked --directory apps/python-host
 
 pnpm build:js
-pnpm --filter @pi-desktop/agent-runtime bundle
+pnpm --filter @loom/agent-runtime bundle
 
 pnpm dev
 ```
 
-#### Common Checks
+检查：
 
 ```bash
 pnpm typecheck
@@ -241,23 +122,18 @@ pnpm test
 pnpm docs:check
 pnpm check:pi-dependencies
 pnpm check:pi-patches
-pnpm check:release-docs
 ```
 
----
+## 文档与贡献
 
-## Documentation & Contributing
+- [使用文档](docs/zh-CN/guide/index.md) · [插件开发](docs/plugin-development.md)
+- [架构说明](docs/zh-CN/spec/02-architecture/01-architecture.md) · [规格索引](docs/spec/README.md) · [ADR 索引](docs/adr/README.md)
+- [E2E 测试计划](docs/spec/06-delivery/04-e2e-test-plan.md) · [发布手册](docs/spec/06-delivery/06-release-runbook.md) · [AGENTS.md](AGENTS.md)
 
-- [User Guide](docs/guide/index.md) · [Plugin Development](docs/plugin-development.md)
-- [Architecture Overview](docs/spec/02-architecture/01-architecture.md) · [Specification Index](docs/spec/README.md) · [ADR Index](docs/adr/README.md)
-- [E2E Test Plan](docs/spec/06-delivery/04-e2e-test-plan.md) · [Release Runbook](docs/spec/06-delivery/06-release-runbook.md) · [AGENTS.md](AGENTS.md)
+欢迎 issue、pull request、插件、技能、MCP 集成和文档贡献。如果某个工作流可以做成插件，就用 `@loom/plugin-devkit` 实现，让 Core 保持专注。
 
-Contributions (issues, pull requests, plugins, skills, MCP integrations, and documentation) are welcome. For self-contained workflows, consider building a Plugin with `@pi-desktop/plugin-devkit` first to keep Core focused.
+[PI-Desktop](https://github.com/vastsa/PI-Desktop) 的下游 fork，由 [pi](https://github.com/badlogic/pi-mono) 驱动。
 
-Based on [upstream PI-Desktop](https://github.com/vastsa/PI-Desktop) and powered by [pi](https://github.com/badlogic/pi-mono).
+## 许可证
 
----
-
-## License
-
-**loom** is licensed under the **GNU Lesser General Public License v3.0**. See [LICENSE](LICENSE) for details.
+**loom** 采用 **GNU Lesser General Public License v3.0**。详见 [LICENSE](LICENSE)。

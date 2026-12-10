@@ -386,7 +386,7 @@ Which change types require which doc updates.
 | UX change | Related `04-ux/` spec | — | — | New UI scenario | — |
 | Spec-only update | The spec itself | — | — | — | — |
 | Chore (deps, tooling) | — | — | If tooling decision | — | — |
-| **App version release / stable tag** | `06-delivery/06-release-runbook.md` (mandatory version-surface gate before tag: shipped-locale `packages/shared/src/changelog.ts`, its test list, all workspace/`APP_VERSION` versions, the Python Host `uv.lock`, and the release line in `README.md` + `README.zh-CN.md`) | — | If release policy changes | Confirm E2E-067B still accurate | If milestone ship |
+| **App version release / stable tag** | `06-delivery/06-release-runbook.md` (mandatory version-surface gate before tag: shipped-locale `packages/shared/src/changelog.ts`, its test list, all workspace/`APP_VERSION` versions, the Python Host `uv.lock`, and the release line in `README.md` + `README.en.md`) | — | If release policy changes | Confirm E2E-067B still accurate | If milestone ship |
 
 ---
 
@@ -582,7 +582,7 @@ changelog entries in `packages/shared/src/changelog.ts` (English and every
 shipped product locale, with aligned highlight counts) with its `changelog.test.ts` list, every workspace
 `package.json` (including `docs/package.json`), the Python Host `uv.lock`,
 `APP_VERSION`, and the release line stated in
-`README.md` + `README.zh-CN.md`. `node scripts/check-release-docs.mjs` must
+`README.md` + `README.en.md`. `node scripts/check-release-docs.mjs` must
 pass; `scripts/release.mjs` runs it and refuses to tag otherwise. See
 [06-release-runbook.md §4.1](06-release-runbook.md#41-mandatory-release-version-surface-gate-d164--d260),
 D164, and D260. GitHub release notes are not a substitute.
@@ -616,7 +616,7 @@ D164, and D260. GitHub release notes are not a substitute.
 | Merging a linked pull request that introduces a harm blocker | Violates R6 |
 | Force-pushing a contributor's branch to land a linked pull request | Violates R6; landing fixes go on top of the author's commits |
 | Tagging a stable app release without updating `packages/shared/src/changelog.ts` for every shipped locale | Violates D164 / D345 / release runbook; in-app What's new is empty for that locale and version |
-| Tagging a stable app release while `README.md` / `README.zh-CN.md` still state an older release line, or bypassing `scripts/check-release-docs.mjs` with `--skip-docs-check` | Violates D260 / release runbook; published documentation advertises a version the release no longer matches |
+| Tagging a stable app release while `README.md` / `README.en.md` still state an older release line, or bypassing `scripts/check-release-docs.mjs` with `--skip-docs-check` | Violates D260 / release runbook; published documentation advertises a version the release no longer matches |
 | Pushing a request branch or opening a PR/MR before the required E2E has run against a candidate that contains latest `origin/main`, or declaring a code-bearing change delivered without that result (except a recorded `NOT RUN` limitation) | Violates R7's fixed order; review would start on an unvalidated commit |
 
 ---
