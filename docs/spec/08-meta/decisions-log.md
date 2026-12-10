@@ -8103,3 +8103,33 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   check `pnpm test:e2e:radial-menu`, and capture scenes `pi-radial` /
   `pi-radial-dark`. See `04-ux/09-interaction-patterns.md` §1.11 and
   E2E-CHAT-radial-background-menu.
+
+## 2026-12-10 — Pi runtime pinned at 1.9.0 (D679)
+
+- D679 moves every `@earendil-works/pi-*` pin from `1.7.0` to `1.9.0`:
+  `pi-agent-core`, `pi-ai`, `pi-codemode`, and `pi-coding-agent` in the
+  sidecar, plus Desktop's `pi-ai` and `pi-mcp` development dependencies.
+  `pnpm-workspace.yaml` carries the exact release-age exclusions and patch
+  mappings for the new version, including the `pi-schema` transitive pnpm now
+  holds inside the release-age window.
+- The three audited patches were rebased onto the 1.9.0 distribution and
+  reapplied without changing a single added or removed line: hosted-search
+  streaming, local request error details, Anthropic OAuth retry, projection
+  replay, and the projected context estimator keep their 1.7.0 semantics.
+- The DeepSeek Flash `supportsMidConvoSystemMessages` catalog record now ships
+  upstream, so its catalog hunk is dropped from the AI patch.
+  `scripts/check-pi-patches.mjs` reads the installed catalog instead of the
+  patch text for that contract, and `scripts/pi-patch-hash.test.mjs` covers the
+  rejecting case.
+- 1.8 split OpenRouter image generation into a native `openrouter-images` API
+  and a chat-completions `openrouter-chat-images` API, and moved every OpenRouter
+  image model onto the latter. `image-generation/binding.ts` imports and selects
+  `openrouter-chat-images`, so OpenRouter image requests still travel over
+  `/chat/completions` with the same auth seam and no paid retries.
+- The other two 1.8 breaking changes do not apply: nothing calls
+  `getShellConfig()`, and `SessionManager.open()` is only used on session files
+  that already exist.
+- Verified by `scripts/check-pi-dependencies.mjs`, `scripts/check-pi-patches.mjs`,
+  `scripts/pi-patch-hash.test.mjs`, `pnpm build:js`, the desktop and agent-runtime
+  typechecks, `pnpm lint`, and the agent-runtime test suite (121 files, 1,608
+  tests).

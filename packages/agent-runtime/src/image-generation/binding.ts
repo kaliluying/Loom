@@ -1,5 +1,5 @@
 import type { ImageApi, ImageModel, Models } from "@earendil-works/pi-ai";
-import * as openrouterImages from "@earendil-works/pi-ai/api/openrouter-images";
+import * as openrouterChatImages from "@earendil-works/pi-ai/api/openrouter-chat-images";
 import { createAccountModels, type RuntimeProviderConfig } from "../provider-binding.js";
 import { CODEX_IMAGE_VENDOR_KEY } from "@loom/shared";
 import {
@@ -41,14 +41,14 @@ export function createImageBinding(endpoint: ImageEndpoint, downloads: ImageDown
   const providerId = endpoint.vendorKey?.trim() || endpoint.providerId || "loom-images";
   const codexImages = isCodexImageEndpoint(endpoint);
   const known = codexImages ? undefined : endpoint.nativeModel;
-  if (known && (known.type !== "image" || known.id !== endpoint.modelId || known.api !== "openrouter-images" && known.api !== OPENAI_IMAGES_API))
+  if (known && (known.type !== "image" || known.id !== endpoint.modelId || known.api !== "openrouter-chat-images" && known.api !== OPENAI_IMAGES_API))
     throw imageError("IMAGE_MODEL_UNAVAILABLE");
-  const native = known?.api === "openrouter-images" || providerId === "openrouter";
+  const native = known?.api === "openrouter-chat-images" || providerId === "openrouter";
   // OAuth must have an actual image operation, not an invented entitlement:
   // OpenRouter's native one, or the Codex routes behind the account's token.
   const oauthImageApi = codexImages
     ? !!endpoint.resolveAuth
-    : known?.api === "openrouter-images" && !!endpoint.resolveAuth;
+    : known?.api === "openrouter-chat-images" && !!endpoint.resolveAuth;
   if (endpoint.authKind === "oauth" && !oauthImageApi)
     throw imageError("IMAGE_AUTH_UNSUPPORTED");
   const model: ImageModel<ImageApi> = {
@@ -58,7 +58,7 @@ export function createImageBinding(endpoint: ImageEndpoint, downloads: ImageDown
       cost: { input: NaN, output: NaN, cacheRead: NaN, cacheWrite: NaN },
     }),
     id: endpoint.modelId, provider: providerId,
-    api: native ? "openrouter-images" : OPENAI_IMAGES_API,
+    api: native ? "openrouter-chat-images" : OPENAI_IMAGES_API,
     baseUrl: codexImages ? codexImagesBaseUrl(endpoint.baseUrl) : endpoint.baseUrl,
     headers: endpoint.headers,
   };
@@ -71,7 +71,7 @@ export function createImageBinding(endpoint: ImageEndpoint, downloads: ImageDown
     models: [model],
     images: {
       [model.api]: native
-        ? openrouterImages
+        ? openrouterChatImages
         : openAIImagesAdapter(downloads, codexImages ? "codex-json" : "multipart"),
     },
   });

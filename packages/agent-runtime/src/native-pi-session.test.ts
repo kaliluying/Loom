@@ -505,7 +505,7 @@ function fauxModelRuntime() {
 }
 
 describe("native continuation review regressions", () => {
-  it("uses the native SDK client identity and attribution for 1.7", async () => {
+  it("uses the native SDK client identity and attribution for 1.9", async () => {
     const f = await configuredFixture();
     const identities: unknown[] = [];
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, _context, options) => {
@@ -521,7 +521,7 @@ describe("native continuation review regressions", () => {
       expect(identities).toHaveLength(1);
       expect(identities[0]).toMatchObject({
         userAgent: "detailed",
-        version: "1.7.0",
+        version: "1.9.0",
         attribution: PI_ATTRIBUTION,
       });
     } finally {
