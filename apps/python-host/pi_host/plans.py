@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Contract-mode plans: entering, submitting, approving, and executing them.
 
 A plan outlives the turn that proposed it, so its approval timeout, artifact
@@ -10,7 +11,6 @@ from .utc_time import utc_iso
 
 import hashlib
 import os
-import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -522,8 +522,8 @@ def _publish_plan_artifact(workspace_root: Path, kind: str, title: str, markdown
                 os.fsync(f.fileno())
         except FileExistsError:
             continue
-        except OSError:
-            raise ValueError("PLAN_ARTIFACT_WRITE_FAILED")
+        except OSError as exc:
+            raise ValueError("PLAN_ARTIFACT_WRITE_FAILED") from exc
         sha256 = hashlib.sha256(bytes_data).hexdigest()
         relative_path = f".pi/{kind}/{filename}"
         return {
@@ -547,12 +547,12 @@ def _verify_plan_artifact(workspace_root: Path, kind: str, artifact: dict[str, A
         raise ValueError("PLAN_ARTIFACT_NOT_READY")
     try:
         target_path.resolve().relative_to(root)
-    except ValueError:
-        raise ValueError("PLAN_ARTIFACT_PATH_UNSAFE")
+    except ValueError as exc:
+        raise ValueError("PLAN_ARTIFACT_PATH_UNSAFE") from exc
     try:
         data = target_path.read_bytes()
-    except OSError:
-        raise ValueError("PLAN_ARTIFACT_NOT_READY")
+    except OSError as exc:
+        raise ValueError("PLAN_ARTIFACT_NOT_READY") from exc
     if len(data) != artifact.get("size_bytes", 0):
         raise ValueError("PLAN_ARTIFACT_HASH_MISMATCH")
     if hashlib.sha256(data).hexdigest() != artifact.get("sha256", ""):

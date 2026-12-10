@@ -9,7 +9,7 @@ import sqlite3
 import stat
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .review import record_change
@@ -161,7 +161,12 @@ def execute_write(
                 "pathHash": hashlib.sha256(str(args.get("path", "")).encode(errors="surrogatepass")).hexdigest(),
             },
         }
-        failure = None
+        failure: Exception | None = None
+        path: Path | None = None
+        data: bytes | None = None
+        before_exists = False
+        before: bytes | None = None
+        unknown: dict[str, Any] | None = None
         with connection:
             connection.execute("BEGIN IMMEDIATE")
             previous = connection.execute(
@@ -202,6 +207,7 @@ def execute_write(
                 )
         if failure is not None:
             raise failure
+        assert path is not None and data is not None and unknown is not None
         try:
             _atomic_replace(path, data, cancelled)
             result = workspace_tool_result("succeeded", "", "Workspace file written.")

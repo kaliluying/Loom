@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Turns: admission, leases, cancellation, and settlement.
 
 A turn is one agent run inside a session: it admits a caller, holds a

@@ -10,6 +10,8 @@ From the repository root:
 
 ```sh
 uv sync --locked --project apps/python-host --group dev
+uv run --locked --directory apps/python-host ruff check .
+uv run --locked --directory apps/python-host pyright
 uv run --locked --directory apps/python-host pytest -q
 pnpm test:e2e:python-host
 pnpm test:e2e:python-host-electron

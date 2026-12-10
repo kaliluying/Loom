@@ -3,10 +3,7 @@ from __future__ import annotations
 import hashlib
 import http.server
 import json
-import socket
 import threading
-from pathlib import Path
-from typing import Any
 import pytest
 
 from pi_host.store import HostStore

@@ -1,5 +1,4 @@
 import asyncio
-import json
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from pathlib import Path
@@ -12,7 +11,7 @@ from agent_host.v1 import host_pb2 as pb
 from agent_host.v1 import host_pb2_grpc
 from pi_host.server import serve
 from pi_host.plans import _plan_filename, _title_slug
-from pi_host.store import PLAN_APPROVAL_TIMEOUT_MS, HostStore
+from pi_host.store import HostStore
 
 TOKEN = "1" * 64
 AUTH = (("x-pi-host-token", TOKEN),)
@@ -284,13 +283,13 @@ def test_grpc_plan_approval_lifecycle():
                 )
                 session_id = sess_resp.id
                 assert sess_resp.mode == "agent"
-    
+
                 turn_resp = await client.BeginTurn(
                     pb.BeginTurnRequest(session_id=session_id, runtime_generation=1, owner="electron-main"),
                     metadata=AUTH,
                 )
                 turn_id = turn_resp.turn_id
-    
+
                 # EnterPlan
                 enter_resp = await client.EnterPlan(
                     pb.EnterPlanRequest(session_id=session_id, turn_id=turn_id, tool_call_id="call-enter", kind="plan"),
@@ -298,7 +297,7 @@ def test_grpc_plan_approval_lifecycle():
                 )
                 assert enter_resp.ok is True
                 assert enter_resp.state == "plan"
-    
+
                 # SubmitPlan
                 sub_resp = await client.SubmitPlan(
                     pb.SubmitPlanRequest(
@@ -316,7 +315,7 @@ def test_grpc_plan_approval_lifecycle():
                 proposal = sub_resp.proposal
                 assert proposal.title == "My Plan"
                 assert proposal.artifact.relative_path.startswith(".pi/plan/")
-    
+
                 # GetPendingPlans
                 pending_resp = await client.GetPendingPlans(
                     pb.GetPendingPlansRequest(session_id=session_id),
@@ -324,7 +323,7 @@ def test_grpc_plan_approval_lifecycle():
                 )
                 assert len(pending_resp.plans) == 1
                 assert pending_resp.state == "awaiting_approval"
-    
+
                 # ResolvePlan Approve
                 res_resp = await client.ResolvePlan(
                     pb.ResolvePlanRequest(
@@ -340,7 +339,7 @@ def test_grpc_plan_approval_lifecycle():
                 assert res_resp.ok is True
                 assert res_resp.proposal.status == "approved"
                 execution_id = res_resp.execution.id
-    
+
                 # ListQueuedPlanExecutions
                 queued_resp = await client.ListQueuedPlanExecutions(
                     pb.ListQueuedPlanExecutionsRequest(session_id=session_id),
@@ -348,14 +347,14 @@ def test_grpc_plan_approval_lifecycle():
                 )
                 assert len(queued_resp.executions) == 1
                 assert queued_resp.executions[0].id == execution_id
-    
+
                 # ClaimPlanExecution
                 claim_resp = await client.ClaimPlanExecution(
                     pb.ClaimPlanExecutionRequest(execution_id=execution_id),
                     metadata=AUTH,
                 )
                 assert claim_resp.execution.state == "running"
-    
+
                 # FinishPlanExecution
                 finish_resp = await client.FinishPlanExecution(
                     pb.FinishPlanExecutionRequest(execution_id=execution_id, status="completed"),

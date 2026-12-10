@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Task and turn leases.
 
 A lease is how the desktop and the agent runtime agree on who may write a
@@ -193,7 +194,7 @@ class TaskLeaseMixin:
     ) -> dict[str, Any]:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
-            row = self._turn_for_lease(
+            self._turn_for_lease(
                 turn_id, session_id, task_id, runtime_generation, owner, lease_token
             )
             next_token = secrets.token_hex(32)

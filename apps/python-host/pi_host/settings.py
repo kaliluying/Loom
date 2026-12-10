@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Settings and keyed state.
 
 Settings are user preferences and keyed state is small per-feature data;
@@ -6,7 +7,6 @@ should not be carrying inline. HostStore mixes the class in.
 """
 
 import json
-import sqlite3
 from typing import Any
 
 

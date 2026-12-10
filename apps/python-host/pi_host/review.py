@@ -3,7 +3,6 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
-import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -80,7 +79,7 @@ def record_change(
     directory = _snapshot_dir(data_dir, session_id, snapshot_id)
     directory.mkdir(parents=True, exist_ok=False)
     before_copied = before_exists and before is not None and len(before) <= MAX_SNAPSHOT_BYTES
-    if before_copied:
+    if before_copied and before is not None:
         (directory / "before").write_bytes(before)
     before_hash = _hash(before) if before_exists and before is not None else None
     after_hash = _hash(after) if after_exists and after is not None else None

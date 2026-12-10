@@ -350,8 +350,10 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             settings = _strict_json_loads(request.settings_json)
         except (TypeError, ValueError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid settings JSON")
+            return
         if not isinstance(settings, dict):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "settings must be an object")
+            return
         settings = self._store.update_setting("app", settings)
         return host_pb2.SettingsResponse(
             settings_json=json.dumps(settings, separators=(",", ":"), allow_nan=False)
@@ -381,6 +383,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             )
         except (TypeError, ValueError, json.JSONDecodeError) as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return
         return host_pb2.StateResponse(
             found=True, value_json=json.dumps(value, separators=(",", ":"), allow_nan=False)
         )
@@ -554,10 +557,13 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             return await asyncio.to_thread(self._build_session_response, request)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+            return
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return
         except OverflowError as error:
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+            return
 
     def _session_metadata(self, session_id, session=None):
         response = _session_message(session if session is not None else self._store.get_session(session_id))
@@ -726,8 +732,10 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             params = _strict_json_loads(request.params_json or "{}")
         except (TypeError, ValueError, json.JSONDecodeError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid desktop RPC parameters")
+            return
         if not isinstance(params, dict):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "desktop RPC parameters must be an object")
+            return
         try:
             result = await asyncio.to_thread(self._store._desktop_rpc, request.method, params)
             return host_pb2.DesktopRpcResponse(
@@ -1037,6 +1045,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.ALREADY_EXISTS if str(error) == "IDEMPOTENCY_CONFLICT" else grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
         except (TypeError, ValueError, json.JSONDecodeError) as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return
 
     async def QueueList(self, request, context):
         await self._authorize(context)
@@ -1182,22 +1191,46 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             args = json.loads(request.args_json)
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be a JSON object")
-            result = await asyncio.to_thread(
-                self._store.execute_search if request.tool_name in {"Glob", "Grep"} else
-                self._store.execute_shell if request.tool_name == "Bash" else
-                self._store.execute_write if request.tool_name == "Write" else
-                self._store.execute_edit if request.tool_name == "Edit" else self._store.execute_read,
-                *( (request.session_id, request.tool_name, request.tool_call_id, args, request.idempotency_key)
-                   if request.tool_name in {"Glob", "Grep"} else
-                   (request.session_id, request.tool_call_id, args, request.idempotency_key) ),
-                turn_id=request.turn_id,
-                task_id=request.task_id,
-                runtime_generation=request.runtime_generation,
-                owner=request.owner,
-                lease_token=request.lease_token,
-                principal=expected_principal,
-                cancelled=cancellation.is_set,
-            )
+            if request.tool_name in {"Glob", "Grep"}:
+                result = await asyncio.to_thread(
+                    self._store.execute_search,
+                    request.session_id,
+                    request.tool_name,
+                    request.tool_call_id,
+                    args,
+                    request.idempotency_key,
+                    turn_id=request.turn_id,
+                    task_id=request.task_id,
+                    runtime_generation=request.runtime_generation,
+                    owner=request.owner,
+                    lease_token=request.lease_token,
+                    principal=expected_principal,
+                    cancelled=cancellation.is_set,
+                )
+            else:
+                tool_fn = (
+                    self._store.execute_shell
+                    if request.tool_name == "Bash"
+                    else self._store.execute_write
+                    if request.tool_name == "Write"
+                    else self._store.execute_edit
+                    if request.tool_name == "Edit"
+                    else self._store.execute_read
+                )
+                result = await asyncio.to_thread(
+                    tool_fn,
+                    request.session_id,
+                    request.tool_call_id,
+                    args,
+                    request.idempotency_key,
+                    turn_id=request.turn_id,
+                    task_id=request.task_id,
+                    runtime_generation=request.runtime_generation,
+                    owner=request.owner,
+                    lease_token=request.lease_token,
+                    principal=expected_principal,
+                    cancelled=cancellation.is_set,
+                )
             content = [host_pb2.ToolContent(kind=item["kind"], text=item.get("text", ""), json=item.get("json", "")) for item in result["content"]]
             metadata = {key: result[key] for key in (
                 "tag", "header", "ops", "deleted", "path", "movedFrom", "matches", "files", "counts",
@@ -1293,10 +1326,13 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             return await asyncio.to_thread(self._build_snapshot_response, request)
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+            return
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return
         except OverflowError as error:
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+            return
 
     async def SubscribeEvents(self, request, context) -> None:
         await self._authorize(context)
@@ -1306,10 +1342,13 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             )
         except KeyError as error:
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+            return
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return
         except OverflowError as error:
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(error))
+            return
         if (
             sum(self._subscriptions.values()) >= MAX_SUBSCRIPTIONS
             or self._subscriptions.get(request.session_id, 0) >= MAX_SESSION_SUBSCRIPTIONS
@@ -1441,6 +1480,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             ok = await asyncio.to_thread(self._store.delete_provider, request.id)
         except ValueError as error:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+            return
         return host_pb2.DeleteProviderResponse(ok=ok)
 
     async def SyncPluginProviders(self, request, context):
@@ -1549,6 +1589,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except (TypeError, ValueError, json.JSONDecodeError) as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
+            return
 
     async def SetSecret(self, request, context):
         await self._authorize(context)
@@ -2054,7 +2095,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
     async def ListScheduledTasks(self, request, context):
         await self._authorize(context)
         tasks = await asyncio.to_thread(self._store.list_scheduled_tasks)
-        return host_pb2.ScheduledTasksResponse(tasks=[_scheduled_task_proto(t) for t in tasks])
+        return host_pb2.ScheduledTasksResponse(
+            tasks=[proto for t in tasks if (proto := _scheduled_task_proto(t)) is not None]
+        )
 
     async def CreateScheduledTask(self, request, context):
         await self._authorize(context)
@@ -2209,7 +2252,9 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             limit=limit,
             latest_per_task=request.latest_per_task,
         )
-        return host_pb2.ListScheduledTaskRunsResponse(runs=[_task_run_proto(r) for r in runs])
+        return host_pb2.ListScheduledTaskRunsResponse(
+            runs=[proto for r in runs if (proto := _task_run_proto(r)) is not None]
+        )
 
 def _artifact_proto(a):
     if not a:

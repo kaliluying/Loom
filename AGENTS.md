@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-27.2
+Policy-Sync: 2026-12-10.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -402,25 +402,24 @@ first (or make it the first stage of implementation):
 
 New work must not continuously increase architectural entropy.
 
-Known hotspots — treat as **SHRINK OR STAY STABLE**:
+Known hotspots — treat as **SHRINK OR STAY STABLE** (enforced by
+`scripts/check-architecture.mjs` against `docs/architecture/hotspots.json`):
 
 ```text
 packages/agent-runtime/src/runtime.ts
-apps/python-host/pi_host/store.py
-apps/python-host/pi_host/config_sync.py
 apps/desktop/electron/main/plugin-runtime.ts
 apps/desktop/src/components/Sidebar.tsx
+packages/plugin-sdk/src/index.ts
 apps/python-host/pi_host/server.py
 apps/desktop/electron/main/index.ts
-apps/desktop/src/components/Composer.tsx
 ```
 
-A file joins this list when it passes the reconsideration size above, and
-leaves it once a shrinking change brings it back under. `app-store.ts` and
-`ChatTranscript.tsx` left it that way: the store is under the bar and the
-transcript component is a one-line re-export. `store.py` went from 8,477
-lines to 720 by moving each domain into its own mixin module, and leaves
-the list once it is under the 700-line guidance.
+`docs/architecture/hotspots.json` tracks every non-generated production module
+over 1,000 LOC as a downward-only ratchet. A file joins the list when it
+passes the reconsideration size, shrinks automatically as lines are removed,
+and graduates once it drops to or below the guidance bar (800 LOC for TS/TSX,
+700 LOC for Python). `app-store.ts`, `ChatTranscript.tsx`, `Composer.tsx`, and
+`store.py` (8,477 → 553 LOC) left the list that way.
 
 Do not use a historical God Module as the default place for new
 functionality, and do not solve one God Module by creating another.
@@ -675,11 +674,13 @@ Run the minimum sufficient validation:
 
 ```bash
 pnpm build:js
-pnpm --filter @pi-desktop/desktop typecheck
+pnpm --filter @loom/desktop typecheck
 pnpm lint
 pnpm -r --if-present test
 
-uv run --locked --directory apps/python-host pytest -q
+pnpm lint:python-host
+pnpm typecheck:python-host
+pnpm test:python-host
 ```
 
 The exact set follows the surface changed. Do not run unrelated

@@ -14,6 +14,7 @@ subprocess.run(
         "grpc_tools.protoc",
         f"-I{PROTO_ROOT}",
         f"--python_out={OUT}",
+        f"--pyi_out={OUT}",
         f"--grpc_python_out={OUT}",
         "agent_host/v1/host.proto",
     ],

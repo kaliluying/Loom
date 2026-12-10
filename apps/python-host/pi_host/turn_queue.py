@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """The per-session queue of turns waiting their turn.
 
 The desktop can queue several prompts behind a running turn and reorder

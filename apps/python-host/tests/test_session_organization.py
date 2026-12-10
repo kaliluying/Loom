@@ -1,5 +1,4 @@
 import asyncio
-import json
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory

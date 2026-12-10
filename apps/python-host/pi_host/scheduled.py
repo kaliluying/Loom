@@ -1,4 +1,4 @@
-from .utc_time import utc_iso, utc_now_iso
+# pyright: reportAttributeAccessIssue=none
 """Scheduled tasks and their run history.
 
 The cadence math, the row projections, and the store methods that create,
@@ -8,12 +8,13 @@ HostStore mixes the class in, so call sites are unchanged.
 """
 
 import json
+import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import sqlite3
+from .utc_time import utc_iso
 
 def _ms_to_iso(ms: int | None) -> str | None:
     if ms is None:

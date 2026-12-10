@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """The desktop RPC surface of the Host store.
 
 One dispatcher maps a desktop method name to the store call that serves
@@ -61,8 +62,10 @@ class DesktopRpcMixin:
 
         if method == "mcp.transfer":
             identifier = str(params.get("id") or "").strip()
-            source = params.get("from") if isinstance(params.get("from"), dict) else {}
-            target = params.get("to") if isinstance(params.get("to"), dict) else {}
+            raw_from = params.get("from")
+            raw_to = params.get("to")
+            source: dict[str, Any] = raw_from if isinstance(raw_from, dict) else {}
+            target: dict[str, Any] = raw_to if isinstance(raw_to, dict) else {}
             source_level = str(source.get("level") or "global")
             target_level = str(target.get("level") or "global")
             source_project = str(source.get("projectPath") or "")
@@ -184,11 +187,11 @@ class DesktopRpcMixin:
                 if method == "session.collaboration.spawn":
                     return self._collaboration_spawn(params)
                 if method == "session.collaboration.send":
-                    target = str(params.get("sessionId") or "").strip()
+                    target_session_id = str(params.get("sessionId") or "").strip()
                     kind = str(params.get("kind") or "message")
                     if kind not in {"task", "message"}:
                         raise ValueError("invalid message kind")
-                    return {"message": self._collaboration_send(params, target, kind)}
+                    return {"message": self._collaboration_send(params, target_session_id, kind)}
                 if method == "session.collaboration.message":
                     message_id = str(params.get("messageId") or "").strip()
                     if not message_id:

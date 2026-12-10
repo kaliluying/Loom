@@ -1,6 +1,6 @@
 from pathlib import Path
 import pytest
-from pi_host.store import HostStore, SCHEMA_VERSION
+from pi_host.store import HostStore
 
 
 def test_compaction_persistence_validation_and_sequence(tmp_path: Path) -> None:

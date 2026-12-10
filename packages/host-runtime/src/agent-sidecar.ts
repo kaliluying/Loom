@@ -134,16 +134,23 @@ export type AgentSidecarOptions = {
  * host registers (local tools, project instructions, vendor auth, trusted
  * extensions).
  */
+type PendingSidecarCall = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
+type SidecarWireMessage = {
+  id?: string | number | null;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: Parameters<typeof rpcErrorFromWire>[0];
+};
+
 export class AgentSidecar {
   private child: ChildProcessWithoutNullStreams;
-  private pending = new Map<
-    string,
-    {
-      resolve: (v: any) => void;
-      reject: (e: Error) => void;
-      timer?: ReturnType<typeof setTimeout>;
-    }
-  >();
+  private pending = new Map<string, PendingSidecarCall>();
   private handlers = new Set<SidecarNotificationHandler>();
   private exitHandlers = new Set<ProcessExitHandler>();
   private disposed = false;
@@ -460,20 +467,28 @@ export class AgentSidecar {
 
   private async onLine(line: string) {
     if (!line.trim()) return;
-    let msg: any;
+    let parsed: unknown;
     try {
-      msg = JSON.parse(line);
+      parsed = JSON.parse(line);
     } catch {
       console.warn(
         `[RPC] Invalid agent-sidecar NDJSON frame (${Buffer.byteLength(line, "utf8")} bytes)`,
       );
       return;
     }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return;
+    }
+    const msg = parsed as SidecarWireMessage;
 
     // Reverse RPC from sidecar → host proxy
     if (msg.method === "host.proxy" && msg.id !== undefined) {
       try {
-        const method = String(msg.params?.method || "");
+        const proxyParams =
+          typeof msg.params === "object" && msg.params !== null && !Array.isArray(msg.params)
+            ? (msg.params as Record<string, unknown>)
+            : undefined;
+        const method = String(proxyParams?.method || "");
         if (!HOST_PROXY_ALLOWED.has(method) &&
             !(this.hostTaskLeases && (method === "tasks.begin" || method === "tasks.complete"))) {
           throw Object.assign(
@@ -481,7 +496,7 @@ export class AgentSidecar {
             { code: -32601 },
           );
         }
-        const params = (msg.params?.params ?? {}) as Record<string, unknown>;
+        const params = (proxyParams?.params ?? {}) as Record<string, unknown>;
         const requestedToolName = String(params.toolName ?? "");
         const planLocalTool =
           requestedToolName === "Skill" ||
@@ -625,14 +640,10 @@ export class AgentSidecar {
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
-        resolve: resolve as (v: any) => void,
+        resolve: (value: unknown) => resolve(value as T),
         reject,
       });
-      const settle = (settleWith: (pending: {
-        resolve: (v: any) => void;
-        reject: (e: Error) => void;
-        timer?: ReturnType<typeof setTimeout>;
-      }) => void) => {
+      const settle = (settleWith: (pending: PendingSidecarCall) => void) => {
         const pending = this.pending.get(id);
         if (!pending) return;
         this.pending.delete(id);

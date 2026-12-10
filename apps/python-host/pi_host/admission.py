@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Credentials, secrets, and capability admission for the Host store.
 
 These decide whether a browser action, MCP tool, or plugin tool may run and
@@ -194,6 +195,7 @@ class AdmissionMixin:
                         failure = err
         if failure is not None:
             raise failure
+        assert result is not None
         return result
 
     def _credential_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
@@ -368,7 +370,7 @@ class AdmissionMixin:
                                     },
                                 )
                         elif session_id and not self.has_capability(session_id, f"credentials.{cred_type}", f"credentials.{cred_type}"):
-                            required_cap = f"credentials.{cred_type}" 
+                            required_cap = f"credentials.{cred_type}"
                             failure = PermissionError(f"capability {required_cap} not granted")
                             self._append_event(
                                 "audit.credential.resolved",
@@ -434,6 +436,7 @@ class AdmissionMixin:
                         failure = err
         if failure is not None:
             raise failure
+        assert result is not None
         return result
 
     def admit_browser_action(
@@ -499,6 +502,7 @@ class AdmissionMixin:
         raw_path = path.strip()
         target_summary = (raw_url or raw_path) if act == "navigate" else act
         failure = None
+        result: dict[str, Any] | None = None
 
         if not has_cap:
             failure = PermissionError(f"capability {req_cap_class} not granted")
@@ -604,6 +608,7 @@ class AdmissionMixin:
                     )
         if failure is not None:
             raise failure
+        assert result is not None
         return result
 
     def admit_mcp_tool(
@@ -643,6 +648,7 @@ class AdmissionMixin:
 
         server = self.get_mcp_server(sid)
         failure: Exception | None = None
+        result: dict[str, Any] | None = None
         if server is None:
             failure = KeyError(f"mcp server not found: {sid}")
         elif not server.get("enabled", True):
@@ -728,6 +734,7 @@ class AdmissionMixin:
                     )
         if failure is not None:
             raise failure
+        assert result is not None
         return result
 
     def admit_plugin_tool(
@@ -786,6 +793,7 @@ class AdmissionMixin:
                     break
 
         failure: Exception | None = None
+        result: dict[str, Any] | None = None
         if not has_cap:
             failure = PermissionError(f"capability {req_cap_class} not granted")
 
@@ -844,6 +852,7 @@ class AdmissionMixin:
                     )
         if failure is not None:
             raise failure
+        assert result is not None
         return result
 
     def grant_capability(

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-11-27.2
+Policy-Sync: 2026-12-10.1
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -147,15 +147,15 @@ Database / schema changes need migration, schema version bump, upgrade compatibi
 
 ### Architecture ratchet
 
-Do not pile new logic into God Modules. Prefer shrink-or-stay-stable for:
+Do not pile new logic into God Modules. `scripts/check-architecture.mjs` enforces a downward-only LOC ratchet in `docs/architecture/hotspots.json` for all production modules over 1,000 LOC, including:
 
 ```text
-apps/desktop/electron/main/index.ts
-apps/desktop/src/stores/app-store.ts
-apps/desktop/src/components/ChatTranscript.tsx
-apps/desktop/src/components/Composer.tsx
+packages/agent-runtime/src/runtime.ts
+apps/desktop/electron/main/plugin-runtime.ts
+apps/desktop/src/components/Sidebar.tsx
+packages/plugin-sdk/src/index.ts
 apps/python-host/pi_host/server.py
-apps/python-host/pi_host/store.py
+apps/desktop/electron/main/index.ts
 ```
 
 New logic belongs in the domain module that owns the state or process boundary. Facades stay for compatibility only.
@@ -261,10 +261,10 @@ Run only checks that match the affected surface. Prefer the narrower authoritati
 
 | Surface | Typical checks |
 | --- | --- |
-| JS packages | `pnpm build:js` · `pnpm --filter @pi-desktop/desktop typecheck` · `pnpm lint` · `pnpm -r --if-present test` |
-| Python Host | `uv run --locked --directory apps/python-host pytest -q` |
+| JS packages | `pnpm build:js` · `pnpm --filter @loom/desktop typecheck` · `pnpm lint` · `pnpm -r --if-present test` |
+| Python Host | `pnpm lint:python-host` · `pnpm typecheck:python-host` · `pnpm test:python-host` |
 | Full local | `pnpm typecheck` · `pnpm test` |
-| Architecture budgets | see `scripts/check-architecture.mjs` |
+| Architecture budgets | `pnpm check:architecture` (`docs/architecture/hotspots.json`) |
 | E2E | `pnpm test:e2e` and targeted `pnpm test:e2e:*` scripts |
 
 E2E exists to validate **executable integration state** (latest applicable `main` + task changes), not merely the branch name `main`. Run required E2E on the task candidate after refreshing against latest `origin/main`.

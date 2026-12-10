@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """Providers: their records, model catalog, and ordering.
 
 A provider row holds where the desktop should send a turn, which models it
@@ -111,7 +112,7 @@ class ProviderMixin:
                 for index, provider_id in enumerate(saved_order or [])
                 if isinstance(provider_id, str)
             }
-            providers.sort(key=lambda provider: ranks.get(provider["id"], len(ranks) + provider["created_at_ms"]))
+            providers.sort(key=lambda provider: ranks.get(provider["id"], len(ranks) + int(provider.get("created_at_ms") or 0)))
             return providers
 
     def get_provider(self, id: str) -> dict[str, Any] | None:
@@ -321,8 +322,8 @@ class ProviderMixin:
                 raise ValueError("INVALID_ARGUMENT: provider declaration name is required")
             try:
                 models = json.loads(item.get("models_json") or "[]")
-            except (TypeError, ValueError):
-                raise ValueError("INVALID_ARGUMENT: provider declaration models are invalid")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("INVALID_ARGUMENT: provider declaration models are invalid") from exc
             if not isinstance(models, list) or not models:
                 raise ValueError("INVALID_ARGUMENT: provider declaration needs at least one model")
             desired[row_id] = {

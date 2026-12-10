@@ -61,7 +61,7 @@ class ArtifactStore:
                 known_ids = {
                     row[0] for row in connection.execute("SELECT id FROM artifacts")
                 }
-            orphan = is_artifact and path.name not in known_ids
+            orphan = is_artifact and known_ids is not None and path.name not in known_ids
             if (incomplete or orphan) and stat.S_ISREG(path.lstat().st_mode):
                 path.unlink()
 

@@ -1,3 +1,4 @@
+# pyright: reportAttributeAccessIssue=none
 """MCP server records and their activation state.
 
 An MCP server belongs to a project or the app, and whether it is active
@@ -156,7 +157,9 @@ class McpServerMixin:
                     created_at_ms, now,
                 ),
             )
-            return self.get_mcp_server(server_id)
+            saved = self.get_mcp_server(server_id)
+            assert saved is not None
+            return saved
 
     def delete_mcp_server(self, server_id: str) -> bool:
         with self._lock, self._connection:
