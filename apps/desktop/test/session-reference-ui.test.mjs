@@ -4,6 +4,7 @@
  * hand a referenced conversation to the file-attachment resolver.
  */
 import assert from "node:assert/strict";
+import { readSidebarSourceSync } from "./helpers/source-contracts.mjs";
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { dirname, join } from "node:path";
@@ -314,7 +315,7 @@ test("a referenced conversation never reaches the file-attachment resolver", asy
 });
 
 test("the session Copy submenu exposes the link to every reader", () => {
-  const sidebar = read("../src/components/Sidebar.tsx");
+  const sidebar = readSidebarSourceSync();
   assert.match(
     sidebar,
     /id: "session-copy"[\s\S]*?id: "copy-conversation-id"[\s\S]*?id: "copy-session-link"/,

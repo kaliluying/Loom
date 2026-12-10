@@ -2,6 +2,7 @@
  * Session rows use a two-click delete arm. Project rows use an explicit modal
  * so dismissal can never be mistaken for confirmation.
  */
+import { readSidebarSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -25,7 +26,7 @@ const [
   ...localeSources
 ] = await Promise.all([
   read("../src/hooks/use-armed-delete.ts"),
-  read("../src/components/Sidebar.tsx"),
+  readSidebarSource(),
   read("../src/pages/ProjectsPage.tsx"),
   read("../src/components/settings/AgentCapabilityLayout.tsx"),
   read("../src/components/settings/AgentSkillsPage.tsx"),

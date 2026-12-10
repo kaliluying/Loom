@@ -1,13 +1,10 @@
-import { readAppSource } from "./helpers/source-contracts.mjs";
+import { readAppSource, readSidebarSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
-const sidebarSource = await readFile(
-  new URL("../src/components/Sidebar.tsx", import.meta.url),
-  "utf8",
-);
+const sidebarSource = await readSidebarSource();
 const hoverSource = await readFile(
   new URL("../src/features/sessions/SessionHoverCard.tsx", import.meta.url),
   "utf8",
@@ -121,7 +118,7 @@ test("sidebar shows a bounded standalone session list before retained projects",
   assert.match(standaloneSessions, /t\("nav\.sessions"/);
   assert.match(standaloneSessions, /data-action="new-standalone-session"/);
   assert.match(standaloneSessions, /createSession\(\{ projectPath: null \}\)/);
-  assert.match(standaloneSessions, /renderSessionRows\(temporarySessionHistory/);
+  assert.match(standaloneSessions, /SidebarSessionRows[\s\S]*?items=\{temporarySessionHistory\}/);
   assert.ok(
     sidebarSource.indexOf('data-sidebar-session-section="temporary"') <
       sidebarSource.indexOf('data-action="new-project"'),
@@ -315,11 +312,10 @@ test("sidebar row menus omit project reassignment and switching actions", () => 
 });
 
 test("session title buttons use hover cards without native title tooltips", () => {
-  const sessionMainStart = sidebarSource.indexOf('className="thread-item-main"');
-  const sessionMainEnd = sidebarSource.indexOf(">\n          {sessionPinned", sessionMainStart);
-  const sessionMain = sessionMainStart >= 0 && sessionMainEnd >= 0
-    ? sidebarSource.slice(sessionMainStart, sessionMainEnd)
-    : "";
+  const sessionMainMatch = sidebarSource.match(
+    /className="thread-item-main"[\s\S]*?>\s*\{sessionPinned/,
+  );
+  const sessionMain = sessionMainMatch?.[0] ?? "";
 
   assert.match(sessionMain, /showSessionHoverCard\(/);
   assert.doesNotMatch(sessionMain, /\btitle=\{/);

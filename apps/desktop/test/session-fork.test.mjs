@@ -2,6 +2,7 @@ import {
   readStoreModuleSync,
   readTranscriptSourceSync,
   readMainSourceSync,
+  readSidebarSourceSync,
 } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,7 +18,7 @@ test("session fork is wired through protocol, main, API, store, and sidebar", ()
     readStoreModuleSync("slices/session-slice.ts"),
     readStoreModuleSync("runtime/session-coordination.ts"),
   ].join("\n");
-  const sidebar = read("../src/components/Sidebar.tsx");
+  const sidebar = readSidebarSourceSync();
   const panelSource = read("../src/components/SidebarMenuPanel.tsx");
 
   assert.match(

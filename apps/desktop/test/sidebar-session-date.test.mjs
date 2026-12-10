@@ -1,12 +1,10 @@
+import { readSidebarSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { formatSessionLastReplyDate } from "../src/lib/sidebar-session-date.ts";
 
-const sidebarSource = await readFile(
-  new URL("../src/components/Sidebar.tsx", import.meta.url),
-  "utf8",
-);
+const sidebarSource = await readSidebarSource();
 const sidebarStyles = await Promise.all([
   readFile(new URL("../src/styles/sidebar-threads.css", import.meta.url), "utf8"),
   readFile(new URL("../src/styles/sessions.css", import.meta.url), "utf8"),
