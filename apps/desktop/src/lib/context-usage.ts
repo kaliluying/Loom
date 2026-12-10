@@ -10,6 +10,7 @@ import {
   type ProviderPublic,
   type ToolTokenUsage,
   type UiMessage,
+  type UsageOperation,
 } from "@loom/shared";
 
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -389,6 +390,48 @@ export function formatUsdCompact(amount: number): string {
   return `$${amount.toFixed(2)}`;
 }
 
+export function formatUsageCost(
+  amount: number,
+  costStatus?: MessageUsage["costStatus"],
+): string {
+  const formatted = formatUsdCompact(amount);
+  return costStatus === "estimated" ? `~${formatted}` : formatted;
+}
+
+export type TurnCostBreakdown = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+  estimated: boolean;
+  formattedTotal: string;
+};
+
+/**
+ * Extract displayable USD cost breakdown for one turn.
+ * Returns null when cost metadata is absent, zero, or marked `unknown`.
+ */
+export function turnCostBreakdown(usage?: MessageUsage): TurnCostBreakdown | null {
+  if (!usage || usage.costStatus === "unknown" || !usage.cost) return null;
+  const total = positiveCost(usage.cost.total);
+  if (total <= 0) return null;
+  const input = positiveCost(usage.cost.input);
+  const output = positiveCost(usage.cost.output);
+  const cacheRead = positiveCost(usage.cost.cacheRead);
+  const cacheWrite = positiveCost(usage.cost.cacheWrite);
+  const estimated = usage.costStatus === "estimated";
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    total,
+    estimated,
+    formattedTotal: formatUsageCost(total, usage.costStatus),
+  };
+}
+
 export type SessionModelCostRow = {
   modelId: string;
   turns: number;
@@ -405,6 +448,7 @@ export type SessionCacheCostSummary = {
   messageCost: number;
   warmCost: number;
   totalCost: number;
+  costStatus?: MessageUsage["costStatus"];
   cacheMissCount: number;
   cacheMissTokens: number;
   cacheMissCost: number;
@@ -418,10 +462,29 @@ function positiveCost(value: number | undefined): number {
     : 0;
 }
 
+function hasKnownUsageCost(usage: Pick<MessageUsage, "cost" | "costStatus">): boolean {
+  return usage.costStatus !== "unknown" && positiveCost(usage.cost?.total) > 0;
+}
+
+function shouldReplaceOperation(
+  previous: UsageOperation | undefined,
+  candidate: UsageOperation,
+): boolean {
+  if (!previous) return true;
+  if (candidate.totalTokens > previous.totalTokens) return true;
+  if (candidate.totalTokens < previous.totalTokens) return false;
+  if (!hasKnownUsageCost(previous) && hasKnownUsageCost(candidate)) return true;
+  return hasKnownUsageCost(candidate) && candidate.costStatus === "reported";
+}
+
 /**
  * Aggregate cumulative cache hit rate, session spend (including cache-warming
  * refreshes), and wasted cache-miss spend across parent-session assistant rows.
  * Subagent messages are excluded so inspector totals match ADR 0171.
+ *
+ * Uses `turnUsage ?? usage`, deduplicates physical `operationId` records across
+ * multi-step turns so terminal rollups never double-count earlier steps, and
+ * ignores costs whose `costStatus` is `"unknown"`.
  */
 export function summarizeSessionCacheAndCost(
   messages: readonly UiMessage[],
@@ -435,27 +498,23 @@ export function summarizeSessionCacheAndCost(
   let cacheMissCount = 0;
   let cacheMissTokens = 0;
   let cacheMissCost = 0;
+  let hasReportedCost = false;
+  let hasEstimatedCost = false;
+  let hasUnknownCost = false;
+  let hasUnmarkedCost = false;
 
   const modelBuckets = new Map<
     string,
     { turns: number; cost: number; input: number; cacheRead: number }
   >();
+  const seenOperations = new Map<
+    string,
+    { record: UsageOperation; fallbackModelId?: string }
+  >();
+  const legacyRecords: Array<{ usage: MessageUsage; fallbackModelId?: string }> = [];
 
   for (const message of messages) {
     if (message.role !== "assistant" || message.parentToolCallId) continue;
-
-    const usage = message.usage;
-    const msgInput = positiveTokenCount(usage?.inputTokens);
-    const msgOutput = positiveTokenCount(usage?.outputTokens);
-    const msgCacheRead = positiveTokenCount(usage?.cacheReadTokens);
-    const msgCacheWrite = positiveTokenCount(usage?.cacheWriteTokens);
-    const msgCost = positiveCost(usage?.cost?.total);
-
-    inputTokens += msgInput;
-    outputTokens += msgOutput;
-    cacheReadTokens += msgCacheRead;
-    cacheWriteTokens += msgCacheWrite;
-    messageCost += msgCost;
 
     if (message.diagnostics) {
       for (const diagnostic of message.diagnostics) {
@@ -466,8 +525,71 @@ export function summarizeSessionCacheAndCost(
       }
     }
 
-    const modelId = message.modelId?.trim();
-    if (modelId && (usage || msgCost > 0)) {
+    const usage = message.turnUsage ?? message.usage;
+    if (!usage) continue;
+    const fallbackModelId = message.modelId?.trim() || undefined;
+
+    if (usage.operations?.length) {
+      for (const operation of usage.operations) {
+        const existing = seenOperations.get(operation.operationId);
+        if (shouldReplaceOperation(existing?.record, operation)) {
+          seenOperations.set(operation.operationId, {
+            record: operation,
+            fallbackModelId: operation.modelId?.trim() || fallbackModelId || existing?.fallbackModelId,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (usage.operationId) {
+      const { operations: _operations, aggregation: _aggregation, ...operationRecord } = usage;
+      const operation: UsageOperation = { ...operationRecord, operationId: usage.operationId };
+      const existing = seenOperations.get(operation.operationId);
+      if (shouldReplaceOperation(existing?.record, operation)) {
+        seenOperations.set(operation.operationId, {
+          record: operation,
+          fallbackModelId: operation.modelId?.trim() || fallbackModelId || existing?.fallbackModelId,
+        });
+      }
+      continue;
+    }
+
+    legacyRecords.push({ usage, fallbackModelId });
+  }
+
+  const allRecords: Array<{ usage: MessageUsage; fallbackModelId?: string }> = [
+    ...legacyRecords,
+    ...[...seenOperations.values()].map(({ record, fallbackModelId }) => ({
+      usage: record,
+      fallbackModelId,
+    })),
+  ];
+
+  for (const { usage, fallbackModelId } of allRecords) {
+    const msgInput = positiveTokenCount(usage.inputTokens);
+    const msgOutput = positiveTokenCount(usage.outputTokens);
+    const msgCacheRead = positiveTokenCount(usage.cacheReadTokens);
+    const msgCacheWrite = positiveTokenCount(usage.cacheWriteTokens);
+    const isUnknown = usage.costStatus === "unknown";
+    const msgCost = isUnknown ? 0 : positiveCost(usage.cost?.total);
+
+    if (isUnknown) {
+      hasUnknownCost = true;
+    } else if (msgCost > 0) {
+      if (usage.costStatus === "reported") hasReportedCost = true;
+      else if (usage.costStatus === "estimated") hasEstimatedCost = true;
+      else hasUnmarkedCost = true;
+    }
+
+    inputTokens += msgInput;
+    outputTokens += msgOutput;
+    cacheReadTokens += msgCacheRead;
+    cacheWriteTokens += msgCacheWrite;
+    messageCost += msgCost;
+
+    const modelId = usage.modelId?.trim() || fallbackModelId;
+    if (modelId && (msgInput > 0 || msgOutput > 0 || msgCacheRead > 0 || msgCacheWrite > 0 || msgCost > 0)) {
       const existing = modelBuckets.get(modelId) ?? {
         turns: 0,
         cost: 0,
@@ -484,6 +606,16 @@ export function summarizeSessionCacheAndCost(
 
   const warmCost = positiveCost(cacheWarming?.totalWarmCost);
   const totalCost = messageCost + warmCost;
+  const costStatus: MessageUsage["costStatus"] =
+    totalCost <= 0
+      ? hasUnknownCost
+        ? "unknown"
+        : undefined
+      : hasEstimatedCost || hasUnknownCost
+        ? "estimated"
+        : hasReportedCost && !hasUnmarkedCost && warmCost <= 0
+          ? "reported"
+          : undefined;
   const sessionCacheRate = calculateCacheRate(inputTokens, cacheReadTokens);
 
   const byModel: SessionModelCostRow[] = [...modelBuckets.entries()]
@@ -511,6 +643,7 @@ export function summarizeSessionCacheAndCost(
     messageCost,
     warmCost,
     totalCost,
+    ...(costStatus ? { costStatus } : {}),
     cacheMissCount,
     cacheMissTokens,
     cacheMissCost,

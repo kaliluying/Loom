@@ -1,5 +1,6 @@
 import {
   memo,
+  useId,
   useMemo,
   useEffect,
   useRef,
@@ -38,6 +39,7 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 import { getExtraMessageAttachments } from "./extra-attachments";
+import { shouldFoldUserPrompt } from "./prompt-folding";
 
 function SkillInvocationText({ message }: { message: UiMessage }) {
   const command = message.command ?? "";
@@ -105,12 +107,18 @@ export const MessageRow = memo(function MessageRow({
   useEffect(() => () => editRequest.current?.abort(), []);
   const [editValue, setEditValue] = useState(editSeed);
   const [retryingEdit, setRetryingEdit] = useState(false);
+  const promptBodyId = useId();
+  const [promptExpanded, setPromptExpanded] = useState(false);
   const copyLabel = t("chat.copy");
   const editLabel = t("chat.editMessage");
   const deleteLabel = t("chat.deleteMessage");
   // Runtime chunks are already progressive. Rendering that source directly
   // avoids a second per-frame state loop while Markdown memoizes stable blocks.
   const displayed = message.content || "";
+  const displayedUserText =
+    (editableUserMessage && message.command) || message.content || "";
+  const canFoldPrompt = isUser && !editing && shouldFoldUserPrompt(displayedUserText);
+  const promptFolded = canFoldPrompt && !promptExpanded;
   const hasAnswer = Boolean((message.content || "").trim());
   const revisionCount = message.revisionCount ?? 0;
   const activeRevision = message.activeRevision ?? revisionCount;
@@ -311,33 +319,50 @@ export const MessageRow = memo(function MessageRow({
             ) : isUser ? (
               <>
                 {message.content ? (
-                  <div className="message-user-text selectable">
-                    {editableUserMessage && message.command ? (
-                      <>
-                        {message.skillMentions?.length ? (
-                          <SkillInvocationText message={message} />
-                        ) : (
-                          // Templates retain the existing whole-invocation chip.
-                          <code
-                            className="chat-command-chip"
-                            data-source-start={0}
-                            data-source-end={message.content.length}
-                            title={String(message.content || "")}
-                          >
-                            {message.command}
-                          </code>
-                        )}
-                        {userContentParts
-                          .filter((part) => part.kind === "attachment")
-                          .map((part, index) => renderContentPart(part, index, "inline"))}
-                      </>
-                    ) : (
-                      userContentParts.map((part, index) =>
-                        renderContentPart(part, index, "content"),
-                      )
-                    )}
-                    {attachmentChips}
-                  </div>
+                  <>
+                    <div
+                      id={canFoldPrompt ? promptBodyId : undefined}
+                      className="message-user-text selectable"
+                      data-prompt-folded={promptFolded ? "true" : undefined}
+                    >
+                      {editableUserMessage && message.command ? (
+                        <>
+                          {message.skillMentions?.length ? (
+                            <SkillInvocationText message={message} />
+                          ) : (
+                            // Templates retain the existing whole-invocation chip.
+                            <code
+                              className="chat-command-chip"
+                              data-source-start={0}
+                              data-source-end={message.content.length}
+                              title={String(message.content || "")}
+                            >
+                              {message.command}
+                            </code>
+                          )}
+                          {userContentParts
+                            .filter((part) => part.kind === "attachment")
+                            .map((part, index) => renderContentPart(part, index, "inline"))}
+                        </>
+                      ) : (
+                        userContentParts.map((part, index) =>
+                          renderContentPart(part, index, "content"),
+                        )
+                      )}
+                      {attachmentChips}
+                    </div>
+                    {canFoldPrompt ? (
+                      <button
+                        type="button"
+                        className="message-prompt-fold-toggle"
+                        aria-expanded={promptExpanded}
+                        aria-controls={promptBodyId}
+                        onClick={() => setPromptExpanded((value) => !value)}
+                      >
+                        {promptExpanded ? t("chat.showLess") : t("chat.showMore")}
+                      </button>
+                    ) : null}
+                  </>
                 ) : attachmentChips}
               </>
             ) : (

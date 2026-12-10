@@ -17,6 +17,11 @@ import { catalogs } from "@loom/i18n";
 import { formatSessionLink, isRenderableAttachment } from "@loom/shared";
 import { splitChatText } from "../src/lib/chat-links.ts";
 import { getExtraMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
+import { shouldFoldUserPrompt } from "../src/features/chat/transcript/prompt-folding.ts";
+import {
+  thinkingPreviewExcerpt,
+  thinkingRowStartsOpen,
+} from "../src/lib/activity-group-folding.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
@@ -78,6 +83,7 @@ const shared = load(new URL("../src/features/chat/transcript/shared.tsx", import
   // The usage capsule has its own render contract; this fixture only proves
   // the session-chip graph still loads and renders.
   "./TurnUsageCapsule": { TurnUsageCapsule: () => null },
+  "./TranscriptImageLightbox": { useTranscriptImageLightbox: () => null },
   "../../../hooks/use-preview-target": {
     useOpenChatFileRef: () => () => {},
     useOpenPreviewTarget: () => undefined,
@@ -101,6 +107,10 @@ const shared = load(new URL("../src/features/chat/transcript/shared.tsx", import
   "../../../lib/disclosure-anchor-context": { useDisclosureAnchorNotifier: () => {} },
   "../../../lib/turn-process": { isThinkingActive: () => false },
   "../../../lib/thinking-visibility": { resolveShowThinking: () => true },
+  "../../../lib/activity-group-folding": {
+    thinkingPreviewExcerpt,
+    thinkingRowStartsOpen,
+  },
   "../../../lib/transcript-search-context": { TranscriptSearchContext: React.createContext(null) },
   "../../../lib/assistant-turns": { messageThinking: () => "" },
   "../../../lib/use-referenced-image-data-url": { useReferencedImageDataUrl: () => undefined },
@@ -139,6 +149,7 @@ const { MessageRow } = load(new URL("../src/features/chat/transcript/MessageRow.
   "./ActionBarSlots": { ActionSlotSide: () => null },
   "./SessionMessageOrigin": { SessionMessageOrigin: () => null },
   "./extra-attachments": { getExtraMessageAttachments },
+  "./prompt-folding": { shouldFoldUserPrompt },
   "./TranscriptMenu": {
     useTranscriptMenu: () => () => {},
     useChatTextActions: () => ({ copyText: () => {}, selectText: () => {} }),

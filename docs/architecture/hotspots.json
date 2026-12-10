@@ -11,7 +11,7 @@
     "apps/desktop/electron/main/plugin-runtime.ts": 5658,
     "apps/desktop/electron/main/python-host-agent.ts": 1545,
     "apps/desktop/electron/main/python-host-client.ts": 1742,
-    "apps/desktop/src/components/Markdown.tsx": 1095,
+    "apps/desktop/src/components/Markdown.tsx": 1090,
     "apps/desktop/src/components/Sidebar.tsx": 2866,
     "apps/desktop/src/components/settings/ModelSelectionPanes.tsx": 1176,
     "apps/desktop/src/components/workpanel/WorkPanel.tsx": 1183,

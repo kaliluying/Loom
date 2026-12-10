@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { splitInlineContent } from "@loom/shared";
 import ts from "typescript";
 import { getExtraMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
+import { shouldFoldUserPrompt } from "../src/features/chat/transcript/prompt-folding.ts";
 
 const t = (key, values) => values?.name ? `${key}: ${values.name}` : key;
 const store = {
@@ -73,6 +74,7 @@ const origin = loadComponent("SessionMessageOrigin");
 const { MessageRow } = loadComponent("MessageRow", {
   "./SessionMessageOrigin": origin,
   "./extra-attachments": { getExtraMessageAttachments },
+  "./prompt-folding": { shouldFoldUserPrompt },
 });
 const userMessage = {
   id: "incoming-row",

@@ -82,6 +82,7 @@ const ActivityItemBlock = memo(function ActivityItemBlock({
       key={`thinking-${item.message.id}`}
       message={item.message}
       streaming={isActive && item.message.status === "streaming"}
+      active={isActive}
       autoOpen
       onUserInteraction={onUserInteraction}
     />;
