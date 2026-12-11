@@ -21,10 +21,10 @@ const runtimeSource = await readFile(
   new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
   "utf8",
 );
-const pluginRuntimeSource = await readFile(
-  new URL("../electron/main/plugin-runtime.ts", import.meta.url),
-  "utf8",
-);
+const pluginRuntimeSource = [
+  await readFile(new URL("../electron/main/plugin-runtime.ts", import.meta.url), "utf8"),
+  await readFile(new URL("../electron/main/plugin-fs-host.ts", import.meta.url), "utf8"),
+].join("\n");
 const browserPluginSource = await readFile(
   new URL("../resources/plugins/pi.browser/main.js", import.meta.url),
   "utf8",

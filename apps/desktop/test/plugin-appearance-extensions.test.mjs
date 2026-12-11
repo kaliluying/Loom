@@ -6,7 +6,7 @@ const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 
 test("theme variables remain host-generated and plugin-scoped", () => {
-  const runtime = read("electron/main/plugin-runtime.ts");
+  const runtime = `${read("electron/main/plugin-runtime.ts")}\n${read("electron/main/plugin-theme-registry.ts")}`;
   const shell = read("src/features/app/useAppShellRuntime.tsx");
   assert.match(runtime, /themes\.setVariables/);
   assert.match(runtime, /validatePluginThemeVariables/);

@@ -8,7 +8,7 @@
 
 import { relative } from "node:path";
 import type { PluginFetchTransport } from "./plugin-net-fetch";
-import type { ClipboardHistoryEntry, PluginActiveSession, PluginCompleteInput, PluginCompleteResult, PluginFsMode, PluginLlmContext, PluginModelInfo, PluginNativeNotificationInput, PluginNativeNotificationResult, PluginNotificationPermission, PluginProviderOAuthEvent, PluginProviderOAuthPrompt, PluginProviderContrib } from "@loom/plugin-sdk";
+import type { ClipboardHistoryEntry, PluginActiveSession, PluginCompleteInput, PluginCompleteResult, PluginFsMode, PluginFsPolicy, PluginLlmContext, PluginManifest, PluginModelInfo, PluginNativeNotificationInput, PluginNativeNotificationResult, PluginNotificationPermission, PluginProviderOAuthEvent, PluginProviderOAuthPrompt, PluginProviderContrib } from "@loom/plugin-sdk";
 import type { PluginServiceStatus, PluginWorkspaceInfo } from "@loom/shared";
 import type { McpServerClientOptions } from "./plugin-mcp";
 import type { PluginAppearance } from "../shared/plugin-panel-chrome";
@@ -459,6 +459,41 @@ export type PluginOAuthProvider = {
   name: string;
   loginLabel?: string;
   isSubscription: boolean;
+};
+
+export type PendingCall = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+export type LoadedPlugin = {
+  manifest: PluginManifest;
+  runtimeId: string;
+  path: string;
+  development: boolean;
+  permissions: Set<string>;
+  /** Effective file scope, after legacy permission names are folded in. */
+  fsPolicy: PluginFsPolicy;
+  /** Legacy fs permission names this plugin still declares, for the UI notice. */
+  legacyFs: string[];
+  /** Directory the user picked for this plugin's `userSelected` root, if any. */
+  userRoot?: string;
+  /** Timestamps of recent deletes, backing the rate brake. */
+  deletes: number[];
+  /** Memory-only grants created by a real panel drop gesture. */
+  dropGrants: Map<string, { fullPath: string; requestPath: string }>;
+  child?: PluginProcessHandle;
+  pending: Map<string, PendingCall>;
+  nextCallId: number;
+  disposing: boolean;
+};
+
+export type RegisteredSpeechAdapter = {
+  protocol: string;
+  label: string;
+  roles: Array<"transcribe" | "synthesize">;
+  pluginId: string;
 };
 
 /** Host APIs a plugin process may reach. Anything else does not exist (spec 04 §2). */
