@@ -112,6 +112,14 @@ const runtimeSource = readFileSync(
   resolve("electron/main/plugin-runtime.ts"),
   "utf8",
 );
+const hostDispatchSource = readFileSync(
+  resolve("electron/main/plugin-host-dispatch.ts"),
+  "utf8",
+);
+const panelBridgeSource = readFileSync(
+  resolve("electron/main/plugin-panel-bridge.ts"),
+  "utf8",
+);
 const mainSource = readMainSourceSync();
 
 test("browser.reveal is admitted by the plugin host API allowlist", () => {
@@ -123,8 +131,8 @@ test("browser.reveal is admitted by the plugin host API allowlist", () => {
 test("in-flight tool.execute session survives the child host-api round trip", () => {
   assert.match(runtimeSource, /private readonly toolInvocations = new PluginToolInvocations/);
   assert.match(runtimeSource, /reveal: async \(\) => \{[\s\S]*browserSessionId\(pluginId\)/);
-  assert.match(runtimeSource, /toolInvocations\.begin\(target/);
-  assert.match(runtimeSource, /invocationId: invocation\.id/);
+  assert.match(hostDispatchSource, /toolInvocations\.begin\(target/);
+  assert.match(hostDispatchSource, /invocationId: invocation\.id/);
   assert.match(runtimeSource, /this\.browserSessionId\(pluginId\)/);
 });
 
@@ -148,8 +156,8 @@ test("a picked element reaches the composer as one short line", () => {
 });
 
 test("the panel arm hands the picker state to the host api shape", () => {
-  const runtime = readFileSync(resolve("electron/main/plugin-runtime.ts"), "utf8");
-  assert.match(runtime, /case "setElementPicker":\s*\n\s*await api\.setElementPicker\(\{ armed: payload\?\.armed === true \}\);/);
+  const combined = `${runtimeSource}\n${panelBridgeSource}`;
+  assert.match(combined, /case "setElementPicker":\s*\n\s*await api\.setElementPicker\(\{ armed: payload\?\.armed === true \}\);/);
 });
 
 test("a picked element is inserted only for the visible session", () => {
