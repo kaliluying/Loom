@@ -42,6 +42,7 @@ import {
   useChatTextActions,
   useTranscriptMenu,
 } from "./TranscriptMenu";
+import { TranscriptImageLightboxProvider } from "./TranscriptImageLightbox";
 import { conversationMenuItems, hasConversationToCopy } from "./menu-items";
 import { browserPluginTab } from "../../../lib/work-panel-tabs";
 import {
@@ -89,7 +90,9 @@ export const ChatTranscript = memo(function ChatTranscript(
 ) {
   return (
     <TranscriptMenuProvider>
-      <TranscriptBody {...props} />
+      <TranscriptImageLightboxProvider>
+        <TranscriptBody {...props} />
+      </TranscriptImageLightboxProvider>
     </TranscriptMenuProvider>
   );
 });

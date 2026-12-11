@@ -19,6 +19,8 @@ import {
   type ContextInspectorPlacement,
 } from "../../../lib/context-inspector-position";
 import {
+  formatUsdCompact,
+  turnCostBreakdown,
   turnUsageBreakdown,
   type TurnUsageBreakdown,
 } from "../../../lib/context-usage";
@@ -97,6 +99,7 @@ export function TurnUsageCapsule({
   );
 
   const breakdown = turnUsageBreakdown(usage);
+  const costBreakdown = turnCostBreakdown(usage);
   const compactTotal = formatCompactTokenCount(breakdown.totalTokens);
   const speed =
     throughput === undefined
@@ -297,6 +300,42 @@ export function TurnUsageCapsule({
         <span>{t("chat.usageTotal")}</span>
         <strong>{numberFormat.format(breakdown.totalTokens)}</strong>
       </div>
+      {costBreakdown ? (
+        <div className="turn-usage-cost-section">
+          <dl className="turn-usage-rows">
+            <div className="turn-usage-row">
+              <dt>{t("chat.usageInput")}</dt>
+              <dd>{formatUsdCompact(costBreakdown.input)}</dd>
+            </div>
+            <div className="turn-usage-row">
+              <dt>{t("chat.usageOutput")}</dt>
+              <dd>{formatUsdCompact(costBreakdown.output)}</dd>
+            </div>
+            {costBreakdown.cacheRead > 0 || breakdown.cacheReadTokens > 0 ? (
+              <div className="turn-usage-row">
+                <dt>{t("chat.usageCacheRead")}</dt>
+                <dd>{formatUsdCompact(costBreakdown.cacheRead)}</dd>
+              </div>
+            ) : null}
+            {costBreakdown.cacheWrite > 0 || breakdown.cacheWriteTokens > 0 ? (
+              <div className="turn-usage-row">
+                <dt>{t("chat.usageCacheWrite")}</dt>
+                <dd>{formatUsdCompact(costBreakdown.cacheWrite)}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="turn-usage-popover-footer">
+            <span>
+              {t(
+                costBreakdown.estimated
+                  ? "chat.usageTurnCostEstimated"
+                  : "chat.usageTurnCost",
+              )}
+            </span>
+            <strong>{costBreakdown.formattedTotal}</strong>
+          </div>
+        </div>
+      ) : null}
       {diagnostics && diagnostics.length > 0 ? (
         <div className="turn-usage-diagnostics">
           {diagnostics.map((diagnostic, index) => (
@@ -322,7 +361,7 @@ export function TurnUsageCapsule({
         aria-label={t("chat.usageTurnAria", {
           speed,
           count: compactTotal,
-        })}
+        }) + (costBreakdown ? ` · ${costBreakdown.formattedTotal}` : "")}
         onPointerEnter={() => {
           overTriggerRef.current = true;
           openPopover();
@@ -341,6 +380,14 @@ export function TurnUsageCapsule({
           ·
         </span>
         <span className="turn-usage-total">{compactTotal}</span>
+        {costBreakdown ? (
+          <>
+            <span className="turn-usage-separator" aria-hidden="true">
+              ·
+            </span>
+            <span className="turn-usage-cost">{costBreakdown.formattedTotal}</span>
+          </>
+        ) : null}
       </button>
       {popover && typeof document !== "undefined"
         ? portalToBody(popover)

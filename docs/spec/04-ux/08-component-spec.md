@@ -961,10 +961,12 @@ disclosure, including a Bash row, whose detail stays closed until the user opens
 it. Groups stay open while their turn runs; after it settles, small groups (up to
 four visible items), Task topology groups and groups that still render a Thinking
 row remain open, while larger ordinary groups of plain tool rows start closed.
-With `Show thinking` on, Thinking rows expand by default in every display mode and
-collapse only on user action. An expanded Thinking row shows its full reasoning
-markdown; a collapsed one shows only the Thinking indicator, with no summary or
-excerpt. With `Show thinking` off, no completed reasoning row renders; only a live
+With `Show thinking` on, Thinking rows expand by default in every display mode when
+completed reasoning is short (at most 400 characters and 6 lines), and collapse only
+on user action. Completed reasoning beyond either threshold starts collapsed and shows
+a short excerpt; active reasoning remains expanded. An expanded Thinking row shows its
+full reasoning markdown; a collapsed one shows the Thinking indicator and, for long
+completed reasoning, the excerpt. With `Show thinking` off, no completed reasoning row renders; only a live
 whole-run TextShimmer `Thinking` indicator remains while reasoning is actively
 streaming, and empty thinking-only containers are omitted. The stored reasoning is
 retained and reappears when the preference is turned back on.
@@ -1678,10 +1680,10 @@ storage but compose into one assistant turn until the next user message.
   spacing, including before the first assistant output. Opacity hides those
   buttons without removing their space, so hover does not shift content.
 - Toggle Thinking disclosure: expand/collapse reasoning independently from the
-  final answer. With `Show thinking` on, every visible reasoning row starts
-  expanded and stays so after the turn settles unless the user collapses it. The
-  expanded content's left rule is itself a pointer and keyboard-focusable
-  collapse control.
+  final answer. With `Show thinking` on, short completed reasoning starts expanded;
+  completed reasoning longer than 400 characters or 6 lines starts collapsed with
+  an excerpt, while active reasoning stays open. The expanded content's left rule
+  is itself a pointer and keyboard-focusable collapse control.
 - Hover code block: copy button appears
 - Click a transcript file reference with `:line[:column]`: resolve the file
   first, then open it in the host `file:` tab and scroll the requested line into
@@ -2429,8 +2431,9 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   thinking preference. A singleton has no group header.
 - Tool/search payloads stay collapsed until the user opens them; no tool/search
   row auto-opens, so a final thinking item never selects an earlier tool. With
-  `Show thinking` on, reasoning rows open by default in every display mode and
-  never open sibling payloads.
+  `Show thinking` on, short completed reasoning opens by default in every display
+  mode; long completed reasoning starts collapsed with an excerpt, and active
+  reasoning stays open. Thinking rows never open sibling payloads.
 - `Bash` and run rows are revealed by the turn's process disclosure. In
   `fully-folded` they sit inside their group; in `command-first` they sit at its
   top level beside the groups with adjacent rows separate; in `flat` no groups

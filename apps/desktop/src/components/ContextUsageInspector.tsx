@@ -24,6 +24,7 @@ import {
   calculateTokenRate,
   contextOccupancyTokens,
   contextUsageView,
+  formatUsageCost,
   formatUsdCompact,
   resolveContextUsageDisplay,
   summarizeSessionCacheAndCost,
@@ -521,7 +522,7 @@ export function ContextUsageInspector({
               {sessionSummary.totalCost > 0 ? (
                 <span>
                   {t("chat.usageSessionCost")}{" "}
-                  {formatUsdCompact(sessionSummary.totalCost)}
+                  {formatUsageCost(sessionSummary.totalCost, sessionSummary.costStatus)}
                 </span>
               ) : null}
             </span>

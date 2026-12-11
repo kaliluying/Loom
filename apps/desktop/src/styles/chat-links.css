@@ -97,7 +97,7 @@
 
 .chat-image-local,
 .chat-image-remote {
-  cursor: pointer;
+  cursor: zoom-in;
 }
 
 .chat-image-local {

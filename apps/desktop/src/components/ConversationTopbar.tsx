@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -26,6 +27,10 @@ import {
   IconSearch,
 } from "./icons";
 import { isDefaultSessionTitle } from "../lib/session-title-utils";
+import {
+  formatUsageCost,
+  summarizeSessionCacheAndCost,
+} from "../lib/context-usage";
 import { TooltipButton } from "./ui";
 
 export function ConversationTopbar({
@@ -53,6 +58,26 @@ export function ConversationTopbar({
   const navIndex = useAppStore((s) => s.navIndex);
   const navBack = useAppStore((s) => s.navBack);
   const setPage = useAppStore((s) => s.setPage);
+  const messages = useAppStore((s) => s.messages);
+  const cacheWarming = useAppStore((s) =>
+    s.activeSessionId
+      ? s.agentStatuses?.[s.activeSessionId]?.cacheWarming
+      : undefined,
+  );
+  const sessionCostSummary = useMemo(
+    () =>
+      activeSessionId && messages?.length
+        ? summarizeSessionCacheAndCost(messages, cacheWarming)
+        : null,
+    [activeSessionId, messages, cacheWarming],
+  );
+  const sessionCostLabel =
+    sessionCostSummary && sessionCostSummary.totalCost > 0
+      ? formatUsageCost(
+          sessionCostSummary.totalCost,
+          sessionCostSummary.costStatus,
+        )
+      : null;
   const platform = (
     typeof window === "undefined" ? "darwin" : window.loom?.platform ?? "darwin"
   ) as ShortcutPlatform;
@@ -303,6 +328,15 @@ export function ConversationTopbar({
       </div>
 
       <div className="ct-right">
+        {sessionCostLabel ? (
+          <span
+            className="ct-session-cost"
+            title={t("chat.usageSessionCostTooltip", { cost: sessionCostLabel })}
+            aria-label={t("chat.usageSessionCostTooltip", { cost: sessionCostLabel })}
+          >
+            {sessionCostLabel}
+          </span>
+        ) : null}
         <div className="ct-actions">
           <TooltipButton
             type="button"

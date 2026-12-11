@@ -17372,16 +17372,17 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   (and any error or pending-action surface) remains. Reopen it and confirm a
   group with at most four visible items and any Task topology group stay open,
   while a larger ordinary group is closed. Confirm tool and search payloads stay
-  closed, and Fully folded keeps each visible reasoning row open when
-  `Show thinking` is on. On a second turn, explicitly
+  closed. With `Show thinking` on, confirm Fully folded opens short and active
+  reasoning by default but folds long completed reasoning. On a second turn, explicitly
   open a completed group and confirm the choice survives subsequent updates; then
   close the turn's disclosure and confirm the group closes with it, and reopen to
   confirm the group choice is restored. In Fully folded, confirm run rows stay
   inside their activity groups and that only ordinary assistant progress text
   splits a group. In Commands first, confirm `Bash`/run rows render as standalone
   rows beside the groups, that a normal assistant progress message or a command
-  ends the current group, adjacent calls stay separate, and Thinking rows default
-  expanded. In Flat, confirm no nested activity group renders, the outer
+  ends the current group, adjacent calls stay separate, and short completed Thinking
+  rows default expanded while long completed reasoning starts collapsed with an
+  excerpt. In Flat, confirm no nested activity group renders, the outer
   disclosure lists tools, commands, thinking and progress in transcript order,
   and tool details stay collapsed. In every mode confirm the turn renders exactly
   one outer disclosure and that closing it hides, then reopening restores, the
@@ -17421,8 +17422,10 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   visible items; a singleton has no group. Every group stays open while its turn
   runs; after completion, groups with at most four visible items, Task topology
   groups and groups that still render a Thinking row remain open, while larger
-  ordinary groups of plain tool rows start closed. Thinking rows default
-  expanded in every mode when `Show thinking` is on.
+  ordinary groups of plain tool rows start closed. With `Show thinking` on, short
+  completed Thinking rows (at most 400 characters and 6 lines) default expanded;
+  longer completed reasoning starts collapsed with a short excerpt, while active
+  reasoning remains expanded.
   Explicit user choices persist and are restored when the enclosing disclosure is
   reopened, and never pin an ancestor; an automatic close is deferred only while
   focus or a selection remains inside. Apart from visible reasoning, group
