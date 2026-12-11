@@ -336,7 +336,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - 子代理生命周期：`pnpm test:e2e` 和 `pnpm test:e2e:subagents`。
 - 导入扩展依赖安装或 registry 边界改动：`pnpm test:e2e:plugin-import-deps`。
 - 受信任扩展或插件扩展改动：`pnpm test:e2e:trusted-extensions`。
-- 会话通信 / Session Orchestrator：`pnpm test:e2e:collaboration`。
+- 会话通信 / Session Orchestrator：`pnpm test:e2e:collaboration`。另检查 Composer 的 `@agent` 仅补全已启用的定义，并引导 Task 选择点名子代理。完成的 Task 报告可从协作状态条打开，协作子会话显示在项目侧栏的父会话下。
 - 完成通知静默或静默回合契约（D193 / D446）：`pnpm test:e2e:session-completion`。
 - 同时涉及多个面的改动使用适用套件的并集。
 

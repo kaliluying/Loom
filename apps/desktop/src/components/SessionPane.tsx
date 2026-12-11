@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo } from "react";
 import { ChatTranscript } from "./ChatTranscript";
+import { CollaborationPresenceBar } from "../features/chat/collaboration/CollaborationPresenceBar";
 import { useAppStore } from "../stores/app-store";
 import { headPermission, sessionPermissions } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
@@ -72,6 +73,7 @@ export const SessionPane = memo(function SessionPane({
       inert={visible ? undefined : true}
     >
       <TranscriptDisclosureProvider sessionId={sessionId}>
+        <CollaborationPresenceBar sessionId={sessionId} messages={transcript.messages} visible={visible} />
         <ChatTranscript
           sessionId={sessionId}
           messages={transcript.messages}

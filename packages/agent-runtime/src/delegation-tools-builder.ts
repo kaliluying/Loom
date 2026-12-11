@@ -290,6 +290,8 @@ export function buildSubagentTaskTool(
             turnId: host.getTurnId(),
             taskId: delegationId,
             parentToolCallId: toolCallId,
+            agentName: definition.name,
+            permissionScope: definition.permission ?? "inherit",
           });
         } catch (error) {
           return subagentToolError(

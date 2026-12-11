@@ -133,6 +133,8 @@ export function detectTrigger(
 
 export type SkillMention = { start: number; end: number; id: string };
 
+export type AgentMention = { start: number; end: number; name: string };
+
 /** Resolve complete slash tokens against the active Skill catalog at send time. */
 export function findSkillMentions(
   content: string,
@@ -148,9 +150,37 @@ export function findSkillMentions(
   return mentions;
 }
 
+/** Resolve complete `@agent` tokens against known subagent handles. */
+export function findAgentMentions(
+  content: string,
+  knownHandles: ReadonlySet<string>,
+): AgentMention[] {
+  if (knownHandles.size === 0) return [];
+  const mentions: AgentMention[] = [];
+  for (const match of content.matchAll(/(^|[\s"'=])@([^\s"'=]+)/g)) {
+    const raw = match[2].replace(/[,.;:!?)}\]]+$/, "");
+    if (!raw) continue;
+    const normalized = raw.toLowerCase();
+    const matched = knownHandles.has(raw)
+      ? raw
+      : knownHandles.has(normalized)
+        ? normalized
+        : undefined;
+    if (!matched) continue;
+    const start = match.index + match[1].length;
+    mentions.push({ start, end: start + raw.length + 1, name: matched });
+  }
+  return mentions;
+}
+
 /** Insertion text for an accepted slash command: `/name ` ready for args. */
 export function formatCommandInsert(name: string): string {
   return `/${name} `;
+}
+
+/** Insertion text for an accepted `@agent` mention: `@handle ` ready for prompt text. */
+export function formatAgentInsert(handle: string): string {
+  return `@${handle.trim()} `;
 }
 
 /**

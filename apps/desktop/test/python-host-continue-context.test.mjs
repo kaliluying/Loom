@@ -504,7 +504,11 @@ for (const outcome of ["renewed", "task renewed", "cancelled", "unknown"]) {
       void run.catch(accepted.reject);
       const admission = await accepted.promise;
       const link = agent.createHostLink({ sessionId: session.id, projectPath: root }, session, admission);
-      const scope = { sessionId: session.id, turnId: admission.turnId, taskId, toolCallId: "lease-race-tool" };
+      const scope = {
+        sessionId: session.id, turnId: admission.turnId, taskId,
+        toolCallId: "lease-race-tool",
+        ...(taskId ? { agentName: "reader", permissionScope: "inherit" } : {}),
+      };
       if (taskId) await link.call("tasks.begin", { ...scope, parentToolCallId: "delegate" });
       const marker = join(root, "tool-effect.txt");
       tool = link.call("tools.execute", { ...scope, toolName: "Bash", args: { command: "echo once >> tool-effect.txt" } });
@@ -720,6 +724,130 @@ test("Runtime continuation omits its admitted prompt before gRPC serialization",
     assert.equal(fixture.requests.at(-1).body.messages.filter((row) => row.role === "user" && messageText(row) === content).length, 1);
     const newest = await client.getSession(session.id, { messageLimit: 3, contentLimit: 64 });
     assert.equal(newest.messagesJson.map(JSON.parse).filter((row) => row.id === "current").length, 1);
+  } finally {
+    await host?.stop();
+    await fixture.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a delegated ask permission cannot inherit the parent's automatic approval", async () => {
+  const session = {
+    id: "permission-session",
+    projectRoot: "/tmp",
+    permissionMode: "auto",
+    activeTurnId: "permission-turn",
+    activeTurnStatus: "running",
+  };
+  const events = [];
+  const grants = [];
+  const client = {
+    getSessionMetadata: async () => session,
+    getSession: async () => session,
+    grantCapability: async (...args) => {
+      grants.push(args);
+      return { id: "grant-1" };
+    },
+    revokeCapability: async () => undefined,
+  };
+  const turn = new PythonReadTurn({ client, emit: (event) => events.push(event) });
+  const pending = turn.confirmTool({
+    toolName: "Bash",
+    sessionId: session.id,
+    turnId: session.activeTurnId,
+    toolCallId: "tool-1",
+    args: { command: "true" },
+    signal: new AbortController().signal,
+    permissionScope: "ask",
+  });
+  await Promise.resolve();
+  const request = events.find((event) => event.event.type === "tool_permission_request")?.event.request;
+  assert.ok(request, "ask-scoped subagent must wait for a user decision even in an auto session");
+  assert.deepEqual(grants, []);
+  await turn.resolvePermission({ requestId: request.requestId, decision: "allow-once" });
+  const release = await pending;
+  assert.equal(grants.length, 1);
+  await release?.();
+});
+
+test("a session approval does not leak across subagent permission scopes", async () => {
+  const session = {
+    id: "permission-session",
+    projectRoot: "/tmp",
+    permissionMode: "ask",
+    activeTurnId: "permission-turn",
+    activeTurnStatus: "running",
+  };
+  const events = [];
+  const client = {
+    getSessionMetadata: async () => session,
+    getSession: async () => session,
+    getState: async () => ({ permissionMode: "ask" }),
+    getSettings: async () => ({ defaultPermissionMode: "ask" }),
+    grantCapability: async () => ({ id: "grant" }),
+    revokeCapability: async () => undefined,
+  };
+  const turn = new PythonReadTurn({ client, emit: (event) => events.push(event) });
+  const input = (scope, toolCallId) => ({
+    toolName: "Bash",
+    sessionId: session.id,
+    turnId: session.activeTurnId,
+    toolCallId,
+    args: { command: "true" },
+    signal: new AbortController().signal,
+    permissionScope: scope,
+  });
+  const inherited = turn.confirmTool(input("inherit", "parent-tool"));
+  await new Promise(setImmediate);
+  const inheritedRequest = events.find((event) => event.event.type === "tool_permission_request")?.event.request;
+  assert.ok(inheritedRequest);
+  await turn.resolvePermission({ requestId: inheritedRequest.requestId, decision: "allow-session" });
+  await inherited;
+
+  const delegated = turn.confirmTool(input("ask", "worker-tool"));
+  await new Promise(setImmediate);
+  const requests = events.filter((event) => event.event.type === "tool_permission_request");
+  assert.equal(requests.length, 2, "the parent's session grant cannot satisfy the delegate's own scope");
+  await turn.resolvePermission({ requestId: requests[1].event.request.requestId, decision: "deny" });
+  await assert.rejects(delegated, /permission denied/);
+});
+
+test("Python Host routes explicit @agent mentions into the configured delegation prompt", { timeout: 30_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "ph-agent-mention-"));
+  const fixture = await startProviderFixture();
+  let host;
+  try {
+    host = await startHost(root);
+    const session = await host.client.createSession(root, "Mentioned subagent");
+    const agent = new PythonHostAgent({
+      client: host.client,
+      sessionLaunchParams: async () => ({
+        thinkingLevel: "off",
+        subagents: [{
+          name: "reviewer",
+          description: "Review code changes.",
+          tools: ["Read"],
+          prompt: "Review the requested code changes.",
+          source: "user",
+        }],
+        subagentProviders: {},
+        subagentModelKeys: [],
+      }),
+    });
+    const { result } = await agent.runTurn({
+      sessionId: session.id,
+      projectPath: root,
+      content: "Ask @reviewer to review this change.",
+      userMessageId: "mention-user",
+      provider: {
+        id: "fixture", modelId: "fixture", baseUrl: fixture.baseUrl,
+        authKind: "none", apiStyle: "openai-chat", supportsReasoning: false,
+        supportedThinkingLevels: ["off"],
+      },
+    });
+    assert.equal(result.status, "completed");
+    assert.match(JSON.stringify(fixture.requests.at(-1)?.body.messages), /Start each named subagent with the Task tool/);
+    assert.match(JSON.stringify(fixture.requests.at(-1)?.body.messages), /@reviewer/);
   } finally {
     await host?.stop();
     await fixture.close();

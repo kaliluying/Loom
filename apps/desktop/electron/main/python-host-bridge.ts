@@ -101,6 +101,9 @@ function toRuntimeSession(session: HostSession, meta = readHostSessionConfigurat
     ...(Object.hasOwn(meta, "thinkingLevel") ? { thinkingLevel: meta.thinkingLevel ?? "off" } : {}),
     permissionMode: meta.permissionMode ?? session.permissionMode ?? "inherit",
     ...(Object.hasOwn(meta, "fastMode") ? { fastMode: Boolean(meta.fastMode) } : {}),
+    ...(typeof meta.createdBySessionId === "string" && meta.createdBySessionId
+      ? { createdBySessionId: meta.createdBySessionId }
+      : {}),
   };
 }
 
@@ -380,9 +383,15 @@ export class PythonHostBridge {
         const id = String(params?.id ?? "");
         const s = await this.client.getSession(id);
         const meta = await this.client.executeDesktopRpc<Record<string, unknown>>(method, { ...params, id });
+        const hostMeta = readHostSessionConfiguration(s);
 
         return {
-          session: toRuntimeSession(s, meta),
+          session: toRuntimeSession(s, {
+            ...meta,
+            ...(typeof hostMeta.createdBySessionId === "string"
+              ? { createdBySessionId: hostMeta.createdBySessionId }
+              : {}),
+          }),
         } as T;
       }
 

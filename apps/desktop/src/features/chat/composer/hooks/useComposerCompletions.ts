@@ -1,8 +1,8 @@
 /**
- * The composer's completion list: the host's own `/` commands and `@` files
- * (`useComposerAutocomplete`) followed by the group of the plugin owning the
- * typed symbol (`composerTrigger`, `docs/plugin-plan/ui/composer/`), and
- * what accepting a row does to the draft.
+ * The composer's completion list: the host's own `/` commands, `@` subagents
+ * and `@` files (`useComposerAutocomplete`) followed by the group of the
+ * plugin owning the typed symbol (`composerTrigger`,
+ * `docs/plugin-plan/ui/composer/`), and what accepting a row does to the draft.
  *
  * A plugin trigger only answers the user's typing: it is off while an IME
  * composes (the list freezes like the host's), while the input is blocked,
@@ -195,9 +195,9 @@ export function useComposerCompletions({
     const result = host.accept(index);
     if (!result) return;
     invalidateComposerTransforms();
-    // File accept strips the @ token (empty insert) and used to store a
-    // token-less chip above the textarea. Inline chips only paint when a
-    // sentinel is in the draft, so Enter looked like the reference vanished.
+    // Agent mentions and directories return plain text inserts without
+    // `fileReference`; file accepts strip the `@` token and insert an inline
+    // sentinel chip so Enter never looks like the reference vanished.
     const acceptedFileReference = result.fileReference;
     if (!acceptedFileReference) {
       applyEditorDraft(result.value, fileReferencesRef.current, result.cursor);

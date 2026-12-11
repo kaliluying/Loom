@@ -193,11 +193,48 @@ class CollaborationMixin:
         ).fetchone()
         return self._collaboration_row(row)
 
+    def _collaboration_model_summary(self, session_id: str) -> dict[str, str]:
+        meta = self.get_state("session_meta", session_id)
+        if not isinstance(meta, dict):
+            return {}
+        provider_id = str(meta.get("providerId") or "").strip()
+        model_id = str(meta.get("modelId") or "").strip()
+        thinking_level = str(meta.get("thinkingLevel") or "").strip()
+        summary: dict[str, str] = {}
+        if provider_id and model_id:
+            summary["modelKey"] = f"{provider_id}/{model_id}"
+        if provider_id:
+            provider = self.get_provider(provider_id)
+            provider_name = str(provider.get("name") or "").strip() if isinstance(provider, dict) else ""
+            if provider_name:
+                summary["providerName"] = provider_name
+        if model_id:
+            model_name = model_id
+            if provider_id:
+                for model in self.list_provider_models(provider_id):
+                    if str(model.get("modelId") or "").strip() == model_id:
+                        candidate = str(model.get("displayName") or "").strip()
+                        if candidate:
+                            model_name = candidate
+                        break
+            summary["modelName"] = model_name
+        if thinking_level:
+            summary["thinkingLevel"] = thinking_level
+        return summary
+
     def _collaboration_spawn(self, params: dict[str, Any]) -> dict[str, Any]:
         source = str(params.get("sourceSessionId") or "").strip()
         plugin = str(params.get("pluginId") or "").strip()
         key = str(params.get("idempotencyKey") or "").strip()
         content = str(params.get("content") or "")
+        provider_id = str(params.get("providerId") or "").strip()
+        model_id = str(params.get("modelId") or "").strip()
+        if not provider_id and not model_id:
+            model_key = str(params.get("modelKey") or "").strip()
+            if "/" in model_key:
+                provider_id, model_id = (part.strip() for part in model_key.split("/", 1))
+        thinking_level = str(params.get("thinkingLevel") or "").strip()
+        requested_model = (provider_id, model_id)
         if not source or not plugin or not key or not content:
             raise ValueError("sourceSessionId, pluginId, content and idempotencyKey are required")
         existing = self._connection.execute(
@@ -205,7 +242,20 @@ class CollaborationMixin:
             (plugin, source, key),
         ).fetchone()
         if existing:
+            has_spawn, previous = self.get_state_entry(
+                "session_collaboration_spawn", existing["target_session_id"]
+            )
+            if not has_spawn:
+                previous = {}
+            previous = previous if isinstance(previous, dict) else {}
+            previous_model = (
+                str(previous.get("providerId") or "").strip(),
+                str(previous.get("modelId") or "").strip(),
+            )
+            previous_thinking = str(previous.get("thinkingLevel") or "").strip()
             if existing["kind"] != "task" or existing["content"] != content:
+                raise RuntimeError("IDEMPOTENCY_CONFLICT")
+            if has_spawn and (requested_model != previous_model or thinking_level != previous_thinking):
                 raise RuntimeError("IDEMPOTENCY_CONFLICT")
             return {"sessionId": existing["target_session_id"], "message": self._collaboration_row(existing)}
         if self._connection.execute(
@@ -227,10 +277,30 @@ class CollaborationMixin:
         if parent is None:
             raise KeyError("NOT_FOUND: parent session")
         title = str(params.get("title") or content[:80]).strip()[:80] or "Delegated task"
-        child = self.create_session(str(parent["project_root"]), title)
+        configuration: dict[str, Any] = {}
+        if provider_id:
+            configuration["providerId"] = provider_id
+        if model_id:
+            configuration["modelId"] = model_id
+        if thinking_level:
+            configuration["thinkingLevel"] = thinking_level
+        child = self.create_session(
+            str(parent["project_root"]),
+            title,
+            configuration=configuration or None,
+        )
         self._connection.execute(
             "INSERT INTO session_collaboration_links(session_id, created_by_session_id, plugin_id, created_at) VALUES (?, ?, ?, ?)",
             (child["id"], source, plugin, self._now_ms()),
+        )
+        self.update_state(
+            "session_collaboration_spawn",
+            child["id"],
+            {
+                **({"providerId": provider_id} if provider_id else {}),
+                **({"modelId": model_id} if model_id else {}),
+                **({"thinkingLevel": thinking_level} if thinking_level else {}),
+            },
         )
         message = self._collaboration_send({**params, "sourceSessionId": source}, child["id"], "task")
         return {"sessionId": child["id"], "message": message}
@@ -252,6 +322,7 @@ class CollaborationMixin:
         result: dict[str, Any] = {
             "sessionId": session_id, "title": title, "status": status,
             "observedAt": datetime.fromtimestamp(self._now_ms() / 1000, timezone.utc).isoformat(),
+            **self._collaboration_model_summary(session_id),
             "recentExchanges": [],
         }
         link = self._connection.execute(

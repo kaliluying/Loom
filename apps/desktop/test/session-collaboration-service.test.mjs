@@ -32,6 +32,7 @@ const { createSessionCollaborationService } = load("../electron/main/services/se
   "node:crypto": crypto,
   "../agent-host-bridge": { DESKTOP_PRINCIPAL: { kind: "desktop" } },
   "../plugin-agent-complete": pluginAgentComplete,
+  "@loom/shared": await import("@loom/shared"),
 });
 
 function createHost(name, respond = () => ({})) {
@@ -301,15 +302,22 @@ test("spawn refuses a model the user did not enable for AI delegation (#386)", a
   assert.deepEqual(methodCalls(host, "session.collaboration.spawn"), []);
 });
 
-test("spawn accepts a model enabled for AI delegation (#386)", async () => {
+test("spawn preserves the opted-in model and thinking level", async () => {
   const host = spawnHost();
 
-  await invokeSpawn(spawnService(host), { task: "Review the diff", modelKey: "provider-a/delegable-model" });
+  await invokeSpawn(spawnService(host), { task: "Review the diff", modelKey: "provider-a/delegable-model", thinkingLevel: "high" });
 
   const spawns = methodCalls(host, "session.collaboration.spawn");
   assert.equal(spawns.length, 1);
   assert.equal(spawns[0].params.providerId, "provider-a");
   assert.equal(spawns[0].params.modelId, "delegable-model");
+  assert.equal(spawns[0].params.thinkingLevel, "high");
+});
+
+test("spawn rejects invalid thinking levels before creating a worker", async () => {
+  const host = spawnHost();
+  await assert.rejects(invokeSpawn(spawnService(host), { task: "Review the diff", thinkingLevel: ["high"] }), { code: "INVALID_ARGUMENT" });
+  assert.deepEqual(methodCalls(host, "session.collaboration.spawn"), []);
 });
 
 test("spawn treats the default model's own key as inheritance, not a selection (#386)", async () => {

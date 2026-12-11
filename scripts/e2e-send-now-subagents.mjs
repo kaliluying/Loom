@@ -174,6 +174,7 @@ try {
     vendorOAuth: { async resolveAuth() { throw new Error("Fixture does not use OAuth"); } },
     agentExtensions: { cancelPrompts() {} }, cancelSessionTools() {}, persistenceOutbox: { async flush() {} },
     approvedExecutionIdsBySession: new Map(), claimedExecutionSessions: new Map(),
+    recordTurnStart: coordination.recordTurnStart,
     acquireSessionOperation: coordination.acquireSessionOperation, isTurnDispatchable: coordination.isTurnDispatchable,
     lockAbortReason: coordination.lockAbortReason, finishTurn,
     async resolveAgentRuntimeLaunch(id) {

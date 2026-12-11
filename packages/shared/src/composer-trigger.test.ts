@@ -3,6 +3,8 @@ import {
   applyCompletion,
   detectTrigger,
   fileReferenceLabel,
+  findAgentMentions,
+  formatAgentInsert,
   formatCommandInsert,
   formatFileInsert,
   normalizeLargePasteThreshold,
@@ -143,6 +145,11 @@ describe("insert formatting", () => {
     expect(formatCommandInsert("review")).toBe("/review ");
   });
 
+  it("formats agent mentions with a trailing space", () => {
+    expect(formatAgentInsert("code-reviewer")).toBe("@code-reviewer ");
+    expect(formatAgentInsert(" explorer ")).toBe("@explorer ");
+  });
+
   it("formats plain files with a trailing space", () => {
     expect(formatFileInsert("src/a.ts", "file")).toBe("@src/a.ts ");
   });
@@ -181,6 +188,31 @@ describe("applyCompletion", () => {
     expect(step1.value).toBe("@src/");
     const next = detectTrigger(step1.value, step1.cursor);
     expect(next).toMatchObject({ mode: "file", query: "src/" });
+  });
+
+  it("replaces an @agent trigger cleanly without disturbing trailing text", () => {
+    const trigger = detectTrigger("ask @rev to inspect", 8);
+    expect(trigger).not.toBeNull();
+    const result = applyCompletion(
+      "ask @rev to inspect",
+      trigger!,
+      formatAgentInsert("code-reviewer"),
+    );
+    expect(result.value).toBe("ask @code-reviewer  to inspect");
+    expect(result.cursor).toBe("ask @code-reviewer ".length);
+  });
+
+  it("finds known @agent mentions at token boundaries and ignores emails or unknowns", () => {
+    const known = new Set(["explorer", "code-reviewer"]);
+    expect(
+      findAgentMentions(
+        "ask @explorer and @Code-Reviewer, skip a@explorer.com and @unknown",
+        known,
+      ),
+    ).toEqual([
+      { start: 4, end: 13, name: "explorer" },
+      { start: 18, end: 32, name: "code-reviewer" },
+    ]);
   });
 });
 

@@ -1430,7 +1430,7 @@ The minimum selection is:
 - Subagent lifecycle: `pnpm test:e2e` and `pnpm test:e2e:subagents`.
 - Imported-extension dependency installation or registry-boundary changes: `pnpm test:e2e:plugin-import-deps`.
 - Trusted extension or plugin-extension changes: `pnpm test:e2e:trusted-extensions`.
-- Session collaboration / Session Orchestrator: `pnpm test:e2e:collaboration`.
+- Session collaboration / Session Orchestrator: `pnpm test:e2e:collaboration`; additionally verify Composer `@agent` mentions offer only enabled definitions and dispatch a named Task, completed Task reports open from the collaboration bar, and linked worker sessions group beneath their parent in the project sidebar.
 - Completion-notice silence or the silent-turn contract (D193 / D446): `pnpm test:e2e:session-completion`.
 - Changes spanning multiple surfaces use the union of the applicable suites.
 

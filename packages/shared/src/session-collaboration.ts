@@ -43,6 +43,7 @@ export type SessionCollaborationSummary = {
   modelKey?: string;
   providerName?: string;
   modelName?: string;
+  thinkingLevel?: string;
   createdBySession?: SessionReference;
   createdSessions?: SessionReference[];
   currentTask?: {
@@ -79,6 +80,7 @@ export type SessionCollaborationListItem = {
   modelKey?: string;
   providerName?: string;
   modelName?: string;
+  thinkingLevel?: string;
   createdBySession?: SessionReference;
   createdSessions?: SessionReference[];
 };
@@ -99,6 +101,7 @@ export type SessionCollaborationSpawnRequest = {
   task: string;
   title?: string;
   modelKey?: string;
+  thinkingLevel?: import("./types/models.js").SessionThinkingLevel;
   notifyOnCompletion?: boolean;
   idempotencyKey?: string;
 };

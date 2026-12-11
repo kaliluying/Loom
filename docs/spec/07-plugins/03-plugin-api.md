@@ -840,6 +840,7 @@ type SpawnInput = {
   task: string
   title?: string
   modelKey?: string
+  thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "omit"
   notifyOnCompletion?: boolean
   idempotencyKey?: string
 }

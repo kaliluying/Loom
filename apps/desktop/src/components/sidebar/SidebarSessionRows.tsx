@@ -5,9 +5,10 @@ import type {
   PointerEvent as ReactPointerEvent,
   RefObject,
 } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "@loom/shared";
-import { TooltipButton, cx } from "../ui";
+import { Button, TooltipButton, cx } from "../ui";
 import {
   ProjectRunBadge,
   ProjectRunCount,
@@ -19,7 +20,7 @@ import {
   summarizeProjectRuns,
   type SidebarRunningAffordances,
 } from "../../lib/sidebar-project-runs";
-import { getVisibleProjectSessions } from "../../lib/sidebar-project-sessions";
+import { getVisibleProjectSessions, groupProjectWorkers } from "../../lib/sidebar-project-sessions";
 import { formatSessionLastReplyDate } from "../../lib/sidebar-session-date";
 import {
   normalizeProjectPath,
@@ -56,6 +57,7 @@ export type SidebarSessionRowsProps = {
     projectPath?: string;
     global?: boolean;
     showLastReplyDate?: boolean;
+    workers?: ReadonlyMap<string, SessionSummary[]>;
   };
   page: string;
   selectedSessionId: string | null | undefined;
@@ -158,9 +160,19 @@ export function SidebarSessionRows({
 }: SidebarSessionRowsProps) {
   const { t, i18n } = useTranslation();
 
+  const [workerExpansion, setWorkerExpansion] = useState<Record<string, boolean>>({});
+  const rows = items.flatMap((session) => {
+    const workers = options?.workers?.get(session.id) ?? [];
+    const expanded = workerExpansion[session.id] ?? workers.some((worker) => worker.id === selectedSessionId);
+    return [
+      { session, workers, expanded, nested: false },
+      ...(expanded ? workers.map((worker) => ({ session: worker, workers: [], expanded: false, nested: true })) : []),
+    ];
+  });
+
   return (
     <>
-      {items.map((session) => {
+      {rows.map(({ session, workers, expanded, nested }) => {
         const meta = sessionMeta[session.id] ?? {};
         const normalizedProjectPath = normalizeProjectPath(session.projectPath);
         const temporary = options?.temporary ?? !normalizedProjectPath;
@@ -194,6 +206,7 @@ export function SidebarSessionRows({
             key={session.id}
             className={`thread-item ${active ? "active" : ""} ${archived ? "archived" : ""} ${draggingSessionId === session.id ? "is-dragging" : ""} ${selectedIds.has(session.id) ? "selected" : ""}`}
             data-sidebar-session-row={session.id}
+            data-sidebar-worker={nested || undefined}
             draggable={!running}
             onDragStart={(event) => {
               if (running) {
@@ -272,6 +285,21 @@ export function SidebarSessionRows({
                 <span className="thread-item-project">{owningProject}</span>
               ) : null}
             </button>
+            {workers.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="sidebar-worker-toggle"
+                aria-expanded={expanded}
+                aria-label={t("nav.collaborationWorkers", { count: workers.length, title: session.title })}
+                onClick={() => setWorkerExpansion((current) => ({ ...current, [session.id]: !expanded }))}
+              >
+                {workers.some((worker) => runningSessions[worker.id]) ? <span className="collaboration-presence-dot" aria-hidden /> : null}
+                {workers.length}
+                <IconChevronDown size={11} aria-hidden />
+              </Button>
+            ) : null}
             <div
               className={cx(
                 "thread-item-meta",
@@ -381,8 +409,9 @@ export function SidebarProjectGroup({
   // behind the Load more affordance.
   const sessionsExpanded = expandedProjectSessions[entry.key] ?? false;
   const history = entry.sessions.filter((session) => !pinnedSessionIds.has(session.id));
+  const { parents, workers } = groupProjectWorkers(history);
   const { visibleSessions, hiddenCount } = getVisibleProjectSessions(
-    history,
+    parents,
     sessionsExpanded,
   );
 
@@ -405,6 +434,7 @@ export function SidebarProjectGroup({
         options={{
           projectPath: entry.path,
           showLastReplyDate,
+          workers,
         }}
       />
       {hiddenCount > 0 ? (

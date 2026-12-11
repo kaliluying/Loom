@@ -30,7 +30,7 @@ import {
   sessionArchived,
   sessionPinned,
 } from "../lib/sidebar-session-groups";
-import { updateProjectSessionExpansion } from "../lib/sidebar-project-sessions";
+import { groupedProjectWorkerIds, updateProjectSessionExpansion } from "../lib/sidebar-project-sessions";
 import { listableSessions } from "../lib/session-origin";
 import {
   composerDropItems,
@@ -879,21 +879,19 @@ export function Sidebar({
     () => temporarySessions.filter((session) => !pinnedSessionIds.has(session.id)),
     [temporarySessions, pinnedSessionIds],
   );
-  // Flat ordered list of every visible session id — used for Shift+click range selection.
+  // Exclude nested worker rows from Shift ranges and batch actions.
+  const groupedWorkerIds = groupedProjectWorkerIds(projectEntries, pinnedSessionIds);
   const flatSessionOrder = useMemo(() => {
     const ids: string[] = [];
-    // Pinned first (same order as rendered)
     for (const s of pinnedSessions) ids.push(s.id);
-    // Then project sessions
     for (const entry of projectEntries) {
       for (const s of entry.sessions) {
-        if (!pinnedSessionIds.has(s.id)) ids.push(s.id);
+        if (!pinnedSessionIds.has(s.id) && !groupedWorkerIds.has(s.id)) ids.push(s.id);
       }
     }
-    // Then temporary (standalone) sessions
     for (const s of temporarySessionHistory) ids.push(s.id);
     return ids;
-  }, [pinnedSessions, projectEntries, pinnedSessionIds, temporarySessionHistory]);
+  }, [pinnedSessions, projectEntries, pinnedSessionIds, temporarySessionHistory, groupedWorkerIds]);
 
   /** Handle multi-select click on a session row. Returns true if the click was consumed by multi-select. */
   const handleMultiSelectClick = (event: React.MouseEvent, sessionId: string): boolean => {
@@ -1187,7 +1185,7 @@ export function Sidebar({
 
   /** Batch delete: delete all selected sessions sequentially. */
   const batchDeleteSessions = async () => {
-    const ids = [...selectedIds];
+    const ids = [...selectedIds].filter((id) => !groupedWorkerIds.has(id));
     if (ids.length === 0) return;
     closeMenus();
     const toDelete = sessions.filter(
@@ -1217,7 +1215,7 @@ export function Sidebar({
 
   /** Batch archive: archive all selected sessions. */
   const batchArchiveSessions = async () => {
-    const ids = [...selectedIds];
+    const ids = [...selectedIds].filter((id) => !groupedWorkerIds.has(id));
     if (ids.length === 0) return;
     closeMenus();
     for (const id of ids) {
