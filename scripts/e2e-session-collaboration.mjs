@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
 
 const PROTOCOL_VERSION = 11;
+const grpcStatus = { INVALID_ARGUMENT: 3, NOT_FOUND: 5, FAILED_PRECONDITION: 9 };
 const PLUGIN_ID = "pi.session-orchestrator";
 const INDEPENDENT_ID = "E2E-SESSION-independent-top-level-communication";
 const ORCHESTRATOR_ID = "E2E-PLUGIN-session-orchestrator-real-workers";
@@ -26,16 +27,7 @@ function record(id, ok, detail = "") {
 
 function formatError(error) {
   if (!error) return "no error";
-  const code = error.errorCode || error.rpc?.data?.errorCode;
-  const message = error.message || String(error);
-  return code ? `${code}: ${message}` : message;
-}
-
-function errorCode(error) {
-  return error?.errorCode || error?.rpc?.data?.errorCode;
-}
-function rpcCode(error) {
-  return error?.rpc?.code;
+  return error.message || String(error);
 }
 
 async function expectRpcError(host, method, params) {
@@ -265,11 +257,9 @@ async function main() {
     );
     record(
       INDEPENDENT_ID,
-      errorCode(missingStatusError) === "NOT_FOUND" &&
-        rpcCode(missingStatusError) === 1007 &&
-        errorCode(missingSendError) === "PERMISSION_DENIED" &&
-        rpcCode(missingSendError) === 1003,
-      `status=${errorCode(missingStatusError)} send=${errorCode(missingSendError)}`,
+      missingStatusError?.code === grpcStatus.NOT_FOUND &&
+        missingSendError?.code === grpcStatus.NOT_FOUND,
+      `status=${formatError(missingStatusError)} send=${formatError(missingSendError)}`,
     );
 
     const spawned = await host.call("session.collaboration.spawn", {
@@ -314,7 +304,7 @@ async function main() {
           (message) => message.id === workerCallback.id && message.replyToMessageId === workerMessage.id,
         ) &&
         workerSettlementAgain.callback?.id === workerCallback.id,
-      `worker=${worker} message=${workerMessage.id}`,
+      `worker=${worker} permission=${workerSummary.session?.permissionMode} expected=${source.permissionMode} status=${workerStatus.status}`,
     );
 
     const failureTarget = await createAgentSession(host, "E2E failure target", "ask");
@@ -389,7 +379,7 @@ async function main() {
         cancellation.callback?.replyToMessageId === cancelledMessage.id &&
         cancelledCallbacks.length === 1 &&
         cancelledCallbacks[0].status === "queued",
-      `cancelled=${cancelledMessage.id} turn=${cancellation.turnId}`,
+      `cancelled=${cancelledMessage.id} status=${cancelledRead.message.status} callbacks=${cancelledCallbacks.length}`,
     );
 
     const restricted = await createAgentSession(host, "E2E restricted source", "ask");
@@ -407,9 +397,9 @@ async function main() {
     );
     record(
       ORCHESTRATOR_ID,
-      errorCode(permissionError) === "PERMISSION_DENIED" &&
-        rpcCode(permissionError) === 1003,
-      `permission=${errorCode(permissionError)}`,
+      permissionError?.code === grpcStatus.FAILED_PRECONDITION &&
+        permissionError.details.startsWith("PERMISSION_DENIED:"),
+      `permission=${formatError(permissionError)}`,
     );
 
     const hopA = await createAgentSession(host, "E2E hop source", "ask");
@@ -488,10 +478,10 @@ async function main() {
     await host.call("session.collaboration.settle", { turnId: finalHopTurn.turnId });
     record(
       ORCHESTRATOR_ID,
-      errorCode(hopError) === "LIMIT_EXCEEDED" &&
-        rpcCode(hopError) === 1002 &&
+      hopError?.code === grpcStatus.INVALID_ARGUMENT &&
+        hopError.details.startsWith("LIMIT_EXCEEDED:") &&
         JSON.stringify(hopExchangeIdsBefore) === JSON.stringify(hopExchangeIdsAfter),
-      `hop=${errorCode(hopError)}`,
+      `hop=${formatError(hopError)}`,
     );
 
     const pending = await host.call("session.collaboration.pending", {

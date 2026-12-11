@@ -75,7 +75,9 @@ def test_collaboration_spawn_preserves_model_and_thinking_and_surfaces_metadata(
         ]),
         default_model_id="claude-sonnet-4-5",
     )
-    parent = store.create_session(str(tmp_path), "Parent Task")
+    parent = store.create_session(
+        str(tmp_path), "Parent Task", configuration={"permissionMode": "ask"}
+    )
 
     spawned = store._desktop_rpc(
         "session.collaboration.spawn",
@@ -100,6 +102,7 @@ def test_collaboration_spawn_preserves_model_and_thinking_and_surfaces_metadata(
     }
 
     child_row = store.get_session(child_id)
+    assert child_row["permission_mode"] == "ask"
     child_cfg = json.loads(child_row["configuration_json"])
     assert child_cfg["providerId"] == "anthropic-main"
     assert child_cfg["modelId"] == "claude-sonnet-4-5"

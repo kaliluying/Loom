@@ -272,12 +272,12 @@ class CollaborationMixin:
         if active_parent >= 4:
             raise ValueError("LIMIT_EXCEEDED: active worker limit reached")
         parent = self._connection.execute(
-            "SELECT project_root, mode, permission_mode FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (source,)
+            "SELECT project_root, permission_mode FROM sessions WHERE id = ? AND deleted_at_ms IS NULL", (source,)
         ).fetchone()
         if parent is None:
             raise KeyError("NOT_FOUND: parent session")
         title = str(params.get("title") or content[:80]).strip()[:80] or "Delegated task"
-        configuration: dict[str, Any] = {}
+        configuration: dict[str, Any] = {"permissionMode": parent["permission_mode"]}
         if provider_id:
             configuration["providerId"] = provider_id
         if model_id:
@@ -287,7 +287,7 @@ class CollaborationMixin:
         child = self.create_session(
             str(parent["project_root"]),
             title,
-            configuration=configuration or None,
+            configuration=configuration,
         )
         self._connection.execute(
             "INSERT INTO session_collaboration_links(session_id, created_by_session_id, plugin_id, created_at) VALUES (?, ?, ?, ?)",
@@ -384,9 +384,11 @@ class CollaborationMixin:
         if message is None:
             return None
         turn = self._connection.execute("SELECT status, error_code FROM turns WHERE id = ?", (turn_id,)).fetchone()
-        if turn is None or turn["status"] not in {"completed", "error", "cancelled"}:
+        if turn is None:
             return None
-        outcome = {"completed": "completed", "error": "failed", "cancelled": "cancelled"}[turn["status"]]
+        outcome = {"completed": "completed", "error": "failed", "cancelled": "cancelled", "aborted": "cancelled"}.get(turn["status"])
+        if outcome is None:
+            return None
         result = None
         if outcome == "completed":
             row = self._connection.execute(
