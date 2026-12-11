@@ -786,6 +786,23 @@
   absent; do not reintroduce them.
 */
 
+.conversation-topbar .ct-session-cost {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--ds-tile);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-compact);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 .conversation-topbar .ct-actions {
   display: inline-flex;
   align-items: center;

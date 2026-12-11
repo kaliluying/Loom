@@ -1453,6 +1453,16 @@
   color: var(--ds-text-secondary);
 }
 
+.turn-usage-cost {
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-usage-capsule:hover .turn-usage-cost,
+.turn-usage-capsule[data-open="true"] .turn-usage-cost {
+  color: var(--ds-text-secondary);
+}
+
 .turn-usage-popover {
   position: fixed;
   z-index: 60;
@@ -1562,6 +1572,12 @@
   color: var(--ds-text-primary);
   font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;
+}
+
+.turn-usage-cost-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border-subtle);
 }
 
 .turn-usage-diagnostics {
@@ -2030,6 +2046,42 @@
   word-break: normal;
   min-width: 0;
   line-height: inherit;
+}
+
+.message-user-text[data-prompt-folded="true"] {
+  max-height: calc(var(--leading-chat) * 8em);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, var(--ds-text-primary) 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--ds-text-primary) 68%, transparent 100%);
+}
+
+.message-prompt-fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--ds-tile);
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-compact);
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.message-prompt-fold-toggle:hover {
+  background: var(--ds-tile-hover);
+  color: var(--ds-text-primary);
+}
+
+.message-prompt-fold-toggle:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
 }
 
 .message-row.session-message .message-col {
@@ -3854,6 +3906,17 @@
   align-items: center;
   gap: 8px;
   padding-block: 6px;
+}
+
+.thinking-row-preview {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-normal);
 }
 
 /* Provider-hosted web search round. The row reuses the tool-row idiom; only

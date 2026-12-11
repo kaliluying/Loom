@@ -24,6 +24,10 @@ import { ImageHoverCard, type ImageHoverAnchor } from "../../../components/Image
 import { useDisclosureAnchorNotifier } from "../../../lib/disclosure-anchor-context";
 import { isThinkingActive } from "../../../lib/turn-process";
 import { resolveShowThinking } from "../../../lib/thinking-visibility";
+import {
+  thinkingPreviewExcerpt,
+  thinkingRowStartsOpen,
+} from "../../../lib/activity-group-folding";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { disclosureKey, useAutomaticDisclosure } from "./disclosure";
 export { useAutomaticDisclosure } from "./disclosure";
@@ -67,6 +71,7 @@ import {
 import { TooltipButton } from "../../../components/ui";
 import { TextShimmer } from "./TextShimmer";
 import { TurnUsageCapsule } from "./TurnUsageCapsule";
+import { useTranscriptImageLightbox } from "./TranscriptImageLightbox";
 
 /**
  * Legacy message navigation reveals the row it names, at message precision.
@@ -557,7 +562,7 @@ export function SessionLinkChip({ sessionId, ...position }: { sessionId: string 
  */
 export function MessageAttachmentImage({
   attachment,
-  onOpenFile,
+  onOpenFile: openFileInPanel,
   inline = false,
 }: {
   attachment: MessageAttachment;
@@ -565,7 +570,9 @@ export function MessageAttachmentImage({
   /** Inline placement inside the message prose; only the trailing list has a list parent. */
   inline?: boolean;
 }) {
+  const { t } = useTranslation();
   const dataUrl = useReferencedImageDataUrl(attachment.ref, attachment.mimeType);
+  const openLightbox = useTranscriptImageLightbox();
   const [anchor, setAnchor] = useState<ImageHoverAnchor | null>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
   const reveal = () => {
@@ -575,6 +582,20 @@ export function MessageAttachmentImage({
     setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width });
   };
   const dismiss = () => setAnchor(null);
+  const onOpenFile = (path: string, baseDir?: string, mimeType?: string) => {
+    if (openLightbox && dataUrl) {
+      dismiss();
+      openLightbox({
+        src: dataUrl,
+        alt: attachment.name,
+        title: attachment.name,
+        onOpenExternal: () => openFileInPanel(path, baseDir, mimeType),
+        externalLabel: t("chat.previewFile"),
+      });
+      return;
+    }
+    openFileInPanel(path, baseDir, mimeType);
+  };
   return (
     <>
       <span
@@ -692,18 +713,27 @@ export function DisclosureCollapseRail({
 export const ThinkingRow = memo(function ThinkingRow({
   message,
   streaming,
+  active = false,
   autoOpen = false,
   onUserInteraction,
 }: {
   message: UiMessage;
   streaming: boolean;
+  active?: boolean;
   autoOpen?: boolean;
   onUserInteraction?: () => void;
 }) {
   const { t } = useTranslation();
   const detailsId = useId();
+  const text = thinkingText(message);
   const revealRequest = useMessageRevealRequest(message.id);
-  const disclosure = useAutomaticDisclosure(autoOpen, revealRequest, disclosureKey("thinking", message.id));
+  const automaticOpen = thinkingRowStartsOpen({
+    autoOpen,
+    streaming,
+    active,
+    text,
+  });
+  const disclosure = useAutomaticDisclosure(automaticOpen, revealRequest, disclosureKey("thinking", message.id));
   const { open, toggle: toggleDisclosure, collapse: collapseDisclosure } = disclosure;
   const titleRef = disclosure.titleRef;
   const toggleRow = useCallback(() => {
@@ -730,7 +760,7 @@ export const ThinkingRow = memo(function ThinkingRow({
       </div>
     ) : null;
   }
-  const text = thinkingText(message);
+  const preview = !open && !streaming ? thinkingPreviewExcerpt(text) : "";
   return (
     <div className={`tool-row thinking ${open ? "open" : ""}`}>
       <button
@@ -750,6 +780,9 @@ export const ThinkingRow = memo(function ThinkingRow({
             active={streaming && !open}
           />
         </span>
+        {preview ? (
+          <span className="thinking-row-preview">{preview}</span>
+        ) : null}
         <span className="tool-row-caret" aria-hidden>
           <IconChevronRight size={12} />
         </span>
@@ -770,6 +803,7 @@ export const ThinkingRow = memo(function ThinkingRow({
 }, (previous, next) =>
   previous.message === next.message &&
   previous.streaming === next.streaming &&
+  previous.active === next.active &&
   previous.autoOpen === next.autoOpen &&
   previous.onUserInteraction === next.onUserInteraction,
 );

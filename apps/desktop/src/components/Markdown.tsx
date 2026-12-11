@@ -68,6 +68,7 @@ import {
 } from "../lib/latex-math";
 import { useAppStore } from "../stores/app-store";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
+import { useTranscriptImageLightbox, lightboxImageTrigger } from "../features/chat/transcript/TranscriptImageLightbox";
 import { absoluteImagePath, remarkLocalImagePaths } from "../lib/markdown-image-paths";
 import { remarkNormalizeWrappedMarkdownLinkDestinations } from "../lib/markdown-link-destinations";
 import { useOpenChatFileRef } from "../hooks/use-preview-target";
@@ -718,11 +719,13 @@ function MarkdownImage({
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
+  const openLightbox = useTranscriptImageLightbox();
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
   const { t } = useTranslation();
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const source = typeof src === "string" ? src : "";
+  const lightboxInteractionProps = openLightbox && source ? lightboxImageTrigger(alt || t("chat.imagePreview.title")) : {};
   const isRemote = /^https?:/i.test(source);
   const decoded = safeDecodeUri(source);
   const rel = isRemote ? null : toWorkspaceRel(decoded, root, baseDir);
@@ -731,22 +734,12 @@ function MarkdownImage({
       ? decoded.replace(/\\/g, "/")
       : null;
   const localRef = (isRemote ? null : absoluteImagePath(source)) ?? rel ?? attachmentRef;
-  // Always run the hook before any branch so hook order stays stable when a
-  // streaming src flips between remote and local. Remote images pass null.
   const dataUrl = useReferencedImageDataUrl(isRemote ? null : localRef);
-
-  /*
-    A file the renderer can already show is still a file whose folder the user
-    may want, so a local image carries the same menu its chip fallback does.
-  */
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
-      ? (event: React.MouseEvent<HTMLElement>) =>
-          openFileMenu(event, { path: localRef, baseDir })
+      ? (event: React.MouseEvent<HTMLElement>) => openFileMenu(event, { path: localRef, baseDir })
       : undefined;
   if (isRemote) {
-    // A remote image is a network request a transcript can trigger; require a
-    // click before the renderer fetches it.
     if (loadedSource !== source) {
       return (
         <button
@@ -761,6 +754,7 @@ function MarkdownImage({
         </button>
       );
     }
+    const openRemote = localToolsAllowed ? () => openHttpUrl(source) : undefined;
     return (
       <img
         {...rest}
@@ -769,20 +763,21 @@ function MarkdownImage({
         className="chat-image-remote"
         title={urlTitle}
         loading="lazy"
-        referrerPolicy="no-referrer"
-        onClick={localToolsAllowed ? () => openHttpUrl(source) : undefined}
+        referrerPolicy="no-referrer" {...lightboxInteractionProps}
+        onClick={() => openLightbox ? openLightbox({ src: source, alt: alt ?? "", onOpenExternal: openRemote, externalLabel: urlTitle }) : openRemote?.()}
       />
     );
   }
   if (dataUrl) {
+    const openLocal = localRef ? () => openFileRef(localRef, baseDir) : undefined;
     return (
       <img
         {...rest}
         src={dataUrl}
         alt={alt ?? ""}
         className="chat-image-local"
-        title={rel ? fileTitle : source}
-        onClick={localRef ? () => openFileRef(localRef, baseDir) : undefined}
+        title={rel ? fileTitle : source} {...lightboxInteractionProps}
+        onClick={() => openLightbox ? openLightbox({ src: dataUrl, alt: alt || localRef?.split("/").pop() || "", onOpenExternal: openLocal, externalLabel: fileTitle }) : openLocal?.()}
         onContextMenu={onLocalContextMenu}
       />
     );
@@ -802,7 +797,7 @@ function MarkdownImage({
       </button>
     );
   }
-  return <img {...rest} src={source} alt={alt ?? ""} />;
+  return <img {...rest} {...lightboxInteractionProps} src={source} alt={alt ?? ""} onClick={openLightbox && source ? () => openLightbox({ src: source, alt: alt ?? "" }) : undefined} />;
 }
 
 function Table({
