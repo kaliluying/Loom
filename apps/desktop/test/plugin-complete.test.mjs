@@ -249,6 +249,40 @@ test("session context and complete stay bound to an in-flight tool call", async 
   assert.equal(typeof completes[0].signal?.aborted, "boolean");
 });
 
+test("a pending plugin model listing audits to the current service", async (t) => {
+  const started = Promise.withResolvers();
+  const models = Promise.withResolvers();
+  const oldAudit = [];
+  const newAudit = [];
+  const runtime = new PluginRuntime({
+    hostEntry: hostProcessEntry,
+    spawnProcess: forkPluginProcess,
+    listModels: () => {
+      started.resolve();
+      return models.promise;
+    },
+    audit: (entry) => oldAudit.push(entry),
+  });
+  t.after(async () => {
+    models.resolve([]);
+    for (const plugin of runtime.listLoaded()) await runtime.unload(plugin.manifest.id);
+  });
+  await runtime.loadFromPath(writePlugin({
+    permissions: ["models.list"],
+    main: `module.exports = { async onLoad() {
+      await pi.commands.register({ id: "list-models", title: "List models", run: () => pi.models.list() });
+    } };`,
+  }), ["models.list"]);
+
+  const run = runtime.getCommands().find(({ id }) => id === "list-models").run();
+  await started.promise;
+  runtime.setServices({ audit: (entry) => newAudit.push(entry) });
+  models.resolve([]);
+  await run;
+  assert.deepEqual(oldAudit.filter(({ api }) => api === "models.list"), []);
+  assert.equal(newAudit.filter(({ api, ok }) => api === "models.list" && ok).length, 1);
+});
+
 test("agent.complete is rate-limited per plugin", async (t) => {
   let calls = 0;
   const runtime = new PluginRuntime({

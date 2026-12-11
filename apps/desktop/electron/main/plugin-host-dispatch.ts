@@ -125,7 +125,7 @@ export async function dispatchPluginHostCall(
       const id = String(args[0] ?? "");
       if (!id) throw apiError("INVALID_ARGUMENT", "shortcut.id is required");
       const removed = registry.unregister(pluginId, id);
-      services.audit?.({
+      ctx.getServices().audit?.({
         pluginId,
         api: "keyboard.globalShortcut.unregister",
         ok: removed,
@@ -170,7 +170,7 @@ export async function dispatchPluginHostCall(
           timeoutMs:
             typeof descriptor.timeoutMs === "number" ? descriptor.timeoutMs : undefined,
         });
-        services.audit?.({
+        ctx.getServices().audit?.({
           pluginId,
           api: "net.websocket.connect",
           ok: true,
@@ -182,7 +182,7 @@ export async function dispatchPluginHostCall(
       } catch (error) {
         const code =
           error instanceof PluginSocketError ? error.code : "CONNECT_FAILED";
-        services.audit?.({
+        ctx.getServices().audit?.({
           pluginId,
           api: "net.websocket.connect",
           ok: false,
@@ -214,7 +214,7 @@ export async function dispatchPluginHostCall(
         // Sends are frequent enough that auditing every one would drown the
         // log; only refusals are recorded, and they name no payload.
         if (error instanceof PluginSocketError) {
-          services.audit?.({
+          ctx.getServices().audit?.({
             pluginId,
             api: "net.websocket.send",
             ok: false,
@@ -244,7 +244,7 @@ export async function dispatchPluginHostCall(
           code: typeof descriptor.code === "number" ? descriptor.code : undefined,
           reason: typeof descriptor.reason === "string" ? descriptor.reason : undefined,
         });
-        services.audit?.({
+        ctx.getServices().audit?.({
           pluginId,
           api: "net.websocket.close",
           ok: true,
@@ -254,7 +254,7 @@ export async function dispatchPluginHostCall(
         return { ok: true };
       } catch (error) {
         const code = error instanceof PluginSocketError ? error.code : "NOT_FOUND";
-        services.audit?.({
+        ctx.getServices().audit?.({
           pluginId,
           api: "net.websocket.close",
           ok: false,
@@ -396,7 +396,7 @@ export async function dispatchPluginHostCall(
         roles: [...new Set(roles)],
         pluginId,
       });
-      services.audit?.({
+      ctx.getServices().audit?.({
         pluginId,
         api: "speech.registerAdapter",
         ok: true,
@@ -413,8 +413,8 @@ export async function dispatchPluginHostCall(
     }
     case "models.list": {
       ctx.assertPermission(loaded, "models.list");
-      const models = (await services.listModels?.()) ?? [];
-      services.audit?.({
+      const models = (await ctx.getServices().listModels?.()) ?? [];
+      ctx.getServices().audit?.({
         pluginId,
         api: "models.list",
         ok: true,
@@ -446,7 +446,7 @@ export async function dispatchPluginHostCall(
         loaded.manifest.id,
         { sessionId },
       );
-      services.audit?.({
+      ctx.getServices().audit?.({
         pluginId,
         api,
         ok: true,
@@ -475,7 +475,7 @@ export async function dispatchPluginHostCall(
         expectedTitle,
         title,
       }) as { updated?: unknown };
-      services.audit?.({
+      ctx.getServices().audit?.({
         pluginId,
         api,
         ok: true,
@@ -540,7 +540,7 @@ export async function dispatchPluginHostCall(
       if (!services.providerOAuthPrompt) {
         throw apiError("UNSUPPORTED", "provider OAuth prompts are unavailable in this host");
       }
-      services.audit?.({ pluginId, api, ok: true, ts: Date.now(), kind: "prompt" });
+      ctx.getServices().audit?.({ pluginId, api, ok: true, ts: Date.now(), kind: "prompt" });
       return services.providerOAuthPrompt(pluginId, loginId, input as PluginProviderOAuthPrompt);
     }
     case "providers.oauth.notify": {
@@ -558,7 +558,7 @@ export async function dispatchPluginHostCall(
       if (!new Set(["info", "authUrl", "deviceCode", "progress"]).has(String(kind))) {
         throw apiError("INVALID_ARGUMENT", "unsupported provider OAuth event");
       }
-      services.audit?.({ pluginId, api, ok: true, ts: Date.now(), kind });
+      ctx.getServices().audit?.({ pluginId, api, ok: true, ts: Date.now(), kind });
       return services.providerOAuthNotify(pluginId, loginId, event as PluginProviderOAuthEvent);
     }
     case "session.list": {
@@ -623,7 +623,7 @@ export async function dispatchPluginHostCall(
         loaded.manifest.name,
         args[0] ?? {},
       );
-      services.audit?.({
+      ctx.getServices().audit?.({
         pluginId,
         api,
         ok: true,
@@ -641,7 +641,7 @@ export async function dispatchPluginHostCall(
         loaded.manifest.id,
         args[0] ?? {},
       );
-      services.audit?.({ pluginId, api, ok: true, ts: Date.now() });
+      ctx.getServices().audit?.({ pluginId, api, ok: true, ts: Date.now() });
       return outcome;
     }
     case "migration.importMcpServers": {
@@ -653,7 +653,7 @@ export async function dispatchPluginHostCall(
         loaded.manifest.id,
         args[0] ?? {},
       );
-      services.audit?.({ pluginId, api, ok: true, ts: Date.now() });
+      ctx.getServices().audit?.({ pluginId, api, ok: true, ts: Date.now() });
       return outcome;
     }
     case "migration.importSkills": {
@@ -665,7 +665,7 @@ export async function dispatchPluginHostCall(
         loaded.manifest.id,
         args[0] ?? {},
       );
-      services.audit?.({ pluginId, api, ok: true, ts: Date.now() });
+      ctx.getServices().audit?.({ pluginId, api, ok: true, ts: Date.now() });
       return outcome;
     }
     case "agent.complete": {
@@ -673,7 +673,7 @@ export async function dispatchPluginHostCall(
     }
     default: {
       if (!ctx.allowlist.has(api)) {
-        services.audit?.({
+        ctx.getServices().audit?.({
           pluginId,
           api,
           ok: false,
