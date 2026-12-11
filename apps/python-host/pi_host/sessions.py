@@ -118,7 +118,11 @@ class SessionMixin:
     def get_session(self, session_id: str, *, include_deleted: bool = False) -> sqlite3.Row:
         with self._lock:
             row = self._connection.execute(
-                "SELECT s.*, (SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = s.id) AS configuration_json, "
+                "SELECT s.*, "
+                "CASE WHEN EXISTS (SELECT 1 FROM session_collaboration_links l WHERE l.session_id = s.id) "
+                "THEN json_set(COALESCE((SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = s.id), '{}'), "
+                "'$.createdBySessionId', (SELECT l.created_by_session_id FROM session_collaboration_links l WHERE l.session_id = s.id)) "
+                "ELSE (SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = s.id) END AS configuration_json, "
                 "EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run, "
                 "(SELECT branch FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_branch, "
                 "(SELECT status FROM worktrees w WHERE w.session_id = s.id AND w.delegation_id IS NULL) AS worktree_status, "
@@ -141,7 +145,10 @@ class SessionMixin:
         project_root: str = "",
     ) -> list[sqlite3.Row]:
         query = """SELECT sessions.*,
-        (SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = sessions.id) AS configuration_json, (
+        CASE WHEN EXISTS (SELECT 1 FROM session_collaboration_links l WHERE l.session_id = sessions.id)
+        THEN json_set(COALESCE((SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = sessions.id), '{}'),
+            '$.createdBySessionId', (SELECT l.created_by_session_id FROM session_collaboration_links l WHERE l.session_id = sessions.id))
+        ELSE (SELECT value_json FROM kv WHERE ns = 'session_meta' AND key = sessions.id) END AS configuration_json, (
             SELECT COUNT(*) FROM turn_messages JOIN turns ON turns.id = turn_messages.turn_id
             WHERE turns.session_id = sessions.id
         ) AS message_count,

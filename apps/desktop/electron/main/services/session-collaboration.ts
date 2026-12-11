@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isSessionThinkingLevel } from "@loom/shared";
 import type {
   AgentStatus,
   AppSettings,
@@ -275,6 +276,10 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           const content = text(data, spawn ? "task" : "content");
           const notify = data.notifyOnCompletion;
           if (notify !== undefined && typeof notify !== "boolean") fail("INVALID_ARGUMENT", "notifyOnCompletion must be a boolean");
+          const thinkingLevel = data.thinkingLevel;
+          if (spawn && thinkingLevel !== undefined && !isSessionThinkingLevel(thinkingLevel)) {
+            fail("INVALID_ARGUMENT", "thinkingLevel is invalid");
+          }
           let model: { providerId: string; modelId: string } | null = null;
           if (spawn) {
             const [listed, settings] = await Promise.all([
@@ -308,7 +313,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
             ...source, content,
             idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
             ...(typeof notify === "boolean" ? { notifyOnCompletion: notify } : {}),
-            ...(spawn ? { ...model, title: text(data, "title", false) }
+            ...(spawn ? { ...model, title: text(data, "title", false), ...(typeof thinkingLevel === "string" ? { thinkingLevel } : {}) }
               : { sessionId: text(data, "sessionId"), kind: messageKind(data.kind) }),
           });
           return dispatch(response.message, input.signal);

@@ -25,10 +25,12 @@ const DELETE_KEYS = [
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
+import { readSidebarSource } from "./helpers/sidebar-source.mjs";
+
 const [dialogSource, projectsSource, sidebarSource, ...localeSources] = await Promise.all([
   read("../src/components/ProjectDeleteDialog.tsx"),
   read("../src/pages/ProjectsPage.tsx"),
-  read("../src/components/Sidebar.tsx"),
+  readSidebarSource(),
   ...LOCALE_IDS.map((id) => read(`../../../packages/i18n/src/locales/${id}/index.ts`)),
 ]);
 

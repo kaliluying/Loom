@@ -1,0 +1,56 @@
+.collaboration-presence {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2, 8px);
+  flex: 0 0 auto;
+  overflow-x: auto;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--ds-border-default);
+}
+
+.collaboration-presence .collaboration-presence-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--ds-space-1, 4px);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.collaboration-presence-status,
+.collaboration-presence-unread {
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.collaboration-presence-unread {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-1, 4px);
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.collaboration-presence-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-round);
+  background: var(--ds-accent);
+}
+
+.thread-item[data-sidebar-worker] {
+  margin-inline-start: 16px;
+}
+
+.sidebar-worker-toggle {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  flex: 0 0 auto;
+  font-size: var(--text-xs);
+}
+
+.sidebar-worker-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}

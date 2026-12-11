@@ -10046,11 +10046,16 @@ describe("DesktopAgentRuntime subagents", () => {
     const runtime = createRuntime({
       subagents: [mutator],
       host: host as never,
+      hostTaskLeases: true,
     });
     subagentRuns.calls.length = 0;
     const tool = taskTool(runtime);
 
     await tool.execute("task-1", { agent: "fixer", task: "Do it." });
+    expect(host.call).toHaveBeenCalledWith("tasks.begin", expect.objectContaining({
+      agentName: "fixer",
+      permissionScope: "accept-edits",
+    }));
     const options = subagentRuns.calls[0];
     // The delegate's tools are wrapped; the wrapper forwards the permission
     // scope into the host RPC while the call runs, then clears it.

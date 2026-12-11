@@ -1,3 +1,4 @@
+import { readSidebarSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -14,7 +15,7 @@ const [
   zhSource,
 ] =
   await Promise.all([
-    read("../src/components/Sidebar.tsx"),
+    readSidebarSource(),
     read("../src/pages/ProjectsPage.tsx"),
     read("../src/components/ProjectEditDialog.tsx"),
     read("../src/lib/api.ts"),

@@ -7,6 +7,7 @@ import test from "node:test";
 import ts from "typescript";
 import { ErrorCodes } from "../../../packages/shared/src/errors.ts";
 import { IPC, IPC_WHITELIST } from "../../../packages/shared/src/protocol.ts";
+import { isSessionThinkingLevel } from "@loom/shared";
 
 function load(relative, imports, globals = {}) {
   const file = new URL(relative, import.meta.url);
@@ -22,9 +23,10 @@ function load(relative, imports, globals = {}) {
   return module.exports;
 }
 
-const shared = { ErrorCodes, IPC, IPC_WHITELIST };
+const shared = { ErrorCodes, IPC, IPC_WHITELIST, isSessionThinkingLevel };
 const collaboration = load("../electron/main/services/session-collaboration.ts", {
   "node:crypto": crypto,
+  "@loom/shared": shared,
   "../agent-host-bridge": {},
   "../plugin-agent-complete": {},
 });

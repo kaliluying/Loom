@@ -1,3 +1,4 @@
+import { readSidebarSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { dirname, join } from "node:path";
@@ -95,10 +96,7 @@ test("each sub-switch turns off independently while the master stays on", () => 
 });
 
 test("the sidebar renders both affordances from the resolved switches", async () => {
-  const sidebar = await readFile(
-    new URL("../src/components/Sidebar.tsx", import.meta.url),
-    "utf8",
-  );
+  const sidebar = await readSidebarSource();
   // The header, not the session rows, owns the affordances: the collapsed
   // group body is `inert`, so a row-level marker disappears exactly when the
   // answer matters. Guard the wiring that keeps them on the header.

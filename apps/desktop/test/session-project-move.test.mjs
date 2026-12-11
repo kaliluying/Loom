@@ -1,4 +1,4 @@
-import { readStoreSourceSync, readComposerSourceSync, readMainSourceSync } from "./helpers/source-contracts.mjs";
+import { readStoreSourceSync, readComposerSourceSync, readMainSourceSync, readSidebarSourceSync } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -10,7 +10,7 @@ const main = readMainSourceSync();
 const mcpControl = read("../electron/main/mcp-control.ts");
 const api = read("../src/lib/api.ts");
 const store = readStoreSourceSync();
-const sidebar = read("../src/components/Sidebar.tsx");
+const sidebar = readSidebarSourceSync();
 const sidebarPreferences = read("../src/lib/sidebar-preferences.ts");
 const sessionPresentation = read("../../../packages/shared/src/session-presentation.ts");
 const composer = readComposerSourceSync();

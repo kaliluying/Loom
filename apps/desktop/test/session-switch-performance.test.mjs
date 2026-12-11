@@ -1,5 +1,6 @@
 import {
   readMainModule,
+  readSidebarSource,
   readStoreModule,
   readTranscriptSource,
 } from "./helpers/source-contracts.mjs";
@@ -16,7 +17,7 @@ const [sessionRuntime, sessionSlice, sessionCoordination, events, sidebar, chatS
     readStoreModule("slices/session-slice.ts"),
     readStoreModule("runtime/session-coordination.ts"),
     readStoreModule("slices/events-slice.ts"),
-    read("../src/components/Sidebar.tsx"),
+    readSidebarSource(),
     read("../src/components/ChatSurface.tsx"),
     read("../src/components/SessionPane.tsx"),
     read("../src/lib/session-panes.ts"),

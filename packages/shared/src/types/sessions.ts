@@ -71,6 +71,8 @@ export type SessionSummary = {
    * git worktree. Older hosts and ordinary sessions omit it.
    */
   worktree?: SessionWorktreeSummary;
+  /** Parent session ID when this session was spawned as a collaborating worker. */
+  createdBySessionId?: string;
   updatedAt: string;
   createdAt: string;
 };

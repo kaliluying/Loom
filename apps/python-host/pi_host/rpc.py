@@ -206,10 +206,27 @@ class DesktopRpcMixin:
                     rows = self._connection.execute(
                         "SELECT id, title, updated_at_ms FROM sessions WHERE deleted_at_ms IS NULL AND mode = 'agent' ORDER BY updated_at_ms DESC, id DESC LIMIT 100"
                     ).fetchall()
-                    return {"sessions": [
-                        {"sessionId": row["id"], "title": row["title"], "status": self._collaboration_status(row["id"])["status"], "updatedAt": datetime.fromtimestamp(row["updated_at_ms"] / 1000, timezone.utc).isoformat()}
-                        for row in rows
-                    ]}
+                    items: list[dict[str, Any]] = []
+                    for row in rows:
+                        status_info = self._collaboration_status(row["id"])
+                        item: dict[str, Any] = {
+                            "sessionId": row["id"],
+                            "title": row["title"],
+                            "status": status_info["status"],
+                            "updatedAt": datetime.fromtimestamp(row["updated_at_ms"] / 1000, timezone.utc).isoformat(),
+                        }
+                        for field in (
+                            "modelKey",
+                            "providerName",
+                            "modelName",
+                            "thinkingLevel",
+                            "createdBySession",
+                            "createdSessions",
+                        ):
+                            if field in status_info:
+                                item[field] = status_info[field]
+                        items.append(item)
+                    return {"sessions": items}
                 if method == "session.collaboration.result":
                     session_id = str(params.get("sessionId") or "").strip()
                     self._collaboration_title(session_id)

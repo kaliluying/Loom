@@ -7,6 +7,7 @@ import type {
 } from "../features/chat/composer/hooks/useComposerCompletions";
 import {
   IconBookOpen,
+  IconBot,
   IconFileText,
   IconFolder,
   IconPlug,
@@ -88,9 +89,11 @@ export function ComposerAutocomplete({
       key:
         item.kind === "command"
           ? `c:${item.command.kind}:${item.command.name}`
-          : item.kind === "plugin"
-            ? `pl:${item.pluginId}:${index}`
-            : `p:${item.entry.path}`,
+          : item.kind === "agent"
+            ? `a:${item.agent.name}`
+            : item.kind === "plugin"
+              ? `pl:${item.pluginId}:${index}`
+              : `p:${item.entry.path}`,
       type: "button" as const,
       role: "option" as const,
       "aria-selected": active,
@@ -124,6 +127,34 @@ export function ComposerAutocomplete({
         </button>
       );
     }
+    if (item.kind === "agent") {
+      const thinkingLevel =
+        item.agent.thinkingLevel &&
+        item.agent.thinkingLevel !== "off" &&
+        item.agent.thinkingLevel !== "omit"
+          ? item.agent.thinkingLevel
+          : undefined;
+      return (
+        <button
+          {...commonProps}
+          data-ac-agent={item.agent.name}
+          title={item.agent.description || `@${item.agent.name}`}
+        >
+          <span className="composer-ac-icon">
+            <IconBot size={14} />
+          </span>
+          <span className="composer-ac-name">
+            @<Highlighted text={item.agent.name} ranges={item.match.ranges} />
+          </span>
+          {thinkingLevel ? (
+            <span className="composer-ac-pill">{thinkingLevel}</span>
+          ) : null}
+          {item.agent.description ? (
+            <span className="composer-ac-desc">{item.agent.description}</span>
+          ) : null}
+        </button>
+      );
+    }
     if (item.kind === "plugin") {
       return (
         <button {...commonProps} title={item.row.detail}>
@@ -153,6 +184,7 @@ export function ComposerAutocomplete({
     );
   };
 
+  const hasAgentItems = ac.items.some((item) => item.kind === "agent");
   const rows: React.ReactNode[] = [];
   let lastGroup: string | null = null;
   ac.items.forEach((item, index) => {
@@ -166,6 +198,20 @@ export function ComposerAutocomplete({
           </div>,
         );
       }
+    } else if (item.kind === "agent" && lastGroup !== "agent") {
+      lastGroup = "agent";
+      rows.push(
+        <div key="g:agent" className="composer-model-group-label">
+          {t("chat.mentionGroupAgents", { defaultValue: "Subagents" })}
+        </div>,
+      );
+    } else if (item.kind === "path" && hasAgentItems && lastGroup !== "path") {
+      lastGroup = "path";
+      rows.push(
+        <div key="g:path" className="composer-model-group-label">
+          {t("chat.mentionGroupFiles", { defaultValue: "Files" })}
+        </div>,
+      );
     } else if (item.kind === "plugin" && lastGroup !== `plugin:${item.pluginId}`) {
       // A plugin's rows sit under its own name, after the host's.
       lastGroup = `plugin:${item.pluginId}`;

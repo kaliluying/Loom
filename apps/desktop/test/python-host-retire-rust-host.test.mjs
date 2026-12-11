@@ -248,6 +248,20 @@ test("PythonHostBridge covers the remaining macOS session, provider, and skill R
   }
 });
 
+test("configuring a worker keeps its Host-projected parent session", async () => {
+  const bridge = new PythonHostBridge("/tmp", {
+    isAvailable: () => true,
+    getSession: async (id) => ({
+      id, createdAtMs: 0, updatedAtMs: 0,
+      configurationJson: JSON.stringify({ createdBySessionId: "parent", thinkingLevel: "high" }),
+    }),
+    executeDesktopRpc: async () => ({ thinkingLevel: "low" }),
+  }, { onExit: () => () => {} });
+  const { session } = await bridge.call("session.configure", { id: "worker", thinkingLevel: "low" });
+  assert.equal(session.createdBySessionId, "parent");
+  assert.equal(session.thinkingLevel, "low");
+});
+
 test("PythonHostBridge preserves scratch path validation and rename result contracts", async () => {
   const dir = mkdtempSync(join(tmpdir(), "python-host-bridge-session-contract-test-"));
   try {

@@ -27,6 +27,10 @@ export {
   readSharedTypesSourceSync,
 } from "./shared-types-source.mjs";
 export {
+  readSidebarSource,
+  readSidebarSourceSync,
+} from "./sidebar-source.mjs";
+export {
   readAppSource,
   readAppSourceSync,
   readPluginsSource,

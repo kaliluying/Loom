@@ -1,5 +1,6 @@
 import {
   readStoreModuleSync,
+  readSidebarSourceSync,
 } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -91,10 +92,7 @@ test("opening a conversation acknowledges its outcome badge before loading detai
 });
 
 test("renders semantic, shape-distinct sidebar status indicators", () => {
-  const sidebar = fs.readFileSync(
-    new URL("../src/components/Sidebar.tsx", import.meta.url),
-    "utf8",
-  );
+  const sidebar = readSidebarSourceSync();
   const styles = loadStylesSync();
 
   assert.match(sidebar, /sessionSelected[\s\S]*sessionCompleted[\s\S]*sessionFailed/);

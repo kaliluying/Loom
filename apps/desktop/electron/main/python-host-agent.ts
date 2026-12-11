@@ -3,6 +3,8 @@ import { realpath } from "node:fs/promises";
 import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type PlanExecutionFinishStatus, type UiMessage, type ContextCompactionRecord } from "@loom/shared";
 import { AgentSidecar, type TrustedExtensionSidecarBridge } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@loom/host-runtime";
+import { oauthProviderIds, preparePythonHostPrompt } from "./python-host-agent-prompt.ts";
+import { errorCode, grpcToolError } from "./python-host-agent-errors.ts";
 import type { BrowserHost } from "./browser-host.ts";
 import type { RegisteredAgentExtension, RegisteredPluginTool } from "./plugin-runtime-types.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
@@ -79,6 +81,7 @@ export type PythonHostAgentOptions = {
     toolCallId: string;
     args: Record<string, unknown>;
     signal: AbortSignal;
+    permissionScope?: "inherit" | "ask" | "accept-edits" | "auto";
   }) => Promise<(() => Promise<void>) | undefined>;
 };
 
@@ -88,9 +91,13 @@ type RuntimeSession = HostSession & {
   compactions?: ContextCompactionRecord[];
 };
 
+type PythonHostPermissionScope = "inherit" | "ask" | "accept-edits" | "auto";
+
 type ActivePythonHostTurn = {
   admission: HostTurnAdmission;
   tasks: Map<string, HostExecutionTask>;
+  subagentPermissionScopes: Map<string, PythonHostPermissionScope>;
+  taskPermissionScopes: Map<string, PythonHostPermissionScope>;
   toolAborts: Map<string, AbortController>;
   sidecar: AgentSidecar;
   waitForTerminal: () => Promise<void>;
@@ -157,42 +164,6 @@ function appendUnique(target: unknown[], message: unknown): void {
   target.push(message);
 }
 
-function errorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== "object") return undefined;
-  const candidate = error as { code?: unknown; errorCode?: unknown };
-  return typeof candidate.errorCode === "string"
-    ? candidate.errorCode
-    : typeof candidate.code === "string"
-      ? candidate.code
-      : undefined;
-}
-
-function grpcToolError(error: unknown): { errorCode: string; content: string } {
-  if (!error || typeof error !== "object") {
-    return { errorCode: "TOOL_FAILED", content: "Workspace tool failed" };
-  }
-  const value = error as { code?: unknown; details?: unknown };
-  const details = typeof value.details === "string" ? value.details : "";
-  const code = value.code === 7 ? "PERMISSION_DENIED"
-    : value.code === 9 && details === "TURN_CANCELLED" ? "TOOL_TURN_CANCELLED"
-      : value.code === 9 && details === "LEASE_EXPIRED" ? "TOOL_LEASE_EXPIRED"
-        : value.code === 9 && details === "TURN_INTERRUPTED" ? "TOOL_TURN_INTERRUPTED"
-          : value.code === 9 && details === "TURN_LEASE" ? "TOOL_LEASE_INVALID"
-            : value.code === 9 && details === "RUNTIME_GENERATION" ? "TOOL_RUNTIME_REPLACED"
-              : value.code === 9 && details === "TURN_OWNER" ? "TOOL_TURN_OWNER_INVALID"
-                : value.code === 9 ? "TOOL_TURN_INVALID"
-                  : value.code === 6 ? "TOOL_IDEMPOTENCY_CONFLICT"
-                    : value.code === 5 ? "TOOL_NOT_FOUND"
-                      : value.code === 3 ? "INVALID_ARGUMENT"
-                        : "TOOL_FAILED";
-  const prefixed = /^([A-Z][A-Z0-9_]+):\s*(.*)$/.exec(details);
-  return {
-    errorCode: prefixed?.[1] ?? code,
-    content: prefixed?.[2] || details || "Workspace tool failed",
-  };
-}
-
-/** Main-owned bridge for the isolated Python Host turn proof. */
 export class PythonHostAgent {
   private readonly runtimeGeneration: number;
   private readonly owner: string;
@@ -426,11 +397,15 @@ export class PythonHostAgent {
           }
           if (method === "tasks.begin") {
             if (active.abort.signal.aborted || typeof inputParams.parentToolCallId !== "string") throw new Error("Task admission cancelled");
+            const expectedScope = typeof inputParams.agentName === "string"
+              ? active.subagentPermissionScopes.get(inputParams.agentName) : undefined;
+            if (expectedScope === undefined || inputParams.permissionScope !== expectedScope) throw new Error("Subagent task permission scope mismatch");
             await active.withLease(async () => {
               const task = await this.options.client.beginTask(
                 admission, String(inputParams.taskId), String(inputParams.parentToolCallId),
               );
               active.tasks.set(task.taskId, task);
+              active.taskPermissionScopes.set(task.taskId, expectedScope);
             });
             return { ok: true } as T;
           }
@@ -443,6 +418,7 @@ export class PythonHostAgent {
               ? "cancelled" : runtimeStatus === "completed" ? "completed" : "error";
             await this.options.client.commitTaskResult(task, status, report, typeof errorCode === "string" ? errorCode : "");
             task.status = status;
+            active.taskPermissionScopes.delete(taskId);
           });
           return { ok: true } as T;
         }
@@ -621,12 +597,22 @@ export class PythonHostAgent {
           }
           const taskId = inputParams.taskId;
           const task = typeof taskId === "string" ? active.tasks.get(taskId) : undefined;
+          const permissionScope = task && active.taskPermissionScopes.get(task.taskId);
+          if (
+            (taskId !== undefined && (
+              !task || task.status !== "running" || !permissionScope ||
+              (permissionScope === "inherit"
+                ? inputParams.permissionScope !== undefined && inputParams.permissionScope !== "inherit"
+                : inputParams.permissionScope !== permissionScope)
+            )) ||
+            (taskId === undefined && inputParams.permissionScope !== undefined)
+          ) {
+            return { ok: false, denied: true, isError: true, errorCode: "TASK_LEASE_INVALID",
+              content: "Task permission scope does not match its admitted definition." } as T;
+          }
           if ((toolName === "Write" || toolName === "Edit") && (taskId !== undefined || inputParams.mode !== "agent" || session.mode !== "agent")) {
             return { ok: false, denied: true, isError: true, errorCode: "TOOL_NOT_ALLOWED",
               content: `${toolName} requires an Agent root Turn.` } as T;
-          }
-          if (taskId !== undefined && (!task || task.status !== "running")) {
-            return { ok: false, isError: true, errorCode: "TASK_LEASE_INVALID", content: "Task is not active" } as T;
           }
           const args = inputParams.args;
           if (!args || typeof args !== "object" || Array.isArray(args)) {
@@ -663,6 +649,7 @@ export class PythonHostAgent {
                 toolCallId,
                 args: args as Record<string, unknown>,
                 signal,
+                ...(permissionScope ? { permissionScope } : {}),
               });
               if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
               if (!this.options.browserHost) {
@@ -800,6 +787,7 @@ export class PythonHostAgent {
                 toolCallId,
                 args: args as Record<string, unknown>,
                 signal,
+                ...(permissionScope ? { permissionScope } : {}),
               });
               if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
               if (!this.options.pluginRuntime) {
@@ -891,6 +879,7 @@ export class PythonHostAgent {
                 toolCallId,
                 args: args as Record<string, unknown>,
                 signal,
+                ...(permissionScope ? { permissionScope } : {}),
               });
               if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
               if (!this.options.userMcp) {
@@ -1004,6 +993,7 @@ export class PythonHostAgent {
               toolCallId,
               args: args as Record<string, unknown>,
               signal,
+              ...(permissionScope ? { permissionScope } : {}),
             });
             if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
             const result = await active.withToolLease(task ?? active.admission, signal, () => toolName === "Bash"
@@ -1126,12 +1116,18 @@ export class PythonHostAgent {
     content: string;
     provider: Record<string, unknown>;
     projectPath: string;
-    userMessageId?: string;
-    userMessageCreatedAt?: string;
-    sessionMessageId?: string;
+    userMessageId?: string; userMessageCreatedAt?: string;
+    sessionMessageId?: string; launchParams?: Record<string, unknown>;
     onAccepted?: (admission: HostTurnAdmission) => void;
   }): Promise<{ admission: HostTurnAdmission; result: HostTurnResult; events: PythonHostTurnEvent[] }> {
     const session = await this.getSession(input.sessionId);
+    const launchParams = input.launchParams
+      ?? await this.options.sessionLaunchParams?.(input.sessionId);
+    const promptSetup = preparePythonHostPrompt(
+      input.content,
+      launchParams,
+      input.sessionMessageId === undefined,
+    );
     const projectRoot = input.projectPath ? await realpath(input.projectPath) : "";
     if (projectRoot !== session.projectRoot) throw new Error("session project scope mismatch");
     const userMessage: UiMessage = {
@@ -1166,12 +1162,7 @@ export class PythonHostAgent {
     const vendorOAuth = this.options.vendorOAuth;
     if (vendorOAuth) {
       sidecar.setVendorAuthResolver(({ providerId }) => vendorOAuth.resolveAuth(providerId));
-      // Only the row this turn was launched with may be signed here; the set is
-      // rewritten per turn, so a model switch drops the old row.
-      const providerId = typeof input.provider?.id === "string" ? input.provider.id : "";
-      if (providerId && input.provider?.authKind === "oauth") {
-        sidecar.setVendorAuthBindings(input.sessionId, [{ providerId }]);
-      }
+      sidecar.setVendorAuthBindings(input.sessionId, oauthProviderIds(input.provider, promptSetup.subagentProviders).map((id) => ({ providerId: id })));
     }
     const hostLink = this.createHostLink(input, session, admission, staged, sidecar, toolCalls, userMessage.id);
     const events: PythonHostTurnEvent[] = [];
@@ -1244,6 +1235,12 @@ export class PythonHostAgent {
     const activeTurn: ActivePythonHostTurn = {
       admission,
       tasks: new Map(),
+      subagentPermissionScopes: new Map(promptSetup.subagents.flatMap((definition) =>
+        typeof definition.name === "string"
+          ? [[definition.name, definition.permission === "ask" || definition.permission === "accept-edits" || definition.permission === "auto" ? definition.permission : "inherit"] as const]
+          : []
+      )),
+      taskPermissionScopes: new Map(),
       toolAborts: new Map(),
       sidecar,
       waitForTerminal: () => terminal,
@@ -1352,16 +1349,14 @@ export class PythonHostAgent {
           sessionId: input.sessionId,
           turnId: admission.turnId,
           userMessageId: userMessage.id,
-          content: input.content,
+          content: promptSetup.content,
           mode: "agent",
           provider: promptProvider,
-          thinkingLevel: "off",
+          thinkingLevel: promptSetup.thinkingLevel,
           hostTaskLeases: true,
-          subagents: [{
-            name: "reader", description: "Inspect workspace files and report relevant findings.",
-            tools: ["Read", "Glob", "Grep"], prompt: "Use Read, Glob, and Grep to inspect the requested workspace and return a short report. Do not delegate.",
-            source: "builtin",
-          }],
+          subagents: promptSetup.subagents,
+          subagentProviders: promptSetup.subagentProviders,
+          subagentModelKeys: launchParams?.subagentModelKeys ?? [],
           pluginTools: [
             ...(this.options.pluginRuntime?.getTools() ?? [])
               .filter((tool) => this.options.pluginActiveInProject?.(tool.pluginId, session.projectRoot) ?? true)

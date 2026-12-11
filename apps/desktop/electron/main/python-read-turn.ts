@@ -45,6 +45,9 @@ function sessionSummary(session: HostSession): SessionSummary {
     ...(typeof meta.providerId === "string" ? { providerId: meta.providerId } : {}),
     ...(typeof meta.modelId === "string" ? { modelId: meta.modelId } : {}),
     ...(Object.hasOwn(meta, "fastMode") ? { fastMode: Boolean(meta.fastMode) } : {}),
+    ...(typeof meta.createdBySessionId === "string" && meta.createdBySessionId
+      ? { createdBySessionId: meta.createdBySessionId }
+      : {}),
     scheduledRun: Boolean(session.scheduledRun),
     messageCount: session.messageCount,
     ...(worktree ? { worktree } : {}),
@@ -96,6 +99,7 @@ export class PythonReadTurn {
     onTurnStarted?: (sessionId: string, turnId: string) => void;
     onTurnEnded?: (sessionId: string, turnId: string) => void;
     onStderr?: (text: string) => void;
+    sessionLaunchParams?: (sessionId: string) => Promise<Record<string, unknown> | null>;
     resolveSessionSettings?: (sessionId: string) => Promise<Record<string, unknown>>;
   };
   private readonly agent: PythonHostAgent;
@@ -115,6 +119,7 @@ export class PythonReadTurn {
       onTurnStarted: options.onTurnStarted,
       onTurnEnded: options.onTurnEnded,
       onStderr: options.onStderr,
+      sessionLaunchParams: options.sessionLaunchParams,
       resolveSessionSettings: options.resolveSessionSettings,
     };
     this.agent = options.agent ?? new PythonHostAgent({
@@ -284,9 +289,13 @@ export class PythonReadTurn {
         createdAt: new Date().toISOString(), status: "complete",
       };
       this.messages.set(request.sessionId, { admittedUserId: user.id, rows: new Map([[user.id, user]]) });
-      const resolvedProvider = (await this.options.resolveSessionSettings?.(request.sessionId)) ?? this.options.provider;
+      const launchParams = await this.options.sessionLaunchParams?.(request.sessionId);
+      const resolvedProvider = (launchParams?.provider as Record<string, unknown> | undefined)
+        ?? (await this.options.resolveSessionSettings?.(request.sessionId))
+        ?? this.options.provider;
       const turn = await this.agent.runTurn({
         sessionId: request.sessionId, content: request.content,
+        ...(launchParams ? { launchParams } : {}),
         projectPath: session.projectRoot, provider: resolvedProvider,
         userMessageId: user.id,
         userMessageCreatedAt: user.createdAt,
@@ -400,8 +409,10 @@ export class PythonReadTurn {
     toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string; turnId: string; toolCallId: string;
     args: Record<string, unknown>; signal: AbortSignal;
+    permissionScope?: "inherit" | "ask" | "accept-edits" | "auto";
   }): Promise<(() => Promise<void>) | undefined> {
-    const grantKey = `${input.sessionId}:${input.toolName}`;
+    const scope = input.permissionScope ?? "inherit";
+    const grantKey = `${input.sessionId}:${input.toolName}:${scope}`;
     if (this.sessionGrants.has(grantKey)) return undefined;
     const isMcp = input.toolName.startsWith("mcp_");
     const isPlugin = input.toolName.startsWith("plugin_");
@@ -418,7 +429,9 @@ export class PythonReadTurn {
     // Resolution order from the permission spec: the session override, then the
     // global default, then `ask`. Without it every tool asked for a card and the
     // composer's 全自动 chip did nothing.
-    const mode = await this.effectivePermissionMode(input.sessionId);
+    const mode = scope === "inherit"
+      ? await this.effectivePermissionMode(input.sessionId)
+      : scope;
     const decision = autoAllowsTool(input.toolName, mode) ? "allow-once" : await new Promise<string>((resolve) => {
       const abort = () => {
         this.pending.delete(request.requestId);

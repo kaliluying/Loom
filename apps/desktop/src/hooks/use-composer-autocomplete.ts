@@ -4,6 +4,7 @@ import {
   compareMatches,
   detectTrigger,
   fileReferenceLabel,
+  formatAgentInsert,
   formatCommandInsert,
   formatFileInsert,
   fuzzyMatchCommand,
@@ -13,6 +14,7 @@ import {
   type ComposerTrigger,
   type FsIndexEntry,
   type FuzzyMatch,
+  type SubagentDefinition,
 } from "@loom/shared";
 import { api } from "../lib/api";
 import {
@@ -38,6 +40,7 @@ const FILE_SEARCH_DEBOUNCE_MS = 150;
 
 export type AutocompleteItem =
   | { kind: "command"; command: ComposerCommand; match: FuzzyMatch }
+  | { kind: "agent"; agent: SubagentDefinition; match: FuzzyMatch }
   | { kind: "path"; entry: FsIndexEntry; match: FuzzyMatch };
 
 /**
@@ -50,6 +53,12 @@ let filesCache: {
   at: number;
   entries: FsIndexEntry[];
   truncated: boolean;
+} | null = null;
+
+let subagentsCache: {
+  key: string;
+  at: number;
+  agents: SubagentDefinition[];
 } | null = null;
 
 const COMMAND_GROUP_ORDER = {
@@ -102,6 +111,41 @@ function filterCommands(
     );
   });
   return matched.map(({ command, match }) => ({ kind: "command", command, match }));
+}
+
+function filterAgents(
+  agents: SubagentDefinition[],
+  query: string,
+): AutocompleteItem[] {
+  if (query.includes("/") || query.includes("\\")) return [];
+  const matched: Array<{
+    agent: SubagentDefinition;
+    match: FuzzyMatch;
+  }> = [];
+  for (const agent of agents) {
+    if (agent.inheritTools || agent.tools.some((tool) => tool === "Write" || tool === "Edit")) continue;
+    const byName = fuzzyMatchCommand(query, agent.name);
+    if (byName) {
+      matched.push({ agent, match: byName });
+      continue;
+    }
+    const byDesc = agent.description
+      ? fuzzyMatchCommand(query, agent.description)
+      : null;
+    if (byDesc) {
+      matched.push({
+        agent,
+        match: { score: Math.max(0, byDesc.score - 20), ranges: [] },
+      });
+    }
+  }
+  matched.sort((a, b) =>
+    compareMatches(
+      { score: a.match.score, text: a.agent.name },
+      { score: b.match.score, text: b.agent.name },
+    ),
+  );
+  return matched.map(({ agent, match }) => ({ kind: "agent", agent, match }));
 }
 
 function filterFiles(entries: FsIndexEntry[], query: string): AutocompleteItem[] {
@@ -178,6 +222,7 @@ export function useComposerAutocomplete({
   const hasWorkspace = workspaceKey !== "";
   const ready = useAppStore((s) => s.ready);
   const [commands, setCommands] = useState<ComposerCommand[] | null>(null);
+  const [subagents, setSubagents] = useState<SubagentDefinition[]>([]);
   const [files, setFiles] = useState<{
     entries: FsIndexEntry[];
     truncated: boolean;
@@ -232,9 +277,33 @@ export function useComposerAutocomplete({
         cancelled = true;
       };
     }
+    let cancelled = false;
+    // Enabled subagents are offered alongside workspace files on `@`.
+    if (
+      subagentsCache &&
+      subagentsCache.key === workspaceKey &&
+      now - subagentsCache.at < SOURCE_TTL_MS
+    ) {
+      setSubagents(subagentsCache.agents);
+    } else if (typeof api.subagentCatalog === "function") {
+      void api
+        .subagentCatalog()
+        .then((res) => {
+          const list = Array.isArray(res?.subagents) ? res.subagents : [];
+          subagentsCache = { key: workspaceKey, at: Date.now(), agents: list };
+          if (!cancelled) setSubagents(list);
+        })
+        .catch(() => {
+          if (!cancelled) setSubagents([]);
+        });
+    } else {
+      setSubagents([]);
+    }
     if (!hasWorkspace) {
       setFiles({ entries: [], truncated: false });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     if (
       filesCache &&
@@ -242,9 +311,10 @@ export function useComposerAutocomplete({
       now - filesCache.at < SOURCE_TTL_MS
     ) {
       setFiles({ entries: filesCache.entries, truncated: filesCache.truncated });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
-    let cancelled = false;
     void api
       .fsIndex(sessionId)
       .then((res) => {
@@ -320,11 +390,13 @@ export function useComposerAutocomplete({
         : [];
     }
     if (!files) return [];
-    return filterFiles(
+    const agentItems = filterAgents(subagents, trigger.query);
+    const fileItems = filterFiles(
       foundHere ? [...foundHere.entries, ...files.entries] : files.entries,
       trigger.query,
     );
-  }, [trigger, dismissed, commands, files, foundHere]);
+    return [...agentItems, ...fileItems];
+  }, [trigger, dismissed, commands, subagents, files, foundHere]);
 
   // New query or mode restarts keyboard navigation at the top hit.
   const itemsKey = trigger ? `${trigger.mode}:${trigger.query}` : "";
@@ -354,6 +426,9 @@ export function useComposerAutocomplete({
       if (!trigger) return null;
       const item = items[index];
       if (!item) return null;
+      if (item.kind === "agent") {
+        return applyCompletion(value, trigger, formatAgentInsert(item.agent.name));
+      }
       if (item.kind === "path" && item.entry.kind === "file") {
         return {
           ...applyCompletion(value, trigger, ""),
@@ -381,7 +456,7 @@ export function useComposerAutocomplete({
     highlight,
     setHighlight,
     truncated: open && trigger?.mode === "file" ? fileTruncated : false,
-    noWorkspace: open && trigger?.mode === "file" && !hasWorkspace,
+    noWorkspace: open && trigger?.mode === "file" && !hasWorkspace && items.length === 0,
     close,
     accept,
   };

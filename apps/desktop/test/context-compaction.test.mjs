@@ -38,6 +38,7 @@ const [
   compactionTail,
   compactionPolicy,
   delegationTools,
+  delegationSupport,
 ] = await Promise.all([
   read("../../../packages/shared/src/protocol.ts"),
   readSharedTypesSource(),
@@ -63,6 +64,7 @@ const [
   read("../../../packages/agent-runtime/src/compaction-tail.ts"),
   read("../../../packages/agent-runtime/src/compaction-policy.ts"),
   read("../../../packages/agent-runtime/src/delegation-tools.ts"),
+  read("../../../packages/agent-runtime/src/delegation-support.ts"),
 ]);
 
 test("context compaction is wired through protocol v11 and the manual IPC path", () => {
@@ -167,7 +169,7 @@ test("a delegate gets the session's turn-boundary budget protection (ADR 0299)",
   // A resumed chain is seeded within the delegate's own budget (decision 7):
   // the oldest tool call/result pairs leave first, and a stripped carrier
   // stops claiming "toolUse".
-  assert.match(runtime, /budget: contextBudgetLimitsFor\(model\)/);
+  assert.match(delegationSupport, /budget: contextBudgetLimitsFor\(model\)/);
   assert.match(delegationHistory, /truncateSeededMessages/);
   assert.match(delegationHistory, /\.\.\.message, content, stopReason: "stop"/);
   // The compaction itself uses the runtime-owned preparation, the session's
