@@ -68,7 +68,7 @@ import {
 } from "../lib/latex-math";
 import { useAppStore } from "../stores/app-store";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
-import { useTranscriptImageLightbox } from "../features/chat/transcript/TranscriptImageLightbox";
+import { useTranscriptImageLightbox, lightboxImageTrigger } from "../features/chat/transcript/TranscriptImageLightbox";
 import { absoluteImagePath, remarkLocalImagePaths } from "../lib/markdown-image-paths";
 import { remarkNormalizeWrappedMarkdownLinkDestinations } from "../lib/markdown-link-destinations";
 import { useOpenChatFileRef } from "../hooks/use-preview-target";
@@ -725,6 +725,7 @@ function MarkdownImage({
   const { t } = useTranslation();
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const source = typeof src === "string" ? src : "";
+  const lightboxInteractionProps = openLightbox && source ? lightboxImageTrigger(alt || t("chat.imagePreview.title")) : {};
   const isRemote = /^https?:/i.test(source);
   const decoded = safeDecodeUri(source);
   const rel = isRemote ? null : toWorkspaceRel(decoded, root, baseDir);
@@ -733,7 +734,6 @@ function MarkdownImage({
       ? decoded.replace(/\\/g, "/")
       : null;
   const localRef = (isRemote ? null : absoluteImagePath(source)) ?? rel ?? attachmentRef;
-  // Always run the hook before any branch so hook order stays stable.
   const dataUrl = useReferencedImageDataUrl(isRemote ? null : localRef);
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
@@ -763,7 +763,7 @@ function MarkdownImage({
         className="chat-image-remote"
         title={urlTitle}
         loading="lazy"
-        referrerPolicy="no-referrer"
+        referrerPolicy="no-referrer" {...lightboxInteractionProps}
         onClick={() => openLightbox ? openLightbox({ src: source, alt: alt ?? "", onOpenExternal: openRemote, externalLabel: urlTitle }) : openRemote?.()}
       />
     );
@@ -776,7 +776,7 @@ function MarkdownImage({
         src={dataUrl}
         alt={alt ?? ""}
         className="chat-image-local"
-        title={rel ? fileTitle : source}
+        title={rel ? fileTitle : source} {...lightboxInteractionProps}
         onClick={() => openLightbox ? openLightbox({ src: dataUrl, alt: alt || localRef?.split("/").pop() || "", onOpenExternal: openLocal, externalLabel: fileTitle }) : openLocal?.()}
         onContextMenu={onLocalContextMenu}
       />
@@ -797,7 +797,7 @@ function MarkdownImage({
       </button>
     );
   }
-  return <img {...rest} src={source} alt={alt ?? ""} onClick={openLightbox && source ? () => openLightbox({ src: source, alt: alt ?? "" }) : undefined} />;
+  return <img {...rest} {...lightboxInteractionProps} src={source} alt={alt ?? ""} onClick={openLightbox && source ? () => openLightbox({ src: source, alt: alt ?? "" }) : undefined} />;
 }
 
 function Table({

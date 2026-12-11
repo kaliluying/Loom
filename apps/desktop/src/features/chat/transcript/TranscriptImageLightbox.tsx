@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type HTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
@@ -41,6 +42,21 @@ export type TranscriptLightboxImage = {
 export type OpenTranscriptImageLightbox = (
   image: TranscriptLightboxImage,
 ) => void;
+
+export function lightboxImageTrigger(label: string): HTMLAttributes<HTMLImageElement> {
+  return {
+    role: "button",
+    tabIndex: 0,
+    "aria-label": label,
+    onClickCapture: (event) => event.currentTarget.focus(),
+    onKeyDown: (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.click();
+    },
+  };
+}
 
 const TranscriptImageLightboxContext =
   createContext<OpenTranscriptImageLightbox | null>(null);

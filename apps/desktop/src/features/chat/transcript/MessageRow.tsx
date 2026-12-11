@@ -22,7 +22,7 @@ import {
   IconPencil,
   IconTrash,
 } from "../../../components/icons";
-import { TooltipButton } from "../../../components/ui";
+import { Button, TooltipButton } from "../../../components/ui";
 import { userMessageMenuItems } from "./menu-items";
 import { ActionSlotSide } from "./ActionBarSlots";
 import { slotMessage } from "../../../plugins/renderer-slots/slot-message";
@@ -352,15 +352,17 @@ export const MessageRow = memo(function MessageRow({
                       {attachmentChips}
                     </div>
                     {canFoldPrompt ? (
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="sm"
                         className="message-prompt-fold-toggle"
                         aria-expanded={promptExpanded}
                         aria-controls={promptBodyId}
                         onClick={() => setPromptExpanded((value) => !value)}
                       >
                         {promptExpanded ? t("chat.showLess") : t("chat.showMore")}
-                      </button>
+                      </Button>
                     ) : null}
                   </>
                 ) : attachmentChips}

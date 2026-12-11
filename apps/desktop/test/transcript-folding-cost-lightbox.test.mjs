@@ -89,7 +89,7 @@ test("MessageRow folds long user prompts with Show more toggle while preserving 
   );
   assert.match(longHtml, /class="message-user-text selectable"/);
   assert.match(longHtml, /data-prompt-folded="true"/);
-  assert.match(longHtml, /class="message-prompt-fold-toggle"/);
+  assert.match(longHtml, /class="[^"]*\bmessage-prompt-fold-toggle\b/);
   assert.match(longHtml, /aria-expanded="false"/);
   assert.match(longHtml, /Show more/);
   assert.match(longHtml, /chat-command-chip/);
@@ -427,6 +427,7 @@ test("ConversationTopbar surfaces compact session cost when totalCost > 0", asyn
     }),
   );
   assert.match(html, /class="ct-session-cost"/);
+  assert.match(html, /Loaded history and cache warming spend: ~\$0\.12/);
   assert.match(html, /~\$0\.12/);
 
   initial.messages = [];
