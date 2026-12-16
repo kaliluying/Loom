@@ -10,6 +10,12 @@ import {
   type NodeHostStore,
   type StoredHostEvent,
 } from "./store.js";
+import { WorktreeError } from "./worktree-git.js";
+import {
+  createWorktreeForSession,
+  startWorktreeSetup,
+  type PendingWorktreeSetup,
+} from "./worktrees.js";
 
 const MAX_TITLE_LENGTH = 256;
 const SNAPSHOT_PAGE_LIMIT = 256;
@@ -317,9 +323,6 @@ export function createSession(
   if (!storedRoot && input.isolated) {
     throw new InvalidArgumentError("isolated sessions require a project root");
   }
-  if (input.isolated) {
-    throw new InvalidArgumentError("isolated worktree creation is not yet implemented in Node Host");
-  }
   const title = input.title || "Untitled session";
   const parsedConfig = input.configurationJson ? parseStrictJson(input.configurationJson) : null;
   const configuration = validateInitialConfiguration(parsedConfig);
@@ -335,9 +338,9 @@ export function createSession(
   }
   const requestHash = store.commandRequestHash(input.idempotencyKey, hashPayload);
 
-  const row = store.withImmediateTransaction(() => {
+  const { row, pendingSetup } = store.withImmediateTransaction(() => {
     const previous = store.readIdempotentResult(input.idempotencyKey, requestHash);
-    if (previous) return previous;
+    if (previous) return { row: previous, pendingSetup: null as PendingWorktreeSetup | null };
 
     const now = store.nowMs();
     const sessionId = store.generateId("sess");
@@ -369,10 +372,26 @@ export function createSession(
       isolated: input.isolated,
     });
 
+    let setup: PendingWorktreeSetup | null = null;
+    if (input.isolated) {
+      try {
+        setup = createWorktreeForSession(store, sessionId, storedRoot);
+      } catch (error) {
+        if (error instanceof WorktreeError) {
+          throw new InvalidArgumentError(`${error.code}: ${error.message}`);
+        }
+        throw error;
+      }
+    }
+
     const created = readSessionRow(store, sessionId);
     store.writeIdempotentResult(input.idempotencyKey, requestHash, created);
-    return created;
+    return { row: created, pendingSetup: setup };
   });
+
+  if (pendingSetup) {
+    startWorktreeSetup(store, pendingSetup);
+  }
 
   return rowToProtoSession(row);
 }

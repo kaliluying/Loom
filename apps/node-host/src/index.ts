@@ -158,3 +158,53 @@ export {
   type ProtoNotificationsList,
   type ProtoStateEntry,
 } from "./settings-notifications.js";
+export {
+  markReviewRolledBack,
+  registerReviewModule,
+  rollbackReviewChange,
+  type ReviewRollbackResult,
+  type ReviewRollbackStatus,
+} from "./review-rollback.js";
+export {
+  WORKTREE_BRANCH_NAMESPACE,
+  WorktreeError,
+  probeWorktree,
+  probeWorktreeRepo,
+  readWorktreeRow,
+  type GitResult,
+  type WorktreeProbeInfo,
+  type WorktreeProbeResult,
+} from "./worktree-git.js";
+export {
+  WORKTREE_SETUP_LOG_LIMIT,
+  cleanupDeletedSessionWorktree,
+  closeWorktreeSetups,
+  createWorktreeForSession,
+  recoverOrphanedWorktrees,
+  removeWorktreeRecord,
+  startWorktreeSetup,
+  type PendingWorktreeSetup,
+} from "./worktrees.js";
+export {
+  getWorktreeBehind,
+  getWorktreeBehindAll,
+  getWorktreeLocation,
+  getWorktreePendingWork,
+  getWorktreeSetupCommand,
+  getWorktreeSetupLog,
+  mergeWorktree,
+  previewWorktree,
+  registerWorktreesModule,
+  setWorktreeSetupCommand,
+  syncWorktree,
+  type WorktreeBehindAllResult,
+  type WorktreeBehindResult,
+  type WorktreeMergeResult,
+  type WorktreePendingWork,
+  type WorktreePreview,
+  type WorktreePreviewCommit,
+  type WorktreePreviewFile,
+  type WorktreePreviewResult,
+  type WorktreeSetupLogResult,
+  type WorktreeSyncResult,
+} from "./worktree-sync.js";

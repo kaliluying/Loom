@@ -13,6 +13,8 @@ import {
 import type { HostControlModule } from "./rpc-registry.js";
 import { readSessionRow, rowToProtoSession, type ProtoSession } from "./sessions.js";
 import { readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
+import { readWorktreeRow } from "./worktree-git.js";
+import { cleanupDeletedSessionWorktree } from "./worktrees.js";
 
 const DEFAULT_SEARCH_LIMIT = 30;
 const MAX_SEARCH_LIMIT = 500;
@@ -215,11 +217,13 @@ export function deleteSession(
     mode,
   });
 
-  const { artifactPaths, outcome } = store.withImmediateTransaction(() => {
+  const { artifactPaths, worktreeRow, projectRoot, outcome } = store.withImmediateTransaction(() => {
     const previous = store.readIdempotentResult(idempotencyKey, requestHash, input.sessionId);
     if (previous) {
       return {
         artifactPaths: [] as string[],
+        worktreeRow: null as DbRow | null,
+        projectRoot: "",
         outcome: {
           ok: Boolean(previous.ok),
           sessionId: readString(previous, "sessionId"),
@@ -228,8 +232,10 @@ export function deleteSession(
       };
     }
 
-    readSessionRow(store, input.sessionId, true);
+    const sessionRow = readSessionRow(store, input.sessionId, true);
     assertNoActiveTurn(store, input.sessionId, "Cannot delete session with active turn");
+    const worktree = readWorktreeRow(store, input.sessionId);
+    const root = readString(sessionRow, "project_root");
 
     let unlinks: string[] = [];
     if (mode === "trash") {
@@ -263,9 +269,10 @@ export function deleteSession(
     const result: DeleteSessionResult = { ok: true, sessionId: input.sessionId, mode };
     const resultRow: DbRow = { ok: result.ok, sessionId: result.sessionId, mode: result.mode };
     store.writeIdempotentResult(idempotencyKey, requestHash, resultRow, input.sessionId);
-    return { artifactPaths: unlinks, outcome: result };
+    return { artifactPaths: unlinks, worktreeRow: worktree, projectRoot: root, outcome: result };
   });
 
+  cleanupDeletedSessionWorktree(store, input.sessionId, worktreeRow, projectRoot);
   for (const filePath of artifactPaths) {
     try {
       const info = lstatSync(filePath);
