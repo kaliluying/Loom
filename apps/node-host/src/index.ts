@@ -9,7 +9,12 @@ export {
   UnauthenticatedError,
   UnimplementedError,
 } from "./errors.js";
-export { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
+export {
+  canonicalJsonStringify,
+  eventPayloadJsonStringify,
+  parseStrictJson,
+  pythonJsonStringify,
+} from "./json.js";
 export {
   assertPrivateDirectory,
   assertSupportedPlatform,
@@ -52,6 +57,29 @@ export {
   validateDatabaseSchema,
 } from "./schema.js";
 export { NodeHostStore } from "./store.js";
+export {
+  createProjectGroup,
+  getProjectGroupContext,
+  getProjectGroupInstructions,
+  getProjectGroupMemory,
+  getProjectMemoryByPath,
+  listProjectGroups,
+  projectGroupForPath,
+  registerProjectGroupsModule,
+  removeProjectsByPath,
+  renameProjectGroup,
+  replaceProjectGroupSessionRoots,
+  setProjectGroupInstructions,
+  setProjectGroupMemory,
+  setProjectMemoryByPath,
+  updateProjectGroup,
+  type ProjectGroupContextRecord,
+  type ProjectMemoryEntry,
+  type ProjectMemoryRecord,
+  type ProtoProjectGroup,
+  type ProtoProjectGroupRoot,
+  type RemoveProjectsResult,
+} from "./project-groups.js";
 export {
   createSession,
   ensureActiveSession,
