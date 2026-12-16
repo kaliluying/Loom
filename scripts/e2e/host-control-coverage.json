@@ -1,0 +1,1297 @@
+{
+  "version": 1,
+  "typedRpcs": {
+    "AbortPlan": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Plan abort parity not yet in HostControl baseline scenarios"
+    },
+    "AdmitBrowserAction": {
+      "status": "gap",
+      "targetTicket": "20",
+      "reason": "Browser action admission parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-browser.test.mjs"
+      ]
+    },
+    "AdmitMcpTool": {
+      "status": "gap",
+      "targetTicket": "21",
+      "reason": "MCP tool admission parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-mcp.test.mjs"
+      ]
+    },
+    "AdmitPluginTool": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "Plugin tool admission parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs"
+      ]
+    },
+    "AppendCompaction": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "Compaction checkpoint append parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-continue-context.test.mjs"
+      ]
+    },
+    "AppendMessage": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "Incremental message append parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-continue-context.test.mjs"
+      ]
+    },
+    "ArchiveSession": {
+      "status": "gap",
+      "targetTicket": "04",
+      "reason": "Session archive lifecycle parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-session-organization.test.mjs"
+      ]
+    },
+    "BeginTask": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "BeginTurn": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "CacheProviderModels": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider model cache write parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "CancelTurn": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "ClaimPlanExecution": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Plan execution claim fence parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "ClearNotifications": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Notification clear parity not yet in HostControl baseline scenarios"
+    },
+    "CommitTaskResult": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "CommitTurnResult": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "CreateProjectGroup": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "CreateProvider": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider creation parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "CreateScheduledTask": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task creation parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "CreateSession": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "DeleteCredential": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted credential deletion parity not yet in HostControl baseline scenarios"
+    },
+    "DeleteMcpServer": {
+      "status": "gap",
+      "targetTicket": "21",
+      "reason": "MCP server config delete parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-mcp.test.mjs"
+      ]
+    },
+    "DeleteProvider": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider deletion parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "DeleteScheduledTask": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task deletion parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "DeleteSecret": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted secret delete parity not yet in HostControl baseline scenarios"
+    },
+    "DeleteSession": {
+      "status": "gap",
+      "targetTicket": "04",
+      "reason": "Session deletion scope parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-session-organization.test.mjs"
+      ]
+    },
+    "DeleteState": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Namespaced key/value state delete parity not yet in HostControl baseline scenarios"
+    },
+    "EnqueueTurn": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "EnterPlan": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Plan mode transition parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "ExecuteDesktopRpc": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts"
+      ],
+      "ticket": "01",
+      "notes": "Covers explicit UNIMPLEMENTED rejection on unsupported desktop methods; per-method behavior is tracked in desktopRpcMethods."
+    },
+    "ExecuteNetworkRequest": {
+      "status": "gap",
+      "targetTicket": "20",
+      "reason": "Host-mediated network request & SSRF/header policy parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-network-credentials.test.mjs"
+      ]
+    },
+    "ExecuteTool": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "FinishPlanExecution": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Plan execution completion parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "FinishScheduledTaskRun": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task run completion parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "GetCredential": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted credential read parity not yet in HostControl baseline scenarios"
+    },
+    "GetDueScheduledTasks": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Due scheduled task polling parity not yet in HostControl baseline scenarios"
+    },
+    "GetMcpServer": {
+      "status": "gap",
+      "targetTicket": "21",
+      "reason": "MCP server config read parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-mcp.test.mjs"
+      ]
+    },
+    "GetPendingPlans": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Pending plan query parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "GetProjectGroupContext": {
+      "status": "gap",
+      "targetTicket": "05",
+      "reason": "ProjectGroupContext resolution parity not yet exercised against live Host",
+      "existingPriorArt": [
+        "apps/desktop/test/python-project-group-wire.test.mjs"
+      ]
+    },
+    "GetProjectGroupInstructions": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "GetProjectGroupMemory": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "GetProvider": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider lookup parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "GetSecret": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted secret retrieval parity not yet in HostControl baseline scenarios"
+    },
+    "GetSession": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "GetSettings": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Settings read parity not yet in HostControl baseline scenarios"
+    },
+    "GetSnapshot": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "GetState": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Namespaced key/value state read parity not yet in HostControl baseline scenarios"
+    },
+    "GetTask": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "GetTurn": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "GrantCapability": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "Handshake": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e/python-artifact-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "HasSecret": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted secret existence check parity not yet in HostControl baseline scenarios"
+    },
+    "Health": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "ListCredentials": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted credential list parity not yet in HostControl baseline scenarios"
+    },
+    "ListMcpServers": {
+      "status": "gap",
+      "targetTicket": "21",
+      "reason": "MCP server config listing parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-mcp.test.mjs"
+      ]
+    },
+    "ListNotifications": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Notification list parity not yet in HostControl baseline scenarios"
+    },
+    "ListProjectGroups": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "ListProviderModels": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Cached provider models read parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "ListProviders": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider listing parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "ListQueuedPlanExecutions": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Queued plan execution list parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "ListScheduledTaskRuns": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task run history parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "ListScheduledTasks": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task listing parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "ListSessions": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts",
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "MarkAllNotificationsRead": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Notification mark-all-read parity not yet in HostControl baseline scenarios"
+    },
+    "MarkNotificationRead": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Notification mark-read parity not yet in HostControl baseline scenarios"
+    },
+    "MoveSessionProject": {
+      "status": "gap",
+      "targetTicket": "04",
+      "reason": "Session project move parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-session-organization.test.mjs"
+      ]
+    },
+    "QueueList": {
+      "status": "gap",
+      "targetTicket": "11",
+      "reason": "Pending prompt queue list parity not yet in HostControl baseline scenarios"
+    },
+    "QueuePrioritize": {
+      "status": "gap",
+      "targetTicket": "11",
+      "reason": "Pending prompt queue prioritize parity not yet in HostControl baseline scenarios"
+    },
+    "QueuePush": {
+      "status": "gap",
+      "targetTicket": "11",
+      "reason": "Pending prompt queue push parity not yet in HostControl baseline scenarios"
+    },
+    "QueueRemove": {
+      "status": "gap",
+      "targetTicket": "11",
+      "reason": "Pending prompt queue remove parity not yet in HostControl baseline scenarios"
+    },
+    "QueueReorder": {
+      "status": "gap",
+      "targetTicket": "11",
+      "reason": "Pending prompt queue reorder parity not yet in HostControl baseline scenarios"
+    },
+    "ReadArtifact": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-artifact-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "ReconnectTurn": {
+      "status": "gap",
+      "targetTicket": "10",
+      "reason": "Explicit turn reconnect lease rotation parity not yet in HostControl baseline scenarios"
+    },
+    "RecordArtifact": {
+      "status": "gap",
+      "targetTicket": "20",
+      "reason": "External/browser Artifact recording parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-browser.test.mjs"
+      ]
+    },
+    "RecordUsage": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "Usage deduplication RPC parity not yet in HostControl baseline scenarios"
+    },
+    "RecoverInflightMessages": {
+      "status": "gap",
+      "targetTicket": "10",
+      "reason": "Startup inflight message recovery RPC parity not yet in HostControl baseline scenarios"
+    },
+    "RenameProjectGroup": {
+      "status": "gap",
+      "targetTicket": "05",
+      "reason": "Explicit RenameProjectGroup RPC parity not yet exercised against live Host",
+      "existingPriorArt": [
+        "apps/desktop/test/python-project-group-wire.test.mjs"
+      ]
+    },
+    "RenameSession": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts"
+      ],
+      "ticket": "01"
+    },
+    "RenewTaskLease": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "Delegated task lease renewal parity not yet in HostControl baseline scenarios"
+    },
+    "RenewTurnLease": {
+      "status": "gap",
+      "targetTicket": "10",
+      "reason": "Turn lease renewal/rotation parity not yet in HostControl baseline scenarios"
+    },
+    "ReorderProviders": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider display reordering parity not yet in HostControl baseline scenarios"
+    },
+    "ReplaceProjectGroupSessionRoots": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "ResolveCredential": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Scoped credential resolution parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-mcp.test.mjs",
+        "apps/desktop/test/python-host-plugin.test.mjs"
+      ]
+    },
+    "ResolvePlan": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Plan approval/rejection parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "ResolveProviderSecret": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider secret resolution parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "RestoreSession": {
+      "status": "gap",
+      "targetTicket": "04",
+      "reason": "Session restore lifecycle parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-session-organization.test.mjs"
+      ]
+    },
+    "RevokeCapability": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "RunScheduledTask": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task run dispatch/occurrence dedup parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "SaveInflightMessage": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "Inflight message staging RPC parity not yet in HostControl baseline scenarios"
+    },
+    "SearchSessions": {
+      "status": "gap",
+      "targetTicket": "04",
+      "reason": "Session content search parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-session-organization.test.mjs"
+      ]
+    },
+    "SetCredential": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted credential write parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-network-credentials.test.mjs"
+      ]
+    },
+    "SetMcpServer": {
+      "status": "gap",
+      "targetTicket": "21",
+      "reason": "MCP server config upsert parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-mcp.test.mjs"
+      ]
+    },
+    "SetProjectGroupInstructions": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "SetProjectGroupMemory": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "SetProviderSecret": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider secret storage parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "SetSecret": {
+      "status": "gap",
+      "targetTicket": "07",
+      "reason": "Encrypted secret write parity not yet in HostControl baseline scenarios"
+    },
+    "SetSettings": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Settings write parity not yet in HostControl baseline scenarios"
+    },
+    "StartNextTurn": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "SubmitPlan": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "Immutable plan submission parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plan-approval.test.mjs"
+      ]
+    },
+    "SubscribeEvents": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts",
+        "scripts/e2e/python-host-scenario.mts"
+      ],
+      "ticket": "01"
+    },
+    "SubscribeNotifications": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Live notification stream parity not yet in HostControl baseline scenarios"
+    },
+    "SyncPluginProviders": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Plugin-contributed provider sync parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs"
+      ]
+    },
+    "UpdateProjectGroup": {
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e-python-host-project.mjs"
+      ],
+      "ticket": "01"
+    },
+    "UpdateProvider": {
+      "status": "gap",
+      "targetTicket": "08",
+      "reason": "Provider update parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-provider-secret.test.mjs"
+      ]
+    },
+    "UpdateScheduledTask": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Scheduled task update parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-scheduled-turn.test.mjs"
+      ]
+    },
+    "UpdateState": {
+      "status": "gap",
+      "targetTicket": "06",
+      "reason": "Namespaced key/value state update parity not yet in HostControl baseline scenarios"
+    }
+  },
+  "desktopRpcMethods": {
+    "agents.active": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.active parity not yet in HostControl baseline scenarios"
+    },
+    "agents.create": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.create parity not yet in HostControl baseline scenarios"
+    },
+    "agents.disabledBuiltins": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.disabledBuiltins parity not yet in HostControl baseline scenarios"
+    },
+    "agents.list": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.list parity not yet in HostControl baseline scenarios"
+    },
+    "agents.read": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.read parity not yet in HostControl baseline scenarios"
+    },
+    "agents.remove": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.remove parity not yet in HostControl baseline scenarios"
+    },
+    "agents.setBuiltinEnabled": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.setBuiltinEnabled parity not yet in HostControl baseline scenarios"
+    },
+    "agents.setEnabled": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.setEnabled parity not yet in HostControl baseline scenarios"
+    },
+    "agents.setScope": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.setScope parity not yet in HostControl baseline scenarios"
+    },
+    "agents.update": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "agents.update parity not yet in HostControl baseline scenarios"
+    },
+    "backgroundTasks.list": {
+      "status": "gap",
+      "targetTicket": "18",
+      "reason": "backgroundTasks.list background shell task parity not yet in HostControl baseline scenarios"
+    },
+    "backgroundTasks.output": {
+      "status": "gap",
+      "targetTicket": "18",
+      "reason": "backgroundTasks.output background shell task parity not yet in HostControl baseline scenarios"
+    },
+    "backgroundTasks.stop": {
+      "status": "gap",
+      "targetTicket": "18",
+      "reason": "backgroundTasks.stop background shell task parity not yet in HostControl baseline scenarios"
+    },
+    "market.applyUpdates": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.applyUpdates parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.cancelInstall": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.cancelInstall parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.checkUpdates": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.checkUpdates parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.getDetail": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.getDetail parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.install": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.install parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.refresh": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.refresh parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.reviewSummaries": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.reviewSummaries parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.reviewTickers": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.reviewTickers parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.reviews": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.reviews parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "market.search": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "market.search parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "mcp.transfer": {
+      "status": "gap",
+      "targetTicket": "21",
+      "reason": "MCP server scope transfer parity not yet in HostControl baseline scenarios"
+    },
+    "network.configureSystemProxyRelay": {
+      "status": "unsupported",
+      "scenarios": [
+        "scripts/e2e/host-control-baseline.mts"
+      ],
+      "ticket": "01",
+      "expectedGrpcCode": 12,
+      "reason": "Reachable through PythonHostBridge.call but intentionally unimplemented in Python Host (returns UNIMPLEMENTED)."
+    },
+    "permissions.resolve": {
+      "status": "gap",
+      "targetTicket": "16",
+      "reason": "Legacy desktop permission resolution RPC parity not yet in HostControl baseline scenarios"
+    },
+    "plugins.disable": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.disable parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.enable": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.enable parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.installFromPackage": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.installFromPackage parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.installFromPath": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.installFromPath parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.list": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.list parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.loadDev": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.loadDev parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.setAutoUpdate": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.setAutoUpdate parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.setLocale": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.setLocale parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.setScope": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.setScope parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "plugins.uninstall": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "plugins.uninstall parity not yet in HostControl baseline scenarios",
+      "existingPriorArt": [
+        "apps/desktop/test/python-host-plugin.test.mjs",
+        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
+      ]
+    },
+    "project.memory.get": {
+      "status": "gap",
+      "targetTicket": "05",
+      "reason": "project.memory.get parity not yet in HostControl baseline scenarios"
+    },
+    "project.memory.set": {
+      "status": "gap",
+      "targetTicket": "05",
+      "reason": "project.memory.set parity not yet in HostControl baseline scenarios"
+    },
+    "projects.remove": {
+      "status": "gap",
+      "targetTicket": "05",
+      "reason": "projects.remove parity not yet in HostControl baseline scenarios"
+    },
+    "review.rollback": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "review.rollback parity not yet in HostControl baseline scenarios"
+    },
+    "scheduled.import": {
+      "status": "gap",
+      "targetTicket": "15",
+      "reason": "Legacy scheduled task import parity not yet in HostControl baseline scenarios"
+    },
+    "search.context": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "search.context transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.activateRevision": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.activateRevision transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.beginTurn": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "session.beginTurn parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.bind": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.bind collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.cancel": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.cancel collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.fail": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.fail collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.list": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.list collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.message": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.message collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.pending": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.pending collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.result": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.result collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.send": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.send collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.settle": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.settle collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.spawn": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.spawn collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.collaboration.status": {
+      "status": "gap",
+      "targetTicket": "13",
+      "reason": "session.collaboration.status collaboration ledger parity not yet in HostControl baseline scenarios"
+    },
+    "session.configure": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "session.configure parity not yet in HostControl baseline scenarios"
+    },
+    "session.deleteMessage": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.deleteMessage transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.deriveTitle": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.deriveTitle transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.endTurn": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "session.endTurn parity not yet in HostControl baseline scenarios"
+    },
+    "session.fork": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.fork transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.import": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.import transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.listRevisions": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.listRevisions transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.replaceMessages": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.replaceMessages transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.retractPendingPrompt": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.retractPendingPrompt transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.saveActiveRevision": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.saveActiveRevision transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.saveRevision": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.saveRevision transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "session.truncateFrom": {
+      "status": "gap",
+      "targetTicket": "12",
+      "reason": "session.truncateFrom transcript/revision/search parity not yet in HostControl baseline scenarios"
+    },
+    "skills.active": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.active parity not yet in HostControl baseline scenarios"
+    },
+    "skills.create": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.create parity not yet in HostControl baseline scenarios"
+    },
+    "skills.disabledBuiltins": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.disabledBuiltins parity not yet in HostControl baseline scenarios"
+    },
+    "skills.import": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.import parity not yet in HostControl baseline scenarios"
+    },
+    "skills.list": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.list parity not yet in HostControl baseline scenarios"
+    },
+    "skills.read": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.read parity not yet in HostControl baseline scenarios"
+    },
+    "skills.remove": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.remove parity not yet in HostControl baseline scenarios"
+    },
+    "skills.setBuiltinEnabled": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.setBuiltinEnabled parity not yet in HostControl baseline scenarios"
+    },
+    "skills.setEnabled": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.setEnabled parity not yet in HostControl baseline scenarios"
+    },
+    "skills.setScope": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.setScope parity not yet in HostControl baseline scenarios"
+    },
+    "skills.transfer": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.transfer parity not yet in HostControl baseline scenarios"
+    },
+    "skills.update": {
+      "status": "gap",
+      "targetTicket": "22",
+      "reason": "skills.update parity not yet in HostControl baseline scenarios"
+    },
+    "stats.getTokenUsageHistory": {
+      "status": "gap",
+      "targetTicket": "09",
+      "reason": "stats.getTokenUsageHistory parity not yet in HostControl baseline scenarios"
+    },
+    "todos.get": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "todos.get artifact/todo state parity not yet in HostControl baseline scenarios"
+    },
+    "visualizations.readFragment": {
+      "status": "gap",
+      "targetTicket": "14",
+      "reason": "visualizations.readFragment artifact/todo state parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.behind": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.behind parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.behindAll": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.behindAll parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.location": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.location parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.merge": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.merge parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.pendingWork": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.pendingWork parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.preview": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.preview parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.probe": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.probe parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.setupCommand.get": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.setupCommand.get parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.setupCommand.set": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.setupCommand.set parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.setupLog": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.setupLog parity not yet in HostControl baseline scenarios"
+    },
+    "worktree.sync": {
+      "status": "gap",
+      "targetTicket": "19",
+      "reason": "worktree.sync parity not yet in HostControl baseline scenarios"
+    }
+  }
+}

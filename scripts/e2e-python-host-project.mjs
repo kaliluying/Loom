@@ -8,9 +8,11 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseLauncherArg, resolveHostLauncher } from "./e2e/host-control-launcher.mts";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
 import { IPC } from "../packages/shared/dist/index.js";
 
+const launcherName = resolveHostLauncher(parseLauncherArg(process.argv.slice(2))).name;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "packages/agent-runtime/package.json"));
 const { build } = require("esbuild");
@@ -22,7 +24,7 @@ const temp = await mkdtemp(join(tmpdir(), "pi-python-project-"));
 const evidence = resolve(".artifacts/python-host-evidence/ticket-21");
 await mkdir(evidence, { recursive: true });
 await symlink(join(root, "apps/desktop/node_modules"), join(temp, "node_modules"), "dir");
-const clientPath = join(temp, "python-host-client.cjs");
+const launcherPath = join(temp, "host-control-launcher.cjs");
 const projectGroupHostPath = join(temp, "project-group-host.cjs");
 const workspaceIpcPath = join(temp, "workspace-ipc.mjs");
 const projectRoot = join(temp, "project");
@@ -42,8 +44,8 @@ await Promise.all([
 ]);
 
 await build({
-  entryPoints: [resolve("apps/desktop/electron/main/python-host-client.ts")],
-  outfile: clientPath,
+  entryPoints: [resolve("scripts/e2e/host-control-launcher.mts")],
+  outfile: launcherPath,
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -99,10 +101,9 @@ const {app,BrowserWindow,ipcMain}=require('electron');
 const IPC=${JSON.stringify({ invoke: { appGetOnboarding: IPC.invoke.appGetOnboarding } })};
 const grpc=require(${JSON.stringify(grpcModule)});
 const path=require('node:path');
-const {spawn}=require('node:child_process');
-const {randomBytes}=require('node:crypto');
 const {pathToFileURL}=require('node:url');
 const {ProjectGroupHost}=require(${JSON.stringify(projectGroupHostPath)});
+const {resolveHostLauncher}=require(${JSON.stringify(launcherPath)});
 app.setPath('userData',path.join(__dirname,'profile'));
 const projectRoot=${JSON.stringify(config.primaryPath)};
 const memberRoot=${JSON.stringify(config.memberPath)};
@@ -112,12 +113,12 @@ const activeRoot=${JSON.stringify(resolve(activeRoot))};
 const activeMemberRoot=${JSON.stringify(resolve(activeMemberRoot))};
 const python=${JSON.stringify(python)};
 const protoPath=${JSON.stringify(protoPath)};
-const clientPath=${JSON.stringify(clientPath)};
+const launcherName=${JSON.stringify(launcherName)};
 const workspaceIpcPath=${JSON.stringify(workspaceIpcPath)};
 const root=${JSON.stringify(root)};
 const evidence=${JSON.stringify(evidence)};
 let activePath=null;
-let child;
+let runningHost;
 let host;
 let projectGroupHost;
 let mainWindow;
@@ -148,12 +149,9 @@ async function expectRpcFailure(label, operation, status){
   }
 }
 async function startHost(seed=false){
-  const authToken=randomBytes(32).toString('hex');
-  child=spawn(python,['-m','pi_host.server','--socket',path.join(__dirname,'host.sock'),'--db',path.join(__dirname,'host.sqlite')],{cwd:path.join(root,'apps/python-host'),stdio:['pipe','ignore','pipe']});
-  child.stdin.end(authToken+'\\n');
-  const module=await import(pathToFileURL(clientPath).href);
-  host=new module.PythonHostClient({socketPath:path.join(__dirname,'host.sock'),authToken,protoPath});
-  await host.connect();
+  const launcher=resolveHostLauncher(launcherName,{pythonConfig:{pythonBin:python,pythonHostDir:path.join(root,'apps/python-host'),protoPath}});
+  runningHost=await launcher.start({root:__dirname});
+  host=runningHost.client;
   await host.handshake('electron-main');
   projectGroupHost=new ProjectGroupHost(host);
   console.log('PYTHON_PROJECT_MAIN_HOST_CONNECTED');
@@ -217,10 +215,8 @@ app.whenReady().then(async()=>{
     await expectRpcFailure('edited cross-project Read scope',()=>host.executeRead(scopeSession.id,'edited-cross','${foreignRoot}/private.txt','edited-cross'),grpc.status.PERMISSION_DENIED);
     if((await host.getSession(scopeSession.id)).projectRoot!==projectRoot)throw new Error('edit moved Session workspace');
     if(!(await host.getSnapshot(scopeSession.id)).turns.some(turn=>turn.status==='running'))throw new Error('edit displaced active Turn');
-    host.close();
-    child.kill('SIGTERM');
-    await new Promise((resolve)=>child.once('close',resolve));
-    child=undefined;
+    await runningHost.stop();
+    runningHost=undefined;
     host=undefined;
     await startHost();
     const reopened=await host.listProjectGroups();
@@ -235,16 +231,16 @@ app.whenReady().then(async()=>{
     console.log('PYTHON_PROJECT_REOPEN '+JSON.stringify({groupId:reopenedEdited.id,rootCount:reopenedEdited.roots.length,createdGroupId:reopenedCreated.id}));
     if(process.env.PI_PYTHON_PROJECT_MANUAL==='1'){
       mainWindow.show();
-      mainWindow.once('closed',()=>{host.close();child.kill('SIGTERM');app.quit();});
+      mainWindow.once('closed',async()=>{await runningHost?.stop();app.quit();});
       return;
     }
-    host.close();
-    child.kill('SIGTERM');
+    await runningHost?.stop();
+    runningHost=undefined;
+    host=undefined;
     app.exit(0);
   }catch(error){
     console.error(error?.stack??String(error));
-    host?.close();
-    child?.kill('SIGTERM');
+    await runningHost?.stop().catch(()=>{});
     app.exit(1);
   }
 });

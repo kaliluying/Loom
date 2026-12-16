@@ -142,3 +142,34 @@ while True:
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("runner forwards explicit launcher selection to Electron E2E and cleans up its profile", {
+  skip: process.platform === "win32",
+  timeout: 20_000,
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), "ph-launcher-"));
+  const outFile = join(root, "env.json");
+  const fixture = join(root, "child.mjs");
+  try {
+    await writeFile(fixture, `
+      import { writeFile } from "node:fs/promises";
+      await writeFile(process.argv[2], JSON.stringify({
+        launcher: process.env.LOOM_HOST_LAUNCHER ?? null,
+        profile: process.env.PI_PYTHON_HOST_TEST_PROFILE ?? null,
+      }));
+    `);
+    const exitCode = await runElectronHostE2E(
+      process.execPath,
+      [fixture, outFile],
+      10_000,
+      { launcher: "python" },
+    );
+    assert.equal(exitCode, 0);
+    const recorded = JSON.parse(await readFile(outFile, "utf8"));
+    assert.equal(recorded.launcher, "python");
+    assert.ok(recorded.profile);
+    assert.equal(existsSync(recorded.profile), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

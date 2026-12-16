@@ -1,9 +1,11 @@
 import { createRequire } from "node:module";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { parseLauncherArg, resolveHostLauncher } from "./e2e/host-control-launcher.mts";
 import { runElectronHostE2E } from "./e2e-python-host-electron.mjs";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
 
+const launcher = resolveHostLauncher(parseLauncherArg(process.argv.slice(2)));
 const root = resolve(import.meta.dirname, "..");
 const require = createRequire(join(root, "packages/agent-runtime/package.json"));
 const { build } = require("esbuild");
@@ -43,4 +45,5 @@ process.exitCode = await runElectronHostE2E(
   resolveElectronBinary(root).electronBinary,
   [join(root, "apps/desktop/out/main/python-read-turn-e2e.mjs")],
   process.env.PI_PYTHON_READ_TURN_MANUAL === "1" ? 300_000 : 90_000,
+  { launcher: launcher.name },
 );

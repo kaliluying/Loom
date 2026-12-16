@@ -4,19 +4,23 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { PythonHostAgent } from "../../apps/desktop/electron/main/python-host-agent.ts";
-import { startHost, startProviderFixture } from "./python-host-scenario.mts";
+import { resolveHostLauncher, type HostLauncher } from "./host-control-launcher.mts";
+import { startProviderFixture } from "./python-host-scenario.mts";
 
 const code = (expected: number) => (error: unknown) =>
   !!error && typeof error === "object" && "code" in error && error.code === expected;
 
-export async function runArtifactScenario() {
-  const root = await mkdtemp(join(tmpdir(), "pi-artifacts-"));
+export async function runArtifactScenario(
+  launcher: HostLauncher = resolveHostLauncher(),
+  scratchParent = tmpdir(),
+) {
+  const root = await mkdtemp(join(scratchParent, "pi-artifacts-"));
   const project = join(root, "project");
   const data = Buffer.from("immutable Read fixture\n".repeat(10_000));
   await mkdir(project);
   await writeFile(join(project, "LARGE.txt"), data);
   await writeFile(join(project, "BINARY.bin"), Buffer.from([0, 255, 23, 0, 128]));
-  let host = await startHost(root);
+  let host = await launcher.start({ root });
   const fixture = await startProviderFixture();
   let agent: PythonHostAgent | undefined;
   try {
@@ -58,7 +62,7 @@ export async function runArtifactScenario() {
     await agent.dispose();
     agent = undefined;
     await host.stop();
-    host = await startHost(root);
+    host = await launcher.start({ root });
     await host.client.handshake("electron-main");
     const restored = await host.client.readArtifact({ sessionId: session.id, artifactId: artifact.id, offset: data.length - 23, length: 100 });
     assert.deepEqual(Buffer.from(restored.data), data.subarray(-23));

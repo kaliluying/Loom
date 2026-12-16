@@ -1,73 +1,27 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import {
   PythonHostClient,
   type HostEvent,
 } from "../../apps/desktop/electron/main/python-host-client.ts";
 import { PythonHostAgent } from "../../apps/desktop/electron/main/python-host-agent.ts";
+import { resolveHostLauncher, type HostLauncher } from "./host-control-launcher.mts";
 
 function hasCode(code: number): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
 export async function startHost(
-  root: string, extraEnv: Record<string, string> = {},
+  root: string,
+  extraEnv: Record<string, string> = {},
   entrypoint = ["-m", "pi_host.server"],
+  launcher: HostLauncher = resolveHostLauncher(),
 ) {
-  const authToken = randomBytes(32).toString("hex");
-  const child = spawn(
-    resolve("apps/python-host/.venv/bin/python"),
-    [...entrypoint, "--socket", join(root, "host.sock"), "--db", join(root, "host.sqlite")],
-    {
-      cwd: resolve("apps/python-host"),
-      stdio: ["pipe", "ignore", "pipe"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", ...extraEnv },
-    },
-  );
-  let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-8_000); });
-  child.stdin.on("error", (error: NodeJS.ErrnoException) => {
-    if (error.code !== "EPIPE") stderr += error.message;
-  });
-  const closed = new Promise<{ code: number | null; error?: Error }>((resolveExit) => {
-    child.once("error", (error) => resolveExit({ code: null, error }));
-    child.once("close", (code) => resolveExit({ code }));
-  });
-  child.stdin.end(`${authToken}\n`);
-  const options = {
-    socketPath: join(root, "host.sock"),
-    authToken,
-    protoPath: resolve("packages/host-protocol/proto/agent_host/v1/host.proto"),
-  };
-  const client = new PythonHostClient(options);
-  const stop = async () => {
-    client.close();
-    const force = setTimeout(() => child.kill("SIGKILL"), 3_000);
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-    try {
-      return await closed;
-    } finally {
-      clearTimeout(force);
-    }
-  };
-  try {
-    await Promise.race([
-      client.connect(),
-      closed.then(({ error }) => {
-        throw new Error(`Python Host exited during startup: ${error?.message ?? stderr}`);
-      }),
-    ]);
-    return { client, options, stop };
-  } catch (error) {
-    await stop();
-    throw error;
-  }
+  return launcher.start({ root, extraEnv, entrypoint });
 }
 
 function nextEvent(client: PythonHostClient, sessionId: string, afterRevision: number, eventType?: string) {
@@ -300,7 +254,10 @@ async function replaySnapshot(client: PythonHostClient, sessionId: string, after
   }
 }
 
-export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<void> {
+export async function runPythonHostScenario(
+  scratchParent = tmpdir(),
+  launcher: HostLauncher = resolveHostLauncher(),
+): Promise<void> {
   if (process.platform === "win32") throw new Error("Python Host E2E currently requires Unix sockets");
   const root = await mkdtemp(join(scratchParent, "ph-"));
   let host: Awaited<ReturnType<typeof startHost>> | undefined;
@@ -312,7 +269,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     await writeFile(join(project, "fixture.py"), "fixture search result\n", "utf8");
     await writeFile(join(root, "private.txt"), "must remain outside the project", "utf8");
     await symlink(join(root, "private.txt"), join(project, "outside-link"));
-    host = await startHost(root, { PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE: "1" });
+    host = await startHost(root, { PI_PYTHON_HOST_TEST_FAIL_COMMIT_ONCE: "1" }, undefined, launcher);
     const { client } = host;
     assert.equal((await client.health()).status, "SERVING");
     assert.equal((await client.handshake("electron-main")).serverPrincipal, "python-host");
@@ -751,7 +708,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     assert.equal((await host.stop()).code, 0);
     host = undefined;
     await writeFile(join(project, "README.md"), "changed after restart", "utf8");
-    host = await startHost(root);
+    host = await startHost(root, {}, undefined, launcher);
     const staleClient = new PythonHostClient({ ...host.options, authToken: oldToken });
     try {
       await assert.rejects(staleClient.getSession(session.id), hasCode(16));
@@ -805,7 +762,7 @@ export async function runPythonHostScenario(scratchParent = tmpdir()): Promise<v
     await waitFor(() => provider?.activeRequests() === 0, "restart left a child provider stream alive");
     await provider.close();
     provider = undefined;
-    host = await startHost(root);
+    host = await startHost(root, {}, undefined, launcher);
     assert.equal((await host.client.getSnapshot(restartRuntimeSession.id)).tasks
       .find((task) => task.taskId === runningTaskId)?.status, "interrupted");
     assert.equal((await host.client.getTask(restartQueueSession.id, restartTask.taskId)).status, "interrupted");

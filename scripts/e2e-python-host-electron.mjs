@@ -7,10 +7,25 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
-export async function runElectronHostE2E(executable, args, timeoutMs = 30_000) {
+
+function parseLauncherCli(argv) {
+  for (let index = 0; index < argv.length; index += 1) {
+    if (argv[index] === "--launcher") return argv[index + 1];
+    if (argv[index]?.startsWith("--launcher=")) return argv[index].slice("--launcher=".length);
+  }
+  return undefined;
+}
+
+export async function runElectronHostE2E(executable, args, timeoutMs = 30_000, options = {}) {
   if (process.platform === "win32") throw new Error("Python Host E2E currently requires Unix sockets");
   const profile = await mkdtemp(join(tmpdir(), "ph-electron-"));
-  const env = { ...process.env, PI_PYTHON_HOST_TEST_PROFILE: profile };
+  const launcher = options.launcher ?? process.env.LOOM_HOST_LAUNCHER;
+  const env = {
+    ...process.env,
+    ...options.env,
+    PI_PYTHON_HOST_TEST_PROFILE: profile,
+    ...(launcher ? { LOOM_HOST_LAUNCHER: launcher } : {}),
+  };
   delete env.ELECTRON_RUN_AS_NODE;
   let interrupted;
   let force;
@@ -69,8 +84,11 @@ export async function runElectronHostE2E(executable, args, timeoutMs = 30_000) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const launcher = parseLauncherCli(process.argv.slice(2));
   process.exitCode = await runElectronHostE2E(
     require("electron"),
     [resolve("apps/desktop/out/main/python-host-e2e.js")],
+    30_000,
+    launcher ? { launcher } : {},
   );
 }

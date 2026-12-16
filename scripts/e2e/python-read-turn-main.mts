@@ -7,6 +7,7 @@ import { PythonReadTurn } from "../../apps/desktop/electron/main/python-read-tur
 import { registerAgentIpc, type AgentIpcDependencies } from "../../apps/desktop/electron/main/ipc/agent-ipc.ts";
 import { registerSessionIpc, type SessionIpcDependencies } from "../../apps/desktop/electron/main/ipc/session-ipc.ts";
 import type { IpcRegistrar } from "../../apps/desktop/electron/main/ipc/types.ts";
+import { resolveHostLauncher } from "./host-control-launcher.mts";
 import { startHost, startProviderFixture } from "./python-host-scenario.mts";
 
 const profile = process.env.PI_PYTHON_HOST_TEST_PROFILE;
@@ -95,7 +96,8 @@ void app.whenReady().then(async () => {
     await writeFile(join(project, ".gitignore"), "gitignored.py\n");
     await mkdir(join(project, "dist"));
     await writeFile(join(project, "dist", "built.py"), "Fixture marker ignored by defaults\n");
-    host = await startHost(profile!);
+    const launcher = resolveHostLauncher();
+    host = await startHost(profile!, {}, undefined, launcher);
     await host.client.handshake("electron-main");
     provider = await startProviderFixture();
     window = new BrowserWindow({
@@ -294,7 +296,7 @@ void app.whenReady().then(async () => {
     const unavailable = await js<{ ok: boolean }>(`window.loom.invoke(${JSON.stringify(IPC.invoke.sessionGet)},{id:${JSON.stringify(interruptedId)}})`);
     assert.equal(unavailable.ok, false);
     await adapter!.dispose();
-    host = await startHost(profile!, {}, [resolve("scripts/e2e/python-search-cancellation-host.py")]);
+    host = await startHost(profile!, {}, [resolve("scripts/e2e/python-search-cancellation-host.py")], launcher);
     await host.client.handshake("electron-main");
     registerAdapter();
     await reload();
@@ -620,7 +622,7 @@ void app.whenReady().then(async () => {
 
     await adapter!.dispose();
     await host.stop();
-    host = await startHost(profile!);
+    host = await startHost(profile!, {}, undefined, launcher);
     await host.client.handshake("electron-main");
     registerAdapter();
     await reload();
