@@ -62,3 +62,20 @@ export {
   type ProtoSession,
   type ProtoSnapshot,
 } from "./sessions.js";
+export {
+  clearNotifications,
+  deleteState,
+  emitHostNotification,
+  getSettings,
+  getState,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  registerSettingsNotificationsModule,
+  setSettings,
+  updateState,
+  type ProtoHostNotification,
+  type ProtoNotificationRecord,
+  type ProtoNotificationsList,
+  type ProtoStateEntry,
+} from "./settings-notifications.js";
