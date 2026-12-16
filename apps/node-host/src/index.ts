@@ -75,3 +75,20 @@ export {
   type SessionMessageMatch,
   type SessionSearchHit,
 } from "./session-lifecycle.js";
+export {
+  clearNotifications,
+  deleteState,
+  emitHostNotification,
+  getSettings,
+  getState,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  registerSettingsNotificationsModule,
+  setSettings,
+  updateState,
+  type ProtoHostNotification,
+  type ProtoNotificationRecord,
+  type ProtoNotificationsList,
+  type ProtoStateEntry,
+} from "./settings-notifications.js";
