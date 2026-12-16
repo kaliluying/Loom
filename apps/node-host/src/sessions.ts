@@ -151,7 +151,7 @@ function validateInitialConfiguration(raw: unknown): Record<string, unknown> {
   return out;
 }
 
-function rowToProtoSession(
+export function rowToProtoSession(
   row: DbRow,
   messagesJson: string[] = [],
   compactionsJson: string[] = [],
@@ -190,7 +190,7 @@ function rowToProtoSession(
   };
 }
 
-function readSessionRow(store: NodeHostStore, sessionId: string, includeDeleted = false): DbRow {
+export function readSessionRow(store: NodeHostStore, sessionId: string, includeDeleted = false): DbRow {
   const row = store.queryOne(
     `SELECT s.*, ${SESSION_META_SELECT} FROM sessions s WHERE s.id = ?`,
     sessionId,

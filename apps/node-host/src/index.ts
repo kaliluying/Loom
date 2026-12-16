@@ -62,3 +62,16 @@ export {
   type ProtoSession,
   type ProtoSnapshot,
 } from "./sessions.js";
+export {
+  archiveSession,
+  deleteSession,
+  moveSessionProject,
+  registerSessionLifecycleModule,
+  restoreSession,
+  searchSessions,
+  type DeleteSessionMode,
+  type DeleteSessionResult,
+  type SearchSessionsResult,
+  type SessionMessageMatch,
+  type SessionSearchHit,
+} from "./session-lifecycle.js";

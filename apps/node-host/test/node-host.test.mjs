@@ -118,11 +118,11 @@ test("auth boundaries, Handshake validation, and unimplemented RPC gating", asyn
 
     // Unimplemented RPCs still reject unauthenticated callers with UNAUTHENTICATED, valid with UNIMPLEMENTED
     await assert.rejects(
-      callRpc(client, "ArchiveSession", { sessionId: "sess_1" }),
+      callRpc(client, "AbortPlan", { sessionId: "sess_1" }),
       (err) => err.code === grpc.status.UNAUTHENTICATED,
     );
     await assert.rejects(
-      callRpc(client, "ArchiveSession", { sessionId: "sess_1" }, authMeta(token)),
+      callRpc(client, "AbortPlan", { sessionId: "sess_1" }, authMeta(token)),
       (err) => err.code === grpc.status.UNIMPLEMENTED,
     );
 
