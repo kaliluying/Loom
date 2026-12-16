@@ -12,8 +12,8 @@
 | 捆绑器 | 电子vite / Vite | 稳定 | 多入口构建 |
 | 造型 | Tailwind CSS 4 | 稳定 | 效用第一 |
 | 状态 | 祖斯坦 | 稳定 | 用户界面状态 |
-| 主机后端 | **Python** | Python 3.10+；由 `uv.lock` 锁定 | tools/plugins/permissions/persistence 适配器 |
-| 主机 RPC | authenticated local gRPC | `packages/host-protocol` 中的 Protobuf 契约 | Electron 主 ↔ Python Host |
+| 主机后端 | **Python**（默认）/ **Node**（可选启用） | Python 3.10+（`uv.lock`）；Node `utilityProcess`（`apps/node-host`，ADR 0349） | tools/plugins/permissions/persistence 适配器 |
+| 主机 RPC | authenticated local gRPC | `packages/host-protocol` 中的 Protobuf 契约（`grpcio` / `@grpc/grpc-js`） | Electron 主 ↔ Local Host |
 | Agent engine | `@earendil-works/pi-agent-core` | 1.9.0 | agent loop |
 | Model API | `@earendil-works/pi-ai` | 1.9.0 | provider adapters, OAuth, and stream handling |
 | Model catalog | models.dev + Pi Providers/Models | bundled models.dev + pinned Pi 1.9.0 | models.dev chat metadata; Pi account IDs, wire capabilities, and typed operations |
@@ -26,7 +26,7 @@
 > [pi 运行时依赖边界](06-pi-runtime-dependency-boundary.md)。
 
 | Node 运行时 | Node.js | `>= 22.19` | 圆周率要求 |
-| 数据库 | SQLite | Python Host 通过 `sqlite3` | sessions/settings |
+| 数据库 | SQLite | Python `sqlite3` / Node `node:sqlite`（v21） | sessions/settings |
 | 包装 | 电子制造商 | 稳定 | macOS arm64、Intel x64 及 Linux x64、arm64 发布通道 |
 | 包管理器 | PNPM | 12.26.0 | JS 单一仓库 |
 | Lint/test | Biome + Vitest + Node tests + pytest | 锁定的工作区工具 | JavaScript 与 Python Host 质量 |
@@ -42,10 +42,13 @@
 
 ## 3. Host 实现
 
-Python Host 是受支持 macOS/Linux 桌面版唯一的本地特权 Host，独占 SQLite、工作区能力、权限、插件和 Host RPC。
-Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其数据导入。当前程序只打开
-`python-host/host.sqlite`；数据根目录下的 `pi.sqlite` 和旧转录会被忽略并保持不变。
-已有 Python Host schema 会原地升级到 v20。
+Python Host 是受支持 macOS/Linux 桌面版默认的本地特权 Host，负责 SQLite、
+工作区能力、权限、插件和 Host RPC；ADR 0349 则提供可选启用的 Node.js
+Local Host（`apps/node-host`，通过 `PI_LOCAL_HOST=node` 选择），运行在独立
+Electron `utilityProcess` 中并通过 `node:sqlite` 与 `@grpc/grpc-js` 复用同一
+gRPC v1 与 SQLite v21 契约。Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其
+数据导入。当前程序只打开 `python-host/host.sqlite`；数据根目录下的
+`pi.sqlite` 和旧转录会被忽略并保持不变。已有 Python Host schema 会原地升级到 v21。
 
 ## 4. 为什么将 pi 保留在 Node/TS 中
 

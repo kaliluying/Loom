@@ -1,8 +1,9 @@
 # 01. MVP 里程碑
 
 > 历史说明：以下 M0–M6 记录 Python Host 迁移前的实现里程碑。Rust Host
-> 引用及其验收证据仅保留作历史；当前实现只使用 Python Host，当前验收以
-> Python Host 测试和活动 E2E 场景为准。
+> 引用及其验收证据仅保留作历史；当前实现默认使用 Python Host 并提供可选 Node
+> Local Host（ADR 0349），当前验收以 Python Host、HostControl 基线与 Node
+> Host 测试和活动 E2E 场景为准。
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/01-mvp-milestones) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 

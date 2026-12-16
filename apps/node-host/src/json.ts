@@ -2,17 +2,13 @@ import { InvalidArgumentError } from "./errors.js";
 
 const MAX_EVENT_PAYLOAD_BYTES = 4_096;
 
-const NON_STANDARD_JSON_TOKEN = /(^|[:,[\s])(NaN|-?Infinity)(?=$|[,\]}\s])/;
-
-/**
- * Parse JSON while rejecting non-standard numeric constants (NaN/Infinity) even if pre-serialized.
- */
+/** Parse strict JSON, mapping malformed syntax and non-standard tokens to `InvalidArgumentError`. */
 export function parseStrictJson(raw: string): unknown {
-  const parsed: unknown = JSON.parse(raw);
-  if (NON_STANDARD_JSON_TOKEN.test(raw)) {
-    throw new InvalidArgumentError("non-standard JSON constant");
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new InvalidArgumentError("invalid JSON");
   }
-  return parsed;
 }
 
 function escapeNonAscii(jsonText: string): string {
@@ -47,7 +43,12 @@ function sortJsonValue(value: unknown): unknown {
     for (const key of Object.keys(value).sort()) {
       const entry = Object.getOwnPropertyDescriptor(value, key)?.value;
       if (entry !== undefined) {
-        sorted[key] = sortJsonValue(entry);
+        Object.defineProperty(sorted, key, {
+          value: sortJsonValue(entry),
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
       }
     }
     return sorted;
@@ -61,6 +62,13 @@ function sortJsonValue(value: unknown): unknown {
  */
 export function canonicalJsonStringify(value: unknown): string {
   return escapeNonAscii(JSON.stringify(sortJsonValue(value)));
+}
+
+/**
+ * Produce compact sorted-key UTF-8 JSON matching Python's `json.dumps(..., ensure_ascii=False, separators=(",", ":"))`.
+ */
+export function compactJsonStringify(value: unknown): string {
+  return JSON.stringify(sortJsonValue(value));
 }
 
 /**

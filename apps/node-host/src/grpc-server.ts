@@ -138,6 +138,7 @@ async function writeEventWithTimeout(
   call: grpc.ServerWritableStream<unknown, unknown>,
   event: StoredHostEvent,
   timeoutMs: number,
+  registerAbort: (abortFn: () => void) => () => void,
 ): Promise<void> {
   await new Promise<void>((resolveWrite, rejectWrite) => {
     if (call.cancelled || call.destroyed) {
@@ -145,6 +146,7 @@ async function writeEventWithTimeout(
       return;
     }
     let settled = false;
+    let unregisterAbort: () => void = () => {};
     const onError = (err: Error) => {
       if (settled) return;
       settled = true;
@@ -175,12 +177,16 @@ async function writeEventWithTimeout(
     }, timeoutMs);
     const cleanup = () => {
       clearTimeout(timer);
+      unregisterAbort();
       call.off("error", onError);
       call.off("cancelled", onCancelled);
+      call.off("close", onCancelled);
       call.off("drain", onDrain);
     };
+    unregisterAbort = registerAbort(onCancelled);
     call.once("error", onError);
     call.once("cancelled", onCancelled);
+    call.once("close", onCancelled);
 
     const canContinue = call.write(event);
     if (canContinue) {
@@ -191,7 +197,9 @@ async function writeEventWithTimeout(
       }
       return;
     }
-    call.once("drain", onDrain);
+    if (!settled) {
+      call.once("drain", onDrain);
+    }
   });
 }
 
@@ -291,6 +299,7 @@ export async function createHostControlGrpcServer(
 
       let closed = false;
       let wakeResolve: (() => void) | null = null;
+      const writeAborters = new Set<() => void>();
       const wakeUp = () => {
         if (wakeResolve) {
           const resolve = wakeResolve;
@@ -301,7 +310,14 @@ export async function createHostControlGrpcServer(
       const unsubscribeStore = options.store.subscribeSessionEvents(sessionId, wakeUp);
       const abortStream = () => {
         closed = true;
+        for (const cancelWrite of [...writeAborters]) {
+          cancelWrite();
+        }
         wakeUp();
+      };
+      const registerWriteAbort = (abortFn: () => void) => {
+        writeAborters.add(abortFn);
+        return () => writeAborters.delete(abortFn);
       };
       activeStreamAborters.add(abortStream);
       call.once("cancelled", abortStream);
@@ -334,7 +350,7 @@ export async function createHostControlGrpcServer(
         while (!closed && !call.cancelled) {
           for (const event of batch) {
             if (closed || call.cancelled) break;
-            await writeEventWithTimeout(call, event, EVENT_WRITE_TIMEOUT_MS);
+            await writeEventWithTimeout(call, event, EVENT_WRITE_TIMEOUT_MS, registerWriteAbort);
             revision = event.revision;
           }
           if (closed || call.cancelled) break;

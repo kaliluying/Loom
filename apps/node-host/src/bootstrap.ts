@@ -189,10 +189,15 @@ export async function runNodeHostCli(argv: string[]): Promise<void> {
     process.off("SIGTERM", onSignal);
     process.off("SIGINT", onSignal);
     parentPort?.off("message", onParentMessage);
+    let exitCode = 0;
     try {
       await host.stop();
+    } catch (error) {
+      exitCode = 1;
+      const detail = error instanceof Error ? error.stack ?? error.message : String(error);
+      process.stderr.write(`Node Host shutdown error: ${detail}\n`);
     } finally {
-      process.exit(0);
+      process.exit(exitCode);
     }
   };
   const onSignal = () => {

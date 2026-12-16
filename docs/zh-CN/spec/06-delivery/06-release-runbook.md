@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/06-release-runbook) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包捆绑 Python Host，Rust Host 已彻底退役。
+> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包默认捆绑 Python Host，同时依据 ADR 0349 内置可选 Node Local Host `utilityProcess` 入口；Rust Host 已彻底退役。
 
 > 范围：macOS arm64、Intel x64 和 Linux x64 及 arm64 的 D126/D285/D603 标记工件，
 > 包括 Linux 系统 Electron ASAR 资产；
@@ -57,12 +57,12 @@ Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
   Chromium 主进程与 `ELECTRON_RUN_AS_NODE` 的 agent sidecar；否则主进程的
   Test Provider 能过，但 sidecar 走局域网请求会以 `EHOSTUNREACH` 失败
   （issue #573）。
-- `Resources/python-host/` — 捆绑的 Python Host 运行时和包。本地 Desktop 持久化通过该已认证的 gRPC 服务运行。
+- `Resources/python-host/` — 捆绑的默认 Python Host 运行时和包。本地 Desktop 持久化默认通过该已认证的 gRPC 服务运行。
 - `Resources/agent-runtime/` — 捆绑的 sidecar，执行
   `ELECTRON_RUN_AS_NODE=1`（未发货单独的 Node）。
 - `Resources/licenses/` — 通知必须在以下情况下保持可分发：
   相应依赖项的仅构建源树被修剪。
-- `Resources/app.asar` — Electron Main、preload、渲染器输出以及仅
+- `Resources/app.asar` — Electron Main、preload、依据 ADR 0349 可选启用的 Node Local Host `utilityProcess` 入口、渲染器输出以及仅
   运行时解析的生产模块。 Renderer 库已存在
   在 Vite 输出中，并且不会再次复制为原始包树。
 - Chromium 语言环境包适用于英语、简体中文、繁体中文和土耳其语。产品目录

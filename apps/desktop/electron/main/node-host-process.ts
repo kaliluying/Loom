@@ -152,15 +152,19 @@ function waitForChildExit(
   if (getExited()) return Promise.resolve();
   return new Promise<void>((resolveWait) => {
     let settled = false;
+    let unsubscribe: () => void = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
     const finish = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       unsubscribe();
       resolveWait();
     };
-    const unsubscribe = subscribeExit(() => finish());
-    const timer = setTimeout(finish, timeoutMs);
+
+    timer = setTimeout(finish, timeoutMs);
+    unsubscribe = subscribeExit(() => finish());
     if (getExited()) finish();
   });
 }
@@ -169,15 +173,37 @@ function waitForNodeHostReady(
   child: NodeHostUtilityChild,
   timeoutMs: number,
   getStderr: () => string,
+  getExited: () => { exited: boolean; code: number | null },
 ): Promise<void> {
+  const initialState = getExited();
+  if (initialState.exited) {
+    const tail = getStderr().trim();
+    return Promise.reject(
+      new Error(
+        `Node Host exited before becoming ready (code=${initialState.code})${tail ? `: ${tail}` : ""}`,
+      ),
+    );
+  }
+
   return new Promise<void>((resolveReady, rejectReady) => {
     let settled = false;
     let buffer = "";
+    let unsubMessage: () => void = () => {};
+    let unsubExit: () => void = () => {};
+    let unsubError: () => void = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const onStdout = (chunk: string | Buffer) => {
+      buffer = (buffer + chunk.toString()).slice(-512);
+      if (READY_SIGNAL_PATTERN.test(buffer)) {
+        finish();
+      }
+    };
 
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       unsubMessage();
       unsubExit();
       unsubError();
@@ -187,14 +213,7 @@ function waitForNodeHostReady(
       else resolveReady();
     };
 
-    const onStdout = (chunk: string | Buffer) => {
-      buffer = (buffer + chunk.toString()).slice(-512);
-      if (READY_SIGNAL_PATTERN.test(buffer)) {
-        finish();
-      }
-    };
-
-    const unsubMessage = child.onMessage((message) => {
+    unsubMessage = child.onMessage((message) => {
       if (
         message &&
         typeof message === "object" &&
@@ -204,7 +223,7 @@ function waitForNodeHostReady(
       }
     });
 
-    const unsubExit = child.onExit((code) => {
+    unsubExit = child.onExit((code) => {
       const tail = getStderr().trim();
       finish(
         new Error(
@@ -213,13 +232,13 @@ function waitForNodeHostReady(
       );
     });
 
-    const unsubError = child.onError((detail) => {
+    unsubError = child.onError((detail) => {
       finish(new Error(`Node Host utilityProcess error: ${detail}`));
     });
 
     child.stdout?.on("data", onStdout);
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       const tail = getStderr().trim();
       finish(
         new Error(
@@ -237,9 +256,12 @@ export class NodeHostProcess implements LocalHostProcess {
   private child: NodeHostUtilityChild | null = null;
   private childPid: number | undefined;
   private exited = false;
+  private lastExitCode: number | null = null;
   private exitUnsub: (() => void) | null = null;
   private errorUnsub: (() => void) | null = null;
+  private stderrUnsub: (() => void) | null = null;
   private client: PythonHostClient | null = null;
+  private startPromise: Promise<PythonHostClient> | null = null;
   private disposing = false;
   private readonly exitHandlers = new Set<ProcessExitHandler>();
   private readonly options: NodeHostProcessOptions;
@@ -278,14 +300,42 @@ export class NodeHostProcess implements LocalHostProcess {
     }
   }
 
-  async start(): Promise<PythonHostClient> {
-    if (this.client?.isAvailable() && !this.exited) return this.client;
+  private detachChildListeners(): void {
+    this.exitUnsub?.();
+    this.exitUnsub = null;
+    this.errorUnsub?.();
+    this.errorUnsub = null;
+    this.stderrUnsub?.();
+    this.stderrUnsub = null;
+  }
+
+  start(): Promise<PythonHostClient> {
+    if (this.client?.isAvailable() && !this.exited) {
+      return Promise.resolve(this.client);
+    }
+    if (this.startPromise) {
+      return this.startPromise;
+    }
+
+    const activeStart = this.performStart().finally(() => {
+      if (this.startPromise === activeStart) {
+        this.startPromise = null;
+      }
+    });
+    this.startPromise = activeStart;
+    return activeStart;
+  }
+
+  private async performStart(): Promise<PythonHostClient> {
     if (process.platform === "win32") {
       throw new Error("The local Node Host supports macOS and Linux only.");
     }
 
     this.disposing = false;
     this.exited = false;
+    this.lastExitCode = null;
+    this.detachChildListeners();
+
     const entryPath = resolveNodeHostEntry(this.options.entryPath);
     const protoPath = resolveNodeHostProtoPath(this.options.protoPath);
     const runtimeDir = join(this.options.dataDir, "python-host");
@@ -312,11 +362,16 @@ export class NodeHostProcess implements LocalHostProcess {
     this.child = child;
     this.childPid = child.pid;
     let stderrTail = "";
+    const onStderrData = (chunk: string | Buffer) => {
+      const text = chunk.toString();
+      stderrTail = (stderrTail + text).slice(-8_000);
+      this.options.onStderr?.(text);
+    };
     child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-8_000);
-      this.options.onStderr?.(chunk);
-    });
+    child.stderr?.on("data", onStderrData);
+    this.stderrUnsub = () => {
+      child.stderr?.off("data", onStderrData);
+    };
 
     this.errorUnsub = child.onError((detail) => {
       stderrTail = (stderrTail + `\n${detail}`).slice(-8_000);
@@ -325,9 +380,11 @@ export class NodeHostProcess implements LocalHostProcess {
 
     this.exitUnsub = child.onExit((code) => {
       this.exited = true;
+      this.lastExitCode = code;
       const client = this.client;
       this.client = null;
       client?.close();
+      this.detachChildListeners();
       const info = { code, signal: null, intentional: this.disposing };
       if (!this.disposing) this.options.onExit?.(code, null);
       for (const handler of this.exitHandlers) {
@@ -339,24 +396,44 @@ export class NodeHostProcess implements LocalHostProcess {
       }
     });
 
-    const readyPromise = waitForNodeHostReady(
-      child,
-      this.options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
-      () => stderrTail,
-    );
-    child.postMessage({ type: "bootstrap", authToken });
-
-    const client = new PythonHostClient({
-      socketPath,
-      authToken,
-      protoPath,
-      connectTimeoutMs: 10_000,
-    });
+    let client: PythonHostClient | null = null;
     try {
+      if (this.disposing) {
+        throw new Error("Node Host startup aborted by dispose()");
+      }
+
+      const readyPromise = waitForNodeHostReady(
+        child,
+        this.options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
+        () => stderrTail,
+        () => ({ exited: this.exited, code: this.lastExitCode }),
+      );
+      readyPromise.catch(() => {});
+
+      child.postMessage({ type: "bootstrap", authToken });
+
+      client = new PythonHostClient({
+        socketPath,
+        authToken,
+        protoPath,
+        connectTimeoutMs: 10_000,
+      });
+
       await readyPromise;
+      if (this.disposing) {
+        throw new Error("Node Host startup aborted by dispose()");
+      }
       this.childPid = child.pid ?? this.childPid;
+
       await client.connect();
+      if (this.disposing) {
+        throw new Error("Node Host startup aborted by dispose()");
+      }
+
       const handshake = await client.handshake("electron-main", "loom-node-host");
+      if (this.disposing) {
+        throw new Error("Node Host startup aborted by dispose()");
+      }
       if (handshake.protocolVersion !== 1) {
         throw new Error(`Unexpected Node Host protocol version: ${handshake.protocolVersion}`);
       }
@@ -369,7 +446,7 @@ export class NodeHostProcess implements LocalHostProcess {
       this.client = client;
       return client;
     } catch (error) {
-      client.close();
+      client?.close();
       await this.dispose();
       throw error;
     }
@@ -386,10 +463,7 @@ export class NodeHostProcess implements LocalHostProcess {
     this.child = null;
 
     if (!child || this.exited) {
-      this.exitUnsub?.();
-      this.exitUnsub = null;
-      this.errorUnsub?.();
-      this.errorUnsub = null;
+      this.detachChildListeners();
       return;
     }
 
@@ -400,19 +474,16 @@ export class NodeHostProcess implements LocalHostProcess {
     }
     child.kill();
 
-    await waitForChildExit(() => this.exited, child.onExit, 2_000);
+    await waitForChildExit(() => this.exited, (listener) => child.onExit(listener), 2_000);
     if (!this.exited && pid) {
       try {
         process.kill(pid, "SIGKILL");
       } catch {
         // Process already exited.
       }
-      await waitForChildExit(() => this.exited, child.onExit, 500);
+      await waitForChildExit(() => this.exited, (listener) => child.onExit(listener), 500);
     }
 
-    this.exitUnsub?.();
-    this.exitUnsub = null;
-    this.errorUnsub?.();
-    this.errorUnsub = null;
+    this.detachChildListeners();
   }
 }

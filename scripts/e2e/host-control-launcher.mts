@@ -118,11 +118,12 @@ type ReadySignalChild = {
 function waitForReadySignal(
   child: ReadySignalChild,
   timeoutMs: number,
+  label: string,
   readStderr: () => string,
 ): Promise<void> {
   const { stdout } = child;
   if (!stdout) {
-    return Promise.reject(new Error("Python Host stdout pipe is unavailable during startup"));
+    return Promise.reject(new Error(`${label} stdout pipe is unavailable during startup`));
   }
 
   return new Promise<void>((resolveReady, rejectReady) => {
@@ -152,7 +153,7 @@ function waitForReadySignal(
       cleanup();
       rejectReady(
         new Error(
-          `Python Host exited before READY signal (code=${code}, signal=${signal}): ${readStderr()}`,
+          `${label} exited before READY signal (code=${code}, signal=${signal}): ${readStderr()}`,
         ),
       );
     };
@@ -162,7 +163,7 @@ function waitForReadySignal(
       settled = true;
       cleanup();
       rejectReady(
-        new Error(`Timed out waiting ${timeoutMs}ms for Python Host READY signal: ${readStderr()}`),
+        new Error(`Timed out waiting ${timeoutMs}ms for ${label} READY signal: ${readStderr()}`),
       );
     }, timeoutMs);
 
@@ -179,6 +180,7 @@ function createProcessHostLauncher(spec: {
   cwd: string;
   protoPath: string;
   extraArgs?: string[];
+  extraBaseEnv?: Record<string, string>;
 }): HostLauncher {
   return {
     name: spec.name,
@@ -198,6 +200,7 @@ function createProcessHostLauncher(spec: {
             PATH: process.env.PATH,
             HOME: process.env.HOME,
             LANG: "en_US.UTF-8",
+            ...spec.extraBaseEnv,
             ...launchOptions.extraEnv,
           },
         },
@@ -217,7 +220,7 @@ function createProcessHostLauncher(spec: {
         child.once("close", (code, signal) => resolveExit({ code, signal }));
       });
 
-      const ready = waitForReadySignal(child, READY_SIGNAL_TIMEOUT_MS, () => stderr);
+      const ready = waitForReadySignal(child, READY_SIGNAL_TIMEOUT_MS, spec.label, () => stderr);
       ready.catch(() => {});
       child.stdin.end(`${authToken}\n`);
 
@@ -245,8 +248,10 @@ function createProcessHostLauncher(spec: {
       };
 
       try {
+        const connectPromise = ready.then(() => client.connect());
+        connectPromise.catch(() => {});
         await Promise.race([
-          ready.then(() => client.connect()),
+          connectPromise,
           closed.then(({ error, code, signal }) => {
             throw new Error(
               `${spec.label} exited during startup (code=${code}, signal=${signal}): ${error?.message ?? stderr}`,
@@ -328,6 +333,7 @@ export function createNodeHostLauncher(config: NodeHostLauncherConfig = {}): Hos
     "HostControl protobuf schema",
   );
 
+  const runningUnderElectron = Boolean(process.versions.electron) && !config.nodeBin;
   return createProcessHostLauncher({
     name: "node",
     label: "Node Host",
@@ -336,6 +342,7 @@ export function createNodeHostLauncher(config: NodeHostLauncherConfig = {}): Hos
     cwd: dirname(entryPath),
     protoPath,
     extraArgs: ["--proto", protoPath],
+    ...(runningUnderElectron ? { extraBaseEnv: { ELECTRON_RUN_AS_NODE: "1" } } : {}),
   });
 }
 

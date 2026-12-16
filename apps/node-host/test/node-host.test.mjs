@@ -26,6 +26,7 @@ import {
   SCHEMA_VERSION,
   startNodeHostServer,
 } from "../dist/index.js";
+import { acquireFileLock } from "../dist/locks.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
@@ -422,10 +423,133 @@ test("unsafe endpoint guards, live lock contention, incompatible DB preservation
 
     // 4. Stale socket with ECONNREFUSED is reclaimed safely
     const staleSock = join(privSockDir, "stale.sock");
-    const dummy = createNetServer();
-    await new Promise((done) => dummy.listen(staleSock, done));
-    // Close without unlinking (simulate crashed server by unlinking nothing manually? net.Server.close unlinks; create a raw socket or leave?)
-    await new Promise((done) => dummy.close(done));
+    const staleCreator = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const net = require("node:net");
+const srv = net.createServer();
+srv.listen(process.argv[1], () => { process.stdout.write("READY\\n"); });`,
+        staleSock,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await new Promise((resolveBound, rejectBound) => {
+      let out = "";
+      staleCreator.stdout.on("data", (d) => {
+        out += d.toString();
+        if (out.includes("READY")) resolveBound();
+      });
+      staleCreator.once("error", rejectBound);
+      staleCreator.once("close", (code) => {
+        if (!out.includes("READY")) rejectBound(new Error(`staleCreator exited ${code}`));
+      });
+    });
+    staleCreator.kill("SIGKILL");
+    await new Promise((done) => staleCreator.once("close", done));
+    assert.equal(lstatSync(staleSock).isSocket(), true);
+
+    const staleHost = await startNodeHostServer({
+      socketPath: staleSock,
+      dbPath: join(privSockDir, "stale.sqlite"),
+      authToken: token,
+      protoPath: PROTO_PATH,
+    });
+    const staleClient = createRawHostClient(staleSock);
+    try {
+      const health = await callRpc(staleClient, "Health", {}, authMeta(token));
+      assert.equal(health.status, "SERVING");
+    } finally {
+      staleClient.close();
+      await staleHost.stop();
+    }
+    assert.equal(existsSync(staleSock), false);
+
+    // 4b. Live listening socket collision without .lock fails without creating DB
+    const liveSock = join(privSockDir, "live.sock");
+    const liveServer = createNetServer();
+    await new Promise((done) => liveServer.listen(liveSock, done));
+    try {
+      await assert.rejects(
+        startNodeHostServer({
+          socketPath: liveSock,
+          dbPath: join(privSockDir, "live.sqlite"),
+          authToken: token,
+          protoPath: PROTO_PATH,
+        }),
+        /already running/,
+      );
+      assert.equal(existsSync(join(privSockDir, "live.sqlite")), false);
+    } finally {
+      await new Promise((done) => liveServer.close(done));
+    }
+
+    // 4c. Symlinked lockfiles, symlinked .artifacts, and canonical --db lock guards
+    const lockTarget = join(privSockDir, "lock-target");
+    writeFileSync(lockTarget, "keep-lock", "utf8");
+    const symSockLock = join(privSockDir, "symlock.sock");
+    symlinkSync(lockTarget, `${symSockLock}.lock`);
+    await assert.rejects(
+      startNodeHostServer({
+        socketPath: symSockLock,
+        dbPath: join(privSockDir, "symlock.sqlite"),
+        authToken: token,
+        protoPath: PROTO_PATH,
+      }),
+    );
+    assert.equal(readFileSync(lockTarget, "utf8"), "keep-lock");
+
+    const symDbPath = join(privSockDir, "symdb.sqlite");
+    symlinkSync(lockTarget, `${symDbPath}.lock`);
+    await assert.rejects(
+      startNodeHostServer({
+        socketPath: join(privSockDir, "symdb-ep.sock"),
+        dbPath: symDbPath,
+        authToken: token,
+        protoPath: PROTO_PATH,
+      }),
+    );
+    assert.equal(readFileSync(lockTarget, "utf8"), "keep-lock");
+    assert.equal(existsSync(symDbPath), false);
+
+    const symArtifactsDb = join(privSockDir, "sym-art.sqlite");
+    const preArtStore = new NodeHostStore(symArtifactsDb);
+    preArtStore.db.exec(
+      "INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms) VALUES ('sess_art', '', 'Keep', 'active', 1, 1);",
+    );
+    preArtStore.close();
+    rmSync(`${symArtifactsDb}.artifacts`, { recursive: true, force: true });
+    const artTargetDir = join(privSockDir, "art-target-dir");
+    mkdirSync(artTargetDir, { mode: 0o700 });
+    symlinkSync(artTargetDir, `${symArtifactsDb}.artifacts`);
+    assert.throws(() => new NodeHostStore(symArtifactsDb), /symlink/);
+    const checkArtDb = new DatabaseSync(symArtifactsDb);
+    assert.equal(checkArtDb.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);
+    assert.equal(checkArtDb.prepare("SELECT title FROM sessions WHERE id = 'sess_art'").get().title, "Keep");
+    checkArtDb.close();
+
+    const realDbDir = join(dir, "real-db-dir");
+    mkdirSync(realDbDir, { mode: 0o700 });
+    const symDbDir = join(dir, "sym-db-dir");
+    symlinkSync(realDbDir, symDbDir);
+    const canonHost = await startNodeHostServer({
+      socketPath: join(privSockDir, "canon-a.sock"),
+      dbPath: join(symDbDir, "canon.sqlite"),
+      authToken: token,
+      protoPath: PROTO_PATH,
+    });
+    try {
+      await assert.rejects(
+        startNodeHostServer({
+          socketPath: join(privSockDir, "canon-b.sock"),
+          dbPath: join(realDbDir, "canon.sqlite"),
+          authToken: token,
+          protoPath: PROTO_PATH,
+        }),
+      );
+    } finally {
+      await canonHost.stop();
+    }
 
     // 5. Bidirectional Python <-> Node flock contention
     if (pyAvailable) {
@@ -668,6 +792,333 @@ test("Node Host v21 SQLite DB and SHA-256 idempotency hash interop directly with
     nodeClient2.close();
     await nodeHost2.stop();
     if (existsSync(socketPath)) unlinkSync(socketPath);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("JSON hardening, INVALID_ARGUMENT error mapping, concurrent stop, and Linux flock helper safety", async () => {
+  const dir = makeTempDir("nh-json-lock-");
+  const token = randomBytes(32).toString("hex");
+  const socketPath = join(dir, "host.sock");
+  const dbPath = join(dir, "host.sqlite");
+
+  const host = await startNodeHostServer({
+    socketPath,
+    dbPath,
+    authToken: token,
+    protoPath: PROTO_PATH,
+  });
+  const client = createRawHostClient(socketPath);
+  const meta = authMeta(token);
+
+  try {
+    // Valid JSON strings containing literal "NaN"/"Infinity"/"__proto__" succeed and do not pollute Object.prototype.
+    const validNoteConfig = JSON.stringify({
+      providerId: "Fix NaN and to Infinity safely",
+      thinkingLevel: "low",
+      ["__proto__"]: { polluted: true },
+    });
+    const okSession = await callRpc(
+      client,
+      "CreateSession",
+      {
+        projectRoot: "",
+        title: "JSON Safety",
+        configurationJson: validNoteConfig,
+      },
+      meta,
+    );
+    assert.ok(okSession.id.startsWith("sess_"));
+    assert.equal(Object.prototype.polluted, undefined);
+
+    // Malformed JSON maps to INVALID_ARGUMENT (3), not INTERNAL (13).
+    await assert.rejects(
+      callRpc(
+        client,
+        "CreateSession",
+        { projectRoot: "", title: "Bad JSON", configurationJson: "{bad" },
+        meta,
+      ),
+      (err) => err.code === grpc.status.INVALID_ARGUMENT,
+    );
+
+    await assert.rejects(
+      callRpc(
+        client,
+        "ExecuteDesktopRpc",
+        { method: "settings.get", paramsJson: "{bad" },
+        meta,
+      ),
+      (err) => err.code === grpc.status.INVALID_ARGUMENT,
+    );
+
+    await assert.rejects(
+      callRpc(
+        client,
+        "ExecuteDesktopRpc",
+        { method: "settings.get", paramsJson: "{}" },
+        meta,
+      ),
+      (err) => err.code === grpc.status.UNIMPLEMENTED,
+    );
+
+    // Concurrent idempotent stop resolves cleanly once and removes owned socket.
+    client.close();
+    await Promise.all([host.stop(), host.stop()]);
+    assert.equal(existsSync(socketPath), false);
+
+    // Linux flock helper failure & early-exit EPIPE safety.
+    const failHelper = join(dir, "fail-flock.sh");
+    writeFileSync(failHelper, "#!/bin/sh\necho 'custom lock failure' >&2\nexit 2\n", { mode: 0o755 });
+    chmodSync(failHelper, 0o755);
+    await assert.rejects(
+      acquireFileLock(join(dir, "fail.lock"), { linuxHelperCommand: failHelper }),
+      /custom lock failure/,
+    );
+
+    const earlyExitHelper = join(dir, "early-flock.sh");
+    writeFileSync(earlyExitHelper, "#!/bin/sh\nprintf 'LOCKED\\n'\nexit 0\n", { mode: 0o755 });
+    chmodSync(earlyExitHelper, 0o755);
+    const held = await acquireFileLock(join(dir, "early.lock"), {
+      linuxHelperCommand: earlyExitHelper,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    await held.release();
+  } finally {
+    client.close();
+    await host.stop().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("GetSession window projection, compactions formatting, global 16-stream cap, and shutdown abort", async () => {
+  const dir = makeTempDir("nh-window-");
+  const token = randomBytes(32).toString("hex");
+  const socketPath = join(dir, "host.sock");
+  const dbPath = join(dir, "host.sqlite");
+
+  // Initialize fresh v21 schema first, then seed turns, messages, and compactions directly.
+  const seedStore = new NodeHostStore(dbPath);
+  seedStore.close();
+
+  const seedDb = new DatabaseSync(dbPath);
+  const longP = "P".repeat(120);
+  const longU = "U".repeat(120);
+  const longF = "F".repeat(120);
+  const longT = "T".repeat(120);
+  const longA = "A".repeat(120);
+  const longB = "B".repeat(120);
+  const longE = "E".repeat(120);
+  const longR = "R".repeat(120);
+
+  seedDb.exec(`
+    INSERT INTO sessions(id, project_root, title, status, created_at_ms, updated_at_ms)
+    VALUES
+      ('sess_win', '', 'Windowed Session', 'active', 1000, 2000),
+      ('sess_1', '', 'S1', 'active', 1001, 1001),
+      ('sess_2', '', 'S2', 'active', 1002, 1002),
+      ('sess_3', '', 'S3', 'active', 1003, 1003),
+      ('sess_4', '', 'S4', 'active', 1004, 1004),
+      ('sess_huge', '', 'Huge Session', 'active', 1005, 1005);
+
+    INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
+    VALUES
+      ('turn_win', 'sess_win', 1, 'agent-runtime', 'l_win', 9999999999999, 'completed', 1000, 1500),
+      ('turn_huge', 'sess_huge', 1, 'agent-runtime', 'l_huge', 9999999999999, 'completed', 1005, 1505);
+  `);
+
+  const insertMsg = seedDb.prepare(
+    "INSERT INTO turn_messages(turn_id, sequence, message_id, message_json) VALUES (?, ?, ?, ?)",
+  );
+  insertMsg.run("turn_win", 0, "m_parent", JSON.stringify({ id: "m_parent", role: "tool", toolCallId: "tc_parent", content: longP }));
+  insertMsg.run("turn_win", 1, "m_1", JSON.stringify({ id: "m_1", role: "user", content: longU }));
+  insertMsg.run("turn_win", 2, "m_focus", JSON.stringify({
+    id: "m_focus",
+    role: "assistant",
+    parentToolCallId: "tc_parent",
+    content: longF,
+    thinking: longT,
+    attachments: [{ name: longA }],
+  }));
+  insertMsg.run("turn_win", 3, "m_3", JSON.stringify({ id: "m_3", role: "assistant", content: longB, error: { code: "E_TEST", message: longE } }));
+  insertMsg.run("turn_win", 4, "m_4", JSON.stringify({ id: "m_4", role: "tool", toolResult: { data: longR } }));
+  insertMsg.run("turn_huge", 0, "m_huge", JSON.stringify({ id: "m_huge", role: "user", content: "H".repeat(4 * 1024 * 1024 + 4096) }));
+
+  seedDb.prepare(
+    `INSERT INTO session_compactions(
+       id, session_id, sequence, summary, through_message_id, tokens_before,
+       created_at_ms, first_kept_message_id, usage_json, retained_tail_json,
+       details_json, provider_id, model_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "cmp_1",
+    "sess_win",
+    0,
+    "Compaction " + "S".repeat(80),
+    "m_1",
+    4200,
+    1_700_000_000_000,
+    "m_focus",
+    JSON.stringify({ input: 10 }),
+    JSON.stringify(["tail"]),
+    JSON.stringify({ kind: "manual" }),
+    null,
+    "gpt-test",
+  );
+  seedDb.close();
+
+  const host = await startNodeHostServer({
+    socketPath,
+    dbPath,
+    authToken: token,
+    protoPath: PROTO_PATH,
+  });
+  const client = createRawHostClient(socketPath);
+  const meta = authMeta(token);
+
+  try {
+    // 1. Full GetSession (no window): compactions include usage/retainedTail + UTC ISO createdAt without nulls.
+    const full = await callRpc(client, "GetSession", { sessionId: "sess_win" }, meta);
+    assert.equal(full.messagesJson.length, 5);
+    assert.equal(full.activeTurnId, "");
+    assert.equal(full.activeTurnStatus, "");
+    const fullCmp = JSON.parse(full.compactionsJson[0]);
+    assert.equal(fullCmp.createdAt, "2023-11-14T22:13:20.000Z");
+    assert.equal("providerId" in fullCmp, false);
+    assert.deepEqual(fullCmp.usage, { input: 10 });
+    assert.deepEqual(fullCmp.retainedTail, ["tail"]);
+
+    // 2. Window messageBefore slice.
+    const beforeWin = await callRpc(
+      client,
+      "GetSession",
+      {
+        sessionId: "sess_win",
+        window: { messageBefore: 4, messageLimit: 2, contentLimit: 30 },
+      },
+      meta,
+    );
+    assert.equal(beforeWin.messageCount, 5);
+    assert.equal(beforeWin.messageStart, 2);
+    assert.equal(beforeWin.messageEnd, 4);
+    assert.equal(beforeWin.hasMoreBefore, true);
+    assert.equal(beforeWin.hasMoreAfter, true);
+    assert.equal(beforeWin.messagesJson.length, 2);
+    const slicedCmp = JSON.parse(beforeWin.compactionsJson[0]);
+    assert.equal("usage" in slicedCmp, false);
+    assert.equal("retainedTail" in slicedCmp, false);
+    assert.ok(slicedCmp.summary.endsWith("… [truncated]"));
+
+    // 3. Window messageAround preserves focused user/assistant text and sets navigationParentJson.
+    const aroundWin = await callRpc(
+      client,
+      "GetSession",
+      {
+        sessionId: "sess_win",
+        window: { messageAround: "m_focus", messageLimit: 3, contentLimit: 40 },
+      },
+      meta,
+    );
+    assert.equal(aroundWin.messageStart, 1);
+    assert.equal(aroundWin.messageEnd, 4);
+    assert.equal(aroundWin.hasMoreBefore, true);
+    assert.equal(aroundWin.hasMoreAfter, true);
+    const aroundMsgs = aroundWin.messagesJson.map((raw) => JSON.parse(raw));
+    assert.ok(aroundMsgs[0].content.endsWith("… [truncated]"));
+    assert.equal(aroundMsgs[1].content, longF);
+    assert.equal(aroundMsgs[1].thinking, longT);
+    assert.equal("attachments" in aroundMsgs[1], false);
+    assert.ok(aroundMsgs[2].content.endsWith("… [truncated]"));
+    const navParent = JSON.parse(aroundWin.navigationParentJson);
+    assert.equal(navParent.toolCallId, "tc_parent");
+    assert.ok(navParent.content.endsWith("… [truncated]"));
+
+    // 4. Missing messageAround target returns empty Session metadata.
+    const missingAround = await callRpc(
+      client,
+      "GetSession",
+      {
+        sessionId: "sess_win",
+        window: { messageAround: "does-not-exist", messageLimit: 3 },
+      },
+      meta,
+    );
+    assert.equal(missingAround.id, "");
+    assert.equal(missingAround.messageCount, 0);
+    assert.deepEqual(missingAround.messagesJson, []);
+
+    // 5. Focused > 4 MiB message rejects with RESOURCE_EXHAUSTED (8).
+    await assert.rejects(
+      callRpc(
+        client,
+        "GetSession",
+        {
+          sessionId: "sess_huge",
+          window: { messageAround: "m_huge", messageLimit: 3, contentLimit: 40 },
+        },
+        meta,
+      ),
+      (err) => err.code === grpc.status.RESOURCE_EXHAUSTED,
+    );
+
+    // 6. Global MAX_SUBSCRIPTIONS = 16 across 5 sessions + immediate abort on host.stop().
+    const activeStreams = [];
+    for (const sid of ["sess_1", "sess_2", "sess_3", "sess_4"]) {
+      for (let i = 0; i < 4; i += 1) {
+        const s = client.SubscribeEvents({ sessionId: sid, afterRevision: 0 }, meta);
+        s.on("error", () => {});
+        await new Promise((resolveAdmit, rejectAdmit) => {
+          s.once("metadata", resolveAdmit);
+          s.once("error", rejectAdmit);
+        });
+        activeStreams.push(s);
+      }
+    }
+    const seventeenth = client.SubscribeEvents({ sessionId: "sess_win", afterRevision: 0 }, meta);
+    await assert.rejects(
+      new Promise((_, rejectSeventeenth) => {
+        seventeenth.once("error", rejectSeventeenth);
+      }),
+      (err) => err.code === grpc.status.RESOURCE_EXHAUSTED,
+    );
+
+    activeStreams[0].cancel();
+    let admittedOnWin = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const candidate = client.SubscribeEvents({ sessionId: "sess_win", afterRevision: 0 }, meta);
+      const outcome = await new Promise((resolveAttempt) => {
+        candidate.once("metadata", () => resolveAttempt({ ok: true }));
+        candidate.once("error", (err) => resolveAttempt({ ok: false, err }));
+      });
+      if (outcome.ok) {
+        admittedOnWin = candidate;
+        break;
+      }
+      if (outcome.err?.code !== grpc.status.RESOURCE_EXHAUSTED) {
+        throw outcome.err;
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(admittedOnWin, "cancelling 1 of 16 streams frees a global subscription slot");
+
+    let streamEnded = false;
+    const endedPromise = new Promise((resolveEnd) => {
+      const done = () => {
+        if (streamEnded) return;
+        streamEnded = true;
+        resolveEnd();
+      };
+      admittedOnWin.once("end", done);
+      admittedOnWin.once("close", done);
+      admittedOnWin.once("error", done);
+    });
+    admittedOnWin.resume();
+    await host.stop();
+    await endedPromise;
+    assert.equal(streamEnded, true);
+  } finally {
+    client.close();
+    await host.stop().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }
 });

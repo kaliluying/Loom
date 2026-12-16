@@ -1,5 +1,6 @@
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import { projectSessionWindow, querySessionTranscriptWindow } from "./session-window.js";
 import {
   readNullableNumber,
   readNullableString,
@@ -42,6 +43,11 @@ export type ProtoSession = {
   permissionMode: string;
   scheduledRun: boolean;
   worktreeJson: string;
+  messageStart?: number;
+  messageEnd?: number;
+  hasMoreBefore?: boolean;
+  hasMoreAfter?: boolean;
+  navigationParentJson?: string;
   activeTurnId: string;
   activeTurnStatus: string;
   configurationJson: string;
@@ -245,31 +251,48 @@ function readSessionTranscriptJson(
   return messagesJson;
 }
 
-function readSessionCompactionsJson(store: NodeHostStore, sessionId: string): string[] {
+function readSessionCompactionRecords(
+  store: NodeHostStore,
+  sessionId: string,
+  display = false,
+): Array<Record<string, unknown>> {
+  const columns = display
+    ? "id, session_id, summary, through_message_id, tokens_before, created_at_ms, first_kept_message_id, NULL AS usage_json, NULL AS retained_tail_json, details_json, provider_id, model_id"
+    : "*";
   const rows = store.queryAll(
-    "SELECT * FROM session_compactions WHERE session_id = ? ORDER BY sequence ASC",
+    `SELECT ${columns} FROM session_compactions WHERE session_id = ? ORDER BY sequence ASC`,
     sessionId,
   );
   return rows.map((row) => {
-    const usageRaw = readNullableString(row, "usage_json");
-    const retainedRaw = readNullableString(row, "retained_tail_json");
-    const detailsRaw = readNullableString(row, "details_json");
-    return canonicalJsonStringify({
+    const createdAtIso = new Date(readNumber(row, "created_at_ms")).toISOString();
+    const record: Record<string, unknown> = {
       id: readString(row, "id"),
       sessionId: readString(row, "session_id"),
       summary: readString(row, "summary"),
-      firstKeptMessageId: readNullableString(row, "first_kept_message_id"),
       throughMessageId: readString(row, "through_message_id"),
       tokensBefore: readNumber(row, "tokens_before"),
-      usage: usageRaw ? parseStrictJson(usageRaw) : null,
-      retainedTail: retainedRaw ? parseStrictJson(retainedRaw) : null,
-      details: detailsRaw ? parseStrictJson(detailsRaw) : null,
-      providerId: readNullableString(row, "provider_id"),
-      modelId: readNullableString(row, "model_id"),
-      createdAtMs: readNumber(row, "created_at_ms"),
-      sequence: readNumber(row, "sequence"),
-    });
+      createdAt: createdAtIso,
+    };
+    const firstKept = readNullableString(row, "first_kept_message_id");
+    if (firstKept) record.firstKeptMessageId = firstKept;
+    const usageRaw = readNullableString(row, "usage_json");
+    if (usageRaw) record.usage = parseStrictJson(usageRaw);
+    const retainedRaw = readNullableString(row, "retained_tail_json");
+    if (retainedRaw) record.retainedTail = parseStrictJson(retainedRaw);
+    const detailsRaw = readNullableString(row, "details_json");
+    if (detailsRaw) record.details = parseStrictJson(detailsRaw);
+    const providerId = readNullableString(row, "provider_id");
+    if (providerId) record.providerId = providerId;
+    const modelId = readNullableString(row, "model_id");
+    if (modelId) record.modelId = modelId;
+    return record;
   });
+}
+
+function readSessionCompactionsJson(store: NodeHostStore, sessionId: string): string[] {
+  return readSessionCompactionRecords(store, sessionId, false).map((record) =>
+    canonicalJsonStringify(record),
+  );
 }
 
 export function ensureActiveSession(store: NodeHostStore, sessionId: string): void {
@@ -369,28 +392,82 @@ export function getSession(
     } | null;
   },
 ): ProtoSession {
-  const row = readSessionRow(store, input.sessionId);
-  const activeTurn = readActiveTurn(store, input.sessionId);
   if (input.metadataOnly) {
+    const row = readSessionRow(store, input.sessionId);
+    const activeTurn = readActiveTurn(store, input.sessionId);
     return rowToProtoSession(row, [], [], activeTurn);
   }
-  if (input.window) {
-    const around = (input.window.messageAround ?? "").trim();
-    const before = input.window.messageBefore;
-    const limit = input.window.messageLimit ?? 100;
-    const contentLimit = input.window.contentLimit ?? (around ? 65_536 : undefined);
-    if (!limit || contentLimit === 0 || (around && (before !== undefined || input.window.messageLimit === undefined))) {
-      throw new InvalidArgumentError("invalid session history window");
-    }
+  if (!input.window) {
+    const row = readSessionRow(store, input.sessionId);
+    const messagesJson = readSessionTranscriptJson(
+      store,
+      input.sessionId,
+      input.runtimeHistoryTurnId,
+      input.runtimeHistoryUserMessageId,
+    );
+    const compactionsJson = readSessionCompactionsJson(store, input.sessionId);
+    return rowToProtoSession(row, messagesJson, compactionsJson);
   }
-  const messagesJson = readSessionTranscriptJson(
-    store,
-    input.sessionId,
-    input.runtimeHistoryTurnId,
-    input.runtimeHistoryUserMessageId,
-  );
-  const compactionsJson = readSessionCompactionsJson(store, input.sessionId);
-  return rowToProtoSession(row, messagesJson, compactionsJson, activeTurn);
+
+  const around = (input.window.messageAround ?? "").trim();
+  const before = input.window.messageBefore;
+  const limit = input.window.messageLimit ?? 100;
+  const contentLimit = input.window.contentLimit ?? (around ? 65_536 : undefined);
+  if (
+    !limit ||
+    contentLimit === 0 ||
+    (around && (before !== undefined || input.window.messageLimit === undefined))
+  ) {
+    throw new InvalidArgumentError("invalid session history window");
+  }
+
+  return store.withReadTransaction(() => {
+    const row = readSessionRow(store, input.sessionId);
+    const windowResult = querySessionTranscriptWindow(
+      store,
+      input.sessionId,
+      before,
+      around,
+      limit,
+    );
+    if (!windowResult) {
+      return {
+        id: "",
+        projectRoot: "",
+        title: "",
+        status: "",
+        createdAtMs: 0,
+        updatedAtMs: 0,
+        messagesJson: [],
+        messageCount: 0,
+        deletedAtMs: 0,
+        compactionsJson: [],
+        mode: "",
+        permissionMode: "",
+        scheduledRun: false,
+        worktreeJson: "",
+        activeTurnId: "",
+        activeTurnStatus: "",
+        configurationJson: "",
+      };
+    }
+
+    const activeTurn = readActiveTurn(store, input.sessionId);
+    const base = rowToProtoSession(row, [], [], activeTurn);
+    const displayCompactions = readSessionCompactionRecords(store, input.sessionId, true);
+    const projected = projectSessionWindow(base, windowResult, contentLimit, displayCompactions);
+    return {
+      ...base,
+      messagesJson: projected.messagesJson,
+      messageCount: projected.messageCount,
+      compactionsJson: projected.compactionsJson,
+      messageStart: projected.messageStart,
+      messageEnd: projected.messageEnd,
+      hasMoreBefore: projected.hasMoreBefore,
+      hasMoreAfter: projected.hasMoreAfter,
+      navigationParentJson: projected.navigationParentJson,
+    };
+  });
 }
 
 export function listSessions(

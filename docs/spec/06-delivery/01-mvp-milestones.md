@@ -2,9 +2,10 @@
 
 > Historical note: M0–M6 below record the pre-Python Host implementation
 > milestones. Rust Host references and their recorded evidence are retained as
-> history only. The current implementation uses Python Host as the sole local
-> privileged Host; current acceptance is defined in the Python Host tests and
-> the active E2E scenarios.
+> history only. The current implementation keeps Python Host as the default local
+> privileged Host alongside the opt-in Node Local Host (ADR 0349); current
+> acceptance is defined in the Python Host, HostControl baseline, and Node Host
+> tests and active E2E scenarios.
 
 ## Version slices
 

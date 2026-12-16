@@ -3,7 +3,6 @@ import {
   chmodSync,
   closeSync,
   constants,
-  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -77,12 +76,15 @@ async function acquireDarwinFlock(lockPath: string): Promise<HeldFileLock> {
   };
 }
 
-async function acquireLinuxFlock(lockPath: string): Promise<HeldFileLock> {
+async function acquireLinuxFlock(
+  lockPath: string,
+  helperCommand = "flock",
+): Promise<HeldFileLock> {
   const fd = openSync(lockPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
   let child: ReturnType<typeof spawn>;
   try {
     child = spawn(
-      "flock",
+      helperCommand,
       ["-n", "3", "-c", "printf 'LOCKED\\n'; exec cat"],
       {
         stdio: ["pipe", "pipe", "pipe", fd],
@@ -94,17 +96,23 @@ async function acquireLinuxFlock(lockPath: string): Promise<HeldFileLock> {
   }
   closeSync(fd);
 
+  child.stdin?.on("error", () => {
+    // Ignore asynchronous EPIPE when the flock helper exits before or during release().
+  });
+
   let exited = false;
   let stderr = "";
   child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (chunk: string) => {
+  const onStderrData = (chunk: string) => {
     stderr = (stderr + chunk).slice(-2048);
-  });
+  };
+  child.stderr?.on("data", onStderrData);
 
   const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
     (resolveExit) => {
       child.once("close", (code, signal) => {
         exited = true;
+        child.stderr?.off("data", onStderrData);
         resolveExit({ code, signal });
       });
     },
@@ -127,6 +135,7 @@ async function acquireLinuxFlock(lockPath: string): Promise<HeldFileLock> {
     };
     const onError = (error: Error) => {
       cleanup();
+      child.stderr?.off("data", onStderrData);
       rejectLocked(error);
     };
     const onEarlyClose = (code: number | null) => {
@@ -154,6 +163,7 @@ async function acquireLinuxFlock(lockPath: string): Promise<HeldFileLock> {
         await exitPromise;
       } finally {
         clearTimeout(killTimer);
+        child.stderr?.off("data", onStderrData);
       }
     },
   };
@@ -163,11 +173,14 @@ async function acquireLinuxFlock(lockPath: string): Promise<HeldFileLock> {
  * Acquire a non-blocking exclusive advisory flock compatible with Python's `fcntl.flock(LOCK_EX | LOCK_NB)`
  * using `O_NOFOLLOW` so symlink lockfiles fail closed.
  */
-export async function acquireFileLock(lockPath: string): Promise<HeldFileLock> {
-  if (process.platform === "darwin") {
+export async function acquireFileLock(
+  lockPath: string,
+  options: { linuxHelperCommand?: string } = {},
+): Promise<HeldFileLock> {
+  if (process.platform === "darwin" && !options.linuxHelperCommand) {
     return acquireDarwinFlock(lockPath);
   }
-  return acquireLinuxFlock(lockPath);
+  return acquireLinuxFlock(lockPath, options.linuxHelperCommand);
 }
 
 function probeUnixSocketListening(socketPath: string): Promise<boolean> {
@@ -239,11 +252,18 @@ export function lockDownBoundSocket(socketPath: string): number {
   return Number(lstatSync(socketPath).ino);
 }
 
-/** Remove `socketPath` only when it is still a Unix socket with the expected owned inode. */
+/** Remove `socketPath` atomically via `lstat` only when it is still a Unix socket with the expected inode. */
 export function unlinkOwnedSocket(socketPath: string, expectedIno: number | null): void {
-  if (expectedIno === null || !existsSync(socketPath)) return;
-  const info = lstatSync(socketPath);
-  if (info.isSocket() && Number(info.ino) === expectedIno) {
-    unlinkSync(socketPath);
+  if (expectedIno === null) return;
+  try {
+    const info = lstatSync(socketPath);
+    if (!info.isSymbolicLink() && info.isSocket() && Number(info.ino) === expectedIno) {
+      unlinkSync(socketPath);
+    }
+  } catch (error) {
+    const err = error as NodeJS.ErrnoException;
+    if (err.code !== "ENOENT") {
+      throw error;
+    }
   }
 }

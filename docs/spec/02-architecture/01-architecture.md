@@ -2,8 +2,11 @@
 
 ## 1. Overview
 
-The following diagram describes normal desktop startup. The Python Host is the
-only local privileged Host implementation shipped by the desktop.
+The following diagram describes normal desktop startup. Python Host is the
+default local privileged Host implementation shipped by the desktop, with an
+opt-in Node Local Host (`apps/node-host`, `PI_LOCAL_HOST=node`) running in a
+dedicated Electron `utilityProcess` over the same gRPC v1 and SQLite v21
+boundary (ADR 0349).
 
 PI-Desktop uses a layered desktop architecture:
 
@@ -155,7 +158,8 @@ session-bound project identity supplies each turn's privileged tool root.
 | **Python Host + pi sidecar** | chosen: one local persistence and capability owner plus the mature agent engine |
 
 Rust Host in the frozen baseline is retired from the desktop runtime. Python
-Host is the only local privileged Host implementation.
+Host remains the default local privileged Host implementation, while ADR 0349
+provides an opt-in Node.js Local Host in a dedicated Electron `utilityProcess`.
 
 ## 6. Process model
 

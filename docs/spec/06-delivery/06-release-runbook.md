@@ -65,14 +65,14 @@ when macOS `iconutil` is available, without overwriting the canonical source.
   agent sidecar — without it, LAN provider requests from the sidecar fail with
   `EHOSTUNREACH` even though the main process's Test Provider fetch succeeds
   (issue #573).
-- `Resources/python-host/` — bundled Python Host runtime and package. Local
-  Desktop persistence runs through this authenticated
-  gRPC service.
+- `Resources/python-host/` — bundled default Python Host runtime and package. Local
+  Desktop persistence runs through this authenticated gRPC service by default.
 - `Resources/agent-runtime/` — bundled sidecar, executed with
   `ELECTRON_RUN_AS_NODE=1` (no separate Node shipped).
 - `Resources/licenses/` — notices that must remain distributable when the
   corresponding dependency's build-only source tree is pruned.
-- `Resources/app.asar` — Electron Main, preload, renderer output, and only the
+- `Resources/app.asar` — Electron Main, preload, the opt-in Node Local Host
+  `utilityProcess` entry (ADR 0349), renderer output, and only the
   runtime-resolved production modules. Renderer libraries are already present
   in Vite output and are not copied again as raw package trees.
 - Chromium locale packs for English, Simplified Chinese, Traditional Chinese,

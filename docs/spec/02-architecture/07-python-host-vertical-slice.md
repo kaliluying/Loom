@@ -1,9 +1,9 @@
 # Python Host capability migration slice
 
-- Status: Python Host is the only local Host on supported macOS/Linux desktop
+- Status: Python Host is the default local Host on supported macOS/Linux desktop, with opt-in Node Host (`apps/node-host`, ADR 0349) sharing the same contract
 - Date: 2026-11-03
 - Decisions: ADRs [0338](../../adr/0338-python-host-internal-control-plane.md)
-  through [0348](../../adr/0348-stop-rust-host-data-import.md)
+  through [0349](../../adr/0349-node-local-host-utility-process.md)
 - Contract: `packages/host-protocol/proto/agent_host/v1/host.proto`
 
 ## Ownership and compatibility
@@ -11,14 +11,15 @@
 The macOS/Linux desktop starts the Python Host and Node Agent Runtime. The local
 Windows desktop path is unsupported; the Python Host is shipped only for the
 supported macOS/Linux Desktop path.
-The Python Host owns its SQLite database and opens only
-`python-host/host.sqlite`. Supported Python schemas upgrade in place. The
-current schema, v20, adds nullable `providers.owner_plugin_id` and its partial
-index so plugin-declared providers materialize as plugin-owned rows (ADR 0259);
-v19 added and backfilled `turn_messages.search_text`, and v18 retired the old
-import bookkeeping. A data-root `pi.sqlite`, its transcripts, and
-legacy secret files are ignored and left untouched. Unknown schema versions,
-databases with unrelated tables, and v20 databases with residual retired
+The active Local Host owns its SQLite database and opens only
+`python-host/host.sqlite` (Python Host by default; opt-in Node Host via
+`PI_LOCAL_HOST=node` per ADR 0349). Supported schemas upgrade in place to v21
+(v20 added nullable `providers.owner_plugin_id` and its partial index so
+plugin-declared providers materialize as plugin-owned rows per ADR 0259; v19
+added and backfilled `turn_messages.search_text`, and v18 retired the old
+import bookkeeping). A data-root `pi.sqlite`, its transcripts, and legacy
+secret files are ignored and left untouched. Unknown schema versions,
+databases with unrelated tables, and v21 databases with residual retired
 migration metadata are rejected before schema writes. The SQLite schema version
 is independent of gRPC negotiation (v1) and the shared application protocol (v11).
 

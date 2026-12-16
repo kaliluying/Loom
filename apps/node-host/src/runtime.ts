@@ -1,5 +1,5 @@
-import { resolve } from "node:path";
-import { dirname } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   acquireFileLock,
   assertPrivateDirectory,
@@ -35,6 +35,18 @@ export function validateBootstrapToken(token: string): string {
   return trimmed;
 }
 
+function resolveCanonicalDbPath(rawDbPath: string): string {
+  const lexical = resolve(rawDbPath);
+  if (existsSync(lexical)) {
+    return realpathSync(lexical);
+  }
+  const parent = dirname(lexical);
+  if (existsSync(parent)) {
+    return join(realpathSync(parent), basename(lexical));
+  }
+  return lexical;
+}
+
 /**
  * Start the standalone Node Host runtime: validate platform/dirs/locks/socket safety BEFORE opening
  * SQLite v21, start authenticated gRPC v1 over a `0600` Unix socket, and guarantee owned cleanup.
@@ -50,59 +62,61 @@ export async function startNodeHostServer(
   let store: NodeHostStore | null = null;
   let grpcServer: RunningGrpcServer | null = null;
   let socketInode: number | null = null;
-  let stopped = false;
+  let stopPromise: Promise<void> | null = null;
 
-  const stop = async (): Promise<void> => {
-    if (stopped) return;
-    stopped = true;
-    const errors: unknown[] = [];
+  const stop = (): Promise<void> => {
+    if (stopPromise) return stopPromise;
+    stopPromise = (async () => {
+      const errors: unknown[] = [];
 
-    if (grpcServer) {
+      if (grpcServer) {
+        try {
+          await grpcServer.stop();
+        } catch (error) {
+          errors.push(error);
+        }
+        grpcServer = null;
+      }
+
+      if (store) {
+        try {
+          store.close();
+        } catch (error) {
+          errors.push(error);
+        }
+        store = null;
+      }
+
       try {
-        await grpcServer.stop();
+        unlinkOwnedSocket(options.socketPath, socketInode);
       } catch (error) {
         errors.push(error);
       }
-      grpcServer = null;
-    }
+      socketInode = null;
 
-    if (store) {
-      try {
-        store.close();
-      } catch (error) {
-        errors.push(error);
+      if (dbLock) {
+        try {
+          await dbLock.release();
+        } catch (error) {
+          errors.push(error);
+        }
+        dbLock = null;
       }
-      store = null;
-    }
 
-    try {
-      unlinkOwnedSocket(options.socketPath, socketInode);
-    } catch (error) {
-      errors.push(error);
-    }
-    socketInode = null;
-
-    if (dbLock) {
-      try {
-        await dbLock.release();
-      } catch (error) {
-        errors.push(error);
+      if (socketLock) {
+        try {
+          await socketLock.release();
+        } catch (error) {
+          errors.push(error);
+        }
+        socketLock = null;
       }
-      dbLock = null;
-    }
 
-    if (socketLock) {
-      try {
-        await socketLock.release();
-      } catch (error) {
-        errors.push(error);
+      if (errors.length > 0) {
+        throw errors[0];
       }
-      socketLock = null;
-    }
-
-    if (errors.length > 0) {
-      throw errors[0];
-    }
+    })();
+    return stopPromise;
   };
 
   try {
@@ -113,7 +127,7 @@ export async function startNodeHostServer(
     assertPrivateDirectory(dirname(options.socketPath));
     socketLock = await acquireFileLock(`${options.socketPath}.lock`);
 
-    const resolvedDbPath = resolve(options.dbPath);
+    const resolvedDbPath = resolveCanonicalDbPath(options.dbPath);
     assertPrivateDirectory(dirname(resolvedDbPath));
     dbLock = await acquireFileLock(`${resolvedDbPath}.lock`);
 

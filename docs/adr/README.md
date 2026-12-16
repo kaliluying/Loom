@@ -404,7 +404,7 @@ Each ADR includes:
 | 0344 | [Capability, Principal, and audit boundaries](0344-capability-principal-and-audit-boundaries.md) | Accepted for design |
 | 0345 | [Durable Python Host turn queue and cancellation](0345-python-host-durable-turn-queue-and-cancellation.md) | Accepted for implementation |
 | 0346 | [Migrate project groups to Python Host authority](0346-python-project-group-capability-migration.md) | Accepted |
-| 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Superseded in part by ADR 0348 |
+| 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Superseded in part by ADR 0348 and ADR 0349 |
 | 0348 | [Stop importing retired Rust Host data](0348-stop-rust-host-data-import.md) | Accepted for implementation |
 | 0349 | [Node.js Local Host in a dedicated Electron utilityProcess](0349-node-local-host-utility-process.md) | Accepted for implementation (supersedes ADR 0347 in part; Python remains default) |
 

@@ -538,7 +538,11 @@ export function initializeFreshV21Schema(db: DatabaseSync): void {
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec("COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback errors if SQLite already rolled back the failed DDL transaction.
+    }
     throw error;
   }
 }

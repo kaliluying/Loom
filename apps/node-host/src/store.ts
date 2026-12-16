@@ -87,6 +87,9 @@ export class NodeHostStore {
     let initialized = false;
     try {
       const check = validateDatabaseSchema(db);
+      assertPrivateNonSymlinkDirectory(
+        join(dirname(this.dbPath), `${basename(this.dbPath)}.artifacts`),
+      );
       db.exec(`
         PRAGMA journal_mode = WAL;
         PRAGMA foreign_keys = ON;
@@ -99,9 +102,6 @@ export class NodeHostStore {
       if (check.needsInit) {
         initializeFreshV21Schema(db);
       }
-      assertPrivateNonSymlinkDirectory(
-        join(dirname(this.dbPath), `${basename(this.dbPath)}.artifacts`),
-      );
       this.db = db;
       this.recoverRunningTurns();
       initialized = true;

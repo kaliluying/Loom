@@ -27,7 +27,8 @@ PI-Desktop/
 │ │ ├── index.html
 │ │ ├── electron.vite.config.ts
 │ │ └── package.json          # also holds the electron-builder config
-│ └── python-host/            # Python privileged Host and SQLite owner
+│ ├── node-host/              # opt-in Node.js Local Host (utilityProcess + node:sqlite, ADR 0349)
+│ └── python-host/            # default Python privileged Host and SQLite owner
 ├── packages/
 │ ├── shared/                 # IPC/protocol contracts, error codes, changelog
 │ ├── i18n/                   # shipped UI catalogs plus locale helpers
@@ -84,12 +85,17 @@ Product entry:
 - packaging configuration
 
 ### `apps/python-host`
-Python Host services:
+Python Host services (default Local Host):
 - tools execution
 - permission gateway
 - plugin host services
 - persistence (SQLite, transcripts, artifacts, secrets)
 - audit logging
+
+### `apps/node-host`
+Opt-in Node.js Local Host (`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`, ADR 0349):
+- runs behind `PI_LOCAL_HOST=node` with Python remaining default during staged migration
+- shares `packages/host-protocol` gRPC v1 and SQLite v21 ownership when selected
 
 ### `packages/agent-runtime`
 Node wrapper over pi:

@@ -2,7 +2,10 @@
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/04-e2e-test-plan) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
-> 本计划中的历史覆盖记录可能引用 Rust Host 测试或二进制；这些不是当前发布门禁。当前 Host 验收以 Python Host 章节列出的测试和场景为准。
+> 本计划中的历史覆盖记录可能引用 Rust Host 测试或二进制；这些不是当前发布门禁。
+> 当前 Host 验收以 Python Host 章节列出的测试和场景为准，同时包含 ADR 0349 引入的
+> 双实现基线（`pnpm test:e2e:host-control`）与可选 Node `utilityProcess` 验证
+> （`pnpm test:e2e:node-host-electron`）。
 
 
 > 范围：MVP 接受场景加上 PI-Desktop 当前发货的产品增量

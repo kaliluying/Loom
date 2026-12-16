@@ -29,7 +29,8 @@ PI-Desktop/
 │ │ ├── index.html
 │ │ ├── electron.vite.config.ts
 │ │ └── package.json          # 同时承载 electron-builder 配置
-│ └── python-host/            # Python 特权 Host 与 SQLite 所有者
+│ ├── node-host/              # 可选 Node.js Local Host（utilityProcess + node:sqlite，ADR 0349）
+│ └── python-host/            # 默认 Python 特权 Host 与 SQLite 所有者
 ├── packages/
 │ ├── shared/                 # IPC/协议契约、错误码、更新日志
 │ ├── i18n/                   # en 与 zh-CN 目录及 locale 辅助函数
@@ -70,12 +71,17 @@ PI-Desktop/
 - 打包配置
 
 ### `apps/python-host`
-Python Host 服务：
+Python Host 服务（默认 Local Host）：
 - 工具执行
 - 权限网关
 - 插件宿主服务
 - 持久化（SQLite、转录、工件、密钥）
 - 审计日志
+
+### `apps/node-host`
+可选 Node.js Local Host（`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`，ADR 0349）：
+- 通过 `PI_LOCAL_HOST=node` 启用，渐进迁移期间默认仍为 Python Host
+- 启用时共享 `packages/host-protocol` gRPC v1 与 SQLite v21 所有权
 
 ### `packages/agent-runtime`
 Node 对 pi 的包装：

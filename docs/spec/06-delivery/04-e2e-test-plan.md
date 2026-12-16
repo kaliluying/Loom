@@ -3,7 +3,9 @@
 > Historical coverage in this plan may name Rust Host tests or binaries. Those
 > references describe retired implementation evidence, not current release
 > gates; current Host acceptance uses the Python Host tests and scenarios named
-> in the active Python Host sections below.
+> in the active Python Host sections below, together with the dual-host baseline
+> (`pnpm test:e2e:host-control`) and opt-in Node utilityProcess check
+> (`pnpm test:e2e:node-host-electron`) introduced under ADR 0349.
 
 > Scope: MVP acceptance scenarios plus current shipped product increments for PI-Desktop
 > Status: Accepted (protocol/Electron automation is active; full desktop Playwright remains planned)

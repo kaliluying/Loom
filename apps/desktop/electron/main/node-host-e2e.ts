@@ -158,6 +158,20 @@ void app.whenReady().then(async () => {
     const secondPid = nodeHost.getPid();
     assert.ok(typeof secondPid === "number" && secondPid !== firstPid);
 
+    const staleAuthClient = new PythonHostClient({
+      socketPath,
+      authToken: "f".repeat(64),
+    });
+    try {
+      await staleAuthClient.connect();
+      await assert.rejects(
+        staleAuthClient.health(),
+        (error: Error & { code?: number }) => error.code === 16,
+      );
+    } finally {
+      staleAuthClient.close();
+    }
+
     const recovered = await restartedClient.getSession(created.id);
     assert.equal(recovered.id, created.id);
     assert.equal(recovered.title, "electron keyed session");

@@ -323,6 +323,137 @@ test("NodeHostProcess propagates unexpected exit to registered listeners", async
   }
 });
 
+test("NodeHostProcess deduplicates concurrent start calls via single-flight startPromise", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "loom-nhp-single-"));
+  let forkCount = 0;
+  let activeHost = null;
+  let proc = null;
+
+  try {
+    proc = new NodeHostProcess({
+      dataDir: dir,
+      protoPath: PROTO_PATH,
+      async forkProcess(_entryPath, args) {
+        forkCount += 1;
+        const socketPath = args[args.indexOf("--socket") + 1];
+        const dbPath = args[args.indexOf("--db") + 1];
+        const emitter = new EventEmitter();
+        const stdout = new EventEmitter();
+        stdout.resume = () => stdout;
+        const stderr = new EventEmitter();
+        stderr.setEncoding = () => stderr;
+        return {
+          pid: 223_344,
+          stdout,
+          stderr,
+          postMessage(message) {
+            if (message?.type === "bootstrap") {
+              void startNodeHostServer({
+                socketPath,
+                dbPath,
+                authToken: message.authToken,
+                protoPath: PROTO_PATH,
+              }).then((host) => {
+                activeHost = host;
+                emitter.emit("message", { type: "ready" });
+              });
+            }
+          },
+          onExit(listener) {
+            emitter.on("exit", listener);
+            return () => emitter.off("exit", listener);
+          },
+          onMessage(listener) {
+            emitter.on("message", listener);
+            return () => emitter.off("message", listener);
+          },
+          onError(listener) {
+            emitter.on("error", listener);
+            return () => emitter.off("error", listener);
+          },
+          kill() {
+            emitter.emit("exit", 0);
+            return true;
+          },
+        };
+      },
+    });
+
+    const [c1, c2, c3] = await Promise.all([proc.start(), proc.start(), proc.start()]);
+    assert.equal(forkCount, 1);
+    assert.equal(c1, c2);
+    assert.equal(c2, c3);
+    assert.equal((await c1.health()).status, "SERVING");
+  } finally {
+    await activeHost?.stop().catch(() => {});
+    await proc?.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("NodeHostProcess handles dispose during in-flight start and synchronous child exit in waitForChildExit", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "loom-nhp-race-"));
+  let killedCount = 0;
+  let exitHandlerCount = 0;
+  let proc = null;
+
+  try {
+    proc = new NodeHostProcess({
+      dataDir: dir,
+      protoPath: PROTO_PATH,
+      async forkProcess() {
+        const emitter = new EventEmitter();
+        const stdout = new EventEmitter();
+        stdout.resume = () => stdout;
+        const stderr = new EventEmitter();
+        stderr.setEncoding = () => stderr;
+        let killTriggered = false;
+        return {
+          pid: 334_455,
+          stdout,
+          stderr,
+          postMessage() {
+            // Never emit ready; simulate startup still waiting when dispose() runs.
+          },
+          onExit(listener) {
+            exitHandlerCount += 1;
+            if (killTriggered) {
+              // Exercise synchronous exit callback invocation during waitForChildExit subscription.
+              listener(0);
+              return () => {};
+            }
+            emitter.on("exit", listener);
+            return () => emitter.off("exit", listener);
+          },
+          onMessage(listener) {
+            emitter.on("message", listener);
+            return () => emitter.off("message", listener);
+          },
+          onError(listener) {
+            emitter.on("error", listener);
+            return () => emitter.off("error", listener);
+          },
+          kill() {
+            killedCount += 1;
+            killTriggered = true;
+            return true;
+          },
+        };
+      },
+    });
+
+    const startPromise = proc.start();
+    await new Promise((r) => setTimeout(r, 20));
+    await proc.dispose();
+    await assert.rejects(startPromise, /aborted by dispose|timed out/i);
+    assert.equal(killedCount, 1);
+    assert.ok(exitHandlerCount >= 2);
+  } finally {
+    await proc?.dispose().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function dirnameSafe(target) {
   return resolve(target, "..");
 }
