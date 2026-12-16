@@ -71,6 +71,30 @@ export function compactJsonStringify(value: unknown): string {
   return JSON.stringify(sortJsonValue(value));
 }
 
+function formatPythonSortedValue(sorted: unknown): string {
+  if (sorted === null || typeof sorted !== "object") {
+    return escapeNonAscii(JSON.stringify(sorted));
+  }
+  if (Array.isArray(sorted)) {
+    return `[${sorted.map((item) => formatPythonSortedValue(item)).join(", ")}]`;
+  }
+  const parts: string[] = [];
+  for (const key of Object.keys(sorted)) {
+    const entry = Object.getOwnPropertyDescriptor(sorted, key)?.value;
+    if (entry !== undefined) {
+      parts.push(`${escapeNonAscii(JSON.stringify(key))}: ${formatPythonSortedValue(entry)}`);
+    }
+  }
+  return `{${parts.join(", ")}}`;
+}
+
+/**
+ * Produce Python's default `json.dumps(value, sort_keys=True)` format (`", "` / `": "` + ASCII escapes).
+ */
+export function pythonJsonStringify(value: unknown): string {
+  return formatPythonSortedValue(sortJsonValue(value));
+}
+
 /**
  * Serialize event payloads matching Python Host's sorted-key JSON encoding and enforce the 4 KiB cap.
  */
