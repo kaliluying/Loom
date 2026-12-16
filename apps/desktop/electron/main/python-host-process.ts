@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import type { Readable, Writable } from "node:stream";
 import { dirname, join } from "node:path";
 import { assertLinuxGlibcSupported } from "./linux-glibc.ts";
+import type { LocalHostProcess } from "./local-host-process.ts";
 import { PythonHostClient } from "./python-host-client.ts";
 import { getModuleDirectory } from "./module-path.ts";
 import { startupProfiler } from "./bootstrap/startup-profiler.ts";
@@ -125,7 +126,7 @@ function waitForReadySignal(child: PythonHostChild, fallbackTimeoutMs: number): 
 }
 
 /** Owns the Python Host process and its private authenticated gRPC endpoint. */
-export class PythonHostProcess {
+export class PythonHostProcess implements LocalHostProcess {
   private child: PythonHostChild | null = null;
   private client: PythonHostClient | null = null;
   private disposing = false;

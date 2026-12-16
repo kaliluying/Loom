@@ -71,12 +71,14 @@ const REQUIRED_ANCHORS = [
   {
     id: "process-model",
     anyOf: [
+      "renderer preload ipc electron main local host (python / opt-in node) / node agent runtime",
       "renderer preload ipc electron main python host / node agent runtime",
     ],
   },
   {
     id: "sqlite-python-host-only",
     anyOf: [
+      "sqlite is owned exclusively by the active local host",
       "sqlite is owned exclusively by the python host",
     ],
   },

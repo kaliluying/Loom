@@ -1,0 +1,418 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { LocalHostProcess, LocalHostProcessOptions } from "./local-host-process.ts";
+import { getModuleDirectory } from "./module-path.ts";
+import { PythonHostClient } from "./python-host-client.ts";
+import type { ProcessExitHandler } from "./python-host-process.ts";
+
+const PROTO_RELATIVE_PATH = join("agent_host", "v1", "host.proto");
+const DEFAULT_READY_TIMEOUT_MS = 5_000;
+const READY_SIGNAL_PATTERN = /(?:^|\r?\n)READY\r?\n/;
+
+const SAFE_CHILD_ENV_KEYS = [
+  "PATH",
+  "HOME",
+  "LANG",
+  "LC_ALL",
+  "TMPDIR",
+  "TZ",
+  "USER",
+  "LOGNAME",
+  "XDG_RUNTIME_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "LOOM_HOST_PROTO",
+] as const;
+
+export type NodeHostUtilityChild = {
+  readonly pid: number | undefined;
+  readonly stdout: NodeJS.ReadableStream | null;
+  readonly stderr: NodeJS.ReadableStream | null;
+  postMessage: (message: unknown) => void;
+  onExit: (listener: (code: number) => void) => () => void;
+  onMessage: (listener: (message: unknown) => void) => () => void;
+  onError: (listener: (detail: string) => void) => () => void;
+  kill: () => boolean;
+};
+
+export type NodeHostForkFn = (
+  entryPath: string,
+  args: string[],
+  options: {
+    serviceName: string;
+    stdio: "pipe";
+    env: Record<string, string>;
+  },
+) => Promise<NodeHostUtilityChild>;
+
+export type NodeHostProcessOptions = LocalHostProcessOptions & {
+  entryPath?: string;
+  protoPath?: string;
+  readyTimeoutMs?: number;
+  forkProcess?: NodeHostForkFn;
+};
+
+function resolveNodeHostEntry(explicit?: string): string {
+  const moduleDir = getModuleDirectory(import.meta.url);
+  const candidates = [
+    explicit,
+    process.env.LOOM_NODE_HOST_ENTRY,
+    join(moduleDir, "node-host-process.js"),
+    join(moduleDir, "../../out/main/node-host-process.js"),
+    join(moduleDir, "../../../out/main/node-host-process.js"),
+  ];
+  const entry = candidates.find(
+    (candidate): candidate is string => typeof candidate === "string" && existsSync(candidate),
+  );
+  if (!entry) {
+    throw new Error("Node Host utilityProcess entry not found (node-host-process.js)");
+  }
+  return entry;
+}
+
+function resolveNodeHostProtoPath(explicit?: string): string {
+  const moduleDir = getModuleDirectory(import.meta.url);
+  const resourcesPath = Reflect.get(process, "resourcesPath");
+  const candidates = [
+    explicit,
+    process.env.LOOM_HOST_PROTO,
+    typeof resourcesPath === "string"
+      ? join(resourcesPath, "host-protocol", PROTO_RELATIVE_PATH)
+      : undefined,
+    join(moduleDir, "../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
+    join(moduleDir, "../../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
+  ];
+  const resolved = candidates.find(
+    (candidate): candidate is string => typeof candidate === "string" && existsSync(candidate),
+  );
+  if (!resolved) {
+    throw new Error(`Node Host protocol file not found: ${PROTO_RELATIVE_PATH}`);
+  }
+  return resolved;
+}
+
+function buildMinimalChildEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of SAFE_CHILD_ENV_KEYS) {
+    const value = process.env[key];
+    if (typeof value === "string" && value.length > 0) {
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
+async function defaultForkUtilityProcess(
+  entryPath: string,
+  args: string[],
+  options: {
+    serviceName: string;
+    stdio: "pipe";
+    env: Record<string, string>;
+  },
+): Promise<NodeHostUtilityChild> {
+  const { utilityProcess } = await import("electron");
+  const child = utilityProcess.fork(entryPath, args, options);
+  return {
+    get pid() {
+      return child.pid;
+    },
+    get stdout() {
+      return child.stdout;
+    },
+    get stderr() {
+      return child.stderr;
+    },
+    postMessage: (message) => child.postMessage(message),
+    onExit: (listener) => {
+      child.on("exit", listener);
+      return () => child.off("exit", listener);
+    },
+    onMessage: (listener) => {
+      child.on("message", listener);
+      return () => child.off("message", listener);
+    },
+    onError: (listener) => {
+      const wrapped = (type: string, location: string, report: string) => {
+        listener(`${type} at ${location}: ${report}`);
+      };
+      child.on("error", wrapped);
+      return () => child.off("error", wrapped);
+    },
+    kill: () => child.kill(),
+  };
+}
+
+function waitForChildExit(
+  getExited: () => boolean,
+  subscribeExit: (listener: (code: number) => void) => () => void,
+  timeoutMs: number,
+): Promise<void> {
+  if (getExited()) return Promise.resolve();
+  return new Promise<void>((resolveWait) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsubscribe();
+      resolveWait();
+    };
+    const unsubscribe = subscribeExit(() => finish());
+    const timer = setTimeout(finish, timeoutMs);
+    if (getExited()) finish();
+  });
+}
+
+function waitForNodeHostReady(
+  child: NodeHostUtilityChild,
+  timeoutMs: number,
+  getStderr: () => string,
+): Promise<void> {
+  return new Promise<void>((resolveReady, rejectReady) => {
+    let settled = false;
+    let buffer = "";
+
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsubMessage();
+      unsubExit();
+      unsubError();
+      child.stdout?.off("data", onStdout);
+      child.stdout?.resume();
+      if (err) rejectReady(err);
+      else resolveReady();
+    };
+
+    const onStdout = (chunk: string | Buffer) => {
+      buffer = (buffer + chunk.toString()).slice(-512);
+      if (READY_SIGNAL_PATTERN.test(buffer)) {
+        finish();
+      }
+    };
+
+    const unsubMessage = child.onMessage((message) => {
+      if (
+        message &&
+        typeof message === "object" &&
+        Reflect.get(message, "type") === "ready"
+      ) {
+        finish();
+      }
+    });
+
+    const unsubExit = child.onExit((code) => {
+      const tail = getStderr().trim();
+      finish(
+        new Error(
+          `Node Host exited before becoming ready (code=${code})${tail ? `: ${tail}` : ""}`,
+        ),
+      );
+    });
+
+    const unsubError = child.onError((detail) => {
+      finish(new Error(`Node Host utilityProcess error: ${detail}`));
+    });
+
+    child.stdout?.on("data", onStdout);
+
+    const timer = setTimeout(() => {
+      const tail = getStderr().trim();
+      finish(
+        new Error(
+          `Timed out waiting ${timeoutMs}ms for Node Host readiness${tail ? `: ${tail}` : ""}`,
+        ),
+      );
+    }, timeoutMs);
+  });
+}
+
+/**
+ * Owns the Electron `utilityProcess` Node Local Host and its private authenticated gRPC endpoint.
+ */
+export class NodeHostProcess implements LocalHostProcess {
+  private child: NodeHostUtilityChild | null = null;
+  private childPid: number | undefined;
+  private exited = false;
+  private exitUnsub: (() => void) | null = null;
+  private errorUnsub: (() => void) | null = null;
+  private client: PythonHostClient | null = null;
+  private disposing = false;
+  private readonly exitHandlers = new Set<ProcessExitHandler>();
+  private readonly options: NodeHostProcessOptions;
+
+  constructor(options: NodeHostProcessOptions) {
+    this.options = options;
+  }
+
+  getPid(): number | undefined {
+    if (this.exited || !this.child) return undefined;
+    return this.child.pid ?? this.childPid;
+  }
+
+  isAvailable(): boolean {
+    return this.client?.isAvailable() === true && this.child !== null && !this.exited;
+  }
+
+  onExit(handler: ProcessExitHandler): () => void {
+    this.exitHandlers.add(handler);
+    return () => this.exitHandlers.delete(handler);
+  }
+
+  getClient(): PythonHostClient | null {
+    return this.client;
+  }
+
+  killForSupervisionProbe(): boolean {
+    if (process.env.LOOM_SUPERVISION_PROBE !== "1") return false;
+    const pid = this.getPid();
+    if (!pid) return false;
+    try {
+      process.kill(pid, "SIGKILL");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async start(): Promise<PythonHostClient> {
+    if (this.client?.isAvailable() && !this.exited) return this.client;
+    if (process.platform === "win32") {
+      throw new Error("The local Node Host supports macOS and Linux only.");
+    }
+
+    this.disposing = false;
+    this.exited = false;
+    const entryPath = resolveNodeHostEntry(this.options.entryPath);
+    const protoPath = resolveNodeHostProtoPath(this.options.protoPath);
+    const runtimeDir = join(this.options.dataDir, "python-host");
+    // Only initialize missing directories; leave pre-existing permissions intact so Node Host
+    // fails closed if another actor loosened directory permissions.
+    if (!existsSync(runtimeDir)) {
+      mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+    }
+    const socketPath = join(runtimeDir, "host.sock");
+    const dbPath = join(runtimeDir, "host.sqlite");
+
+    const authToken = randomBytes(32).toString("hex");
+    const forkProcess = this.options.forkProcess ?? defaultForkUtilityProcess;
+    const child = await forkProcess(
+      entryPath,
+      ["--socket", socketPath, "--db", dbPath, "--proto", protoPath],
+      {
+        serviceName: "loom-node-host",
+        stdio: "pipe",
+        env: buildMinimalChildEnv(),
+      },
+    );
+
+    this.child = child;
+    this.childPid = child.pid;
+    let stderrTail = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderrTail = (stderrTail + chunk).slice(-8_000);
+      this.options.onStderr?.(chunk);
+    });
+
+    this.errorUnsub = child.onError((detail) => {
+      stderrTail = (stderrTail + `\n${detail}`).slice(-8_000);
+      this.options.onStderr?.(`[node-host] process error: ${detail}\n`);
+    });
+
+    this.exitUnsub = child.onExit((code) => {
+      this.exited = true;
+      const client = this.client;
+      this.client = null;
+      client?.close();
+      const info = { code, signal: null, intentional: this.disposing };
+      if (!this.disposing) this.options.onExit?.(code, null);
+      for (const handler of this.exitHandlers) {
+        try {
+          handler(info);
+        } catch (error) {
+          console.error("[node-host] exit handler threw:", error);
+        }
+      }
+    });
+
+    const readyPromise = waitForNodeHostReady(
+      child,
+      this.options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
+      () => stderrTail,
+    );
+    child.postMessage({ type: "bootstrap", authToken });
+
+    const client = new PythonHostClient({
+      socketPath,
+      authToken,
+      protoPath,
+      connectTimeoutMs: 10_000,
+    });
+    try {
+      await readyPromise;
+      this.childPid = child.pid ?? this.childPid;
+      await client.connect();
+      const handshake = await client.handshake("electron-main", "loom-node-host");
+      if (handshake.protocolVersion !== 1) {
+        throw new Error(`Unexpected Node Host protocol version: ${handshake.protocolVersion}`);
+      }
+      const missing = ["turn.durable-prompt", "sessions.history-window"].filter(
+        (capability) => !handshake.capabilities?.includes(capability),
+      );
+      if (missing.length > 0) {
+        throw new Error(`Use a matching Node Host: missing capabilities ${missing.join(", ")}`);
+      }
+      this.client = client;
+      return client;
+    } catch (error) {
+      client.close();
+      await this.dispose();
+      throw error;
+    }
+  }
+
+  async dispose(): Promise<void> {
+    this.disposing = true;
+    const client = this.client;
+    this.client = null;
+    client?.close();
+
+    const child = this.child;
+    const pid = child?.pid ?? this.childPid;
+    this.child = null;
+
+    if (!child || this.exited) {
+      this.exitUnsub?.();
+      this.exitUnsub = null;
+      this.errorUnsub?.();
+      this.errorUnsub = null;
+      return;
+    }
+
+    try {
+      child.postMessage({ type: "shutdown" });
+    } catch {
+      // Child may already be closing.
+    }
+    child.kill();
+
+    await waitForChildExit(() => this.exited, child.onExit, 2_000);
+    if (!this.exited && pid) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Process already exited.
+      }
+      await waitForChildExit(() => this.exited, child.onExit, 500);
+    }
+
+    this.exitUnsub?.();
+    this.exitUnsub = null;
+    this.errorUnsub?.();
+    this.errorUnsub = null;
+  }
+}

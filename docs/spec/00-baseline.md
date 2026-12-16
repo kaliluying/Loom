@@ -4,7 +4,7 @@
 - Date: `2026-10-08`
 - Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
-- Backend policy: **Python Host + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
+- Backend policy: **Python Host (default) + opt-in Node Host (ADR 0349) + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
 - Current versions: Python Host SQLite schema **v21**, Python Host gRPC negotiation **v1**, and shared application protocol **v11** (note `packages/shared/src/protocol.ts` retains legacy `SCHEMA_VERSION = 16` for historical contract compatibility while `apps/python-host/pi_host/schema.py` owns SQLite `v21`). See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md).
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
@@ -133,13 +133,13 @@
 4. UI language default: **English**
 5. Docs / issues / commits language: **English primary**
 6. Agent engine: **pi (`pi-ai` + `pi-agent-core`)**
-7. Backend Host: **Python Host**; the original Rust Host decision is retired
+7. Backend Host: **Python Host** by default; **Node Host** opt-in via dedicated `utilityProcess` (ADR 0349); the original Rust Host decision is retired
    by ADR 0347 and its data importer is retired by ADR 0348
 8. Agent loop location: **Node/TypeScript pi sidecar** (not renderer)
 9. Electron main role: **thin orchestrator**
 10. Bridge: **preload IPC only for renderer**
 11. Host services transport: **authenticated local gRPC over Unix socket**
-12. Storage ownership: **Python Host owns its SQLite database exclusively**
+12. Storage ownership: **active Local Host owns `python-host/host.sqlite` exclusively** (Python Host by default; opt-in Node Host per ADR 0349)
 13. MVP domain: **local coding agent**
 14. Default mode: **Agent**
 15. Product operating selector: **Agent | Plan | Goal**; the internal `page = "chat"`

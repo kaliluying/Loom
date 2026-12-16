@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-10.1
+Policy-Sync: 2026-12-16.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -102,6 +102,7 @@ Common scoped rules:
 | Electron main process | `apps/desktop/electron/AGENTS.md` |
 | Renderer & UI | `apps/desktop/src/AGENTS.md` |
 | Python Host | `apps/python-host/README.md` and its tests |
+| Node Local Host | `apps/node-host/README.md` and its tests |
 | Node agent runtime | `packages/agent-runtime/AGENTS.md` |
 | Plugin SDK | `packages/plugin-sdk/AGENTS.md` |
 | Shared contracts | `packages/shared/AGENTS.md` |
@@ -149,7 +150,7 @@ Preload IPC
    ↓
 Electron Main
    ↓
-Python Host / Node Agent Runtime
+Local Host (Python / opt-in Node) / Node Agent Runtime
    ↓
 pi-ai / pi-agent-core
 ```
@@ -159,7 +160,7 @@ Ownership:
 ```text
 Renderer       = UI and interaction
 Electron Main  = thin orchestrator
-Python Host    = persistence and authoritative host/native state
+Local Host     = persistence and authoritative host/native state (Python default; opt-in Node per ADR 0349)
 Agent Runtime  = agent execution
 Plugin SDK     = extension contract
 Shared         = cross-boundary contracts and schemas
@@ -169,7 +170,7 @@ Mandatory boundaries:
 
 * Renderer must not access SQLite directly.
 * Renderer must not depend on Electron Main implementation internals.
-* SQLite is owned exclusively by the Python Host.
+* SQLite is owned exclusively by the active Local Host (Python Host by default; opt-in Node Host per ADR 0349).
 * Agent execution must not move into the renderer.
 * Electron Main must remain a thin orchestrator.
 * `packages/shared` must not depend on desktop implementation code.
@@ -465,12 +466,13 @@ buttons, placeholders, menus, notifications, `title`, and `aria-*`.
 Keyboard shortcuts belong in the configurable keybinding registry, not
 hard-coded in business logic.
 
-### Python Host
+### Local Host (Python default / opt-in Node)
 
-The Python Host exclusively owns SQLite persistence, schema migration, host
-capabilities, and filesystem operations. Keep persistence, schema, repository,
-domain logic, and filesystem responsibilities separated where they represent
-distinct concerns. Do not add abstraction layers without a real boundary.
+The active Local Host (Python Host by default; opt-in Node Host per ADR 0349)
+exclusively owns SQLite persistence, schema migration, host capabilities, and
+filesystem operations. Keep persistence, schema, repository, domain logic, and
+filesystem responsibilities separated where they represent distinct concerns. Do
+not add abstraction layers without a real boundary.
 
 ---
 

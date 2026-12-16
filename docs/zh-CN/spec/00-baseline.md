@@ -7,7 +7,7 @@
 - 日期：`2026-10-08`
 - 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
-- 后端策略：**Python Host + pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
+- 后端策略：**Python Host（默认）+ 可选 Node Host（ADR 0349）+ pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
 - 当前版本：Python Host SQLite schema **v21**，Python Host gRPC 协商版本 **v1**，共享应用协议 **v11**（`packages/shared/src/protocol.ts` 保留兼容常量 `SCHEMA_VERSION = 16`，实际数据库架构由 `apps/python-host/pi_host/schema.py` 的 `v21` 拥有）。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md)。
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
@@ -99,12 +99,12 @@
 4. UI语言默认：**英语**
 5. 文档/问题/提交语言：**英语为主**
 6. Agent 引擎：**pi (`pi-ai` + `pi-agent-core`)**
-7. 后端主机：**Python Host**；原 Rust Host 决策已退役（ADR 0347），其数据导入已退役（ADR 0348）
+7. 后端主机：默认为 **Python Host**；可通过独立 Electron `utilityProcess` 可选启用 **Node Host**（ADR 0349）；原 Rust Host 决策已退役（ADR 0347），其数据导入已退役（ADR 0348）
 8. Agent循环位置：**Node/TypeScript pi sidecar**（不是渲染器）
 9. Electron主要作用：**瘦编排器**
 10. 桥： **preload IPC 仅适用于渲染器**
-11. 主机服务传输：**Python Host + authenticated local gRPC over Unix socket**
-12. 存储所有权：**Python Host 独家拥有 SQLite**；旧 Rust 数据仅用于兼容迁移
+11. 主机服务传输：**authenticated local gRPC over Unix socket**
+12. 存储所有权：**由当前激活的 Local Host 独家拥有 `python-host/host.sqlite`**（默认 Python Host；可选启用 Node Host 见 ADR 0349）
 13. MVP 域：**本地编码代理**
 14.默认模式：**Agent**
 15. 产品操作选择器：**Agent | Plan | Goal**；内部 `page = "chat"`

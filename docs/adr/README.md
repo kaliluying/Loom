@@ -406,5 +406,6 @@ Each ADR includes:
 | 0346 | [Migrate project groups to Python Host authority](0346-python-project-group-capability-migration.md) | Accepted |
 | 0347 | [Retire the Rust Host in favor of Python Host](0347-retire-rust-host.md) | Superseded in part by ADR 0348 |
 | 0348 | [Stop importing retired Rust Host data](0348-stop-rust-host-data-import.md) | Accepted for implementation |
+| 0349 | [Node.js Local Host in a dedicated Electron utilityProcess](0349-node-local-host-utility-process.md) | Accepted for implementation (supersedes ADR 0347 in part; Python remains default) |
 
 | model-reasoning-effort-override | [Model reasoning effort override](model-reasoning-effort-override.md) | Proposed |

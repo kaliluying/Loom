@@ -42,6 +42,12 @@ export type PythonHostLauncherConfig = {
   protoPath?: string;
 };
 
+export type NodeHostLauncherConfig = {
+  nodeBin?: string;
+  entryPath?: string;
+  protoPath?: string;
+};
+
 const MODULE_DIR = typeof import.meta.url === "string" ? dirname(fileURLToPath(import.meta.url)) : __dirname;
 
 function findRepoRoot(): string {
@@ -165,6 +171,103 @@ function waitForReadySignal(
   });
 }
 
+function createProcessHostLauncher(spec: {
+  name: string;
+  label: string;
+  command: string;
+  defaultEntrypoint: string[];
+  cwd: string;
+  protoPath: string;
+  extraArgs?: string[];
+}): HostLauncher {
+  return {
+    name: spec.name,
+    async start(launchOptions: HostLaunchOptions): Promise<RunningHost> {
+      const authToken = randomBytes(32).toString("hex");
+      const socketPath = join(launchOptions.root, "host.sock");
+      const dbPath = join(launchOptions.root, "host.sqlite");
+      const entrypoint = launchOptions.entrypoint ?? spec.defaultEntrypoint;
+
+      const child = spawn(
+        spec.command,
+        [...entrypoint, "--socket", socketPath, "--db", dbPath, ...(spec.extraArgs ?? [])],
+        {
+          cwd: spec.cwd,
+          stdio: ["pipe", "pipe", "pipe"],
+          env: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            LANG: "en_US.UTF-8",
+            ...launchOptions.extraEnv,
+          },
+        },
+      );
+
+      let stderr = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => {
+        stderr = (stderr + chunk).slice(-8_000);
+      });
+      child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE") stderr += error.message;
+      });
+
+      const closed = new Promise<HostExitResult>((resolveExit) => {
+        child.once("error", (error) => resolveExit({ code: null, signal: null, error }));
+        child.once("close", (code, signal) => resolveExit({ code, signal }));
+      });
+
+      const ready = waitForReadySignal(child, READY_SIGNAL_TIMEOUT_MS, () => stderr);
+      ready.catch(() => {});
+      child.stdin.end(`${authToken}\n`);
+
+      const client = new PythonHostClient({
+        socketPath,
+        authToken,
+        protoPath: spec.protoPath,
+      });
+
+      const stop = async (): Promise<HostExitResult> => {
+        client.close();
+        const force = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill("SIGKILL");
+          }
+        }, 3_000);
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGTERM");
+        }
+        try {
+          return await closed;
+        } finally {
+          clearTimeout(force);
+        }
+      };
+
+      try {
+        await Promise.race([
+          ready.then(() => client.connect()),
+          closed.then(({ error, code, signal }) => {
+            throw new Error(
+              `${spec.label} exited during startup (code=${code}, signal=${signal}): ${error?.message ?? stderr}`,
+            );
+          }),
+        ]);
+        return {
+          launcher: spec.name,
+          client,
+          options: { socketPath, authToken, protoPath: spec.protoPath },
+          pid: child.pid,
+          stop,
+        };
+      } catch (error) {
+        await stop();
+        throw error;
+      }
+    },
+  };
+}
+
 /** Create the parameterized launcher for the Python Local Host over Unix domain socket gRPC. */
 export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}): HostLauncher {
   const repoRoot = findRepoRoot();
@@ -194,93 +297,46 @@ export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}):
     "HostControl protobuf schema",
   );
 
-  return {
+  return createProcessHostLauncher({
     name: "python",
-    async start(launchOptions: HostLaunchOptions): Promise<RunningHost> {
-      const authToken = randomBytes(32).toString("hex");
-      const socketPath = join(launchOptions.root, "host.sock");
-      const dbPath = join(launchOptions.root, "host.sqlite");
-      const entrypoint = launchOptions.entrypoint ?? ["-m", "pi_host.server"];
+    label: "Python Host",
+    command: pythonBin,
+    defaultEntrypoint: ["-m", "pi_host.server"],
+    cwd: pythonHostDir,
+    protoPath,
+  });
+}
 
-      const child = spawn(
-        pythonBin,
-        [...entrypoint, "--socket", socketPath, "--db", dbPath],
-        {
-          cwd: pythonHostDir,
-          stdio: ["pipe", "pipe", "pipe"],
-          env: {
-            PATH: process.env.PATH,
-            HOME: process.env.HOME,
-            LANG: "en_US.UTF-8",
-            ...launchOptions.extraEnv,
-          },
-        },
-      );
+/** Create the parameterized launcher for the Node Local Host over Unix domain socket gRPC. */
+export function createNodeHostLauncher(config: NodeHostLauncherConfig = {}): HostLauncher {
+  const repoRoot = findRepoRoot();
+  const nodeBin = config.nodeBin ?? process.execPath;
+  const entryPath = resolveExistingPath(
+    [
+      config.entryPath,
+      process.env.LOOM_NODE_HOST_ENTRY,
+      join(repoRoot, "apps/node-host/dist/cli.js"),
+    ],
+    "Node Host CLI entrypoint",
+  );
+  const protoPath = resolveExistingPath(
+    [
+      config.protoPath,
+      process.env.LOOM_HOST_PROTO,
+      join(repoRoot, "packages/host-protocol/proto/agent_host/v1/host.proto"),
+    ],
+    "HostControl protobuf schema",
+  );
 
-      let stderr = "";
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk: string) => {
-        stderr = (stderr + chunk).slice(-8_000);
-      });
-      child.stdin.on("error", (error: NodeJS.ErrnoException) => {
-        if (error.code !== "EPIPE") stderr += error.message;
-      });
-
-      const closed = new Promise<HostExitResult>((resolveExit) => {
-        child.once("error", (error) => resolveExit({ code: null, signal: null, error }));
-        child.once("close", (code, signal) => resolveExit({ code, signal }));
-      });
-
-      const ready = waitForReadySignal(child, READY_SIGNAL_TIMEOUT_MS, () => stderr);
-      ready.catch(() => {});
-      child.stdin.end(`${authToken}\n`);
-
-      const clientOptions = {
-        socketPath,
-        authToken,
-        protoPath,
-      };
-      const client = new PythonHostClient(clientOptions);
-
-      const stop = async (): Promise<HostExitResult> => {
-        client.close();
-        const force = setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill("SIGKILL");
-          }
-        }, 3_000);
-        if (child.exitCode === null && child.signalCode === null) {
-          child.kill("SIGTERM");
-        }
-        try {
-          return await closed;
-        } finally {
-          clearTimeout(force);
-        }
-      };
-
-      try {
-        await Promise.race([
-          ready.then(() => client.connect()),
-          closed.then(({ error, code, signal }) => {
-            throw new Error(
-              `Python Host exited during startup (code=${code}, signal=${signal}): ${error?.message ?? stderr}`,
-            );
-          }),
-        ]);
-        return {
-          launcher: "python",
-          client,
-          options: { socketPath, authToken, protoPath },
-          pid: child.pid,
-          stop,
-        };
-      } catch (error) {
-        await stop();
-        throw error;
-      }
-    },
-  };
+  return createProcessHostLauncher({
+    name: "node",
+    label: "Node Host",
+    command: nodeBin,
+    defaultEntrypoint: [entryPath],
+    cwd: dirname(entryPath),
+    protoPath,
+    extraArgs: ["--proto", protoPath],
+  });
 }
 
 /** Resolve a registered HostLauncher or fail clearly with the available choices. */
@@ -288,6 +344,7 @@ export function resolveHostLauncher(
   name?: string,
   options: {
     pythonConfig?: PythonHostLauncherConfig;
+    nodeConfig?: NodeHostLauncherConfig;
     env?: NodeJS.ProcessEnv;
   } = {},
 ): HostLauncher {
@@ -295,5 +352,8 @@ export function resolveHostLauncher(
   if (resolvedName === "python") {
     return createPythonHostLauncher(options.pythonConfig);
   }
-  throw new Error(`Unknown Host launcher "${resolvedName}". Available launchers: python`);
+  if (resolvedName === "node") {
+    return createNodeHostLauncher(options.nodeConfig);
+  }
+  throw new Error(`Unknown Host launcher "${resolvedName}". Available launchers: python, node`);
 }

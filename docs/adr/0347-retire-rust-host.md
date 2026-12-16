@@ -1,6 +1,6 @@
 # ADR 0347: Retire Rust Host in favor of Python Host
 
-- Status: Superseded in part by ADR 0348
+- Status: Superseded in part by ADR 0348 and ADR 0349
 - Date: 2026-11-03
 
 ## Context
@@ -27,6 +27,11 @@ Windows Host support or change the Python Host gRPC contract.
 > Superseded by ADR 0348: the current application no longer imports Rust Host
 > data. A data-root `pi.sqlite` and its legacy transcripts are ignored and left
 > untouched; only `python-host/host.sqlite` is opened.
+>
+> Progressively superseded in part by ADR 0349: introduces an opt-in Node.js
+> Local Host (`apps/node-host`) running in a dedicated Electron `utilityProcess`
+> over the same `python-host/host.sqlite` v21 database and gRPC v1 control plane
+> while retaining Python Host as the production default until cutover.
 
 ## Consequences
 

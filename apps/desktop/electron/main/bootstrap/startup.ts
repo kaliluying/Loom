@@ -27,7 +27,7 @@ import {
 } from "../mcp-control";
 import type { ModelsDevCatalog } from "../models-dev-catalog";
 import type { HostProcess } from "../host-process";
-import type { PythonHostProcess } from "../python-host-process";
+import type { LocalHostProcess } from "../local-host-process";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import { runSessionListProbe } from "../session-list-probe";
@@ -66,7 +66,7 @@ export type StartupDependencies = {
    */
   isSessionBusy: (sessionId: string) => boolean;
   getHost: () => HostProcess | null;
-  pythonHost: PythonHostProcess;
+  pythonHost: LocalHostProcess;
   getMainWindow: () => BrowserWindow | null;
   sendToRenderer: (channel: string, payload: unknown) => void;
   applyDevelopmentBranding: () => void;

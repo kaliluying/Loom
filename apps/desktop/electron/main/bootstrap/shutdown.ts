@@ -3,7 +3,7 @@ import type { CloseBehavior } from "@loom/shared";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { BrowserHost } from "../browser-host";
 import type { HostProcess } from "../host-process";
-import type { PythonHostProcess } from "../python-host-process";
+import type { LocalHostProcess } from "../local-host-process";
 import type { InflightCheckpointer } from "@loom/host-runtime";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -32,7 +32,7 @@ export type ShutdownDependencies = {
   hasSingleInstanceLock: boolean;
   state: ShutdownState;
   getHost: () => HostProcess | null;
-  getPythonHost?: () => PythonHostProcess | null;
+  getPythonHost?: () => LocalHostProcess | null;
   getPythonReadTurn: () => { dispose(): Promise<void> } | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;

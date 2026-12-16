@@ -77,7 +77,7 @@ import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers } from "./bootstrap/shutdown";
 import { stripWinLongPrefix } from "./path-utils";
-import { PythonHostProcess } from "./python-host-process";
+import { createLocalHostProcess } from "./local-host-process";
 
 // Native resize streams can pause briefly while the pointer crosses a display
 // scale boundary. Keep recovery out of that gesture and only run it after the
@@ -195,7 +195,7 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
-const pythonHostProcess = new PythonHostProcess({
+const pythonHostProcess = createLocalHostProcess({
   dataDir,
   onStderr: (text) => logger.child("host", `[python-host] ${text}`),
   onExit: (code, signal) => {

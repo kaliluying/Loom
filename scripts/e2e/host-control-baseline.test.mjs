@@ -41,13 +41,16 @@ test("launcher selection resolves python by default and rejects unknown launcher
 
   const pythonLauncher = resolveHostLauncher("python");
   assert.equal(pythonLauncher.name, "python");
+  const nodeLauncher = resolveHostLauncher("node");
+  assert.equal(nodeLauncher.name, "node");
 
   assert.throws(
     () => resolveHostLauncher("unknown"),
     (error) =>
       error instanceof Error &&
       error.message.includes("unknown") &&
-      error.message.includes("python"),
+      error.message.includes("python") &&
+      error.message.includes("node"),
   );
 });
 
@@ -360,46 +363,44 @@ test("contract normalization preserves references and detects changed responses,
   assert.equal(isoDiff.ok, false);
   assert.ok(isoDiff.mismatches.some((item) => item.path === "$.createdAt"));
 
-  // Consolidated live Host baseline verification: response loss, retry, restart, recovery, and contract diff.
-  const actual = await runHostControlBaselineScenario(resolveHostLauncher("python"));
-  assert.equal(actual.launcher, "python");
-  assert.equal(actual.session.title, "baseline response loss");
-  assert.equal(actual.renamedSession.id, actual.session.id);
-  assert.equal(actual.renamedSession.title, "baseline recovered title");
-
-  const normalizedActual = normalizeContractValue(
-    {
-      session: {
-        id: actual.session.id,
-        projectRoot: actual.session.projectRoot,
-        title: actual.session.title,
-        status: actual.session.status,
-        createdAtMs: actual.session.createdAtMs,
-        updatedAtMs: actual.session.updatedAtMs,
-        deletedAtMs: actual.session.deletedAtMs,
+  const projectBaselineContract = (actual) => {
+    assert.equal(actual.session.title, "baseline response loss");
+    assert.equal(actual.renamedSession.id, actual.session.id);
+    assert.equal(actual.renamedSession.title, "baseline recovered title");
+    return normalizeContractValue(
+      {
+        session: {
+          id: actual.session.id,
+          projectRoot: actual.session.projectRoot,
+          title: actual.session.title,
+          status: actual.session.status,
+          createdAtMs: actual.session.createdAtMs,
+          updatedAtMs: actual.session.updatedAtMs,
+          deletedAtMs: actual.session.deletedAtMs,
+        },
+        beforeRestartEvents: actual.beforeRestartSnapshot.events.map((event) => ({
+          eventId: event.eventId,
+          revision: event.revision,
+          type: event.type,
+          sessionId: event.sessionId,
+          terminal: event.terminal,
+        })),
+        renamedSession: {
+          id: actual.renamedSession.id,
+          title: actual.renamedSession.title,
+          status: actual.renamedSession.status,
+          updatedAtMs: actual.renamedSession.updatedAtMs,
+        },
+        liveRenameEvent: {
+          eventId: actual.liveRenameEvent.eventId,
+          type: actual.liveRenameEvent.type,
+          sessionId: actual.liveRenameEvent.sessionId,
+          terminal: actual.liveRenameEvent.terminal,
+        },
       },
-      beforeRestartEvents: actual.beforeRestartSnapshot.events.map((event) => ({
-        eventId: event.eventId,
-        revision: event.revision,
-        type: event.type,
-        sessionId: event.sessionId,
-        terminal: event.terminal,
-      })),
-      renamedSession: {
-        id: actual.renamedSession.id,
-        title: actual.renamedSession.title,
-        status: actual.renamedSession.status,
-        updatedAtMs: actual.renamedSession.updatedAtMs,
-      },
-      liveRenameEvent: {
-        eventId: actual.liveRenameEvent.eventId,
-        type: actual.liveRenameEvent.type,
-        sessionId: actual.liveRenameEvent.sessionId,
-        terminal: actual.liveRenameEvent.terminal,
-      },
-    },
-    { pathMap: { [actual.profileRoot]: "<profile-root>" } },
-  );
+      { pathMap: { [actual.profileRoot]: "<profile-root>" } },
+    );
+  };
 
   const expectedSpec = {
     session: {
@@ -433,9 +434,20 @@ test("contract normalization preserves references and detects changed responses,
       terminal: false,
     },
   };
-  assertContractMatch(expectedSpec, normalizedActual, "independent baseline contract");
 
-  const driftedClone = structuredClone(normalizedActual);
+  // Consolidated dual-Host verification: identical scenario on Python and Node against independent contract & parity diff.
+  const pythonActual = await runHostControlBaselineScenario(resolveHostLauncher("python"));
+  assert.equal(pythonActual.launcher, "python");
+  const normalizedPython = projectBaselineContract(pythonActual);
+  assertContractMatch(expectedSpec, normalizedPython, "Python Host baseline contract");
+
+  const nodeActual = await runHostControlBaselineScenario(resolveHostLauncher("node"));
+  assert.equal(nodeActual.launcher, "node");
+  const normalizedNode = projectBaselineContract(nodeActual);
+  assertContractMatch(expectedSpec, normalizedNode, "Node Host baseline contract");
+  assertContractMatch(normalizedPython, normalizedNode, "Python vs Node baseline parity");
+
+  const driftedClone = structuredClone(normalizedNode);
   driftedClone.renamedSession.title = "drifted title";
   assert.throws(
     () => assertContractMatch(expectedSpec, driftedClone, "drifted response"),

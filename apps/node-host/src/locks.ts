@@ -1,0 +1,249 @@
+import { spawn } from "node:child_process";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
+import { createConnection } from "node:net";
+import { isAbsolute } from "node:path";
+
+export type HeldFileLock = {
+  release: () => Promise<void>;
+};
+
+const DARWIN_O_EXLOCK = 0x20;
+const SOCKET_PROBE_TIMEOUT_MS = 500;
+const LINUX_LOCK_SIGNAL = "LOCKED\n";
+
+function isOwnerOnlyDirectoryMode(mode: number): boolean {
+  return (mode & 0o077) === 0;
+}
+
+/** Reject unsupported host platforms early (Python and Node Hosts both support macOS and Linux). */
+export function assertSupportedPlatform(): void {
+  if (process.platform === "win32") {
+    throw new Error("The local Node Host supports macOS and Linux only");
+  }
+}
+
+/** Create or validate an owner-only (`0700`) state directory without widening permissions. */
+export function assertPrivateDirectory(dirPath: string): void {
+  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+  const info = statSync(dirPath);
+  if (!info.isDirectory()) {
+    throw new Error(`State path is not a directory: ${dirPath}`);
+  }
+  const currentUid = typeof process.getuid === "function" ? process.getuid() : null;
+  if ((currentUid !== null && info.uid !== currentUid) || !isOwnerOnlyDirectoryMode(info.mode)) {
+    throw new Error("Node Host requires owner-only state directories");
+  }
+}
+
+/** Validate an existing owner-only private artifacts directory (`lstat`, non-symlink). */
+export function assertPrivateNonSymlinkDirectory(dirPath: string): void {
+  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+  const info = lstatSync(dirPath);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error(`Private directory cannot be a symlink or non-directory: ${dirPath}`);
+  }
+  const currentUid = typeof process.getuid === "function" ? process.getuid() : null;
+  if ((currentUid !== null && info.uid !== currentUid) || !isOwnerOnlyDirectoryMode(info.mode)) {
+    throw new Error(`Node Host requires owner-only directory permissions: ${dirPath}`);
+  }
+}
+
+async function acquireDarwinFlock(lockPath: string): Promise<HeldFileLock> {
+  const flags =
+    constants.O_CREAT |
+    constants.O_RDWR |
+    constants.O_NOFOLLOW |
+    DARWIN_O_EXLOCK |
+    constants.O_NONBLOCK;
+  let fd: number | null = openSync(lockPath, flags, 0o600);
+  return {
+    async release(): Promise<void> {
+      if (fd !== null) {
+        const toClose = fd;
+        fd = null;
+        closeSync(toClose);
+      }
+    },
+  };
+}
+
+async function acquireLinuxFlock(lockPath: string): Promise<HeldFileLock> {
+  const fd = openSync(lockPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = spawn(
+      "flock",
+      ["-n", "3", "-c", "printf 'LOCKED\\n'; exec cat"],
+      {
+        stdio: ["pipe", "pipe", "pipe", fd],
+      },
+    );
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+  closeSync(fd);
+
+  let exited = false;
+  let stderr = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-2048);
+  });
+
+  const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolveExit) => {
+      child.once("close", (code, signal) => {
+        exited = true;
+        resolveExit({ code, signal });
+      });
+    },
+  );
+
+  await new Promise<void>((resolveLocked, rejectLocked) => {
+    let stdout = "";
+    const cleanup = () => {
+      child.stdout?.off("data", onStdout);
+      child.off("error", onError);
+      child.off("close", onEarlyClose);
+      child.stdout?.resume();
+    };
+    const onStdout = (chunk: string | Buffer) => {
+      stdout += chunk.toString();
+      if (stdout.includes(LINUX_LOCK_SIGNAL)) {
+        cleanup();
+        resolveLocked();
+      }
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      rejectLocked(error);
+    };
+    const onEarlyClose = (code: number | null) => {
+      cleanup();
+      const reason = stderr.trim() || `flock exited with code ${code}`;
+      rejectLocked(new Error(`Unable to acquire lockfile ${lockPath}: ${reason}`));
+    };
+    child.stdout?.on("data", onStdout);
+    child.once("error", onError);
+    child.once("close", onEarlyClose);
+  });
+
+  return {
+    async release(): Promise<void> {
+      if (exited) return;
+      try {
+        child.stdin?.end();
+      } catch {
+        // Ignore broken pipe when helper already exited.
+      }
+      const killTimer = setTimeout(() => {
+        if (!exited) child.kill("SIGKILL");
+      }, 1_000);
+      try {
+        await exitPromise;
+      } finally {
+        clearTimeout(killTimer);
+      }
+    },
+  };
+}
+
+/**
+ * Acquire a non-blocking exclusive advisory flock compatible with Python's `fcntl.flock(LOCK_EX | LOCK_NB)`
+ * using `O_NOFOLLOW` so symlink lockfiles fail closed.
+ */
+export async function acquireFileLock(lockPath: string): Promise<HeldFileLock> {
+  if (process.platform === "darwin") {
+    return acquireDarwinFlock(lockPath);
+  }
+  return acquireLinuxFlock(lockPath);
+}
+
+function probeUnixSocketListening(socketPath: string): Promise<boolean> {
+  return new Promise<boolean>((resolveProbe, rejectProbe) => {
+    let settled = false;
+    const client = createConnection(socketPath);
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      client.destroy();
+      rejectProbe(new Error(`Timed out probing Unix domain socket: ${socketPath}`));
+    }, SOCKET_PROBE_TIMEOUT_MS);
+
+    client.once("connect", () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      client.destroy();
+      resolveProbe(true);
+    });
+
+    client.once("error", (error: NodeJS.ErrnoException) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      client.destroy();
+      if (error.code === "ECONNREFUSED") {
+        resolveProbe(false);
+        return;
+      }
+      rejectProbe(error);
+    });
+  });
+}
+
+/**
+ * Verify that `socketPath` is safe to bind: absolute path, never a symlink or regular file,
+ * never an active live socket; unlink only confirmed stale Unix domain sockets.
+ */
+export async function prepareUnixSocketEndpoint(socketPath: string): Promise<void> {
+  if (!isAbsolute(socketPath)) {
+    throw new Error("Host socket path must be absolute");
+  }
+
+  let info: ReturnType<typeof lstatSync> | null = null;
+  try {
+    info = lstatSync(socketPath);
+  } catch (error) {
+    const err = error as NodeJS.ErrnoException;
+    if (err.code !== "ENOENT") throw error;
+  }
+
+  if (info === null) return;
+
+  if (info.isSymbolicLink() || !info.isSocket()) {
+    throw new Error(`refusing to replace a non-socket path: ${socketPath}`);
+  }
+
+  const active = await probeUnixSocketListening(socketPath);
+  if (active) {
+    throw new Error(`Node Host is already running at the socket: ${socketPath}`);
+  }
+  unlinkSync(socketPath);
+}
+
+/** Restrict Unix socket permissions to owner read/write (`0600`) and return its inode. */
+export function lockDownBoundSocket(socketPath: string): number {
+  chmodSync(socketPath, 0o600);
+  return Number(lstatSync(socketPath).ino);
+}
+
+/** Remove `socketPath` only when it is still a Unix socket with the expected owned inode. */
+export function unlinkOwnedSocket(socketPath: string, expectedIno: number | null): void {
+  if (expectedIno === null || !existsSync(socketPath)) return;
+  const info = lstatSync(socketPath);
+  if (info.isSocket() && Number(info.ino) === expectedIno) {
+    unlinkSync(socketPath);
+  }
+}

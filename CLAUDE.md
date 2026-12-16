@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-12-10.1
+Policy-Sync: 2026-12-16.1
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -108,7 +108,7 @@ runners may install from lockfiles.
 ### Architecture (frozen)
 
 ```text
-Renderer → Preload IPC → Electron Main → Python Host / Node Agent Runtime → pi-ai / pi-agent-core
+Renderer → Preload IPC → Electron Main → Local Host (Python / opt-in Node) / Node Agent Runtime → pi-ai / pi-agent-core
 ```
 
 Ownership:
@@ -116,7 +116,7 @@ Ownership:
 ```text
 Renderer       = UI and interaction
 Electron Main  = thin orchestrator
-Python Host    = persistence and authoritative host/native state
+Local Host     = persistence and authoritative host/native state (Python default; opt-in Node per ADR 0349)
 Agent Runtime  = agent execution
 Plugin SDK     = extension contract
 Shared         = cross-boundary contracts and schemas
@@ -125,7 +125,7 @@ Shared         = cross-boundary contracts and schemas
 Boundaries you must not break:
 
 - Renderer never touches SQLite or Electron Main internals.
-- SQLite is owned exclusively by the Python Host.
+- SQLite is owned exclusively by the active Local Host (Python Host by default; opt-in Node Host per ADR 0349).
 - Agent execution does not move into the renderer.
 - Electron Main stays a thin orchestrator.
 - Shared packages do not depend on desktop implementation code.
@@ -237,7 +237,8 @@ apps/desktop/          Electron app
   electron/main|preload|shared/
   src/                 React renderer (components, stores, lib, pages, hooks)
   test/                node --test suites
-apps/python-host/      Python privileged Host (gRPC over a private Unix socket)
+apps/node-host/        Opt-in Node.js Local Host (utilityProcess, gRPC v1, SQLite v21; ADR 0349)
+apps/python-host/      Default Python privileged Host (gRPC over a private Unix socket)
 packages/
   shared/              IPC/protocol contracts, error codes
   i18n/                UI catalogs
@@ -329,7 +330,7 @@ Security reports are private via `SECURITY.md` — never open a public issue for
 | UI rendering / interaction | `apps/desktop/src/` components or feature modules |
 | Renderer workflow logic | hooks / services / `lib/` — not the central Zustand store |
 | IPC surface | preload + `packages/shared/` contracts + main handlers |
-| Persistence / schema / host tools | `apps/python-host/pi_host/` domain modules |
+| Persistence / schema / host tools | `apps/python-host/pi_host/` (default) or `apps/node-host/src/` (opt-in) domain modules |
 | Agent execution | `packages/agent-runtime/` / host orchestration — not renderer |
 | Plugin API | `packages/plugin-sdk/` + host plugin modules; update plugin specs |
 | Cross-cutting protocol types | `packages/shared/` |

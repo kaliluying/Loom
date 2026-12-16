@@ -7,7 +7,7 @@ import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { ActiveToolCall, FinishTurn } from "./plans";
 import type { SessionLaunchRuntime } from "./session-launch";
-import type { PythonHostProcess } from "../python-host-process";
+import type { LocalHostProcess } from "../local-host-process";
 import { initializeProjectGroups } from "../project-group-host";
 import { PythonHostBridge } from "../python-host-bridge";
 import { PythonReadTurn } from "../python-read-turn";
@@ -54,7 +54,7 @@ export type HostRuntimeDependencies = {
   superviseRestart: (kind: "host" | "sidecar") => Promise<void>;
   isQuitting: () => boolean;
   ensureSystemProxyRelay: () => Promise<string>;
-  pythonHost: PythonHostProcess;
+  pythonHost: LocalHostProcess;
   browserHost?: BrowserHost;
   resolveAgentRuntimeLaunch?: SessionLaunchRuntime["resolveAgentRuntimeLaunch"];
 };

@@ -39,6 +39,7 @@
     "@loom/agent-runtime": "workspace:*",
     "@loom/host-runtime": "workspace:*",
     "@loom/i18n": "workspace:*",
+    "@loom/node-host": "workspace:*",
     "@loom/plugin-devkit": "workspace:*",
     "@loom/plugin-sdk": "workspace:*",
     "@loom/shared": "workspace:*",

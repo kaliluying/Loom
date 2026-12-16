@@ -6,7 +6,7 @@ import type {
   PythonHostClient,
   HostProviderRecord,
 } from "./python-host-client.ts";
-import type { PythonHostProcess } from "./python-host-process.ts";
+import type { LocalHostProcess } from "./local-host-process.ts";
 import type { HostNotificationHandler, ProcessExitHandler } from "./host-process.ts";
 
 export type { HostNotificationHandler, ProcessExitHandler };
@@ -112,7 +112,7 @@ export class PythonHostBridge {
   readonly binaryPath = "python-host";
   private readonly dataDir: string;
   private readonly client: PythonHostClient;
-  private readonly pythonProcess: PythonHostProcess;
+  private readonly pythonProcess: LocalHostProcess;
   private notificationStream: ReturnType<PythonHostClient["subscribeNotifications"]> | null = null;
   private readonly notificationHandlers = new Set<HostNotificationHandler>();
 
@@ -121,7 +121,7 @@ export class PythonHostBridge {
   constructor(
     dataDir: string,
     client: PythonHostClient,
-    pythonProcess: PythonHostProcess,
+    pythonProcess: LocalHostProcess,
     warn?: ProviderWarning,
   ) {
     this.dataDir = dataDir;

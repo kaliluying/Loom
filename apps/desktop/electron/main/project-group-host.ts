@@ -1,5 +1,5 @@
 import type { ProjectGroupRecord } from "@loom/shared";
-import type { PythonHostProcess } from "./python-host-process";
+import type { LocalHostProcess } from "./local-host-process";
 import type { PythonHostClient, HostProjectGroup, HostProjectMemory } from "./python-host-client";
 
 type GroupCall = {
@@ -23,7 +23,7 @@ function localGroup(group: HostProjectGroup): ProjectGroupRecord {
 }
 
 export async function initializeProjectGroups(
-  pythonHost: Pick<PythonHostProcess, "start">,
+  pythonHost: Pick<LocalHostProcess, "start">,
   state: { projectGroupHost?: ProjectGroupHost | null },
 ): Promise<void> {
   const client = await pythonHost.start();

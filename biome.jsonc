@@ -5,6 +5,7 @@
 			"apps/desktop/electron/**/*.ts",
 			"apps/desktop/src/**/*.ts",
 			"apps/desktop/src/**/*.tsx",
+			"apps/node-host/src/**/*.ts",
 			"packages/agent-host/src/**/*.ts",
 			"packages/agent-runtime/src/**/*.ts",
 			"packages/host-runtime/src/**/*.ts",
