@@ -3,6 +3,8 @@ import { registerProjectGroupsModule } from "./project-groups.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { registerSessionLifecycleModule } from "./session-lifecycle.js";
 import { registerSettingsNotificationsModule } from "./settings-notifications.js";
+import { registerTurnDesktopModule } from "./turn-desktop.js";
+import { registerTurnsModule } from "./turns.js";
 
 /** Domain RPC module registrars active on every default Node Host server startup. */
 export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
@@ -10,4 +12,6 @@ export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
   registerProjectGroupsModule,
   registerSettingsNotificationsModule,
   registerCredentialsModule,
+  registerTurnsModule,
+  registerTurnDesktopModule,
 ];

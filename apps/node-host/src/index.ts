@@ -158,3 +158,64 @@ export {
   type ProtoNotificationsList,
   type ProtoStateEntry,
 } from "./settings-notifications.js";
+export {
+  commitTurnResult,
+  getTurn,
+  type CommitTurnProposal,
+} from "./turn-commit.js";
+export {
+  beginTurnDesktop,
+  configureSession,
+  endTurnCompat,
+  registerTurnDesktopMethods,
+  registerTurnDesktopModule,
+  type EndTurnCompatOptions,
+  type EndTurnCompatResult,
+} from "./turn-desktop.js";
+export {
+  AbortedError,
+  collaborationBindLocked,
+  collaborationSettleLocked,
+  formatTurnResultProto,
+  generateLeaseToken,
+  interruptTurnAndTasksLocked,
+  mapTurnRow,
+  nextTurnCreatedAtLocked,
+  readTurnRow,
+  TURN_LEASE_DURATION_MS,
+  verifyTurnLease,
+  verifyTurnLeaseLocked,
+  type CommittedOutcome,
+  type LeaseCheckOutcome,
+  type ProtoTurnAdmission,
+  type ProtoTurnResult,
+  type TurnRow,
+  type VerifyTurnLeaseInput,
+} from "./turn-leases.js";
+export {
+  appendMessage,
+  clearInflightIfMessage,
+  findSessionMessageRow,
+  isIsoTimestampWithZone,
+  recoverInflightForTurnLocked,
+  recoverInflightMessages,
+  saveInflightMessage,
+  upsertTurnMessage,
+  validateTurnMessage,
+  type AppendMessageResult,
+} from "./turn-messages.js";
+export {
+  mergeUsage,
+  parseStoredJsonObject,
+  parseStrictJsonObject,
+  recordUsage,
+  usageOperations,
+  validateUsage,
+  type JsonRecord,
+  type TurnUsageCost,
+} from "./turn-usage.js";
+export {
+  beginTurn,
+  registerTurnsModule,
+  type BeginTurnOptions,
+} from "./turns.js";
