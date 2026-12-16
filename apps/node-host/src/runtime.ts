@@ -10,6 +10,7 @@ import {
   type HeldFileLock,
 } from "./locks.js";
 import { createHostControlGrpcServer, type RunningGrpcServer } from "./grpc-server.js";
+import type { HostControlModule } from "./rpc-registry.js";
 import { NodeHostStore } from "./store.js";
 
 const BOOTSTRAP_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
@@ -19,6 +20,7 @@ export type NodeHostServerOptions = {
   dbPath: string;
   authToken: string;
   protoPath: string;
+  modules?: HostControlModule[];
 };
 
 export type RunningNodeHost = {
@@ -139,6 +141,7 @@ export async function startNodeHostServer(
       authToken,
       protoPath: options.protoPath,
       store,
+      modules: options.modules,
     });
     socketInode = lockDownBoundSocket(options.socketPath);
 

@@ -35,10 +35,7 @@ export const ALLOWED_V21_TABLES = new Set([
   "artifacts",
 ]);
 
-const REQUIRED_V21_TABLES = [
-  "sessions",
-  "events",
-  "idempotency",
+export const REQUIRED_POST_V2_TABLES = [
   "project_groups",
   "project_group_roots",
   "project_group_settings",
@@ -46,10 +43,21 @@ const REQUIRED_V21_TABLES = [
   "turn_messages",
   "turn_usage",
   "turn_notifications",
+] as const;
+
+export const REQUIRED_V21_CORE_TABLES = [
+  "sessions",
+  "events",
+  "idempotency",
   "artifacts",
 ] as const;
 
-const V21_TABLES_SQL = `
+export const RETIRED_MIGRATION_TABLES = new Set([
+  "host_migrations",
+  "migration_checkpoints",
+]);
+
+export const V21_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     project_root TEXT NOT NULL,
@@ -231,8 +239,6 @@ CREATE TABLE IF NOT EXISTS providers (
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_providers_owner
-    ON providers(owner_plugin_id) WHERE owner_plugin_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS credentials (
     id TEXT PRIMARY KEY,
@@ -449,7 +455,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id);
 `;
 
-const V21_INDEXES_SQL = `
+export const V21_INDEXES_SQL = `
 CREATE INDEX IF NOT EXISTS idx_turns_session_created ON turns(session_id, created_at_ms);
 CREATE INDEX IF NOT EXISTS idx_turn_messages_turn_msg_id ON turn_messages(turn_id, message_id);
 CREATE INDEX IF NOT EXISTS idx_turn_messages_msg_id ON turn_messages(message_id);
@@ -463,6 +469,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status);
 CREATE INDEX IF NOT EXISTS idx_turn_queue_session_msg ON turn_queue(session_message_id) WHERE session_message_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_turn_notifications_unread ON turn_notifications(read_at) WHERE read_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_task_runs_status ON task_runs(status);
+CREATE INDEX IF NOT EXISTS idx_providers_owner ON providers(owner_plugin_id) WHERE owner_plugin_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS project_group_roots_path_unique ON project_group_roots(path);
 `;
 
@@ -488,45 +495,59 @@ function listTableNames(db: DatabaseSync): string[] {
 }
 
 /**
- * Inspect `user_version` and existing table names BEFORE modifying anything so incompatible or
- * older unmigrated databases fail closed without mutating the file on disk.
- * Ticket 03 will extend this gate with in-place migrations from supported versions `1..20`.
+ * Inspect `user_version` and existing table names BEFORE modifying anything so incompatible
+ * databases fail closed without mutating the file on disk.
+ * Mirrors `apps/python-host/pi_host/schema.py:validate_schema`.
  */
-export function validateDatabaseSchema(db: DatabaseSync): { version: number; needsInit: boolean } {
+export function validateDatabaseSchema(db: DatabaseSync): {
+  version: number;
+  needsInit: boolean;
+  needsMigration: boolean;
+} {
   const version = readUserVersion(db);
   const existing = listTableNames(db);
 
-  if (version === 0) {
-    if (existing.length > 0) {
-      throw new Error("database is not a supported Python Host schema");
-    }
-    return { version, needsInit: true };
+  if (version < 0) {
+    throw new Error("database is not a supported Python Host schema");
   }
 
   if (version > SCHEMA_VERSION) {
     throw new Error(`database schema version ${version} is newer than supported v${SCHEMA_VERSION}`);
   }
 
-  if (version < SCHEMA_VERSION) {
-    throw new Error(
-      `database schema version ${version} requires upgrade migration before Node Host opens it`,
-    );
-  }
+  const allowedTables =
+    version < SCHEMA_VERSION
+      ? new Set([...ALLOWED_V21_TABLES, ...RETIRED_MIGRATION_TABLES])
+      : ALLOWED_V21_TABLES;
 
   for (const table of existing) {
-    if (!ALLOWED_V21_TABLES.has(table)) {
+    if (!allowedTables.has(table)) {
       throw new Error(`database is not a supported Python Host schema: unexpected table ${table}`);
     }
   }
 
-  const existingSet = new Set(existing);
-  for (const required of REQUIRED_V21_TABLES) {
-    if (!existingSet.has(required)) {
-      throw new Error(`database is not a supported Python Host schema: missing ${required}`);
+  if (version >= 3) {
+    const existingSet = new Set(existing);
+    for (const required of REQUIRED_POST_V2_TABLES) {
+      if (!existingSet.has(required)) {
+        throw new Error(`database is not a supported Python Host schema: missing ${required}`);
+      }
+    }
+    if (version === SCHEMA_VERSION) {
+      for (const required of REQUIRED_V21_CORE_TABLES) {
+        if (!existingSet.has(required)) {
+          throw new Error(`database is not a supported Python Host schema: missing ${required}`);
+        }
+      }
     }
   }
 
-  return { version, needsInit: false };
+  const needsInit = version === 0 && existing.length === 0;
+  return {
+    version,
+    needsInit,
+    needsMigration: !needsInit && version < SCHEMA_VERSION,
+  };
 }
 
 /** Create the fresh SQLite v21 tables, indexes, and `user_version = 21` inside one transaction. */

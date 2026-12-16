@@ -1,16 +1,20 @@
-import { timingSafeEqual } from "node:crypto";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
 import {
   FailedPreconditionError,
   InvalidArgumentError,
   PermissionDeniedError,
   ResourceExhaustedError,
-  UnauthenticatedError,
-  UnimplementedError,
   toGrpcServiceError,
 } from "./errors.js";
-import { parseStrictJson } from "./json.js";
+import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import {
+  HostControlRegistry,
+  isPromiseLike,
+  type DesktopRpcContext,
+  type HostControlModule,
+} from "./rpc-registry.js";
 import {
   createSession,
   ensureActiveSession,
@@ -45,6 +49,7 @@ export type HostControlServerOptions = {
   authToken: string;
   protoPath: string;
   store: NodeHostStore;
+  modules?: HostControlModule[];
 };
 
 export type RunningGrpcServer = {
@@ -98,40 +103,6 @@ function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
     throw new Error(`Could not load agent_host.v1.HostControl from ${protoPath}`);
   }
   return entry;
-}
-
-function authorizeMetadata(metadata: grpc.Metadata, expectedToken: string): void {
-  const values = metadata.get("x-pi-host-token");
-  if (values.length !== 1) {
-    throw new UnauthenticatedError("trusted Host client required");
-  }
-  const candidate = values[0];
-  if (typeof candidate !== "string") {
-    throw new UnauthenticatedError("trusted Host client required");
-  }
-  const actualBuf = Buffer.from(candidate, "utf8");
-  const expectedBuf = Buffer.from(expectedToken, "utf8");
-  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
-    throw new UnauthenticatedError("trusted Host client required");
-  }
-}
-
-function unaryMethod(
-  authToken: string,
-  handler: (request: unknown) => unknown,
-): grpc.UntypedHandleCall {
-  return (
-    call: grpc.ServerUnaryCall<unknown, unknown>,
-    callback: grpc.sendUnaryData<unknown>,
-  ): void => {
-    try {
-      authorizeMetadata(call.metadata, authToken);
-      const response = handler(call.request);
-      callback(null, response);
-    } catch (error) {
-      callback(toGrpcServiceError(error));
-    }
-  };
 }
 
 async function writeEventWithTimeout(
@@ -203,49 +174,6 @@ async function writeEventWithTimeout(
   });
 }
 
-function unimplementedHandlerName(
-  rpcName: string,
-  methodDef: grpc.MethodDefinition<unknown, unknown>,
-  authToken: string,
-): grpc.UntypedHandleCall {
-  if (methodDef.responseStream && !methodDef.requestStream) {
-    return (call: grpc.ServerWritableStream<unknown, unknown>): void => {
-      try {
-        authorizeMetadata(call.metadata, authToken);
-        call.emit("error", toGrpcServiceError(new UnimplementedError(`RPC is not yet implemented in Node Host: ${rpcName}`)));
-      } catch (error) {
-        call.emit("error", toGrpcServiceError(error));
-      }
-    };
-  }
-  if (methodDef.requestStream && methodDef.responseStream) {
-    return (call: grpc.ServerDuplexStream<unknown, unknown>): void => {
-      try {
-        authorizeMetadata(call.metadata, authToken);
-        call.emit("error", toGrpcServiceError(new UnimplementedError(`RPC is not yet implemented in Node Host: ${rpcName}`)));
-      } catch (error) {
-        call.emit("error", toGrpcServiceError(error));
-      }
-    };
-  }
-  if (methodDef.requestStream) {
-    return (
-      call: grpc.ServerReadableStream<unknown, unknown>,
-      callback: grpc.sendUnaryData<unknown>,
-    ): void => {
-      try {
-        authorizeMetadata(call.metadata, authToken);
-        callback(toGrpcServiceError(new UnimplementedError(`RPC is not yet implemented in Node Host: ${rpcName}`)));
-      } catch (error) {
-        callback(toGrpcServiceError(error));
-      }
-    };
-  }
-  return unaryMethod(authToken, () => {
-    throw new UnimplementedError(`RPC is not yet implemented in Node Host: ${rpcName}`);
-  });
-}
-
 /**
  * Create, bind, and start the authenticated `agent_host.v1.HostControl` Unix domain socket server.
  */
@@ -265,13 +193,6 @@ export async function createHostControlGrpcServer(
     call: grpc.ServerWritableStream<unknown, unknown>,
   ): void => {
     void (async () => {
-      try {
-        authorizeMetadata(call.metadata, options.authToken);
-      } catch (error) {
-        call.emit("error", toGrpcServiceError(error));
-        return;
-      }
-
       const sessionId = readStringField(call.request, "sessionId");
       let revision = readNumberField(call.request, "afterRevision", 0);
 
@@ -389,109 +310,127 @@ export async function createHostControlGrpcServer(
     })();
   };
 
-  const implementation: grpc.UntypedServiceImplementation = {
-    Health: unaryMethod(options.authToken, () => ({
-      status: "SERVING",
-      hostVersion: HOST_VERSION,
-      protocolVersion: PROTOCOL_VERSION,
-    })),
-
-    Handshake: unaryMethod(options.authToken, (request) => {
-      const protocolVersion = readNumberField(request, "protocolVersion", 0);
-      if (protocolVersion !== PROTOCOL_VERSION) {
-        throw new FailedPreconditionError("unsupported protocol version");
-      }
-      const principal = readStringField(request, "principal");
-      if (principal !== "electron-main") {
-        throw new PermissionDeniedError("unsupported client principal");
-      }
-      return {
-        protocolVersion: PROTOCOL_VERSION,
-        hostVersion: HOST_VERSION,
-        serverPrincipal: SERVER_PRINCIPAL,
-        capabilities: [...HOST_CAPABILITIES],
-      };
-    }),
-
-    CreateSession: unaryMethod(options.authToken, (request) =>
-      createSession(options.store, {
-        projectRoot: readStringField(request, "projectRoot"),
-        title: readStringField(request, "title"),
-        idempotencyKey: readStringField(request, "idempotencyKey"),
-        isolated: readBooleanField(request, "isolated", false),
-        configurationJson: readStringField(request, "configurationJson"),
-      }),
-    ),
-
-    GetSession: unaryMethod(options.authToken, (request) => {
-      const rawWindow = isPlainObject(request) && isPlainObject(request.window) ? request.window : null;
-      const windowInput = rawWindow
-        ? {
-            messageBefore: readOptionalNumberField(rawWindow, "messageBefore"),
-            messageAround: readStringField(rawWindow, "messageAround"),
-            messageLimit: readOptionalNumberField(rawWindow, "messageLimit"),
-            contentLimit: readOptionalNumberField(rawWindow, "contentLimit"),
-          }
-        : null;
-      return getSession(options.store, {
-        sessionId: readStringField(request, "sessionId"),
-        metadataOnly: readBooleanField(request, "metadataOnly", false),
-        runtimeHistoryTurnId: readStringField(request, "runtimeHistoryTurnId"),
-        runtimeHistoryUserMessageId: readStringField(request, "runtimeHistoryUserMessageId"),
-        window: windowInput,
-      });
-    }),
-
-    ListSessions: unaryMethod(options.authToken, (request) => {
-      const sessions = listSessions(options.store, {
-        includeArchived: readOptionalBooleanField(request, "includeArchived") ?? true,
-        includeDeleted: readOptionalBooleanField(request, "includeDeleted") ?? false,
-        projectRoot: readStringField(request, "projectRoot"),
-      });
-      return { sessions };
-    }),
-
-    RenameSession: unaryMethod(options.authToken, (request) =>
-      renameSession(options.store, {
-        sessionId: readStringField(request, "sessionId"),
-        title: readStringField(request, "title"),
-        idempotencyKey: readStringField(request, "idempotencyKey"),
-      }),
-    ),
-
-    GetSnapshot: unaryMethod(options.authToken, (request) =>
-      getSnapshot(options.store, {
-        sessionId: readStringField(request, "sessionId"),
-        lastSeenRevision: readNumberField(request, "lastSeenRevision", 0),
-        snapshotRevision: readNumberField(request, "snapshotRevision", 0),
-      }),
-    ),
-
-    SubscribeEvents: subscribeEventsHandler,
-
-    ExecuteDesktopRpc: unaryMethod(options.authToken, (request) => {
-      const method = readStringField(request, "method").trim();
-      if (!method || method.length > MAX_DESKTOP_METHOD_LENGTH) {
-        throw new InvalidArgumentError("desktop RPC method must contain 1 to 128 characters");
-      }
-      const rawParams = readStringField(request, "paramsJson").trim() || "{}";
-      const parsed = parseStrictJson(rawParams);
-      if (!isPlainObject(parsed)) {
-        throw new InvalidArgumentError("desktop RPC params must be a JSON object");
-      }
-      throw new UnimplementedError(`desktop RPC is not implemented: ${method}`);
-    }),
+  const registry = new HostControlRegistry();
+  for (const capability of HOST_CAPABILITIES) {
+    registry.registerCapability(capability);
+  }
+  const context: DesktopRpcContext = {
+    store: options.store,
+    authToken: options.authToken,
+    registerStreamAborter: (abortFn) => {
+      activeStreamAborters.add(abortFn);
+      return () => activeStreamAborters.delete(abortFn);
+    },
   };
 
-  for (const [key, methodDef] of Object.entries(service)) {
-    const pascalKey = key.charAt(0).toUpperCase() + key.slice(1);
-    if (key in implementation || pascalKey in implementation) {
-      continue;
+  registry.registerUnary("Health", () => ({
+    status: "SERVING",
+    hostVersion: HOST_VERSION,
+    protocolVersion: PROTOCOL_VERSION,
+  }));
+
+  registry.registerUnary("Handshake", (request) => {
+    const protocolVersion = readNumberField(request, "protocolVersion", 0);
+    if (protocolVersion !== PROTOCOL_VERSION) {
+      throw new FailedPreconditionError("unsupported protocol version");
     }
-    implementation[key] = unimplementedHandlerName(pascalKey, methodDef, options.authToken);
+    const principal = readStringField(request, "principal");
+    if (principal !== "electron-main") {
+      throw new PermissionDeniedError("unsupported client principal");
+    }
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      hostVersion: HOST_VERSION,
+      serverPrincipal: SERVER_PRINCIPAL,
+      capabilities: registry.listCapabilities(),
+    };
+  });
+
+  registry.registerUnary("CreateSession", (request) =>
+    createSession(options.store, {
+      projectRoot: readStringField(request, "projectRoot"),
+      title: readStringField(request, "title"),
+      idempotencyKey: readStringField(request, "idempotencyKey"),
+      isolated: readBooleanField(request, "isolated", false),
+      configurationJson: readStringField(request, "configurationJson"),
+    }),
+  );
+
+  registry.registerUnary("GetSession", (request) => {
+    const rawWindow = isPlainObject(request) && isPlainObject(request.window) ? request.window : null;
+    const windowInput = rawWindow
+      ? {
+          messageBefore: readOptionalNumberField(rawWindow, "messageBefore"),
+          messageAround: readStringField(rawWindow, "messageAround"),
+          messageLimit: readOptionalNumberField(rawWindow, "messageLimit"),
+          contentLimit: readOptionalNumberField(rawWindow, "contentLimit"),
+        }
+      : null;
+    return getSession(options.store, {
+      sessionId: readStringField(request, "sessionId"),
+      metadataOnly: readBooleanField(request, "metadataOnly", false),
+      runtimeHistoryTurnId: readStringField(request, "runtimeHistoryTurnId"),
+      runtimeHistoryUserMessageId: readStringField(request, "runtimeHistoryUserMessageId"),
+      window: windowInput,
+    });
+  });
+
+  registry.registerUnary("ListSessions", (request) => {
+    const sessions = listSessions(options.store, {
+      includeArchived: readOptionalBooleanField(request, "includeArchived") ?? true,
+      includeDeleted: readOptionalBooleanField(request, "includeDeleted") ?? false,
+      projectRoot: readStringField(request, "projectRoot"),
+    });
+    return { sessions };
+  });
+
+  registry.registerUnary("RenameSession", (request) =>
+    renameSession(options.store, {
+      sessionId: readStringField(request, "sessionId"),
+      title: readStringField(request, "title"),
+      idempotencyKey: readStringField(request, "idempotencyKey"),
+    }),
+  );
+
+  registry.registerUnary("GetSnapshot", (request) =>
+    getSnapshot(options.store, {
+      sessionId: readStringField(request, "sessionId"),
+      lastSeenRevision: readNumberField(request, "lastSeenRevision", 0),
+      snapshotRevision: readNumberField(request, "snapshotRevision", 0),
+    }),
+  );
+
+  registry.registerServerStream("SubscribeEvents", subscribeEventsHandler);
+
+  registry.registerUnary("ExecuteDesktopRpc", (request) => {
+    const method = readStringField(request, "method").trim();
+    if (!method || method.length > MAX_DESKTOP_METHOD_LENGTH) {
+      throw new InvalidArgumentError("desktop RPC method must contain 1 to 128 characters");
+    }
+    const rawParams = readStringField(request, "paramsJson").trim() || "{}";
+    const parsed = parseStrictJson(rawParams);
+    if (!isPlainObject(parsed)) {
+      throw new InvalidArgumentError("desktop RPC params must be a JSON object");
+    }
+    const outcome = registry.dispatchDesktopMethod(method, parsed, context);
+    if (isPromiseLike(outcome)) {
+      return Promise.resolve(outcome).then((resolved) => ({
+        resultJson: canonicalJsonStringify(resolved),
+      }));
+    }
+    return {
+      resultJson: canonicalJsonStringify(outcome),
+    };
+  });
+
+  for (const registerModule of [
+    ...DEFAULT_HOST_CONTROL_MODULES,
+    ...(options.modules ?? []),
+  ]) {
+    registerModule(registry, context);
   }
 
-  server.addService(service, implementation);
+  server.addService(service, registry.buildServiceImplementation(service, options.authToken));
 
   await new Promise<void>((resolveBind, rejectBind) => {
     server.bindAsync(

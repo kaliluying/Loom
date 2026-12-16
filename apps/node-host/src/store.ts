@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { homedir } from "node:os";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import {
   AlreadyExistsError,
@@ -10,6 +9,7 @@ import {
 } from "./errors.js";
 import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
+import { expandTilde, migrateDatabaseToV21, sweepOrphanedArtifacts } from "./migrations.js";
 import { initializeFreshV21Schema, validateDatabaseSchema } from "./schema.js";
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
@@ -87,9 +87,8 @@ export class NodeHostStore {
     let initialized = false;
     try {
       const check = validateDatabaseSchema(db);
-      assertPrivateNonSymlinkDirectory(
-        join(dirname(this.dbPath), `${basename(this.dbPath)}.artifacts`),
-      );
+      const artifactsDir = join(dirname(this.dbPath), `${basename(this.dbPath)}.artifacts`);
+      assertPrivateNonSymlinkDirectory(artifactsDir);
       db.exec(`
         PRAGMA journal_mode = WAL;
         PRAGMA foreign_keys = ON;
@@ -101,7 +100,10 @@ export class NodeHostStore {
       `);
       if (check.needsInit) {
         initializeFreshV21Schema(db);
+      } else if (check.needsMigration) {
+        migrateDatabaseToV21(db, check.version);
       }
+      sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;
       this.recoverRunningTurns();
       initialized = true;
@@ -125,11 +127,7 @@ export class NodeHostStore {
     if (!trimmed || trimmed.includes("\0")) {
       throw new InvalidArgumentError("invalid project root");
     }
-    const expanded = trimmed === "~"
-      ? homedir()
-      : trimmed.startsWith("~/")
-        ? join(homedir(), trimmed.slice(2))
-        : trimmed;
+    const expanded = expandTilde(trimmed);
     let resolved: string;
     try {
       resolved = realpathSync(expanded);

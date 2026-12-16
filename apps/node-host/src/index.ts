@@ -20,15 +20,37 @@ export {
   HOST_VERSION,
   PROTOCOL_VERSION,
   createHostControlGrpcServer,
+  type HostControlServerOptions,
   type RunningGrpcServer,
 } from "./grpc-server.js";
+export { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
+export {
+  HostControlRegistry,
+  type DesktopRpcContext,
+  type DesktopRpcHandler,
+  type HostControlModule,
+  type ServerStreamRpcHandler,
+  type UnaryRpcHandler,
+} from "./rpc-registry.js";
+export {
+  computeMessageSearchText,
+  migrateDatabaseToV21,
+  resolvePathStrictFalse,
+  sweepOrphanedArtifacts,
+} from "./migrations.js";
 export {
   startNodeHostServer,
   validateBootstrapToken,
   type NodeHostServerOptions,
   type RunningNodeHost,
 } from "./runtime.js";
-export { ALLOWED_V21_TABLES, SCHEMA_VERSION, validateDatabaseSchema } from "./schema.js";
+export {
+  ALLOWED_V21_TABLES,
+  REQUIRED_POST_V2_TABLES,
+  RETIRED_MIGRATION_TABLES,
+  SCHEMA_VERSION,
+  validateDatabaseSchema,
+} from "./schema.js";
 export { NodeHostStore } from "./store.js";
 export {
   createSession,
