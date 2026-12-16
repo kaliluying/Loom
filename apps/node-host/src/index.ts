@@ -25,6 +25,30 @@ export {
 } from "./grpc-server.js";
 export { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
 export {
+  deleteCredential,
+  deleteSecret,
+  getCredential,
+  getSecret,
+  hasSecret,
+  listCredentials,
+  registerCredentialsModule,
+  resolveCredential,
+  setCredential,
+  setSecret,
+  type ProtoCredentialRecord,
+  type ProtoCredentialResponse,
+  type ProtoCredentialsResponse,
+  type ProtoDeleteCredentialResponse,
+  type ProtoResolveCredentialResponse,
+  type ProtoSecretResponse,
+} from "./credentials.js";
+export {
+  NodeSecretStore,
+  secretRefForCredential,
+  secretRefForProvider,
+  secretRefForProviderOauth,
+} from "./secrets.js";
+export {
   HostControlRegistry,
   type DesktopRpcContext,
   type DesktopRpcHandler,

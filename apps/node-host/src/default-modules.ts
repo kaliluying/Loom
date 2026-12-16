@@ -1,3 +1,4 @@
+import { registerCredentialsModule } from "./credentials.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { registerSessionLifecycleModule } from "./session-lifecycle.js";
 import { registerSettingsNotificationsModule } from "./settings-notifications.js";
@@ -6,4 +7,5 @@ import { registerSettingsNotificationsModule } from "./settings-notifications.js
 export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
   registerSessionLifecycleModule,
   registerSettingsNotificationsModule,
+  registerCredentialsModule,
 ];
