@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError } from "./errors.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
 
+export const PROVIDER_SECRET_CLEANUP_NS = "internal.provider_secret_cleanup";
 const MACHINE_KEY_BYTES = 32;
 const GCM_NONCE_BYTES = 12;
 const GCM_TAG_BYTES = 16;
@@ -63,7 +64,10 @@ function writeAllSync(fd: number, data: Buffer): void {
 }
 
 function fsyncDirectory(dirPath: string): void {
-  const fd = openSync(dirPath, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0));
+  const fd = openSync(
+    dirPath,
+    constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_DIRECTORY ?? 0),
+  );
   try {
     fsyncSync(fd);
   } finally {
@@ -203,12 +207,6 @@ export class NodeSecretStore {
   }
 
   private readExistingKey(): Buffer | null {
-    if (!assertRegularFileOrMissing(this.keyPath, "machine key")) return null;
-    const info = lstatSync(this.keyPath);
-    const uid = typeof process.getuid === "function" ? process.getuid() : null;
-    if (uid !== null && info.uid !== uid) {
-      throw new FailedPreconditionError("machine key requires owner-only ownership");
-    }
     let fd: number;
     try {
       fd = openSync(this.keyPath, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -220,6 +218,10 @@ export class NodeSecretStore {
       const stat = fstatSync(fd);
       if (!stat.isFile()) {
         throw new FailedPreconditionError("machine key cannot be a symlink or non-regular file");
+      }
+      const uid = typeof process.getuid === "function" ? process.getuid() : null;
+      if ((uid !== null && stat.uid !== uid) || (stat.mode & 0o077) !== 0) {
+        throw new FailedPreconditionError("machine key requires owner-only permissions");
       }
       if (stat.size !== MACHINE_KEY_BYTES) {
         throw new InvalidArgumentError("invalid machine key length");
@@ -282,6 +284,9 @@ export class NodeSecretStore {
   /** Encrypt and atomically persist `value` for `secretRef` using AES-256-GCM. */
   set(secretRef: string, value: string, durable = false): void {
     if (!secretRef) throw new InvalidArgumentError("secret_ref required");
+    if (Buffer.from(value, "utf8").toString("utf8") !== value) {
+      throw new InvalidArgumentError("secret value contains invalid UTF-16 surrogates");
+    }
     const key = this.ensureOrCreateKey();
     const binPath = this.pathFor(secretRef);
     assertRegularFileOrMissing(binPath, "secret record");
@@ -327,7 +332,16 @@ export class NodeSecretStore {
     }
 
     assertRegularFileOrMissing(binPath, "secret record");
-    renameSync(tempPath, binPath);
+    try {
+      renameSync(tempPath, binPath);
+    } catch (error) {
+      try {
+        unlinkSync(tempPath);
+      } catch {
+        // Best-effort cleanup of temp file after failed rename.
+      }
+      throw error;
+    }
     if (durable) fsyncDirectory(this.dir);
   }
 

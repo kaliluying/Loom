@@ -6,12 +6,22 @@ import {
   NotFoundError,
   PermissionDeniedError,
 } from "./errors.js";
+import { readNumberField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
-import { NodeSecretStore, secretRefForCredential } from "./secrets.js";
+import {
+  NodeSecretStore,
+  PROVIDER_SECRET_CLEANUP_NS,
+  secretRefForCredential,
+} from "./secrets.js";
 import { ensureActiveSession } from "./sessions.js";
-import { readNullableString, readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
+import {
+  readNullableString,
+  readNumber,
+  readString,
+  type DbRow,
+  type NodeHostStore,
+} from "./store.js";
 
-const PROVIDER_SECRET_CLEANUP_NS = "internal.provider_secret_cleanup";
 const MAX_CREDENTIAL_ID_LENGTH = 256;
 const ALLOWED_CREDENTIAL_TYPES = new Set(["user", "mcp", "plugin"]);
 
@@ -39,18 +49,6 @@ export type ProtoResolveCredentialResponse = {
 type ResolveOutcome =
   | { ok: true; response: ProtoResolveCredentialResponse }
   | { ok: false; error: Error };
-
-function readStringField(obj: unknown, key: string, fallback = ""): string {
-  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return fallback;
-  const value = Object.getOwnPropertyDescriptor(obj, key)?.value;
-  return typeof value === "string" ? value : fallback;
-}
-
-function readNumberField(obj: unknown, key: string, fallback = 0): number {
-  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return fallback;
-  const value = Object.getOwnPropertyDescriptor(obj, key)?.value;
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
 
 function isProviderSecretCleanupPending(store: NodeHostStore, secretRef: string): boolean {
   return (
@@ -118,15 +116,12 @@ function verifyTurnLeaseForCredential(
       runtimeGeneration: readNumber(task, "runtime_generation"),
     });
   }
-  const payload: Record<string, unknown> = {
+  store.appendEvent("turn.interrupted", sessionId, {
     turnId,
     status: "interrupted",
     reason: "lease_expired",
     runtimeGeneration: readNumber(row, "runtime_generation"),
-  };
-  const taskId = readNullableString(row, "task_id");
-  if (taskId) payload.taskId = taskId;
-  store.appendEvent("turn.interrupted", sessionId, payload);
+  });
   return { expired: true };
 }
 
@@ -226,7 +221,6 @@ export function setCredential(
   const ref = secretRefForCredential(credentialType, id, input.purpose);
 
   const credential = store.withImmediateTransaction(() => {
-    if (input.secretValue) secretStore.set(ref, input.secretValue);
     const now = store.nowMs();
     const existing = store.queryOne("SELECT id FROM credentials WHERE id = ?", id);
     if (existing) {
@@ -242,6 +236,7 @@ export function setCredential(
         )
         .run(id, credentialType, input.purpose, ref, input.description, now, now);
     }
+    if (input.secretValue) secretStore.set(ref, input.secretValue);
     const updated = store.queryOne("SELECT * FROM credentials WHERE id = ?", id);
     if (!updated) throw new NotFoundError("credential not found");
     return rowToProtoCredential(secretStore, updated);
@@ -260,20 +255,23 @@ export function getCredential(
   return { credential: rowToProtoCredential(secretStore, row), found: true };
 }
 
-/** Delete a credential metadata row and its encrypted secret file if present. */
+/** Delete a credential metadata row atomically, then remove its encrypted secret file post-commit. */
 export function deleteCredential(
   store: NodeHostStore,
   secretStore: NodeSecretStore,
   credentialId: string,
 ): ProtoDeleteCredentialResponse {
-  const ok = store.withImmediateTransaction(() => {
+  const { ok, removedRef } = store.withImmediateTransaction(() => {
     const row = store.queryOne("SELECT secret_ref FROM credentials WHERE id = ?", credentialId);
-    if (!row) return false;
+    if (!row) return { ok: false, removedRef: "" };
     const ref = readString(row, "secret_ref");
-    if (ref) secretStore.delete(ref);
+    if (ref) secretStore.has(ref);
     store.db.prepare("DELETE FROM credentials WHERE id = ?").run(credentialId);
-    return true;
+    return { ok: true, removedRef: ref };
   });
+  if (ok && removedRef) {
+    secretStore.delete(removedRef);
+  }
   return { ok };
 }
 

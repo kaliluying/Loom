@@ -2,11 +2,23 @@ import * as grpc from "@grpc/grpc-js";
 import {
   InvalidArgumentError,
   PermissionDeniedError,
-  ResourceExhaustedError,
   toGrpcServiceError,
 } from "./errors.js";
 import { canonicalJsonStringify, parseStrictJson } from "./json.js";
-import type { DesktopRpcContext, HostControlModule } from "./rpc-registry.js";
+import {
+  isPlainRecord,
+  msToIsoString,
+  readBooleanField,
+  readNumberField,
+  readOwnField,
+  readStringField,
+} from "./rpc-fields.js";
+import {
+  writeStreamChunkWithTimeout,
+  type DesktopRpcContext,
+  type HostControlModule,
+} from "./rpc-registry.js";
+import { PROVIDER_SECRET_CLEANUP_NS } from "./secrets.js";
 import {
   readNullableNumber,
   readNullableString,
@@ -17,7 +29,6 @@ import {
 
 const SETTINGS_NAMESPACE = "app";
 const SETTINGS_KEY = "app";
-const PROVIDER_SECRET_CLEANUP_NS = "internal.provider_secret_cleanup";
 const DEFAULT_NOTIFICATION_LIMIT = 50;
 const MAX_NOTIFICATION_LIMIT = 512;
 const MAX_NOTIFICATION_QUEUE_SIZE = 64;
@@ -49,24 +60,6 @@ type NotificationSubscriber = {
 };
 
 const storeNotificationSubscribers = new WeakMap<NodeHostStore, Set<NotificationSubscriber>>();
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function readStringField(obj: unknown, key: string, fallback = ""): string {
-  return isPlainObject(obj) && typeof obj[key] === "string" ? obj[key] : fallback;
-}
-
-function readBooleanField(obj: unknown, key: string, fallback = false): boolean {
-  return isPlainObject(obj) && typeof obj[key] === "boolean" ? obj[key] : fallback;
-}
-
-function readNumberField(obj: unknown, key: string, fallback = 0): number {
-  return isPlainObject(obj) && typeof obj[key] === "number" && Number.isFinite(obj[key])
-    ? obj[key]
-    : fallback;
-}
 
 function tryParseStoredJson(raw: string): unknown {
   try {
@@ -133,7 +126,7 @@ function updateKeyedObject(
   return store.withImmediateTransaction(() => {
     const row = store.queryOne("SELECT value_json FROM kv WHERE ns = ? AND key = ?", namespace, key);
     const parsed = row ? tryParseStoredJson(readString(row, "value_json")) : undefined;
-    const current = isPlainObject(parsed) ? parsed : {};
+    const current = isPlainRecord(parsed) ? parsed : {};
     const serialized = canonicalJsonStringify(mergePlainObjects(current, patch));
     store.db
       .prepare("INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)")
@@ -151,13 +144,13 @@ export function getSettings(store: NodeHostStore): { settingsJson: string } {
   );
   if (!row) return { settingsJson: "{}" };
   const parsed = tryParseStoredJson(readString(row, "value_json"));
-  return { settingsJson: isPlainObject(parsed) ? canonicalJsonStringify(parsed) : "{}" };
+  return { settingsJson: isPlainRecord(parsed) ? canonicalJsonStringify(parsed) : "{}" };
 }
 
 /** Atomically validate and shallow-merge settings JSON into `kv('app', 'app')`. */
 export function setSettings(store: NodeHostStore, settingsJson: string): { settingsJson: string } {
   const parsed = parseStrictRequestJson(settingsJson, "invalid settings JSON");
-  if (!isPlainObject(parsed)) {
+  if (!isPlainRecord(parsed)) {
     throw new InvalidArgumentError("settings must be an object");
   }
   return {
@@ -183,7 +176,7 @@ export function updateState(
   assertExternalStateNamespace(input.namespace);
   const parsed = parseStrictRequestJson(input.valueJson, "invalid state JSON");
   if (input.mergeObject) {
-    if (!isPlainObject(parsed)) {
+    if (!isPlainRecord(parsed)) {
       throw new InvalidArgumentError("merged state must be an object");
     }
     return {
@@ -236,9 +229,15 @@ export function listNotifications(
     );
     const notifications: ProtoNotificationRecord[] = rows.map((row) => {
       const parsed = tryParseStoredJson(readString(row, "notification_json"));
-      const raw = isPlainObject(parsed) ? parsed : {};
-      const status = firstTruthyString(raw.status, readNullableString(row, "status"));
-      const errorCode = firstTruthyString(raw.errorCode, readNullableString(row, "error_code"));
+      const raw = isPlainRecord(parsed) ? parsed : null;
+      const status = firstTruthyString(
+        raw ? readOwnField(raw, "status") : undefined,
+        readNullableString(row, "status"),
+      );
+      const errorCode = firstTruthyString(
+        raw ? readOwnField(raw, "errorCode") : undefined,
+        readNullableString(row, "error_code"),
+      );
       const turnId = readString(row, "turn_id");
       const readAtMs = readNullableNumber(row, "read_at");
       return {
@@ -248,8 +247,8 @@ export function listNotifications(
         sessionTitle: readString(row, "title"),
         turnId,
         errorCode,
-        createdAt: new Date(readNumber(row, "updated_at_ms")).toISOString(),
-        readAt: readAtMs !== null && readAtMs !== 0 ? new Date(readAtMs).toISOString() : "",
+        createdAt: msToIsoString(readNumber(row, "updated_at_ms")),
+        readAt: readAtMs !== null && readAtMs !== 0 ? msToIsoString(readAtMs) : "",
       };
     });
     const unreadRow = store.queryOne(
@@ -316,54 +315,6 @@ export function emitHostNotification(
   }
 }
 
-async function writeNotificationWithTimeout(
-  call: grpc.ServerWritableStream<unknown, unknown>,
-  notification: ProtoHostNotification,
-  timeoutMs: number,
-  registerAbort: (abortFn: () => void) => () => void,
-): Promise<void> {
-  await new Promise<void>((resolveWrite, rejectWrite) => {
-    if (call.cancelled || call.destroyed) {
-      rejectWrite(new Error("notification stream cancelled"));
-      return;
-    }
-    let settled = false;
-    let unregisterAbort: () => void = () => {};
-    const settle = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (err) rejectWrite(err);
-      else resolveWrite();
-    };
-    const onError = (err: Error) => settle(err);
-    const onCancelled = () => settle(new Error("notification stream cancelled"));
-    const onDrain = () => settle();
-    const timer = setTimeout(
-      () => settle(new ResourceExhaustedError("notification stream write timed out")),
-      timeoutMs,
-    );
-    const cleanup = () => {
-      clearTimeout(timer);
-      unregisterAbort();
-      call.off("error", onError);
-      call.off("cancelled", onCancelled);
-      call.off("close", onCancelled);
-      call.off("drain", onDrain);
-    };
-    unregisterAbort = registerAbort(onCancelled);
-    call.once("error", onError);
-    call.once("cancelled", onCancelled);
-    call.once("close", onCancelled);
-
-    if (call.write(notification)) {
-      settle();
-      return;
-    }
-    if (!settled) call.once("drain", onDrain);
-  });
-}
-
 async function handleSubscribeNotifications(
   call: grpc.ServerWritableStream<unknown, unknown>,
   context: DesktopRpcContext,
@@ -418,16 +369,19 @@ async function handleSubscribeNotifications(
       while (subscriber.queue.length > 0 && !closed && !call.cancelled && !call.destroyed) {
         const next = subscriber.queue.shift();
         if (!next) continue;
-        await writeNotificationWithTimeout(
+        await writeStreamChunkWithTimeout(
           call,
           next,
           NOTIFICATION_WRITE_TIMEOUT_MS,
           registerWriteAbort,
+          "notification stream write timed out",
+          "notification stream cancelled",
         );
       }
       if (closed || call.cancelled || call.destroyed) break;
       await waitNextSignal();
     }
+    if (!call.cancelled && !call.destroyed) call.end();
   } catch (error) {
     if (!closed && !call.cancelled && !call.destroyed) {
       call.emit("error", toGrpcServiceError(error));
@@ -435,6 +389,7 @@ async function handleSubscribeNotifications(
   } finally {
     closed = true;
     subscriber.closed = true;
+    subscriber.queue.length = 0;
     unregisterGlobalAbort();
     const currentSet = storeNotificationSubscribers.get(context.store);
     if (currentSet) {
@@ -444,7 +399,6 @@ async function handleSubscribeNotifications(
     call.off("cancelled", abortStream);
     call.off("close", abortStream);
     call.off("error", abortStream);
-    if (!call.cancelled && !call.destroyed) call.end();
   }
 }
 

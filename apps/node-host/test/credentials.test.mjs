@@ -1146,3 +1146,215 @@ test("Unavailable keys, damaged records, and symlink/permission guards fail safe
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Credentials & Secrets post-review edge cases: 0644 key rejection, lone surrogate, delete rollback preservation, and turn-lease fencing parity", async () => {
+  const dir = makeTempDir("nh-cred-postreview-");
+
+  try {
+    const ws = join(dir, "ws");
+    mkdirSync(ws, { mode: 0o700 });
+
+    const runPostReviewHost = async (kind) => {
+      const subDir = join(dir, kind);
+      mkdirSync(subDir, { mode: 0o700 });
+      const sock = join(subDir, "host.sock");
+      const dbPath = join(subDir, "host.sqlite");
+      const tok = randomBytes(32).toString("hex");
+      const spawnSrv = async () =>
+        kind === "node"
+          ? startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
+          : await spawnHostChild("python", { socketPath: sock, dbPath, authToken: tok }).startPromise;
+
+      const srv = await spawnSrv();
+      const cli = createRawHostClient(sock);
+      try {
+        await callRpc(cli, "SetSecret", { secretRef: "secret:perm-check", value: "keep-secret" }, tok);
+        await callRpc(
+          cli,
+          "SetCredential",
+          {
+            credentialId: "cred-rollback",
+            credentialType: "user",
+            purpose: "api",
+            secretValue: "rollback-secret",
+            description: "rb",
+          },
+          tok,
+        );
+        await callRpc(
+          cli,
+          "SetCredential",
+          {
+            credentialId: "cred-fence",
+            credentialType: "user",
+            purpose: "api",
+            secretValue: "fenced-secret",
+            description: "fence",
+          },
+          tok,
+        );
+        const sess = await callRpc(cli, "CreateSession", { projectRoot: ws, title: "LeaseFence" }, tok);
+        seedCapabilityGrant(dbPath, sess.id, ws, "credentials.user");
+
+        // Lone UTF-16 surrogate in SetSecret
+        const loneSurrogateErr = await callRpc(
+          cli,
+          "SetSecret",
+          { secretRef: "secret:bad-surrogate", value: "bad-\ud800-val" },
+          tok,
+        ).then(
+          () => null,
+          (e) => e,
+        );
+
+        // Seed turns + task for all ResolveCredential lease fencing branches
+        const db = new DatabaseSync(dbPath);
+        db.exec(`
+          INSERT INTO turns(id, session_id, task_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
+          VALUES
+            ('t_task', '${sess.id}', 'task_owned', 1, 'agent-runtime', 'tok_task', ${Date.now() + 60_000}, 'running', 100, 100),
+            ('t_int', '${sess.id}', NULL, 1, 'agent-runtime', 'tok_int', ${Date.now() + 60_000}, 'interrupted', 101, 101),
+            ('t_can', '${sess.id}', NULL, 1, 'agent-runtime', 'tok_can', ${Date.now() + 60_000}, 'cancellation_requested', 102, 102),
+            ('t_done', '${sess.id}', NULL, 1, 'agent-runtime', 'tok_done', ${Date.now() + 60_000}, 'completed', 103, 103),
+            ('t_ok', '${sess.id}', NULL, 5, 'agent-runtime', 'tok_ok', ${Date.now() + 60_000}, 'running', 104, 104),
+            ('t_exp', '${sess.id}', NULL, 5, 'agent-runtime', 'tok_exp', 1, 'running', 105, 105);
+          INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, report, error_code)
+          VALUES ('task_exp_child', '${sess.id}', 't_exp', 'tc_exp', 5, 'agent-runtime', 'task_tok', 9999999999999, 'running', '', '');
+        `);
+        db.close();
+
+        const resolveTurn = (turnId, runtimeGeneration, owner, leaseToken) =>
+          callRpc(
+            cli,
+            "ResolveCredential",
+            {
+              sessionId: sess.id,
+              credentialId: "cred-fence",
+              turnId,
+              runtimeGeneration,
+              owner,
+              leaseToken,
+              principal: "agent-runtime",
+            },
+            tok,
+          ).then(
+            () => ({ code: 0, details: "" }),
+            (e) => ({ code: e.code, details: String(e.details ?? e.message ?? "") }),
+          );
+
+        const missingTurn = await resolveTurn("t_missing", 1, "agent-runtime", "tok");
+        const turnTask = await resolveTurn("t_task", 1, "agent-runtime", "tok_task");
+        const turnInterrupted = await resolveTurn("t_int", 1, "agent-runtime", "tok_int");
+        const turnCancelled = await resolveTurn("t_can", 1, "agent-runtime", "tok_can");
+        const turnTerminal = await resolveTurn("t_done", 1, "agent-runtime", "tok_done");
+        const wrongGen = await resolveTurn("t_ok", 4, "agent-runtime", "tok_ok");
+        const wrongOwner = await resolveTurn("t_ok", 5, "other-owner", "tok_ok");
+        const leaseExpired = await resolveTurn("t_exp", 5, "agent-runtime", "tok_exp");
+
+        const checkDb = new DatabaseSync(dbPath);
+        const expTurnRow = checkDb.prepare("SELECT status, error_code FROM turns WHERE id = 't_exp'").get();
+        const expTaskRow = checkDb.prepare("SELECT status, error_code FROM tasks WHERE id = 'task_exp_child'").get();
+        const expEventTypes = checkDb
+          .prepare("SELECT type FROM events WHERE session_id = ? ORDER BY revision ASC")
+          .all(sess.id)
+          .map((r) => r.type);
+        checkDb.close();
+
+        // Node-only secret store integrity checks (0644 key + DeleteCredential rollback safety)
+        let rollbackPreserved = null;
+        let chmod0644Rejected = null;
+        if (kind === "node") {
+          const trigDb = new DatabaseSync(dbPath);
+          trigDb.exec(
+            "CREATE TRIGGER block_cred_delete BEFORE DELETE ON credentials FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'simulated delete failure'); END;",
+          );
+          trigDb.close();
+          await assert.rejects(callRpc(cli, "DeleteCredential", { credentialId: "cred-rollback" }, tok));
+          const credAfterAbort = await callRpc(cli, "GetCredential", { credentialId: "cred-rollback" }, tok);
+          const rbSecret = await callRpc(
+            cli,
+            "GetSecret",
+            { secretRef: credAfterAbort.credential.secretRef },
+            tok,
+          );
+          rollbackPreserved = credAfterAbort.found && credAfterAbort.credential.hasSecret && rbSecret.value === "rollback-secret";
+          const dropDb = new DatabaseSync(dbPath);
+          dropDb.exec("DROP TRIGGER block_cred_delete;");
+          dropDb.close();
+          assert.equal((await callRpc(cli, "DeleteCredential", { credentialId: "cred-rollback" }, tok)).ok, true);
+          assert.equal(
+            (await callRpc(cli, "HasSecret", { secretRef: credAfterAbort.credential.secretRef }, tok)).has,
+            false,
+          );
+
+          const keyPath = join(subDir, "secrets", ".machine-key");
+          if (typeof process.getuid === "function" && process.getuid() !== 0) {
+            chmodSync(keyPath, 0o644);
+            const e644 = await callRpc(cli, "GetSecret", { secretRef: "secret:perm-check" }, tok).then(
+              () => null,
+              (e) => e,
+            );
+            chmod0644Rejected = e644?.code === grpc.status.FAILED_PRECONDITION;
+            chmodSync(keyPath, 0o600);
+            assert.equal((await callRpc(cli, "GetSecret", { secretRef: "secret:perm-check" }, tok)).value, "keep-secret");
+          } else {
+            chmod0644Rejected = true;
+          }
+        }
+
+        return {
+          loneSurrogateCode: loneSurrogateErr?.code ?? null,
+          missingTurnCode: missingTurn.code,
+          turnTask: [turnTask.code, /TURN_TASK/.test(turnTask.details)],
+          turnInterrupted: [turnInterrupted.code, /TURN_INTERRUPTED/.test(turnInterrupted.details)],
+          turnCancelled: [turnCancelled.code, /TURN_CANCELLED/.test(turnCancelled.details)],
+          turnTerminal: [turnTerminal.code, /TURN_TERMINAL/.test(turnTerminal.details)],
+          wrongGen: [wrongGen.code, /RUNTIME_GENERATION/.test(wrongGen.details)],
+          wrongOwner: [wrongOwner.code, /TURN_OWNER/.test(wrongOwner.details)],
+          leaseExpired: [leaseExpired.code, /LEASE_EXPIRED/.test(leaseExpired.details)],
+          expTurnRow: { status: expTurnRow.status, error_code: expTurnRow.error_code },
+          expTaskRow: { status: expTaskRow.status, error_code: expTaskRow.error_code },
+          hasInterruptedEvents:
+            expEventTypes.includes("turn.interrupted") && expEventTypes.includes("task.interrupted"),
+          rollbackPreserved,
+          chmod0644Rejected,
+        };
+      } finally {
+        cli.close();
+        await srv.stop();
+      }
+    };
+
+    const nodeRes = await runPostReviewHost("node");
+    assert.equal(nodeRes.rollbackPreserved, true);
+    assert.equal(nodeRes.chmod0644Rejected, true);
+    assert.equal(nodeRes.missingTurnCode, grpc.status.NOT_FOUND);
+    assert.deepEqual(nodeRes.turnTask, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.turnInterrupted, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.turnCancelled, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.turnTerminal, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.wrongGen, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.wrongOwner, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.leaseExpired, [grpc.status.PERMISSION_DENIED, true]);
+    assert.deepEqual(nodeRes.expTurnRow, { status: "interrupted", error_code: "lease_expired" });
+    assert.deepEqual(nodeRes.expTaskRow, { status: "interrupted", error_code: "lease_expired" });
+    assert.equal(nodeRes.hasInterruptedEvents, true);
+
+    if (existsSync(PYTHON_BIN)) {
+      const pyRes = await runPostReviewHost("python");
+      assert.equal(pyRes.missingTurnCode, nodeRes.missingTurnCode);
+      assert.deepEqual(pyRes.turnTask, nodeRes.turnTask);
+      assert.deepEqual(pyRes.turnInterrupted, nodeRes.turnInterrupted);
+      assert.deepEqual(pyRes.turnCancelled, nodeRes.turnCancelled);
+      assert.deepEqual(pyRes.turnTerminal, nodeRes.turnTerminal);
+      assert.deepEqual(pyRes.wrongGen, nodeRes.wrongGen);
+      assert.deepEqual(pyRes.wrongOwner, nodeRes.wrongOwner);
+      assert.deepEqual(pyRes.leaseExpired, nodeRes.leaseExpired);
+      assert.deepEqual(pyRes.expTurnRow, nodeRes.expTurnRow);
+      assert.deepEqual(pyRes.expTaskRow, nodeRes.expTaskRow);
+      assert.equal(pyRes.hasInterruptedEvents, nodeRes.hasInterruptedEvents);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

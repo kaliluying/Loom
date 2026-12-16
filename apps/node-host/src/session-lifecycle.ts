@@ -1,6 +1,15 @@
-import { existsSync, lstatSync, unlinkSync } from "node:fs";
+import { lstatSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError } from "./errors.js";
+import { extractRawSearchText } from "./migrations.js";
+import {
+  isPlainRecord,
+  msToIsoString,
+  readBooleanField,
+  readNumberField,
+  readOwnField,
+  readStringField,
+} from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { readSessionRow, rowToProtoSession, type ProtoSession } from "./sessions.js";
 import { readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
@@ -24,39 +33,12 @@ export type SessionSearchHit = {
 };
 export type SearchSessionsResult = { hits: SessionSearchHit[]; nextOffset: number; hasMore: boolean };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function readField<T>(obj: unknown, key: string, check: (v: unknown) => v is T, fallback: T): T {
-  if (!isPlainObject(obj)) return fallback;
-  const value = obj[key];
-  return check(value) ? value : fallback;
-}
-
-const isString = (v: unknown): v is string => typeof v === "string";
-const isBool = (v: unknown): v is boolean => typeof v === "boolean";
-const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
 function assertNoActiveTurn(store: NodeHostStore, sessionId: string, message: string): void {
   const activeTurn = store.queryOne(
     "SELECT id FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested') LIMIT 1",
     sessionId,
   );
   if (activeTurn) throw new FailedPreconditionError(message);
-}
-
-function extractRawSearchText(message: Record<string, unknown>): string {
-  const content = Object.getOwnPropertyDescriptor(message, "content")?.value;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  const parts: string[] = [];
-  for (const part of content) {
-    if (!isPlainObject(part) || !Object.prototype.hasOwnProperty.call(part, "text")) continue;
-    const textVal = Object.getOwnPropertyDescriptor(part, "text")?.value;
-    parts.push(typeof textVal === "string" ? textVal : String(textVal ?? ""));
-  }
-  return parts.join(" ");
 }
 
 function buildSearchMatch(
@@ -68,27 +50,38 @@ function buildSearchMatch(
   const pos = text.toLowerCase().indexOf(qLower);
   if (pos < 0) return null;
 
-  const start = Math.max(0, pos - SNIPPET_LEAD_CONTEXT);
-  const end = Math.min(text.length, Math.max(start + SNIPPET_BUDGET, pos + query.length));
-  const rawId = Object.getOwnPropertyDescriptor(message, "id")?.value;
-  const rawRole = Object.getOwnPropertyDescriptor(message, "role")?.value;
-  const rawCreatedAt = Object.getOwnPropertyDescriptor(message, "createdAt")?.value;
+  const chars = Array.from(text);
+  const cpPos = Array.from(text.slice(0, pos)).length;
+  const cpQueryLen = Array.from(query).length;
+  const start = Math.max(0, cpPos - SNIPPET_LEAD_CONTEXT);
+  const end = Math.min(chars.length, Math.max(start + SNIPPET_BUDGET, cpPos + cpQueryLen));
+  const rawId = readOwnField(message, "id");
+  const rawRole = readOwnField(message, "role");
+  const rawCreatedAt = readOwnField(message, "createdAt");
   return {
     messageId: typeof rawId === "string" ? rawId : rawId == null ? "" : String(rawId),
     role: typeof rawRole === "string" ? rawRole : "",
     createdAt: typeof rawCreatedAt === "string" ? rawCreatedAt : "",
-    snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+    snippet: `${start > 0 ? "…" : ""}${chars.slice(start, end).join("")}${end < chars.length ? "…" : ""}`,
   };
+}
+
+function isRegularNonSymlinkDir(directory: string): boolean {
+  try {
+    const info = lstatSync(directory);
+    return !info.isSymbolicLink() && info.isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function collectSafeArtifactFile(directory: string, artifactId: string, out: string[]): void {
   const candidate = join(directory, artifactId);
-  if (!existsSync(candidate)) return;
   try {
     const info = lstatSync(candidate);
     if (!info.isSymbolicLink() && info.isFile()) out.push(candidate);
   } catch {
-    // Ignore files removed concurrently before cleanup.
+    // Ignore files missing or removed concurrently before cleanup.
   }
 }
 
@@ -97,6 +90,8 @@ function detachSessionArtifacts(store: NodeHostStore, sessionId: string): string
   const dbDir = dirname(store.dbPath);
   const primaryDir = join(dbDir, `${basename(store.dbPath)}.artifacts`);
   const legacyDir = join(dbDir, "artifacts");
+  const safePrimaryDir = isRegularNonSymlinkDir(primaryDir);
+  const safeLegacyDir = legacyDir !== primaryDir && isRegularNonSymlinkDir(legacyDir);
   const paths: string[] = [];
 
   for (const row of rows) {
@@ -105,13 +100,14 @@ function detachSessionArtifacts(store: NodeHostStore, sessionId: string): string
       !artifactId ||
       artifactId === "." ||
       artifactId === ".." ||
+      artifactId.includes("\0") ||
       artifactId.includes("/") ||
       artifactId.includes("\\")
     ) {
       continue;
     }
-    collectSafeArtifactFile(primaryDir, artifactId, paths);
-    if (legacyDir !== primaryDir) collectSafeArtifactFile(legacyDir, artifactId, paths);
+    if (safePrimaryDir) collectSafeArtifactFile(primaryDir, artifactId, paths);
+    if (safeLegacyDir) collectSafeArtifactFile(legacyDir, artifactId, paths);
   }
 
   store.db.prepare("DELETE FROM artifacts WHERE session_id = ?").run(sessionId);
@@ -272,7 +268,8 @@ export function deleteSession(
 
   for (const filePath of artifactPaths) {
     try {
-      unlinkSync(filePath);
+      const info = lstatSync(filePath);
+      if (!info.isSymbolicLink() && info.isFile()) unlinkSync(filePath);
     } catch {
       // Deletion is committed; ignore filesystem cleanup errors just like Python Host.
     }
@@ -358,7 +355,7 @@ function collectSearchMatches(
     } catch {
       continue;
     }
-    if (!isPlainObject(parsed)) continue;
+    if (!isPlainRecord(parsed)) continue;
     const match = buildSearchMatch(parsed, query, qLower);
     if (!match) continue;
     const list = matchSnippets.get(sid);
@@ -386,9 +383,10 @@ export function searchSessions(
   if (!query) return { hits: [], nextOffset: 0, hasMore: false };
 
   const offset = Math.max(0, Math.trunc(input.offset ?? 0));
-  const rawLimit = input.limit === undefined ? DEFAULT_SEARCH_LIMIT : Math.trunc(input.limit);
+  const rawLimit =
+    input.limit === undefined ? DEFAULT_SEARCH_LIMIT : Math.trunc(input.limit) || DEFAULT_SEARCH_LIMIT;
   const limit = Math.max(1, Math.min(rawLimit, MAX_SEARCH_LIMIT));
-  const includeArchived = input.includeArchived ?? false;
+  const includeArchived = input.includeArchived ?? true;
   const trimmedRoot = (input.projectRoot ?? "").trim();
   const canonicalRoot = trimmedRoot ? store.canonicalProjectRoot(trimmedRoot) : "";
   const qLower = query.toLowerCase();
@@ -431,7 +429,7 @@ export function searchSessions(
       const metadataMatch =
         title.toLowerCase().includes(qLower) || projectName.toLowerCase().includes(qLower);
       const messageCount = matchCounts.get(sid) ?? 0;
-      const fallbackCreatedAt = new Date(readNumber(sessionRow, "created_at_ms")).toISOString();
+      const fallbackCreatedAt = msToIsoString(readNumber(sessionRow, "created_at_ms"));
       const matches = (matchSnippets.get(sid) ?? [])
         .slice(0, MAX_SEARCH_MATCHES_PER_SESSION)
         .map((match) => ({ ...match, createdAt: match.createdAt || fallbackCreatedAt }));
@@ -457,40 +455,40 @@ export function searchSessions(
 export const registerSessionLifecycleModule: HostControlModule = (registry, context) => {
   registry.registerUnary("ArchiveSession", (request) =>
     archiveSession(context.store, {
-      sessionId: readField(request, "sessionId", isString, ""),
-      idempotencyKey: readField(request, "idempotencyKey", isString, ""),
+      sessionId: readStringField(request, "sessionId"),
+      idempotencyKey: readStringField(request, "idempotencyKey"),
     }),
   );
 
   registry.registerUnary("RestoreSession", (request) =>
     restoreSession(context.store, {
-      sessionId: readField(request, "sessionId", isString, ""),
-      idempotencyKey: readField(request, "idempotencyKey", isString, ""),
+      sessionId: readStringField(request, "sessionId"),
+      idempotencyKey: readStringField(request, "idempotencyKey"),
     }),
   );
 
   registry.registerUnary("DeleteSession", (request) =>
     deleteSession(context.store, {
-      sessionId: readField(request, "sessionId", isString, ""),
-      mode: readField(request, "mode", isString, "") || "trash",
-      idempotencyKey: readField(request, "idempotencyKey", isString, ""),
+      sessionId: readStringField(request, "sessionId"),
+      mode: readStringField(request, "mode") || "trash",
+      idempotencyKey: readStringField(request, "idempotencyKey"),
     }),
   );
 
   registry.registerUnary("MoveSessionProject", (request) =>
     moveSessionProject(context.store, {
-      sessionId: readField(request, "sessionId", isString, ""),
-      projectRoot: readField(request, "projectRoot", isString, ""),
-      idempotencyKey: readField(request, "idempotencyKey", isString, ""),
+      sessionId: readStringField(request, "sessionId"),
+      projectRoot: readStringField(request, "projectRoot"),
+      idempotencyKey: readStringField(request, "idempotencyKey"),
     }),
   );
 
   registry.registerUnary("SearchSessions", (request) =>
     searchSessions(context.store, {
-      query: readField(request, "query", isString, ""),
-      offset: readField(request, "offset", isNum, 0),
-      limit: readField(request, "limit", isNum, 0) || DEFAULT_SEARCH_LIMIT,
-      includeArchived: readField(request, "includeArchived", isBool, false),
+      query: readStringField(request, "query"),
+      offset: readNumberField(request, "offset", 0),
+      limit: readNumberField(request, "limit", 0) || DEFAULT_SEARCH_LIMIT,
+      includeArchived: readBooleanField(request, "includeArchived", false),
     }),
   );
 };

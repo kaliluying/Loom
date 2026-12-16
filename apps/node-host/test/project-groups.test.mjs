@@ -835,3 +835,130 @@ test("Node vs Python parity for all project-group RPCs, desktop RPCs, error code
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Project groups post-review edge cases: secondary sort order, >80 char auto-group name rejection, non-hex & read-only artifact cleanup", async () => {
+  const dir = makeTempDir("nh-pg-postreview-");
+  const roDirs = [];
+  const cleanups = [];
+
+  try {
+    const ws = join(dir, "ws");
+    mkdirSync(ws, { mode: 0o700 });
+    const fZ = join(ws, "z-dir");
+    const fA = join(ws, "a-dir");
+    const fB = join(ws, "b-dir");
+    const fTooLong = join(ws, "x".repeat(81));
+    const fRem = join(ws, "rem-proj");
+    for (const d of [fZ, fA, fB, fTooLong, fRem]) mkdirSync(d, { mode: 0o700 });
+
+    const hostsToRun = ["node", ...(existsSync(PYTHON_BIN) ? ["python"] : [])];
+    const parity = {};
+
+    for (const kind of hostsToRun) {
+      const subDir = join(dir, kind);
+      mkdirSync(subDir, { mode: 0o700 });
+      const sock = join(subDir, "host.sock");
+      const dbPath = join(subDir, "host.sqlite");
+      const tok = randomBytes(32).toString("hex");
+      const srv =
+        kind === "node"
+          ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
+          : await startPythonHost({ socketPath: sock, dbPath, authToken: tok });
+      const cli = createRawHostClient(sock);
+      const meta = authMeta(tok);
+      cleanups.push(async () => {
+        cli.close();
+        await srv.stop().catch(() => {});
+      });
+
+      const gZ = (await callRpc(cli, "CreateProjectGroup", { name: "zeta", folders: [fZ] }, meta)).group;
+      const gA = (await callRpc(cli, "CreateProjectGroup", { name: "Alpha", folders: [fA] }, meta)).group;
+      const gB = (await callRpc(cli, "CreateProjectGroup", { name: "beta", folders: [fB] }, meta)).group;
+
+      const db = new DatabaseSync(dbPath);
+      db.exec("PRAGMA busy_timeout = 5000;");
+      db.prepare("UPDATE project_groups SET last_opened_at_ms = 50000 WHERE id IN (?, ?, ?)").run(
+        gZ.id,
+        gA.id,
+        gB.id,
+      );
+      db.close();
+
+      const listed = await callRpc(cli, "ListProjectGroups", {}, meta);
+      const longErr = await callDesktopRpc(cli, "project.memory.set", {
+        path: fTooLong,
+        entries: [{ id: "e1", title: "TooLong", content: "fail" }],
+      }, meta).then(
+        () => null,
+        (e) => e,
+      );
+
+      parity[kind] = {
+        order: listed.groups.map((g) => g.name),
+        longErrCode: longErr?.code ?? null,
+      };
+    }
+
+    assert.deepEqual(parity.node.order, ["Alpha", "beta", "zeta"]);
+    assert.equal(parity.node.longErrCode, grpc.status.INVALID_ARGUMENT);
+    if (parity.python) {
+      assert.deepEqual(parity.node, parity.python);
+    }
+
+    // projects.remove cleans non-32-hex artifact IDs and ignores post-commit unlink errors
+    const remDir = join(dir, "node-rem");
+    mkdirSync(remDir, { mode: 0o700 });
+    const sock = join(remDir, "host.sock");
+    const dbPath = join(remDir, "host.sqlite");
+    const tok = randomBytes(32).toString("hex");
+    const srv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH });
+    const cli = createRawHostClient(sock);
+    const meta = authMeta(tok);
+    cleanups.push(async () => {
+      cli.close();
+      await srv.stop().catch(() => {});
+    });
+
+    const sess = await callRpc(cli, "CreateSession", { projectRoot: fRem, title: "Remove Me" }, meta);
+    const primaryArtDir = join(remDir, "host.sqlite.artifacts");
+    const legacyRoDir = join(remDir, "artifacts");
+    mkdirSync(primaryArtDir, { recursive: true, mode: 0o700 });
+    mkdirSync(legacyRoDir, { recursive: true, mode: 0o700 });
+    const customFile = join(primaryArtDir, "art-custom-1");
+    const lockedFile = join(legacyRoDir, "art_locked_1");
+    writeFileSync(customFile, "custom-bytes");
+    writeFileSync(lockedFile, "locked-bytes");
+
+    const db = new DatabaseSync(dbPath);
+    db.exec("PRAGMA busy_timeout = 5000;");
+    db.prepare(
+      "INSERT INTO artifacts(id, session_id, principal, tool_call_id, size, sha256, media_type) VALUES ('art-custom-1', ?, 'agent-runtime', 'tc_custom', 12, 'abc', 'text/plain'), ('art_locked_1', ?, 'agent-runtime', 'tc_locked', 12, 'def', 'text/plain')",
+    ).run(sess.id, sess.id);
+    db.close();
+
+    if (typeof process.getuid === "function" && process.getuid() !== 0) {
+      chmodSync(legacyRoDir, 0o500);
+      roDirs.push(legacyRoDir);
+    }
+
+    const removed = await callDesktopRpc(cli, "projects.remove", { path: realpathSync(fRem) }, meta);
+    assert.equal(removed.removed, true);
+    assert.equal(removed.sessionsRemoved, 1);
+    assert.equal(existsSync(customFile), false);
+    const checkDb = new DatabaseSync(dbPath);
+    assert.equal(checkDb.prepare("SELECT COUNT(*) AS n FROM artifacts WHERE session_id = ?").get(sess.id).n, 0);
+    checkDb.close();
+  } finally {
+    for (const ro of roDirs) {
+      try {
+        chmodSync(ro, 0o700);
+      } catch {
+        // Ignore best-effort cleanup permissions restore
+      }
+    }
+    for (const fn of cleanups) {
+      await fn();
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

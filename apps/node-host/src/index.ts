@@ -49,12 +49,14 @@ export {
 } from "./credentials.js";
 export {
   NodeSecretStore,
+  PROVIDER_SECRET_CLEANUP_NS,
   secretRefForCredential,
   secretRefForProvider,
   secretRefForProviderOauth,
 } from "./secrets.js";
 export {
   HostControlRegistry,
+  writeStreamChunkWithTimeout,
   type DesktopRpcContext,
   type DesktopRpcHandler,
   type HostControlModule,
@@ -62,7 +64,19 @@ export {
   type UnaryRpcHandler,
 } from "./rpc-registry.js";
 export {
+  isPlainRecord,
+  msToIsoString,
+  readBooleanField,
+  readNumberField,
+  readOptionalBooleanField,
+  readOptionalNumberField,
+  readOwnField,
+  readStringArrayField,
+  readStringField,
+} from "./rpc-fields.js";
+export {
   computeMessageSearchText,
+  extractRawSearchText,
   migrateDatabaseToV21,
   resolvePathStrictFalse,
   sweepOrphanedArtifacts,

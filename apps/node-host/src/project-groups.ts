@@ -1,26 +1,17 @@
-import { lstatSync, statSync, unlinkSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { statSync } from "node:fs";
+import { basename } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError, NotFoundError } from "./errors.js";
 import { compactJsonStringify, parseStrictJson, pythonJsonStringify } from "./json.js";
 import { resolvePathStrictFalse } from "./migrations.js";
+import { isPlainRecord, readOwnField, readStringArrayField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
+import { deleteSession } from "./session-lifecycle.js";
 import { readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
 
 const MAX_PROJECT_GROUP_NAME_CHARS = 80;
 const MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES = 32 * 1024;
 const MAX_PROJECT_MEMORY_BYTES = 32 * 1024;
 const MAX_PROJECT_GROUP_SESSION_ROOTS_BYTES = 8 * 1024 * 1024;
-const ARTIFACT_ID_PATTERN = /^artifact_[0-9a-f]{32}$/;
-
-const SESSION_DELETE_SQL = [
-  "DELETE FROM artifacts WHERE session_id = ?", "DELETE FROM tasks WHERE session_id = ?",
-  "DELETE FROM turn_messages WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
-  "DELETE FROM turn_usage WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
-  "DELETE FROM turn_notifications WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
-  "DELETE FROM session_compactions WHERE session_id = ?", "DELETE FROM turns WHERE session_id = ?",
-  "DELETE FROM capability_grants WHERE session_id = ?", "DELETE FROM idempotency WHERE session_id = ?",
-  "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?", "DELETE FROM sessions WHERE id = ?",
-] as const;
 
 export type ProtoProjectGroupRoot = { path: string; name: string; position: number };
 export type ProtoProjectGroup = {
@@ -38,19 +29,6 @@ export type ProjectGroupContextRecord = {
   memory: ProjectMemoryRecord;
 };
 export type RemoveProjectsResult = { removed: boolean; sessionsRemoved: number };
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function readStringField(obj: unknown, key: string, fallback = ""): string {
-  return isPlainRecord(obj) && typeof obj[key] === "string" ? obj[key] : fallback;
-}
-
-function readStringArrayField(obj: unknown, key: string): string[] {
-  if (!isPlainRecord(obj) || !Array.isArray(obj[key])) return [];
-  return obj[key].filter((item): item is string => typeof item === "string");
-}
 
 function validateGroupName(rawName: string): string {
   const name = rawName.trim();
@@ -388,50 +366,22 @@ export function setProjectMemoryByPath(
       groupId = readString(owner, "group_id");
     } else {
       if (!isDirectory(resolved)) throw new InvalidArgumentError("project path must be an existing directory");
+      const groupName = validateGroupName(projectDisplayName(resolved));
       groupId = store.generateId("group");
-      insertProjectGroupRecord(store, groupId, projectDisplayName(resolved), [resolved], store.nowMs());
+      insertProjectGroupRecord(store, groupId, groupName, [resolved], store.nowMs());
     }
     return writeMemorySettingsLocked(store, groupId, normalized);
   });
   return { memory };
 }
 
-function unlinkArtifactFile(filePath: string): void {
-  try {
-    const info = lstatSync(filePath);
-    if (!info.isSymbolicLink() && info.isFile()) unlinkSync(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-}
-
-function deleteSessionPermanent(store: NodeHostStore, sessionId: string): void {
-  const dbDir = dirname(store.dbPath);
-  const artifactsDir = join(dbDir, `${basename(store.dbPath)}.artifacts`);
-  const legacyDir = join(dbDir, "artifacts");
-  const artifactFiles = store.withImmediateTransaction(() => {
-    if (!store.queryOne("SELECT id FROM sessions WHERE id = ?", sessionId)) throw new NotFoundError("session not found");
-    const activeTurn = store.queryOne(
-      "SELECT id FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested') LIMIT 1",
-      sessionId,
-    );
-    if (activeTurn) throw new FailedPreconditionError("Cannot delete session with active turn");
-    const artifactIds = store
-      .queryAll("SELECT id FROM artifacts WHERE session_id = ?", sessionId)
-      .map((row) => readString(row, "id"))
-      .filter((id) => ARTIFACT_ID_PATTERN.test(id));
-    for (const sql of SESSION_DELETE_SQL) store.db.prepare(sql).run(sessionId);
-    store.appendEvent("session.deleted", sessionId, { sessionId, mode: "permanent" });
-    return artifactIds.flatMap((id) => [join(artifactsDir, id), join(legacyDir, id)]);
-  });
-  for (const filePath of artifactFiles) unlinkArtifactFile(filePath);
-}
-
 export function removeProjectsByPath(store: NodeHostStore, rawPath: string): RemoveProjectsResult {
   const targetPath = rawPath.trim();
   if (!targetPath) throw new InvalidArgumentError("path is required");
   const sessions = store.queryAll("SELECT id FROM sessions WHERE project_root = ? AND status != 'soft_deleted'", targetPath);
-  for (const row of sessions) deleteSessionPermanent(store, readString(row, "id"));
+  for (const row of sessions) {
+    deleteSession(store, { sessionId: readString(row, "id"), mode: "permanent" });
+  }
   return { removed: sessions.length > 0, sessionsRemoved: sessions.length };
 }
 
@@ -481,7 +431,12 @@ export const registerProjectGroupsModule: HostControlModule = (registry, context
   });
   registry.registerDesktopMethod("project.memory.get", (params) => getProjectMemoryByPath(store, readStringField(params, "path")));
   registry.registerDesktopMethod("project.memory.set", (params) =>
-    setProjectMemoryByPath(store, readStringField(params, "path"), params.entries, params.content),
+    setProjectMemoryByPath(
+      store,
+      readStringField(params, "path"),
+      readOwnField(params, "entries"),
+      readOwnField(params, "content"),
+    ),
   );
   registry.registerDesktopMethod("projects.remove", (params) => removeProjectsByPath(store, readStringField(params, "path")));
 };

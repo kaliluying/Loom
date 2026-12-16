@@ -1,6 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import type * as grpc from "@grpc/grpc-js";
-import { UnauthenticatedError, UnimplementedError, toGrpcServiceError } from "./errors.js";
+import {
+  ResourceExhaustedError,
+  UnauthenticatedError,
+  UnimplementedError,
+  toGrpcServiceError,
+} from "./errors.js";
 import type { NodeHostStore } from "./store.js";
 
 export type DesktopRpcContext = {
@@ -139,6 +144,54 @@ function createUnimplementedHandler(
   }
   return wrapUnaryMethod(authToken, () => {
     throw new UnimplementedError(`RPC is not yet implemented in Node Host: ${rpcName}`);
+  });
+}
+
+/** Write one message to a gRPC server stream with backpressure drain timeout and abort cleanup. */
+export async function writeStreamChunkWithTimeout<T>(
+  call: grpc.ServerWritableStream<unknown, T>,
+  payload: T,
+  timeoutMs: number,
+  registerAbort: (abortFn: () => void) => () => void,
+  timeoutMessage: string,
+  cancelMessage = "stream cancelled",
+): Promise<void> {
+  await new Promise<void>((resolveWrite, rejectWrite) => {
+    if (call.cancelled || call.destroyed) {
+      rejectWrite(new Error(cancelMessage));
+      return;
+    }
+    let settled = false;
+    let unregisterAbort: () => void = () => {};
+    const settle = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) rejectWrite(err);
+      else resolveWrite();
+    };
+    const onError = (err: Error) => settle(err);
+    const onCancelled = () => settle(new Error(cancelMessage));
+    const onDrain = () => settle();
+    const timer = setTimeout(() => settle(new ResourceExhaustedError(timeoutMessage)), timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      unregisterAbort();
+      call.off("error", onError);
+      call.off("cancelled", onCancelled);
+      call.off("close", onCancelled);
+      call.off("drain", onDrain);
+    };
+    unregisterAbort = registerAbort(onCancelled);
+    call.once("error", onError);
+    call.once("cancelled", onCancelled);
+    call.once("close", onCancelled);
+
+    if (call.write(payload)) {
+      settle();
+      return;
+    }
+    if (!settled) call.once("drain", onDrain);
   });
 }
 

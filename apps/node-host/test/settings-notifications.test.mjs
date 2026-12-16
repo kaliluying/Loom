@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,9 +10,11 @@ import test from "node:test";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import {
+  HostControlRegistry,
   NodeHostStore,
   createHostControlGrpcServer,
   emitHostNotification,
+  registerSettingsNotificationsModule,
   startNodeHostServer,
 } from "../dist/index.js";
 
@@ -141,6 +144,7 @@ function collectStreamItems(stream, count) {
 
 test("Settings and scoped State round-trip, validation, restart recovery, and Node-vs-Python parity", async () => {
   const dir = makeTempDir("nh-settings-state-");
+  try {
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
   const token1 = randomBytes(32).toString("hex");
@@ -527,8 +531,9 @@ test("Settings and scoped State round-trip, validation, restart recovery, and No
       await host3.stop();
     }
   }
-
-  rmSync(dir, { recursive: true, force: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function seedNotificationFixtures(dbPath) {
@@ -558,6 +563,7 @@ function seedNotificationFixtures(dbPath) {
 
 test("Notifications inbox RPCs, SubscribeNotifications stream lifecycle, and Node-vs-Python parity", async () => {
   const dir = makeTempDir("nh-notifications-");
+  try {
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
   const token = randomBytes(32).toString("hex");
@@ -824,12 +830,14 @@ test("Notifications inbox RPCs, SubscribeNotifications stream lifecycle, and Nod
       await nodeHost.stop();
     }
   }
-
-  rmSync(dir, { recursive: true, force: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("GetSnapshot and SubscribeEvents reconcile by revision across disconnects, paging, and cancellation", async () => {
   const dir = makeTempDir("nh-reconcile-");
+  try {
   const workspace = join(dir, "workspace");
   mkdirSync(workspace, { mode: 0o700 });
   const socketPath = join(dir, "host.sock");
@@ -1042,6 +1050,167 @@ test("GetSnapshot and SubscribeEvents reconcile by revision across disconnects, 
       await pyHost.stop();
     }
   }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-  rmSync(dir, { recursive: true, force: true });
+test("Notifications post-review edge cases: restart persistence, malformed JSON fallback, GetSnapshot turns/tasks redaction, and SubscribeNotifications backpressure timeout", async () => {
+  const dir = makeTempDir("nh-notif-postreview-");
+  const pyAvailable = existsSync(PYTHON_BIN);
+
+  try {
+    const dbPath = join(dir, "host.sqlite");
+    const socketPath = join(dir, "host.sock");
+    const initStore = new NodeHostStore(dbPath);
+    initStore.close();
+    seedNotificationFixtures(dbPath);
+
+    // Malformed notification_json + queued/running turns & secret task lease for GetSnapshot inspection
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
+      VALUES
+        ('turn_bad_notif', 'sess_n1', 1, 'agent-runtime', 'turn-secret-lease', 9999999999999, 'completed', 1700000000950, 1700000000950),
+        ('turn_queued_1', 'sess_n1', 1, 'agent-runtime', 'queued-secret-lease', 9999999999999, 'queued', 1700000000960, 1700000000960),
+        ('turn_queued_2', 'sess_n1', 1, 'agent-runtime', 'queued-secret-lease-2', 9999999999999, 'queued', 1700000000961, 1700000000961);
+      UPDATE turns SET result_json = '{"resultHash":"hash_turn_bad_950"}' WHERE id = 'turn_bad_notif';
+      INSERT INTO turn_notifications(turn_id, notification_json, read_at)
+      VALUES ('turn_bad_notif', '{corrupted-json', NULL);
+      INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, report, error_code)
+      VALUES ('task_n1', 'sess_n1', 'turn_a', 'tc_1', 3, 'agent-runtime', 'super-secret-task-lease', 9999999999999, 'running', 'working', '');
+    `);
+    db.close();
+
+    // 1. Mark read, MarkAllRead, and ClearNotifications survive restart + malformed fallback
+    const tok1 = randomBytes(32).toString("hex");
+    const h1 = await startNodeHostServer({ socketPath, dbPath, authToken: tok1, protoPath: PROTO_PATH });
+    const c1 = createRawHostClient(socketPath);
+    try {
+      const m1 = authMeta(tok1);
+      const initialList = await callRpc(c1, "ListNotifications", { limit: 20 }, m1);
+      assert.ok(initialList.notifications.length >= 4);
+      const badRow = initialList.notifications.find((n) => n.turnId === "turn_bad_notif");
+      assert.ok(badRow);
+      assert.equal(badRow.kind, "task.completed");
+
+      const snap = await callRpc(c1, "GetSnapshot", { sessionId: "sess_n1", lastSeenRevision: 0, snapshotRevision: 0 }, m1);
+      const q1 = snap.turns.find((t) => t.turnId === "turn_queued_1");
+      const q2 = snap.turns.find((t) => t.turnId === "turn_queued_2");
+      const tBad = snap.turns.find((t) => t.turnId === "turn_bad_notif");
+      assert.equal(q1.queuePosition, 1);
+      assert.equal(q2.queuePosition, 2);
+      assert.equal(tBad.resultHash, "hash_turn_bad_950");
+      assert.equal(Object.hasOwn(tBad, "leaseToken"), false);
+      assert.equal(snap.tasks.length, 1);
+      assert.equal(snap.tasks[0].taskId, "task_n1");
+      assert.equal(snap.tasks[0].leaseToken, "");
+      assert.equal(JSON.stringify(snap).includes("super-secret-task-lease"), false);
+      assert.equal(JSON.stringify(snap).includes("turn-secret-lease"), false);
+
+      await callRpc(c1, "MarkNotificationRead", { id: "turn:turn_a" }, m1);
+    } finally {
+      c1.close();
+      await h1.stop();
+    }
+
+    if (pyAvailable) {
+      const pyTok = randomBytes(32).toString("hex");
+      const pyH = await startPythonHost(socketPath, dbPath, pyTok);
+      const pyC = createRawHostClient(socketPath);
+      try {
+        const pySnap = await callRpc(
+          pyC,
+          "GetSnapshot",
+          { sessionId: "sess_n1", lastSeenRevision: 0, snapshotRevision: 0 },
+          authMeta(pyTok),
+        );
+        const pyQ1 = pySnap.turns.find((t) => t.turnId === "turn_queued_1");
+        const pyBad = pySnap.turns.find((t) => t.turnId === "turn_bad_notif");
+        assert.equal(pyQ1.queuePosition, 1);
+        assert.equal(pyBad.resultHash, "hash_turn_bad_950");
+        assert.equal(pySnap.tasks[0].leaseToken, "");
+      } finally {
+        pyC.close();
+        await pyH.stop();
+      }
+    }
+
+    const tok2 = randomBytes(32).toString("hex");
+    const h2 = await startNodeHostServer({ socketPath, dbPath, authToken: tok2, protoPath: PROTO_PATH });
+    const c2 = createRawHostClient(socketPath);
+    try {
+      const m2 = authMeta(tok2);
+      const afterRestart = await callRpc(c2, "ListNotifications", { limit: 20 }, m2);
+      const aAfter = afterRestart.notifications.find((n) => n.id === "turn:turn_a");
+      assert.ok(aAfter?.readAt);
+      await callRpc(c2, "MarkAllNotificationsRead", {}, m2);
+    } finally {
+      c2.close();
+      await h2.stop();
+    }
+
+    const tok3 = randomBytes(32).toString("hex");
+    const h3 = await startNodeHostServer({ socketPath, dbPath, authToken: tok3, protoPath: PROTO_PATH });
+    const c3 = createRawHostClient(socketPath);
+    try {
+      const m3 = authMeta(tok3);
+      assert.equal((await callRpc(c3, "ListNotifications", { unreadOnly: true }, m3)).notifications.length, 0);
+      await callRpc(c3, "ClearNotifications", {}, m3);
+    } finally {
+      c3.close();
+      await h3.stop();
+    }
+
+    const tok4 = randomBytes(32).toString("hex");
+    const h4 = await startNodeHostServer({ socketPath, dbPath, authToken: tok4, protoPath: PROTO_PATH });
+    const c4 = createRawHostClient(socketPath);
+    try {
+      assert.equal((await callRpc(c4, "ListNotifications", {}, authMeta(tok4))).notifications.length, 0);
+    } finally {
+      c4.close();
+      await h4.stop();
+    }
+
+    // 2. SubscribeNotifications 1s backpressure timeout yields RESOURCE_EXHAUSTED
+    const bpDb = new NodeHostStore(join(dir, "bp.sqlite"));
+    const registry = new HostControlRegistry();
+    registerSettingsNotificationsModule(registry, {
+      store: bpDb,
+      registerStreamAborter: () => () => {},
+    });
+    const bpToken = randomBytes(32).toString("hex");
+    const hostPkgDef = protoLoader.loadSync(PROTO_PATH, {
+      keepCase: false,
+      longs: Number,
+      enums: String,
+      defaults: true,
+      oneofs: true,
+    });
+    const hostServiceDef = grpc.loadPackageDefinition(hostPkgDef).agent_host.v1.HostControl.service;
+    const serviceImpl = registry.buildServiceImplementation(hostServiceDef, bpToken);
+    const mockStream = Object.assign(new EventEmitter(), {
+      cancelled: false,
+      destroyed: false,
+      metadata: authMeta(bpToken),
+      sendMetadata: () => {},
+      write: () => false,
+      end: () => {},
+    });
+    const errPromise = new Promise((resolveErr) => {
+      mockStream.once("error", resolveErr);
+    });
+    try {
+      serviceImpl.SubscribeNotifications(mockStream);
+      emitHostNotification(bpDb, "test.backpressure", { seq: 1 });
+      const err = await errPromise;
+      assert.equal(err.code, grpc.status.RESOURCE_EXHAUSTED);
+    } finally {
+      mockStream.destroyed = true;
+      mockStream.emit("close");
+      bpDb.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

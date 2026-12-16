@@ -10,8 +10,17 @@ import {
 } from "./errors.js";
 import { canonicalJsonStringify, parseStrictJson } from "./json.js";
 import {
+  isPlainRecord,
+  readBooleanField,
+  readNumberField,
+  readOptionalBooleanField,
+  readOptionalNumberField,
+  readStringField,
+} from "./rpc-fields.js";
+import {
   HostControlRegistry,
   isPromiseLike,
+  writeStreamChunkWithTimeout,
   type DesktopRpcContext,
   type HostControlModule,
 } from "./rpc-registry.js";
@@ -56,40 +65,6 @@ export type RunningGrpcServer = {
   stop: () => Promise<void>;
 };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function readStringField(obj: unknown, key: string, fallback = ""): string {
-  if (!isPlainObject(obj)) return fallback;
-  const value = obj[key];
-  return typeof value === "string" ? value : fallback;
-}
-
-function readOptionalBooleanField(obj: unknown, key: string): boolean | undefined {
-  if (!isPlainObject(obj)) return undefined;
-  const value = obj[key];
-  return typeof value === "boolean" ? value : undefined;
-}
-
-function readBooleanField(obj: unknown, key: string, fallback = false): boolean {
-  if (!isPlainObject(obj)) return fallback;
-  const value = obj[key];
-  return typeof value === "boolean" ? value : fallback;
-}
-
-function readNumberField(obj: unknown, key: string, fallback = 0): number {
-  if (!isPlainObject(obj)) return fallback;
-  const value = obj[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function readOptionalNumberField(obj: unknown, key: string): number | undefined {
-  if (!isPlainObject(obj)) return undefined;
-  const value = obj[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
 function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
   const packageDefinition = protoLoader.loadSync(protoPath, {
     keepCase: false,
@@ -103,75 +78,6 @@ function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
     throw new Error(`Could not load agent_host.v1.HostControl from ${protoPath}`);
   }
   return entry;
-}
-
-async function writeEventWithTimeout(
-  call: grpc.ServerWritableStream<unknown, unknown>,
-  event: StoredHostEvent,
-  timeoutMs: number,
-  registerAbort: (abortFn: () => void) => () => void,
-): Promise<void> {
-  await new Promise<void>((resolveWrite, rejectWrite) => {
-    if (call.cancelled || call.destroyed) {
-      rejectWrite(new Error("event stream cancelled"));
-      return;
-    }
-    let settled = false;
-    let unregisterAbort: () => void = () => {};
-    const onError = (err: Error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      rejectWrite(err);
-    };
-    const onCancelled = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      rejectWrite(new Error("event stream cancelled"));
-    };
-    const onDrain = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolveWrite();
-    };
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      rejectWrite(
-        new ResourceExhaustedError(
-          "subscription write timed out; recover with GetSnapshot pagination",
-        ),
-      );
-    }, timeoutMs);
-    const cleanup = () => {
-      clearTimeout(timer);
-      unregisterAbort();
-      call.off("error", onError);
-      call.off("cancelled", onCancelled);
-      call.off("close", onCancelled);
-      call.off("drain", onDrain);
-    };
-    unregisterAbort = registerAbort(onCancelled);
-    call.once("error", onError);
-    call.once("cancelled", onCancelled);
-    call.once("close", onCancelled);
-
-    const canContinue = call.write(event);
-    if (canContinue) {
-      if (!settled) {
-        settled = true;
-        cleanup();
-        resolveWrite();
-      }
-      return;
-    }
-    if (!settled) {
-      call.once("drain", onDrain);
-    }
-  });
 }
 
 /**
@@ -271,7 +177,14 @@ export async function createHostControlGrpcServer(
         while (!closed && !call.cancelled) {
           for (const event of batch) {
             if (closed || call.cancelled) break;
-            await writeEventWithTimeout(call, event, EVENT_WRITE_TIMEOUT_MS, registerWriteAbort);
+            await writeStreamChunkWithTimeout(
+              call,
+              event,
+              EVENT_WRITE_TIMEOUT_MS,
+              registerWriteAbort,
+              "subscription write timed out; recover with GetSnapshot pagination",
+              "event stream cancelled",
+            );
             revision = event.revision;
           }
           if (closed || call.cancelled) break;
@@ -357,7 +270,7 @@ export async function createHostControlGrpcServer(
   );
 
   registry.registerUnary("GetSession", (request) => {
-    const rawWindow = isPlainObject(request) && isPlainObject(request.window) ? request.window : null;
+    const rawWindow = isPlainRecord(request) && isPlainRecord(request.window) ? request.window : null;
     const windowInput = rawWindow
       ? {
           messageBefore: readOptionalNumberField(rawWindow, "messageBefore"),
@@ -409,7 +322,7 @@ export async function createHostControlGrpcServer(
     }
     const rawParams = readStringField(request, "paramsJson").trim() || "{}";
     const parsed = parseStrictJson(rawParams);
-    if (!isPlainObject(parsed)) {
+    if (!isPlainRecord(parsed)) {
       throw new InvalidArgumentError("desktop RPC params must be a JSON object");
     }
     const outcome = registry.dispatchDesktopMethod(method, parsed, context);

@@ -75,11 +75,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Compute lowercased searchable message text matching `HostStore._search_text`. */
-export function computeMessageSearchText(message: Record<string, unknown>): string {
+/** Extract searchable un-lowercased text from a message payload matching `HostStore._raw_search_text`. */
+export function extractRawSearchText(message: Record<string, unknown>): string {
   const content = Object.getOwnPropertyDescriptor(message, "content")?.value;
   if (typeof content === "string") {
-    return content.toLowerCase();
+    return content;
   }
   if (Array.isArray(content)) {
     const parts: string[] = [];
@@ -89,9 +89,14 @@ export function computeMessageSearchText(message: Record<string, unknown>): stri
       const textVal = Object.getOwnPropertyDescriptor(part, "text")?.value;
       parts.push(typeof textVal === "string" ? textVal : String(textVal ?? ""));
     }
-    return parts.join(" ").toLowerCase();
+    return parts.join(" ");
   }
   return "";
+}
+
+/** Compute lowercased searchable message text matching `HostStore._search_text`. */
+export function computeMessageSearchText(message: Record<string, unknown>): string {
+  return extractRawSearchText(message).toLowerCase();
 }
 
 function listTableColumns(db: DatabaseSync, tableName: string): Set<string> {

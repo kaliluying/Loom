@@ -1019,3 +1019,174 @@ test("Python Host vs Node Host parity on missing/invalid targets, soft-delete vi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Session lifecycle post-review edge cases: detach blocks on move/trash, unblocks on purge, search boundaries, and symlinked legacyDir", async () => {
+  const dir = makeTempDir("nh-session-postreview-");
+  const hosts = [];
+
+  try {
+    const dirA = join(dir, "proj-a");
+    const dirB = join(dir, "proj-b");
+    const extTarget = join(dir, "external-legacy-target");
+    mkdirSync(dirA, { mode: 0o700 });
+    mkdirSync(dirB, { mode: 0o700 });
+    mkdirSync(extTarget, { mode: 0o700 });
+    writeFileSync(join(extTarget, "keep.txt"), "do-not-delete", "utf8");
+
+    const hostsToRun = [{ kind: "node" }];
+    if (existsSync(PYTHON_BIN)) hostsToRun.push({ kind: "python" });
+
+    const results = {};
+    for (const { kind } of hostsToRun) {
+      const subDir = join(dir, kind);
+      mkdirSync(subDir, { mode: 0o700 });
+      const socketPath = join(subDir, "host.sock");
+      const dbPath = join(subDir, "host.sqlite");
+      const token = randomBytes(32).toString("hex");
+      const handle =
+        kind === "node"
+          ? await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH })
+          : await spawnPythonHost(socketPath, dbPath, token);
+      const client = createRawHostClient(socketPath);
+      hosts.push({ handle, client });
+      const meta = authMeta(token);
+      const rpc = (m, r) => callRpc(client, m, r, meta);
+
+      const grp = (
+        await rpc("CreateProjectGroup", { name: "Detach Parity", folders: [dirA, dirB] })
+      ).group;
+      const sess = await rpc("CreateSession", { projectRoot: dirA, title: "MoveAndTrash" });
+      await rpc("MoveSessionProject", { sessionId: sess.id, projectRoot: dirB });
+
+      // Detaching old root dirA succeeds once dirB is primary; detaching moved root dirB is blocked
+      await rpc("UpdateProjectGroup", {
+        groupId: grp.id,
+        name: "Detach Parity",
+        folders: [dirB],
+        primary: dirB,
+      });
+      await rpc("UpdateProjectGroup", {
+        groupId: grp.id,
+        name: "Detach Parity",
+        folders: [dirA, dirB],
+        primary: dirA,
+      });
+      await expectGrpcCode(
+        rpc("UpdateProjectGroup", {
+          groupId: grp.id,
+          name: "Detach Parity",
+          folders: [dirA],
+          primary: dirA,
+        }),
+        grpc.status.FAILED_PRECONDITION,
+      );
+
+      // Soft-delete leaves detach blocked and makes GetSession return NOT_FOUND
+      await rpc("DeleteSession", { sessionId: sess.id, mode: "trash" });
+      await expectGrpcCode(rpc("GetSession", { sessionId: sess.id }), grpc.status.NOT_FOUND);
+      await expectGrpcCode(
+        rpc("UpdateProjectGroup", {
+          groupId: grp.id,
+          name: "Detach Parity",
+          folders: [dirA],
+          primary: dirA,
+        }),
+        grpc.status.FAILED_PRECONDITION,
+      );
+
+      if (kind === "node") {
+        // Seed symlinked legacyDir and an artifact row pointing to a file inside the symlink target
+        const legacyDir = join(subDir, "artifacts");
+        writeFileSync(join(extTarget, "art_legacy_sym"), "do-not-delete", "utf8");
+        symlinkSync(extTarget, legacyDir);
+        const artSeedDb = new DatabaseSync(dbPath);
+        artSeedDb.exec("PRAGMA busy_timeout = 5000;");
+        artSeedDb
+          .prepare(
+            "INSERT INTO artifacts(id, session_id, principal, tool_call_id, size, sha256, media_type) VALUES ('art_legacy_sym', ?, 'agent-runtime', 'tc_sym', 13, 'abc', 'text/plain')",
+          )
+          .run(sess.id);
+        artSeedDb.close();
+      }
+
+      // Permanent purge unblocks detach without deleting symlink target contents
+      await rpc("DeleteSession", { sessionId: sess.id, mode: "permanent" });
+      assert.equal(existsSync(join(extTarget, "keep.txt")), true);
+      if (kind === "node") {
+        assert.equal(existsSync(join(extTarget, "art_legacy_sym")), true);
+      }
+      const updated = (
+        await rpc("UpdateProjectGroup", {
+          groupId: grp.id,
+          name: "Detach Parity",
+          folders: [dirA],
+          primary: dirA,
+        })
+      ).group;
+
+      // Search offset >= hits, limit=0, and astral emoji boundary slicing
+      const emojiSess = await rpc("CreateSession", { projectRoot: dirA, title: "EmojiHit" });
+      const db = new DatabaseSync(dbPath);
+      db.exec("PRAGMA busy_timeout = 5000;");
+      const rocketPrefix = "x".repeat(18) + "🚀".repeat(45) + "needle_astral" + "🚀".repeat(45);
+      db.prepare(
+        "INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms) VALUES ('t_e1', ?, 1, 'agent-runtime', 'l_e1', 9999999999999, 'completed', 2000, 2000)",
+      ).run(emojiSess.id);
+      db.prepare(
+        "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) VALUES ('t_e1', 0, ?, ?, 'm_e1')",
+      ).run(
+        JSON.stringify({ role: "assistant", timestamp: 2001, content: [{ type: "text", text: rocketPrefix }] }),
+        rocketPrefix.toLowerCase(),
+      );
+      db.close();
+
+      const beyondOffset = await rpc("SearchSessions", {
+        query: "needle_astral",
+        limit: 0,
+        offset: 5,
+        includeArchived: true,
+      });
+      const zeroLimitHit = await rpc("SearchSessions", {
+        query: "needle_astral",
+        limit: 0,
+        offset: 0,
+        includeArchived: true,
+      });
+      assert.equal(beyondOffset.hits.length, 0);
+      assert.equal(beyondOffset.hasMore, false);
+      assert.equal(beyondOffset.nextOffset, 0);
+      assert.equal(zeroLimitHit.hits.length, 1);
+      const snippet = zeroLimitHit.hits[0].matches[0].snippet;
+      assert.equal(snippet.isWellFormed(), true, "snippet must not split UTF-16 surrogate pairs");
+
+      results[kind] = {
+        rootsCount: updated.roots.length,
+        beyondOffsetCount: beyondOffset.hits.length,
+        beyondOffsetHasMore: beyondOffset.hasMore,
+        snippetWellFormed: snippet.isWellFormed(),
+        hasNeedle: snippet.includes("needle_astral"),
+      };
+    }
+
+    if (results.python) {
+      assert.deepEqual(results.node, results.python);
+    }
+
+    // Verify searchSessions helper with limit=0 matches gRPC limit=0 behavior directly
+    const nodeDbPath = join(dir, "node", "host.sqlite");
+    const store = new NodeHostStore(nodeDbPath);
+    try {
+      const helperRes = searchSessions(store, { query: "needle_astral", limit: 0 });
+      assert.equal(helperRes.hits.length, 1);
+      assert.equal(helperRes.hits[0].matches[0].snippet.isWellFormed(), true);
+    } finally {
+      store.close();
+    }
+  } finally {
+    for (const { handle, client } of hosts) {
+      client.close();
+      await handle.stop().catch(() => {});
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
