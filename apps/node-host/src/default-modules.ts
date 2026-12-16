@@ -1,5 +1,6 @@
 import { registerCredentialsModule } from "./credentials.js";
 import { registerProjectGroupsModule } from "./project-groups.js";
+import { registerProvidersModule } from "./providers.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { registerSessionLifecycleModule } from "./session-lifecycle.js";
 import { registerSettingsNotificationsModule } from "./settings-notifications.js";
@@ -10,4 +11,5 @@ export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
   registerProjectGroupsModule,
   registerSettingsNotificationsModule,
   registerCredentialsModule,
+  registerProvidersModule,
 ];

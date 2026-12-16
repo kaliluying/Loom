@@ -158,3 +158,47 @@ export {
   type ProtoNotificationsList,
   type ProtoStateEntry,
 } from "./settings-notifications.js";
+export {
+  boundModelIds,
+  cacheProviderModels,
+  configuredModels,
+  deleteProviderModelCache,
+  listProviderModels,
+  pruneProviderModelCache,
+  readProviderOrderRanks,
+  readSavedProviderOrderList,
+  sortByProviderOrder,
+  writeProviderOrderList,
+  type ProtoProviderModelsResponse,
+} from "./provider-models.js";
+export {
+  forgetProviderSecretCleanup,
+  isProviderSecretCleanupPending,
+  queueProviderSecretCleanup,
+  recoverProviderSecrets,
+  resolveProviderSecret,
+  rowToProtoProvider,
+  stageProviderSecret,
+  withProviderWrite,
+  type ProtoProviderRecord,
+  type ProtoProviderResponse,
+  type ProtoResolveProviderSecretResponse,
+} from "./provider-secrets.js";
+export {
+  syncPluginProviders,
+  type PluginProviderDeclarationInput,
+  type ProtoSyncPluginProvidersResponse,
+} from "./plugin-providers.js";
+export {
+  createProvider,
+  deleteProvider,
+  getProvider,
+  listProviders,
+  registerProvidersModule,
+  reorderProviders,
+  setProviderSecret,
+  updateProvider,
+  type ProtoDeleteProviderResponse,
+  type ProtoProvidersResponse,
+  type ProtoReorderProvidersResponse,
+} from "./providers.js";
