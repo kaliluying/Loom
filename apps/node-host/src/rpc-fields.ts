@@ -17,6 +17,34 @@ export function readStringField(obj: unknown, key: string, fallback = ""): strin
   return typeof value === "string" ? value : fallback;
 }
 
+/** Read an optional string field from a decoded gRPC/JSON request object. */
+export function readOptionalStringField(obj: unknown, key: string): string | undefined {
+  const value = readOwnField(obj, key);
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Read a string field returning `undefined` when missing or empty. */
+export function readNonEmptyStringField(obj: unknown, key: string): string | undefined {
+  const value = readStringField(obj, key);
+  return value ? value : undefined;
+}
+
+/** Return the first truthy non-empty primitive value matching Python's `or` fallback chain. */
+export function firstTruthyString(...values: unknown[]): string {
+  for (const value of values) {
+    if (
+      value !== undefined &&
+      value !== null &&
+      value !== "" &&
+      value !== false &&
+      value !== 0
+    ) {
+      return typeof value === "string" ? value : String(value);
+    }
+  }
+  return "";
+}
+
 /** Read a boolean field from a decoded gRPC/JSON request object. */
 export function readBooleanField(obj: unknown, key: string, fallback = false): boolean {
   const value = readOwnField(obj, key);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,7 +22,18 @@ const PYTHON_BIN = resolve(import.meta.dirname, "../../python-host/.venv/bin/pyt
 const PYTHON_REPO_ROOT = resolve(import.meta.dirname, "../../python-host");
 
 function makeTempDir(prefix) {
-  return mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  chmodSync(dir, 0o700);
+  return dir;
+}
+
+function withDb(dbPath, fn, options) {
+  const db = options ? new DatabaseSync(dbPath, options) : new DatabaseSync(dbPath);
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
 }
 
 function createRawHostClient(socketPath) {
@@ -214,46 +225,50 @@ test(
     const canonicalWorkspace = realpathSync(workspace);
     const token = randomBytes(32).toString("hex");
 
-    const providerFixture = await startStreamingProviderFixture();
-    const host = await startNodeHostServer({
-      socketPath,
-      dbPath,
-      authToken: token,
-      protoPath: PROTO_PATH,
-    });
-    const client = new PythonHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
-    await client.connect();
-    const bridge = new PythonHostBridge(dir, client, { onExit: () => () => {} });
-
+    let providerFixture = null;
+    let host = null;
+    let client = null;
+    let bridge = null;
+    let agent = null;
     let checkpointPromise = null;
     const streamingChunks = [];
     let liveTurnId = "";
     const events = [];
-    const agent = new PythonHostAgent({
-      client,
-      onEvent: (evt) => {
-        events.push(evt);
-        if (
-          !checkpointPromise &&
-          evt.event?.type === "message_update" &&
-          evt.event.message?.role === "assistant" &&
-          evt.turnId
-        ) {
-          checkpointPromise = bridge.call("session.saveInflightMessage", {
-            sessionId: evt.sessionId,
-            turnId: evt.turnId,
-            message: {
-              id: String(evt.event.message.id || `stream-${evt.turnId}`),
-              role: "assistant",
-              content: "Hello ",
-              status: "streaming",
-            },
-          });
-        }
-      },
-    });
 
     try {
+      providerFixture = await startStreamingProviderFixture();
+      host = await startNodeHostServer({
+        socketPath,
+        dbPath,
+        authToken: token,
+        protoPath: PROTO_PATH,
+      });
+      client = new PythonHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
+      await client.connect();
+      bridge = new PythonHostBridge(dir, client, { onExit: () => () => {} });
+      agent = new PythonHostAgent({
+        client,
+        onEvent: (evt) => {
+          events.push(evt);
+          if (
+            !checkpointPromise &&
+            evt.event?.type === "message_update" &&
+            evt.event.message?.role === "assistant" &&
+            evt.turnId
+          ) {
+            checkpointPromise = bridge.call("session.saveInflightMessage", {
+              sessionId: evt.sessionId,
+              turnId: evt.turnId,
+              message: {
+                id: String(evt.event.message.id || `stream-${evt.turnId}`),
+                role: "assistant",
+                content: "Hello ",
+                status: "streaming",
+              },
+            });
+          }
+        },
+      });
       const created = await client.createSession(workspace, "Runtime Turn Test");
       assert.equal(created.projectRoot, canonicalWorkspace);
 
@@ -279,9 +294,6 @@ test(
         }
         return originalCommit(proposal);
       };
-
-      const streamingChunks = [];
-      let liveTurnId = "";
 
       const turnRun = await agent.runTurn({
         sessionId: created.id,
@@ -495,12 +507,13 @@ test(
       assert.ok(Math.abs(mergedUsage2.cost.total - 0.005) < 1e-9);
 
       // Inflight checkpoint was cleared by terminal assistant message commit
-      const checkDb = new DatabaseSync(dbPath, { readOnly: true });
-      const inflightAfter = checkDb
-        .prepare("SELECT value_json FROM kv WHERE ns = 'session_inflight' AND key = ?")
-        .get(created.id);
+      const inflightAfter = withDb(
+        dbPath,
+        (checkDb) =>
+          checkDb.prepare("SELECT value_json FROM kv WHERE ns = 'session_inflight' AND key = ?").get(created.id),
+        { readOnly: true },
+      );
       assert.equal(inflightAfter, undefined);
-      checkDb.close();
 
       // Provider HTTP 400 failure through real PythonHostAgent persists failed turn & notification
       providerFixture.setBehavior({
@@ -530,11 +543,11 @@ test(
       assert.equal(notifsAfterErr.notifications[0].kind, "task.failed");
       assert.equal(notifsAfterErr.notifications[0].turnId, failedRun.admission.turnId);
     } finally {
-      await agent.dispose();
-      await bridge.dispose();
-      client.close();
-      await host.stop();
-      await providerFixture.close();
+      await agent?.dispose().catch(() => {});
+      await bridge?.dispose().catch(() => {});
+      client?.close();
+      await host?.stop().catch(() => {});
+      await providerFixture?.close().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
     }
   },
@@ -554,10 +567,12 @@ test(
     let crashedTurnId = "";
 
     // Phase 1: create session, start turn, save inflight checkpoint, stop host abruptly (uncommitted turn)
-    const host1 = await startNodeHostServer({ socketPath, dbPath, authToken: token1, protoPath: PROTO_PATH });
-    const client1 = createRawHostClient(socketPath);
+    let host1 = null;
+    let client1 = null;
     const meta1 = authMeta(token1);
     try {
+      host1 = await startNodeHostServer({ socketPath, dbPath, authToken: token1, protoPath: PROTO_PATH });
+      client1 = createRawHostClient(socketPath);
       const sess = await callRpc(client1, "CreateSession", { projectRoot: workspace, title: "Crash Recovery" }, meta1);
       sessionId = sess.id;
 
@@ -626,16 +641,18 @@ test(
       );
       assert.deepEqual(saveRes, { ok: true, saved: true });
     } finally {
-      client1.close();
-      await host1.stop();
+      client1?.close();
+      await host1?.stop().catch(() => {});
     }
 
     // Phase 2: restart Host, recover inflight message -> aborted, check SearchSessions & GetSnapshot parity
     const token2 = randomBytes(32).toString("hex");
-    const host2 = await startNodeHostServer({ socketPath, dbPath, authToken: token2, protoPath: PROTO_PATH });
-    const client2 = createRawHostClient(socketPath);
+    let host2 = null;
+    let client2 = null;
     const meta2 = authMeta(token2);
     try {
+      host2 = await startNodeHostServer({ socketPath, dbPath, authToken: token2, protoPath: PROTO_PATH });
+      client2 = createRawHostClient(socketPath);
       const crashedTurn = await callRpc(client2, "GetTurn", { turnId: crashedTurnId }, meta2);
       assert.equal(crashedTurn.status, "interrupted");
 
@@ -762,14 +779,14 @@ test(
       );
 
       // Active task blocks CommitTurnResult with TASKS_ACTIVE; generation bump fences turn + task
-      const dbDirect = new DatabaseSync(dbPath);
-      dbDirect
-        .prepare(
-          `INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status)
-           VALUES ('task_fence_1', ?, ?, 'call_1', 2, 'main-a', 'tok', 9999999999999, 'running')`,
-        )
-        .run(sessionId, admRun.turnId);
-      dbDirect.close();
+      withDb(dbPath, (dbDirect) => {
+        dbDirect
+          .prepare(
+            `INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status)
+             VALUES ('task_fence_1', ?, ?, 'call_1', 2, 'main-a', 'tok', 9999999999999, 'running')`,
+          )
+          .run(sessionId, admRun.turnId);
+      });
 
       await assert.rejects(
         callRpc(
@@ -796,15 +813,13 @@ test(
         { sessionId, runtimeGeneration: 3, owner: "main-c" },
         meta2,
       );
-      const dbVerify = new DatabaseSync(dbPath);
-      assert.equal(dbVerify.prepare("SELECT status, error_code FROM turns WHERE id = ?").get(admRun.turnId).status, "interrupted");
-      assert.equal(dbVerify.prepare("SELECT status, error_code FROM tasks WHERE id = 'task_fence_1'").get().status, "interrupted");
+      withDb(dbPath, (dbVerify) => {
+        assert.equal(dbVerify.prepare("SELECT status, error_code FROM turns WHERE id = ?").get(admRun.turnId).status, "interrupted");
+        assert.equal(dbVerify.prepare("SELECT status, error_code FROM tasks WHERE id = 'task_fence_1'").get().status, "interrupted");
 
-      // Expired lease on CommitTurnResult MUST durably persist 'interrupted' BEFORE returning LEASE_EXPIRED
-      dbVerify
-        .prepare("UPDATE turns SET lease_expires_at_ms = 1 WHERE id = ?")
-        .run(admReplaced.turnId);
-      dbVerify.close();
+        // Expired lease on CommitTurnResult MUST durably persist 'interrupted' BEFORE returning LEASE_EXPIRED
+        dbVerify.prepare("UPDATE turns SET lease_expires_at_ms = 1 WHERE id = ?").run(admReplaced.turnId);
+      });
 
       await assert.rejects(
         callRpc(
@@ -828,19 +843,19 @@ test(
       assert.equal(postExpireTurn.errorCode, "lease_expired");
 
       // Collaboration prompt bind + settle via session.beginTurn + session.endTurn
-      const dbCollab = new DatabaseSync(dbPath);
       const targetSess = await callRpc(client2, "CreateSession", { projectRoot: workspace, title: "Child" }, meta2);
-      dbCollab
-        .prepare(
-          `INSERT INTO session_collaboration_messages(
-             id, plugin_id, source_session_id, source_title, target_session_id, target_title,
-             kind, content, status, notify_on_completion, idempotency_key, remaining_hops,
-             permission_ceiling, created_at, updated_at
-           )
-           VALUES ('collab_1', 'plug_test', ?, 'Crash Recovery', ?, 'Child', 'task', 'Inspect files', 'queued', 0, 'collab_ik_1', 2, 'auto', 1000, 1000)`,
-        )
-        .run(sessionId, targetSess.id);
-      dbCollab.close();
+      withDb(dbPath, (dbCollab) => {
+        dbCollab
+          .prepare(
+            `INSERT INTO session_collaboration_messages(
+               id, plugin_id, source_session_id, source_title, target_session_id, target_title,
+               kind, content, status, notify_on_completion, idempotency_key, remaining_hops,
+               permission_ceiling, created_at, updated_at
+             )
+             VALUES ('collab_1', 'plug_test', ?, 'Crash Recovery', ?, 'Child', 'task', 'Inspect files', 'queued', 0, 'collab_ik_1', 2, 'auto', 1000, 1000)`,
+          )
+          .run(sessionId, targetSess.id);
+      });
 
       const collabTurn = await desktopRpc(
         client2,
@@ -849,13 +864,14 @@ test(
         meta2,
       );
       await desktopRpc(client2, "session.endTurn", { turnId: collabTurn.turnId, status: "completed" }, meta2);
-      const dbCollabVerify = new DatabaseSync(dbPath, { readOnly: true });
-      const collabRow = dbCollabVerify
-        .prepare("SELECT status, turn_id FROM session_collaboration_messages WHERE id = 'collab_1'")
-        .get();
+      const collabRow = withDb(
+        dbPath,
+        (dbCollabVerify) =>
+          dbCollabVerify.prepare("SELECT status, turn_id FROM session_collaboration_messages WHERE id = 'collab_1'").get(),
+        { readOnly: true },
+      );
       assert.equal(collabRow.status, "completed");
       assert.equal(collabRow.turn_id, collabTurn.turnId);
-      dbCollabVerify.close();
 
       // Input & auth validation checks
       await assert.rejects(
@@ -909,8 +925,8 @@ test(
         { ok: false },
       );
     } finally {
-      client2.close();
-      await host2.stop();
+      client2?.close();
+      await host2?.stop().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
     }
   },
@@ -944,10 +960,12 @@ test(
     try {
       // 1. Node Host creates session, admits + commits turn, leaves an inflight checkpoint, configures session
       const nToken = randomBytes(32).toString("hex");
-      const nHost = await startNodeHostServer({ socketPath, dbPath, authToken: nToken, protoPath: PROTO_PATH });
-      const nClient = createRawHostClient(socketPath);
+      let nHost = null;
+      let nClient = null;
       const nMeta = authMeta(nToken);
       try {
+        nHost = await startNodeHostServer({ socketPath, dbPath, authToken: nToken, protoPath: PROTO_PATH });
+        nClient = createRawHostClient(socketPath);
         const sess = await callRpc(nClient, "CreateSession", { projectRoot: workspace, title: "Parity" }, nMeta);
         sessionId = sess.id;
 
@@ -1010,15 +1028,15 @@ test(
           notificationJson: JSON.stringify(commitNotif),
         };
       } finally {
-        nClient.close();
-        await nHost.stop();
+        nClient?.close();
+        await nHost?.stop().catch(() => {});
       }
 
       // 2. Python Host reopens the Node-written SQLite DB, verifies byte-for-byte hash parity,
       //    then writes its own turn + uncommitted inflight checkpoint
       const pToken = randomBytes(32).toString("hex");
-      const pHost = await startPythonHost(socketPath, dbPath, pToken);
-      const pClient = createRawHostClient(socketPath);
+      let pHost = null;
+      let pClient = null;
       const pMeta = authMeta(pToken);
       let pyReplayProposal = null;
       let pyBeginIdemAdm = null;
@@ -1032,6 +1050,8 @@ test(
       let pyInflightTurnId = "";
 
       try {
+        pHost = await startPythonHost(socketPath, dbPath, pToken);
+        pClient = createRawHostClient(socketPath);
         // BeginTurn idempotency replay in Python matches Node's requestHash!
         const replayAdm = await callRpc(
           pClient,
@@ -1122,16 +1142,18 @@ test(
           pMeta,
         );
       } finally {
-        pClient.close();
-        await pHost.stop();
+        pClient?.close();
+        await pHost?.stop().catch(() => {});
       }
 
       // 3. Reopen DB in Node Host, verify replay of Python's hashes & recovery of Python's inflight
       const n2Token = randomBytes(32).toString("hex");
-      const n2Host = await startNodeHostServer({ socketPath, dbPath, authToken: n2Token, protoPath: PROTO_PATH });
-      const n2Client = createRawHostClient(socketPath);
+      let n2Host = null;
+      let n2Client = null;
       const n2Meta = authMeta(n2Token);
       try {
+        n2Host = await startNodeHostServer({ socketPath, dbPath, authToken: n2Token, protoPath: PROTO_PATH });
+        n2Client = createRawHostClient(socketPath);
         const admFromPy = await callRpc(
           n2Client,
           "BeginTurn",
@@ -1158,11 +1180,482 @@ test(
         assert.equal(JSON.parse(finalSess.messagesJson[4]).status, "aborted");
         assert.equal(JSON.parse(finalSess.messagesJson[4]).content, "Python inflight recovered by Node");
       } finally {
-        n2Client.close();
-        await n2Host.stop();
+        n2Client?.close();
+        await n2Host?.stop().catch(() => {});
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   },
 );
+
+test("Turn execution Spec & post-review parity: resultHash, mergeUsage, session.configure modes, interrupted events, collab completion, and endTurn edge cases", async () => {
+  const dir = makeTempDir("nh-turn-spec-");
+  const hosts = [];
+  const pyAvailable = existsSync(PYTHON_BIN);
+
+  try {
+    const runSpecSuite = async (kind) => {
+      const subDir = join(dir, kind);
+      mkdirSync(subDir, { recursive: true, mode: 0o700 });
+      chmodSync(subDir, 0o700);
+      const ws = join(subDir, "ws");
+      mkdirSync(ws, { recursive: true });
+      const sock = join(subDir, "host.sock");
+      const dbPath = join(subDir, "host.sqlite");
+      const tok = randomBytes(32).toString("hex");
+      const srv =
+        kind === "node"
+          ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
+          : await startPythonHost(sock, dbPath, tok);
+      const cli = createRawHostClient(sock);
+      hosts.push({ srv, cli });
+      const meta = authMeta(tok);
+
+      // 1. session.configure allows inherit, minimal/xhigh/max/omit, and empty providerId/modelId
+      const srcSess = await callRpc(cli, "CreateSession", { projectRoot: ws, title: "Spec Main" }, meta);
+      const dstSess = await callRpc(cli, "CreateSession", { projectRoot: ws, title: "Spec Child" }, meta);
+      const cfgResults = [];
+      for (const level of ["minimal", "xhigh", "max", "omit"]) {
+        const cfg = await desktopRpc(
+          cli,
+          "session.configure",
+          {
+            id: srcSess.id,
+            permissionMode: "inherit",
+            thinkingLevel: level,
+            providerId: "",
+            modelId: "",
+          },
+          meta,
+        );
+        cfgResults.push({ perm: cfg.permissionMode, think: cfg.thinkingLevel });
+      }
+
+      // 2. CommitTurnResult / GetTurn / GetSnapshot resultHash parity + mergeUsage rules
+      const adm1 = await callRpc(
+        cli,
+        "BeginTurn",
+        {
+          sessionId: srcSess.id,
+          runtimeGeneration: 1,
+          owner: "main",
+          userMessageJson: JSON.stringify({
+            id: "spec-u1",
+            role: "user",
+            content: "Usage & hash parity",
+            status: "complete",
+            createdAt: "2026-12-16T14:00:00Z",
+          }),
+        },
+        meta,
+      );
+      await callRpc(
+        cli,
+        "RecordUsage",
+        {
+          sessionId: srcSess.id,
+          turnId: adm1.turnId,
+          usageJson: JSON.stringify({
+            operationId: "op-u1",
+            inputTokens: 10,
+            outputTokens: 5,
+            totalTokens: 15,
+            costStatus: "unknown",
+          }),
+        },
+        meta,
+      );
+      await callRpc(
+        cli,
+        "RecordUsage",
+        {
+          sessionId: srcSess.id,
+          turnId: adm1.turnId,
+          usageJson: JSON.stringify({
+            operationId: "op-u1",
+            inputTokens: 10,
+            outputTokens: 5,
+            totalTokens: 15,
+            cost: { input: 0.001, output: 0.001, cacheRead: 0, cacheWrite: 0, total: 0.002 },
+            costStatus: "estimated",
+          }),
+        },
+        meta,
+      );
+      await callRpc(
+        cli,
+        "RecordUsage",
+        {
+          sessionId: srcSess.id,
+          turnId: adm1.turnId,
+          usageJson: JSON.stringify({
+            operationId: "op-u2",
+            inputTokens: 20,
+            outputTokens: 10,
+            totalTokens: 30,
+            cost: { input: 0.002, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.004 },
+            costStatus: "reported",
+          }),
+        },
+        meta,
+      );
+      await callRpc(
+        cli,
+        "RecordUsage",
+        {
+          sessionId: srcSess.id,
+          turnId: adm1.turnId,
+          usageJson: JSON.stringify({
+            operationId: "op-u2",
+            inputTokens: 20,
+            outputTokens: 10,
+            totalTokens: 30,
+            cost: { input: 0.003, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.005 },
+            costStatus: "reported",
+          }),
+        },
+        meta,
+      );
+      const commit1 = await callRpc(
+        cli,
+        "CommitTurnResult",
+        {
+          turnId: adm1.turnId,
+          sessionId: srcSess.id,
+          runtimeGeneration: 1,
+          owner: "main",
+          leaseToken: adm1.leaseToken,
+          status: "completed",
+          messagesJson: [
+            JSON.stringify({
+              id: "spec-u1",
+              role: "user",
+              content: "Usage & hash parity",
+              status: "complete",
+              createdAt: "2026-12-16T14:00:00Z",
+            }),
+            JSON.stringify({
+              id: "spec-a1",
+              role: "assistant",
+              content: "Done usage",
+              status: "complete",
+              createdAt: "2026-12-16T14:00:01Z",
+            }),
+          ],
+          usageJson: JSON.stringify({
+            inputTokens: 100,
+            outputTokens: 20,
+            totalTokens: 120,
+            operations: [
+              {
+                operationId: "op-u3",
+                inputTokens: 10,
+                outputTokens: 5,
+                totalTokens: 15,
+                cost: { input: 0.001, output: 0.001, cacheRead: 0, cacheWrite: 0, total: 0.002 },
+                costStatus: "reported",
+              },
+            ],
+          }),
+        },
+        meta,
+      );
+      const got1 = await callRpc(cli, "GetTurn", { turnId: adm1.turnId }, meta);
+      const snap1 = await callRpc(cli, "GetSnapshot", { sessionId: srcSess.id, lastSeenRevision: 0, snapshotRevision: 0 }, meta);
+      const snapTurn1 = snap1.turns.find((t) => t.turnId === adm1.turnId);
+      const mergedUsage = JSON.parse(commit1.usageJson);
+      assert.equal(commit1.resultHash.length, 64);
+      assert.equal(got1.resultHash, commit1.resultHash);
+      assert.equal(snapTurn1.resultHash, commit1.resultHash);
+      assert.equal(Object.hasOwn(mergedUsage, "cacheReadTokens"), false);
+      assert.equal(Object.hasOwn(mergedUsage, "cacheWriteTokens"), false);
+      assert.equal(Object.hasOwn(mergedUsage, "reasoningTokens"), false);
+      assert.equal(mergedUsage.costStatus, "unknown");
+      assert.equal(Object.hasOwn(mergedUsage, "cost"), false);
+
+      const nullTokErr = await callRpc(
+        cli,
+        "RecordUsage",
+        {
+          sessionId: srcSess.id,
+          turnId: adm1.turnId,
+          usageJson: JSON.stringify({ operationId: "op-null", inputTokens: null, outputTokens: 1, totalTokens: 1 }),
+        },
+        meta,
+      ).then(
+        () => 0,
+        (e) => e.code,
+      );
+      const badOpsErr = await callRpc(
+        cli,
+        "RecordUsage",
+        {
+          sessionId: srcSess.id,
+          turnId: adm1.turnId,
+          usageJson: JSON.stringify({ operations: ["bad"] }),
+        },
+        meta,
+      ).then(
+        () => 0,
+        (e) => e.code,
+      );
+
+      // 3. Collaboration settlement with notify_on_completion=1 + assistant result + completion callback
+      withDb(dbPath, (db) => {
+        db.prepare(
+          `INSERT INTO session_collaboration_messages(
+             id, plugin_id, source_session_id, source_title, target_session_id, target_title,
+             kind, content, status, notify_on_completion, idempotency_key, remaining_hops,
+             permission_ceiling, created_at, updated_at
+           )
+           VALUES ('col_notify_1', 'plug_c', ?, 'Spec Main', ?, 'Spec Child', 'task', 'Run subtask', 'queued', 1, 'ik_col_notify_1', 3, 'auto', 100, 100)`,
+        ).run(srcSess.id, dstSess.id);
+      });
+      const colTurn = await desktopRpc(
+        cli,
+        "session.beginTurn",
+        { sessionId: dstSess.id, sessionMessageId: "col_notify_1" },
+        meta,
+      );
+      await callRpc(
+        cli,
+        "CommitTurnResult",
+        {
+          turnId: colTurn.turnId,
+          sessionId: dstSess.id,
+          runtimeGeneration: 1,
+          owner: "electron-main",
+          leaseToken: withDb(dbPath, (d) => d.prepare("SELECT lease_token FROM turns WHERE id = ?").get(colTurn.turnId).lease_token),
+          status: "completed",
+          messagesJson: [
+            JSON.stringify({ id: "col-a1", role: "assistant", content: "Subtask final text", status: "complete" }),
+          ],
+        },
+        meta,
+      );
+      const collabState = withDb(dbPath, (d) => {
+        const msg = d.prepare("SELECT status, result FROM session_collaboration_messages WHERE id = 'col_notify_1'").get();
+        const cb = d.prepare("SELECT kind, status, idempotency_key, content FROM session_collaboration_messages WHERE reply_to_message_id = 'col_notify_1'").get();
+        return { msg, cb };
+      });
+      assert.equal(collabState.msg.status, "completed");
+      assert.equal(collabState.msg.result, "Subtask final text");
+      assert.equal(collabState.cb.kind, "completion");
+      assert.equal(collabState.cb.status, "queued");
+      assert.equal(collabState.cb.idempotency_key, "completion:col_notify_1");
+
+      // 4. session.endTurn sessionTitle, duplicate suppression, late usage updated_at_ms, and recoverInflight on interrupted turn
+      const endTurnAdm = await desktopRpc(cli, "session.beginTurn", { sessionId: dstSess.id }, meta);
+      const firstEnd = await desktopRpc(
+        cli,
+        "session.endTurn",
+        {
+          turnId: endTurnAdm.turnId,
+          status: "completed",
+          usage: { operationId: "end-op-1", inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+        },
+        meta,
+      );
+      assert.equal(firstEnd.ok, true);
+      assert.equal(firstEnd.notification.sessionTitle, "Spec Child");
+      const beforeLateUpdatedMs = withDb(dbPath, (d) => d.prepare("SELECT updated_at_ms FROM turns WHERE id = ?").get(endTurnAdm.turnId).updated_at_ms);
+      await new Promise((r) => setTimeout(r, 10));
+      const secondEnd = await desktopRpc(
+        cli,
+        "session.endTurn",
+        {
+          turnId: endTurnAdm.turnId,
+          status: "completed",
+          usage: { operationId: "end-op-2", inputTokens: 3, outputTokens: 1, totalTokens: 4 },
+        },
+        meta,
+      );
+      assert.equal(secondEnd.ok, false);
+      assert.equal(Object.hasOwn(secondEnd, "notification"), false);
+      const afterLateUpdatedMs = withDb(dbPath, (d) => d.prepare("SELECT updated_at_ms FROM turns WHERE id = ?").get(endTurnAdm.turnId).updated_at_ms);
+      assert.ok(afterLateUpdatedMs > beforeLateUpdatedMs);
+
+      // Interrupted turn + active task -> verify exact event payloads and recoverInflight status preservation
+      const intAdm = await callRpc(cli, "BeginTurn", { sessionId: dstSess.id, runtimeGeneration: 1, owner: "main" }, meta);
+      await callRpc(
+        cli,
+        "SaveInflightMessage",
+        {
+          sessionId: dstSess.id,
+          turnId: intAdm.turnId,
+          messageJson: JSON.stringify({ id: "int-inf-1", role: "assistant", content: "partial text", status: "streaming" }),
+        },
+        meta,
+      );
+      withDb(dbPath, (d) => {
+        d.prepare(
+          "INSERT INTO tasks(id, session_id, turn_id, parent_tool_call_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status) VALUES ('task_int_1', ?, ?, 'call_int', 1, 'main', 't_tok', 9999999999999, 'running')",
+        ).run(dstSess.id, intAdm.turnId);
+        d.prepare("UPDATE turns SET lease_expires_at_ms = 1 WHERE id = ?").run(intAdm.turnId);
+      });
+      await assert.rejects(
+        callRpc(
+          cli,
+          "CommitTurnResult",
+          {
+            turnId: intAdm.turnId,
+            sessionId: dstSess.id,
+            runtimeGeneration: 1,
+            owner: "main",
+            leaseToken: intAdm.leaseToken,
+            status: "completed",
+            messagesJson: [JSON.stringify({ id: "int-a", role: "assistant", content: "ok", status: "complete" })],
+          },
+          meta,
+        ),
+      );
+      const dstSnap = await callRpc(cli, "GetSnapshot", { sessionId: dstSess.id, lastSeenRevision: 0, snapshotRevision: 0 }, meta);
+      const taskIntEvt = JSON.parse(dstSnap.events.find((e) => e.type === "task.interrupted").payloadJson);
+      const turnIntEvt = JSON.parse(dstSnap.events.find((e) => e.type === "turn.interrupted").payloadJson);
+      assert.equal(taskIntEvt.taskId, "task_int_1");
+      assert.equal(taskIntEvt.parentToolCallId, "call_int");
+      assert.equal(taskIntEvt.status, "interrupted");
+      assert.equal(taskIntEvt.runtimeGeneration, 1);
+      assert.equal(turnIntEvt.turnId, intAdm.turnId);
+      assert.equal(turnIntEvt.status, "interrupted");
+      assert.equal(turnIntEvt.reason, "lease_expired");
+      assert.equal(turnIntEvt.runtimeGeneration, 1);
+
+      const recInt = await desktopRpc(
+        cli,
+        "session.endTurn",
+        { turnId: intAdm.turnId, status: "completed", recoverInflight: true },
+        meta,
+      );
+      assert.equal(recInt.ok, false);
+      assert.equal(recInt.recovered.status, "aborted");
+
+      return {
+        cfgResults,
+        resultHash: commit1.resultHash,
+        op2TotalCost: mergedUsage.operations.find((o) => o.operationId === "op-u2")?.cost?.total ?? null,
+        nullTokErr,
+        badOpsErr,
+        cbStatus: collabState.cb.status,
+        cbResult: JSON.parse(collabState.cb.content).result,
+        taskIntEvt,
+        turnIntEvt,
+        recIntStatus: recInt.recovered.status,
+      };
+    };
+
+    const nodeRes = await runSpecSuite("node");
+    if (pyAvailable) {
+      const pyRes = await runSpecSuite("python");
+      assert.deepEqual(nodeRes.cfgResults, pyRes.cfgResults);
+      assert.equal(nodeRes.op2TotalCost, pyRes.op2TotalCost);
+      assert.equal(nodeRes.nullTokErr, pyRes.nullTokErr);
+      assert.equal(nodeRes.badOpsErr, pyRes.badOpsErr);
+      assert.equal(nodeRes.cbStatus, pyRes.cbStatus);
+      assert.equal(nodeRes.cbResult, pyRes.cbResult);
+      assert.equal(nodeRes.recIntStatus, pyRes.recIntStatus);
+      assert.equal(nodeRes.taskIntEvt.parentToolCallId, pyRes.taskIntEvt.parentToolCallId);
+      assert.equal(nodeRes.taskIntEvt.status, pyRes.taskIntEvt.status);
+      assert.equal(nodeRes.turnIntEvt.reason, pyRes.turnIntEvt.reason);
+      assert.equal(nodeRes.turnIntEvt.status, pyRes.turnIntEvt.status);
+    }
+
+    // Node-specific strict endTurn param validation and mid-commit DB rollback + retry
+    const ndDir = join(dir, "node-rollback");
+    mkdirSync(ndDir, { recursive: true, mode: 0o700 });
+    chmodSync(ndDir, 0o700);
+    const ndWs = join(ndDir, "ws");
+    mkdirSync(ndWs, { recursive: true });
+    const ndSock = join(ndDir, "host.sock");
+    const ndDb = join(ndDir, "host.sqlite");
+    const ndTok = randomBytes(32).toString("hex");
+    let srvRb = null;
+    let cliRb = null;
+    try {
+      srvRb = await startNodeHostServer({ socketPath: ndSock, dbPath: ndDb, authToken: ndTok, protoPath: PROTO_PATH });
+      cliRb = createRawHostClient(ndSock);
+      const mRb = authMeta(ndTok);
+      const sRb = await callRpc(cliRb, "CreateSession", { projectRoot: ndWs, title: "Rollback" }, mRb);
+      const admRb = await callRpc(cliRb, "BeginTurn", { sessionId: sRb.id, runtimeGeneration: 1, owner: "m" }, mRb);
+
+      await assert.rejects(
+        desktopRpc(cliRb, "session.endTurn", { turnId: admRb.turnId, createNotification: "false" }, mRb),
+        (e) => e.code === grpc.status.INVALID_ARGUMENT,
+      );
+      await assert.rejects(
+        desktopRpc(cliRb, "session.endTurn", { turnId: admRb.turnId, errorCode: 123 }, mRb),
+        (e) => e.code === grpc.status.INVALID_ARGUMENT,
+      );
+      await assert.rejects(
+        callRpc(
+          cliRb,
+          "CommitTurnResult",
+          {
+            turnId: admRb.turnId,
+            sessionId: sRb.id,
+            runtimeGeneration: 1,
+            owner: "m",
+            leaseToken: admRb.leaseToken,
+            status: "completed",
+            messagesJson: [JSON.stringify({ id: "rb-a1", role: "assistant", content: "hi", status: "complete" })],
+            usageJson: JSON.stringify({ operations: ["bad"] }),
+          },
+          mRb,
+        ),
+        (e) => e.code === grpc.status.INVALID_ARGUMENT,
+      );
+
+      // Mid-commit SQLite failure rolls back turns/usage/messages cleanly and allows subsequent retry
+      withDb(ndDb, (d) => {
+        d.exec("CREATE TRIGGER abort_notif_once BEFORE INSERT ON turn_notifications BEGIN SELECT RAISE(ABORT, 'mid-commit abort'); END;");
+      });
+      await assert.rejects(
+        callRpc(
+          cliRb,
+          "CommitTurnResult",
+          {
+            turnId: admRb.turnId,
+            sessionId: sRb.id,
+            runtimeGeneration: 1,
+            owner: "m",
+            leaseToken: admRb.leaseToken,
+            status: "completed",
+            messagesJson: [JSON.stringify({ id: "rb-a1", role: "assistant", content: "hi", status: "complete" })],
+            notificationJson: JSON.stringify({ status: "completed" }),
+          },
+          mRb,
+        ),
+      );
+      assert.equal((await callRpc(cliRb, "GetTurn", { turnId: admRb.turnId }, mRb)).status, "running");
+      withDb(ndDb, (d) => {
+        d.exec("DROP TRIGGER abort_notif_once;");
+      });
+      const retried = await callRpc(
+        cliRb,
+        "CommitTurnResult",
+        {
+          turnId: admRb.turnId,
+          sessionId: sRb.id,
+          runtimeGeneration: 1,
+          owner: "m",
+          leaseToken: admRb.leaseToken,
+          status: "completed",
+          messagesJson: [JSON.stringify({ id: "rb-a1", role: "assistant", content: "hi", status: "complete" })],
+          notificationJson: JSON.stringify({ status: "completed" }),
+        },
+        mRb,
+      );
+      assert.equal(retried.status, "completed");
+    } finally {
+      cliRb?.close();
+      await srvRb?.stop().catch(() => {});
+    }
+  } finally {
+    for (const h of hosts) {
+      h.cli?.close();
+      await h.srv?.stop().catch(() => {});
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

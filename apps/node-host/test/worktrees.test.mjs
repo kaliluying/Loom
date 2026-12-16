@@ -23,8 +23,10 @@ import {
   InvalidArgumentError,
   NodeHostStore,
   WorktreeError,
+  copyWorktreeIncludes,
   createSession,
   deleteSession,
+  recoverOrphanedWorktrees,
   removeWorktreeRecord,
   startNodeHostServer,
 } from "../dist/index.js";
@@ -151,11 +153,20 @@ async function startPythonHost({ socketPath, dbPath, authToken }) {
     proc.stdin.end(`${authToken}\n`);
   });
   return {
-    async stop() {
-      if (proc.exitCode === null && proc.signalCode === null) {
+    stop() {
+      return new Promise((resolveStop) => {
+        if (proc.exitCode !== null || proc.signalCode !== null) {
+          resolveStop();
+          return;
+        }
+        proc.once("close", () => resolveStop());
         proc.kill("SIGTERM");
-        await new Promise((done) => proc.once("close", done));
-      }
+        setTimeout(() => {
+          if (proc.exitCode === null && proc.signalCode === null) {
+            proc.kill("SIGKILL");
+          }
+        }, 2_000).unref();
+      });
     },
   };
 }
@@ -268,9 +279,8 @@ test("worktree.probe, setupCommand, .worktreeinclude, port_base, setupLog, pendi
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
   let token = randomBytes(32).toString("hex");
-  let host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-  let client = createRawHostClient(socketPath);
-  let meta = authMeta(token);
+  let host = null;
+  let client = null;
 
   let s1;
   let s2;
@@ -278,6 +288,9 @@ test("worktree.probe, setupCommand, .worktreeinclude, port_base, setupLog, pendi
   let loc1;
   let preview1;
   try {
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    client = createRawHostClient(socketPath);
+    let meta = authMeta(token);
     // Probe checks
     await expectGrpcError(
       callDesktopRpc(client, "worktree.probe", { projectPath: "   " }, meta),
@@ -408,8 +421,12 @@ test("worktree.probe, setupCommand, .worktreeinclude, port_base, setupLog, pendi
 
     // Verify port_base persistence in SQLite
     const db = new DatabaseSync(dbPath);
-    const ports = db.prepare("SELECT port_base FROM worktrees ORDER BY port_base ASC").all().map((r) => r.port_base);
-    db.close();
+    let ports;
+    try {
+      ports = db.prepare("SELECT port_base FROM worktrees ORDER BY port_base ASC").all().map((r) => r.port_base);
+    } finally {
+      db.close();
+    }
     assert.deepEqual(ports, [41000, 41010, 41020]);
 
     // Pending work & preview (committed + uncommitted + untracked)
@@ -462,28 +479,29 @@ test("worktree.probe, setupCommand, .worktreeinclude, port_base, setupLog, pendi
     assert.deepEqual(await callDesktopRpc(client, "worktree.pendingWork", { sessionId: s1.id }, meta), pending1);
     assert.deepEqual((await callDesktopRpc(client, "worktree.preview", { sessionId: s1.id }, meta)).preview, preview1);
   } finally {
-    client.close();
-    await host.stop().catch(() => {});
+    client?.close();
+    await host?.stop().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("worktree.behind, behindAll, sync, and merge: clean merge, conflict handling, dirty project guard, and unrelated changes intact", async () => {
   const dir = makeTempDir("nh-wt-sync-");
-  const repo = initRepo(join(dir, "repo"), {
-    "shared.txt": "base\n",
-    "keep.txt": "keep-original\n",
-    "other.txt": "other-v1\n",
-  });
-
-  const socketPath = join(dir, "host.sock");
-  const dbPath = join(dir, "host.sqlite");
-  let token = randomBytes(32).toString("hex");
-  let host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-  let client = createRawHostClient(socketPath);
-  let meta = authMeta(token);
-
+  let host = null;
+  let client = null;
   try {
+    const repo = initRepo(join(dir, "repo"), {
+      "shared.txt": "base\n",
+      "keep.txt": "keep-original\n",
+      "other.txt": "other-v1\n",
+    });
+
+    const socketPath = join(dir, "host.sock");
+    const dbPath = join(dir, "host.sqlite");
+    let token = randomBytes(32).toString("hex");
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    client = createRawHostClient(socketPath);
+    let meta = authMeta(token);
     const sA = await callRpc(client, "CreateSession", { projectRoot: repo, title: "Session A", isolated: true }, meta);
     const sB = await callRpc(client, "CreateSession", { projectRoot: repo, title: "Session B", isolated: true }, meta);
     const sC = await callRpc(client, "CreateSession", { projectRoot: repo, title: "Session C", isolated: true }, meta);
@@ -616,36 +634,37 @@ test("worktree.behind, behindAll, sync, and merge: clean merge, conflict handlin
       /WORKTREE_MISSING/,
     );
   } finally {
-    client.close();
-    await host.stop().catch(() => {});
+    client?.close();
+    await host?.stop().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("review.rollback handles unstaged, staged, untracked, deleted, stale selection, out-of-scope, symlink escape, and transcript state persistence", async () => {
   const dir = makeTempDir("nh-review-");
-  const repo = initRepo(join(dir, "repo"), {
-    "tracked.txt": "v1\n",
-    "staged.txt": "s1\n",
-    "deleted.txt": "restore-me\n",
-    "unrelated-unstaged.txt": "orig\n",
-  });
-  const outsideTarget = join(dir, "outside.txt");
-  writeFileSync(outsideTarget, "do-not-overwrite\n", "utf8");
-  const outsideDir = join(dir, "outside-dir");
-  mkdirSync(outsideDir);
-  writeFileSync(join(outsideDir, "secret.txt"), "outside-secret\n", "utf8");
-  symlinkSync(outsideDir, join(repo, "escape-dir"));
-  symlinkSync(outsideTarget, join(repo, "escape-file.txt"));
-
-  const socketPath = join(dir, "host.sock");
-  const dbPath = join(dir, "host.sqlite");
-  let token = randomBytes(32).toString("hex");
-  let host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-  let client = createRawHostClient(socketPath);
-  let meta = authMeta(token);
-
+  let host = null;
+  let client = null;
   try {
+    const repo = initRepo(join(dir, "repo"), {
+      "tracked.txt": "v1\n",
+      "staged.txt": "s1\n",
+      "deleted.txt": "restore-me\n",
+      "unrelated-unstaged.txt": "orig\n",
+    });
+    const outsideTarget = join(dir, "outside.txt");
+    writeFileSync(outsideTarget, "do-not-overwrite\n", "utf8");
+    const outsideDir = join(dir, "outside-dir");
+    mkdirSync(outsideDir);
+    writeFileSync(join(outsideDir, "secret.txt"), "outside-secret\n", "utf8");
+    symlinkSync(outsideDir, join(repo, "escape-dir"));
+    symlinkSync(outsideTarget, join(repo, "escape-file.txt"));
+
+    const socketPath = join(dir, "host.sock");
+    const dbPath = join(dir, "host.sqlite");
+    let token = randomBytes(32).toString("hex");
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    client = createRawHostClient(socketPath);
+    let meta = authMeta(token);
     const sess = await callRpc(client, "CreateSession", { projectRoot: repo, title: "Review Session" }, meta);
     const otherSess = await callRpc(client, "CreateSession", { projectRoot: repo, title: "Other Session" }, meta);
 
@@ -734,8 +753,8 @@ test("review.rollback handles unstaged, staged, untracked, deleted, stale select
     const parsedMsg = JSON.parse(afterRestart.messagesJson[0]);
     assert.equal(parsedMsg.toolResult.details.review.state, "rolledBack");
   } finally {
-    client.close();
-    await host.stop().catch(() => {});
+    client?.close();
+    await host?.stop().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -746,90 +765,104 @@ test("Worktree orphan recovery, unmanaged cleanup containment, failed delete pre
     // 1. Unmanaged path refusal
     mkdirSync(join(dir, "u1"), { recursive: true });
     const store1 = new NodeHostStore(join(dir, "u1", "host.sqlite"));
-    const managed = join(realpathSync(dir), "u1", "worktrees");
-    mkdirSync(join(managed, "sub"), { recursive: true });
-    const outside = join(dir, "outside");
-    mkdirSync(outside);
-    for (const candidate of [
-      outside,
-      managed,
-      join(managed, "..", "outside"),
-      join(managed, ".."),
-      join(managed, "sub", ".."),
-    ]) {
-      assert.throws(
-        () =>
-          removeWorktreeRecord(
-            store1,
-            { id: "wt_bad", session_id: null, path: candidate, branch: "loom/bad", common_dir: "" },
-            join(dir, "missing-project"),
-          ),
-        (err) => err instanceof WorktreeError && err.code === "WORKTREE_PATH_INVALID",
-      );
+    try {
+      const managed = join(realpathSync(dir), "u1", "worktrees");
+      mkdirSync(join(managed, "sub"), { recursive: true });
+      const outside = join(dir, "outside");
+      mkdirSync(outside);
+      for (const candidate of [
+        outside,
+        managed,
+        join(managed, "..", "outside"),
+        join(managed, ".."),
+        join(managed, "sub", ".."),
+      ]) {
+        assert.throws(
+          () =>
+            removeWorktreeRecord(
+              store1,
+              { id: "wt_bad", session_id: null, path: candidate, branch: "loom/bad", common_dir: "" },
+              join(dir, "missing-project"),
+            ),
+          (err) => err instanceof WorktreeError && err.code === "WORKTREE_PATH_INVALID",
+        );
+      }
+      assert.equal(existsSync(outside), true);
+      assert.equal(existsSync(managed), true);
+    } finally {
+      store1.close();
     }
-    assert.equal(existsSync(outside), true);
-    assert.equal(existsSync(managed), true);
-    store1.close();
 
     // 2. Failed delete transaction preserves worktree; permanent delete when project moved away defers and recovers on restart
     const repo = initRepo(join(dir, "repo"));
     const dbPath = join(dir, "u2", "host.sqlite");
     mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
     let store2 = new NodeHostStore(dbPath);
-    const sess = createSession(store2, {
-      projectRoot: repo,
-      title: "Lifecycle",
-      idempotencyKey: "",
-      isolated: true,
-      configurationJson: "",
-    });
-    const wtRow = store2.queryOne("SELECT * FROM worktrees WHERE session_id = ?", sess.id);
-    const wtPath = wtRow.path;
-    assert.equal(existsSync(wtPath), true);
+    try {
+      const sess = createSession(store2, {
+        projectRoot: repo,
+        title: "Lifecycle",
+        idempotencyKey: "",
+        isolated: true,
+        configurationJson: "",
+      });
+      const wtRow = store2.queryOne("SELECT * FROM worktrees WHERE session_id = ?", sess.id);
+      const wtPath = wtRow.path;
+      assert.equal(existsSync(wtPath), true);
 
-    const origAppend = store2.appendEvent.bind(store2);
-    store2.appendEvent = () => {
-      throw new Error("simulated event failure");
-    };
-    assert.throws(() => deleteSession(store2, { sessionId: sess.id, mode: "permanent" }), /simulated/);
-    store2.appendEvent = origAppend;
-    assert.equal(existsSync(wtPath), true);
+      const origAppend = store2.appendEvent.bind(store2);
+      store2.appendEvent = () => {
+        throw new Error("simulated event failure");
+      };
+      assert.throws(() => deleteSession(store2, { sessionId: sess.id, mode: "permanent" }), /simulated/);
+      store2.appendEvent = origAppend;
+      assert.equal(existsSync(wtPath), true);
 
-    const movedRepo = join(dir, "repo-moved");
-    renameSync(repo, movedRepo);
-    assert.equal(deleteSession(store2, { sessionId: sess.id, mode: "permanent" }).ok, true);
-    assert.equal(existsSync(wtPath), false);
-    const deferred = store2.queryOne("SELECT COUNT(*) AS c, MAX(port_base) AS p FROM worktrees");
-    assert.equal(deferred.c, 1);
-    assert.equal(deferred.p, null);
-    store2.close();
+      const movedRepo = join(dir, "repo-moved");
+      renameSync(repo, movedRepo);
+      assert.equal(deleteSession(store2, { sessionId: sess.id, mode: "permanent" }).ok, true);
+      assert.equal(existsSync(wtPath), false);
+      const deferred = store2.queryOne("SELECT COUNT(*) AS c, MAX(port_base) AS p FROM worktrees");
+      assert.equal(deferred.c, 1);
+      assert.equal(deferred.p, null);
+      store2.close();
+      store2 = null;
 
-    renameSync(movedRepo, repo);
-    store2 = new NodeHostStore(dbPath);
-    assert.equal(store2.queryOne("SELECT COUNT(*) AS c FROM worktrees").c, 0);
-    assert.equal(git(repo, "branch", "--list").includes("loom/"), false);
-    store2.close();
+      renameSync(movedRepo, repo);
+      store2 = new NodeHostStore(dbPath);
+      recoverOrphanedWorktrees(store2);
+      assert.equal(store2.queryOne("SELECT COUNT(*) AS c FROM worktrees").c, 0);
+      assert.equal(git(repo, "branch", "--list").includes("loom/"), false);
+    } finally {
+      store2?.close();
+    }
 
     // 3. Running setup command stops immediately on store.close()
     const repo3 = initRepo(join(dir, "repo3"));
     const dbPath3 = join(dir, "u3", "host.sqlite");
     mkdirSync(dirname(dbPath3), { recursive: true, mode: 0o700 });
     const store3 = new NodeHostStore(dbPath3);
-    store3.db
-      .prepare("INSERT INTO worktree_setup_commands(project_path, command, updated_at_ms) VALUES (?, ?, ?)")
-      .run(repo3, "sleep 30", 1);
-    const startMs = Date.now();
-    const sess3 = createSession(store3, {
-      projectRoot: repo3,
-      title: "Slow Setup",
-      idempotencyKey: "",
-      isolated: true,
-      configurationJson: "",
-    });
-    assert.equal(JSON.parse(sess3.worktreeJson).setupStatus, "running");
-    store3.close();
-    assert.ok(Date.now() - startMs < 5_000);
-    assert.throws(() => createSession(store3, { projectRoot: repo3, title: "x", idempotencyKey: "", isolated: false, configurationJson: "" }));
+    try {
+      store3.db
+        .prepare("INSERT INTO worktree_setup_commands(project_path, command, updated_at_ms) VALUES (?, ?, ?)")
+        .run(repo3, "sleep 30", 1);
+      const startMs = Date.now();
+      const sess3 = createSession(store3, {
+        projectRoot: repo3,
+        title: "Slow Setup",
+        idempotencyKey: "",
+        isolated: true,
+        configurationJson: "",
+      });
+      assert.equal(JSON.parse(sess3.worktreeJson).setupStatus, "running");
+      store3.close();
+      assert.ok(Date.now() - startMs < 5_000);
+      assert.throws(() =>
+        createSession(store3, { projectRoot: repo3, title: "x", idempotencyKey: "", isolated: false, configurationJson: "" }),
+      );
+    } finally {
+      if (!store3.isClosed()) store3.close();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1022,6 +1055,184 @@ test("Python Host vs Node Host dual-host parity for all 12 worktree and review.r
     for (const h of hosts) {
       h.client.close();
       await h.handle.stop().catch(() => {});
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Worktree & Review post-review hardening and parity gaps: .worktreeinclude symlink containment, NUL command, scratch/isolated rollback, dirty/conflict merge & missing probe parity", async () => {
+  const dir = makeTempDir("nh-wt-postreview-");
+  const hosts = [];
+
+  try {
+    // 1. .worktreeinclude blocks source escaping symlinks, absolute links back to sourceRoot, and destination symlinks
+    const srcRoot = join(dir, "inc-src");
+    const dstRoot = join(dir, "inc-dst");
+    const outsideSecret = join(dir, "outside-secret.txt");
+    mkdirSync(srcRoot, { recursive: true });
+    mkdirSync(dstRoot, { recursive: true });
+    writeFileSync(outsideSecret, "keep-outside", "utf8");
+    writeFileSync(join(srcRoot, "anchor.txt"), "anchor", "utf8");
+    writeFileSync(join(srcRoot, ".worktreeinclude"), "dst-link.txt\n", "utf8");
+    writeFileSync(join(srcRoot, "dst-link.txt"), "evil-overwrite", "utf8");
+    symlinkSync(outsideSecret, join(dstRoot, "dst-link.txt"));
+    assert.throws(
+      () => copyWorktreeIncludes(srcRoot, dstRoot),
+      (err) => err instanceof WorktreeError && err.code === "WORKTREE_INCLUDE_INVALID",
+    );
+    assert.equal(readFileSync(outsideSecret, "utf8"), "keep-outside");
+
+    const absDir = join(srcRoot, "abs-bundle");
+    mkdirSync(absDir, { recursive: true });
+    symlinkSync(join(realpathSync(srcRoot), "anchor.txt"), join(absDir, "backlink.txt"));
+    writeFileSync(join(srcRoot, ".worktreeinclude"), "abs-bundle\n", "utf8");
+    const dstClean = join(dir, "inc-dst-clean");
+    mkdirSync(dstClean, { recursive: true });
+    assert.throws(
+      () => copyWorktreeIncludes(srcRoot, dstClean),
+      (err) => err instanceof WorktreeError && err.code === "WORKTREE_INCLUDE_INVALID",
+    );
+
+    const symSourceRepo = initRepo(join(dir, "sym-src-repo"), {
+      "README.md": "base\n",
+      ".worktreeinclude": "link.env\n",
+    });
+    symlinkSync(outsideSecret, join(symSourceRepo, "link.env"));
+
+    const sockNode = join(dir, "host.sock");
+    const dbNode = join(dir, "host.sqlite");
+    const tokNode = randomBytes(32).toString("hex");
+    const srvNode = await startNodeHostServer({ socketPath: sockNode, dbPath: dbNode, authToken: tokNode, protoPath: PROTO_PATH });
+    const cliNode = createRawHostClient(sockNode);
+    const metaNode = authMeta(tokNode);
+    hosts.push({ handle: srvNode, client: cliNode });
+
+    await expectGrpcError(
+      callRpc(cliNode, "CreateSession", { projectRoot: symSourceRepo, title: "SymInclude", isolated: true }, metaNode),
+      grpc.status.INVALID_ARGUMENT,
+    );
+    await expectGrpcError(
+      callDesktopRpc(cliNode, "worktree.setupCommand.set", { projectPath: symSourceRepo, command: "echo a\0b" }, metaNode),
+      grpc.status.INVALID_ARGUMENT,
+    );
+
+    // 2. Scratch session review.rollback and isolated-worktree review.rollback + TOCTOU symlink block
+    const scratchSess = await callRpc(cliNode, "CreateSession", { projectRoot: "", title: "ScratchReview" }, metaNode);
+    const scratchWorkspace = join(dir, "scratch", scratchSess.id);
+    mkdirSync(scratchWorkspace, { recursive: true });
+    writeFileSync(join(scratchWorkspace, "note.txt"), "after-scratch\n", "utf8");
+    createReviewFixture({
+      dataDir: dir,
+      sessionId: scratchSess.id,
+      snapshotId: "snap_scratch",
+      messageId: "m_scratch",
+      relPath: "note.txt",
+      beforeContent: "before-scratch\n",
+      afterContent: "after-scratch\n",
+    });
+    assert.deepEqual(
+      await callDesktopRpc(cliNode, "review.rollback", { sessionId: scratchSess.id, snapshotId: "snap_scratch" }, metaNode),
+      { status: "rolledBack", snapshotId: "snap_scratch", messageId: "m_scratch", path: "note.txt" },
+    );
+    assert.equal(readFileSync(join(scratchWorkspace, "note.txt"), "utf8"), "before-scratch\n");
+
+    const isoRepo = initRepo(join(dir, "iso-review-repo"), { "app.txt": "main-repo\n" });
+    const isoSess = await callRpc(cliNode, "CreateSession", { projectRoot: isoRepo, title: "IsoReview", isolated: true }, metaNode);
+    const isoLoc = (await callDesktopRpc(cliNode, "worktree.location", { sessionId: isoSess.id }, metaNode)).path;
+    writeFileSync(join(isoLoc, "app.txt"), "wt-after\n", "utf8");
+    createReviewFixture({
+      dataDir: dir,
+      sessionId: isoSess.id,
+      snapshotId: "snap_iso",
+      messageId: "m_iso",
+      relPath: "app.txt",
+      beforeContent: "wt-before\n",
+      afterContent: "wt-after\n",
+    });
+    assert.equal(
+      (await callDesktopRpc(cliNode, "review.rollback", { sessionId: isoSess.id, snapshotId: "snap_iso" }, metaNode)).status,
+      "rolledBack",
+    );
+    assert.equal(readFileSync(join(isoLoc, "app.txt"), "utf8"), "wt-before\n");
+    assert.equal(readFileSync(join(isoRepo, "app.txt"), "utf8"), "main-repo\n");
+
+    const outsideNested = join(dir, "outside-nested");
+    mkdirSync(outsideNested, { recursive: true });
+    symlinkSync(outsideNested, join(isoLoc, "sublink"));
+    createReviewFixture({
+      dataDir: dir,
+      sessionId: isoSess.id,
+      snapshotId: "snap_sublink",
+      messageId: "m_sub",
+      relPath: "sublink/nested/evil.txt",
+      beforeContent: "pwned\n",
+      afterContent: null,
+    });
+    assert.equal(
+      (await callDesktopRpc(cliNode, "review.rollback", { sessionId: isoSess.id, snapshotId: "snap_sublink" }, metaNode)).status,
+      "unavailable",
+    );
+    assert.equal(existsSync(join(outsideNested, "nested")), false);
+
+    // 3. Python vs Node missing probe, dirty project merge, and merge conflict parity
+    const missingProbeNode = await callDesktopRpc(
+      cliNode,
+      "worktree.probe",
+      { projectPath: join(dir, "does-not-exist-dir") },
+      metaNode,
+    );
+    assert.equal(missingProbeNode.available, false);
+    assert.equal(missingProbeNode.errorCode, "WORKTREE_NOT_GIT");
+
+    if (existsSync(PYTHON_BIN)) {
+      const pair = {};
+      for (const kind of ["node", "python"]) {
+        const sub = join(dir, `pair-${kind}`);
+        mkdirSync(sub, { recursive: true, mode: 0o700 });
+        chmodSync(sub, 0o700);
+        const repo = initRepo(join(sub, "repo"), { "f.txt": "base\n" });
+        const sock = join(sub, "host.sock");
+        const db = join(sub, "host.sqlite");
+        const tok = randomBytes(32).toString("hex");
+        const h =
+          kind === "node"
+            ? await startNodeHostServer({ socketPath: sock, dbPath: db, authToken: tok, protoPath: PROTO_PATH })
+            : await startPythonHost({ socketPath: sock, dbPath: db, authToken: tok });
+        const c = createRawHostClient(sock);
+        hosts.push({ handle: h, client: c });
+        const m = authMeta(tok);
+        const sDirty = await callRpc(c, "CreateSession", { projectRoot: repo, title: "Dirty", isolated: true }, m);
+        const sLoc = (await callDesktopRpc(c, "worktree.location", { sessionId: sDirty.id }, m)).path;
+        writeFileSync(join(sLoc, "f.txt"), "branch-change\n", "utf8");
+        git(sLoc, "add", "f.txt");
+        git(sLoc, "commit", "-q", "-m", "branch edit");
+        const prev = (await callDesktopRpc(c, "worktree.preview", { sessionId: sDirty.id }, m)).preview;
+
+        writeFileSync(join(repo, "untracked-dirty.txt"), "dirty\n", "utf8");
+        const dirtyErr = await expectGrpcError(
+          callDesktopRpc(c, "worktree.merge", { sessionId: sDirty.id, previewToken: prev.previewToken }, m),
+          grpc.status.FAILED_PRECONDITION,
+          /^WORKTREE_PROJECT_DIRTY:/,
+        );
+        rmSync(join(repo, "untracked-dirty.txt"));
+
+        writeFileSync(join(repo, "f.txt"), "main-conflict\n", "utf8");
+        git(repo, "add", "f.txt");
+        git(repo, "commit", "-q", "-m", "main edit");
+        const prevBeforeConflict = (await callDesktopRpc(c, "worktree.preview", { sessionId: sDirty.id }, m)).preview;
+        const mergeConflictErr = await expectGrpcError(
+          callDesktopRpc(c, "worktree.merge", { sessionId: sDirty.id, previewToken: prevBeforeConflict.previewToken }, m),
+          grpc.status.FAILED_PRECONDITION,
+          /^WORKTREE_CONFLICT:/,
+        );
+        pair[kind] = { dirtyCode: dirtyErr.code, conflictCode: mergeConflictErr.code };
+      }
+      assert.deepEqual(pair.node, pair.python);
+    }
+  } finally {
+    for (const h of hosts) {
+      h.client?.close();
+      await h.handle?.stop().catch(() => {});
     }
     rmSync(dir, { recursive: true, force: true });
   }

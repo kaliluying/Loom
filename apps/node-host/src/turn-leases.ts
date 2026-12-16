@@ -1,7 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import * as grpc from "@grpc/grpc-js";
 import { FailedPreconditionError, HostServiceError, NotFoundError } from "./errors.js";
-import { canonicalJsonStringify } from "./json.js";
+import { canonicalJsonStringify, type JsonRecord, parseStoredJsonObject } from "./json.js";
 import { readOwnField } from "./rpc-fields.js";
 import {
   readNullableString,
@@ -10,7 +10,6 @@ import {
   type DbRow,
   type NodeHostStore,
 } from "./store.js";
-import type { JsonRecord } from "./turn-usage.js";
 
 export const TURN_LEASE_DURATION_MS = 30_000;
 
@@ -75,21 +74,18 @@ export type VerifyTurnLeaseInput = {
   owner: string;
   leaseToken: string;
   allowCancellation?: boolean;
+  forbidTaskTurn?: boolean;
+  createFenceError?: (code: string) => Error;
   nowMs?: number;
 };
 
 export type LeaseCheckOutcome =
   | { ok: true; row: TurnRow }
-  | { ok: false; error: FailedPreconditionError };
+  | { ok: false; error: Error };
 
 export type CommittedOutcome<T> =
   | { ok: true; value: T }
   | { ok: false; error: Error };
-
-/** Return lowercase hex SHA-256 digest of a UTF-8 string. */
-export function sha256Hex(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
 
 /** Generate a 256-bit hex turn lease token. */
 export function generateLeaseToken(): string {
@@ -152,13 +148,22 @@ export function interruptTurnAndTasksLocked(
   sessionId: string,
   reason: string,
   nowMs: number,
+  turnMeta?: { runtimeGeneration: number; taskId?: string },
 ): number {
+  let runtimeGeneration = turnMeta?.runtimeGeneration;
+  let taskIdMeta = turnMeta?.taskId;
+  if (runtimeGeneration === undefined) {
+    const turnInfo = store.queryOne("SELECT runtime_generation, task_id FROM turns WHERE id = ?", turnId);
+    runtimeGeneration = turnInfo ? readNumber(turnInfo, "runtime_generation") : 0;
+    taskIdMeta = turnInfo ? (readNullableString(turnInfo, "task_id") ?? undefined) : undefined;
+  }
+
   store.db
     .prepare("UPDATE turns SET status = 'interrupted', error_code = ?, updated_at_ms = ? WHERE id = ?")
     .run(reason, nowMs, turnId);
 
   const activeTasks = store.queryAll(
-    "SELECT id FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
+    "SELECT id, parent_tool_call_id, runtime_generation FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
     turnId,
   );
   for (const taskRow of activeTasks) {
@@ -167,15 +172,20 @@ export function interruptTurnAndTasksLocked(
       .prepare("UPDATE tasks SET status = 'interrupted', error_code = ? WHERE id = ?")
       .run(reason, taskId);
     store.appendEvent("task.interrupted", sessionId, {
-      turnId,
       taskId,
-      errorCode: reason,
+      turnId,
+      parentToolCallId: readString(taskRow, "parent_tool_call_id"),
+      status: "interrupted",
+      runtimeGeneration: readNumber(taskRow, "runtime_generation"),
     });
   }
 
   return store.appendEvent("turn.interrupted", sessionId, {
     turnId,
-    errorCode: reason,
+    status: "interrupted",
+    reason,
+    runtimeGeneration,
+    ...(taskIdMeta ? { taskId: taskIdMeta } : {}),
   });
 }
 
@@ -224,59 +234,134 @@ export function collaborationSettleLocked(
   errorCode?: string | null,
 ): void {
   const row = store.queryOne(
-    "SELECT id, status FROM session_collaboration_messages WHERE turn_id = ? LIMIT 1",
+    "SELECT * FROM session_collaboration_messages WHERE turn_id = ? LIMIT 1",
     turnId,
   );
   if (!row || readString(row, "status") !== "running") {
     return;
   }
+  const messageId = readString(row, "id");
   const settledStatus =
     turnStatus === "completed" ? "completed" : turnStatus === "error" ? "failed" : "cancelled";
+
+  let resultText: string | null = null;
+  if (settledStatus === "completed") {
+    const messageRows = store.queryAll(
+      "SELECT message_json FROM turn_messages WHERE turn_id = ? ORDER BY sequence DESC",
+      turnId,
+    );
+    for (const msgRow of messageRows) {
+      const parsed = parseStoredJsonObject(readString(msgRow, "message_json"));
+      if (parsed && readOwnField(parsed, "role") === "assistant") {
+        const rawContent = readOwnField(parsed, "content");
+        const contentStr =
+          typeof rawContent === "string" ? rawContent : rawContent == null ? "" : String(rawContent);
+        resultText = Array.from(contentStr).slice(0, 12_000).join("");
+        break;
+      }
+    }
+  }
+
   store.db
     .prepare(
       `UPDATE session_collaboration_messages
-       SET status = ?, updated_at = ?, error = ?
+       SET status = ?, result = ?, error = ?, updated_at = ?
        WHERE id = ? AND status = 'running'`,
     )
-    .run(settledStatus, nowMs, errorCode ?? null, readString(row, "id"));
+    .run(settledStatus, resultText, errorCode ?? null, nowMs, messageId);
+
+  const notifyOnCompletion = readNumber(row, "notify_on_completion", 0);
+  if (notifyOnCompletion === 0 || readString(row, "kind") === "completion") {
+    return;
+  }
+  const existingCallback = store.queryOne(
+    "SELECT 1 AS present FROM session_collaboration_messages WHERE reply_to_message_id = ? AND kind = 'completion'",
+    messageId,
+  );
+  if (existingCallback) return;
+
+  const sourceSessionId = readString(row, "source_session_id");
+  const activeSource = store.queryOne(
+    "SELECT 1 AS present FROM sessions WHERE id = ? AND status != 'soft_deleted' AND (deleted_at_ms IS NULL OR deleted_at_ms = 0)",
+    sourceSessionId,
+  );
+  if (!activeSource) return;
+
+  const targetSessionId = readString(row, "target_session_id");
+  const callbackContent = canonicalJsonStringify({
+    sessionId: targetSessionId,
+    messageId,
+    turnId,
+    status: settledStatus,
+    result: resultText,
+    error: errorCode ?? null,
+  });
+  store.db
+    .prepare(
+      `INSERT INTO session_collaboration_messages(
+         id, plugin_id, source_session_id, source_title, target_session_id, target_title,
+         kind, content, status, notify_on_completion, turn_id, reply_to_message_id,
+         idempotency_key, remaining_hops, permission_ceiling, result, error, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, 'completion', ?, 'queued', 0, NULL, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+    )
+    .run(
+      store.generateId("session_message"),
+      readString(row, "plugin_id"),
+      targetSessionId,
+      readString(row, "target_title"),
+      sourceSessionId,
+      readString(row, "source_title"),
+      callbackContent,
+      messageId,
+      `completion:${messageId}`,
+      Math.max(0, readNumber(row, "remaining_hops", 1) - 1),
+      readString(row, "permission_ceiling"),
+      nowMs,
+      nowMs,
+    );
 }
 
 /**
  * Validate turn lease ownership inside an active transaction.
  * If expired (and `!allowCancellation`), interrupts the turn + tasks cleanly in SQLite so the
- * caller can commit the fence before throwing `FailedPreconditionError("LEASE_EXPIRED")`.
+ * caller can commit the fence before throwing `LEASE_EXPIRED`.
  */
 export function verifyTurnLeaseLocked(
   store: NodeHostStore,
   input: VerifyTurnLeaseInput,
 ): LeaseCheckOutcome {
   const row = readTurnRow(store, input.turnId, input.sessionId);
+  const fenceError =
+    input.createFenceError ?? ((code: string) => new FailedPreconditionError(code));
   const taskId = input.taskId ?? "";
-  if ((row.taskId || taskId) && row.taskId !== taskId) {
-    throw new FailedPreconditionError("TURN_TASK");
+  if (input.forbidTaskTurn ? row.taskId : (row.taskId || taskId) && row.taskId !== taskId) {
+    throw fenceError("TURN_TASK");
   }
   if (row.status === "interrupted") {
-    throw new FailedPreconditionError("TURN_INTERRUPTED");
+    throw fenceError("TURN_INTERRUPTED");
   }
   if (row.status === "cancellation_requested" && !input.allowCancellation) {
-    throw new FailedPreconditionError("TURN_CANCELLED");
+    throw fenceError("TURN_CANCELLED");
   }
   if (row.status !== "running" && row.status !== "cancellation_requested") {
-    throw new FailedPreconditionError("TURN_TERMINAL");
+    throw fenceError("TURN_TERMINAL");
   }
   if (row.runtimeGeneration !== input.runtimeGeneration) {
-    throw new FailedPreconditionError("RUNTIME_GENERATION");
+    throw fenceError("RUNTIME_GENERATION");
   }
   if (row.owner !== input.owner) {
-    throw new FailedPreconditionError("TURN_OWNER");
+    throw fenceError("TURN_OWNER");
   }
   if (row.leaseToken !== input.leaseToken) {
-    throw new FailedPreconditionError("TURN_LEASE");
+    throw fenceError("TURN_LEASE");
   }
   const now = input.nowMs ?? store.nowMs();
   if (now >= row.leaseExpiresAtMs && !input.allowCancellation) {
-    interruptTurnAndTasksLocked(store, row.id, row.sessionId, "lease_expired", now);
-    return { ok: false, error: new FailedPreconditionError("LEASE_EXPIRED") };
+    interruptTurnAndTasksLocked(store, row.id, row.sessionId, "lease_expired", now, {
+      runtimeGeneration: row.runtimeGeneration,
+      taskId: row.taskId || undefined,
+    });
+    return { ok: false, error: fenceError("LEASE_EXPIRED") };
   }
   return { ok: true, row };
 }

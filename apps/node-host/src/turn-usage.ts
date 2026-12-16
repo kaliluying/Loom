@@ -1,12 +1,15 @@
 import { InvalidArgumentError } from "./errors.js";
-import { compactJsonStringify, parseStrictJson } from "./json.js";
+import {
+  clonePlainRecord,
+  compactJsonStringify,
+  type JsonRecord,
+  parseStoredJsonObject,
+} from "./json.js";
 import { isPlainRecord, readOwnField } from "./rpc-fields.js";
 import {
   readNullableString,
   type NodeHostStore,
 } from "./store.js";
-
-export type JsonRecord = Record<string, unknown>;
 
 export type TurnUsageCost = {
   input: number;
@@ -24,42 +27,19 @@ const USAGE_TOKEN_FIELDS = [
   "reasoningTokens",
   "totalTokens",
 ] as const;
+const ALWAYS_INCLUDED_TOKEN_FIELDS = new Set<string>([
+  "inputTokens",
+  "outputTokens",
+  "totalTokens",
+]);
 const USAGE_COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite", "total"] as const;
 
-/** Create a shallow own-property copy of a plain record, skipping `undefined` fields. */
-export function clonePlainRecord(record: JsonRecord): JsonRecord {
-  const out: JsonRecord = {};
-  for (const [key, value] of Object.entries(record)) {
-    if (value !== undefined) {
-      Object.defineProperty(out, key, {
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    }
-  }
-  return out;
-}
-
-/** Parse a strict JSON string and require a plain JSON object. */
-export function parseStrictJsonObject(raw: string, label: string): JsonRecord {
-  const parsed = parseStrictJson(raw);
-  if (!isPlainRecord(parsed)) {
-    throw new InvalidArgumentError(`${label} must be an object`);
-  }
-  return clonePlainRecord(parsed);
-}
-
-/** Parse a stored nullable JSON text column into a plain record or `null`. */
-export function parseStoredJsonObject(raw: string | null): JsonRecord | null {
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isPlainRecord(parsed) ? clonePlainRecord(parsed) : null;
-  } catch {
-    return null;
-  }
+/** Return whether `usage` declares an `operations` array or single `operationId` field. */
+export function hasUsageOperations(usage: JsonRecord): boolean {
+  const rawOps = readOwnField(usage, "operations");
+  if (rawOps !== undefined && rawOps !== null) return true;
+  const opId = readOwnField(usage, "operationId");
+  return opId !== undefined && opId !== null && opId !== "";
 }
 
 /** Extract physical request usage operations from a single or aggregated usage object. */
@@ -107,6 +87,10 @@ function parseValidCost(raw: unknown): TurnUsageCost | null {
 
 /** Validate that `usage` contains at least one physical operation with valid integer token counts. */
 export function validateUsage(usage: JsonRecord): void {
+  const rawOps = readOwnField(usage, "operations");
+  if (rawOps !== undefined && (!Array.isArray(rawOps) || rawOps.some((item) => !isPlainRecord(item)))) {
+    throw new InvalidArgumentError("usage requires physical operation objects");
+  }
   const records = usageOperations(usage);
   if (records.length === 0) {
     throw new InvalidArgumentError("usage requires operationId or operations");
@@ -118,12 +102,19 @@ export function validateUsage(usage: JsonRecord): void {
     }
     for (const field of USAGE_TOKEN_FIELDS) {
       const value = readOwnField(record, field);
-      if (value === undefined || value === null) continue;
+      if (value === undefined) continue;
       if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
         throw new InvalidArgumentError(`invalid usage ${field}`);
       }
     }
   }
+}
+
+function isUsageCostKnown(record: JsonRecord): boolean {
+  return (
+    parseValidCost(readOwnField(record, "cost")) !== null &&
+    readOwnField(record, "costStatus") !== "unknown"
+  );
 }
 
 function shouldReplaceUsageRecord(previous: JsonRecord, candidate: JsonRecord): boolean {
@@ -132,13 +123,12 @@ function shouldReplaceUsageRecord(previous: JsonRecord, candidate: JsonRecord): 
   if (nextTotal > prevTotal) return true;
   if (nextTotal < prevTotal) return false;
 
-  const prevCostKnown =
-    parseValidCost(readOwnField(previous, "cost")) !== null &&
-    readOwnField(previous, "costStatus") === "reported";
-  const nextCostKnown =
-    parseValidCost(readOwnField(candidate, "cost")) !== null &&
-    readOwnField(candidate, "costStatus") === "reported";
-  return nextCostKnown && !prevCostKnown;
+  const prevCostKnown = isUsageCostKnown(previous);
+  const nextCostKnown = isUsageCostKnown(candidate);
+  return (
+    !prevCostKnown ||
+    (nextCostKnown && readOwnField(candidate, "costStatus") === "reported")
+  );
 }
 
 /** Merge incoming usage into an existing turn usage object, deduplicating by `operationId`. */
@@ -161,64 +151,80 @@ export function mergeUsage(existing: JsonRecord | null | undefined, incoming: Js
   }
 
   const mergedOps = [...byId.values()];
-  const result: JsonRecord = {
-    aggregation: "aggregate",
-    operations: mergedOps,
-  };
+  if (mergedOps.length === 0) {
+    return clonePlainRecord(incoming);
+  }
+  const result: JsonRecord = {};
+  let hasLegacy = false;
 
   for (const field of USAGE_TOKEN_FIELDS) {
+    let leftTotal = 0;
+    for (const prior of priorRecords) {
+      leftTotal += readUsageToken(prior, field);
+    }
+    let rightTotal = 0;
+    for (const next of nextRecords) {
+      rightTotal += readUsageToken(next, field);
+    }
     let opSum = 0;
     for (const record of mergedOps) {
       opSum += readUsageToken(record, field);
     }
-    let legacyRemainder = 0;
-    if (existingRecord) {
-      let priorOpSum = 0;
-      for (const prior of priorRecords) {
-        priorOpSum += readUsageToken(prior, field);
-      }
-      const existingFieldTotal = readUsageToken(existingRecord, field);
-      legacyRemainder = Math.max(0, existingFieldTotal - priorOpSum);
+    const existingFieldTotal = existingRecord ? readUsageToken(existingRecord, field) : 0;
+    const incomingFieldTotal = readUsageToken(incoming, field);
+    if (
+      (existingRecord && existingFieldTotal > leftTotal) ||
+      incomingFieldTotal > rightTotal
+    ) {
+      hasLegacy = true;
     }
-    result[field] = opSum + legacyRemainder;
+    const residual = Math.max(
+      existingFieldTotal - leftTotal,
+      incomingFieldTotal - rightTotal,
+      0,
+    );
+    const total = opSum + residual;
+    if (
+      total > 0 ||
+      ALWAYS_INCLUDED_TOKEN_FIELDS.has(field) ||
+      (existingRecord !== null && Object.hasOwn(existingRecord, field)) ||
+      Object.hasOwn(incoming, field)
+    ) {
+      result[field] = total;
+    }
   }
 
-  if (mergedOps.length > 0) {
-    const validCosts: TurnUsageCost[] = [];
-    let allReported = true;
-    let hasAnyCostStatus = false;
-    for (const record of mergedOps) {
-      const costStatus = readOwnField(record, "costStatus");
-      if (typeof costStatus === "string" && costStatus.length > 0) {
-        hasAnyCostStatus = true;
-      }
-      if (costStatus !== "reported") {
-        allReported = false;
-      }
-      const cost = parseValidCost(readOwnField(record, "cost"));
-      if (cost) validCosts.push(cost);
+  const validCosts: TurnUsageCost[] = [];
+  let allReported = true;
+  for (const record of mergedOps) {
+    if (readOwnField(record, "costStatus") !== "reported") {
+      allReported = false;
     }
-    if (validCosts.length === mergedOps.length) {
-      const aggregatedCost: TurnUsageCost = {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        total: 0,
-      };
-      for (const cost of validCosts) {
-        aggregatedCost.input += cost.input;
-        aggregatedCost.output += cost.output;
-        aggregatedCost.cacheRead += cost.cacheRead;
-        aggregatedCost.cacheWrite += cost.cacheWrite;
-        aggregatedCost.total += cost.total;
-      }
-      result.cost = aggregatedCost;
-      result.costStatus = allReported ? "reported" : "estimated";
-    } else if (hasAnyCostStatus || validCosts.length > 0) {
-      result.costStatus = "unknown";
-    }
+    const cost = parseValidCost(readOwnField(record, "cost"));
+    if (cost) validCosts.push(cost);
   }
+  if (!hasLegacy && validCosts.length === mergedOps.length) {
+    const aggregatedCost: TurnUsageCost = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      total: 0,
+    };
+    for (const cost of validCosts) {
+      aggregatedCost.input += cost.input;
+      aggregatedCost.output += cost.output;
+      aggregatedCost.cacheRead += cost.cacheRead;
+      aggregatedCost.cacheWrite += cost.cacheWrite;
+      aggregatedCost.total += cost.total;
+    }
+    result.cost = aggregatedCost;
+    result.costStatus = allReported ? "reported" : "estimated";
+  } else {
+    result.costStatus = "unknown";
+  }
+  result.aggregation = "aggregate";
+  result.operations = mergedOps;
 
   return result;
 }

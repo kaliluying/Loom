@@ -3,7 +3,13 @@ import {
   FailedPreconditionError,
   InvalidArgumentError,
 } from "./errors.js";
-import { compactJsonStringify } from "./json.js";
+import {
+  clonePlainRecord,
+  compactJsonStringify,
+  type JsonRecord,
+  parseStoredJsonObject,
+} from "./json.js";
+import { sha256Hex } from "./path-safety.js";
 import { isPlainRecord } from "./rpc-fields.js";
 import type { NodeHostStore } from "./store.js";
 import {
@@ -12,7 +18,6 @@ import {
   formatTurnResultProto,
   type ProtoTurnResult,
   readTurnRow,
-  sha256Hex,
   verifyTurnLeaseLocked,
 } from "./turn-leases.js";
 import {
@@ -21,11 +26,8 @@ import {
   validateTurnMessage,
 } from "./turn-messages.js";
 import {
-  clonePlainRecord,
-  type JsonRecord,
+  hasUsageOperations,
   mergeUsage,
-  parseStoredJsonObject,
-  usageOperations,
   validateUsage,
 } from "./turn-usage.js";
 
@@ -134,7 +136,6 @@ export function commitTurnResult(
 ): ProtoTurnResult {
   const normalized = buildNormalizedProposal(proposal);
   const proposalHash = sha256Hex(compactJsonStringify(normalized.proposalObj));
-  const resultHash = sha256Hex(compactJsonStringify(normalized.messages));
 
   const outcome = store.withImmediateTransaction<CommittedOutcome<ProtoTurnResult>>(() => {
     const row = readTurnRow(store, proposal.turnId, proposal.sessionId);
@@ -181,7 +182,7 @@ export function commitTurnResult(
     if (normalized.usage === undefined || normalized.usage === null) {
       finalUsage = rowUsage;
     } else {
-      if (usageOperations(normalized.usage).length > 0) {
+      if (hasUsageOperations(normalized.usage)) {
         validateUsage(normalized.usage);
       }
       finalUsage = mergeUsage(rowUsage, normalized.usage);
@@ -221,7 +222,7 @@ export function commitTurnResult(
       usage: finalUsage,
       notification,
       errorCode: normalized.errorCode ?? null,
-      resultHash,
+      resultHash: proposalHash,
       eventRevision: 0,
     };
 

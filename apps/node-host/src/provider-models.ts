@@ -1,6 +1,6 @@
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
-import { canonicalJsonStringify, parseStrictJson } from "./json.js";
-import { isPlainRecord, readOwnField } from "./rpc-fields.js";
+import { canonicalJsonStringify, clonePlainRecord, parseStrictJson, tryParseJson } from "./json.js";
+import { firstTruthyString, isPlainRecord, readOwnField } from "./rpc-fields.js";
 import { readNullableString, readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
 
 const APP_SETTINGS_NS = "app";
@@ -22,14 +22,6 @@ type ModelCatalogRecord = {
   discoveryState: string | null;
 };
 
-function tryParseJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
 function modelCacheKey(providerId: string): string {
   return `models:${providerId}`;
 }
@@ -37,15 +29,6 @@ function modelCacheKey(providerId: string): string {
 function rawFieldToString(value: unknown): string {
   if (value === undefined || value === null) return "";
   return typeof value === "string" ? value : String(value);
-}
-
-function firstTruthyString(...values: unknown[]): string {
-  for (const value of values) {
-    if (value !== undefined && value !== null && value !== "" && value !== false && value !== 0) {
-      return typeof value === "string" ? value : String(value);
-    }
-  }
-  return "";
 }
 
 function readKvJson(store: NodeHostStore, ns: string, key: string): unknown {
@@ -255,26 +238,6 @@ function normalizeDiscoveredModels(
   return normalized;
 }
 
-function cloneRecordWithDiscoveryState(
-  entry: Record<string, unknown>,
-  discoveryState: string,
-): Record<string, unknown> {
-  const copy: Record<string, unknown> = {};
-  for (const key of Object.keys(entry)) {
-    const desc = Object.getOwnPropertyDescriptor(entry, key);
-    if (desc && desc.value !== undefined) {
-      Object.defineProperty(copy, key, {
-        value: desc.value,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-  }
-  copy.discoveryState = discoveryState;
-  return copy;
-}
-
 function mergeCachedModels(
   currentRaw: unknown,
   normalized: ModelCatalogRecord[],
@@ -299,7 +262,9 @@ function mergeCachedModels(
       if (publishedIds.has(key)) continue;
       const existing = byId.get(key);
       if (existing && configuredIds.has(key)) {
-        byId.set(key, cloneRecordWithDiscoveryState(existing, "unlisted"));
+        const updated = clonePlainRecord(existing);
+        updated.discoveryState = "unlisted";
+        byId.set(key, updated);
       } else {
         byId.delete(key);
       }

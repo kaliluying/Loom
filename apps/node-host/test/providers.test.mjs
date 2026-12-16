@@ -15,6 +15,8 @@ import {
   secretRefForProviderOauth,
   startNodeHostServer,
 } from "../dist/index.js";
+import { PythonHostAgent } from "../../desktop/electron/main/python-host-agent.ts";
+import { PythonHostClient } from "../../desktop/electron/main/python-host-client.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
@@ -26,6 +28,15 @@ function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   chmodSync(dir, 0o700);
   return dir;
+}
+
+function withDb(dbPath, fn, options) {
+  const db = options ? new DatabaseSync(dbPath, options) : new DatabaseSync(dbPath);
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
 }
 
 function sha256Hex(value) {
@@ -233,9 +244,11 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
   const dbPath = join(dir, "host.sqlite");
   const token = randomBytes(32).toString("hex");
 
-  let host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-  let client = createRawHostClient(socketPath);
+  let host = null;
+  let client = null;
   try {
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    client = createRawHostClient(socketPath);
     // 1. Handshake capabilities and unauthenticated gating for all 11 RPCs.
     const hs = await callRpc(
       client,
@@ -732,8 +745,8 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
       "sk-beta-222",
     );
   } finally {
-    client.close();
-    await host.stop();
+    client?.close();
+    await host?.stop().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -748,16 +761,18 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
 
   const API_SECRET = "sk-synthetic-stream-secret-999";
   const OAUTH_SECRET = "oauth-synthetic-access-token-888";
-  const fixture = await startStreamingProviderFixture(
-    new Map([
-      ["api-model", API_SECRET],
-      ["oauth-model", OAUTH_SECRET],
-    ]),
-  );
-
-  let host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-  let client = createRawHostClient(socketPath);
+  let fixture = null;
+  let host = null;
+  let client = null;
   try {
+    fixture = await startStreamingProviderFixture(
+      new Map([
+        ["api-model", API_SECRET],
+        ["oauth-model", OAUTH_SECRET],
+      ]),
+    );
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    client = createRawHostClient(socketPath);
     const sess = await callRpc(client, "CreateSession", { projectRoot: workspace, title: "Streaming" }, token);
     const sessionId = sess.id;
 
@@ -820,12 +835,12 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
     );
 
     // Seed an active root turn lease for ResolveProviderSecret.
-    const db = new DatabaseSync(dbPath);
-    db.exec(`
-      INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
-      VALUES ('turn_stream_ok', '${sessionId}', 1, 'electron-main', 'lease_tok_ok', ${Date.now() + 60_000}, 'running', 100, 100);
-    `);
-    db.close();
+    withDb(dbPath, (db) => {
+      db.exec(`
+        INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
+        VALUES ('turn_stream_ok', '${sessionId}', 1, 'electron-main', 'lease_tok_ok', ${Date.now() + 60_000}, 'running', 100, 100);
+      `);
+    });
 
     // Resolve API key account with active lease and call deterministic local HTTP streaming endpoint.
     const resolvedApi = await callRpc(
@@ -894,14 +909,14 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
     const staleLegacyRef = secretRefForProvider("missing-acct");
     secretStore.set(staleLegacyRef, "stale-retired-api-secret");
     secretStore.set(oauthRef, JSON.stringify({ accessToken: "stale-retired-oauth" }));
-    const tombstoneDb = new DatabaseSync(dbPath);
-    tombstoneDb
-      .prepare("INSERT OR REPLACE INTO kv(ns, key, value_json, updated_at) VALUES ('internal.provider_secret_cleanup', ?, 'true', 1)")
-      .run(staleLegacyRef);
-    tombstoneDb
-      .prepare("INSERT OR REPLACE INTO kv(ns, key, value_json, updated_at) VALUES ('internal.provider_secret_cleanup', ?, 'true', 1)")
-      .run(oauthRef);
-    tombstoneDb.close();
+    withDb(dbPath, (tombstoneDb) => {
+      tombstoneDb
+        .prepare("INSERT OR REPLACE INTO kv(ns, key, value_json, updated_at) VALUES ('internal.provider_secret_cleanup', ?, 'true', 1)")
+        .run(staleLegacyRef);
+      tombstoneDb
+        .prepare("INSERT OR REPLACE INTO kv(ns, key, value_json, updated_at) VALUES ('internal.provider_secret_cleanup', ?, 'true', 1)")
+        .run(oauthRef);
+    });
 
     await assert.rejects(
       callRpc(
@@ -929,11 +944,11 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
     // SQLite write-failure rollback preserves previous credential and cleans staged orphan file.
     await callRpc(client, "SetProviderSecret", { id: "api-acct", secretValue: "keep-before-abort" }, token);
     const beforeAbort = await callRpc(client, "GetProvider", { id: "api-acct" }, token);
-    const trigDb = new DatabaseSync(dbPath);
-    trigDb.exec(
-      "CREATE TRIGGER reject_provider_update BEFORE UPDATE ON providers BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
-    );
-    trigDb.close();
+    withDb(dbPath, (trigDb) => {
+      trigDb.exec(
+        "CREATE TRIGGER reject_provider_update BEFORE UPDATE ON providers BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
+      );
+    });
     await assert.rejects(
       callRpc(client, "SetProviderSecret", { id: "api-acct", secretValue: "aborted-rotation" }, token),
     );
@@ -944,9 +959,9 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
         .secretValue,
       "keep-before-abort",
     );
-    const dropTrigDb = new DatabaseSync(dbPath);
-    dropTrigDb.exec("DROP TRIGGER reject_provider_update;");
-    dropTrigDb.close();
+    withDb(dbPath, (dropTrigDb) => {
+      dropTrigDb.exec("DROP TRIGGER reject_provider_update;");
+    });
 
     // Audit events contain hash + length and never expose any secret string.
     const snap = await callRpc(
@@ -963,18 +978,18 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
     assert.ok(allowedApiAudit);
     assert.equal(allowedApiAudit.secretLength, [...API_SECRET].length);
 
-    const dumpDb = new DatabaseSync(dbPath);
-    const allEventsText = JSON.stringify(dumpDb.prepare("SELECT * FROM events").all());
-    const allProvidersText = JSON.stringify(dumpDb.prepare("SELECT * FROM providers").all());
-    dumpDb.close();
+    const { allEventsText, allProvidersText } = withDb(dbPath, (dumpDb) => ({
+      allEventsText: JSON.stringify(dumpDb.prepare("SELECT * FROM events").all()),
+      allProvidersText: JSON.stringify(dumpDb.prepare("SELECT * FROM providers").all()),
+    }));
     for (const secretNeedle of [API_SECRET, OAUTH_SECRET, "stale-retired-api-secret", "keep-before-abort", "aborted-rotation"]) {
       assert.equal(allEventsText.includes(secretNeedle), false);
       assert.equal(allProvidersText.includes(secretNeedle), false);
     }
   } finally {
-    client.close();
-    await host.stop();
-    await fixture.close();
+    client?.close();
+    await host?.stop().catch(() => {});
+    await fixture?.close().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -994,15 +1009,17 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
       const sock = join(subDir, "host.sock");
       const dbPath = join(subDir, "host.sqlite");
       const tok = randomBytes(32).toString("hex");
-      const srv =
-        kind === "node"
-          ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
-          : await spawnHostChild("python", { socketPath: sock, dbPath, authToken: tok }).startPromise;
-      if (kind === "python") assert.equal(srv.ok, true, srv.reason);
-      const cli = createRawHostClient(sock);
+      let srv = null;
+      let cli = null;
 
       const errCode = (p) => p.then(() => 0, (e) => e.code);
       try {
+        srv =
+          kind === "node"
+            ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
+            : await spawnHostChild("python", { socketPath: sock, dbPath, authToken: tok }).startPromise;
+        if (kind === "python") assert.equal(srv.ok, true, srv.reason);
+        cli = createRawHostClient(sock);
         const hs = await callRpc(cli, "Handshake", { protocolVersion: 1, principal: "electron-main" }, tok);
         const sess = await callRpc(cli, "CreateSession", { projectRoot: ws, title: "Parity" }, tok);
 
@@ -1091,15 +1108,15 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
           callRpc(cli, "DeleteProvider", { id: "plugin:plug.a:gw" }, tok),
         );
 
-        const db = new DatabaseSync(dbPath);
-        db.exec(`
-          INSERT INTO turns(id, session_id, task_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
-          VALUES
-            ('t_ok', '${sess.id}', NULL, 3, 'agent-runtime', 'tok_ok', ${Date.now() + 60_000}, 'running', 100, 100),
-            ('t_exp', '${sess.id}', NULL, 3, 'agent-runtime', 'tok_exp', 1, 'running', 101, 101),
-            ('t_task', '${sess.id}', 'task_1', 3, 'agent-runtime', 'tok_task', ${Date.now() + 60_000}, 'running', 102, 102);
-        `);
-        db.close();
+        withDb(dbPath, (db) => {
+          db.exec(`
+            INSERT INTO turns(id, session_id, task_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
+            VALUES
+              ('t_ok', '${sess.id}', NULL, 3, 'agent-runtime', 'tok_ok', ${Date.now() + 60_000}, 'running', 100, 100),
+              ('t_exp', '${sess.id}', NULL, 3, 'agent-runtime', 'tok_exp', 1, 'running', 101, 101),
+              ('t_task', '${sess.id}', 'task_1', 3, 'agent-runtime', 'tok_task', ${Date.now() + 60_000}, 'running', 102, 102);
+          `);
+        });
 
         const resOk = await callRpc(
           cli,
@@ -1225,8 +1242,8 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
           hasInterruptedTurnEvent: snap.events.some((e) => e.type === "turn.interrupted"),
         };
       } finally {
-        cli.close();
-        await srv.stop();
+        cli?.close();
+        await srv?.stop?.().catch(() => {});
       }
     };
 
@@ -1242,10 +1259,12 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
 
     // 1. Python seeds providers, OAuth secret, ordering, and model cache.
     const pyTok1 = "1".repeat(64);
-    const py1 = await spawnHostChild("python", { socketPath: sock, dbPath, authToken: pyTok1 }).startPromise;
-    assert.equal(py1.ok, true, py1.reason);
-    const pyCli1 = createRawHostClient(sock);
+    let py1 = null;
+    let pyCli1 = null;
     try {
+      py1 = await spawnHostChild("python", { socketPath: sock, dbPath, authToken: pyTok1 }).startPromise;
+      assert.equal(py1.ok, true, py1.reason);
+      pyCli1 = createRawHostClient(sock);
       await callRpc(
         pyCli1,
         "CreateProvider",
@@ -1295,15 +1314,17 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
         pyTok1,
       );
     } finally {
-      pyCli1.close();
-      await py1.stop("SIGTERM");
+      pyCli1?.close();
+      await py1?.stop?.("SIGTERM").catch(() => {});
     }
 
     // 2. Node opens the Python profile, reads/resolves everything, updates/rotates, and adds a Node provider.
     const nodeTok = "2".repeat(64);
-    const nodeSrv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: nodeTok, protoPath: PROTO_PATH });
-    const nodeCli = createRawHostClient(sock);
+    let nodeSrv = null;
+    let nodeCli = null;
     try {
+      nodeSrv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: nodeTok, protoPath: PROTO_PATH });
+      nodeCli = createRawHostClient(sock);
       const list = await callRpc(nodeCli, "ListProviders", { includeDisabled: true }, nodeTok);
       assert.deepEqual(
         list.providers.map((p) => p.id),
@@ -1326,16 +1347,18 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
       );
       await callRpc(nodeCli, "DeleteProvider", { id: "py-prov-2" }, nodeTok);
     } finally {
-      nodeCli.close();
-      await nodeSrv.stop();
+      nodeCli?.close();
+      await nodeSrv?.stop().catch(() => {});
     }
 
     // 3. Python reopens the shared profile and verifies Node mutations & secrets cleanly.
     const pyTok2 = "3".repeat(64);
-    const py2 = await spawnHostChild("python", { socketPath: sock, dbPath, authToken: pyTok2 }).startPromise;
-    assert.equal(py2.ok, true, py2.reason);
-    const pyCli2 = createRawHostClient(sock);
+    let py2 = null;
+    let pyCli2 = null;
     try {
+      py2 = await spawnHostChild("python", { socketPath: sock, dbPath, authToken: pyTok2 }).startPromise;
+      assert.equal(py2.ok, true, py2.reason);
+      pyCli2 = createRawHostClient(sock);
       const list = await callRpc(pyCli2, "ListProviders", { includeDisabled: true }, pyTok2);
       assert.deepEqual(
         list.providers.map((p) => p.id),
@@ -1359,10 +1382,216 @@ test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing
         ["py-m1", "py-cached"],
       );
     } finally {
-      pyCli2.close();
-      await py2.stop("SIGTERM");
+      pyCli2?.close();
+      await py2?.stop?.("SIGTERM").catch(() => {});
     }
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Providers post-review gaps: real AgentRuntime api_key_and_base_url turn-lease resolution and SyncPluginProviders endpoint change cache clear", async () => {
+  const dir = makeTempDir("nh-prov-gaps-");
+  const workspace = join(dir, "workspace");
+  mkdirSync(workspace, { mode: 0o700 });
+  const socketPath = join(dir, "host.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const token = randomBytes(32).toString("hex");
+
+  const LIVE_SECRET = "sk-live-runtime-lease-secret-777";
+  let server = null;
+  let host = null;
+  let rawClient = null;
+  let client = null;
+  let agent = null;
+
+  try {
+    const authHeadersSeen = [];
+    server = createServer(async (req, res) => {
+      let rawBody = "";
+      for await (const chunk of req) rawBody += chunk;
+      authHeadersSeen.push(req.headers.authorization ?? "");
+      if (req.headers.authorization !== `Bearer ${LIVE_SECRET}`) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "bad auth" } }));
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+      });
+      res.write(
+        `data: ${JSON.stringify({ id: "chatcmpl-live", object: "chat.completion.chunk", created: 1700000000, model: "live-auth-model", choices: [{ index: 0, delta: { role: "assistant", content: "Authed OK" }, finish_reason: null }] })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({ id: "chatcmpl-live", object: "chat.completion.chunk", created: 1700000000, model: "live-auth-model", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const baseUrl = `http://127.0.0.1:${addr.port}/v1`;
+
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    rawClient = createRawHostClient(socketPath);
+    client = new PythonHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
+    await client.connect();
+    agent = new PythonHostAgent({ client, onEvent: () => {} });
+
+    const sess = await client.createSession(workspace, "Runtime Secret Turn");
+    const createdProv = await callRpc(
+      rawClient,
+      "CreateProvider",
+      {
+        id: "live-auth-prov",
+        name: "Live Auth",
+        vendorKey: "custom",
+        baseUrl,
+        apiStyle: "openai-completions",
+        authKind: "api_key_and_base_url",
+        modelsJson: JSON.stringify([{ id: "live-auth-model", name: "Live Auth", enabled: true }]),
+        defaultModelId: "live-auth-model",
+        secretValue: LIVE_SECRET,
+      },
+      token,
+    );
+    assert.equal(createdProv.provider.hasSecret, true);
+
+    const run = await agent.runTurn({
+      sessionId: sess.id,
+      projectPath: workspace,
+      content: "Test live provider secret",
+      provider: {
+        id: "live-auth-prov",
+        name: "Live Auth",
+        vendorKey: "custom",
+        baseUrl,
+        apiStyle: "openai-completions",
+        authKind: "api_key_and_base_url",
+        hasSecret: true,
+        enabled: true,
+        modelId: "live-auth-model",
+        models: [{ id: "live-auth-model", name: "Live Auth", enabled: true }],
+      },
+    });
+    assert.equal(run.result.status, "completed");
+    assert.deepEqual(authHeadersSeen, [`Bearer ${LIVE_SECRET}`]);
+    const eventsText = withDb(dbPath, (db) => JSON.stringify(db.prepare("SELECT * FROM events WHERE session_id = ?").all(sess.id)));
+    assert.equal(eventsText.includes(LIVE_SECRET), false);
+    assert.ok(eventsText.includes("audit.provider.secret"));
+
+    // SyncPluginProviders clears cached models when baseUrl or apiStyle changes
+    await callRpc(
+      rawClient,
+      "SyncPluginProviders",
+      {
+        pluginId: "plug.cache",
+        providers: [
+          {
+            id: "ep",
+            name: "Plug Ep",
+            vendorKey: "plug",
+            baseUrl: "http://127.0.0.1:9001/v1",
+            apiStyle: "openai-completions",
+            authKind: "none",
+            modelsJson: JSON.stringify([{ id: "plug-m1" }]),
+          },
+        ],
+        enabled: true,
+      },
+      token,
+    );
+    const fullPlugId = "plugin:plug.cache:ep";
+    await callRpc(
+      rawClient,
+      "CacheProviderModels",
+      {
+        providerId: fullPlugId,
+        modelsJson: JSON.stringify([{ id: "plug-cached" }]),
+        complete: true,
+        expectedBaseUrl: "http://127.0.0.1:9001/v1",
+        expectedApiStyle: "openai-completions",
+      },
+      token,
+    );
+    assert.equal(
+      JSON.parse((await callRpc(rawClient, "ListProviderModels", { providerId: fullPlugId }, token)).modelsJson)
+        .some((m) => m.modelId === "plug-cached"),
+      true,
+    );
+
+    // Changing baseUrl clears cached models
+    await callRpc(
+      rawClient,
+      "SyncPluginProviders",
+      {
+        pluginId: "plug.cache",
+        providers: [
+          {
+            id: "ep",
+            name: "Plug Ep",
+            vendorKey: "plug",
+            baseUrl: "http://127.0.0.1:9002/v1",
+            apiStyle: "openai-completions",
+            authKind: "none",
+            modelsJson: JSON.stringify([{ id: "plug-m1" }]),
+          },
+        ],
+        enabled: true,
+      },
+      token,
+    );
+    assert.equal(
+      JSON.parse((await callRpc(rawClient, "ListProviderModels", { providerId: fullPlugId }, token)).modelsJson)
+        .some((m) => m.modelId === "plug-cached"),
+      false,
+    );
+
+    // Re-cache on new baseUrl, then change apiStyle -> cache clears again
+    await callRpc(
+      rawClient,
+      "CacheProviderModels",
+      {
+        providerId: fullPlugId,
+        modelsJson: JSON.stringify([{ id: "plug-cached-2" }]),
+        complete: true,
+        expectedBaseUrl: "http://127.0.0.1:9002/v1",
+        expectedApiStyle: "openai-completions",
+      },
+      token,
+    );
+    await callRpc(
+      rawClient,
+      "SyncPluginProviders",
+      {
+        pluginId: "plug.cache",
+        providers: [
+          {
+            id: "ep",
+            name: "Plug Ep",
+            vendorKey: "plug",
+            baseUrl: "http://127.0.0.1:9002/v1",
+            apiStyle: "anthropic-messages",
+            authKind: "none",
+            modelsJson: JSON.stringify([{ id: "plug-m1" }]),
+          },
+        ],
+        enabled: true,
+      },
+      token,
+    );
+    assert.equal(
+      JSON.parse((await callRpc(rawClient, "ListProviderModels", { providerId: fullPlugId }, token)).modelsJson)
+        .some((m) => m.modelId === "plug-cached-2"),
+      false,
+    );
+  } finally {
+    await agent?.dispose().catch(() => {});
+    client?.close();
+    rawClient?.close();
+    await host?.stop().catch(() => {});
+    await new Promise((r) => (server ? server.close(r) : r()));
     rmSync(dir, { recursive: true, force: true });
   }
 });

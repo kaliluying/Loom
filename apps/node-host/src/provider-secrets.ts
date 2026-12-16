@@ -14,6 +14,7 @@ import {
   type DbRow,
   type NodeHostStore,
 } from "./store.js";
+import { verifyTurnLeaseLocked } from "./turn-leases.js";
 
 const DEFAULT_AUTH_KIND = "api_key_and_base_url";
 
@@ -108,8 +109,8 @@ export function recoverProviderSecrets(store: NodeHostStore, secretStore: NodeSe
       if (!inUse) {
         try {
           secretStore.delete(ref, true);
-        } catch {
-          // Cleanup will be retried on the next provider write or Host restart.
+        } catch (error) {
+          console.warn("deferred provider secret deletion failed:", error instanceof Error ? error.message : String(error));
           continue;
         }
       }
@@ -145,8 +146,8 @@ export function withProviderWrite<T>(
   } finally {
     try {
       recoverProviderSecrets(store, secretStore);
-    } catch {
-      // Cleanup will be retried on the next provider write or Host restart.
+    } catch (error) {
+      console.warn("post-write provider secret cleanup failed:", error instanceof Error ? error.message : String(error));
     }
   }
 }
@@ -203,57 +204,6 @@ function providerApiKeyReference(store: NodeHostStore, row: DbRow): string | nul
   if (storedRef) return storedRef;
   const legacyRef = secretRefForProvider(readString(row, "id"));
   return isProviderSecretCleanupPending(store, legacyRef) ? null : legacyRef;
-}
-
-function verifyTurnLeaseForProvider(
-  store: NodeHostStore,
-  sessionId: string,
-  turnId: string,
-  runtimeGeneration: number,
-  owner: string,
-  leaseToken: string,
-): Error | null {
-  const row = store.queryOne("SELECT * FROM turns WHERE id = ? AND session_id = ?", turnId, sessionId);
-  if (!row) return new NotFoundError("turn not found");
-  if (readNullableString(row, "task_id")) return new PermissionDeniedError("TURN_TASK");
-  const status = readString(row, "status");
-  if (status === "interrupted") return new PermissionDeniedError("TURN_INTERRUPTED");
-  if (status === "cancellation_requested") return new PermissionDeniedError("TURN_CANCELLED");
-  if (status !== "running") return new PermissionDeniedError("TURN_TERMINAL");
-  if (readNumber(row, "runtime_generation") !== runtimeGeneration) {
-    return new PermissionDeniedError("RUNTIME_GENERATION");
-  }
-  if (readString(row, "owner") !== owner) return new PermissionDeniedError("TURN_OWNER");
-  if (readString(row, "lease_token") !== leaseToken) return new PermissionDeniedError("TURN_LEASE");
-  if (store.nowMs() < readNumber(row, "lease_expires_at_ms")) return null;
-
-  const now = store.nowMs();
-  store.db
-    .prepare("UPDATE turns SET status = 'interrupted', error_code = 'lease_expired', updated_at_ms = ? WHERE id = ?")
-    .run(now, turnId);
-  for (const task of store.queryAll(
-    "SELECT id, parent_tool_call_id, runtime_generation FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
-    turnId,
-  )) {
-    const taskId = readString(task, "id");
-    store.db
-      .prepare("UPDATE tasks SET status = 'interrupted', error_code = 'lease_expired' WHERE id = ?")
-      .run(taskId);
-    store.appendEvent("task.interrupted", sessionId, {
-      taskId,
-      turnId,
-      parentToolCallId: readString(task, "parent_tool_call_id"),
-      status: "interrupted",
-      runtimeGeneration: readNumber(task, "runtime_generation"),
-    });
-  }
-  store.appendEvent("turn.interrupted", sessionId, {
-    turnId,
-    status: "interrupted",
-    reason: "lease_expired",
-    runtimeGeneration: readNumber(row, "runtime_generation"),
-  });
-  return new PermissionDeniedError("LEASE_EXPIRED");
 }
 
 function appendProviderAudit(
@@ -325,15 +275,20 @@ export function resolveProviderSecret(
       }
     }
     if (input.turnId) {
-      const leaseError = verifyTurnLeaseForProvider(
-        store,
-        input.sessionId,
-        input.turnId,
-        input.runtimeGeneration,
-        input.owner,
-        input.leaseToken,
-      );
-      if (leaseError) return { ok: false, error: leaseError };
+      try {
+        const lease = verifyTurnLeaseLocked(store, {
+          sessionId: input.sessionId,
+          turnId: input.turnId,
+          runtimeGeneration: input.runtimeGeneration,
+          owner: input.owner,
+          leaseToken: input.leaseToken,
+          forbidTaskTurn: true,
+          createFenceError: (code) => new PermissionDeniedError(code),
+        });
+        if (!lease.ok) return { ok: false, error: lease.error };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error : new Error(String(error)) };
+      }
     }
 
     const row = store.queryOne("SELECT * FROM providers WHERE id = ?", input.providerId);

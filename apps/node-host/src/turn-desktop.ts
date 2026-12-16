@@ -1,29 +1,41 @@
-import { createHash } from "node:crypto";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
-import { compactJsonStringify } from "./json.js";
+import {
+  clonePlainRecord,
+  compactJsonStringify,
+  type JsonRecord,
+  parseStoredJsonObject,
+} from "./json.js";
+import { sha256Hex } from "./path-safety.js";
 import { isPlainRecord, readOwnField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule, HostControlRegistry } from "./rpc-registry.js";
 import { readString, type NodeHostStore } from "./store.js";
-import { recoverInflightForTurnLocked } from "./turn-messages.js";
-import {
-  clonePlainRecord,
-  type JsonRecord,
-  mergeUsage,
-  parseStoredJsonObject,
-  usageOperations,
-  validateUsage,
-} from "./turn-usage.js";
 import {
   collaborationBindLocked,
   collaborationSettleLocked,
   readTurnRow,
 } from "./turn-leases.js";
+import { recoverInflightForTurnLocked } from "./turn-messages.js";
+import {
+  hasUsageOperations,
+  mergeUsage,
+  validateUsage,
+} from "./turn-usage.js";
 import { beginTurn } from "./turns.js";
 
 const ALLOWED_MODES = new Set(["agent", "plan", "goal"]);
-const ALLOWED_PERMISSION_MODES = new Set(["ask", "accept-edits", "auto"]);
-const ALLOWED_THINKING_LEVELS = new Set(["off", "low", "medium", "high"]);
+const ALLOWED_PERMISSION_MODES = new Set(["inherit", "ask", "accept-edits", "auto"]);
+const ALLOWED_THINKING_LEVELS = new Set([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "omit",
+]);
 const ALLOWED_COMPAT_STATUSES = new Set(["completed", "error", "aborted"]);
+const MAX_CONFIG_IDENTIFIER_LENGTH = 1024;
 const COMPAT_EVENT_TYPES: Record<string, string> = {
   completed: "turn.completed",
   error: "turn.failed",
@@ -44,10 +56,6 @@ export type EndTurnCompatResult = {
   notification?: JsonRecord;
   recovered?: JsonRecord;
 };
-
-function sha256Hex(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
 
 function normalizeConfigPatch(params: JsonRecord): JsonRecord {
   const patch: JsonRecord = {};
@@ -80,7 +88,7 @@ function normalizeConfigPatch(params: JsonRecord): JsonRecord {
     const providerId = readOwnField(params, "providerId");
     if (
       providerId !== null &&
-      (typeof providerId !== "string" || providerId.length === 0 || providerId.length > 128)
+      (typeof providerId !== "string" || providerId.length > MAX_CONFIG_IDENTIFIER_LENGTH)
     ) {
       throw new InvalidArgumentError("invalid provider id");
     }
@@ -91,7 +99,7 @@ function normalizeConfigPatch(params: JsonRecord): JsonRecord {
     const modelId = readOwnField(params, "modelId");
     if (
       modelId !== null &&
-      (typeof modelId !== "string" || modelId.length === 0 || modelId.length > 128)
+      (typeof modelId !== "string" || modelId.length > MAX_CONFIG_IDENTIFIER_LENGTH)
     ) {
       throw new InvalidArgumentError("invalid model id");
     }
@@ -119,7 +127,7 @@ export function configureSession(
 
   return store.withImmediateTransaction(() => {
     const sessionRow = store.queryOne(
-      "SELECT id, mode, permission_mode FROM sessions WHERE id = ? AND deleted_at_ms IS NULL",
+      "SELECT id, mode, permission_mode FROM sessions WHERE id = ? AND status != 'soft_deleted' AND (deleted_at_ms IS NULL OR deleted_at_ms = 0)",
       sessionId,
     );
     if (!sessionRow) {
@@ -222,7 +230,7 @@ export function endTurnCompat(
       throw new InvalidArgumentError("usage must be an object");
     }
     incomingUsage = clonePlainRecord(options.usage);
-    if (usageOperations(incomingUsage).length > 0) {
+    if (hasUsageOperations(incomingUsage)) {
       validateUsage(incomingUsage);
     }
   }
@@ -253,6 +261,7 @@ export function endTurnCompat(
         runtimeGeneration: row.runtimeGeneration,
         messages: [],
         usage: mergedUsage ?? null,
+        notification: null,
         errorCode,
         resultHash,
         eventRevision: 0,
@@ -296,37 +305,54 @@ export function endTurnCompat(
           status,
           ...(errorCode ? { errorCode } : {}),
         };
-        store.db
+        const insertInfo = store.db
           .prepare(
             `INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
              ON CONFLICT(turn_id) DO NOTHING`,
           )
           .run(turnId, compactJsonStringify(storedNotification));
-        notification = {
-          id: `turn:${turnId}`,
-          kind: status === "error" ? "task.failed" : "task.completed",
-          sessionId: row.sessionId,
-          turnId,
-          ...(errorCode ? { errorCode } : {}),
-          createdAt: new Date(now).toISOString(),
-          readAt: null,
-        };
+        if (Number(insertInfo.changes) > 0) {
+          const sessionRow = store.queryOne(
+            "SELECT title FROM sessions WHERE id = ?",
+            row.sessionId,
+          );
+          notification = {
+            id: `turn:${turnId}`,
+            kind: status === "error" ? "task.failed" : "task.completed",
+            sessionId: row.sessionId,
+            sessionTitle: sessionRow ? readString(sessionRow, "title") : "",
+            turnId,
+            ...(errorCode ? { errorCode } : {}),
+            createdAt: new Date(now).toISOString(),
+            readAt: null,
+          };
+        }
       }
 
       collaborationSettleLocked(store, turnId, status, now, errorCode);
     } else if (incomingUsage !== null && mergedUsage !== null) {
       const usageJson = compactJsonStringify(mergedUsage);
-      store.db.prepare("UPDATE turns SET usage_json = ? WHERE id = ?").run(usageJson, turnId);
-      store.db
-        .prepare(
-          `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
-           ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
-        )
-        .run(turnId, usageJson);
+      const existingJson = existingUsage ? compactJsonStringify(existingUsage) : "";
+      if (usageJson !== existingJson) {
+        store.db
+          .prepare("UPDATE turns SET usage_json = ?, updated_at_ms = ? WHERE id = ?")
+          .run(usageJson, now, turnId);
+        store.db
+          .prepare(
+            `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+             ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
+          )
+          .run(turnId, usageJson);
+      }
     }
 
     if (recoverInflight) {
-      recovered = recoverInflightForTurnLocked(store, row.sessionId, turnId, status);
+      recovered = recoverInflightForTurnLocked(
+        store,
+        row.sessionId,
+        turnId,
+        updated ? status : row.status,
+      );
     }
 
     return {
@@ -352,17 +378,29 @@ export function registerTurnDesktopMethods(
 
   registry.registerDesktopMethod("session.endTurn", (params) => {
     const rawStatus = readOwnField(params, "status");
+    if (rawStatus !== undefined && rawStatus !== null && typeof rawStatus !== "string") {
+      throw new InvalidArgumentError("status must be a string");
+    }
     const status =
-      rawStatus === undefined || rawStatus === null || rawStatus === ""
-        ? "completed"
-        : String(rawStatus);
+      rawStatus === undefined || rawStatus === null || rawStatus === "" ? "completed" : rawStatus;
+
     const rawErrorCode = readOwnField(params, "errorCode");
-    const errorCode =
-      rawErrorCode === undefined || rawErrorCode === null ? null : String(rawErrorCode);
+    if (rawErrorCode !== undefined && rawErrorCode !== null && typeof rawErrorCode !== "string") {
+      throw new InvalidArgumentError("errorCode must be a string");
+    }
+    const errorCode = rawErrorCode ?? null;
+
     const rawCreateNotification = readOwnField(params, "createNotification");
-    const createNotification =
-      rawCreateNotification === undefined ? true : Boolean(rawCreateNotification);
-    const recoverInflight = Boolean(readOwnField(params, "recoverInflight"));
+    if (rawCreateNotification !== undefined && typeof rawCreateNotification !== "boolean") {
+      throw new InvalidArgumentError("createNotification must be a boolean");
+    }
+    const createNotification = rawCreateNotification ?? true;
+
+    const rawRecoverInflight = readOwnField(params, "recoverInflight");
+    if (rawRecoverInflight !== undefined && typeof rawRecoverInflight !== "boolean") {
+      throw new InvalidArgumentError("recoverInflight must be a boolean");
+    }
+    const recoverInflight = rawRecoverInflight ?? false;
 
     return endTurnCompat(store, readStringField(params, "turnId"), {
       status,

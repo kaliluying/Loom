@@ -1,9 +1,29 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError } from "./errors.js";
 import { expandTilde, resolvePathStrictFalse } from "./migrations.js";
-import type { DbRow, NodeHostStore } from "./store.js";
+import {
+  ensureParentDirsWithinRoot,
+  isRealDirectory as isResolvedDirectory,
+  isRegularNonSymlinkDir,
+  isStrictlyWithinDir,
+  isWithinDir,
+  lstatOrNull,
+  readRegularFileNoFollow,
+  writeRegularFileNoFollow,
+} from "./path-safety.js";
+import { readString, type DbRow, type NodeHostStore } from "./store.js";
 
 export const WORKTREE_BRANCH_NAMESPACE = "loom";
 const GIT_TIMEOUT_MS = 30_000;
@@ -45,17 +65,8 @@ export function toWorktreeFailedPrecondition(error: unknown): never {
   throw error;
 }
 
-export function rowString(row: DbRow, key: string, fallback = ""): string {
-  const value = row[key];
-  return typeof value === "string" ? value : fallback;
-}
-
-export function rowNullableString(row: DbRow, key: string): string | null {
-  const value = row[key];
-  return typeof value === "string" ? value : null;
-}
-
-function sanitizedGitEnv(): NodeJS.ProcessEnv {
+/** Return a clean Git subprocess environment with repository-override variables stripped. */
+export function sanitizedGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
@@ -104,6 +115,9 @@ export function runGit(
     if (error && typeof error === "object") {
       const errCode = Reflect.get(error, "code");
       if (errCode === "ENOENT") {
+        if (!isResolvedDirectory(cwd)) {
+          throw new WorktreeError("WORKTREE_MISSING", `directory does not exist: ${cwd}`);
+        }
         throw new WorktreeError("WORKTREE_GIT_MISSING", "git was not found");
       }
       const killed = Reflect.get(error, "killed");
@@ -141,42 +155,9 @@ export function runGitRequired(
   return result.stdout.trim();
 }
 
-/** Resolve the canonical data directory owning `worktrees/` and `review-changes/`. */
-export function canonicalDataDir(store: NodeHostStore): string {
-  const dir = dirname(store.dbPath);
-  try {
-    return realpathSync(dir);
-  } catch {
-    return dir;
-  }
-}
-
-export function isWithinDir(parentCanonical: string, candidateCanonical: string): boolean {
-  const rel = relative(parentCanonical, candidateCanonical);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-export function isStrictlyWithinDir(parentCanonical: string, candidateCanonical: string): boolean {
-  const rel = relative(parentCanonical, candidateCanonical);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
-
-export function lstatOrNull(targetPath: string): ReturnType<typeof lstatSync> | null {
-  try {
-    return lstatSync(targetPath);
-  } catch {
-    return null;
-  }
-}
-
-export function isRealDirectory(targetPath: string): boolean {
-  const info = lstatOrNull(targetPath);
-  return Boolean(info && !info.isSymbolicLink() && info.isDirectory());
-}
-
 /** Validate that a worktree folder exists on disk as a real non-symlink directory and return its canonical path. */
 export function assertSafeWorktreeDir(rootPath: string): string {
-  if (!isRealDirectory(rootPath)) {
+  if (!isRegularNonSymlinkDir(rootPath)) {
     throw new WorktreeError("WORKTREE_MISSING", "the isolated worktree folder no longer exists");
   }
   try {
@@ -188,9 +169,9 @@ export function assertSafeWorktreeDir(rootPath: string): string {
 
 /** Resolve the worktree folder path exposed to Electron Main, enforcing prefix containment inside `root`. */
 export function resolveWorktreeLocationPath(row: DbRow): string {
-  const rawRoot = rowString(row, "path");
+  const rawRoot = readString(row, "path");
   const canonicalRoot = assertSafeWorktreeDir(rawRoot);
-  const prefix = rowString(row, "prefix").replace(/^\/+|\/+$/g, "");
+  const prefix = readString(row, "prefix").replace(/^\/+|\/+$/g, "");
   if (!prefix) {
     return rawRoot;
   }
@@ -221,7 +202,7 @@ export function readWorktreeRow(store: NodeHostStore, sessionId: string): DbRow 
 
 /** Read `git status --porcelain` inside an isolated worktree without stripping leading status columns. */
 export function readWorktreeGitStatus(row: DbRow): string {
-  const root = rowString(row, "path");
+  const root = readString(row, "path");
   assertSafeWorktreeDir(root);
   const result = runGit(root, ["status", "--porcelain"]);
   if (result.status !== 0) {
@@ -307,5 +288,113 @@ export function probeWorktree(projectPath: string): WorktreeProbeResult {
       return { available: false, errorCode: error.code, message: error.message };
     }
     throw error;
+  }
+}
+
+const MAX_INCLUDE_COPY_BYTES = 128 * 1024 * 1024;
+
+function assertTreeHasNoEscapingSymlinks(subtreeRootCanonical: string, dirPath: string): void {
+  for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+    const child = join(dirPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      const linkTarget = readlinkSync(child);
+      const resolved = resolvePathStrictFalse(child);
+      if (isAbsolute(linkTarget) || !isWithinDir(subtreeRootCanonical, resolved)) {
+        throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${child}`);
+      }
+    } else if (entry.isDirectory()) {
+      assertTreeHasNoEscapingSymlinks(subtreeRootCanonical, child);
+    }
+  }
+}
+
+function copyContainedIncludeTree(
+  canonicalTargetRoot: string,
+  srcDir: string,
+  dstDir: string,
+): void {
+  if (!ensureParentDirsWithinRoot(canonicalTargetRoot, join(dstDir, "__dir__"), true)) {
+    throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid worktree target path: ${dstDir}`);
+  }
+  mkdirSync(dstDir, { recursive: true, mode: 0o700 });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcChild = join(srcDir, entry.name);
+    const dstChild = join(dstDir, entry.name);
+    if (!ensureParentDirsWithinRoot(canonicalTargetRoot, dstChild, true)) {
+      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid worktree target path: ${dstChild}`);
+    }
+    if (entry.isSymbolicLink()) {
+      const existingDst = lstatOrNull(dstChild);
+      if (existingDst) unlinkSync(dstChild);
+      symlinkSync(readlinkSync(srcChild), dstChild);
+    } else if (entry.isDirectory()) {
+      copyContainedIncludeTree(canonicalTargetRoot, srcChild, dstChild);
+    } else if (entry.isFile()) {
+      const bytes = readRegularFileNoFollow(srcChild, MAX_INCLUDE_COPY_BYTES);
+      if (bytes !== null) writeRegularFileNoFollow(dstChild, bytes);
+    }
+  }
+}
+
+/** Copy `.worktreeinclude` entries safely with source/destination symlink containment checks. */
+export function copyWorktreeIncludes(sourceRoot: string, targetRoot: string): void {
+  const includePath = join(sourceRoot, ".worktreeinclude");
+  const includeStat = lstatOrNull(includePath);
+  if (!includeStat) return;
+  if (includeStat.isSymbolicLink()) {
+    const resolvedInclude = resolvePathStrictFalse(includePath);
+    if (!isStrictlyWithinDir(sourceRoot, resolvedInclude)) {
+      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", "invalid .worktreeinclude path");
+    }
+  }
+  let rawInclude: string;
+  try {
+    if (!statSync(includePath).isFile()) return;
+    rawInclude = readFileSync(includePath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && Reflect.get(error, "code") === "ENOENT") {
+      return;
+    }
+    throw error;
+  }
+
+  const canonicalTargetRoot = realpathSync(targetRoot);
+  for (const rawLine of rawInclude.split(/\r?\n/)) {
+    const rel = rawLine.trim();
+    if (!rel || rel.startsWith("#")) continue;
+    if (
+      rel.includes("\0") ||
+      isAbsolute(rel) ||
+      rel.startsWith("\\") ||
+      rel === "." ||
+      rel.split(/[/\\]/).includes("..")
+    ) {
+      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${rel}`);
+    }
+    const directSource = join(sourceRoot, rel);
+    const resolvedSource = resolvePathStrictFalse(directSource);
+    if (!isStrictlyWithinDir(sourceRoot, resolvedSource)) {
+      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${rel}`);
+    }
+    if (!existsSync(resolvedSource)) continue;
+    const directStat = lstatOrNull(directSource);
+    if (directStat?.isSymbolicLink()) {
+      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${rel}`);
+    }
+    const targetPath = join(canonicalTargetRoot, rel);
+    if (
+      !isStrictlyWithinDir(canonicalTargetRoot, resolvePathStrictFalse(targetPath)) ||
+      !ensureParentDirsWithinRoot(canonicalTargetRoot, targetPath, true)
+    ) {
+      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${rel}`);
+    }
+    const sourceStat = statSync(resolvedSource);
+    if (sourceStat.isDirectory()) {
+      assertTreeHasNoEscapingSymlinks(resolvedSource, resolvedSource);
+      copyContainedIncludeTree(canonicalTargetRoot, resolvedSource, targetPath);
+    } else if (sourceStat.isFile()) {
+      const bytes = readRegularFileNoFollow(resolvedSource, MAX_INCLUDE_COPY_BYTES);
+      if (bytes !== null) writeRegularFileNoFollow(targetPath, bytes);
+    }
   }
 }

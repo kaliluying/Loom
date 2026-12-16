@@ -1,27 +1,25 @@
-import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { realpathSync, statSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
-import { compactJsonStringify, parseStrictJson } from "./json.js";
+import { compactJsonStringify, parseStrictJson, sortJsonValue } from "./json.js";
 import { computeMessageSearchText, resolvePathStrictFalse } from "./migrations.js";
+import {
+  canonicalDataDir,
+  ensureParentDirsWithinRoot,
+  isRegularNonSymlinkDir,
+  isStrictlyWithinDir,
+  isWithinDir,
+  lstatOrNull,
+  readRegularFileNoFollow,
+  sha256Hex,
+  writeFileAtomicNoFollow,
+  writeRegularFileNoFollow,
+} from "./path-safety.js";
 import { isPlainRecord, readOwnField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { readSessionRow } from "./sessions.js";
 import { readNumber, readString, type NodeHostStore } from "./store.js";
-import {
-  canonicalDataDir,
-  isStrictlyWithinDir,
-  isWithinDir,
-  lstatOrNull,
-} from "./worktree-git.js";
+import { readWorktreeRow, resolveWorktreeLocationPath } from "./worktree-git.js";
 
 const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 const MAX_META_BYTES = 1024 * 1024;
@@ -40,28 +38,6 @@ export type ReviewRollbackResult = {
   path: string;
 };
 
-function sha256Hex(value: Buffer): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
-function sortJsonKeys(value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => sortJsonKeys(item));
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) {
-    const entry = Object.getOwnPropertyDescriptor(value, key)?.value;
-    if (entry !== undefined) {
-      Object.defineProperty(sorted, key, {
-        value: sortJsonKeys(entry),
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-  }
-  return sorted;
-}
-
 function resolveSnapshotDirectory(dataDir: string, sessionId: string, snapshotId: string): string {
   if (!SAFE_COMPONENT_PATTERN.test(sessionId) || !SAFE_COMPONENT_PATTERN.test(snapshotId)) {
     throw new InvalidArgumentError("invalid review snapshot identity");
@@ -71,11 +47,10 @@ function resolveSnapshotDirectory(dataDir: string, sessionId: string, snapshotId
   const snapshotDir = join(sessionDir, snapshotId);
 
   for (const dirPath of [reviewRoot, sessionDir, snapshotDir]) {
-    const info = lstatOrNull(dirPath);
-    if (!info) {
+    if (!lstatOrNull(dirPath)) {
       throw new NotFoundError("review snapshot not found");
     }
-    if (info.isSymbolicLink() || !info.isDirectory()) {
+    if (!isRegularNonSymlinkDir(dirPath)) {
       throw new InvalidArgumentError("invalid review snapshot identity");
     }
   }
@@ -87,14 +62,14 @@ function readSnapshotMeta(
   sessionId: string,
 ): Record<string, unknown> {
   const metaPath = join(snapshotDir, "meta.json");
-  const info = lstatOrNull(metaPath);
-  if (!info) {
+  if (!lstatOrNull(metaPath)) {
     throw new NotFoundError("review snapshot not found");
   }
-  if (info.isSymbolicLink() || !info.isFile() || info.size > MAX_META_BYTES) {
+  const metaBytes = readRegularFileNoFollow(metaPath, MAX_META_BYTES);
+  if (metaBytes === null) {
     throw new InvalidArgumentError("invalid review snapshot metadata");
   }
-  const parsed = parseStrictJson(readFileSync(metaPath, "utf8"));
+  const parsed = parseStrictJson(metaBytes.toString("utf8"));
   if (!isPlainRecord(parsed)) {
     throw new InvalidArgumentError("invalid review snapshot metadata");
   }
@@ -141,11 +116,8 @@ function resolveContainedTarget(workspaceRoot: string, rawRelPath: string): stri
 }
 
 function writeSnapshotMeta(snapshotDir: string, meta: Record<string, unknown>): void {
-  const tempPath = join(snapshotDir, "meta.json.tmp");
   const metaPath = join(snapshotDir, "meta.json");
-  const serialized = JSON.stringify(sortJsonKeys(meta), null, 2);
-  writeFileSync(tempPath, serialized, "utf8");
-  renameSync(tempPath, metaPath);
+  writeFileAtomicNoFollow(metaPath, JSON.stringify(sortJsonValue(meta), null, 2));
 }
 
 /** Update stored transcript messages for `sessionId` so `review.state` persists as `rolledBack`. */
@@ -225,12 +197,16 @@ export function rollbackReviewChange(
     return { status: "unavailable", ...base };
   }
 
+  const worktreeRow = readWorktreeRow(store, sessionId);
   const rawRoot = readString(sessionRow, "project_root");
-  const workspaceRoot = rawRoot || join(dataDir, "scratch", sessionId);
+  const workspaceRoot = worktreeRow
+    ? resolveWorktreeLocationPath(worktreeRow)
+    : rawRoot || join(dataDir, "scratch", sessionId);
   const target = resolveContainedTarget(workspaceRoot, rawRelPath);
   if (!target) {
     return { status: "unavailable", ...base };
   }
+  const canonicalRoot = realpathSync(workspaceRoot);
 
   const targetInfo = lstatOrNull(target);
   const currentExists = targetInfo !== null;
@@ -239,11 +215,8 @@ export function rollbackReviewChange(
   );
 
   if (meta.afterExists) {
-    if (!currentIsFile || !targetInfo || targetInfo.size > MAX_SNAPSHOT_BYTES) {
-      return { status: "conflict", ...base };
-    }
-    const currentHash = sha256Hex(readFileSync(target));
-    if (currentHash !== meta.afterHash) {
+    const currentBytes = currentIsFile ? readRegularFileNoFollow(target, MAX_SNAPSHOT_BYTES) : null;
+    if (!currentBytes || sha256Hex(currentBytes) !== meta.afterHash) {
       return { status: "conflict", ...base };
     }
   } else if (currentExists) {
@@ -252,25 +225,21 @@ export function rollbackReviewChange(
 
   if (meta.beforeExists) {
     const beforePath = join(snapshotDir, "before");
-    const beforeInfo = lstatOrNull(beforePath);
-    if (
-      !beforeInfo ||
-      beforeInfo.isSymbolicLink() ||
-      !beforeInfo.isFile() ||
-      beforeInfo.size > MAX_SNAPSHOT_BYTES
-    ) {
+    const beforeBytes = readRegularFileNoFollow(beforePath, MAX_SNAPSHOT_BYTES);
+    if (!beforeBytes) {
       return { status: "unavailable", ...base };
     }
-    const beforeBytes = readFileSync(beforePath);
     if (typeof meta.beforeHash === "string" && sha256Hex(beforeBytes) !== meta.beforeHash) {
       return { status: "unavailable", ...base };
     }
-    mkdirSync(dirname(target), { recursive: true });
-    if (!isWithinDir(realpathSync(workspaceRoot), realpathSync(dirname(target)))) {
+    if (!ensureParentDirsWithinRoot(canonicalRoot, target, true)) {
       return { status: "unavailable", ...base };
     }
-    writeFileSync(target, beforeBytes);
-  } else if (currentIsFile) {
+    if (!isWithinDir(canonicalRoot, realpathSync(dirname(target)))) {
+      return { status: "unavailable", ...base };
+    }
+    writeRegularFileNoFollow(target, beforeBytes);
+  } else if (currentIsFile && ensureParentDirsWithinRoot(canonicalRoot, target, false)) {
     unlinkSync(target);
   }
 

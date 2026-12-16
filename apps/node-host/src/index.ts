@@ -11,10 +11,30 @@ export {
 } from "./errors.js";
 export {
   canonicalJsonStringify,
+  clonePlainRecord,
+  compactJsonStringify,
   eventPayloadJsonStringify,
+  parseStoredJsonObject,
   parseStrictJson,
+  parseStrictJsonObject,
   pythonJsonStringify,
+  sortJsonValue,
+  tryParseJson,
+  type JsonRecord,
 } from "./json.js";
+export {
+  canonicalDataDir,
+  ensureParentDirsWithinRoot,
+  isRealDirectory,
+  isRegularNonSymlinkDir,
+  isStrictlyWithinDir,
+  isWithinDir,
+  lstatOrNull,
+  readRegularFileNoFollow,
+  sha256Hex,
+  writeFileAtomicNoFollow,
+  writeRegularFileNoFollow,
+} from "./path-safety.js";
 export {
   assertPrivateDirectory,
   assertSupportedPlatform,
@@ -64,12 +84,15 @@ export {
   type UnaryRpcHandler,
 } from "./rpc-registry.js";
 export {
+  firstTruthyString,
   isPlainRecord,
   msToIsoString,
   readBooleanField,
+  readNonEmptyStringField,
   readNumberField,
   readOptionalBooleanField,
   readOptionalNumberField,
+  readOptionalStringField,
   readOwnField,
   readStringArrayField,
   readStringField,
@@ -212,9 +235,11 @@ export {
 export {
   WORKTREE_BRANCH_NAMESPACE,
   WorktreeError,
+  copyWorktreeIncludes,
   probeWorktree,
   probeWorktreeRepo,
   readWorktreeRow,
+  sanitizedGitEnv,
   type GitResult,
   type WorktreeProbeInfo,
   type WorktreeProbeResult,
@@ -299,13 +324,11 @@ export {
   type AppendMessageResult,
 } from "./turn-messages.js";
 export {
+  hasUsageOperations,
   mergeUsage,
-  parseStoredJsonObject,
-  parseStrictJsonObject,
   recordUsage,
   usageOperations,
   validateUsage,
-  type JsonRecord,
   type TurnUsageCost,
 } from "./turn-usage.js";
 export {

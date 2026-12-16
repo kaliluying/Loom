@@ -11,7 +11,6 @@ import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } fr
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
 import { expandTilde, migrateDatabaseToV21, sweepOrphanedArtifacts } from "./migrations.js";
 import { initializeFreshV21Schema, validateDatabaseSchema } from "./schema.js";
-import { recoverOrphanedWorktrees } from "./worktrees.js";
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 const MAX_PENDING_EVENTS = 512;
@@ -108,7 +107,6 @@ export class NodeHostStore {
       sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;
       this.recoverRunningTurns();
-      recoverOrphanedWorktrees(this);
       initialized = true;
     } finally {
       if (!initialized) {

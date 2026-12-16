@@ -1,14 +1,14 @@
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
-import { compactJsonStringify } from "./json.js";
+import {
+  clonePlainRecord,
+  compactJsonStringify,
+  type JsonRecord,
+  parseStoredJsonObject,
+} from "./json.js";
 import { computeMessageSearchText } from "./migrations.js";
 import { isPlainRecord, readOwnField } from "./rpc-fields.js";
 import { ensureActiveSession } from "./sessions.js";
 import { readNumber, readString, type NodeHostStore } from "./store.js";
-import {
-  clonePlainRecord,
-  type JsonRecord,
-  parseStoredJsonObject,
-} from "./turn-usage.js";
 
 export type AppendMessageResult = {
   ok: boolean;
@@ -238,6 +238,12 @@ export function saveInflightMessage(
   const trimmedSessionId = sessionId.trim();
   const trimmedTurnId = turnId.trim();
   const messageId = typeof validated.id === "string" ? validated.id : "";
+  if (!trimmedSessionId) {
+    throw new InvalidArgumentError("sessionId is required");
+  }
+  if (!messageId.trim()) {
+    throw new InvalidArgumentError("message id is required");
+  }
 
   return store.withImmediateTransaction(() => {
     ensureActiveSession(store, trimmedSessionId);
@@ -361,7 +367,7 @@ export function recoverInflightMessages(store: NodeHostStore, sessionId?: string
       }
 
       const activeSession = store.queryOne(
-        "SELECT 1 AS present FROM sessions WHERE id = ? AND deleted_at_ms IS NULL",
+        "SELECT 1 AS present FROM sessions WHERE id = ? AND status != 'soft_deleted' AND (deleted_at_ms IS NULL OR deleted_at_ms = 0)",
         rowSessionId,
       );
       const turnRow = store.queryOne(

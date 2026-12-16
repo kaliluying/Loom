@@ -4,8 +4,9 @@ import {
   PermissionDeniedError,
   toGrpcServiceError,
 } from "./errors.js";
-import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import { canonicalJsonStringify, parseStrictJson, tryParseJson } from "./json.js";
 import {
+  firstTruthyString,
   isPlainRecord,
   msToIsoString,
   readBooleanField,
@@ -61,33 +62,12 @@ type NotificationSubscriber = {
 
 const storeNotificationSubscribers = new WeakMap<NodeHostStore, Set<NotificationSubscriber>>();
 
-function tryParseStoredJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
 function parseStrictRequestJson(raw: string, errorMessage: string): unknown {
   try {
     return parseStrictJson(raw);
   } catch {
     throw new InvalidArgumentError(errorMessage);
   }
-}
-
-function firstTruthyString(primary: unknown, fallback: string | null): string {
-  if (
-    primary !== undefined &&
-    primary !== null &&
-    primary !== "" &&
-    primary !== false &&
-    primary !== 0
-  ) {
-    return String(primary);
-  }
-  return fallback ?? "";
 }
 
 function mergePlainObjects(
@@ -125,7 +105,7 @@ function updateKeyedObject(
 ): string {
   return store.withImmediateTransaction(() => {
     const row = store.queryOne("SELECT value_json FROM kv WHERE ns = ? AND key = ?", namespace, key);
-    const parsed = row ? tryParseStoredJson(readString(row, "value_json")) : undefined;
+    const parsed = row ? tryParseJson(readString(row, "value_json")) : undefined;
     const current = isPlainRecord(parsed) ? parsed : {};
     const serialized = canonicalJsonStringify(mergePlainObjects(current, patch));
     store.db
@@ -143,7 +123,7 @@ export function getSettings(store: NodeHostStore): { settingsJson: string } {
     SETTINGS_KEY,
   );
   if (!row) return { settingsJson: "{}" };
-  const parsed = tryParseStoredJson(readString(row, "value_json"));
+  const parsed = tryParseJson(readString(row, "value_json"));
   return { settingsJson: isPlainRecord(parsed) ? canonicalJsonStringify(parsed) : "{}" };
 }
 
@@ -163,7 +143,7 @@ export function getState(store: NodeHostStore, namespace: string, key: string): 
   assertExternalStateNamespace(namespace);
   const row = store.queryOne("SELECT value_json FROM kv WHERE ns = ? AND key = ?", namespace, key);
   if (!row) return { found: false, valueJson: "" };
-  const parsed = tryParseStoredJson(readString(row, "value_json"));
+  const parsed = tryParseJson(readString(row, "value_json"));
   if (parsed === undefined) return { found: false, valueJson: "" };
   return { found: true, valueJson: canonicalJsonStringify(parsed) };
 }
@@ -228,7 +208,7 @@ export function listNotifications(
       limit,
     );
     const notifications: ProtoNotificationRecord[] = rows.map((row) => {
-      const parsed = tryParseStoredJson(readString(row, "notification_json"));
+      const parsed = tryParseJson(readString(row, "notification_json"));
       const raw = isPlainRecord(parsed) ? parsed : null;
       const status = firstTruthyString(
         raw ? readOwnField(raw, "status") : undefined,

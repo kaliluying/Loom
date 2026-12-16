@@ -2,6 +2,7 @@ import { lstatSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError } from "./errors.js";
 import { extractRawSearchText } from "./migrations.js";
+import { isRegularNonSymlinkDir } from "./path-safety.js";
 import {
   isPlainRecord,
   msToIsoString,
@@ -66,15 +67,6 @@ function buildSearchMatch(
     createdAt: typeof rawCreatedAt === "string" ? rawCreatedAt : "",
     snippet: `${start > 0 ? "…" : ""}${chars.slice(start, end).join("")}${end < chars.length ? "…" : ""}`,
   };
-}
-
-function isRegularNonSymlinkDir(directory: string): boolean {
-  try {
-    const info = lstatSync(directory);
-    return !info.isSymbolicLink() && info.isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function collectSafeArtifactFile(directory: string, artifactId: string, out: string[]): void {

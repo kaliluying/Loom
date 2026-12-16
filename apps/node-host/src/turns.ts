@@ -1,5 +1,5 @@
 import { AlreadyExistsError, InvalidArgumentError } from "./errors.js";
-import { parseStrictJson } from "./json.js";
+import { type JsonRecord, parseStrictJson, parseStrictJsonObject } from "./json.js";
 import {
   readNumberField,
   readOwnField,
@@ -8,7 +8,13 @@ import {
 } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { ensureActiveSession } from "./sessions.js";
-import { readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
+import {
+  readNullableString,
+  readNumber,
+  readString,
+  type DbRow,
+  type NodeHostStore,
+} from "./store.js";
 import { commitTurnResult, getTurn } from "./turn-commit.js";
 import {
   AbortedError,
@@ -28,7 +34,7 @@ import {
   upsertTurnMessage,
   validateTurnMessage,
 } from "./turn-messages.js";
-import { type JsonRecord, parseStrictJsonObject, recordUsage } from "./turn-usage.js";
+import { recordUsage } from "./turn-usage.js";
 
 export type BeginTurnOptions = {
   sessionId: string;
@@ -65,26 +71,36 @@ function validateAdmittedUserMessage(raw: unknown, taskId: string): JsonRecord {
   return msg;
 }
 
-function parseAdmissionFromIdempotency(cached: DbRow): ProtoTurnAdmission {
-  const turnId = cached.id ?? cached.turnId ?? "";
-  const sessionId = cached.session_id ?? cached.sessionId ?? "";
-  const taskId = cached.task_id ?? cached.taskId ?? "";
-  const runtimeGeneration = cached.runtime_generation ?? cached.runtimeGeneration ?? 0;
-  const leaseToken = cached.lease_token ?? cached.leaseToken ?? "";
-  const leaseExpiresAtMs = cached.lease_expires_at_ms ?? cached.leaseExpiresAtMs ?? 0;
-  const queuePosition = cached.queue_position ?? cached.queuePosition ?? 0;
+function readIdempotencyString(row: DbRow, snakeKey: string, camelKey: string, fallback = ""): string {
+  const snake = readOwnField(row, snakeKey);
+  if (typeof snake === "string") return snake;
+  const camel = readOwnField(row, camelKey);
+  return typeof camel === "string" ? camel : fallback;
+}
 
+function readIdempotencyInt(row: DbRow, snakeKey: string, camelKey: string): number {
+  const snake = readOwnField(row, snakeKey);
+  if (typeof snake === "number" && Number.isFinite(snake)) return snake;
+  const camel = readOwnField(row, camelKey);
+  return typeof camel === "number" && Number.isFinite(camel) ? camel : 0;
+}
+
+function parseAdmissionFromIdempotency(cached: DbRow): ProtoTurnAdmission {
+  const rawFound = readOwnField(cached, "found");
   return {
-    found: typeof cached.found === "boolean" ? cached.found : true,
-    turnId: String(turnId),
-    sessionId: String(sessionId),
-    taskId: String(taskId),
-    runtimeGeneration: Number(runtimeGeneration),
-    owner: String(cached.owner ?? ""),
-    leaseToken: String(leaseToken),
-    leaseExpiresAtMs: Number(leaseExpiresAtMs),
-    status: String(cached.status ?? "running"),
-    queuePosition: Number(queuePosition),
+    found: typeof rawFound === "boolean" ? rawFound : true,
+    turnId: readIdempotencyString(cached, "id", "turnId"),
+    sessionId: readIdempotencyString(cached, "session_id", "sessionId"),
+    taskId: readIdempotencyString(cached, "task_id", "taskId"),
+    runtimeGeneration: readIdempotencyInt(cached, "runtime_generation", "runtimeGeneration"),
+    owner: typeof readOwnField(cached, "owner") === "string" ? String(readOwnField(cached, "owner")) : "",
+    leaseToken: readIdempotencyString(cached, "lease_token", "leaseToken"),
+    leaseExpiresAtMs: readIdempotencyInt(cached, "lease_expires_at_ms", "leaseExpiresAtMs"),
+    status:
+      typeof readOwnField(cached, "status") === "string"
+        ? String(readOwnField(cached, "status"))
+        : "running",
+    queuePosition: readIdempotencyInt(cached, "queue_position", "queuePosition"),
   };
 }
 
@@ -142,7 +158,7 @@ export function beginTurn(store: NodeHostStore, options: BeginTurnOptions): Prot
 
     const now = options.nowMs ?? store.nowMs();
     const active = store.queryOne(
-      `SELECT id, runtime_generation, lease_expires_at_ms
+      `SELECT id, task_id, runtime_generation, lease_expires_at_ms
        FROM turns
        WHERE session_id = ? AND status IN ('running', 'cancellation_requested')
        LIMIT 1`,
@@ -150,12 +166,19 @@ export function beginTurn(store: NodeHostStore, options: BeginTurnOptions): Prot
     );
     if (active) {
       const activeId = readString(active, "id");
+      const activeTaskId = readNullableString(active, "task_id") ?? undefined;
       const activeGen = readNumber(active, "runtime_generation");
       const activeExpires = readNumber(active, "lease_expires_at_ms");
       if (now >= activeExpires) {
-        interruptTurnAndTasksLocked(store, activeId, sessionId, "lease_expired", now);
+        interruptTurnAndTasksLocked(store, activeId, sessionId, "lease_expired", now, {
+          runtimeGeneration: activeGen,
+          taskId: activeTaskId,
+        });
       } else if (activeGen !== runtimeGeneration) {
-        interruptTurnAndTasksLocked(store, activeId, sessionId, "runtime_replaced", now);
+        interruptTurnAndTasksLocked(store, activeId, sessionId, "runtime_replaced", now, {
+          runtimeGeneration: activeGen,
+          taskId: activeTaskId,
+        });
       } else {
         throw new AbortedError("TURN_BUSY");
       }

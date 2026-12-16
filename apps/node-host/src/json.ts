@@ -2,6 +2,28 @@ import { InvalidArgumentError } from "./errors.js";
 
 const MAX_EVENT_PAYLOAD_BYTES = 4_096;
 
+export type JsonRecord = Record<string, unknown>;
+
+function isPlainJsonObject(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Return a shallow own-property copy of a plain record, skipping `undefined` fields. */
+export function clonePlainRecord(record: JsonRecord): JsonRecord {
+  const out: JsonRecord = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (value !== undefined) {
+      Object.defineProperty(out, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+  }
+  return out;
+}
+
 /** Parse strict JSON, mapping malformed syntax and non-standard tokens to `InvalidArgumentError`. */
 export function parseStrictJson(raw: string): unknown {
   try {
@@ -9,6 +31,31 @@ export function parseStrictJson(raw: string): unknown {
   } catch {
     throw new InvalidArgumentError("invalid JSON");
   }
+}
+
+/** Parse a strict JSON string and require a plain JSON object. */
+export function parseStrictJsonObject(raw: string, label: string): JsonRecord {
+  const parsed = parseStrictJson(raw);
+  if (!isPlainJsonObject(parsed)) {
+    throw new InvalidArgumentError(`${label} must be an object`);
+  }
+  return clonePlainRecord(parsed);
+}
+
+/** Parse stored JSON safely, returning `undefined` when malformed. */
+export function tryParseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Parse a stored nullable JSON text column into a plain record or `null`. */
+export function parseStoredJsonObject(raw: string | null): JsonRecord | null {
+  if (!raw) return null;
+  const parsed = tryParseJson(raw);
+  return isPlainJsonObject(parsed) ? clonePlainRecord(parsed) : null;
 }
 
 function escapeNonAscii(jsonText: string): string {
@@ -24,7 +71,7 @@ function escapeNonAscii(jsonText: string): string {
   return out;
 }
 
-function sortJsonValue(value: unknown): unknown {
+export function sortJsonValue(value: unknown): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {

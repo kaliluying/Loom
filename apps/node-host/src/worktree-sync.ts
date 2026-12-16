@@ -1,28 +1,30 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
+import {
+  isRegularNonSymlinkDir,
+  isStrictlyWithinDir,
+  lstatOrNull,
+  readRegularFileNoFollow,
+  sha256Hex,
+} from "./path-safety.js";
 import { readOwnField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { readSessionRow } from "./sessions.js";
-import { readString, type DbRow, type NodeHostStore } from "./store.js";
+import { readNullableString, readString, type DbRow, type NodeHostStore } from "./store.js";
 import {
   assertSafeWorktreeDir,
-  isRealDirectory,
-  isStrictlyWithinDir,
-  lstatOrNull,
   probeWorktree,
   readWorktreeGitStatus,
   readWorktreeRow,
   resolveWorktreeLocationPath,
-  rowNullableString,
-  rowString,
   runGit,
   runGitRequired,
   setWorktreeStatus,
   toWorktreeFailedPrecondition,
   WorktreeError,
 } from "./worktree-git.js";
+import { recoverOrphanedWorktrees } from "./worktrees.js";
 
 const MAX_UNTRACKED_FINGERPRINT_BYTES = 64 * 1024 * 1024;
 
@@ -66,7 +68,7 @@ function requireSessionWorktree(
   return {
     row,
     projectRoot: readString(sessionRow, "project_root"),
-    rootPath: rowString(row, "path"),
+    rootPath: readString(row, "path"),
   };
 }
 
@@ -91,7 +93,7 @@ export function getWorktreeSetupCommand(
     "SELECT command FROM worktree_setup_commands WHERE project_path = ?",
     canonical,
   );
-  return { command: row ? rowString(row, "command") : null };
+  return { command: row ? readString(row, "command") : null };
 }
 
 /** Implement `worktree.setupCommand.set`: store or delete the per-project setup command. */
@@ -103,6 +105,9 @@ export function setWorktreeSetupCommand(
   const canonical = store.canonicalProjectRoot(projectPath);
   if (command !== undefined && command !== null && typeof command !== "string") {
     throw new InvalidArgumentError("command must be a string");
+  }
+  if (typeof command === "string" && command.includes("\0")) {
+    throw new InvalidArgumentError("command contains invalid NUL byte");
   }
   const trimmed = typeof command === "string" ? command.trim() : "";
   store.withImmediateTransaction(() => {
@@ -126,8 +131,8 @@ export function getWorktreeSetupLog(
 ): WorktreeSetupLogResult {
   const { row } = requireSessionWorktree(store, sessionId);
   return {
-    setupStatus: rowNullableString(row, "setup_status") || "none",
-    log: rowNullableString(row, "setup_log"),
+    setupStatus: readNullableString(row, "setup_status") || "none",
+    log: readNullableString(row, "setup_log"),
   };
 }
 
@@ -137,12 +142,12 @@ export function getWorktreePendingWork(
   sessionId: string,
 ): WorktreePendingWork {
   const { row, projectRoot, rootPath } = requireSessionWorktree(store, sessionId);
-  const branch = rowString(row, "branch");
-  const ownerBranch = rowString(row, "owner_branch");
+  const branch = readString(row, "branch");
+  const ownerBranch = readString(row, "owner_branch");
   const commits = parseBehindCount(
     runGitRequired(projectRoot, ["rev-list", "--count", `${ownerBranch}..${branch}`]),
   );
-  const dirty = isRealDirectory(rootPath)
+  const dirty = isRegularNonSymlinkDir(rootPath)
     ? readWorktreeGitStatus(row).trim().length > 0
     : false;
   return { unmergedCommits: commits, uncommittedChanges: dirty };
@@ -154,8 +159,8 @@ export function getWorktreeBehind(
   sessionId: string,
 ): WorktreeBehindResult {
   const { row, projectRoot } = requireSessionWorktree(store, sessionId);
-  const branch = rowString(row, "branch");
-  const ownerBranch = rowString(row, "owner_branch");
+  const branch = readString(row, "branch");
+  const ownerBranch = readString(row, "owner_branch");
   const commits = parseBehindCount(
     runGitRequired(projectRoot, ["rev-list", "--count", `${branch}..${ownerBranch}`]),
   );
@@ -169,13 +174,13 @@ export function getWorktreeBehindAll(store: NodeHostStore): WorktreeBehindAllRes
     "SELECT * FROM worktrees WHERE session_id IS NOT NULL AND delegation_id IS NULL",
   );
   for (const row of rows) {
-    const sessionId = rowString(row, "session_id");
+    const sessionId = readString(row, "session_id");
     if (!sessionId) continue;
     try {
       const sessionRow = readSessionRow(store, sessionId);
       const projectRoot = readString(sessionRow, "project_root");
-      const branch = rowString(row, "branch");
-      const ownerBranch = rowString(row, "owner_branch");
+      const branch = readString(row, "branch");
+      const ownerBranch = readString(row, "owner_branch");
       const raw = runGitRequired(projectRoot, ["rev-list", "--count", `${branch}..${ownerBranch}`]);
       counts[sessionId] = parseBehindCount(raw);
     } catch (error) {
@@ -257,10 +262,11 @@ function collectUntrackedFingerprints(
       continue;
     }
     if (!isStrictlyWithinDir(canonicalRoot, resolvedCandidate)) continue;
-    if (info.size > MAX_UNTRACKED_FINGERPRINT_BYTES) {
-      throw new WorktreeError("WORKTREE_GIT_FAILED", `untracked file exceeds preview size limit: ${rel}`);
+    const bytes = readRegularFileNoFollow(resolvedCandidate, MAX_UNTRACKED_FINGERPRINT_BYTES);
+    if (bytes === null) {
+      throw new WorktreeError("WORKTREE_GIT_FAILED", `untracked file exceeds preview size limit or is invalid: ${rel}`);
     }
-    fingerprint.push(rel, readFileSync(resolvedCandidate).toString("hex"));
+    fingerprint.push(rel, bytes.toString("hex"));
   }
 }
 
@@ -269,8 +275,8 @@ export function previewWorktree(store: NodeHostStore, sessionId: string): Worktr
   const { row, projectRoot, rootPath } = requireSessionWorktree(store, sessionId);
   const status = readWorktreeGitStatus(row);
   const canonicalRoot = realpathSync(rootPath);
-  const branch = rowString(row, "branch");
-  const ownerBranch = rowString(row, "owner_branch");
+  const branch = readString(row, "branch");
+  const ownerBranch = readString(row, "owner_branch");
 
   const commits = parseCommitsOutput(
     runGitRequired(rootPath, ["log", "-z", "--format=%H%x1f%s", `${ownerBranch}..${branch}`]),
@@ -279,8 +285,8 @@ export function previewWorktree(store: NodeHostStore, sessionId: string): Worktr
     runGitRequired(rootPath, ["diff", "--no-renames", "--name-status", `${ownerBranch}...${branch}`]),
     status,
   );
-  const gitSubdir = join(rootPath, ".git");
-  const conflict = isRealDirectory(gitSubdir) && existsSync(join(gitSubdir, "MERGE_HEAD"));
+    const gitSubdir = join(rootPath, ".git");
+  const conflict = isRegularNonSymlinkDir(gitSubdir) && existsSync(join(gitSubdir, "MERGE_HEAD"));
   const head = runGitRequired(rootPath, ["rev-parse", "HEAD"]);
   const ownerTip = runGitRequired(projectRoot, ["rev-parse", ownerBranch]);
   const fingerprint = [
@@ -291,10 +297,7 @@ export function previewWorktree(store: NodeHostStore, sessionId: string): Worktr
     runGitRequired(rootPath, ["diff", "--binary"]),
   ];
   collectUntrackedFingerprints(rootPath, canonicalRoot, fingerprint);
-  const previewToken = createHash("sha256")
-    .update(fingerprint.join("\n"), "utf8")
-    .digest("hex")
-    .slice(0, 16);
+  const previewToken = sha256Hex(fingerprint.join("\n")).slice(0, 16);
 
   return {
     preview: { branch, ownerBranch, commits, files, conflict, previewToken },
@@ -305,8 +308,8 @@ export function previewWorktree(store: NodeHostStore, sessionId: string): Worktr
 export function syncWorktree(store: NodeHostStore, sessionId: string): WorktreeSyncResult {
   const { row, rootPath } = requireSessionWorktree(store, sessionId);
   assertSafeWorktreeDir(rootPath);
-  const rowId = rowString(row, "id");
-  const ownerBranch = rowString(row, "owner_branch");
+  const rowId = readString(row, "id");
+  const ownerBranch = readString(row, "owner_branch");
   const result = runGit(rootPath, ["merge", "--no-edit", ownerBranch]);
   if (result.status !== 0) {
     setWorktreeStatus(store, rowId, "conflict");
@@ -334,11 +337,12 @@ export function mergeWorktree(
   if (preview.commits.length === 0 && preview.files.length === 0 && !preview.conflict) {
     return { outcome: { result: "nothingToMerge" } };
   }
-  const branch = rowString(row, "branch");
-  const ownerBranch = rowString(row, "owner_branch");
-  const rowId = rowString(row, "id");
+  const branch = readString(row, "branch");
+  const ownerBranch = readString(row, "owner_branch");
+  const rowId = readString(row, "id");
 
-  if (runGit(rootPath, ["branch", "--show-current"]).stdout.trim() !== branch) {
+  const currentBranch = runGitRequired(rootPath, ["branch", "--show-current"]);
+  if (currentBranch !== branch) {
     throw new WorktreeError(
       "WORKTREE_SESSION_BRANCH_CHANGED",
       "the worktree is no longer on its own branch",
@@ -356,7 +360,7 @@ export function mergeWorktree(
     const detail = (merged.stderr || merged.stdout).trim();
     throw new WorktreeError("WORKTREE_CONFLICT", detail || "merge conflict");
   }
-  if (runGit(projectRoot, ["status", "--porcelain"]).stdout.trim().length > 0) {
+  if (runGitRequired(projectRoot, ["status", "--porcelain"]).length > 0) {
     throw new WorktreeError(
       "WORKTREE_PROJECT_DIRTY",
       "uncommitted changes in the project would be overwritten",
@@ -381,6 +385,7 @@ function wrapWorktreeRpc<T>(fn: () => T): T {
 /** Register all 11 `worktree.*` `ExecuteDesktopRpc` compatibility methods on `HostControlRegistry`. */
 export const registerWorktreesModule: HostControlModule = (registry, context) => {
   const { store } = context;
+  recoverOrphanedWorktrees(store);
 
   registry.registerDesktopMethod("worktree.probe", (params) =>
     probeWorktree(readStringField(params, "projectPath")),

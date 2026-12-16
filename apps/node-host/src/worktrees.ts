@@ -1,31 +1,28 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
-  readdirSync,
-  readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   unlinkSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { expandTilde, resolvePathStrictFalse } from "./migrations.js";
-import type { DbRow, NodeHostStore } from "./store.js";
 import {
   canonicalDataDir,
   isRealDirectory,
+  isRegularNonSymlinkDir,
   isStrictlyWithinDir,
-  isWithinDir,
   lstatOrNull,
+} from "./path-safety.js";
+import { readNullableString, readString, type DbRow, type NodeHostStore } from "./store.js";
+import {
+  copyWorktreeIncludes,
   probeWorktreeRepo,
-  rowNullableString,
-  rowString,
   runGit,
   runGitRequired,
+  sanitizedGitEnv,
   WORKTREE_BRANCH_NAMESPACE,
   WorktreeError,
 } from "./worktree-git.js";
@@ -55,67 +52,6 @@ function repoKey(toplevel: string): string {
     .slice(0, 24);
   const digest = createHash("sha256").update(toplevel, "utf8").digest("hex").slice(0, 8);
   return `${safe || "repo"}-${digest}`;
-}
-
-function assertTreeHasNoEscapingSymlinks(rootCanonical: string, dirPath: string): void {
-  for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
-    const child = join(dirPath, entry.name);
-    if (entry.isSymbolicLink()) {
-      const target = resolvePathStrictFalse(child);
-      if (!isWithinDir(rootCanonical, target)) {
-        throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${child}`);
-      }
-    } else if (entry.isDirectory()) {
-      assertTreeHasNoEscapingSymlinks(rootCanonical, child);
-    }
-  }
-}
-
-function copyWorktreeIncludes(sourceRoot: string, targetRoot: string): void {
-  const includePath = join(sourceRoot, ".worktreeinclude");
-  const includeStat = lstatOrNull(includePath);
-  if (!includeStat) return;
-  if (includeStat.isSymbolicLink()) {
-    const resolvedInclude = resolvePathStrictFalse(includePath);
-    if (!isStrictlyWithinDir(sourceRoot, resolvedInclude)) {
-      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", "invalid .worktreeinclude path");
-    }
-  }
-  let rawInclude: string;
-  try {
-    if (!statSync(includePath).isFile()) return;
-    rawInclude = readFileSync(includePath, "utf8");
-  } catch {
-    return;
-  }
-
-  for (const rawLine of rawInclude.split(/\r?\n/)) {
-    const rel = rawLine.trim();
-    if (!rel || rel.startsWith("#")) continue;
-    if (
-      rel.includes("\0") ||
-      isAbsolute(rel) ||
-      rel.startsWith("\\") ||
-      rel === "." ||
-      rel.split(/[/\\]/).includes("..")
-    ) {
-      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${rel}`);
-    }
-    const resolvedSource = resolvePathStrictFalse(join(sourceRoot, rel));
-    if (!isStrictlyWithinDir(sourceRoot, resolvedSource)) {
-      throw new WorktreeError("WORKTREE_INCLUDE_INVALID", `invalid .worktreeinclude path: ${rel}`);
-    }
-    if (!existsSync(resolvedSource)) continue;
-    const targetPath = join(targetRoot, rel);
-    const sourceStat = statSync(resolvedSource);
-    if (sourceStat.isDirectory()) {
-      assertTreeHasNoEscapingSymlinks(sourceRoot, resolvedSource);
-      cpSync(resolvedSource, targetPath, { recursive: true, verbatimSymlinks: true });
-    } else if (sourceStat.isFile()) {
-      mkdirSync(dirname(targetPath), { recursive: true });
-      copyFileSync(resolvedSource, targetPath);
-    }
-  }
 }
 
 /**
@@ -169,7 +105,7 @@ export function createWorktreeForSession(
       "SELECT command FROM worktree_setup_commands WHERE project_path = ?",
       canonicalProject,
     );
-    const command = setupRow ? rowString(setupRow, "command") : "";
+    const command = setupRow ? readString(setupRow, "command") : "";
     store.db
       .prepare("UPDATE worktrees SET status = 'active', setup_status = ?, updated_at = ? WHERE id = ?")
       .run(command ? "running" : "none", store.nowMs(), rowId);
@@ -181,7 +117,7 @@ export function createWorktreeForSession(
       runGit(canonicalProject, ["worktree", "unlock", root]);
       runGit(canonicalProject, ["worktree", "remove", "--force", root]);
     } finally {
-      if (isRealDirectory(root)) {
+      if (isRegularNonSymlinkDir(root)) {
         rmSync(root, { recursive: true, force: true });
       }
       if (runGit(canonicalProject, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).status === 0) {
@@ -199,21 +135,32 @@ function appendBoundedTail(current: string, chunk: string, limit: number): strin
 }
 
 function terminateSetupProcess(child: ChildProcess): void {
+  child.stdout?.destroy();
+  child.stderr?.destroy();
   if (child.exitCode !== null || child.signalCode !== null) return;
   const pid = child.pid;
-  if (typeof pid === "number" && pid > 0) {
-    try {
-      process.kill(-pid, "SIGTERM");
-      return;
-    } catch {
-      // Fall back to killing the direct child when process-group signaling fails.
+  const signalProcess = (sig: NodeJS.Signals) => {
+    if (typeof pid === "number" && pid > 0) {
+      try {
+        process.kill(-pid, sig);
+        return;
+      } catch {
+        // Fall back to signaling the direct child when process-group signaling fails.
+      }
     }
-  }
-  try {
-    child.kill("SIGKILL");
-  } catch {
-    // Process may have exited concurrently.
-  }
+    try {
+      child.kill(sig);
+    } catch {
+      // Process may have exited concurrently.
+    }
+  };
+  signalProcess("SIGTERM");
+  const killTimer = setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      signalProcess("SIGKILL");
+    }
+  }, 250);
+  killTimer.unref();
 }
 
 function ensureStoreSetupMap(store: NodeHostStore): Map<string, () => void> {
@@ -257,19 +204,6 @@ export function startWorktreeSetup(store: NodeHostStore, pending: PendingWorktre
   let timedOut = false;
   let settled = false;
 
-  const child = spawn("/bin/sh", ["-lc", pending.command], {
-    cwd: pending.root,
-    detached: true,
-    shell: false,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      PI_PROJECT_ROOT: pending.projectRoot,
-      PI_WORKTREE_ROOT: pending.root,
-      PI_PORT: String(pending.portBase),
-    },
-  });
-
   const persistOutcome = (status: "ok" | "failed", log: string) => {
     if (store.isClosed()) return;
     try {
@@ -279,10 +213,32 @@ export function startWorktreeSetup(store: NodeHostStore, pending: PendingWorktre
           .prepare("UPDATE worktrees SET setup_status = ?, setup_log = ?, updated_at = ? WHERE id = ?")
           .run(status, log, store.nowMs(), pending.rowId);
       });
-    } catch {
-      // Store closed concurrently during shutdown.
+    } catch (error) {
+      if (!store.isClosed()) {
+        console.warn("worktree setup outcome persistence failed:", error);
+      }
     }
   };
+
+  const setupEnv = sanitizedGitEnv();
+  setupEnv.PI_PROJECT_ROOT = pending.projectRoot;
+  setupEnv.PI_WORKTREE_ROOT = pending.root;
+  setupEnv.PI_PORT = String(pending.portBase);
+
+  let child: ChildProcess;
+  try {
+    child = spawn("/bin/sh", ["-lc", pending.command], {
+      cwd: pending.root,
+      detached: true,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: setupEnv,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    persistOutcome("failed", msg.slice(-WORKTREE_SETUP_LOG_LIMIT));
+    return;
+  }
 
   const timer = setTimeout(() => {
     timedOut = true;
@@ -349,17 +305,17 @@ export function removeWorktreeRecord(
   row: DbRow,
   projectRootOverride?: string,
 ): boolean {
-  const rowId = rowString(row, "id");
-  const rawRoot = rowString(row, "path");
-  const branchName = rowString(row, "branch");
-  const sessionId = rowNullableString(row, "session_id");
+  const rowId = readString(row, "id");
+  const rawRoot = readString(row, "path");
+  const branchName = readString(row, "branch");
+  const sessionId = readNullableString(row, "session_id");
   stopWorktreeSetup(store, rowId);
   assertManagedWorktreePath(store, rawRoot);
 
   let project = projectRootOverride ?? "";
   if (!project && sessionId) {
     const sess = store.queryOne("SELECT project_root FROM sessions WHERE id = ?", sessionId);
-    project = sess ? rowString(sess, "project_root") : "";
+    project = sess ? readString(sess, "project_root") : "";
   }
 
   const gitReady =
@@ -385,7 +341,7 @@ export function removeWorktreeRecord(
   }
 
   if (gitReady) {
-    if (!isRealDirectory(rawRoot)) {
+    if (!isRegularNonSymlinkDir(rawRoot)) {
       runGit(project, ["worktree", "unlock", rawRoot]);
     }
     if (pruned) {
@@ -437,7 +393,7 @@ export function cleanupDeletedSessionWorktree(
 }
 
 function worktreeProjectFromCommonDir(row: DbRow): string {
-  const commonDir = rowString(row, "common_dir");
+  const commonDir = readString(row, "common_dir");
   return basename(commonDir) === ".git" ? dirname(commonDir) : commonDir;
 }
 
@@ -447,19 +403,19 @@ export function recoverOrphanedWorktrees(store: NodeHostStore): void {
     "SELECT * FROM worktrees WHERE session_id IS NULL AND delegation_id IS NULL",
   );
   for (const row of rows) {
-    const rawPath = rowString(row, "path");
+    const rawPath = readString(row, "path");
     const rootExisted = lstatOrNull(rawPath) !== null || existsSync(rawPath);
     try {
       const cleaned = removeWorktreeRecord(store, row, worktreeProjectFromCommonDir(row));
       if (!cleaned && rootExisted) {
         process.stderr.write(
-          `worktree cleanup deferred for ${rowString(row, "id")}: git repository is unavailable\n`,
+          `worktree cleanup deferred for ${readString(row, "id")}: git repository is unavailable\n`,
         );
       }
     } catch (error) {
       if (rootExisted) {
         const detail = error instanceof Error ? error.message : String(error);
-        process.stderr.write(`worktree cleanup deferred for ${rowString(row, "id")}: ${detail}\n`);
+        process.stderr.write(`worktree cleanup deferred for ${readString(row, "id")}: ${detail}\n`);
       }
     }
   }

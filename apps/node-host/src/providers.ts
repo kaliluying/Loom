@@ -33,14 +33,15 @@ import {
 import {
   isPlainRecord,
   readBooleanField,
+  readNonEmptyStringField,
   readNumberField,
   readOptionalBooleanField,
+  readOptionalStringField,
   readOwnField,
   readStringField,
 } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
-import { type NodeSecretStore, secretRefForProvider, secretRefForProviderOauth } from "./secrets.js";
-import { NodeSecretStore as NodeSecretStoreClass } from "./secrets.js";
+import { NodeSecretStore, secretRefForProvider, secretRefForProviderOauth } from "./secrets.js";
 import { readNullableString, readNumber, readString, type NodeHostStore } from "./store.js";
 
 const MAX_PROVIDER_ID_LENGTH = 128;
@@ -49,16 +50,6 @@ const DEFAULT_AUTH_KIND = "api_key_and_base_url";
 export type ProtoProvidersResponse = { providers: ProtoProviderRecord[] };
 export type ProtoDeleteProviderResponse = { ok: boolean };
 export type ProtoReorderProvidersResponse = { moved: boolean };
-
-function readOptionalStringField(obj: unknown, key: string): string | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "string" ? value : undefined;
-}
-
-function readNonEmptyStringField(obj: unknown, key: string): string | undefined {
-  const value = readStringField(obj, key);
-  return value ? value : undefined;
-}
 
 /** List configured providers ordered by `app/providers.order` then creation timestamp. */
 export function listProviders(
@@ -363,14 +354,14 @@ export const registerProvidersModule: HostControlModule = (registry, context) =>
 
   let secretStore: NodeSecretStore | null = null;
   const getSecretStore = (): NodeSecretStore => {
-    if (!secretStore) secretStore = new NodeSecretStoreClass(dirname(context.store.dbPath));
+    if (!secretStore) secretStore = new NodeSecretStore(dirname(context.store.dbPath));
     return secretStore;
   };
 
   try {
     recoverProviderSecrets(context.store, getSecretStore());
-  } catch {
-    // Cleanup will be retried on the next provider write or Host restart.
+  } catch (error) {
+    console.warn("provider secret cleanup recovery skipped:", error instanceof Error ? error.message : String(error));
   }
 
   registry.registerUnary("ListProviders", (req) =>

@@ -15,12 +15,12 @@ import {
 } from "./secrets.js";
 import { ensureActiveSession } from "./sessions.js";
 import {
-  readNullableString,
   readNumber,
   readString,
   type DbRow,
   type NodeHostStore,
 } from "./store.js";
+import { verifyTurnLeaseLocked } from "./turn-leases.js";
 
 const MAX_CREDENTIAL_ID_LENGTH = 256;
 const ALLOWED_CREDENTIAL_TYPES = new Set(["user", "mcp", "plugin"]);
@@ -72,57 +72,6 @@ function rowToProtoCredential(secretStore: NodeSecretStore, row: DbRow): ProtoCr
     createdAtMs: readNumber(row, "created_at_ms"),
     updatedAtMs: readNumber(row, "updated_at_ms"),
   };
-}
-
-function verifyTurnLeaseForCredential(
-  store: NodeHostStore,
-  sessionId: string,
-  turnId: string,
-  runtimeGeneration: number,
-  owner: string,
-  leaseToken: string,
-): { expired: boolean } {
-  const row = store.queryOne("SELECT * FROM turns WHERE id = ? AND session_id = ?", turnId, sessionId);
-  if (!row) throw new NotFoundError("turn not found");
-  if (readNullableString(row, "task_id")) throw new PermissionDeniedError("TURN_TASK");
-  const status = readString(row, "status");
-  if (status === "interrupted") throw new PermissionDeniedError("TURN_INTERRUPTED");
-  if (status === "cancellation_requested") throw new PermissionDeniedError("TURN_CANCELLED");
-  if (status !== "running") throw new PermissionDeniedError("TURN_TERMINAL");
-  if (readNumber(row, "runtime_generation") !== runtimeGeneration) {
-    throw new PermissionDeniedError("RUNTIME_GENERATION");
-  }
-  if (readString(row, "owner") !== owner) throw new PermissionDeniedError("TURN_OWNER");
-  if (readString(row, "lease_token") !== leaseToken) throw new PermissionDeniedError("TURN_LEASE");
-  if (store.nowMs() < readNumber(row, "lease_expires_at_ms")) return { expired: false };
-
-  const now = store.nowMs();
-  store.db
-    .prepare("UPDATE turns SET status = 'interrupted', error_code = 'lease_expired', updated_at_ms = ? WHERE id = ?")
-    .run(now, turnId);
-  for (const task of store.queryAll(
-    "SELECT id, parent_tool_call_id, runtime_generation FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
-    turnId,
-  )) {
-    const id = readString(task, "id");
-    store.db
-      .prepare("UPDATE tasks SET status = 'interrupted', error_code = 'lease_expired' WHERE id = ?")
-      .run(id);
-    store.appendEvent("task.interrupted", sessionId, {
-      taskId: id,
-      turnId,
-      parentToolCallId: readString(task, "parent_tool_call_id"),
-      status: "interrupted",
-      runtimeGeneration: readNumber(task, "runtime_generation"),
-    });
-  }
-  store.appendEvent("turn.interrupted", sessionId, {
-    turnId,
-    status: "interrupted",
-    reason: "lease_expired",
-    runtimeGeneration: readNumber(row, "runtime_generation"),
-  });
-  return { expired: true };
 }
 
 function denyResolve(
@@ -321,15 +270,16 @@ export function resolveCredential(
     }
     if (input.sessionId) ensureActiveSession(store, input.sessionId);
     if (input.turnId) {
-      const lease = verifyTurnLeaseForCredential(
-        store,
-        input.sessionId,
-        input.turnId,
-        input.runtimeGeneration,
-        input.owner,
-        input.leaseToken,
-      );
-      if (lease.expired) return { ok: false, error: new PermissionDeniedError("LEASE_EXPIRED") };
+      const lease = verifyTurnLeaseLocked(store, {
+        sessionId: input.sessionId,
+        turnId: input.turnId,
+        runtimeGeneration: input.runtimeGeneration,
+        owner: input.owner,
+        leaseToken: input.leaseToken,
+        forbidTaskTurn: true,
+        createFenceError: (code) => new PermissionDeniedError(code),
+      });
+      if (!lease.ok) return { ok: false, error: lease.error };
     }
 
     const row = store.queryOne("SELECT * FROM credentials WHERE id = ?", input.credentialId);
