@@ -11,6 +11,7 @@ import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } fr
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
 import { expandTilde, migrateDatabaseToV21, sweepOrphanedArtifacts } from "./migrations.js";
 import { initializeFreshV21Schema, validateDatabaseSchema } from "./schema.js";
+import { recoverOrphanedWorktrees } from "./worktrees.js";
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 const MAX_PENDING_EVENTS = 512;
@@ -78,6 +79,7 @@ export class NodeHostStore {
   readonly dbPath: string;
   readonly db: DatabaseSync;
   private readonly sessionListeners = new Map<string, Set<() => void>>();
+  private readonly closeHooks = new Set<() => void>();
   private pendingNotifies: Set<string> | null = null;
   private closed = false;
 
@@ -106,6 +108,7 @@ export class NodeHostStore {
       sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;
       this.recoverRunningTurns();
+      recoverOrphanedWorktrees(this);
       initialized = true;
     } finally {
       if (!initialized) {
@@ -369,9 +372,28 @@ export class NodeHostStore {
     });
   }
 
+  isClosed(): boolean {
+    return this.closed;
+  }
+
+  registerCloseHook(hook: () => void): () => void {
+    this.closeHooks.add(hook);
+    return () => {
+      this.closeHooks.delete(hook);
+    };
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    for (const hook of [...this.closeHooks]) {
+      try {
+        hook();
+      } catch {
+        // Ignore cleanup errors during store shutdown.
+      }
+    }
+    this.closeHooks.clear();
     this.sessionListeners.clear();
     this.db.close();
   }
