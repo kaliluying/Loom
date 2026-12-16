@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 
-function parseLauncherCli(argv) {
+export function parseLauncherCli(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === "--launcher") return argv[index + 1];
     if (argv[index]?.startsWith("--launcher=")) return argv[index].slice("--launcher=".length);

@@ -231,7 +231,7 @@ app.whenReady().then(async()=>{
     console.log('PYTHON_PROJECT_REOPEN '+JSON.stringify({groupId:reopenedEdited.id,rootCount:reopenedEdited.roots.length,createdGroupId:reopenedCreated.id}));
     if(process.env.PI_PYTHON_PROJECT_MANUAL==='1'){
       mainWindow.show();
-      mainWindow.once('closed',async()=>{await runningHost?.stop();app.quit();});
+      mainWindow.once('closed',async()=>{try{await runningHost?.stop();}finally{app.quit();}});
       return;
     }
     await runningHost?.stop();

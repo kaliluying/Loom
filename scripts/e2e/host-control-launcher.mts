@@ -9,13 +9,8 @@ export const HOST_LAUNCHER_ENV = "LOOM_HOST_LAUNCHER";
 
 export type HostLaunchOptions = {
   root: string;
-  socketPath?: string;
-  dbPath?: string;
   extraEnv?: Record<string, string>;
   entrypoint?: string[];
-  authToken?: string;
-  connectTimeoutMs?: number;
-  callTimeoutMs?: number;
 };
 
 export type HostExitResult = {
@@ -33,7 +28,6 @@ export type RunningHost = {
     protoPath: string;
   };
   pid: number | undefined;
-  readyDurationMs: number;
   stop: () => Promise<HostExitResult>;
 };
 
@@ -100,6 +94,77 @@ export function resolveHostLauncherName(
   return candidate || "python";
 }
 
+const READY_SIGNAL_TIMEOUT_MS = 1_500;
+const READY_SIGNAL_PATTERN = /(?:^|\r?\n)READY\r?\n/;
+
+type ReadySignalChild = {
+  stdout: NodeJS.ReadableStream | null;
+  once: (
+    event: "close",
+    listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+  ) => unknown;
+  off: (
+    event: "close",
+    listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+  ) => unknown;
+};
+
+function waitForReadySignal(
+  child: ReadySignalChild,
+  timeoutMs: number,
+  readStderr: () => string,
+): Promise<void> {
+  const { stdout } = child;
+  if (!stdout) {
+    return Promise.reject(new Error("Python Host stdout pipe is unavailable during startup"));
+  }
+
+  return new Promise<void>((resolveReady, rejectReady) => {
+    let buffer = "";
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      stdout.off("data", onData);
+      child.off("close", onClose);
+      stdout.resume();
+    };
+
+    const onData = (chunk: string | Buffer) => {
+      if (settled) return;
+      buffer = (buffer + chunk.toString()).slice(-256);
+      if (READY_SIGNAL_PATTERN.test(buffer)) {
+        settled = true;
+        cleanup();
+        resolveReady();
+      }
+    };
+
+    const onClose = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectReady(
+        new Error(
+          `Python Host exited before READY signal (code=${code}, signal=${signal}): ${readStderr()}`,
+        ),
+      );
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectReady(
+        new Error(`Timed out waiting ${timeoutMs}ms for Python Host READY signal: ${readStderr()}`),
+      );
+    }, timeoutMs);
+
+    stdout.on("data", onData);
+    child.once("close", onClose);
+  });
+}
+
 /** Create the parameterized launcher for the Python Local Host over Unix domain socket gRPC. */
 export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}): HostLauncher {
   const repoRoot = findRepoRoot();
@@ -132,18 +197,17 @@ export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}):
   return {
     name: "python",
     async start(launchOptions: HostLaunchOptions): Promise<RunningHost> {
-      const authToken = launchOptions.authToken ?? randomBytes(32).toString("hex");
-      const socketPath = launchOptions.socketPath ?? join(launchOptions.root, "host.sock");
-      const dbPath = launchOptions.dbPath ?? join(launchOptions.root, "host.sqlite");
+      const authToken = randomBytes(32).toString("hex");
+      const socketPath = join(launchOptions.root, "host.sock");
+      const dbPath = join(launchOptions.root, "host.sqlite");
       const entrypoint = launchOptions.entrypoint ?? ["-m", "pi_host.server"];
-      const startedAt = performance.now();
 
       const child = spawn(
         pythonBin,
         [...entrypoint, "--socket", socketPath, "--db", dbPath],
         {
           cwd: pythonHostDir,
-          stdio: ["pipe", "ignore", "pipe"],
+          stdio: ["pipe", "pipe", "pipe"],
           env: {
             PATH: process.env.PATH,
             HOME: process.env.HOME,
@@ -167,18 +231,14 @@ export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}):
         child.once("close", (code, signal) => resolveExit({ code, signal }));
       });
 
+      const ready = waitForReadySignal(child, READY_SIGNAL_TIMEOUT_MS, () => stderr);
+      ready.catch(() => {});
       child.stdin.end(`${authToken}\n`);
 
       const clientOptions = {
         socketPath,
         authToken,
         protoPath,
-        ...(launchOptions.connectTimeoutMs !== undefined
-          ? { connectTimeoutMs: launchOptions.connectTimeoutMs }
-          : {}),
-        ...(launchOptions.callTimeoutMs !== undefined
-          ? { callTimeoutMs: launchOptions.callTimeoutMs }
-          : {}),
       };
       const client = new PythonHostClient(clientOptions);
 
@@ -201,20 +261,18 @@ export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}):
 
       try {
         await Promise.race([
-          client.connect(),
+          ready.then(() => client.connect()),
           closed.then(({ error, code, signal }) => {
             throw new Error(
               `Python Host exited during startup (code=${code}, signal=${signal}): ${error?.message ?? stderr}`,
             );
           }),
         ]);
-        const readyDurationMs = performance.now() - startedAt;
         return {
           launcher: "python",
           client,
           options: { socketPath, authToken, protoPath },
           pid: child.pid,
-          readyDurationMs,
           stop,
         };
       } catch (error) {
@@ -229,18 +287,11 @@ export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}):
 export function resolveHostLauncher(
   name?: string,
   options: {
-    registry?: ReadonlyMap<string, HostLauncher>;
     pythonConfig?: PythonHostLauncherConfig;
     env?: NodeJS.ProcessEnv;
   } = {},
 ): HostLauncher {
   const resolvedName = resolveHostLauncherName(name, options.env);
-  if (options.registry) {
-    const match = options.registry.get(resolvedName);
-    if (match) return match;
-    const available = [...options.registry.keys()].sort().join(", ") || "(none)";
-    throw new Error(`Unknown Host launcher "${resolvedName}". Available launchers: ${available}`);
-  }
   if (resolvedName === "python") {
     return createPythonHostLauncher(options.pythonConfig);
   }

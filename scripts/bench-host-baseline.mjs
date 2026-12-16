@@ -5,12 +5,17 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { bytesToMiB, computeLatencyStats, parseBenchArgs } from "./e2e/host-control-bench-stats.mjs";
+import {
+  bytesToMiB,
+  computeLatencyStats,
+  computeNumericSummary,
+  parseBenchArgs,
+} from "./e2e/host-control-bench-stats.mjs";
 import { resolveHostLauncher } from "./e2e/host-control-launcher.mts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,27 +33,38 @@ function readRssMiB(pid) {
     }).trim();
     const kb = Number.parseInt(raw, 10);
     return Number.isFinite(kb) && kb > 0 ? Math.round((kb / 1024) * 100) / 100 : null;
-  } catch {
+  } catch (error) {
+    // `ps -p <pid>` exits 1 when the child process has already terminated.
+    const exited = error && typeof error === "object" && "status" in error && error.status === 1;
+    if (!exited) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`Failed to sample RSS for PID ${pid}: ${detail}`);
+    }
     return null;
   }
 }
 
 async function directorySizeBytes(targetPath) {
   if (!existsSync(targetPath)) return null;
-  const info = await stat(targetPath);
-  if (info.isFile()) return info.size;
-  if (!info.isDirectory()) return null;
+  const rootInfo = await lstat(targetPath);
+  if (rootInfo.isSymbolicLink()) return null;
+  if (rootInfo.isFile()) return rootInfo.size;
+  if (!rootInfo.isDirectory()) return null;
   let total = 0;
   const pending = [targetPath];
   while (pending.length > 0) {
     const current = pending.pop();
     const entries = await readdir(current, { withFileTypes: true });
     for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
       const fullPath = join(current, entry.name);
       if (entry.isDirectory()) {
         pending.push(fullPath);
       } else if (entry.isFile()) {
-        total += (await stat(fullPath)).size;
+        const fileInfo = await lstat(fullPath);
+        if (!fileInfo.isSymbolicLink() && fileInfo.isFile()) {
+          total += fileInfo.size;
+        }
       }
     }
   }
@@ -57,12 +73,30 @@ async function directorySizeBytes(targetPath) {
 
 function readEnvironmentMetadata(launcherName) {
   const pkgJson = JSON.parse(readFileSync(join(repoRoot, "apps/desktop/package.json"), "utf8"));
+  const appVersion = String(pkgJson.version ?? "");
+  let electronVersion = String(pkgJson.devDependencies?.electron ?? "unknown");
+  const installedElectronVersionPath = resolve(
+    repoRoot,
+    "apps/desktop/node_modules/electron/dist/version",
+  );
+  if (existsSync(installedElectronVersionPath)) {
+    try {
+      const installed = readFileSync(installedElectronVersionPath, "utf8").trim();
+      if (installed) electronVersion = installed;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`Failed to read installed Electron version: ${detail}`);
+    }
+  }
   let pythonVersion = null;
-  const pythonBin = resolve(repoRoot, "apps/python-host/.venv/bin/python");
+  const pythonBin =
+    process.env.LOOM_PYTHON_HOST_BIN || resolve(repoRoot, "apps/python-host/.venv/bin/python");
   if (existsSync(pythonBin)) {
     try {
       pythonVersion = execFileSync(pythonBin, ["--version"], { encoding: "utf8" }).trim();
-    } catch {
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`Failed to query Python version from ${pythonBin}: ${detail}`);
       pythonVersion = null;
     }
   }
@@ -73,25 +107,29 @@ function readEnvironmentMetadata(launcherName) {
       const swVer = execFileSync("sw_vers", ["-productVersion"], { encoding: "utf8" }).trim();
       const swBuild = execFileSync("sw_vers", ["-buildVersion"], { encoding: "utf8" }).trim();
       osProductVersion = `${swName} ${swVer} (${swBuild})`;
-    } catch {
-      // Fallback to os.release()
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`Failed to query macOS version via sw_vers: ${detail}`);
     }
   }
   return {
-    timestamp: new Date().toISOString(),
-    launcher: launcherName,
-    gitSha: gitOutput(["rev-parse", "HEAD"]),
-    gitShortSha: gitOutput(["rev-parse", "--short", "HEAD"]),
-    gitDirty: gitOutput(["status", "--porcelain"]).length > 0,
-    platform: process.platform,
-    arch: process.arch,
-    osVersion: osProductVersion,
-    cpuModel: os.cpus()[0]?.model ?? "unknown",
-    cpuCores: os.cpus().length,
-    totalMemoryGiB: Math.round((os.totalmem() / 1024 ** 3) * 100) / 100,
-    nodeVersion: process.version,
-    electronVersion: String(pkgJson.devDependencies?.electron ?? "unknown"),
-    pythonVersion,
+    appVersion,
+    environment: {
+      timestamp: new Date().toISOString(),
+      launcher: launcherName,
+      gitSha: gitOutput(["rev-parse", "HEAD"]),
+      gitShortSha: gitOutput(["rev-parse", "--short", "HEAD"]),
+      gitDirty: gitOutput(["status", "--porcelain"]).length > 0,
+      platform: process.platform,
+      arch: process.arch,
+      osVersion: osProductVersion,
+      cpuModel: os.cpus()[0]?.model ?? "unknown",
+      cpuCores: os.cpus().length,
+      totalMemoryGiB: Math.round((os.totalmem() / 1024 ** 3) * 100) / 100,
+      nodeVersion: process.version,
+      electronVersion,
+      pythonVersion,
+    },
   };
 }
 
@@ -245,27 +283,15 @@ async function measureWorkloadAndMemory(launcher, options) {
     await running.stop();
     running = undefined;
 
-    const sortedIdle = [...idleSamplesMiB].sort((left, right) => left - right);
-    const sortedThroughput = [...perRunOpsPerSec].sort((left, right) => left - right);
-    const idleMid = Math.floor(sortedIdle.length / 2);
-    const thrMid = Math.floor(sortedThroughput.length / 2);
-    const idleMedianMiB = sortedIdle.length
-      ? sortedIdle.length % 2 === 1
-        ? sortedIdle[idleMid]
-        : Math.round(((sortedIdle[idleMid - 1] + sortedIdle[idleMid]) / 2) * 100) / 100
-      : null;
-    const medianOpsPerSec = sortedThroughput.length
-      ? sortedThroughput.length % 2 === 1
-        ? sortedThroughput[thrMid]
-        : Math.round(((sortedThroughput[thrMid - 1] + sortedThroughput[thrMid]) / 2) * 100) / 100
-      : null;
+    const idleSummary = computeNumericSummary(idleSamplesMiB, 2);
+    const throughputSummary = computeNumericSummary(perRunOpsPerSec, 2);
 
     return {
       memoryMiB: {
-        idleSampleCount: idleSamplesMiB.length,
-        idleMedianMiB,
-        idleMinMiB: sortedIdle[0] ?? null,
-        idleMaxMiB: sortedIdle.at(-1) ?? null,
+        idleSampleCount: idleSummary.sampleCount,
+        idleMedianMiB: idleSummary.median,
+        idleMinMiB: idleSummary.min,
+        idleMaxMiB: idleSummary.max,
         peakSampleCount: peakSamplesMiB.length,
         peakMiB: peakSamplesMiB.length ? Math.max(...peakSamplesMiB) : null,
       },
@@ -280,23 +306,24 @@ async function measureWorkloadAndMemory(launcher, options) {
         opsPerWorker,
         opsPerRun,
         totalOps: options.sqliteRuns * opsPerRun,
-        medianOpsPerSec,
-        meanOpsPerSec: sortedThroughput.length
-          ? Math.round((sortedThroughput.reduce((acc, val) => acc + val, 0) / sortedThroughput.length) * 100) / 100
-          : null,
-        minOpsPerSec: sortedThroughput[0] ?? null,
-        maxOpsPerSec: sortedThroughput.at(-1) ?? null,
+        medianOpsPerSec: throughputSummary.median,
+        meanOpsPerSec: throughputSummary.mean,
+        minOpsPerSec: throughputSummary.min,
+        maxOpsPerSec: throughputSummary.max,
         perRunOpsPerSec,
       },
     };
   } finally {
     if (samplerTimer) clearInterval(samplerTimer);
-    await running?.stop().catch(() => undefined);
+    await running?.stop().catch((error) => {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`Benchmark cleanup failed while stopping Host: ${detail}`);
+    });
     await rm(root, { recursive: true, force: true });
   }
 }
 
-async function runInstallerBuildIfRequested(buildInstaller) {
+async function runInstallerBuildIfRequested(buildInstaller, appVersion) {
   if (buildInstaller) {
     const script = process.platform === "darwin" ? "dist:mac" : "dist:linux";
     await new Promise((resolveBuild, rejectBuild) => {
@@ -320,9 +347,15 @@ async function runInstallerBuildIfRequested(buildInstaller) {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       if (!/\.(dmg|zip|AppImage|deb|rpm)$/i.test(entry.name)) continue;
+      if (appVersion && !entry.name.includes(appVersion)) continue;
       const bytes = (await stat(join(releaseDir, entry.name))).size;
       artifacts.push({ name: entry.name, bytes, mib: bytesToMiB(bytes) });
     }
+  }
+  if (!buildInstaller && artifacts.length === 0) {
+    console.warn(
+      `Warning: no matching installer artifacts found in ${releaseDir}; pass --build-installer to measure packaged installers.`,
+    );
   }
 
   const bundleDirName = process.platform === "darwin" ? "dist-bundle-mac" : "dist-bundle-linux";
@@ -340,10 +373,10 @@ async function runInstallerBuildIfRequested(buildInstaller) {
 
 const args = parseBenchArgs(process.argv.slice(2));
 const launcher = resolveHostLauncher(args.launcher);
-const environment = readEnvironmentMetadata(launcher.name);
+const { environment, appVersion } = readEnvironmentMetadata(launcher.name);
 const coldReadinessMs = await measureColdReadiness(launcher, args.coldRuns);
 const workload = await measureWorkloadAndMemory(launcher, args);
-const installerSize = await runInstallerBuildIfRequested(args.buildInstaller);
+const installerSize = await runInstallerBuildIfRequested(args.buildInstaller, appVersion);
 
 const report = {
   environment,

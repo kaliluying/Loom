@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "feature": "node-host-migration",
   "typedRpcs": {
     "AbortPlan": {
       "status": "gap",
@@ -231,7 +232,8 @@
         "scripts/e2e/python-artifact-scenario.mts",
         "scripts/e2e-python-host-project.mjs"
       ],
-      "ticket": "01"
+      "ticket": "01",
+      "notes": "Exercises Read, Glob, and Grep execution via HostControl; Write, Edit, and Bash parity remain tracked under Tickets 17 and 18."
     },
     "FinishPlanExecution": {
       "status": "gap",
@@ -454,8 +456,7 @@
       "status": "covered",
       "scenarios": [
         "scripts/e2e/host-control-baseline.mts",
-        "scripts/e2e/python-host-scenario.mts",
-        "scripts/e2e-python-host-project.mjs"
+        "scripts/e2e/python-host-scenario.mts"
       ],
       "ticket": "01"
     },
@@ -529,7 +530,7 @@
     },
     "RecoverInflightMessages": {
       "status": "gap",
-      "targetTicket": "10",
+      "targetTicket": "09",
       "reason": "Startup inflight message recovery RPC parity not yet in HostControl baseline scenarios"
     },
     "RenameProjectGroup": {
@@ -1145,8 +1146,8 @@
     },
     "session.retractPendingPrompt": {
       "status": "gap",
-      "targetTicket": "12",
-      "reason": "session.retractPendingPrompt transcript/revision/search parity not yet in HostControl baseline scenarios"
+      "targetTicket": "11",
+      "reason": "session.retractPendingPrompt pending prompt retraction parity not yet in HostControl baseline scenarios"
     },
     "session.saveActiveRevision": {
       "status": "gap",
@@ -1225,7 +1226,7 @@
     },
     "stats.getTokenUsageHistory": {
       "status": "gap",
-      "targetTicket": "09",
+      "targetTicket": "12",
       "reason": "stats.getTokenUsageHistory parity not yet in HostControl baseline scenarios"
     },
     "todos.get": {

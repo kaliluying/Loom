@@ -6,7 +6,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { runElectronHostE2E } from "../e2e-python-host-electron.mjs";
+import { parseLauncherCli, runElectronHostE2E } from "../e2e-python-host-electron.mjs";
+
+test("parseLauncherCli parses --launcher flag variants", () => {
+  assert.equal(parseLauncherCli(["--foo", "--launcher", "python"]), "python");
+  assert.equal(parseLauncherCli(["--launcher=node"]), "node");
+  assert.equal(parseLauncherCli(["--foo"]), undefined);
+});
 
 test("a runner timeout terminates its real Python Host and removes its profile", {
   skip: process.platform === "win32",

@@ -30,6 +30,7 @@ export type CoverageEntry =
 
 export type HostControlCoverageManifest = {
   version: number;
+  feature?: string;
   typedRpcs: Record<string, CoverageEntry>;
   desktopRpcMethods: Record<string, CoverageEntry>;
 };
@@ -94,6 +95,12 @@ const DEFAULT_ID_KEYS = new Set([
   "toolCallId",
   "messageId",
   "resultHash",
+  "executionId",
+  "runId",
+  "proposalId",
+  "requestId",
+  "admissionId",
+  "rootUserId",
 ]);
 
 const GENERATED_ID_PREFIXES = [
@@ -104,7 +111,7 @@ const GENERATED_ID_PREFIXES = [
   "lease_",
   "grant_",
   "group_",
-  "art_",
+  "artifact_",
   "prov_",
   "msg_",
   "sched_",
@@ -135,21 +142,41 @@ export function extractTypedRpcsFromProto(protoSource: string): string[] {
 export function extractReachableDesktopRpcMethods(bridgeSource: string): string[] {
   const methods = new Set<string>();
   let pendingCases: string[] = [];
-  for (const line of bridgeSource.split(/\r?\n/)) {
-    const caseMatch = line.match(/case\s+"([^"]+)"\s*:/);
-    if (caseMatch) {
-      pendingCases.push(caseMatch[1]);
-      continue;
-    }
-    if (line.includes("executeDesktopRpc")) {
+  let hasCaseBody = false;
+
+  const recordIfDesktopRpc = (snippet: string) => {
+    if (snippet.includes("executeDesktopRpc")) {
       for (const name of pendingCases) {
         methods.add(name);
       }
-      pendingCases = [];
+    }
+  };
+
+  for (const rawLine of bridgeSource.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    const caseMatch = trimmed.match(/^case\s+"([^"]+)"\s*:/);
+    if (caseMatch) {
+      if (hasCaseBody) {
+        pendingCases = [caseMatch[1]];
+        hasCaseBody = false;
+      } else {
+        pendingCases.push(caseMatch[1]);
+      }
+      const trailing = trimmed.slice(caseMatch[0].length).trim();
+      if (trailing && trailing !== "{" && !trailing.startsWith("//")) {
+        hasCaseBody = true;
+        recordIfDesktopRpc(trailing);
+      }
       continue;
     }
-    if (line.includes("return ") || line.includes("throw ") || line.includes("break;")) {
+    if (/^default\s*:/.test(trimmed)) {
       pendingCases = [];
+      hasCaseBody = false;
+      continue;
+    }
+    if (pendingCases.length > 0 && trimmed && !trimmed.startsWith("//")) {
+      hasCaseBody = true;
+      recordIfDesktopRpc(rawLine);
     }
   }
   return [...methods].sort();
@@ -174,6 +201,24 @@ export function extractPythonDesktopRpcMethods(
   return [...methods].sort();
 }
 
+function validateScenarios(
+  statusLabel: "Covered" | "Unsupported",
+  sectionLabel: string,
+  name: string,
+  scenarios: readonly string[],
+  repoRoot: string,
+  errors: string[],
+): void {
+  if (!scenarios.length) {
+    errors.push(`${statusLabel} ${sectionLabel} operation \`${name}\` must list at least one scenario`);
+  }
+  for (const relPath of scenarios) {
+    if (!existsSync(resolve(repoRoot, relPath))) {
+      errors.push(`Scenario file for ${sectionLabel} \`${name}\` does not exist: ${relPath}`);
+    }
+  }
+}
+
 function validateSectionEntries(
   sectionLabel: string,
   discovered: readonly string[],
@@ -196,24 +241,10 @@ function validateSectionEntries(
     const entry = entries[name];
     if (entry.status === "covered") {
       counts.covered += 1;
-      if (!entry.scenarios.length) {
-        errors.push(`Covered ${sectionLabel} operation \`${name}\` must list at least one scenario`);
-      }
-      for (const relPath of entry.scenarios) {
-        if (!existsSync(resolve(repoRoot, relPath))) {
-          errors.push(`Scenario file for ${sectionLabel} \`${name}\` does not exist: ${relPath}`);
-        }
-      }
+      validateScenarios("Covered", sectionLabel, name, entry.scenarios, repoRoot, errors);
     } else if (entry.status === "unsupported") {
       counts.unsupported += 1;
-      if (!entry.scenarios.length) {
-        errors.push(`Unsupported ${sectionLabel} operation \`${name}\` must list at least one scenario`);
-      }
-      for (const relPath of entry.scenarios) {
-        if (!existsSync(resolve(repoRoot, relPath))) {
-          errors.push(`Scenario file for ${sectionLabel} \`${name}\` does not exist: ${relPath}`);
-        }
-      }
+      validateScenarios("Unsupported", sectionLabel, name, entry.scenarios, repoRoot, errors);
       if (!Number.isInteger(entry.expectedGrpcCode)) {
         errors.push(`Unsupported ${sectionLabel} operation \`${name}\` must declare expectedGrpcCode`);
       }
@@ -279,22 +310,81 @@ function isGeneratedIdValue(value: string, key: string | undefined, idKeys: Read
   return Boolean(key && idKeys.has(key) && /^[A-Za-z0-9._:-]+$/.test(value) && value.length >= 6);
 }
 
-function normalizeStringValue(
+type NormalizationState = {
+  idMap: Map<string, string>;
+  numericTimestampMap: Map<number, string>;
+  isoTimestampMap: Map<number, string>;
+  pathEntries: ReadonlyArray<readonly [string, string]>;
+  timestampKeys: ReadonlySet<string>;
+  idKeys: ReadonlySet<string>;
+};
+
+function replacePathPrefix(
   value: string,
-  key: string | undefined,
-  state: {
-    idMap: Map<string, string>;
-    pathEntries: ReadonlyArray<readonly [string, string]>;
-    timestampKeys: ReadonlySet<string>;
-    idKeys: ReadonlySet<string>;
-  },
-): string {
-  for (const [rawPrefix, replacement] of state.pathEntries) {
+  pathEntries: ReadonlyArray<readonly [string, string]>,
+): string | undefined {
+  for (const [rawPrefix, replacement] of pathEntries) {
     if (value === rawPrefix) return replacement;
     if (value.startsWith(`${rawPrefix}/`)) return `${replacement}${value.slice(rawPrefix.length)}`;
   }
-  if ((key && state.timestampKeys.has(key) && ISO_TIMESTAMP_PATTERN.test(value)) || ISO_TIMESTAMP_PATTERN.test(value)) {
-    return "<iso-timestamp>";
+  return undefined;
+}
+
+function parseIsoTimestampMs(value: string): number | undefined {
+  if (!ISO_TIMESTAMP_PATTERN.test(value)) return undefined;
+  const epochMs = Date.parse(value);
+  return Number.isNaN(epochMs) ? undefined : epochMs;
+}
+
+function collectTimestamps(
+  value: unknown,
+  key: string | undefined,
+  pathEntries: ReadonlyArray<readonly [string, string]>,
+  timestampKeys: ReadonlySet<string>,
+  numericTimestamps: Set<number>,
+  isoTimestamps: Set<number>,
+): void {
+  if (typeof value === "number") {
+    if (key && timestampKeys.has(key) && value !== 0 && Number.isFinite(value)) {
+      numericTimestamps.add(value);
+    }
+    return;
+  }
+  if (typeof value === "string") {
+    if (replacePathPrefix(value, pathEntries) !== undefined) return;
+    const epochMs = parseIsoTimestampMs(value);
+    if (epochMs !== undefined) isoTimestamps.add(epochMs);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectTimestamps(item, undefined, pathEntries, timestampKeys, numericTimestamps, isoTimestamps);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [childKey, childValue] of Object.entries(value)) {
+      collectTimestamps(childValue, childKey, pathEntries, timestampKeys, numericTimestamps, isoTimestamps);
+    }
+  }
+}
+
+function buildRankMap(values: Iterable<number>, prefix: string): Map<number, string> {
+  const sorted = [...values].sort((left, right) => left - right);
+  return new Map(sorted.map((value, index) => [value, `<${prefix}:${index + 1}>`]));
+}
+
+function normalizeStringValue(
+  value: string,
+  key: string | undefined,
+  state: NormalizationState,
+): string {
+  const replacedPath = replacePathPrefix(value, state.pathEntries);
+  if (replacedPath !== undefined) return replacedPath;
+
+  const isoEpochMs = parseIsoTimestampMs(value);
+  if (isoEpochMs !== undefined) {
+    return state.isoTimestampMap.get(isoEpochMs) ?? value;
   }
   if (isGeneratedIdValue(value, key, state.idKeys)) {
     let placeholder = state.idMap.get(value);
@@ -310,19 +400,15 @@ function normalizeStringValue(
 function normalizeNode(
   value: unknown,
   key: string | undefined,
-  state: {
-    idMap: Map<string, string>;
-    pathEntries: ReadonlyArray<readonly [string, string]>;
-    timestampKeys: ReadonlySet<string>;
-    idKeys: ReadonlySet<string>;
-  },
+  state: NormalizationState,
 ): unknown {
   if (value === null || value === undefined || typeof value === "boolean") {
     return value;
   }
   if (typeof value === "number") {
     if (key && state.timestampKeys.has(key)) {
-      return value === 0 ? 0 : "<timestamp-ms>";
+      if (value === 0) return 0;
+      return state.numericTimestampMap.get(value) ?? value;
     }
     return value;
   }
@@ -347,7 +433,8 @@ function normalizeNode(
 
 /**
  * Normalize volatile generated IDs, timestamps, and temp paths deterministically within one
- * captured contract value while preserving cross-references, zeroes, and array ordering.
+ * captured contract value while preserving cross-references, chronological ordering, zeroes,
+ * and array ordering.
  */
 export function normalizeContractValue(
   value: unknown,
@@ -356,11 +443,19 @@ export function normalizeContractValue(
   const pathEntries = Object.entries(options.pathMap ?? {}).sort(
     ([left], [right]) => right.length - left.length,
   );
+  const timestampKeys = options.timestampKeys ?? DEFAULT_TIMESTAMP_KEYS;
+  const idKeys = options.idKeys ?? DEFAULT_ID_KEYS;
+  const numericTimestamps = new Set<number>();
+  const isoTimestamps = new Set<number>();
+  collectTimestamps(value, undefined, pathEntries, timestampKeys, numericTimestamps, isoTimestamps);
+
   return normalizeNode(value, undefined, {
     idMap: new Map<string, string>(),
+    numericTimestampMap: buildRankMap(numericTimestamps, "ts"),
+    isoTimestampMap: buildRankMap(isoTimestamps, "iso-ts"),
     pathEntries,
-    timestampKeys: options.timestampKeys ?? DEFAULT_TIMESTAMP_KEYS,
-    idKeys: options.idKeys ?? DEFAULT_ID_KEYS,
+    timestampKeys,
+    idKeys,
   });
 }
 

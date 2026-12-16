@@ -11,17 +11,16 @@ export function bytesToMiB(bytes) {
   return roundValue(bytes / BYTES_PER_MIB, 2);
 }
 
-/** Compute deterministic min, median, p95 (nearest-rank), mean, and max over numeric samples. */
-export function computeLatencyStats(values) {
+function summarizeNumbers(values, digits = 3) {
   const clean = values.filter((value) => typeof value === "number" && Number.isFinite(value));
   if (clean.length === 0) {
     return {
       sampleCount: 0,
-      minMs: null,
-      medianMs: null,
-      p95Ms: null,
-      meanMs: null,
-      maxMs: null,
+      min: null,
+      median: null,
+      p95: null,
+      mean: null,
+      max: null,
     };
   }
   const sorted = [...clean].sort((left, right) => left - right);
@@ -31,11 +30,36 @@ export function computeLatencyStats(values) {
   const sum = sorted.reduce((acc, value) => acc + value, 0);
   return {
     sampleCount: sorted.length,
-    minMs: roundValue(sorted[0]),
-    medianMs: roundValue(median),
-    p95Ms: roundValue(sorted[p95Index]),
-    meanMs: roundValue(sum / sorted.length),
-    maxMs: roundValue(sorted[sorted.length - 1]),
+    min: roundValue(sorted[0], digits),
+    median: roundValue(median, digits),
+    p95: roundValue(sorted[p95Index], digits),
+    mean: roundValue(sum / sorted.length, digits),
+    max: roundValue(sorted[sorted.length - 1], digits),
+  };
+}
+
+/** Compute deterministic min, median, p95 (nearest-rank), mean, and max over latency samples in ms. */
+export function computeLatencyStats(values) {
+  const summary = summarizeNumbers(values, 3);
+  return {
+    sampleCount: summary.sampleCount,
+    minMs: summary.min,
+    medianMs: summary.median,
+    p95Ms: summary.p95,
+    meanMs: summary.mean,
+    maxMs: summary.max,
+  };
+}
+
+/** Compute deterministic min, median, mean, and max over numeric benchmark samples. */
+export function computeNumericSummary(values, digits = 2) {
+  const summary = summarizeNumbers(values, digits);
+  return {
+    sampleCount: summary.sampleCount,
+    min: summary.min,
+    median: summary.median,
+    mean: summary.mean,
+    max: summary.max,
   };
 }
 

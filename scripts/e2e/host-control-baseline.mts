@@ -32,6 +32,14 @@ type ResponseLossProxy = {
   close: () => Promise<void>;
 };
 
+const GRPC_STATUS = {
+  CANCELLED: 1,
+  ALREADY_EXISTS: 6,
+  PERMISSION_DENIED: 7,
+  UNIMPLEMENTED: 12,
+  UNAUTHENTICATED: 16,
+} as const;
+
 function hasGrpcCode(code: number): (error: unknown) => boolean {
   return (error) => typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
@@ -71,6 +79,7 @@ export async function createResponseLossProxy(
     upstreamSocket.on("data", (chunk: Buffer) => {
       if (armed) {
         armed = false;
+        dropPromise = undefined;
         const done = settleDropped;
         settleDropped = undefined;
         rejectDropped = undefined;
@@ -100,7 +109,9 @@ export async function createResponseLossProxy(
   return {
     socketPath: proxySocketPath,
     armDropNextServerResponse(): Promise<void> {
-      if (dropPromise) return dropPromise;
+      if (armed || dropPromise) {
+        throw new Error("Response-loss proxy is already armed");
+      }
       armed = true;
       dropPromise = new Promise<void>((resolveDrop, rejectDrop) => {
         settleDropped = resolveDrop;
@@ -109,6 +120,8 @@ export async function createResponseLossProxy(
       return dropPromise;
     },
     async close(): Promise<void> {
+      armed = false;
+      dropPromise = undefined;
       if (rejectDropped) {
         rejectDropped(new Error("Response-loss proxy closed before dropping a server response"));
         settleDropped = undefined;
@@ -141,14 +154,14 @@ function subscribeNextEvent(
       rejectEvent(new Error("Timed out waiting for HostEvent"));
     }, 5_000);
     stream.once("error", (error: Error & { code?: number }) => {
-      if (error.code !== 1 || !received) {
+      if (error.code !== GRPC_STATUS.CANCELLED || !received) {
         clearTimeout(timeout);
         rejectEvent(error);
       }
     });
     stream.once("status", (status) => {
       clearTimeout(timeout);
-      if (status.code === 1 && received) {
+      if (status.code === GRPC_STATUS.CANCELLED && received) {
         resolveEvent(received);
       } else {
         rejectEvent(new Error(`Unexpected event stream status: ${status.code}`));
@@ -177,6 +190,7 @@ export async function runHostControlBaselineScenario(
   const root = await mkdtemp(join(scratchParent, "hcb-"));
   const project = join(root, "project");
   let canonicalRoot = root;
+  let canonicalProject = project;
   let running: RunningHost | undefined;
   let proxy: ResponseLossProxy | undefined;
   let proxyClient: PythonHostClient | undefined;
@@ -186,6 +200,7 @@ export async function runHostControlBaselineScenario(
   try {
     await mkdir(project);
     canonicalRoot = realpathSync(root);
+    canonicalProject = realpathSync(project);
 
     // 1. Authenticated startup and access control boundaries
     running = await launcher.start({ root });
@@ -194,10 +209,11 @@ export async function runHostControlBaselineScenario(
 
     const handshake = await client.handshake("electron-main", "loom-baseline");
     assert.equal(handshake.protocolVersion, 1);
+    assert.ok(handshake.serverPrincipal.length > 0);
     assert.ok(handshake.capabilities.includes("turn.durable-prompt"));
     assert.ok(handshake.capabilities.includes("sessions.history-window"));
 
-    await assert.rejects(client.handshake("plugin"), hasGrpcCode(7));
+    await assert.rejects(client.handshake("plugin"), hasGrpcCode(GRPC_STATUS.PERMISSION_DENIED));
 
     unauthorizedClient = new PythonHostClient({
       ...running.options,
@@ -206,7 +222,7 @@ export async function runHostControlBaselineScenario(
     await unauthorizedClient.connect();
     await assert.rejects(
       unauthorizedClient.createSession(project, "unauthorized"),
-      hasGrpcCode(16),
+      hasGrpcCode(GRPC_STATUS.UNAUTHENTICATED),
     );
     unauthorizedClient.close();
     unauthorizedClient = undefined;
@@ -223,15 +239,25 @@ export async function runHostControlBaselineScenario(
     await proxyClient.handshake("electron-main", "loom-baseline-proxy");
 
     const responseDropped = proxy.armDropNextServerResponse();
-    await assert.rejects(
-      proxyClient.createSession(project, "baseline response loss", "baseline-session-key"),
-      (error) => typeof error === "object" && error !== null && "code" in error,
+    try {
+      await assert.rejects(
+        proxyClient.createSession(project, "baseline response loss", "baseline-session-key"),
+        (error) => typeof error === "object" && error !== null && "code" in error,
+      );
+      await responseDropped;
+    } finally {
+      proxyClient.close();
+      proxyClient = undefined;
+      await proxy.close();
+      proxy = undefined;
+    }
+
+    const preRetrySessions = await client.listSessions();
+    const committedMatches = preRetrySessions.sessions.filter(
+      (item) => item.title === "baseline response loss" && item.projectRoot === canonicalProject,
     );
-    await responseDropped;
-    proxyClient.close();
-    proxyClient = undefined;
-    await proxy.close();
-    proxy = undefined;
+    assert.equal(committedMatches.length, 1);
+    const committedId = committedMatches[0].id;
 
     const retries = await Promise.all(
       Array.from({ length: 4 }, () =>
@@ -239,6 +265,7 @@ export async function runHostControlBaselineScenario(
       ),
     );
     const session = retries[0];
+    assert.equal(session.id, committedId);
     assert.ok(session.id.length > 0);
     assert.equal(session.title, "baseline response loss");
     assert.equal(session.status, "active");
@@ -252,11 +279,11 @@ export async function runHostControlBaselineScenario(
 
     await assert.rejects(
       client.createSession(project, "conflicting title", "baseline-session-key"),
-      hasGrpcCode(6),
+      hasGrpcCode(GRPC_STATUS.ALREADY_EXISTS),
     );
     await assert.rejects(
       client.createSession(root, "baseline response loss", "baseline-session-key"),
-      hasGrpcCode(6),
+      hasGrpcCode(GRPC_STATUS.ALREADY_EXISTS),
     );
 
     const fetched = await client.getSession(session.id);
@@ -270,11 +297,11 @@ export async function runHostControlBaselineScenario(
     // 3. Explicit unsupported ExecuteDesktopRpc negative cases
     await assert.rejects(
       client.executeDesktopRpc("network.configureSystemProxyRelay", {}),
-      hasGrpcCode(12),
+      hasGrpcCode(GRPC_STATUS.UNIMPLEMENTED),
     );
     await assert.rejects(
       client.executeDesktopRpc("nonexistent.desktop.method", {}),
-      hasGrpcCode(12),
+      hasGrpcCode(GRPC_STATUS.UNIMPLEMENTED),
     );
 
     // 4. Clean Host restart, stale-token fencing, and durable recovery
@@ -289,7 +316,10 @@ export async function runHostControlBaselineScenario(
       authToken: oldToken,
     });
     await staleClient.connect();
-    await assert.rejects(staleClient.getSession(session.id), hasGrpcCode(16));
+    await assert.rejects(
+      staleClient.getSession(session.id),
+      hasGrpcCode(GRPC_STATUS.UNAUTHENTICATED),
+    );
     staleClient.close();
     staleClient = undefined;
 
@@ -318,6 +348,7 @@ export async function runHostControlBaselineScenario(
       afterRestartSnapshot.eventRevision,
       "session.renamed",
     );
+    pendingRenameEvent.catch(() => {});
     const renamedSession = await restartedClient.renameSession(
       session.id,
       "baseline recovered title",
@@ -334,7 +365,7 @@ export async function runHostControlBaselineScenario(
 
     return {
       launcher: launcher.name,
-      projectPath: project,
+      projectPath: canonicalProject,
       profileRoot: canonicalRoot,
       session,
       beforeRestartSnapshot,
