@@ -1,3 +1,4 @@
+import { registerCapabilitiesModule } from "./capabilities.js";
 import { registerCredentialsModule } from "./credentials.js";
 import { registerProjectGroupsModule } from "./project-groups.js";
 import { registerProvidersModule } from "./providers.js";
@@ -11,6 +12,7 @@ import { registerWorktreesModule } from "./worktree-sync.js";
 
 /** Domain RPC module registrars active on every default Node Host server startup. */
 export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
+  registerCapabilitiesModule,
   registerSessionLifecycleModule,
   registerProjectGroupsModule,
   registerSettingsNotificationsModule,

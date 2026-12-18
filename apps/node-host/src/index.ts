@@ -50,6 +50,14 @@ export {
 } from "./grpc-server.js";
 export { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
 export {
+  grantCapability,
+  admitPluginTool,
+  registerCapabilitiesModule,
+  revokeCapability,
+  type ProtoCapabilityGrant,
+  type ProtoPluginToolAdmission,
+} from "./capabilities.js";
+export {
   deleteCredential,
   deleteSecret,
   getCredential,
