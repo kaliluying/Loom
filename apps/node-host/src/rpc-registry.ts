@@ -14,12 +14,14 @@ export type DesktopRpcContext = {
   registerStreamAborter: (abortFn: () => void) => () => void;
 };
 
-export type UnaryRpcHandler = (request: unknown) => unknown | Promise<unknown>;
+export type UnaryRpcContext = { signal: AbortSignal };
+export type UnaryRpcHandler = (request: unknown, context?: UnaryRpcContext) => unknown | Promise<unknown>;
 export type ServerStreamRpcHandler = (call: grpc.ServerWritableStream<unknown, unknown>) => void;
 export type DesktopRpcHandler = (
   params: Record<string, unknown>,
   context: DesktopRpcContext,
 ) => unknown | Promise<unknown>;
+export type ToolRpcHandler = (request: unknown, context: DesktopRpcContext, rpc?: UnaryRpcContext) => unknown | Promise<unknown>;
 export type HostControlModule = (
   registry: HostControlRegistry,
   context: DesktopRpcContext,
@@ -52,23 +54,49 @@ export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function wrapUnaryMethod(authToken: string, handler: UnaryRpcHandler): grpc.UntypedHandleCall {
+function wrapUnaryMethod(
+  authToken: string,
+  handler: UnaryRpcHandler,
+  registerAborter: (abortFn: () => void) => () => void = () => () => {},
+): grpc.UntypedHandleCall {
   return (
     call: grpc.ServerUnaryCall<unknown, unknown>,
     callback: grpc.sendUnaryData<unknown>,
   ): void => {
+    let unregisterAborter = () => {};
+    let controller: AbortController | null = null;
+    const abort = () => controller?.abort();
+    const cleanup = () => {
+      unregisterAborter();
+      if (controller) {
+        call.off("cancelled", abort);
+        call.off("close", abort);
+      }
+    };
     try {
       authorizeMetadata(call.metadata, authToken);
-      const outcome = handler(call.request);
+      controller = new AbortController();
+      unregisterAborter = registerAborter(abort);
+      call.once("cancelled", abort);
+      call.once("close", abort);
+      const outcome = handler(call.request, { signal: controller.signal });
       if (isPromiseLike(outcome)) {
         Promise.resolve(outcome).then(
-          (resolved) => callback(null, resolved),
-          (error) => callback(toGrpcServiceError(error)),
+          (resolved) => {
+            cleanup();
+            if (!controller?.signal.aborted) callback(null, resolved);
+          },
+          (error) => {
+            cleanup();
+            if (!controller?.signal.aborted) callback(toGrpcServiceError(error));
+          },
         );
         return;
       }
+      cleanup();
       callback(null, outcome);
     } catch (error) {
+      cleanup();
       callback(toGrpcServiceError(error));
     }
   };
@@ -209,6 +237,7 @@ export class HostControlRegistry {
   private readonly unaryHandlers = new Map<string, UnaryRpcHandler>();
   private readonly serverStreamHandlers = new Map<string, ServerStreamRpcHandler>();
   private readonly desktopHandlers = new Map<string, DesktopRpcHandler>();
+  private readonly toolHandlers = new Map<string, ToolRpcHandler>();
   private readonly capabilities = new Set<string>();
 
   /** Register a typed unary RPC handler on `HostControl`. */
@@ -239,6 +268,19 @@ export class HostControlRegistry {
       throw new Error(`Duplicate ExecuteDesktopRpc method registration: ${normalized}`);
     }
     this.desktopHandlers.set(normalized, handler);
+  }
+
+  registerTool(toolName: string, handler: ToolRpcHandler): void {
+    const normalized = toolName.trim();
+    if (!normalized || this.toolHandlers.has(normalized)) throw new Error("Invalid or duplicate HostControl tool: " + normalized);
+    this.toolHandlers.set(normalized, handler);
+  }
+
+  dispatchTool(toolName: string, request: unknown, context: DesktopRpcContext, rpc?: UnaryRpcContext): unknown | Promise<unknown> {
+    const normalized = toolName.trim();
+    const handler = this.toolHandlers.get(normalized);
+    if (!handler) throw new UnimplementedError("workspace tool is not implemented: " + normalized);
+    return handler(request, context, rpc);
   }
 
   /** Declare an advertised capability surfaced during `Handshake`. */
@@ -283,6 +325,7 @@ export class HostControlRegistry {
   buildServiceImplementation(
     service: grpc.ServiceDefinition,
     authToken: string,
+    registerAborter: (abortFn: () => void) => () => void = () => () => {},
   ): grpc.UntypedServiceImplementation {
     const implementation: grpc.UntypedServiceImplementation = {};
     const matchedUnary = new Set<string>();
@@ -301,7 +344,7 @@ export class HostControlRegistry {
         const unaryHandler = this.unaryHandlers.get(normalized);
         if (unaryHandler) {
           matchedUnary.add(normalized);
-          implementation[key] = wrapUnaryMethod(authToken, unaryHandler);
+          implementation[key] = wrapUnaryMethod(authToken, unaryHandler, registerAborter);
           continue;
         }
       }

@@ -41,7 +41,7 @@ function createRuntime(t) {
   return { runtime, audits, changed: () => changed };
 }
 
-function writePlugin({ id, permissions, agentExtensions, files = {} }) {
+function writePlugin({ id, permissions, agentExtensions, skills = [], files = {} }) {
   const dir = mkdtempSync(join(tmpdir(), "pi-ax-plugin-"));
   writeFileSync(
     join(dir, "manifest.json"),
@@ -52,7 +52,7 @@ function writePlugin({ id, permissions, agentExtensions, files = {} }) {
       version: "0.1.0",
       main: "main.js",
       permissions,
-      contributes: { agentExtensions },
+      contributes: { agentExtensions, skills },
     }),
   );
   writeFileSync(join(dir, "main.js"), "module.exports = {};\n");
@@ -87,6 +87,42 @@ test("contributes.agentExtensions is indexed with the plugin's identity when age
   await runtime.unload("demo.ext");
   assert.deepEqual(runtime.getAgentExtensions(), []);
   assert.equal(changed(), 2, "unload announces the change once");
+});
+
+test("unloading a plugin withdraws skills and agent extensions and releases its host resources", async (t) => {
+  const { runtime, changed } = createRuntime(t);
+  const released = [];
+  runtime.setServices({
+    closePanel: async (pluginId) => released.push(["panel", pluginId]),
+    pluginShortcuts: { releasePlugin: (pluginId) => released.push(["shortcuts", pluginId]) },
+    pluginSockets: { releasePlugin: (pluginId) => released.push(["sockets", pluginId]) },
+  });
+  const dir = writePlugin({
+    id: "demo.cleanup",
+    permissions: ["agent.extension", "agent.prompt.inject"],
+    agentExtensions: ["src/agent.ts"],
+    skills: ["skills/review.md"],
+    files: {
+      "src/agent.ts": "export default function () {}\n",
+      "skills/review.md": "---\nname: Review\ndescription: Review changes\n---\n\nReview the patch.\n",
+    },
+  });
+
+  await runtime.loadFromPath(dir);
+  assert.equal(runtime.getAgentExtensions().length, 1);
+  assert.equal(runtime.getSkills().length, 1);
+  assert.ok(runtime.listLoaded().some((plugin) => plugin.manifest.id === "demo.cleanup"));
+
+  await runtime.unload("demo.cleanup");
+  assert.deepEqual(runtime.getAgentExtensions(), []);
+  assert.deepEqual(runtime.getSkills(), []);
+  assert.equal(runtime.listLoaded().some((plugin) => plugin.manifest.id === "demo.cleanup"), false);
+  assert.deepEqual([...new Set(released.map(([resource, pluginId]) => `${resource}:${pluginId}`))].sort(), [
+    "panel:demo.cleanup",
+    "shortcuts:demo.cleanup",
+    "sockets:demo.cleanup",
+  ]);
+  assert.equal(changed(), 2);
 });
 
 test("without agent.extension the modules are skipped and audited, and missing files are skipped", async (t) => {

@@ -5,7 +5,7 @@ import { AgentSidecar, type TrustedExtensionSidecarBridge } from "./agent-sideca
 import type { SidecarHostLink } from "@loom/host-runtime";
 import { oauthProviderIds, preparePythonHostPrompt } from "./python-host-agent-prompt.ts";
 import { errorCode, grpcToolError } from "./python-host-agent-errors.ts";
-import type { BrowserHost } from "./browser-host.ts";
+import { admittedBrowserTarget, type BrowserHost } from "./browser-host.ts";
 import type { RegisteredAgentExtension, RegisteredPluginTool } from "./plugin-runtime-types.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
 import type {
@@ -661,11 +661,15 @@ export class PythonHostAgent {
                   content: "Browser host is unavailable.",
                 } as T;
               }
-              await active.withLease(() => this.options.client.admitBrowserAction({
+              const browserArgs = args as { url?: unknown; path?: unknown };
+              const target = {
+                url: typeof browserArgs.url === "string" ? browserArgs.url.trim() || undefined : undefined,
+                path: typeof browserArgs.path === "string" ? browserArgs.path.trim() || undefined : undefined,
+              };
+              const admitted = await active.withLease(() => this.options.client.admitBrowserAction({
                 sessionId: input.sessionId,
                 action,
-                url: typeof (args as { url?: unknown }).url === "string" ? (args as { url?: string }).url : undefined,
-                path: typeof (args as { path?: unknown }).path === "string" ? (args as { path?: string }).path : undefined,
+                ...target,
                 turnId: active.admission.turnId,
                 runtimeGeneration: active.admission.runtimeGeneration,
                 owner: active.admission.owner,
@@ -674,15 +678,11 @@ export class PythonHostAgent {
                 idempotencyKey: toolCallId,
                 toolCallId,
               }, signal));
-
               const browserHost = this.options.browserHost;
               let payload: Record<string, unknown> = { ok: true, action };
               switch (action) {
                 case "navigate": {
-                  const state = await browserHost.navigate({
-                    url: (args as { url?: string }).url,
-                    path: (args as { path?: string }).path,
-                  }, input.sessionId);
+                  const state = await browserHost.navigate(admittedBrowserTarget(target, admitted.target), input.sessionId);
                   payload = { ok: true, action, state };
                   break;
                 }

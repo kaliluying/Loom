@@ -91,8 +91,8 @@ def test_parent_cancellation_fences_child_then_requires_cleanup(tmp_path):
             read(store, task)
         with pytest.raises(PermissionError):
             store.commit_task_result(*lease(task), "completed", "late")
-        store.commit_task_result(*lease(task), "cancelled", "", "PARENT_CANCELLED")
         assert store.commit_turn_result({**proposal(turn), "status": "cancelled"})["status"] == "cancelled"
+        assert store.get_task(session["id"], "child")["status"] == "cancelled"
     finally:
         store.close()
 

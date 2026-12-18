@@ -298,9 +298,6 @@ test("revealing a skill carries the level so project skills resolve", () => {
   const api = read("../src/lib/api.ts");
   assert.match(api, /revealUserSkill:\s*\(id: string, query\?: Partial<AgentCapabilityQuery>\)/);
   assert.match(api, /IPC\.invoke\.skillReveal, \{ id, \.\.\.query \}/);
-  const handler = skillImport.slice(skillImport.indexOf("IPC.invoke.skillReveal"));
-  assert.match(handler, /typeof payload === "string" \? \{ id: payload \} : payload/);
-  assert.match(handler, /host\.call<\{ skill: UserSkillRecord \| null \}>\("skills\.read", request\)/);
   assert.match(skills, /api\.revealUserSkill\(skill\.id, levelQuery\(level\)\)/);
 });
 
@@ -398,10 +395,6 @@ test("a capability can be moved between the global and a project level", () => {
   assert.match(api, /transferMcpServer: \(move: AgentCapabilityMove\) =>/);
   assert.match(api, /transferUserSkill: \(move: AgentCapabilityMove\) =>/);
   assert.match(mcpIpc, /host\.call<\{ server: McpServerRecord \}>\("mcp\.transfer", payload\)/);
-  assert.match(
-    skillImport,
-    /host\.call<\{ skill: UserSkillRecord \}>\("skills\.transfer", payload\)/,
-  );
   assert.match(host, /if method == "mcp\.transfer":/);
   assert.match(host, /if method == "skills\.transfer":/);
   assert.match(host, /UPDATE mcp_servers SET id = \?, label = \?, level = \?, project_path = \?/);

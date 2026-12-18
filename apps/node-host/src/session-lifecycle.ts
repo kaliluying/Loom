@@ -12,10 +12,11 @@ import {
   readStringField,
 } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
-import { readSessionRow, rowToProtoSession, type ProtoSession } from "./sessions.js";
-import { readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
+import { type ProtoSession, readSessionRow, rowToProtoSession } from "./sessions.js";
+import { type DbRow, type NodeHostStore, readNumber, readString } from "./store.js";
 import { readWorktreeRow } from "./worktree-git.js";
 import { cleanupDeletedSessionWorktree } from "./worktrees.js";
+import { clearWorkspaceEditRegisters } from "./workspace-mutations.js";
 
 const DEFAULT_SEARCH_LIMIT = 30;
 const MAX_SEARCH_LIMIT = 500;
@@ -263,6 +264,7 @@ export function deleteSession(
     store.writeIdempotentResult(idempotencyKey, requestHash, resultRow, input.sessionId);
     return { artifactPaths: unlinks, worktreeRow: worktree, projectRoot: root, outcome: result };
   });
+  if (mode === "permanent") clearWorkspaceEditRegisters(input.sessionId);
 
   cleanupDeletedSessionWorktree(store, input.sessionId, worktreeRow, projectRoot);
   for (const filePath of artifactPaths) {
@@ -328,7 +330,7 @@ function collectSearchMatches(
        SELECT t.session_id AS session_id,
               COUNT(*) OVER (PARTITION BY t.session_id) AS total,
               tm.message_json AS message_json,
-              ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, tm.sequence ASC) AS rank
+              ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC) AS rank
        FROM turn_messages tm
        JOIN turns t ON t.id = tm.turn_id
        JOIN sessions s ON s.id = t.session_id

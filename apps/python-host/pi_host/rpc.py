@@ -170,7 +170,18 @@ class DesktopRpcMixin:
                 except Exception:
                     self.end_turn_compat(turn["id"], status="aborted")
                     raise
-            return {"turnId": turn["id"]}
+            return {
+                "found": True,
+                "turnId": turn["id"],
+                "sessionId": session_id,
+                "taskId": turn["task_id"],
+                "runtimeGeneration": turn["runtime_generation"],
+                "owner": turn["owner"],
+                "leaseToken": turn["lease_token"],
+                "leaseExpiresAtMs": turn["lease_expires_at_ms"],
+                "status": turn["status"],
+                "queuePosition": turn["queue_position"],
+            }
 
         if method == "session.endTurn":
             return self.end_turn_compat(
@@ -349,6 +360,8 @@ class DesktopRpcMixin:
             if not session_id or len(session_id) > 256 or len(title) > 256:
                 raise ValueError("invalid imported session identity")
             normalized = [self._validate_turn_message(message) for message in messages]
+            if len({message["id"] for message in normalized}) != len(normalized):
+                raise ValueError("duplicate message id")
             mode = str(summary.get("mode") or "agent")
             if mode not in {"agent", "plan", "goal"}:
                 mode = "agent"
@@ -447,6 +460,8 @@ class DesktopRpcMixin:
             if not target_id:
                 raise ValueError("message id is required")
             with self._lock, self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
+                before = self._session_messages(session_id)
                 row = self._message_row(session_id, target_id)
                 if row is None:
                     return {"deleted": False} if method == "session.deleteMessage" else {"retracted": False}
@@ -454,6 +469,7 @@ class DesktopRpcMixin:
                     "DELETE FROM turn_messages WHERE turn_id = ? AND sequence = ?",
                     (row["turn_id"], row["sequence"]),
                 )
+                self._invalidate_session_compactions(session_id, before, self._session_messages(session_id))
                 return {"deleted": True} if method == "session.deleteMessage" else {"retracted": True}
 
         if method == "session.truncateFrom":
@@ -491,6 +507,7 @@ class DesktopRpcMixin:
             if not session_id or (method != "session.saveActiveRevision" and not root_user_id):
                 raise ValueError("sessionId and rootUserId are required")
             with self._lock, self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
                 self.get_session(session_id)
                 if method == "session.listRevisions":
                     rows = self._connection.execute(
@@ -500,6 +517,139 @@ class DesktopRpcMixin:
                         (session_id, root_user_id),
                     ).fetchall()
                     return {"revisions": [dict(row) for row in rows]}
+                if method == "session.activateRevision":
+                    current = self._session_messages(session_id)
+                    index = params.get("revisionIndex", 1)
+                    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+                        raise ValueError("revisionIndex must be a non-negative integer")
+                    target_row = self._message_revision(session_id, root_user_id, index)
+                    target_messages = [self._validate_turn_message(message) for message in json.loads(target_row["messages_json"])]
+                    if not any(
+                        message.get("role") == "user"
+                        and (message.get("id") == root_user_id or message.get("revisionRootId") == root_user_id)
+                        for message in target_messages
+                    ):
+                        raise ValueError("revision root is missing from selected history")
+                    current_root = next(
+                        (
+                            message for message in current
+                            if message.get("role") == "user"
+                            and (
+                                message.get("id") == root_user_id
+                                or message.get("revisionRootId") == root_user_id
+                            )
+                        ),
+                        None,
+                    )
+                    if current_root is not None:
+                        raw_active = current_root.get("activeRevision")
+                        active_index = (
+                            raw_active
+                            if isinstance(raw_active, int) and not isinstance(raw_active, bool) and raw_active > 0
+                            else 0
+                        )
+                        revision_rows = self._connection.execute(
+                            "SELECT revision_index, is_active FROM message_revisions "
+                            "WHERE session_id = ? AND root_user_id = ? ORDER BY revision_index ASC",
+                            (session_id, root_user_id),
+                        ).fetchall()
+                        current_revision = next(
+                            (
+                                row for row in revision_rows
+                                if active_index > 0 and row["revision_index"] == active_index
+                            ),
+                            None,
+                        )
+                        if current_revision is None and active_index <= 0:
+                            current_revision = next(
+                                (row for row in revision_rows if row["is_active"]),
+                                None,
+                            )
+                        if current_revision is not None:
+                            self._connection.execute(
+                                """UPDATE message_revisions
+                                   SET messages_json = ?, message_count = ?
+                                   WHERE session_id = ? AND root_user_id = ? AND revision_index = ?""",
+                                (
+                                    self._json(current),
+                                    len(current),
+                                    session_id,
+                                    root_user_id,
+                                    current_revision["revision_index"],
+                                ),
+                            )
+                        else:
+                            next_index = self._connection.execute(
+                                "SELECT COALESCE(MAX(revision_index), 0) + 1 "
+                                "FROM message_revisions WHERE session_id = ? AND root_user_id = ?",
+                                (session_id, root_user_id),
+                            ).fetchone()[0]
+                            self._connection.execute(
+                                """INSERT INTO message_revisions(
+                                   id, session_id, root_user_id, revision_index, is_active,
+                                   messages_json, message_count, created_at
+                                ) VALUES (?, ?, ?, ?, 0, ?, ?, ?)""",
+                                (
+                                    self._id("revision"),
+                                    session_id,
+                                    root_user_id,
+                                    next_index,
+                                    self._json(current),
+                                    len(current),
+                                    self._now_ms(),
+                                ),
+                            )
+                    row = self._message_revision(session_id, root_user_id, index)
+                    messages = [
+                        self._validate_turn_message(message)
+                        for message in json.loads(row["messages_json"])
+                    ]
+                    current_root_index = next(
+                        (i for i, message in enumerate(current)
+                         if message.get("role") == "user" and (
+                             message.get("id") == root_user_id
+                             or message.get("revisionRootId") == root_user_id
+                         )),
+                        len(current),
+                    )
+                    selected_root_index = next(
+                        (i for i, message in enumerate(messages)
+                         if message.get("role") == "user" and (
+                             message.get("id") == root_user_id
+                             or message.get("revisionRootId") == root_user_id
+                         )),
+                        len(messages),
+                    )
+                    if selected_root_index == len(messages):
+                        raise ValueError("revision root is missing from selected history")
+                    messages = current[:current_root_index] + messages[selected_root_index:]
+                    active_index = 0
+                    if current_root is not None:
+                        raw_active = current_root.get("activeRevision")
+                        if isinstance(raw_active, int) and not isinstance(raw_active, bool) and raw_active > 0:
+                            active_index = raw_active
+                    if active_index <= 0:
+                        active_row = self._connection.execute(
+                            "SELECT revision_index FROM message_revisions "
+                            "WHERE session_id = ? AND root_user_id = ? AND is_active = 1 LIMIT 1",
+                            (session_id, root_user_id),
+                        ).fetchone()
+                        if active_row is not None:
+                            active_index = int(active_row["revision_index"])
+                    if active_index == index:
+                        messages = [self._validate_turn_message(message) for message in current]
+                    self._connection.execute(
+                        "UPDATE message_revisions SET is_active = 0 "
+                        "WHERE session_id = ? AND root_user_id = ?",
+                        (session_id, root_user_id),
+                    )
+                    self._connection.execute(
+                        "UPDATE message_revisions SET is_active = 1 "
+                        "WHERE session_id = ? AND root_user_id = ? AND revision_index = ?",
+                        (session_id, root_user_id, index),
+                    )
+                    self._rewrite_session_messages_locked(session_id, messages)
+                    return {"messages": messages}
                 if method == "session.saveActiveRevision":
                     current = self._session_messages(session_id)
                     root = next((m.get("id") for m in current if m.get("role") == "user"), "")
@@ -512,6 +662,12 @@ class DesktopRpcMixin:
                     if not isinstance(messages, list):
                         raise ValueError("messages must be an array")
                     messages = [self._validate_turn_message(message) for message in messages]
+                    if not any(
+                        message.get("role") == "user"
+                        and (message.get("id") == root_user_id or message.get("revisionRootId") == root_user_id)
+                        for message in messages
+                    ):
+                        raise ValueError("revision root is missing from snapshot")
                     current = self._connection.execute(
                         """SELECT COALESCE(MAX(revision_index), 0) + 1
                            FROM message_revisions WHERE session_id = ? AND root_user_id = ?""",
@@ -535,7 +691,7 @@ class DesktopRpcMixin:
                 index = int(params.get("revisionIndex", 1))
                 row = self._message_revision(session_id, root_user_id, index)
                 messages = json.loads(row["messages_json"])
-            self._rewrite_session_messages(session_id, messages)
+            self._rewrite_session_messages_locked(session_id, messages)
             return {"messages": messages}
 
         if method == "scheduled.import":
@@ -726,17 +882,112 @@ class DesktopRpcMixin:
 
         if method == "session.fork":
             source_id = str(params.get("id") or params.get("sessionId") or "")
-            source = self.get_session(source_id)
-            fork = self.create_session(source["project_root"], str(params.get("title") or f"Fork of {source['title']}"))
-            messages = self._session_messages(source_id)
-            through = str(params.get("throughMessageId") or "")
-            if through:
-                index = next((i for i, message in enumerate(messages) if message.get("id") == through), -1)
-                if index < 0:
-                    raise KeyError("message not found")
-                messages = messages[: index + 1]
-            self._rewrite_session_messages(fork["id"], messages)
-            created = self.get_session(fork["id"])
+            with self._lock, self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
+                source = self.get_session(source_id)
+                history = self._session_message_rows(source_id)
+                messages = [message for message, _ in history]
+                through = str(params.get("throughMessageId") or "")
+                anchor_index = -1
+                if through:
+                    anchor_index = next((i for i, message in enumerate(messages) if message.get("id") == through), -1)
+                    if anchor_index < 0:
+                        raise KeyError("message not found")
+                    anchor = messages[anchor_index]
+                    if anchor.get("role") != "assistant" or anchor.get("status") not in (None, "complete"):
+                        raise RuntimeError("CONFLICT")
+                    messages = messages[: anchor_index + 1]
+                running = self._connection.execute(
+                    "SELECT id FROM turns WHERE session_id = ? AND status IN ('running', 'cancellation_requested') LIMIT 1",
+                    (source_id,),
+                ).fetchone()
+                blocked = self._connection.execute(
+                    """SELECT 1 WHERE
+                       EXISTS (SELECT 1 FROM turns WHERE session_id = ? AND status = 'queued') OR
+                       EXISTS (SELECT 1 FROM turn_queue WHERE session_id = ?) OR
+                       EXISTS (SELECT 1 FROM plan_approvals WHERE session_id = ?
+                         AND (status = 'pending' OR execution_state IN ('queued', 'running')))""",
+                    (source_id, source_id, source_id),
+                ).fetchone()
+                if blocked or (running and (not through or any(turn_id == running["id"] for _, turn_id in history[: anchor_index + 1]))):
+                    raise RuntimeError("CONFLICT")
+                title = str(params.get("title") or f"Fork of {source['title']}")
+                if len(title) > 256:
+                    raise ValueError("session title must not exceed 256 characters")
+                project_root = str(source["project_root"] or "")
+                if project_root:
+                    project_root = str(self.canonical_project_root(project_root))
+                configuration = json.loads(source["configuration_json"] or "{}")
+                inherited = {key: configuration[key] for key in ("providerId", "modelId", "thinkingLevel", "fastMode") if key in configuration}
+                session_id = self._id("sess")
+                now = self._now_ms()
+                self._connection.execute(
+                    """INSERT INTO sessions(id, project_root, title, status, mode, permission_mode, created_at_ms, updated_at_ms)
+                       VALUES (?, ?, ?, 'active', ?, ?, ?, ?)""",
+                    (session_id, project_root, title, source["mode"], source["permission_mode"], now, now),
+                )
+                if inherited:
+                    self._connection.execute(
+                        "INSERT INTO kv(ns, key, value_json, updated_at) VALUES ('session_meta', ?, ?, ?)",
+                        (session_id, self._json(inherited), now),
+                    )
+                self._append_event("session.created", session_id, {"projectRoot": project_root, "title": title, "isolated": False})
+                message_ids = {message["id"]: self._id("msg") for message in messages}
+                tool_call_ids: dict[str, str] = {}
+
+                def collect_tool_calls(value: Any) -> None:
+                    if isinstance(value, list):
+                        for item in value:
+                            collect_tool_calls(item)
+                    elif isinstance(value, dict):
+                        if value.get("type") == "toolCall" and isinstance(value.get("id"), str):
+                            tool_call_ids.setdefault(value["id"], self._id("call"))
+                        for child in value.values():
+                            collect_tool_calls(child)
+
+                def remap(value: Any) -> Any:
+                    if isinstance(value, list):
+                        return [remap(item) for item in value]
+                    if isinstance(value, dict):
+                        result: dict[str, Any] = {}
+                        for key, child in value.items():
+                            if key in {"toolCallId", "tool_call_id"} and isinstance(child, str):
+                                result[key] = tool_call_ids.get(child, child)
+                            elif key in {"revisionRootId", "messageId", "throughMessageId", "firstKeptMessageId"} and isinstance(child, str):
+                                result[key] = message_ids.get(child, child)
+                            elif key == "id" and value.get("type") == "toolCall" and isinstance(child, str):
+                                result[key] = tool_call_ids.get(child, child)
+                            else:
+                                result[key] = remap(child)
+                        return result
+                    return value
+
+                for message in messages:
+                    collect_tool_calls(message)
+                copied = [{**remap(message), "id": message_ids[message["id"]]} for message in messages]
+                self._rewrite_session_messages_locked(session_id, copied)
+                checkpoints = self._connection.execute(
+                    "SELECT * FROM session_compactions WHERE session_id = ? ORDER BY sequence", (source_id,)
+                ).fetchall()
+                sequence = 0
+                for checkpoint in checkpoints:
+                    through_id = checkpoint["through_message_id"]
+                    if through_id not in message_ids:
+                        continue
+                    tail = json.loads(checkpoint["retained_tail_json"] or "[]")
+                    tail = [remap(item) for item in tail if isinstance(item, dict) and item.get("id") in message_ids]
+                    self._connection.execute(
+                        """INSERT INTO session_compactions(id, session_id, summary, first_kept_message_id, through_message_id,
+                           tokens_before, usage_json, retained_tail_json, details_json, provider_id, model_id, created_at_ms, sequence)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (self._id("compact"), session_id, checkpoint["summary"],
+                         message_ids.get(checkpoint["first_kept_message_id"]), message_ids[through_id],
+                         checkpoint["tokens_before"], checkpoint["usage_json"],
+                         self._json(tail) if checkpoint["retained_tail_json"] is not None else None, checkpoint["details_json"],
+                         checkpoint["provider_id"], checkpoint["model_id"], checkpoint["created_at_ms"], sequence),
+                    )
+                    sequence += 1
+                created = self.get_session(session_id)
             return {"session": {
                 "id": created["id"],
                 "title": created["title"],
@@ -746,7 +997,7 @@ class DesktopRpcMixin:
                 "permissionMode": created["permission_mode"],
                 "createdAt": datetime.fromtimestamp(created["created_at_ms"] / 1000, timezone.utc).isoformat(),
                 "updatedAt": datetime.fromtimestamp(created["updated_at_ms"] / 1000, timezone.utc).isoformat(),
-                "messages": messages,
+                "messages": copied,
             }}
 
         raise NotImplementedError(f"desktop RPC is not implemented: {method}")

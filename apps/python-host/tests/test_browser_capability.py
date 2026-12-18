@@ -33,6 +33,8 @@ def test_browser_capabilities_independent(store: HostStore, tmp_path: Path):
     assert admit_nav["admitted"] is True
     assert admit_nav["action"] == "navigate"
     assert admit_nav["requiredCapability"] == "browser.open"
+    with pytest.raises(PermissionError, match="TURN_LEASE"):
+        store.admit_browser_action(session_id, "navigate", url="http://127.0.0.1:8080/index.html", principal="agent-runtime")
 
     with pytest.raises(PermissionError, match="capability browser.inspect not granted"):
         store.admit_browser_action(session_id, "snapshot")
@@ -51,6 +53,7 @@ def test_browser_url_and_file_boundaries(store: HostStore, tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
     (project / "local.html").write_text("<h1>Local Page</h1>", encoding="utf-8")
+    (project / ".env").write_text("fixture-secret", encoding="utf-8")
     outside_file = tmp_path / "secret.txt"
     outside_file.write_text("secret outside", encoding="utf-8")
 
@@ -79,8 +82,15 @@ def test_browser_url_and_file_boundaries(store: HostStore, tmp_path: Path):
 
     # Local file inside project workspace is allowed
     admit_local = store.admit_browser_action(session_id, "navigate", path="local.html")
+    with pytest.raises(ValueError, match="exactly one"):
+        store.admit_browser_action(session_id, "navigate", url="http://127.0.0.1:8080/index.html", path=".env")
     assert admit_local["admitted"] is True
-    assert admit_local["target"] == "local.html"
+    assert admit_local["target"] == (project / "local.html").resolve().as_uri()
+
+    with pytest.raises(PermissionError, match="sensitive file targets"):
+        store.admit_browser_action(session_id, "navigate", path=".env")
+    with pytest.raises(PermissionError, match="sensitive file targets"):
+        store.admit_browser_action(session_id, "navigate", url=f"file://{project / '.env'}")
 
 
 def test_browser_audit_and_idempotency(store: HostStore, tmp_path: Path):

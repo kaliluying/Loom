@@ -1,18 +1,75 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "node:module";
 import test from "node:test";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { PythonHostClient } = await import("../electron/main/python-host-client.ts");
 const { BrowserHost } = await import("../electron/main/browser-host.ts");
+const { PythonHostAgent } = await import("../electron/main/python-host-agent.ts");
+
+test("PythonHostAgent relays admitted local Browser targets and preserves HTTP queries", async () => {
+  const sessionId = "browser-relay-session";
+  const admission = { turnId: "browser-relay-turn", runtimeGeneration: 1, owner: "electron-main", leaseToken: "fixture" };
+  const canonicalTarget = "file:///workspace/canonical/page%20%231.html";
+  const navigations = [];
+  let deny = false;
+  let returnedTarget = canonicalTarget;
+  const agent = new PythonHostAgent({
+    client: {
+      admitBrowserAction: async () => {
+        if (deny) throw Object.assign(new Error("denied"), { code: 7 });
+        return { admitted: true, action: "navigate", target: returnedTarget, requiredCapability: "browser.open" };
+      },
+    },
+    browserHost: {
+      navigate: async (target, id) => {
+        navigations.push({ target, sessionId: id });
+        return { url: target.url };
+      },
+    },
+  });
+  agent.activeTurns.set(sessionId, {
+    admission, tasks: new Map(), toolAborts: new Map(), abort: new AbortController(),
+    withLease: async (operation) => operation(), fail() {},
+  });
+  const bridge = agent.createHostLink(
+    { sessionId, projectPath: "/workspace" }, { projectRoot: "/workspace" }, admission,
+  );
+  const execute = (args) => bridge.call("tools.execute", {
+    sessionId, turnId: admission.turnId, toolCallId: `relay-${navigations.length}`,
+    toolName: "Browser", args: { action: "navigate", ...args },
+  });
+  try {
+    for (const args of [{ path: "page #1.html" }, { url: "file:///workspace/alias.html" }, { url: "FiLe:///workspace/alias.html" }]) {
+      assert.equal((await execute(args)).ok, true);
+      assert.deepEqual(navigations.at(-1), { target: { url: canonicalTarget }, sessionId });
+    }
+    const remoteUrl = "https://example.test/page?q=keep#part";
+    returnedTarget = "https://example.test/page";
+    assert.equal((await execute({ url: remoteUrl })).ok, true);
+    assert.equal(navigations.at(-1).target.url, remoteUrl);
+    const count = navigations.length;
+    deny = true;
+    const denied = await execute({ path: "denied.html" });
+    assert.equal(denied.ok, false);
+    assert.equal(denied.denied, true);
+    assert.equal(navigations.length, count);
+    deny = false;
+    returnedTarget = "relative.html";
+    assert.equal((await execute({ path: "page.html" })).ok, false);
+    assert.equal(navigations.length, count);
+  } finally {
+    await agent.dispose();
+  }
+});
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const pythonBin = join(repoRoot, "apps/python-host/.venv/bin/python");
@@ -249,7 +306,7 @@ test("Python Host browser capability, admission, boundary checks, and lifecycle 
     path: "index.html",
   });
   assert.equal(localAdmission.admitted, true);
-  assert.equal(localAdmission.target, "index.html");
+  assert.equal(localAdmission.target, pathToFileURL(await realpath(join(projectRoot, "index.html"))).href);
 
   // 6. Deny: Inspect without browser.inspect capability
   await assert.rejects(

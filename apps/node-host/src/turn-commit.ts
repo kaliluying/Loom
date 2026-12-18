@@ -11,10 +11,10 @@ import {
 } from "./json.js";
 import { sha256Hex } from "./path-safety.js";
 import { isPlainRecord } from "./rpc-fields.js";
-import type { NodeHostStore } from "./store.js";
+import { type NodeHostStore, readNumber, readString } from "./store.js";
 import {
-  collaborationSettleLocked,
   type CommittedOutcome,
+  collaborationSettleLocked,
   formatTurnResultProto,
   type ProtoTurnResult,
   readTurnRow,
@@ -169,12 +169,23 @@ export function commitTurnResult(
       return { ok: false, error: leaseCheck.error };
     }
 
-    const activeTask = store.queryOne(
-      "SELECT 1 AS present FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested') LIMIT 1",
+    const activeTasks = store.queryAll(
+      "SELECT id, parent_tool_call_id, runtime_generation, status FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
       proposal.turnId,
     );
-    if (activeTask) {
+    if (activeTasks.length && (proposal.status !== "cancelled" || row.status !== "cancellation_requested" ||
+        activeTasks.some((task) => readString(task, "status") !== "cancellation_requested"))) {
       throw new FailedPreconditionError("TASKS_ACTIVE");
+    }
+
+    const now = nowMs ?? store.nowMs();
+    for (const task of activeTasks) {
+      const taskId = readString(task, "id");
+      store.db.prepare("UPDATE tasks SET status = 'cancelled', error_code = 'PARENT_CANCELLED' WHERE id = ?").run(taskId);
+      store.appendEvent("task.cancelled", row.sessionId, {
+        taskId, turnId: row.id, parentToolCallId: readString(task, "parent_tool_call_id"),
+        status: "cancelled", runtimeGeneration: readNumber(task, "runtime_generation"),
+      });
     }
 
     const rowUsage = parseStoredJsonObject(row.usageJson);
@@ -188,7 +199,6 @@ export function commitTurnResult(
       finalUsage = mergeUsage(rowUsage, normalized.usage);
     }
 
-    const now = nowMs ?? store.nowMs();
     for (const msg of normalized.messages) {
       upsertTurnMessage(store, proposal.turnId, msg);
     }

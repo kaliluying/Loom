@@ -1,4 +1,5 @@
 import { app, dialog, shell } from "electron";
+import { resolve } from "node:path";
 import { importSkillFolders, readLastSkillImportDirectory, writeLastSkillImportDirectory } from "../skill-folder-import";
 import { ErrorCodes, IPC, type ActivationScope, type AgentCapabilityMove, type AgentCapabilityQuery, type BuiltinSkillRecord, type UserSkillRecord, type UserSubagentRecord } from "@loom/shared";
 import { loadSubagentDefinitions, type UserSubagentDocument } from "@loom/agent-runtime";
@@ -31,6 +32,59 @@ export type SkillsIpcDependencies = {
   fetchSkillMarketDocument: (entry: { id: string; name: string; url: string }) => Promise<SkillMarketDocument>;
   logger: Pick<Logger, "app">;
 };
+
+function skillQuery(value: unknown): Partial<AgentCapabilityQuery> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("invalid skill query");
+  }
+  const query = value as Record<string, unknown>;
+  if (Object.keys(query).some((key) => key !== "level" && key !== "projectPath")) {
+    throw new Error("invalid skill query fields");
+  }
+  if (query.level !== undefined && query.level !== "global" && query.level !== "project") {
+    throw new Error("invalid skill level");
+  }
+  if (query.projectPath !== undefined && (typeof query.projectPath !== "string" || !query.projectPath.trim())) {
+    throw new Error("invalid skill project path");
+  }
+  return query as Partial<AgentCapabilityQuery>;
+}
+
+async function scopedSkillQuery(
+  value: unknown,
+  optionalWorkspaceRoot: () => Promise<string | null>,
+  stripWinLongPrefix: (path: string) => string,
+  host: HostProcess | null,
+): Promise<Partial<AgentCapabilityQuery>> {
+  const query = skillQuery(value);
+  if (query.level !== "project" && query.projectPath === undefined) {
+    return query;
+  }
+  const workspace = await optionalWorkspaceRoot();
+  const selected = query.projectPath ?? workspace;
+  if (!selected) throw new Error("project skills require an active workspace or known project");
+  const selectedPath = resolve(stripWinLongPrefix(selected));
+  if (!workspace || selectedPath !== resolve(stripWinLongPrefix(workspace))) {
+    if (!host) throw new Error("host unavailable");
+    const { projects } = await host.call<{ projects: { path: string }[] }>("projects.list");
+    if (!projects.some((project) => resolve(stripWinLongPrefix(project.path)) === selectedPath)) {
+      throw new Error("project skill path must match the active workspace or a known project");
+    }
+  }
+  return { ...query, projectPath: selectedPath };
+}
+
+async function scopedSkillPayload(
+  value: unknown,
+  optionalWorkspaceRoot: () => Promise<string | null>,
+  stripWinLongPrefix: (path: string) => string,
+  host: HostProcess | null,
+): Promise<Record<string, unknown>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid skill payload");
+  const payload = value as Record<string, unknown>;
+  const scope = await scopedSkillQuery({ level: payload.level, projectPath: payload.projectPath }, optionalWorkspaceRoot, stripWinLongPrefix, host);
+  return { ...payload, ...scope };
+}
 
 /** Register user-owned skill and subagent definition channels. */
 export function registerSkillsIpc({
@@ -146,9 +200,17 @@ export function registerSkillsIpc({
 
 // --- Skills the user owns -------------------------------------------------
 
+  const scopedSkillReference = async (value: unknown) => {
+    const request = typeof value === "string" ? { id: value } : value;
+    if (!request || typeof request !== "object" || Array.isArray(request)) throw new Error("invalid skill reference");
+    const { id, ...query } = request as Record<string, unknown>;
+    if (typeof id !== "string" || !id.trim()) throw new Error("skill id is required");
+    return { ...await scopedSkillQuery(query, optionalWorkspaceRoot, stripWinLongPrefix, host), id };
+  };
+
   handle(IPC.invoke.skillList, async (query: Partial<AgentCapabilityQuery> = {}) => {
     if (!host) throw new Error("host unavailable");
-    return host.call("skills.list", query);
+    return host.call("skills.list", await scopedSkillQuery(query, optionalWorkspaceRoot, stripWinLongPrefix, host));
   });
 
   handle(IPC.invoke.skillBuiltinList, async () => {
@@ -185,7 +247,7 @@ export function registerSkillsIpc({
 
   handle(IPC.invoke.skillCreate, async (skill: Record<string, unknown>) => {
     if (!host) throw new Error("host unavailable");
-    const res = await host.call("skills.create", { skill });
+    const res = await host.call("skills.create", { skill: await scopedSkillPayload(skill, optionalWorkspaceRoot, stripWinLongPrefix, host) });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
     return res;
   });
@@ -215,9 +277,10 @@ export function registerSkillsIpc({
           ...(lastDirectory ? { defaultPath: lastDirectory } : {}),
         });
         if (picked.canceled || !picked.filePaths.length) return { canceled: true };
+        const scoped = await scopedSkillQuery(rest, optionalWorkspaceRoot, stripWinLongPrefix, currentHost);
         const { lastImportedPath, ...result } = await importSkillFolders<UserSkillRecord>(
           picked.filePaths,
-          { ...(mode ? { mode } : {}), ...rest },
+          { ...(mode ? { mode } : {}), ...scoped },
           (params) => currentHost.call<{ skill: UserSkillRecord }>("skills.import", params),
         );
         if (lastImportedPath) {
@@ -239,10 +302,11 @@ export function registerSkillsIpc({
         filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
       });
       if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+      const scoped = await scopedSkillQuery(rest, optionalWorkspaceRoot, stripWinLongPrefix, currentHost);
       const res = await currentHost.call("skills.import", {
         path: picked.filePaths[0],
         ...(mode ? { mode } : {}),
-        ...rest,
+        ...scoped,
       });
       sendToRenderer(IPC.event.pluginChanged, { reason: "skill" });
       return res;
@@ -254,7 +318,8 @@ export function registerSkillsIpc({
     async (payload: { id: string } & Record<string, unknown>) => {
       if (!host) throw new Error("host unavailable");
       const { id, ...skill } = payload;
-      const res = await host.call("skills.update", { id, skill });
+      if (typeof id !== "string" || !id.trim()) throw new Error("skill id is required");
+      const res = await host.call("skills.update", { id, skill: await scopedSkillPayload(skill, optionalWorkspaceRoot, stripWinLongPrefix, host) });
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
       return res;
     },
@@ -262,10 +327,9 @@ export function registerSkillsIpc({
 
   handle(
     IPC.invoke.skillRead,
-    async (payload: string | ({ id: string } & Partial<AgentCapabilityQuery>)) => {
+    async (payload: unknown) => {
       if (!host) throw new Error("host unavailable");
-      const request = typeof payload === "string" ? { id: payload } : payload;
-      return host.call("skills.read", request);
+      return host.call("skills.read", await scopedSkillReference(payload));
     },
   );
 
@@ -273,8 +337,7 @@ export function registerSkillsIpc({
     IPC.invoke.skillRemove,
     async (payload: string | ({ id: string } & Partial<AgentCapabilityQuery>)) => {
       if (!host) throw new Error("host unavailable");
-      const request = typeof payload === "string" ? { id: payload } : payload;
-      const res = await host.call("skills.remove", request);
+      const res = await host.call("skills.remove", await scopedSkillReference(payload));
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
       return res;
     },
@@ -284,7 +347,9 @@ export function registerSkillsIpc({
     IPC.invoke.skillSetEnabled,
     async (payload: { id: string; enabled: boolean } & Partial<AgentCapabilityQuery>) => {
       if (!host) throw new Error("host unavailable");
-      const res = await host.call("skills.setEnabled", payload);
+      if (!payload || typeof payload.enabled !== "boolean") throw new Error("invalid skill activation request");
+      const { enabled, ...reference } = payload;
+      const res = await host.call("skills.setEnabled", { ...await scopedSkillReference(reference), enabled });
       sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
       return res;
     },
@@ -308,7 +373,13 @@ export function registerSkillsIpc({
    */
   handle(IPC.invoke.skillTransfer, async (payload: AgentCapabilityMove) => {
     if (!host) throw new Error("host unavailable");
-    const res = await host.call<{ skill: UserSkillRecord }>("skills.transfer", payload);
+    const { id, from, to } = payload;
+    if (typeof id !== "string" || !id.trim()) throw new Error("skill id is required");
+    const res = await host.call<{ skill: UserSkillRecord }>("skills.transfer", {
+      id,
+      from: await scopedSkillQuery(from, optionalWorkspaceRoot, stripWinLongPrefix, host),
+      to: await scopedSkillQuery(to, optionalWorkspaceRoot, stripWinLongPrefix, host),
+    });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "skill" });
     return res;
   });
@@ -322,8 +393,7 @@ export function registerSkillsIpc({
     IPC.invoke.skillReveal,
     async (payload: string | ({ id: string } & Partial<AgentCapabilityQuery>)) => {
       if (!host) throw new Error("host unavailable");
-      const request = typeof payload === "string" ? { id: payload } : payload;
-      const res = await host.call<{ skill: UserSkillRecord | null }>("skills.read", request);
+      const res = await host.call<{ skill: UserSkillRecord | null }>("skills.read", await scopedSkillReference(payload));
       const path = res.skill?.path;
       if (!path) throw new Error("skill not found");
       shell.showItemInFolder(stripWinLongPrefix(path));
@@ -333,8 +403,15 @@ export function registerSkillsIpc({
 
   // --- Subagents the user owns ----------------------------------------------
 
-  handle(IPC.invoke.subagentList, async () => {
+  handle(IPC.invoke.subagentList, async (query: unknown = {}) => {
     if (!host) throw new Error("host unavailable");
+    if (!query || typeof query !== "object" || Array.isArray(query)) {
+      throw new Error("invalid custom agent query");
+    }
+    const fields = query as Record<string, unknown>;
+    if (Object.keys(fields).some((key) => key !== "level") || (fields.level !== undefined && fields.level !== "global")) {
+      throw new Error("custom agents are global only");
+    }
     return host.call("agents.list");
   });
 

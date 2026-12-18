@@ -9,11 +9,11 @@ import {
 import type { HostControlModule } from "./rpc-registry.js";
 import { ensureActiveSession } from "./sessions.js";
 import {
+  type DbRow,
+  type NodeHostStore,
   readNullableString,
   readNumber,
   readString,
-  type DbRow,
-  type NodeHostStore,
 } from "./store.js";
 import { commitTurnResult, getTurn } from "./turn-commit.js";
 import {
@@ -23,6 +23,7 @@ import {
   interruptTurnAndTasksLocked,
   nextTurnCreatedAtLocked,
   type ProtoTurnAdmission,
+  renewTurnLease,
   TURN_LEASE_DURATION_MS,
 } from "./turn-leases.js";
 import {
@@ -287,6 +288,20 @@ export const registerTurnsModule: HostControlModule = (registry, context) => {
       sessionMessageId: readStringField(request, "sessionMessageId"),
     });
   });
+
+  for (const [method, eventType] of [
+    ["RenewTurnLease", "turn.lease_renewed"],
+    ["ReconnectTurn", "turn.reconnected"],
+  ] as const) {
+    registry.registerUnary(method, (request) => renewTurnLease(store, {
+      turnId: readStringField(request, "turnId"),
+      sessionId: readStringField(request, "sessionId"),
+      taskId: readStringField(request, "taskId"),
+      runtimeGeneration: readNumberField(request, "runtimeGeneration", 0),
+      owner: readStringField(request, "owner"),
+      leaseToken: readStringField(request, "leaseToken"),
+    }, eventType));
+  }
 
   registry.registerUnary("CommitTurnResult", (request) => {
     const messages = readStringArrayField(request, "messagesJson").map((raw) =>

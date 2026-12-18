@@ -60,21 +60,52 @@ class TurnMessageMixin:
             totals["turnCount"] += 1
         return {"bucket": bucket, "items": list(grouped.values()), "totals": totals}
 
-    def append_compaction(self, session_id: str, compaction: dict[str, Any]) -> dict[str, Any]:
-        compaction_id = str(compaction.get("id") or "").strip()
-        summary = str(compaction.get("summary") or "").strip()
-        through_msg_id = str(compaction.get("throughMessageId") or compaction.get("through_message_id") or "").strip()
-        tokens_before = compaction.get("tokensBefore") if compaction.get("tokensBefore") is not None else compaction.get("tokens_before")
-        if not compaction_id or not summary or not through_msg_id or tokens_before is None or int(tokens_before) < 0:
+    def append_compaction(
+        self, session_id: str, compaction: dict[str, Any], idempotency_key: str = ""
+    ) -> dict[str, Any]:
+        if not isinstance(compaction, dict):
+            raise ValueError("compaction must be an object")
+
+        def field(camel: str, snake: str) -> Any:
+            value = compaction.get(camel)
+            return compaction.get(snake) if value is None else value
+
+        def optional_string(value: Any) -> str | None:
+            if value is None or value == "":
+                return None
+            if not isinstance(value, str):
+                raise ValueError("invalid compaction string")
+            return value.strip() or None
+
+        request_hash = self._command_request_hash(
+            idempotency_key,
+            {"operation": "AppendCompaction", "sessionId": session_id, "compaction": compaction},
+        )
+        compaction_id = optional_string(compaction.get("id"))
+        summary = optional_string(compaction.get("summary"))
+        through_msg_id = optional_string(field("throughMessageId", "through_message_id"))
+        tokens_before = field("tokensBefore", "tokens_before")
+        if (
+            not compaction_id
+            or not summary
+            or not through_msg_id
+            or not isinstance(tokens_before, int)
+            or isinstance(tokens_before, bool)
+            or tokens_before < 0
+            or tokens_before > 9_007_199_254_740_991
+        ):
             raise ValueError("invalid compaction record")
-        tokens_before = int(tokens_before)
-        first_kept = compaction.get("firstKeptMessageId") or compaction.get("first_kept_message_id")
-        first_kept_str = str(first_kept).strip() if first_kept else None
+        first_kept_str = optional_string(field("firstKeptMessageId", "first_kept_message_id"))
         usage = compaction.get("usage")
-        retained_tail = compaction.get("retainedTail") or compaction.get("retained_tail")
+        retained_tail = field("retainedTail", "retained_tail")
+        if retained_tail is not None and (
+            not isinstance(retained_tail, list)
+            or any(not isinstance(item, dict) or not isinstance(item.get("role"), str) for item in retained_tail)
+        ):
+            raise ValueError("retainedTail must contain message objects")
         details = compaction.get("details")
-        provider_id = compaction.get("providerId") or compaction.get("provider_id")
-        model_id = compaction.get("modelId") or compaction.get("model_id")
+        provider_id = optional_string(field("providerId", "provider_id"))
+        model_id = optional_string(field("modelId", "model_id"))
         now_ms = self._clock()
         created_at_ms = now_ms
         created_at_val = compaction.get("createdAt") or compaction.get("created_at")
@@ -84,11 +115,25 @@ class TurnMessageMixin:
                 created_at_ms = int(dt.timestamp() * 1000)
             except Exception:
                 created_at_ms = now_ms
-        elif isinstance(compaction.get("createdAtMs"), int):
+        elif "createdAtMs" in compaction:
             created_at_ms = compaction["createdAtMs"]
+            if (
+                not isinstance(created_at_ms, int)
+                or isinstance(created_at_ms, bool)
+                or abs(created_at_ms) > 8_640_000_000_000_000
+            ):
+                raise ValueError("invalid compaction createdAtMs")
 
         with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
             self.get_session(session_id)
+            previous = self._command_result(idempotency_key, request_hash, session_id)
+            if previous is not None:
+                return previous
+            if self._connection.execute(
+                "SELECT 1 FROM session_compactions WHERE id = ?", (compaction_id,)
+            ).fetchone():
+                raise RuntimeError("compaction already exists")
             seq_row = self._connection.execute(
                 "SELECT COALESCE(MAX(sequence), 0) + 1 FROM session_compactions WHERE session_id = ?",
                 (session_id,),
@@ -139,6 +184,12 @@ class TurnMessageMixin:
                 record["providerId"] = str(provider_id)
             if model_id:
                 record["modelId"] = str(model_id)
+            if idempotency_key:
+                self._connection.execute(
+                    "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) "
+                    "VALUES (?, ?, ?, ?)",
+                    (session_id, idempotency_key, request_hash, self._json(record)),
+                )
             return record
 
     def list_compactions(self, session_id: str, *, display: bool = False) -> list[dict[str, Any]]:

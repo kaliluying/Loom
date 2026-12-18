@@ -11,17 +11,33 @@ import hashlib
 from pathlib import Path
 import http.client
 import json
+import re
 import socket
+import ssl
 import urllib.parse
 from typing import Any, Callable
 
 from .artifacts import needs_artifact
-from .network_policy import is_cloud_metadata_host
+from .network_policy import is_cloud_metadata_host, resolve_public_addresses
 from .secrets import secret_ref_for_credential
 from .workspace_hashline import normalize_text, section_header, split_lines, tag_of_bytes
 from .workspace_search import search as search_workspace
 
 MAX_NETWORK_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
+def _audit_network_url(value: str) -> str:
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc.rsplit("@", 1)[-1], "/[redacted]", "", ""))
+    except ValueError:
+        return "[invalid URL]"
+
+
+def _sensitive_network_header(key: str) -> bool:
+    return key.lower() in {"authorization", "proxy-authorization", "cookie", "set-cookie"} or bool(
+        re.search(r"(?:api[-_]?key|token|secret|credential)", key, re.IGNORECASE)
+    )
 
 
 class ToolExecutionMixin:
@@ -52,6 +68,8 @@ class ToolExecutionMixin:
         is_mcp = principal.startswith("mcp:")
         if principal not in {"electron-main", "agent-runtime"} and not is_mcp:
             raise PermissionError("unauthorized principal")
+        if principal != "electron-main" and not turn_id:
+            raise PermissionError("TURN_LEASE: runtime network requests require a turn lease")
         self.get_session(session_id)
         if turn_id:
             self._turn_for_lease(
@@ -64,9 +82,12 @@ class ToolExecutionMixin:
             )
         cred_ref = ""
         cred_purpose = ""
+        secret_values: list[str] = []
         req_headers = dict(headers or {})
+        request_headers = dict(req_headers)
         request_hash = ""
         hop = 0
+        network_started = False
         try:
             if not self.has_capability(session_id, "network.outbound", "network.outbound"):
                 raise PermissionError("capability network.outbound not granted")
@@ -83,8 +104,22 @@ class ToolExecutionMixin:
                 )
                 if not any(k.lower() == "authorization" for k in req_headers):
                     req_headers["Authorization"] = f"Bearer {resolved['secret_value']}"
+                secret_values.append(resolved["secret_value"])
                 cred_ref = secret_ref_for_credential(resolved["credential_type"], credential_id, credential_purpose or resolved.get("purpose", ""))
                 cred_purpose = credential_purpose or resolved.get("purpose", "")
+
+            for key, value in req_headers.items():
+                if _sensitive_network_header(key) and value:
+                    secret_values.append(value)
+                    if key.lower() in {"authorization", "proxy-authorization"}:
+                        parts = value.split(None, 1)
+                        if len(parts) == 2:
+                            secret_values.append(parts[1])
+
+            def redact(value: str) -> str:
+                for secret in secret_values:
+                    value = value.replace(secret, "[redacted]")
+                return value
 
             parsed = urllib.parse.urlsplit(url)
             if parsed.scheme not in {"http", "https"}:
@@ -114,8 +149,13 @@ class ToolExecutionMixin:
                     raise PermissionError(f"destination {host} not allowed by network policy")
 
             if idempotency_key:
-                req_data = f"{session_id}:{url}:{method}:{body}:{credential_id}:{idempotency_key}"
-                request_hash = hashlib.sha256(req_data.encode("utf-8")).hexdigest()
+                request_hash = self._command_request_hash(idempotency_key, {
+                    "sessionId": session_id, "url": url, "method": method or "GET",
+                    "headers": request_headers, "body": body, "redirectPolicy": redirect_policy or "follow",
+                    "allowedDestinations": list(allowed_destinations or []), "timeoutMs": timeout_ms or 15000,
+                    "credentialId": credential_id, "credentialPurpose": credential_purpose,
+                    "idempotencyKey": idempotency_key,
+                })
                 with self._lock:
                     prev = self._command_result(idempotency_key, request_hash)
                     if prev is not None:
@@ -124,10 +164,14 @@ class ToolExecutionMixin:
             current_url = url
             current_headers = dict(req_headers)
             timeout_sec = max(0.1, timeout_ms / 1000.0)
+            if timeout_ms < 100 or timeout_ms > 120000:
+                raise ValueError("timeout is outside limits")
             hop = 0
             while True:
                 if cancelled():
                     raise InterruptedError("network request cancelled")
+                if not self.has_capability(session_id, "network.outbound", "network.outbound"):
+                    raise PermissionError("capability network.outbound not granted")
                 p = urllib.parse.urlsplit(current_url)
                 is_https = p.scheme == "https"
                 port = p.port or (443 if is_https else 80)
@@ -136,20 +180,34 @@ class ToolExecutionMixin:
                     path = f"{path}?{p.query}"
                 if not p.hostname:
                     raise ValueError("INVALID_URL: missing hostname")
+                if p.username or p.password:
+                    raise ValueError("URL credentials are disallowed")
+                dial_addresses = resolve_public_addresses(
+                    p.hostname, port,
+                    loopback_allowed=bool(allowed_destinations and is_allowed_dest(p.hostname.lower(), port, allowed_destinations)),
+                )
+                _, dial_address = dial_addresses[0]
                 conn_class = http.client.HTTPSConnection if is_https else http.client.HTTPConnection
                 conn = conn_class(p.hostname, port, timeout=timeout_sec)
                 try:
+                    raw_socket = socket.create_connection((dial_address, port), timeout=timeout_sec, source_address=None)
+                    conn.sock = ssl.create_default_context().wrap_socket(raw_socket, server_hostname=p.hostname) if is_https else raw_socket
                     body_bytes = body.encode("utf-8") if isinstance(body, str) else (body or None)
+                    network_started = True
                     conn.request(method.upper(), path, body=body_bytes, headers=current_headers)
                     resp = conn.getresponse()
                     status = resp.status
                     resp_headers = {k: v for k, v in resp.getheaders()}
                     raw_data = resp.read(MAX_NETWORK_RESPONSE_BYTES + 1)
+                    if cancelled():
+                        raise InterruptedError("network request cancelled")
                     truncated = len(raw_data) > MAX_NETWORK_RESPONSE_BYTES
                     body_data = raw_data[:MAX_NETWORK_RESPONSE_BYTES]
                     body_text = body_data.decode("utf-8", errors="replace")
                 except socket.timeout as exc:
                     raise TimeoutError("network request timed out") from exc
+                except InterruptedError:
+                    raise
                 except OSError as e:
                     raise OSError(f"network connection failed: {e}") from e
                 finally:
@@ -174,8 +232,10 @@ class ToolExecutionMixin:
                     if allowed_destinations and not is_allowed_dest(new_host, new_p.port, allowed_destinations):
                         raise PermissionError(f"redirect to unauthorized destination {new_host} refused")
                     if new_p.scheme != p.scheme or new_p.netloc != p.netloc:
+                        if body:
+                            raise PermissionError("cross-origin redirect with request body is disallowed")
                         for key in list(current_headers.keys()):
-                            if key.lower() in {"authorization", "proxy-authorization", "cookie"}:
+                            if _sensitive_network_header(key):
                                 current_headers.pop(key, None)
                     current_url = new_url
                     hop += 1
@@ -183,6 +243,8 @@ class ToolExecutionMixin:
                 break
 
             with self._lock, self._connection:
+                if cancelled():
+                    raise InterruptedError("network request cancelled")
                 self._append_event(
                     "audit.network.request",
                     session_id,
@@ -190,7 +252,7 @@ class ToolExecutionMixin:
                         "principal": principal,
                         "sessionId": session_id,
                         "turnId": turn_id or "",
-                        "url": url,
+                        "url": _audit_network_url(url),
                         "method": method.upper(),
                         "status": status,
                         "decision": "allowed",
@@ -202,8 +264,8 @@ class ToolExecutionMixin:
                 )
                 result = {
                     "status": status,
-                    "headers": resp_headers,
-                    "body": body_text,
+                    "headers": {key: redact(value) if not _sensitive_network_header(key) else "[redacted]" for key, value in resp_headers.items()},
+                    "body": redact(body_text),
                     "final_url": current_url,
                     "redirect_count": hop,
                     "truncated": truncated,
@@ -217,26 +279,18 @@ class ToolExecutionMixin:
                     )
                 return result
         except Exception as error:
-            if not isinstance(error, (InterruptedError,)):
-                with self._lock, self._connection:
-                    self._append_event(
-                        "audit.network.request",
-                        session_id,
-                        {
-                            "principal": principal,
-                            "sessionId": session_id,
-                            "turnId": turn_id or "",
-                            "url": url,
-                            "method": method.upper(),
-                            "status": 0,
-                            "decision": "denied",
-                            "credentialRef": cred_ref,
-                            "credentialPurpose": cred_purpose,
-                            "redirectCount": hop,
-                            "bytes": 0,
-                            "reason": str(error),
-                        },
-                    )
+            with self._lock, self._connection:
+                self._append_event(
+                    "audit.network.request", session_id, {
+                        "principal": principal, "sessionId": session_id, "turnId": turn_id or "",
+                        "url": _audit_network_url(url), "method": method.upper(), "status": 0,
+                        "decision": "cancelled" if isinstance(error, InterruptedError) else "timed_out" if isinstance(error, TimeoutError) and network_started else "denied",
+                        "outcome": "unknown" if network_started else "denied",
+                        "credentialRef": cred_ref, "credentialPurpose": cred_purpose,
+                        "redirectCount": hop, "bytes": 0,
+                        "reason": "request failed after dispatch; remote outcome unknown" if network_started else str(error),
+                    },
+                )
             raise
 
     def execute_search(

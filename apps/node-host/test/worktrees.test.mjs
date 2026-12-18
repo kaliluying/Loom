@@ -1034,10 +1034,30 @@ test("Python Host vs Node Host dual-host parity for all 12 worktree and review.r
       createReviewFixture({ dataDir: h.dataDir, sessionId: sid, snapshotId: "s_stale", messageId: "m_stale", relPath: "stale.txt", beforeContent: "before\n", afterContent: "expected-after\n" });
       createReviewFixture({ dataDir: h.dataDir, sessionId: sid, snapshotId: "s_oob", messageId: "m_oob", relPath: "../escape.txt", beforeContent: "x", afterContent: "y" });
     }
+    for (const h of [py, nd]) {
+      const sid = h === py ? plainPy.id : plainNd.id;
+      const db = new DatabaseSync(h.dbPath);
+      try {
+        db.prepare("INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms) VALUES (?, ?, 1, 'agent-runtime', ?, 9999999999999, 'completed', 1000, 1000)")
+          .run("review-turn", sid, "review-lease");
+        const reviewMessage = { id: "m_ok", role: "tool", toolName: "Write",
+          toolCallId: "tc_review", toolStatus: "success", content: "Applied write",
+          toolResult: { details: { review: { snapshotId: "s_ok", messageId: "m_ok", state: "active" } } } };
+        db.prepare("INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) VALUES (?, 0, ?, ?, ?)")
+          .run("review-turn", JSON.stringify(reviewMessage), "applied write", "m_ok");
+      } finally { db.close(); }
+      await h.call("AppendCompaction", { sessionId: sid, compactionJson: JSON.stringify({
+        id: "review-prefix", summary: "review prefix", throughMessageId: "m_ok", tokensBefore: 5,
+      }) });
+    }
     assert.deepEqual(
       await nd.desktop("review.rollback", { sessionId: plainNd.id, snapshotId: "s_ok" }),
       await py.desktop("review.rollback", { sessionId: plainPy.id, snapshotId: "s_ok" }),
     );
+    for (const h of [py, nd]) {
+      const sid = h === py ? plainPy.id : plainNd.id;
+      assert.deepEqual((await h.call("GetSession", { sessionId: sid })).compactionsJson, []);
+    }
     assert.deepEqual(
       await nd.desktop("review.rollback", { sessionId: plainNd.id, snapshotId: "s_ok" }),
       await py.desktop("review.rollback", { sessionId: plainPy.id, snapshotId: "s_ok" }),

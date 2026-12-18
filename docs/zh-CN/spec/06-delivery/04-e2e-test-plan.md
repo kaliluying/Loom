@@ -14,6 +14,29 @@
 
 ---
 
+### E2E-NODE-HOST-history-context（Node Host 会话历史与上下文）
+
+- **验证：** 从较晚用户消息处截断后切换到历史修订，确认此前的规范历史仍在；跨 Turn 插入或追加消息后，读取顺序与输入一致，摘要仅在规范前缀变化时失效。重启后比较可见历史、搜索、用量与下一轮模型上下文。
+- **覆盖：** `apps/node-host/test/history-context.test.mjs`，包含真实 Node/Python Host 进程及隔离的本地模型 fixture。
+
+### E2E-NODE-HOST-network-browser（Node Host 网络与浏览器）
+
+- **本地导航：** 两种 Host 返回规范文件 URI，Main 使用准入结果导航，不重新解析原相对路径；HTTP(S) 查询参数与片段保持完整。`apps/desktop/test/python-host-browser.test.mjs` 覆盖 Main 转发，`apps/python-host/tests/test_browser_capability.py` 覆盖 Python 准入。
+- **Skills 项目选择：** `apps/desktop/test/skills-ipc-scope.test.mjs` 验证设置页可选择当前工作区之外的已知项目，并拒绝未知项目。该测试模拟 Host，不能证明 Node 的 Skill 修改操作已对等实现。
+- **验证：** 使用 loopback HTTP fixture 和合成凭据验证跨源重定向不会转发凭据头或请求体；拒绝缺失或过期的运行时租约、含多个或敏感目标的 Browser 请求。已发出的网络请求在取消后记为结果未知，审计隐藏 URL 路径、查询参数和凭据。检查 Artifact 分段读取和完整性。
+- **覆盖：** apps/node-host/test/network-browser.test.mjs、apps/node-host/test/workspace-read.test.mjs 与 apps/python-host/tests/test_network_credentials.py。不访问外部网络、真实凭据或生产 Profile。
+- **验收范围：** Host 准入与 Artifact 边界。内置 Browser 插件链路和桌面安装包仍需单独验收。
+
+### E2E-NODE-HOST-queued-turn-cancellation（Node Host 队列与取消）
+
+- **验证：** 重启后队列保持休眠；将 `turn_id` 固定为后续排队项时返回 `TURN_NOT_NEXT`，队首不变，再按 FIFO 显式派发；取消队列及活动 Turn 并重试；父 Turn 取消结果原子终止已收到取消请求的子 Task；过期运行租约经 `session.endTurn` 不能迟到完成，且持久化为中断状态。
+- **覆盖：** `apps/node-host/test/turn-control.test.mjs`、`apps/node-host/test/turn-lease-recovery.test.mjs` 及 Python Host 的 `tests/test_tasks.py`。
+
+### E2E-NODE-HOST-desktop-compat-turn-lease（桌面兼容 Turn 租约续期）
+
+- **验证：** 使用生产 Host Bridge 分别连接 Node 与 Python Host，通过兼容 session.beginTurn 开始长 Turn；确认 Main 续租成功后仍为运行状态，再通过 session.endTurn 正常完成。Begin 响应仍只包含 turnId。测试仅缩短 Main 看到的调度截止时间，Host 实际租约在续租期间保持有效。
+- **覆盖：** apps/node-host/test/turn-lease-recovery.test.mjs。
+
 ### E2E-PI-130-kernel-upgrade
 
 - **Preconditions:** Pi 1.3.0 with migrated patches, isolated fixture state, and

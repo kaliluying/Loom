@@ -10,6 +10,7 @@ import {
 import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
 import { expandTilde, migrateDatabaseToV21, sweepOrphanedArtifacts } from "./migrations.js";
+import { recoverPlanApprovals } from "./plan-state.js";
 import { initializeFreshV21Schema, validateDatabaseSchema } from "./schema.js";
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
@@ -107,6 +108,7 @@ export class NodeHostStore {
       sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;
       this.recoverRunningTurns();
+      recoverPlanApprovals(this);
       initialized = true;
     } finally {
       if (!initialized) {
@@ -367,6 +369,8 @@ export class NodeHostStore {
         }
         this.appendEvent("turn.interrupted", sessionId, payload);
       }
+
+      this.db.prepare("UPDATE session_collaboration_messages SET status = 'interrupted', error = 'Execution interrupted by application restart', updated_at = ? WHERE status = 'running' OR (status = 'queued' AND NOT EXISTS (SELECT 1 FROM turn_queue q WHERE q.session_message_id = session_collaboration_messages.id))").run(now);
     });
   }
 

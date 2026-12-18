@@ -20,7 +20,8 @@ SQLite schema 的版本独立于本地 gRPC 协商版本（v1）和共享应用�
 ## 验收
 
 验证本地项目组、会话能力、权限读取、事件恢复、租约与重启隔离；不得调用
-真实 Provider 或远程 Host。详细协议、错误和测试步骤以英文源规格为准。
+真实 Provider 或远程 Host。修订激活会保留目标用户消息之前的规范历史；重写按调用方顺序保存，并仅在压缩前缀变化时使摘要失效。带有持久化取消请求的父 Turn 提交取消结果时，会原子地结束已接受父取消请求的子 Task；仍处于运行态的 Task 会阻止父 Turn 结算。过期租约也会阻止兼容结算，Host 将其持久化为中断状态。指定的 `turn_id` 只确认 FIFO 队首；若指定后续 Turn，Host 会以 `TURN_NOT_NEXT` 拒绝，而不会跳过队列。详细协议、错误和测试步骤以英文源规格为准。
+兼容 session.beginTurn 桌面调用同样由 Host Bridge 在活动 Turn 期间续租，结束时停止续租并等待正在进行的轮换；调用方仍只收到原有的 { turnId } 响应。
 
 ```text
 Local Desktop -> Electron Main -> Python Host -> SQLite

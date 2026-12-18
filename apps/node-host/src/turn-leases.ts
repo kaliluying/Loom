@@ -4,12 +4,14 @@ import { FailedPreconditionError, HostServiceError, NotFoundError } from "./erro
 import { canonicalJsonStringify, type JsonRecord, parseStoredJsonObject } from "./json.js";
 import { readOwnField } from "./rpc-fields.js";
 import {
+  type DbRow,
+  type NodeHostStore,
   readNullableString,
   readNumber,
   readString,
-  type DbRow,
-  type NodeHostStore,
 } from "./store.js";
+
+import { insertCollaborationCallbackLocked } from "./task-collaboration-messages.js";
 
 export const TURN_LEASE_DURATION_MS = 30_000;
 
@@ -240,6 +242,7 @@ export function collaborationSettleLocked(
   if (!row || readString(row, "status") !== "running") {
     return;
   }
+  if (!["completed", "error", "cancelled", "aborted"].includes(turnStatus)) return;
   const messageId = readString(row, "id");
   const settledStatus =
     turnStatus === "completed" ? "completed" : turnStatus === "error" ? "failed" : "cancelled";
@@ -270,55 +273,7 @@ export function collaborationSettleLocked(
     )
     .run(settledStatus, resultText, errorCode ?? null, nowMs, messageId);
 
-  const notifyOnCompletion = readNumber(row, "notify_on_completion", 0);
-  if (notifyOnCompletion === 0 || readString(row, "kind") === "completion") {
-    return;
-  }
-  const existingCallback = store.queryOne(
-    "SELECT 1 AS present FROM session_collaboration_messages WHERE reply_to_message_id = ? AND kind = 'completion'",
-    messageId,
-  );
-  if (existingCallback) return;
-
-  const sourceSessionId = readString(row, "source_session_id");
-  const activeSource = store.queryOne(
-    "SELECT 1 AS present FROM sessions WHERE id = ? AND status != 'soft_deleted' AND (deleted_at_ms IS NULL OR deleted_at_ms = 0)",
-    sourceSessionId,
-  );
-  if (!activeSource) return;
-
-  const targetSessionId = readString(row, "target_session_id");
-  const callbackContent = canonicalJsonStringify({
-    sessionId: targetSessionId,
-    messageId,
-    turnId,
-    status: settledStatus,
-    result: resultText,
-    error: errorCode ?? null,
-  });
-  store.db
-    .prepare(
-      `INSERT INTO session_collaboration_messages(
-         id, plugin_id, source_session_id, source_title, target_session_id, target_title,
-         kind, content, status, notify_on_completion, turn_id, reply_to_message_id,
-         idempotency_key, remaining_hops, permission_ceiling, result, error, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'completion', ?, 'queued', 0, NULL, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
-    )
-    .run(
-      store.generateId("session_message"),
-      readString(row, "plugin_id"),
-      targetSessionId,
-      readString(row, "target_title"),
-      sourceSessionId,
-      readString(row, "source_title"),
-      callbackContent,
-      messageId,
-      `completion:${messageId}`,
-      Math.max(0, readNumber(row, "remaining_hops", 1) - 1),
-      readString(row, "permission_ceiling"),
-      nowMs,
-      nowMs,
-    );
+  insertCollaborationCallbackLocked(store, messageId, nowMs);
 }
 
 /**
@@ -378,6 +333,46 @@ export function verifyTurnLease(store: NodeHostStore, input: VerifyTurnLeaseInpu
   if (!outcome.ok) {
     throw outcome.error;
   }
+  return outcome.value;
+}
+
+export function renewTurnLease(
+  store: NodeHostStore,
+  input: Pick<VerifyTurnLeaseInput, "turnId" | "sessionId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
+  eventType: "turn.lease_renewed" | "turn.reconnected",
+): ProtoTurnAdmission {
+  const outcome = store.withImmediateTransaction<CommittedOutcome<ProtoTurnAdmission>>(() => {
+    const now = store.nowMs();
+    const check = verifyTurnLeaseLocked(store, { ...input, nowMs: now });
+    if (!check.ok) return check;
+    const row = check.row;
+    const leaseToken = generateLeaseToken();
+    const leaseExpiresAtMs = now + TURN_LEASE_DURATION_MS;
+    store.db.prepare(
+      "UPDATE turns SET lease_token = ?, lease_expires_at_ms = ?, updated_at_ms = ? WHERE id = ?",
+    ).run(leaseToken, leaseExpiresAtMs, now, row.id);
+    store.appendEvent(eventType, row.sessionId, {
+      turnId: row.id,
+      runtimeGeneration: row.runtimeGeneration,
+      ...(row.taskId ? { taskId: row.taskId } : {}),
+    });
+    return {
+      ok: true,
+      value: {
+        found: true,
+        turnId: row.id,
+        sessionId: row.sessionId,
+        taskId: row.taskId,
+        runtimeGeneration: row.runtimeGeneration,
+        owner: row.owner,
+        leaseToken,
+        leaseExpiresAtMs,
+        status: row.status,
+        queuePosition: 0,
+      },
+    };
+  });
+  if (!outcome.ok) throw outcome.error;
   return outcome.value;
 }
 

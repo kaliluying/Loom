@@ -17,8 +17,9 @@ import {
 } from "./path-safety.js";
 import { isPlainRecord, readOwnField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
+import { historyMessages, invalidateHistoryCompactions } from "./session-history.js";
 import { readSessionRow } from "./sessions.js";
-import { readNumber, readString, type NodeHostStore } from "./store.js";
+import { type NodeHostStore, readNumber, readString } from "./store.js";
 import { readWorktreeRow, resolveWorktreeLocationPath } from "./worktree-git.js";
 
 const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
@@ -128,6 +129,7 @@ export function markReviewRolledBack(
 ): void {
   if (!messageId) return;
   store.withImmediateTransaction(() => {
+    const before = historyMessages(store, sessionId).map(({ message }) => message);
     const rows = store.queryAll(
       `SELECT tm.turn_id, tm.sequence, tm.message_json
        FROM turn_messages tm
@@ -165,6 +167,7 @@ export function markReviewRolledBack(
         readNumber(row, "sequence"),
       );
     }
+    invalidateHistoryCompactions(store, sessionId, before, historyMessages(store, sessionId).map(({ message }) => message));
   });
 }
 

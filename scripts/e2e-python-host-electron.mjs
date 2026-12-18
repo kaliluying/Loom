@@ -31,14 +31,19 @@ export async function runElectronHostE2E(executable, args, timeoutMs = 30_000, o
   let force;
   try {
     const child = spawn(executable, args, { stdio: "inherit", env, detached: true });
+    let permissionError;
     const signalGroup = (signal) => {
       if (child.pid === undefined) return false;
       try {
         process.kill(-child.pid, signal);
         return true;
       } catch (error) {
-        if (error.code !== "ESRCH") throw error;
-        return false;
+        if (error.code === "ESRCH") return false;
+        if (error.code === "EPERM") {
+          permissionError = error;
+          return true;
+        }
+        throw error;
       }
     };
     let reason;
@@ -68,7 +73,7 @@ export async function runElectronHostE2E(executable, args, timeoutMs = 30_000, o
         const deadline = Date.now() + 3_000;
         while (signalGroup(0) && Date.now() < deadline) await delay(25);
       }
-      if (signalGroup(0)) throw new Error("Python Host E2E process group did not terminate");
+      if (signalGroup(0)) throw new Error("Python Host E2E process group did not terminate", { cause: permissionError });
     }
   } finally {
     try {

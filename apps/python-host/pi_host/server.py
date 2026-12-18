@@ -248,7 +248,7 @@ def _queue_message(entry: dict[str, Any]) -> host_pb2.QueueEntry:
         voice_origin_json=json.dumps(entry.get("voice_origin"), separators=(",", ":")) if entry.get("voice_origin") is not None else "",
         permission_mode=entry["permissionMode"],
         position=entry["position"],
-        priority=entry.get("priority") if entry.get("priority") is not None else 0,
+        priority=entry["priority"] + 1 if entry.get("priority") is not None else 0,
         created_at=entry["createdAt"],
     )
 
@@ -752,10 +752,11 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except PermissionError as error:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
         except RuntimeError as error:
-            if str(error) == "IDEMPOTENCY_CONFLICT":
-                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
-            else:
-                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+            status = {
+                "IDEMPOTENCY_CONFLICT": grpc.StatusCode.ALREADY_EXISTS,
+                "CONFLICT": grpc.StatusCode.ABORTED,
+            }.get(str(error), grpc.StatusCode.FAILED_PRECONDITION)
+            await context.abort(status, str(error))
 
     async def _task_operation(self, context, operation, *, lease=False):
         await self._authorize(context)
@@ -867,12 +868,11 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except PermissionError as error:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
         except RuntimeError as error:
-            if str(error) == "IDEMPOTENCY_CONFLICT":
-                await context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
-            elif str(error) in {"TURN_BUSY", "TURN_NOT_QUEUED"}:
-                await context.abort(grpc.StatusCode.ABORTED, str(error))
-            else:
-                await context.abort(grpc.StatusCode.INTERNAL, str(error))
+            code = str(error)
+            status = grpc.StatusCode.ABORTED if code in {"TURN_BUSY", "TURN_NOT_QUEUED", "TURN_NOT_NEXT"} else (
+                grpc.StatusCode.ALREADY_EXISTS if code == "IDEMPOTENCY_CONFLICT" else grpc.StatusCode.INTERNAL
+            )
+            await context.abort(status, code)
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
 
@@ -1738,7 +1738,6 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
             cancellation.set()
 
 
-
     async def AdmitBrowserAction(self, request, context):
         await self._authorize(context)
         expected_principal = "agent-runtime" if request.turn_id else "electron-main"
@@ -1972,7 +1971,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         await self._authorize(context)
         try:
             compaction = json.loads(request.compaction_json)
-            record = await asyncio.to_thread(self._store.append_compaction, request.session_id, compaction)
+            record = await asyncio.to_thread(
+                self._store.append_compaction, request.session_id, compaction, request.idempotency_key)
             return host_pb2.CompactionResponse(
                 compaction_json=json.dumps(record, sort_keys=True, separators=(",", ":"))
             )
@@ -1981,7 +1981,8 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
         except ValueError as error:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(error))
         except Exception as error:
-            await context.abort(grpc.StatusCode.INTERNAL, str(error))
+            exists = str(error) in {"IDEMPOTENCY_CONFLICT", "compaction already exists"}
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS if exists else grpc.StatusCode.INTERNAL, str(error))
 
     async def EnterPlan(self, request, context):
         await self._authorize(context)
@@ -2319,7 +2320,6 @@ async def _handle_plan_error(context, error):
         await context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, err_str)
     else:
         await context.abort(grpc.StatusCode.FAILED_PRECONDITION, err_str)
-
 
 
 

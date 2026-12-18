@@ -149,25 +149,21 @@ class TurnMixin:
                     self._interrupt_turn(active, "lease_expired")
                 else:
                     raise RuntimeError("TURN_BUSY")
-            if turn_id:
-                row = self._connection.execute(
-                    "SELECT * FROM turns WHERE id = ? AND session_id = ? AND status = 'queued'",
+            row = self._connection.execute(
+                "SELECT * FROM turns WHERE session_id = ? AND status = 'queued' "
+                "ORDER BY created_at_ms ASC, id ASC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if turn_id and (row is None or row["id"] != turn_id):
+                requested = self._connection.execute(
+                    "SELECT status FROM turns WHERE id = ? AND session_id = ?",
                     (turn_id, session_id),
                 ).fetchone()
-                if row is None:
-                    existing = self._connection.execute(
-                        "SELECT * FROM turns WHERE id = ? AND session_id = ?",
-                        (turn_id, session_id),
-                    ).fetchone()
-                    if existing is None:
-                        raise KeyError("turn not found")
+                if requested is None:
+                    raise KeyError("turn not found")
+                if requested["status"] != "queued":
                     raise RuntimeError("TURN_NOT_QUEUED")
-            else:
-                row = self._connection.execute(
-                    "SELECT * FROM turns WHERE session_id = ? AND status = 'queued' "
-                    "ORDER BY created_at_ms ASC, id ASC LIMIT 1",
-                    (session_id,),
-                ).fetchone()
+                raise RuntimeError("TURN_NOT_NEXT")
             if row is None:
                 result = self._empty_admission()
             else:
@@ -559,11 +555,18 @@ class TurnMixin:
             )
             if row["status"] == "cancellation_requested" and proposal["status"] != "cancelled":
                 raise PermissionError("TURN_CANCELLED")
-            if self._connection.execute(
-                "SELECT 1 FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
+            active_tasks = self._connection.execute(
+                "SELECT status FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
                 (turn_id,),
-            ).fetchone():
+            ).fetchall()
+            if active_tasks and (
+                proposal["status"] != "cancelled"
+                or row["status"] != "cancellation_requested"
+                or any(task["status"] != "cancellation_requested" for task in active_tasks)
+            ):
                 raise PermissionError("TASKS_ACTIVE")
+            if active_tasks:
+                self._fence_tasks(turn_id, "cancelled", "PARENT_CANCELLED")
             usage = proposal.get("usage")
             notification = proposal.get("notification")
             if usage is None and row["usage_json"]:
@@ -668,96 +671,128 @@ class TurnMixin:
             raise ValueError("error_code must not exceed 256 characters")
         if usage is not None and not isinstance(usage, dict):
             raise ValueError("usage must be a JSON object")
-        recovered: dict[str, Any] | None = None
-        notification: dict[str, Any] | None = None
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
-            row = self._connection.execute(
-                "SELECT * FROM turns WHERE id = ?", (turn_id,)
-            ).fetchone()
-            if row is None:
-                raise KeyError("turn not found")
-            existing_usage = json.loads(row["usage_json"]) if row["usage_json"] else None
-            merged_usage = self._merge_usage(existing_usage, usage) if usage is not None else existing_usage
-            if self._usage_operations(merged_usage):
-                self._validate_usage(merged_usage)
-            updated = row["status"] in {"running", "cancellation_requested"}
-            if updated:
-                now = self._clock()
-                result = {
-                    "turnId": turn_id,
-                    "sessionId": row["session_id"],
-                    "taskId": row["task_id"] or "",
-                    "status": status,
-                    "runtimeGeneration": row["runtime_generation"],
-                    "messages": [],
-                    "usage": merged_usage,
-                    "notification": None,
-                    "errorCode": error_code,
-                    "resultHash": hashlib.sha256(
-                        self._json([turn_id, status, error_code, merged_usage]).encode("utf-8")
-                    ).hexdigest(),
-                }
-                usage_json = self._json(merged_usage) if merged_usage is not None else None
-                self._connection.execute(
-                    """UPDATE turns SET status = ?, result_json = ?, usage_json = ?,
-                       error_code = ?, updated_at_ms = ? WHERE id = ?""",
-                    (status, self._json(result), usage_json, error_code, now, turn_id),
-                )
-                if usage_json is not None:
-                    self._connection.execute(
-                        """INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
-                           ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json""",
-                        (turn_id, usage_json),
-                    )
-                self._append_event(
-                    {"completed": "turn.completed", "error": "turn.failed", "aborted": "turn.cancelled"}[status],
-                    row["session_id"],
-                    {
-                        "turnId": turn_id,
-                        "status": status,
-                        **({"errorCode": error_code} if error_code else {}),
-                    },
-                )
-                if create_notification and status in {"completed", "error"}:
-                    notification_json = self._json({"status": status, "errorCode": error_code})
-                    inserted = self._connection.execute(
-                        """INSERT INTO turn_notifications(turn_id, notification_json)
-                           VALUES (?, ?)
-                           ON CONFLICT(turn_id) DO NOTHING""",
-                        (turn_id, notification_json),
-                    ).rowcount
-                    if inserted:
-                        session = self._connection.execute(
-                            "SELECT title FROM sessions WHERE id = ?", (row["session_id"],)
-                        ).fetchone()
-                        notification = {
-                            "id": f"turn:{turn_id}",
-                            "kind": "task.failed" if status == "error" else "task.completed",
-                            "sessionId": row["session_id"],
-                            "sessionTitle": session["title"] if session else "",
-                            "turnId": turn_id,
-                            "createdAt": datetime.fromtimestamp(now / 1000, timezone.utc).isoformat(),
-                            "readAt": None,
-                            **({"errorCode": error_code} if error_code else {}),
-                        }
-                self._collaboration_settle_locked(turn_id)
-            elif usage is not None and merged_usage != existing_usage:
-                usage_json = self._json(merged_usage)
-                self._connection.execute(
-                    "UPDATE turns SET usage_json = ?, updated_at_ms = ? WHERE id = ?",
-                    (usage_json, self._clock(), turn_id),
-                )
+            result = self._end_turn_compat_locked(
+                turn_id,
+                status=status,
+                error_code=error_code,
+                usage=usage,
+                create_notification=create_notification,
+            )
+
+        if result.pop("_leaseExpired", False):
+            raise PermissionError("LEASE_EXPIRED")
+
+        if recover_inflight:
+            recovered = self._recover_inflight_for_turn(
+                str(self.get_turn(turn_id)["session_id"]), turn_id
+            )
+            if recovered:
+                result["recovered"] = recovered
+        return result
+
+    def _end_turn_compat_locked(
+        self,
+        turn_id: str,
+        *,
+        status: str = "completed",
+        error_code: str | None = None,
+        usage: Any = None,
+        create_notification: bool = True,
+    ) -> dict[str, Any]:
+        """Settle a compatibility turn inside a caller-owned transaction."""
+        notification: dict[str, Any] | None = None
+        row = self._connection.execute(
+            "SELECT * FROM turns WHERE id = ?", (turn_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError("turn not found")
+        now = self._clock()
+        if row["status"] == "running" and now >= row["lease_expires_at_ms"]:
+            self._interrupt_turn(row, "lease_expired")
+            return {"ok": False, "_leaseExpired": True}
+        if row["status"] == "cancellation_requested" and status != "aborted":
+            raise PermissionError("TURN_CANCELLED")
+        existing_usage = json.loads(row["usage_json"]) if row["usage_json"] else None
+        merged_usage = self._merge_usage(existing_usage, usage) if usage is not None else existing_usage
+        if self._usage_operations(merged_usage):
+            self._validate_usage(merged_usage)
+        updated = row["status"] in {"running", "cancellation_requested"}
+        if updated:
+            result = {
+                "turnId": turn_id,
+                "sessionId": row["session_id"],
+                "taskId": row["task_id"] or "",
+                "status": status,
+                "runtimeGeneration": row["runtime_generation"],
+                "messages": [],
+                "usage": merged_usage,
+                "notification": None,
+                "errorCode": error_code,
+                "resultHash": hashlib.sha256(
+                    self._json([turn_id, status, error_code, merged_usage]).encode("utf-8")
+                ).hexdigest(),
+            }
+            usage_json = self._json(merged_usage) if merged_usage is not None else None
+            self._connection.execute(
+                """UPDATE turns SET status = ?, result_json = ?, usage_json = ?,
+                   error_code = ?, updated_at_ms = ? WHERE id = ?""",
+                (status, self._json(result), usage_json, error_code, now, turn_id),
+            )
+            if usage_json is not None:
                 self._connection.execute(
                     """INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
                        ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json""",
                     (turn_id, usage_json),
                 )
+            if status == "aborted":
+                self._fence_tasks(turn_id, "cancelled", "PARENT_CANCELLED")
+            self._append_event(
+                {"completed": "turn.completed", "error": "turn.failed", "aborted": "turn.cancelled"}[status],
+                row["session_id"],
+                {
+                    "turnId": turn_id,
+                    "status": status,
+                    **({"errorCode": error_code} if error_code else {}),
+                },
+            )
+            if create_notification and status in {"completed", "error"}:
+                notification_json = self._json({"status": status, "errorCode": error_code})
+                inserted = self._connection.execute(
+                    """INSERT INTO turn_notifications(turn_id, notification_json)
+                       VALUES (?, ?)
+                       ON CONFLICT(turn_id) DO NOTHING""",
+                    (turn_id, notification_json),
+                ).rowcount
+                if inserted:
+                    session = self._connection.execute(
+                        "SELECT title FROM sessions WHERE id = ?", (row["session_id"],)
+                    ).fetchone()
+                    notification = {
+                        "id": f"turn:{turn_id}",
+                        "kind": "task.failed" if status == "error" else "task.completed",
+                        "sessionId": row["session_id"],
+                        "sessionTitle": session["title"] if session else "",
+                        "turnId": turn_id,
+                        "createdAt": datetime.fromtimestamp(now / 1000, timezone.utc).isoformat(),
+                        "readAt": None,
+                        **({"errorCode": error_code} if error_code else {}),
+                    }
+            self._collaboration_settle_locked(turn_id)
+        elif usage is not None and merged_usage != existing_usage:
+            usage_json = self._json(merged_usage)
+            self._connection.execute(
+                "UPDATE turns SET usage_json = ?, updated_at_ms = ? WHERE id = ?",
+                (usage_json, self._clock(), turn_id),
+            )
+            self._connection.execute(
+                """INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+                   ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json""",
+                (turn_id, usage_json),
+            )
 
-        if recover_inflight:
-            recovered = self._recover_inflight_for_turn(row["session_id"], turn_id)
-        return {"ok": updated, **({"notification": notification} if notification else {}),
-                **({"recovered": recovered} if recovered else {})}
+        return {"ok": updated, **({"notification": notification} if notification else {})}
 
     def get_turn(self, turn_id: str) -> sqlite3.Row:
         with self._lock:

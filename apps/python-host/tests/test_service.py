@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import sqlite3
 import socket as socket_module
 import subprocess
 from contextlib import asynccontextmanager, suppress
@@ -61,6 +62,90 @@ def test_session_configuration_survives_reopen_and_list():
 
     with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
         asyncio.run(exercise(Path(folder)))
+
+
+def test_skill_rpc_is_project_scoped_and_custom_agents_remain_global(monkeypatch):
+    async def run(root):
+        project_a = root / "project-a"
+        project_b = root / "project-b"
+        project_c = root / "project-c"
+        outside = root / "outside"
+        project_a.mkdir()
+        project_b.mkdir()
+        project_c.mkdir()
+        project_d = root / "project-d"
+        project_d.mkdir()
+        (outside / "skills").mkdir(parents=True)
+        (outside / "skills" / "outside-guide.md").write_text("---\nname: Outside Guide\n---\n\nOutside project.\n")
+        (outside / "outside-skill-dir").mkdir()
+        (project_d / ".agents" / "skills").mkdir(parents=True)
+        (project_d / ".agents" / "skills" / "linked.md").symlink_to(outside / "skills" / "outside-guide.md")
+        (project_d / ".agents" / "skills" / "escape-dir").symlink_to(outside / "outside-skill-dir", target_is_directory=True)
+        (project_c / ".agents").symlink_to(outside, target_is_directory=True)
+        monkeypatch.setenv("LOOM_AGENTS_DIR", str(root / "agents"))
+
+        async with running_host(root) as client:
+            async def desktop(method, params):
+                response = await client.ExecuteDesktopRpc(pb.DesktopRpcRequest(
+                    method=method, params_json=json.dumps(params),
+                ), metadata=AUTH)
+                return json.loads(response.result_json)
+
+            skill_a = (await desktop("skills.create", {
+                "skill": {"name": "Only A", "level": "project",
+                           "projectPath": str(project_a), "body": "A only"},
+            }))['skill']
+            skill_b = (await desktop("skills.create", {
+                "skill": {"name": "Only B", "level": "project",
+                           "projectPath": str(project_b), "body": "B only"},
+            }))['skill']
+
+            listed_a = await desktop("skills.list", {"level": "project", "projectPath": str(project_a)})
+            assert [item["id"] for item in listed_a["skills"]] == [skill_a["id"]]
+            listed_b = await desktop("skills.list", {"level": "project", "projectPath": str(project_b)})
+            assert [item["id"] for item in listed_b["skills"]] == [skill_b["id"]]
+            assert (await desktop("skills.read", {
+                "id": skill_a["id"], "level": "project", "projectPath": str(project_b),
+            }))["skill"] is None
+            for method, params in (
+                ("skills.list", {"level": "project", "projectPath": str(project_c)}),
+                ("skills.read", {"id": "outside-guide", "level": "project", "projectPath": str(project_c)}),
+                ("skills.create", {"skill": {"name": "Escaped", "level": "project", "projectPath": str(project_c), "body": "Should not write"}}),
+            ):
+                with pytest.raises(grpc.aio.AioRpcError) as escaped:
+                    await desktop(method, params)
+                assert escaped.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+            assert not (outside / "skills" / "escaped.md").exists()
+            assert (await desktop("skills.list", {"level": "project", "projectPath": str(project_d)}))["skills"] == []
+            assert (await desktop("skills.read", {"id": "outside-guide", "level": "project", "projectPath": str(project_d)}))["skill"] is None
+            assert (await desktop("skills.update", {"id": "outside-guide", "skill": {"level": "project", "projectPath": str(project_d), "body": "Must not write"}}))["skill"] is None
+            with pytest.raises(grpc.aio.AioRpcError) as directory_escape:
+                await desktop("skills.create", {"skill": {"name": "Escape Dir", "shape": "dir", "level": "project", "projectPath": str(project_d), "body": "Must not write outside"}})
+            assert directory_escape.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+            assert not (outside / "outside-skill-dir" / "SKILL.md").exists()
+            assert "Outside project." in (outside / "skills" / "outside-guide.md").read_text()
+
+            custom_agent = (await desktop("agents.create", {
+                "subagent": {"name": "Shared Reviewer", "description": "Review changes"},
+            }))['subagent']
+            agents = await desktop("agents.list", {"projectPath": str(project_a)})
+            assert [item["id"] for item in agents["subagents"]] == [custom_agent["id"]]
+            assert Path(custom_agent["path"]).is_relative_to(root / "agents")
+            external_agent = outside / "outside-agent.md"
+            external_agent.write_text("---\nname: Outside Agent\ndescription: Outside\n---\n\nPrivate body.\n")
+            (root / "agents" / "subagents").mkdir(parents=True, exist_ok=True)
+            (root / "agents" / "subagents" / "external.md").symlink_to(external_agent)
+            assert [item["id"] for item in (await desktop("agents.list", {}))["subagents"]] == [custom_agent["id"]]
+            assert (await desktop("agents.read", {"id": "outside-agent"}))["subagent"] is None
+
+            for params in ([], None, "not-json-object"):
+                request = pb.DesktopRpcRequest(method="skills.list", params_json=json.dumps(params))
+                with pytest.raises(grpc.aio.AioRpcError) as invalid:
+                    await client.ExecuteDesktopRpc(request, metadata=AUTH)
+                assert invalid.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+    with TemporaryDirectory(prefix="ph-skill-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
 
 
 def test_command_retries_recover_session_and_read_approval_over_grpc():
@@ -1017,6 +1102,16 @@ def test_queue_dispatch_and_cancellation_are_explicit_and_idempotent_over_grpc()
             )
             assert (first.status, first.queue_position) == ("queued", 1)
             assert (second.status, second.queue_position) == ("queued", 2)
+            with pytest.raises(grpc.aio.AioRpcError) as out_of_order:
+                await client.StartNextTurn(
+                    pb.StartNextTurnRequest(
+                        session_id=session.id, runtime_generation=9, owner="electron-main",
+                        turn_id=second.turn_id,
+                    ),
+                    metadata=AUTH,
+                )
+            assert out_of_order.value.code() == grpc.StatusCode.ABORTED
+            assert out_of_order.value.details() == "TURN_NOT_NEXT"
             canceled = await client.CancelTurn(
                 pb.CancelTurnRequest(
                     turn_id=second.turn_id,
@@ -1097,6 +1192,19 @@ def test_queue_dispatch_and_cancellation_are_explicit_and_idempotent_over_grpc()
             assert (requested.status, requested.cancellation_requested) == (
                 "cancellation_requested", True
             )
+            for status in ("completed", "error"):
+                with pytest.raises(grpc.aio.AioRpcError) as late_compat_completion:
+                    await client.ExecuteDesktopRpc(
+                        pb.DesktopRpcRequest(
+                            method="session.endTurn",
+                            params_json=json.dumps(
+                                {"turnId": running.turn_id, "status": status}
+                            ),
+                        ),
+                        metadata=AUTH,
+                    )
+                assert late_compat_completion.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+                assert late_compat_completion.value.details() == "TURN_CANCELLED"
             with pytest.raises(grpc.aio.AioRpcError) as failure:
                 await client.CommitTurnResult(
                     pb.CommitTurnResultRequest(
@@ -1376,4 +1484,204 @@ def test_snapshot_and_stream_recovery_are_bounded():
                 assert failure.value.code() == grpc.StatusCode.INVALID_ARGUMENT
 
     with TemporaryDirectory(prefix="ph-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+def test_aborted_parent_turn_cancels_active_child_tasks():
+    async def run(root):
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            turn = await client.BeginTurn(
+                pb.BeginTurnRequest(
+                    session_id=session.id, runtime_generation=1, owner="electron-main"
+                ),
+                metadata=AUTH,
+            )
+            task = await client.BeginTask(
+                pb.BeginTaskRequest(
+                    session_id=session.id, turn_id=turn.turn_id, task_id="child",
+                    parent_tool_call_id="tool-call", runtime_generation=1,
+                    owner="electron-main", lease_token=turn.lease_token,
+                ),
+                metadata=AUTH,
+            )
+            await client.CancelTurn(
+                pb.CancelTurnRequest(
+                    turn_id=turn.turn_id, session_id=session.id, runtime_generation=1,
+                    owner="electron-main", lease_token=turn.lease_token,
+                ),
+                metadata=AUTH,
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as late_completion:
+                await client.ExecuteDesktopRpc(
+                    pb.DesktopRpcRequest(
+                        method="session.endTurn",
+                        params_json=json.dumps({"turnId": turn.turn_id, "status": "completed"}),
+                    ),
+                    metadata=AUTH,
+                )
+            assert late_completion.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            assert late_completion.value.details() == "TURN_CANCELLED"
+            await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(
+                    method="session.endTurn",
+                    params_json=json.dumps({"turnId": turn.turn_id, "status": "aborted"}),
+                ),
+                metadata=AUTH,
+            )
+            task_after = await client.GetTask(
+                pb.GetTaskRequest(session_id=session.id, task_id=task.task_id), metadata=AUTH
+            )
+            assert task_after.status == "cancelled"
+            snapshot = await client.GetSnapshot(
+                pb.GetSnapshotRequest(session_id=session.id), metadata=AUTH
+            )
+            assert [event.type for event in snapshot.events if event.type.startswith("task.")] == [
+                "task.started", "task.cancellation_requested", "task.cancelled"
+            ]
+
+    with TemporaryDirectory(prefix="ph-parent-cancel-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+def test_queue_rpc_preserves_voice_origin_over_grpc():
+    async def run(root):
+        voice_origin = {"callId": "call-1", "operationId": "operation-1"}
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            pushed = await client.QueuePush(
+                pb.QueuePushRequest(
+                    session_id=session.id, content="queued voice input",
+                    voice_origin_json=json.dumps(voice_origin),
+                ),
+                metadata=AUTH,
+            )
+            assert pushed.priority == 0
+            prioritized = await client.QueuePrioritize(
+                pb.QueueEntryRequest(id=pushed.id), metadata=AUTH
+            )
+            listed = await client.QueueList(
+                pb.QueueListRequest(session_id=session.id), metadata=AUTH
+            )
+            assert json.loads(pushed.voice_origin_json) == voice_origin
+            assert prioritized.priority == 1
+            assert listed.entries[0].priority == 1
+            assert json.loads(listed.entries[0].voice_origin_json) == voice_origin
+
+    with TemporaryDirectory(prefix="ph-qv-", dir="/tmp") as folder:
+        asyncio.run(run(Path(folder)))
+
+def test_session_history_rewrite_preserves_order_and_compaction_prefixes():
+    async def run(root):
+        async def desktop(client, method, params):
+            response = await client.ExecuteDesktopRpc(
+                pb.DesktopRpcRequest(method=method, params_json=json.dumps(params)), metadata=AUTH
+            )
+            return json.loads(response.result_json)
+
+        def message(message_id, role, content):
+            return {"id": message_id, "role": role, "content": content}
+
+        session_id = ""
+        turn_ids = []
+        original = [
+            message("u1", "user", "first question"), message("a1", "assistant", "first answer"),
+            message("u2", "user", "second question"), message("a2", "assistant", "second answer"),
+            message("u3", "user", "third question"), message("a3", "assistant", "third answer"),
+        ]
+        async with running_host(root) as client:
+            session = await client.CreateSession(
+                pb.CreateSessionRequest(project_root=str(root)), metadata=AUTH
+            )
+            session_id = session.id
+            for index in range(3):
+                turn = await client.BeginTurn(
+                    pb.BeginTurnRequest(
+                        session_id=session_id, runtime_generation=1, owner="electron-main",
+                        idempotency_key=f"history-turn-{index}",
+                    ), metadata=AUTH,
+                )
+                turn_ids.append(turn.turn_id)
+                await client.CommitTurnResult(
+                    pb.CommitTurnResultRequest(
+                        turn_id=turn.turn_id, session_id=session_id, task_id=turn.task_id,
+                        runtime_generation=1, owner="electron-main", lease_token=turn.lease_token,
+                        status="completed",
+                        messages_json=[json.dumps(item) for item in original[index * 2:index * 2 + 2]],
+                    ), metadata=AUTH,
+                )
+
+            with sqlite3.connect(root / "host.sqlite") as connection:
+                connection.execute(
+                    "UPDATE turns SET created_at_ms = 1000 WHERE session_id = ?",
+                    (session_id,),
+                )
+                for turn_id, offset in zip(turn_ids, (10, 0, 5), strict=True):
+                    connection.execute(
+                        "UPDATE turn_messages SET sequence = sequence + ? WHERE turn_id = ?",
+                        (offset, turn_id),
+                    )
+            session_state = await client.GetSession(
+                pb.GetSessionRequest(session_id=session_id), metadata=AUTH
+            )
+            assert [json.loads(raw) for raw in session_state.messages_json] == original
+
+            async def add_compaction(compaction_id, anchor):
+                await client.AppendCompaction(
+                    pb.AppendCompactionRequest(
+                        session_id=session_id,
+                        compaction_json=json.dumps({
+                            "id": compaction_id, "summary": compaction_id,
+                            "throughMessageId": anchor, "tokensBefore": 10,
+                        }),
+                    ), metadata=AUTH,
+                )
+
+            await add_compaction("old-middle", "a2")
+            await add_compaction("old-tail", "a3")
+            replacement = [*original[:3], message("a2-new", "assistant", "revised second answer"), *original[4:]]
+            await desktop(client, "session.replaceMessages", {"sessionId": session_id, "messages": replacement})
+            session_state = await client.GetSession(pb.GetSessionRequest(session_id=session_id), metadata=AUTH)
+            assert [json.loads(raw) for raw in session_state.messages_json] == replacement
+            with sqlite3.connect(root / "host.sqlite") as connection:
+                owners = dict(connection.execute(
+                    "SELECT message_id, turn_id FROM turn_messages "
+                    "JOIN turns ON turns.id = turn_messages.turn_id "
+                    "WHERE turns.session_id = ?",
+                    (session_id,),
+                ))
+            assert owners == {
+                "u1": turn_ids[0], "a1": turn_ids[0],
+                "u2": turn_ids[1], "a2-new": turn_ids[1],
+                "u3": turn_ids[2], "a3": turn_ids[2],
+            }
+            assert not session_state.compactions_json
+
+            await add_compaction("middle", "a2-new")
+            await add_compaction("tail", "a3")
+            tail_edit = [*replacement[:-1], message("a3", "assistant", "edited tail")]
+            await desktop(client, "session.replaceMessages", {"sessionId": session_id, "messages": tail_edit})
+            session_state = await client.GetSession(pb.GetSessionRequest(session_id=session_id), metadata=AUTH)
+            assert [json.loads(raw) for raw in session_state.messages_json] == tail_edit
+            assert [json.loads(raw)["summary"] for raw in session_state.compactions_json] == ["middle"]
+
+            revision = [message("u1", "user", "revised first question"), *tail_edit[1:]]
+            await desktop(client, "session.saveRevision", {
+                "sessionId": session_id, "rootUserId": "u1", "messages": revision,
+            })
+            await desktop(client, "session.activateRevision", {
+                "sessionId": session_id, "rootUserId": "u1", "revisionIndex": 1,
+            })
+            session_state = await client.GetSession(pb.GetSessionRequest(session_id=session_id), metadata=AUTH)
+            assert [json.loads(raw) for raw in session_state.messages_json] == revision
+            assert not session_state.compactions_json
+
+        async with running_host(root) as client:
+            session_state = await client.GetSession(pb.GetSessionRequest(session_id=session_id), metadata=AUTH)
+            assert [json.loads(raw) for raw in session_state.messages_json] == revision
+            assert not session_state.compactions_json
+
+    with TemporaryDirectory(prefix="ph-hist-", dir="/tmp") as folder:
         asyncio.run(run(Path(folder)))

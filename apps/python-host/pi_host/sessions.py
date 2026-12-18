@@ -470,7 +470,7 @@ class SessionMixin:
                 " SELECT t.session_id AS session_id,"
                 " COUNT(*) OVER (PARTITION BY t.session_id) AS total,"
                 " tm.message_json AS message_json,"
-                " ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, tm.sequence ASC) AS rank"
+                " ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC) AS rank"
                 f" {join_sessions}) WHERE rank <= 2",
                 {"query": q_lower},
             ):
@@ -521,7 +521,7 @@ class SessionMixin:
                 """SELECT tm.message_json FROM turn_messages tm
                    JOIN turns t ON t.id = tm.turn_id
                    WHERE t.session_id = ?
-                   ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
+                   ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC""",
                 (session_id,),
             ).fetchall()
         messages: list[dict[str, Any]] = []
@@ -540,7 +540,7 @@ class SessionMixin:
             """SELECT tm.message_json, tm.turn_id FROM turn_messages tm
                JOIN turns t ON t.id = tm.turn_id
                WHERE t.session_id = ?
-               ORDER BY t.created_at_ms ASC, tm.sequence ASC""",
+               ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC""",
             (session_id,),
         ).fetchall()
         messages: list[tuple[dict[str, Any], str]] = []
@@ -556,37 +556,87 @@ class SessionMixin:
     def _rewrite_session_messages(self, session_id: str, messages: list[dict[str, Any]]) -> None:
         normalized = [self._validate_turn_message(message) for message in messages]
         with self._lock, self._connection:
-            self.get_session(session_id)
-            turn = self._connection.execute(
-                "SELECT id FROM turns WHERE session_id = ? ORDER BY created_at_ms ASC, id ASC LIMIT 1",
-                (session_id,),
-            ).fetchone()
-            if turn is None:
-                turn_id = self._id("rewrite")
-                now = self._now_ms()
-                self._connection.execute(
-                    """INSERT INTO turns(
-                       id, session_id, task_id, runtime_generation, owner, lease_token,
-                       lease_expires_at_ms, status, created_at_ms, updated_at_ms
-                    ) VALUES (?, ?, '', 1, 'electron-main', ?, 0, 'completed', ?, ?)""",
-                    (turn_id, session_id, f"migrated_{turn_id}", now, now),
-                )
-            else:
-                turn_id = turn["id"]
-            previous_turns = {
-                str(message.get("id")): message_turn_id
-                for message, message_turn_id in self._session_message_rows(session_id)
-                if message.get("id")
-            }
+            self._connection.execute("BEGIN IMMEDIATE")
+            self._rewrite_session_messages_locked(session_id, normalized)
+
+    def _rewrite_session_messages_locked(
+        self, session_id: str, normalized: list[dict[str, Any]]
+    ) -> None:
+        self.get_session(session_id)
+        previous = self._session_message_rows(session_id)
+        before = [message for message, _ in previous]
+        owners = {
+            str(message["id"]): turn_id
+            for message, turn_id in previous
+            if isinstance(message.get("id"), str) and message["id"]
+        }
+        turn = self._connection.execute(
+            "SELECT id FROM turns WHERE session_id = ? ORDER BY created_at_ms ASC, rowid ASC LIMIT 1",
+            (session_id,),
+        ).fetchone()
+        if turn is None:
+            fallback_turn_id = self._id("rewrite")
+            now = self._now_ms()
             self._connection.execute(
-                "DELETE FROM turn_messages WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
-                (session_id,),
+                """INSERT INTO turns(
+                   id, session_id, task_id, runtime_generation, owner, lease_token,
+                   lease_expires_at_ms, status, created_at_ms, updated_at_ms
+                ) VALUES (?, ?, '', 1, 'electron-main', ?, 0, 'completed', ?, ?)""",
+                (fallback_turn_id, session_id, f"migrated_{fallback_turn_id}", now, now),
             )
-            for message in normalized:
-                self._upsert_turn_message(previous_turns.get(message["id"], turn_id), message)
+        else:
+            fallback_turn_id = str(turn["id"])
+        turn_order = list(dict.fromkeys(turn_id for _, turn_id in previous))
+        if fallback_turn_id not in turn_order:
+            turn_order.append(fallback_turn_id)
+        turn_rank = {turn_id: index for index, turn_id in enumerate(turn_order)}
+        self._connection.execute(
+            "DELETE FROM turn_messages WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)",
+            (session_id,),
+        )
+        next_sequence: dict[str, int] = {}
+        last_turn_id = fallback_turn_id
+        last_turn_rank = -1
+        for index, message in enumerate(normalized):
+            message_id = message.get("id")
+            turn_id = owners.get(str(message_id))
+            if turn_id is None and index < len(previous):
+                turn_id = previous[index][1]
+            if turn_id is None and previous:
+                turn_id = previous[min(index - 1, len(previous) - 1)][1] if index > 0 else previous[0][1]
+            if turn_id is None:
+                turn_id = fallback_turn_id
+            rank = turn_rank.get(turn_id, 0)
+            if rank < last_turn_rank:
+                turn_id = last_turn_id
+                rank = last_turn_rank
+            last_turn_id = turn_id
+            last_turn_rank = rank
+            sequence = next_sequence.get(turn_id, 0)
+            next_sequence[turn_id] = sequence + 1
             self._connection.execute(
-                "UPDATE sessions SET updated_at_ms = ? WHERE id = ?", (self._now_ms(), session_id)
+                "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (turn_id, sequence, self._json(message), self._search_text(message), message["id"]),
             )
+        self._invalidate_session_compactions(session_id, before, normalized)
+        self._connection.execute(
+            "UPDATE sessions SET updated_at_ms = ? WHERE id = ?", (self._now_ms(), session_id)
+        )
+
+    def _invalidate_session_compactions(
+        self, session_id: str, before: list[dict[str, Any]], after: list[dict[str, Any]]
+    ) -> None:
+        rows = self._connection.execute(
+            "SELECT id, through_message_id FROM session_compactions WHERE session_id = ?",
+            (session_id,),
+        ).fetchall()
+        for row in rows:
+            anchor = row["through_message_id"]
+            old_end = next((index for index, message in enumerate(before) if message.get("id") == anchor), -1)
+            new_end = next((index for index, message in enumerate(after) if message.get("id") == anchor), -1)
+            if old_end < 0 or new_end < 0 or self._json(before[:old_end + 1]) != self._json(after[:new_end + 1]):
+                self._connection.execute("DELETE FROM session_compactions WHERE id = ?", (row["id"],))
 
     def _truncate_session_from(
         self,
@@ -594,55 +644,55 @@ class SessionMixin:
         from_message_id: str = "",
         truncate_before: int | None = None,
     ) -> dict[str, Any]:
-        messages = self._session_messages(session_id)
-        message_id = from_message_id.strip()
-        if message_id:
-            cut = next(
-                (index for index, message in enumerate(messages) if message.get("id") == message_id),
-                None,
-            )
-            if cut is None:
-                raise KeyError("truncateFromMessageId is not in this session")
-        elif truncate_before is not None:
-            if truncate_before < 0:
-                raise ValueError("truncateBefore must be non-negative")
-            cut = min(truncate_before, len(messages))
-        else:
-            raise ValueError("fromMessageId or truncateBefore required")
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.get_session(session_id)
+            messages = self._session_messages(session_id)
+            message_id = from_message_id.strip()
+            if message_id:
+                cut = next(
+                    (index for index, message in enumerate(messages) if message.get("id") == message_id),
+                    None,
+                )
+                if cut is None:
+                    raise KeyError("truncateFromMessageId is not in this session")
+            elif truncate_before is not None:
+                if truncate_before < 0:
+                    raise ValueError("truncateBefore must be non-negative")
+                cut = min(truncate_before, len(messages))
+            else:
+                raise ValueError("fromMessageId or truncateBefore required")
 
-        discarded = messages[cut:]
-        if discarded and discarded[0].get("sessionMessage") is not None:
-            raise PermissionError("session messages cannot be edited or regenerated")
+            discarded = messages[cut:]
+            if discarded and discarded[0].get("sessionMessage") is not None:
+                raise PermissionError("session messages cannot be edited or regenerated")
 
-        aborted_turn_id: str | None = None
-        with self._lock:
+            aborted_turn_id: str | None = None
             active = self._connection.execute(
                 "SELECT id FROM turns WHERE session_id = ? "
                 "AND status IN ('running', 'cancellation_requested') "
-                "ORDER BY created_at_ms ASC LIMIT 1",
+                "ORDER BY created_at_ms ASC, rowid ASC LIMIT 1",
                 (session_id,),
             ).fetchone()
             if active is not None:
                 aborted_turn_id = str(active["id"])
-        if aborted_turn_id:
-            self.end_turn_compat(
-                aborted_turn_id,
-                status="aborted",
-                error_code="TURN_ABORTED",
-                create_notification=False,
-            )
+                self._end_turn_compat_locked(
+                    aborted_turn_id,
+                    status="aborted",
+                    error_code="TURN_ABORTED",
+                    create_notification=False,
+                )
 
-        revision: dict[str, Any] | None = None
-        root = next(
-            (
-                message for message in discarded
-                if message.get("role") == "user" and str(message.get("id") or "").strip()
-            ),
-            None,
-        )
-        if root is not None:
-            root_user_id = str(root.get("revisionRootId") or root["id"])
-            with self._lock, self._connection:
+            revision: dict[str, Any] | None = None
+            root = next(
+                (
+                    message for message in discarded
+                    if message.get("role") == "user" and str(message.get("id") or "").strip()
+                ),
+                None,
+            )
+            if root is not None:
+                root_user_id = str(root.get("revisionRootId") or root["id"])
                 existing_rows = self._connection.execute(
                     "SELECT revision_index, is_active FROM message_revisions "
                     "WHERE session_id = ? AND root_user_id = ? ORDER BY revision_index ASC",
@@ -696,19 +746,20 @@ class SessionMixin:
                     "activeRevision": revision_count,
                 }
 
-        self._rewrite_session_messages(session_id, messages[:cut])
-        with self._lock, self._connection:
+            self._rewrite_session_messages_locked(session_id, [
+                self._validate_turn_message(message) for message in messages[:cut]
+            ])
             self._connection.execute(
                 "DELETE FROM kv WHERE ns = 'session_inflight' AND key = ?",
                 (session_id,),
             )
-        return {
-            "ok": True,
-            "keptCount": cut,
-            "discardedCount": len(discarded),
-            "abortedTurnId": aborted_turn_id,
-            "revision": revision,
-        }
+            return {
+                "ok": True,
+                "keptCount": cut,
+                "discardedCount": len(discarded),
+                "abortedTurnId": aborted_turn_id,
+                "revision": revision,
+            }
 
     def active_session_turn(self, session_id: str) -> sqlite3.Row | None:
         with self._lock:

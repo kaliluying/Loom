@@ -14,6 +14,38 @@ test("parseLauncherCli parses --launcher flag variants", () => {
   assert.equal(parseLauncherCli(["--foo"]), undefined);
 });
 
+test("runner retries transient EPERM during process-group cleanup", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const kill = process.kill.bind(process);
+  const deniedSignals = [];
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (pid < 0 && deniedSignals.length < 2) {
+      deniedSignals.push(signal);
+      throw Object.assign(new Error("synthetic cleanup EPERM"), { code: "EPERM" });
+    }
+    return kill(pid, signal);
+  });
+  assert.equal(await runElectronHostE2E(process.execPath, ["-e", "process.exit(0)"]), 0);
+  assert.deepEqual(deniedSignals, ["SIGTERM", 0]);
+});
+
+test("runner fails with the permission cause when process-group cleanup stays denied", {
+  skip: process.platform === "win32",
+  timeout: 15_000,
+}, async (t) => {
+  const kill = process.kill.bind(process);
+  const denial = Object.assign(new Error("synthetic persistent EPERM"), { code: "EPERM" });
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (pid < 0) throw denial;
+    return kill(pid, signal);
+  });
+  await assert.rejects(
+    runElectronHostE2E(process.execPath, ["-e", "process.exit(0)"]),
+    error => /process group did not terminate/.test(error.message) && error.cause === denial,
+  );
+});
+
 test("a runner timeout terminates its real Python Host and removes its profile", {
   skip: process.platform === "win32",
   timeout: 20_000,
@@ -100,7 +132,9 @@ while True:
     import { runElectronHostE2E } from ${JSON.stringify(new URL("../e2e-python-host-electron.mjs", import.meta.url).href)};
     process.exitCode = await runElectronHostE2E(${JSON.stringify(process.execPath)},
       [${JSON.stringify(fixture)}, ${JSON.stringify(pidFile)}]);
-  `], { stdio: "ignore" });
+  `], { stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  wrapper.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
   const closed = new Promise((done, reject) => {
     wrapper.once("error", reject);
     wrapper.once("close", (code, signal) => done({ code, signal }));
@@ -129,7 +163,7 @@ while True:
     await waitForSignals(2);
     wrapper.kill("SIGINT");
     await waitForSignals(3);
-    assert.deepEqual(await closed, { code: 0, signal: null });
+    assert.deepEqual(await closed, { code: 0, signal: null }, stderr);
     const metadata = JSON.parse(await readFile(pidFile, "utf8"));
     assert.throws(() => process.kill(metadata.pid, 0), { code: "ESRCH" });
     assert.equal(existsSync(metadata.profile), false);

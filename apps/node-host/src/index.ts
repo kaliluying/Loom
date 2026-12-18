@@ -1,5 +1,7 @@
 export {
   AlreadyExistsError,
+  CancelledError,
+  DeadlineExceededError,
   FailedPreconditionError,
   HostServiceError,
   InvalidArgumentError,
@@ -8,6 +10,7 @@ export {
   ResourceExhaustedError,
   UnauthenticatedError,
   UnimplementedError,
+  UnavailableError,
 } from "./errors.js";
 export {
   canonicalJsonStringify,
@@ -50,6 +53,29 @@ export {
 } from "./grpc-server.js";
 export { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
 export {
+  admitBrowserAction,
+  executeNetwork,
+  registerNetworkBrowserModule,
+} from "./network-browser.js";
+export {
+  classifyDnsAnswers,
+  isGlobalAddress,
+  isLoopbackAddress,
+} from "./network-address.js";
+export {
+  admitMcpTool,
+  deleteMcpServer,
+  getMcpServer,
+  listMcpServers,
+  registerMcpModule,
+  setMcpServer,
+  type ProtoDeleteMcpServerResponse,
+  type ProtoMcpAdmissionResponse,
+  type ProtoMcpServerRecord,
+  type ProtoMcpServerResponse,
+  type ProtoMcpServersResponse,
+} from "./mcp.js";
+export {
   deleteCredential,
   deleteSecret,
   getCredential,
@@ -81,6 +107,7 @@ export {
   type DesktopRpcHandler,
   type HostControlModule,
   type ServerStreamRpcHandler,
+  type ToolRpcHandler,
   type UnaryRpcHandler,
 } from "./rpc-registry.js";
 export {
@@ -336,3 +363,22 @@ export {
   registerTurnsModule,
   type BeginTurnOptions,
 } from "./turns.js";
+export { registerTaskLeasesModule } from "./task-leases.js";
+export { registerTaskCollaborationModule } from "./task-collaboration.js";
+export { recoverPlanApprovals, claimPlanExecution, finishPlanExecution } from "./plan-state.js";
+export { registerPlansModule } from "./plans.js";
+export { registerScheduledRunsModule, recoverScheduledRuns } from "./scheduled-runs.js";
+export {
+  MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACT_CHUNK_BYTES,
+  discardArtifact,
+  publishArtifact,
+  readArtifactRange,
+  recordArtifact,
+  type ArtifactMetadata,
+} from "./artifacts.js";
+export { MAX_READ_BYTES, registerWorkspaceReadModule } from "./workspace-read.js";
+export { registerCapabilityDocumentsModule } from "./capability-documents.js";
+export { admitPluginTool, registerPluginAdmissionModule, type ProtoPluginToolAdmission } from "./plugin-admission.js";
+export { registerWorkspaceSearchModule } from "./workspace-search.js";
+export { clearWorkspaceEditRegisters, registerWorkspaceMutationModule } from "./workspace-mutations.js";

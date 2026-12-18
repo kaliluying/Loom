@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from .network_policy import is_cloud_metadata_host
 from .secrets import secret_ref_for_credential
+from .workspace_search import _sensitive
 
 
 class AdmissionMixin:
@@ -459,6 +460,8 @@ class AdmissionMixin:
     ) -> dict[str, Any]:
         if principal not in {"electron-main", "agent-runtime"}:
             raise PermissionError("unauthorized principal")
+        if principal == "agent-runtime" and not turn_id:
+            raise PermissionError("TURN_LEASE: runtime browser actions require a turn lease")
         session = self.get_session(session_id)
         if turn_id:
             self._turn_for_lease(
@@ -507,8 +510,8 @@ class AdmissionMixin:
         if not has_cap:
             failure = PermissionError(f"capability {req_cap_class} not granted")
         elif act == "navigate":
-            if not raw_url and not raw_path:
-                failure = ValueError("navigate requires url or path")
+            if bool(raw_url) == bool(raw_path):
+                failure = ValueError("navigate requires exactly one of url or path")
             elif raw_url:
                 parsed = urllib.parse.urlsplit(raw_url)
                 if parsed.scheme not in {"http", "https", "file"}:
@@ -518,7 +521,7 @@ class AdmissionMixin:
                     if is_cloud_metadata_host(host):
                         failure = PermissionError("access to cloud metadata host is disallowed")
                     else:
-                        target_summary = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+                        target_summary = f"{parsed.scheme}://{parsed.netloc.rsplit(chr(64), 1)[-1]}{parsed.path}"
                 elif parsed.scheme == "file":
                     raw_root = str(session["project_root"] or "").strip()
                     if not raw_root:
@@ -529,7 +532,7 @@ class AdmissionMixin:
                         candidate = Path(file_path).resolve()
                         try:
                             candidate.relative_to(root)
-                            target_summary = f"file://{candidate}"
+                            target_summary = candidate.as_uri()
                         except ValueError:
                             failure = PermissionError("file target is outside project workspace")
                         if failure is None and candidate.exists():
@@ -537,6 +540,8 @@ class AdmissionMixin:
                                 candidate.resolve().relative_to(root)
                             except ValueError:
                                 failure = PermissionError("file target is outside project workspace")
+                        if failure is None and _sensitive(candidate):
+                            failure = PermissionError("sensitive file targets are disallowed")
             elif raw_path:
                 raw_root = str(session["project_root"] or "").strip()
                 if not raw_root:
@@ -546,7 +551,7 @@ class AdmissionMixin:
                     candidate = (root / raw_path).resolve()
                     try:
                         candidate.relative_to(root)
-                        target_summary = raw_path
+                        target_summary = candidate.as_uri()
                     except ValueError:
                         failure = PermissionError("file target is outside project workspace")
                     if failure is None and candidate.exists():
@@ -554,12 +559,14 @@ class AdmissionMixin:
                             candidate.resolve().relative_to(root)
                         except ValueError:
                             failure = PermissionError("file target is outside project workspace")
+                    if failure is None and _sensitive(candidate):
+                        failure = PermissionError("sensitive file targets are disallowed")
 
         if cancelled():
             raise InterruptedError("BROWSER_ACTION_CANCELLED")
 
         request_hash = ""
-        if idempotency_key:
+        if idempotency_key and failure is None:
             req_data = f"{session_id}:{act}:{url}:{path}:{turn_id}:{idempotency_key}"
             request_hash = hashlib.sha256(req_data.encode("utf-8")).hexdigest()
             with self._lock:

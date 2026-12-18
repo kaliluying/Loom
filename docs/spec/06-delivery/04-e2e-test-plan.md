@@ -34,6 +34,67 @@
 
 ## 1. Goals
 
+### E2E-NODE-HOST-history-context
+
+- **Entry:** Build Node Host and run
+  `node --test apps/node-host/test/history-context.test.mjs`.
+- **Preconditions:** Dedicated request worktree, existing dependencies, temporary
+  Host databases, isolated native Pi home/project and loopback model fixture.
+- **Steps:** Import/fork; replace a multi-turn reply with a new ID; save/activate
+  revisions; truncate at a later user message, switch back to its archived
+  revision and verify the preceding canonical history remains; truncate and
+  restart; compare source/child order. Persist a
+  compaction, restart and continue through the production Main client. Change
+  its compacted prefix while retaining the anchor ID. Continue native Pi twice
+  through production AgentSidecar transport, restarting sidecar and Host in
+  between. Compare Node/Python usage buckets across ISO week/year boundaries.
+- **Expected:** Exact supplied order; source isolation; atomic abort/rewrite;
+  compaction survives only while its canonical prefix is unchanged. Model
+  context, visible transcript, search and usage remain consistent after restart.
+  Native JSONL keeps its original bytes and appends each prompt once, with no
+  silent SQLite import. ISO weeks use ISO year and earliest original timestamp.
+- **Coverage:** `apps/node-host/test/history-context.test.mjs`, real Host and
+  native sidecar processes with an in-process loopback provider fixture.
+- **Specs:** [Host slice](../02-architecture/07-python-host-vertical-slice.md) and
+  [ADR 0349](../../adr/0349-node-local-host-utility-process.md).
+- **Acceptance:** History/context process path. **Milestone:** Node Host
+  migration. GUI, packaged binaries and other operating systems are outside
+  this gate.
+- **Status:** Automated process scenario.
+
+### E2E-NODE-HOST-network-browser
+
+- **Entry:** Build `@loom/node-host` and run
+  `node --test apps/node-host/test/network-browser.test.mjs
+  apps/node-host/test/workspace-read.test.mjs`.
+- **Preconditions:** Temporary Node and Python Hosts, loopback HTTP fixtures,
+  synthetic credentials, and disposable Artifact files only.
+- **Steps:** Exercise allowed and denied destinations, cross-origin redirects
+  with authorization, cookies and custom credential headers, a POST redirect
+  carrying a body, stale or missing Runtime leases, ambiguous and sensitive
+  Browser targets, request cancellation, and Artifact range and integrity checks.
+- **Expected:** Redirects never forward credential headers or a request body
+  across origins; denied Browser requests are audited. After a cancelled
+  dispatch, audit marks the remote outcome unknown and redacts the URL path,
+  query and credentials. Oversized or modified Artifacts are rejected before
+  an unbounded read.
+- **Local Browser relay:** Both Hosts return the canonical admitted file URI;
+  Main navigates that URI rather than resolving the original relative path
+  again. HTTP(S) navigation preserves its original query and fragment.
+  `apps/desktop/test/python-host-browser.test.mjs` covers the Main relay, and
+  `apps/python-host/tests/test_browser_capability.py` covers Python admission.
+- **Skills project selection:** `apps/desktop/test/skills-ipc-scope.test.mjs`
+  checks active-workspace and known-project selection, including a Settings
+  selection outside the active workspace, and rejects unknown projects.
+  Its mocked Host does not prove Node skill mutation parity.
+- **Coverage:** `apps/node-host/test/network-browser.test.mjs`,
+  `apps/node-host/test/workspace-read.test.mjs`, and
+  `apps/python-host/tests/test_network_credentials.py`.
+- **Acceptance:** Host admission and Artifact boundaries only. The bundled
+  Browser plugin path and packaged Desktop acceptance remain separate gates.
+  No external network, real credential, or production profile is used.
+- **Status:** Automated loopback RPC scenario.
+
 ### E2E-PYTHON-HOST-permissioned-read-recovery
 
 - **Entry:** `pnpm test:e2e:python-host` and
@@ -283,6 +344,20 @@
   that cancelling the call or losing a completed tool response does not retry.
   This is the Ticket 05 candidate gate; Ticket 06 queue/cancel behavior is not
   included.
+  Node migration coverage is
+  `node --test apps/node-host/test/turn-lease-recovery.test.mjs` after
+  `pnpm --filter @loom/desktop^... build`. It uses the production Main client,
+  controlled exact-deadline expiry, concurrent token rotations, and injected
+  event-write failures. Real Node and Python child processes are killed with
+  SIGKILL and restarted against their databases; the Python-to-Node variant
+  also verifies existing data. GetTurn, Snapshot, and terminal event replay
+  must agree, active Tasks are fenced, queued Turns remain dormant, stale
+  generations cannot adopt interrupted Turns, and new Turns commit safely.
+  A production Desktop Host Bridge compatibility turn is also exercised on
+  both Host implementations: Main renews its lease before settlement, keeps
+  the public { turnId } response unchanged, then ends the Turn as completed.
+  The harness shortens only Main's observed scheduling deadline; the Host's
+  actual lease remains valid while renewal and settlement run.
 
 ### E2E-PYTHON-HOST-queued-turn-cancellation
 
@@ -291,8 +366,9 @@
 - **Preconditions:** An isolated authenticated Python Host process, temporary
   SQLite database, real Node/Electron Host client, and no Provider, credential,
   user profile, or `verify:ui:*` process.
-- **Steps:** Admit one active Turn and two FIFO queued Turns. Retry queue
-  admission and queued cancellation, cancel the second request, explicitly
+- **Steps:** Admit one active Turn and two FIFO queued Turns. Pin the second
+  queued `turn_id` and verify `TURN_NOT_NEXT`; the queue head remains first.
+  Retry queue admission and queued cancellation, cancel the second request, explicitly
   cancel and commit the first, and dispatch the next request. Separately run a
   real Main-to-sidecar Turn, request active cancellation through the
   `PythonHostAgent`, and verify the Runtime abort produces the required
@@ -321,6 +397,36 @@
 - **Milestone:** Python migration queue and cancellation slice.
 - **Status:** Implemented candidate; Node and Electron process-boundary checks
   pass on the task candidate.
+
+### E2E-NODE-HOST-queued-turn-cancellation
+
+- **Entry:** `apps/node-host/test/turn-control.test.mjs` uses the production
+  Electron Main `PythonHostClient` against an authenticated Node Host gRPC
+  process and its SQLite v21 database.
+- **Steps:** Admit one active Turn and eight root Turns, reject overflow and
+  dispatch while the active Turn holds the lease. Restart the Host, pin a later
+  queued `turn_id` and verify `TURN_NOT_NEXT`, then confirm the active Turn
+  is interrupted and all queued Turns remain queued. Dispatch the FIFO head
+  explicitly. In a second Session, cancel a queued Turn and
+  verify it cannot start; cancel an active Turn, reject its late successful
+  proposal, commit cancellation and repeat cancellation. With a seeded child
+  Task already in `cancellation_requested`, verify the standard cancelled
+  parent result fences that Task atomically. Advance a running Turn beyond its
+  lease and call compatibility `session.endTurn`; verify it becomes
+  `interrupted` with no completion notification.
+- **Expected:** Pending root Turns are durable but never auto-run on restart;
+  active and queued cancellation preserve terminal state under retries and late
+  results; terminal parent cancellation fences already-requested child Tasks.
+  Compatibility settlement cannot complete an expired Turn. Pending prompt
+  edits use the independent `turn_queue` table.
+- **Coverage:** `apps/node-host/test/turn-control.test.mjs` and
+  `apps/node-host/test/pending-prompts.test.mjs`.
+- **Specs:** [Node Local Host](../../../apps/node-host/README.md) and
+  [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
+- **Acceptance:** Real HostControl client/process/database boundary with isolated
+  temporary state; no live Provider or production profile.
+- **Milestone:** Node Host parity, Ticket 11.
+- **Status:** Candidate checks in progress.
 
 ### E2E-PYTHON-HOST-delegated-task
 

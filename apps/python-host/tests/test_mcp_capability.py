@@ -193,6 +193,14 @@ def test_mcp_principal_capability_ceilings(store: HostStore, tmp_path: Path):
     )
     assert res["secret_value"] == "secret-mcp-token"
 
+    turn = store.begin_turn(session_id, runtime_generation=1, owner="agent-runtime", idempotency_key="mcp-network-turn")
+    lease = {
+        "turn_id": turn["id"],
+        "runtime_generation": 1,
+        "owner": turn["owner"],
+        "lease_token": turn["lease_token"],
+    }
+
     # 3. MCP principal cannot perform browser actions
     with pytest.raises(PermissionError, match="unauthorized principal"):
         store.admit_browser_action(
@@ -201,11 +209,11 @@ def test_mcp_principal_capability_ceilings(store: HostStore, tmp_path: Path):
 
     # 4. MCP principal can perform network requests with network.outbound
     with pytest.raises(PermissionError, match="capability network.outbound not granted"):
-        store.execute_network_request(session_id, "http://127.0.0.1:8080/test", principal=mcp_principal)
+        store.execute_network_request(session_id, "http://127.0.0.1:8080/test", principal=mcp_principal, **lease)
 
     store.grant_capability(session_id, str(project), "network.outbound", "network.outbound")
     # Will fail on connection refused because nothing is running at 127.0.0.1:8080, but capability check passes!
     with pytest.raises(Exception) as exc_info:
-        store.execute_network_request(session_id, "http://127.0.0.1:8080/test", principal=mcp_principal)
+        store.execute_network_request(session_id, "http://127.0.0.1:8080/test", principal=mcp_principal, **lease)
     assert "capability network.outbound not granted" not in str(exc_info.value)
     assert "unauthorized principal" not in str(exc_info.value)

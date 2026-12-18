@@ -3,6 +3,8 @@ import {
   closeSync,
   constants,
   fstatSync,
+  fchmodSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -122,7 +124,7 @@ export function readRegularFileNoFollow(filePath: string, maxBytes: number): Buf
 }
 
 /** Atomically write `content` to `targetPath` via a strict `O_CREAT | O_EXCL | O_NOFOLLOW` temp file. */
-export function writeFileAtomicNoFollow(targetPath: string, content: string | Buffer): void {
+export function writeFileAtomicNoFollow(targetPath: string, content: string | Buffer, mode?: number): void {
   const tempPath = join(dirname(targetPath), `.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
   let fd: number | null = null;
   try {
@@ -136,9 +138,13 @@ export function writeFileAtomicNoFollow(targetPath: string, content: string | Bu
       throw new InvalidArgumentError("temporary output path must be a regular file");
     }
     writeFileSync(fd, content);
+    if (mode !== undefined) fchmodSync(fd, mode);
+    fsyncSync(fd);
     closeSync(fd);
     fd = null;
     renameSync(tempPath, targetPath);
+    const directoryFd = openSync(dirname(targetPath), constants.O_RDONLY | constants.O_DIRECTORY);
+    try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
   } catch (error) {
     if (fd !== null) closeSync(fd);
     try {

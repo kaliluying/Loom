@@ -1,4 +1,4 @@
-import { InvalidArgumentError, NotFoundError } from "./errors.js";
+import { FailedPreconditionError, InvalidArgumentError, NotFoundError } from "./errors.js";
 import {
   clonePlainRecord,
   compactJsonStringify,
@@ -8,10 +8,11 @@ import {
 import { sha256Hex } from "./path-safety.js";
 import { isPlainRecord, readOwnField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule, HostControlRegistry } from "./rpc-registry.js";
-import { readString, type NodeHostStore } from "./store.js";
+import { type NodeHostStore, readNumber, readString } from "./store.js";
 import {
   collaborationBindLocked,
   collaborationSettleLocked,
+  interruptTurnAndTasksLocked,
   readTurnRow,
 } from "./turn-leases.js";
 import { recoverInflightForTurnLocked } from "./turn-messages.js";
@@ -55,6 +56,7 @@ export type EndTurnCompatResult = {
   ok: boolean;
   notification?: JsonRecord;
   recovered?: JsonRecord;
+  leaseExpired?: true;
 };
 
 function normalizeConfigPatch(params: JsonRecord): JsonRecord {
@@ -177,7 +179,7 @@ export function configureSession(
 }
 
 /** Begin a legacy/desktop turn (`session.beginTurn`) with optional collaboration prompt binding. */
-export function beginTurnDesktop(store: NodeHostStore, params: JsonRecord): { turnId: string } {
+export function beginTurnDesktop(store: NodeHostStore, params: JsonRecord) {
   const sessionId = readStringField(params, "sessionId").trim();
   if (!sessionId) {
     throw new InvalidArgumentError("sessionId is required");
@@ -198,7 +200,7 @@ export function beginTurnDesktop(store: NodeHostStore, params: JsonRecord): { tu
       throw error;
     }
   }
-  return { turnId: turn.turnId };
+  return turn;
 }
 
 function normalizeCompatStatus(rawStatus: string | undefined): string {
@@ -212,8 +214,18 @@ function normalizeCompatStatus(rawStatus: string | undefined): string {
   return raw;
 }
 
-/** Settle a desktop compatibility turn (`session.endTurn`), persisting usage, notification, and recovery. */
 export function endTurnCompat(
+  store: NodeHostStore,
+  turnId: string,
+  options: EndTurnCompatOptions = {},
+): EndTurnCompatResult {
+  const result = store.withImmediateTransaction(() => endTurnCompatLocked(store, turnId, options));
+  if (result.leaseExpired) throw new FailedPreconditionError("LEASE_EXPIRED");
+  return result;
+}
+
+/** Settle a desktop compatibility turn (`session.endTurn`), persisting usage, notification, and recovery. */
+export function endTurnCompatLocked(
   store: NodeHostStore,
   turnId: string,
   options: EndTurnCompatOptions = {},
@@ -238,130 +250,154 @@ export function endTurnCompat(
   const createNotification = options.createNotification ?? true;
   const recoverInflight = options.recoverInflight ?? false;
 
-  return store.withImmediateTransaction(() => {
-    const row = readTurnRow(store, turnId);
-    const existingUsage = parseStoredJsonObject(row.usageJson);
-    const mergedUsage =
-      incomingUsage !== null ? mergeUsage(existingUsage, incomingUsage) : existingUsage;
-    const updated = row.status === "running" || row.status === "cancellation_requested";
+  const row = readTurnRow(store, turnId);
+  const now = options.nowMs ?? store.nowMs();
+  if (row.status === "running" && now >= row.leaseExpiresAtMs) {
+    interruptTurnAndTasksLocked(store, row.id, row.sessionId, "lease_expired", now);
+    return { ok: false, leaseExpired: true };
+  }
+  if (row.status === "cancellation_requested" && status !== "aborted") {
+    throw new FailedPreconditionError("TURN_CANCELLED");
+  }
+  const existingUsage = parseStoredJsonObject(row.usageJson);
+  const mergedUsage =
+    incomingUsage !== null ? mergeUsage(existingUsage, incomingUsage) : existingUsage;
+  const updated = row.status === "running" || row.status === "cancellation_requested";
 
-    let notification: JsonRecord | undefined;
-    let recovered: JsonRecord | null = null;
-    const now = options.nowMs ?? store.nowMs();
+  let notification: JsonRecord | undefined;
+  let recovered: JsonRecord | null = null;
 
-    if (updated) {
-      const resultHash = sha256Hex(
-        compactJsonStringify([turnId, status, errorCode, mergedUsage ?? null]),
-      );
-      const result: JsonRecord = {
-        turnId,
-        sessionId: row.sessionId,
-        taskId: row.taskId,
+  if (updated) {
+    const resultHash = sha256Hex(
+      compactJsonStringify([turnId, status, errorCode, mergedUsage ?? null]),
+    );
+    const result: JsonRecord = {
+      turnId,
+      sessionId: row.sessionId,
+      taskId: row.taskId,
+      status,
+      runtimeGeneration: row.runtimeGeneration,
+      messages: [],
+      usage: mergedUsage ?? null,
+      notification: null,
+      errorCode,
+      resultHash,
+      eventRevision: 0,
+    };
+    store.db
+      .prepare(
+        `UPDATE turns
+         SET status = ?, result_json = ?, usage_json = ?, error_code = ?, updated_at_ms = ?
+         WHERE id = ?`,
+      )
+      .run(
         status,
-        runtimeGeneration: row.runtimeGeneration,
-        messages: [],
-        usage: mergedUsage ?? null,
-        notification: null,
+        compactJsonStringify(result),
+        mergedUsage !== null ? compactJsonStringify(mergedUsage) : null,
         errorCode,
-        resultHash,
-        eventRevision: 0,
-      };
+        now,
+        turnId,
+      );
+
+    if (mergedUsage !== null) {
       store.db
         .prepare(
-          `UPDATE turns
-           SET status = ?, result_json = ?, usage_json = ?, error_code = ?, updated_at_ms = ?
-           WHERE id = ?`,
+          `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+           ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
         )
-        .run(
-          status,
-          compactJsonStringify(result),
-          mergedUsage !== null ? compactJsonStringify(mergedUsage) : null,
-          errorCode,
-          now,
-          turnId,
-        );
+        .run(turnId, compactJsonStringify(mergedUsage));
+    }
 
-      if (mergedUsage !== null) {
-        store.db
-          .prepare(
-            `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
-             ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
-          )
-          .run(turnId, compactJsonStringify(mergedUsage));
-      }
-
-      const eventRevision = store.appendEvent(COMPAT_EVENT_TYPES[status], row.sessionId, {
+    if (status === "aborted") {
+      const tasks = store.queryAll(
+        "SELECT id, parent_tool_call_id, runtime_generation FROM tasks WHERE turn_id = ? AND status IN ('running', 'cancellation_requested')",
         turnId,
+      );
+      for (const task of tasks) {
+        const taskId = readString(task, "id");
+        store.db.prepare("UPDATE tasks SET status = 'cancelled', error_code = 'PARENT_CANCELLED' WHERE id = ?").run(taskId);
+        store.appendEvent("task.cancelled", row.sessionId, {
+          taskId,
+          turnId,
+          parentToolCallId: readString(task, "parent_tool_call_id"),
+          status: "cancelled",
+          runtimeGeneration: readNumber(task, "runtime_generation"),
+        });
+      }
+    }
+
+    const eventRevision = store.appendEvent(COMPAT_EVENT_TYPES[status], row.sessionId, {
+      turnId,
+      status,
+      ...(errorCode ? { errorCode } : {}),
+    });
+    result.eventRevision = eventRevision;
+    store.db
+      .prepare("UPDATE turns SET result_json = ? WHERE id = ?")
+      .run(compactJsonStringify(result), turnId);
+
+    if (createNotification && (status === "completed" || status === "error")) {
+      const storedNotification: JsonRecord = {
         status,
         ...(errorCode ? { errorCode } : {}),
-      });
-      result.eventRevision = eventRevision;
-      store.db
-        .prepare("UPDATE turns SET result_json = ? WHERE id = ?")
-        .run(compactJsonStringify(result), turnId);
-
-      if (createNotification && (status === "completed" || status === "error")) {
-        const storedNotification: JsonRecord = {
-          status,
+      };
+      const insertInfo = store.db
+        .prepare(
+          `INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
+           ON CONFLICT(turn_id) DO NOTHING`,
+        )
+        .run(turnId, compactJsonStringify(storedNotification));
+      if (Number(insertInfo.changes) > 0) {
+        const sessionRow = store.queryOne(
+          "SELECT title FROM sessions WHERE id = ?",
+          row.sessionId,
+        );
+        notification = {
+          id: `turn:${turnId}`,
+          kind: status === "error" ? "task.failed" : "task.completed",
+          sessionId: row.sessionId,
+          sessionTitle: sessionRow ? readString(sessionRow, "title") : "",
+          turnId,
           ...(errorCode ? { errorCode } : {}),
+          createdAt: new Date(now).toISOString(),
+          readAt: null,
         };
-        const insertInfo = store.db
-          .prepare(
-            `INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
-             ON CONFLICT(turn_id) DO NOTHING`,
-          )
-          .run(turnId, compactJsonStringify(storedNotification));
-        if (Number(insertInfo.changes) > 0) {
-          const sessionRow = store.queryOne(
-            "SELECT title FROM sessions WHERE id = ?",
-            row.sessionId,
-          );
-          notification = {
-            id: `turn:${turnId}`,
-            kind: status === "error" ? "task.failed" : "task.completed",
-            sessionId: row.sessionId,
-            sessionTitle: sessionRow ? readString(sessionRow, "title") : "",
-            turnId,
-            ...(errorCode ? { errorCode } : {}),
-            createdAt: new Date(now).toISOString(),
-            readAt: null,
-          };
-        }
-      }
-
-      collaborationSettleLocked(store, turnId, status, now, errorCode);
-    } else if (incomingUsage !== null && mergedUsage !== null) {
-      const usageJson = compactJsonStringify(mergedUsage);
-      const existingJson = existingUsage ? compactJsonStringify(existingUsage) : "";
-      if (usageJson !== existingJson) {
-        store.db
-          .prepare("UPDATE turns SET usage_json = ?, updated_at_ms = ? WHERE id = ?")
-          .run(usageJson, now, turnId);
-        store.db
-          .prepare(
-            `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
-             ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
-          )
-          .run(turnId, usageJson);
       }
     }
 
-    if (recoverInflight) {
-      recovered = recoverInflightForTurnLocked(
-        store,
-        row.sessionId,
-        turnId,
-        updated ? status : row.status,
-      );
+    collaborationSettleLocked(store, turnId, status, now, errorCode);
+  } else if (incomingUsage !== null && mergedUsage !== null) {
+    const usageJson = compactJsonStringify(mergedUsage);
+    const existingJson = existingUsage ? compactJsonStringify(existingUsage) : "";
+    if (usageJson !== existingJson) {
+      store.db
+        .prepare("UPDATE turns SET usage_json = ?, updated_at_ms = ? WHERE id = ?")
+        .run(usageJson, now, turnId);
+      store.db
+        .prepare(
+          `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
+           ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
+        )
+        .run(turnId, usageJson);
     }
+  }
 
-    return {
-      ok: updated,
-      ...(notification ? { notification } : {}),
-      ...(recovered ? { recovered } : {}),
-    };
-  });
+  if (recoverInflight) {
+    recovered = recoverInflightForTurnLocked(
+      store,
+      row.sessionId,
+      turnId,
+      updated ? status : row.status,
+    );
+  }
+
+  return {
+    ok: updated,
+    ...(notification ? { notification } : {}),
+    ...(recovered ? { recovered } : {}),
+  };
 }
+
 
 /** Register `session.configure`, `session.beginTurn`, and `session.endTurn` on `ExecuteDesktopRpc`. */
 export function registerTurnDesktopMethods(

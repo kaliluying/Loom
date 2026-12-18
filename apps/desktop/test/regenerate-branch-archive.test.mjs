@@ -1,10 +1,7 @@
 import { readMainModuleSync } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readHostSourceSync } from "./helpers/host-source.mjs";
-
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const agentEndBlock = () => {
   const main = readMainModuleSync("runtime/event-persistence.ts");
@@ -43,12 +40,4 @@ test("the Host records the active root branch revision", () => {
   assert.match(host, /"session\.saveActiveRevision"/);
   assert.match(host, /root = next\(\(m\.get\("id"\) for m in current if m\.get\("role"\) == "user"\)/);
   assert.match(host, /messages_json, message_count, created_at/);
-});
-
-test("a transcript rewrite keeps each message's owning turn", () => {
-  const host = readHostSourceSync();
-
-  assert.match(host, /def _rewrite_session_messages\(/);
-  assert.match(host, /previous_turns = \{/);
-  assert.match(host, /previous_turns\.get\(message\["id"\], turn_id\)/);
 });

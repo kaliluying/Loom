@@ -372,6 +372,14 @@ idempotency key, but only after observing a new token for the same running
 lease and only while the call is still active. Main reuses the existing
 approval and does not retry cancellation, expired leases, or unknown outcomes.
 
+The compatibility session.beginTurn path used by approved plan execution
+and legacy Desktop callers is also leased. The Host Bridge keeps its existing
+{ turnId } caller response, renews the internal admission while the Turn is
+active, then stops renewal and waits for any in-flight rotation before
+forwarding session.endTurn. Host exit clears its renewal timers; an expired
+Turn remains interrupted and cannot be completed by a late compatibility
+settlement.
+
 When a lease expires, the Host records `interrupted` with `lease_expired`.
 When the Host opens an existing database, every still-running Turn is durably
 fenced as `interrupted` with `host_restart` and a terminal `turn.interrupted`
@@ -381,6 +389,13 @@ ownership. Snapshot includes the durable Turn projection so Main can
 distinguish running, interrupted, and completed work, while GetTurn and event
 replay expose the same terminal state after recovery.
 
+The opt-in Node Local Host implements the same renewal and reconnect RPCs,
+30-second lease duration, token rotation, and interruption reasons over the
+unchanged gRPC v1 / SQLite v21 contracts. Renewal and reconnect commit expiry
+fencing before returning `LEASE_EXPIRED`; an event-write failure rolls back
+the corresponding rotation or interruption. Existing queued Turns remain
+dormant when either Host opens the database.
+
 ## Ticket 06: queued Turns and cancellation
 
 Each Session has at most one active root Turn and at most eight additional
@@ -388,8 +403,9 @@ queued root Turns. `BeginTurn` preserves the direct-start path but refuses to
 bypass an existing queue. `EnqueueTurn` durably admits a `queued` Turn without
 an active lease; queued Turns are ordered by creation time and id, expose a
 one-based queue position, and do not start until an explicit `StartNextTurn`
-request. A pinned `turn_id` lets a caller avoid dispatching a different queued
-request after stale state or a reconnect. Admission, dispatch, and cancellation
+request. A pinned `turn_id` confirms the FIFO head; if it names a later queued
+Turn, the Host rejects it with `TURN_NOT_NEXT` instead of skipping the queue.
+Admission, dispatch, and cancellation
 commands use the existing durable idempotency namespace, so response loss and
 retries return the original result or reject a changed request identity.
 
@@ -410,6 +426,13 @@ already `cancellation_requested`, so an unrequested expired Runtime cannot
 bypass lease fencing. Session, Runtime Generation, owner, and lease checks
 still apply, and a stale Runtime cannot redirect the request or commit a
 successful result.
+
+When that cancelled result arrives, the Host atomically marks any child Tasks
+that already accepted the parent cancellation request as `cancelled` and emits
+their terminal events with the parent Turn result. A child still in `running`
+continues to block parent settlement. The legacy `session.endTurn` path also
+checks a running Turn's persisted lease deadline; an expired Turn is durably
+interrupted and cannot produce a late completion or notification.
 
 Host restart fences `running` and `cancellation_requested` Turns as
 `interrupted`, while `queued` Turns remain dormant. The Host never replays a

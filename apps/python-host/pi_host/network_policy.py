@@ -39,3 +39,25 @@ def is_cloud_metadata_host(host: str) -> bool:
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         addr = addr.ipv4_mapped
     return str(addr) in _CLOUD_METADATA_IPS
+
+
+def resolve_public_addresses(
+    host: str, port: int, *, loopback_allowed: bool, max_addresses: int = 16,
+) -> list[tuple[int, str]]:
+    answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    unique: dict[tuple[int, str], None] = {}
+    for family, _, _, _, sockaddr in answers:
+        address = sockaddr[0]
+        if family not in {socket.AF_INET, socket.AF_INET6} or not isinstance(address, str):
+            raise OSError("DNS resolution returned a non-IP address")
+        unique[family, address] = None
+    addresses = list(unique)
+    if not addresses:
+        raise OSError("DNS resolution returned no addresses")
+    if len(addresses) > max_addresses:
+        raise OSError("DNS resolution returned too many addresses")
+    for _, address in addresses:
+        parsed = ipaddress.ip_address(address.split("%", 1)[0])
+        if not parsed.is_global and not (loopback_allowed and parsed.is_loopback):
+            raise PermissionError("resolved destination is not public")
+    return addresses

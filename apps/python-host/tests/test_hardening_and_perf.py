@@ -232,6 +232,7 @@ def test_network_request_truncates_strips_headers_and_blocks_encoded_metadata_ho
         big = store.execute_network_request(
             session["id"],
             f"http://127.0.0.1:{s1.server_port}/big",
+            allowed_destinations=[f"127.0.0.1:{s1.server_port}"],
         )
         assert big["truncated"] is True
         assert big["body"] == "0123456789abcdef"
@@ -245,6 +246,7 @@ def test_network_request_truncates_strips_headers_and_blocks_encoded_metadata_ho
                 "Cookie": "sid=abc",
                 "Proxy-Authorization": "Basic xyz",
             },
+            allowed_destinations=[f"127.0.0.1:{s1.server_port}", f"127.0.0.1:{s2.server_port}"],
         )
         echoed = json.loads(redir["body"])
         assert echoed == {"auth": None, "cookie": None, "proxy": None}

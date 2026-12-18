@@ -184,7 +184,7 @@ test("PythonHostClient network and credential capabilities, destination policy, 
       allowedDestinations: ["127.0.0.1"],
     });
     assert.equal(authRes.status, 200);
-    assert.equal(JSON.parse(authRes.body).auth, "Bearer artificial-secret-xyz-123");
+    assert.equal(JSON.parse(authRes.body).auth, "Bearer [redacted]");
 
     // 8. Deny: Destination not in allowedDestinations -> PERMISSION_DENIED
     await assert.rejects(
@@ -288,7 +288,7 @@ test("PythonHostClient network and credential capabilities, destination policy, 
         allowedDestinations: ["127.0.0.1"],
       });
       assert.equal(restartedRes.status, 200);
-      assert.equal(JSON.parse(restartedRes.body).auth, "Bearer artificial-secret-xyz-123");
+      assert.equal(JSON.parse(restartedRes.body).auth, "Bearer [redacted]");
 
       // Verify snapshots do not leak secret
       const snapshot = await host2.client.getSnapshot(session.id);

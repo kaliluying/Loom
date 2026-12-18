@@ -116,14 +116,14 @@ test("auth boundaries, Handshake validation, and unimplemented RPC gating", asyn
     assert.ok(handshake.capabilities.includes("turn.durable-prompt"));
     assert.ok(handshake.capabilities.includes("sessions.history-window"));
 
-    // Unimplemented RPCs still reject unauthenticated callers with UNAUTHENTICATED, valid with UNIMPLEMENTED
+    // Registered RPCs still enforce authentication before validating their required fields.
     await assert.rejects(
-      callRpc(client, "AbortPlan", { sessionId: "sess_1" }),
+      callRpc(client, "AdmitMcpTool", { sessionId: "sess_1" }),
       (err) => err.code === grpc.status.UNAUTHENTICATED,
     );
     await assert.rejects(
-      callRpc(client, "AbortPlan", { sessionId: "sess_1" }, authMeta(token)),
-      (err) => err.code === grpc.status.UNIMPLEMENTED,
+      callRpc(client, "AdmitMcpTool", { sessionId: "sess_1" }, authMeta(token)),
+      (err) => err.code === grpc.status.INVALID_ARGUMENT && /server_id and tool_name/.test(err.details),
     );
 
     // ExecuteDesktopRpc negative validation and UNIMPLEMENTED dispatch

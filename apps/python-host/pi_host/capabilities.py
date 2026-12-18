@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,14 +33,14 @@ class CapabilityMixin:
         records: list[dict[str, Any]] = []
         paths = sorted(root.glob("*.md")) if root.is_dir() else []
         if root.is_dir():
-            paths.extend(sorted(path / "SKILL.md" for path in root.iterdir() if path.is_dir() and (path / "SKILL.md").is_file()))
+            paths.extend(sorted(path / "SKILL.md" for path in root.iterdir() if not path.is_symlink() and path.is_dir() and (path / "SKILL.md").is_file()))
         owner = _capability_path(project_path) if level == "project" else None
         for path in paths:
             try:
-                raw = path.read_text()
+                raw = _read_capability_document(path, MAX_SKILL_BYTES)
             except OSError:
                 continue
-            if len(raw.encode()) > MAX_SKILL_BYTES:
+            if raw is None:
                 continue
             front, body = _parse_capability_document(raw)
             if not body.strip():
@@ -119,7 +120,10 @@ class CapabilityMixin:
             record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
             if record is None:
                 return {"skill": None, "body": None}
-            return {"skill": record, "body": _parse_capability_document(Path(record["path"]).read_text())[1]}
+            raw = _read_capability_document(Path(record["path"]), MAX_SKILL_BYTES)
+            if raw is None:
+                return {"skill": None, "body": None}
+            return {"skill": record, "body": _parse_capability_document(raw)[1]}
         if method == "skills.remove":
             record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
             if record is None:
@@ -159,7 +163,7 @@ class CapabilityMixin:
             root.mkdir(parents=True, exist_ok=True)
             path = root / identifier / "SKILL.md" if str(payload.get("shape") or "") in {"dir", "directory"} else root / f"{identifier}.md"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(document)
+            _write_capability_document(root, path, document)
             if payload.get("enabled") is False:
                 _set_capability_enabled("skills", level, identifier, False, project or None)
             created = self._find_skill(identifier, level, project)
@@ -208,7 +212,9 @@ class CapabilityMixin:
             record = self._find_skill(identifier, payload.get("level"), str(payload.get("projectPath") or ""))
             if record is None:
                 return {"skill": None}
-            raw = Path(record["path"]).read_text()
+            raw = _read_capability_document(Path(record["path"]), MAX_SKILL_BYTES)
+            if raw is None:
+                return {"skill": None}
             _, old_body = _parse_capability_document(raw)
             if "body" in payload:
                 old_body = str(payload.get("body") or "")
@@ -218,7 +224,8 @@ class CapabilityMixin:
             document = self._skill_document(next_record, old_body)
             if len(document.encode()) > MAX_SKILL_BYTES:
                 raise ValueError("SKILL_INVALID: document exceeds size limit")
-            Path(record["path"]).write_text(document)
+            root = _capability_root(record["level"], str(record.get("projectPath") or ""), "skills")
+            _write_capability_document(root, Path(record["path"]), document)
             if "enabled" in payload:
                 _set_capability_enabled("skills", record["level"], record["id"], bool(payload["enabled"]), record.get("projectPath"))
             return {"skill": self._find_skill(identifier, record["level"], str(record.get("projectPath") or ""))}
@@ -269,7 +276,12 @@ class CapabilityMixin:
         identifier = _slug(str(params.get("id") or payload.get("id") or payload.get("name") or ""), 40)
         record = next((item for item in self._subagent_records() if item["id"] == identifier), None)
         if method == "agents.read":
-            return {"subagent": record, "body": _parse_capability_document(Path(record["path"]).read_text())[1] if record else None}
+            if not record:
+                return {"subagent": None, "body": None}
+            raw = _read_capability_document(Path(record["path"]), MAX_SUBAGENT_BYTES)
+            if raw is None:
+                return {"subagent": None, "body": None}
+            return {"subagent": record, "body": _parse_capability_document(raw)[1]}
         if method == "agents.remove":
             if not record:
                 return {"ok": False}
@@ -298,7 +310,8 @@ class CapabilityMixin:
             tools = list(dict.fromkeys(tool for tool in tools if tool))
             if not tools:
                 raise ValueError("SUBAGENT_INVALID: grant at least one known tool")
-            body = str(payload.get("body") or (_parse_capability_document(Path(record["path"]).read_text())[1] if record else "Do the work the task names and report only what the parent needs."))
+            existing_document = _read_capability_document(Path(record["path"]), MAX_SUBAGENT_BYTES) if record else None
+            body = str(payload.get("body") or (_parse_capability_document(existing_document)[1] if existing_document else "Do the work the task names and report only what the parent needs."))
             front = {"name": name, "description": description, "tools": "inherit" if tools == ["inherit"] else "[" + ", ".join(tools) + "]"}
             model = payload.get("model", (record or {}).get("model"))
             if model:
@@ -322,7 +335,7 @@ class CapabilityMixin:
             root = _capability_root("global", "", "subagents")
             root.mkdir(parents=True, exist_ok=True)
             path = root / f"{name}.md"
-            path.write_text(document)
+            _write_capability_document(root, path, document)
             if record and record["id"] != name:
                 Path(record["path"]).unlink(missing_ok=True)
             if payload.get("enabled") is False:
@@ -335,13 +348,71 @@ def _capability_path(value: str) -> str:
     return os.path.abspath(os.path.expanduser(value.strip())).rstrip("/\\") or os.path.sep
 
 
+def _read_capability_document(path: Path, max_bytes: int) -> str | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
+            return None
+        raw = source.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _write_capability_document(root: Path, path: Path, document: str) -> None:
+    try:
+        relative = path.relative_to(root)
+        canonical_root = root.resolve(strict=True)
+        canonical_parent = path.parent.resolve(strict=True)
+        if not canonical_parent.is_relative_to(canonical_root):
+            raise ValueError("CAPABILITY_INVALID: document path escapes its scope")
+        parent = root
+        for part in relative.parts[:-1]:
+            parent /= part
+            if parent.is_symlink():
+                raise ValueError("CAPABILITY_INVALID: document path contains a symbolic link")
+    except (OSError, ValueError) as error:
+        raise ValueError("CAPABILITY_INVALID: document path escapes its scope") from error
+    temporary = path.with_name(f".tmp-{os.getpid()}-{os.urandom(8).hex()}")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(document)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _capability_root(level: str, project_path: str, leaf: str) -> Path:
     if level == "global":
         configured = os.environ.get("LOOM_AGENTS_DIR", "").strip()
         return (Path(configured).expanduser() if configured else Path.home() / ".agents") / leaf
     if level != "project" or not project_path.strip():
         raise ValueError("CAPABILITY_INVALID: projectPath is required for project capabilities")
-    return Path(_capability_path(project_path)) / ".agents" / leaf
+    project_root = Path(_capability_path(project_path))
+    if not project_root.is_dir():
+        raise ValueError("CAPABILITY_INVALID: projectPath must be an existing directory")
+    canonical_root = project_root.resolve(strict=True)
+    for directory in (canonical_root / ".agents", canonical_root / ".agents" / leaf):
+        if directory.is_symlink():
+            raise ValueError("CAPABILITY_INVALID: project capability directory escapes its project root")
+        if not directory.exists():
+            break
+        try:
+            if not directory.is_dir() or not directory.resolve(strict=True).is_relative_to(canonical_root):
+                raise ValueError("CAPABILITY_INVALID: project capability directory escapes its project root")
+        except FileNotFoundError:
+            break
+    return project_root / ".agents" / leaf
 
 
 def _capability_state_path(kind: str) -> Path:

@@ -67,3 +67,27 @@ def test_new_file_review_rollback_removes_the_file(tmp_path: Path):
         assert not (project / "file.txt").exists()
     finally:
         store.close()
+
+
+def test_review_rollback_invalidates_a_compaction_covering_the_changed_message(tmp_path: Path):
+    store, project, session_id, result = admitted_write(tmp_path, "after\n")
+    try:
+        review = result["review"]
+        store.append_compaction(session_id, {
+            "id": "review-prefix",
+            "summary": "before rollback",
+            "throughMessageId": review["messageId"],
+            "tokensBefore": 10,
+        })
+
+        outcome = store._desktop_rpc("review.rollback", {
+            "sessionId": session_id, "snapshotId": review["snapshotId"],
+        })
+
+        assert outcome["status"] == "rolledBack"
+        assert store._connection.execute(
+            "SELECT COUNT(*) FROM session_compactions WHERE session_id = ?", (session_id,)
+        ).fetchone()[0] == 0
+        assert (project / "file.txt").read_text() == "before\n"
+    finally:
+        store.close()

@@ -27,6 +27,7 @@ from .capabilities import (
     _capability_root,
     _clip,
     _parse_capability_document,
+    _read_capability_document,
     _slug,
 )
 from .collaboration import CollaborationMixin
@@ -339,11 +340,8 @@ class HostStore(
         root = _capability_root("global", "", "subagents")
         records: list[dict[str, Any]] = []
         for path in sorted(root.glob("*.md")) if root.is_dir() else []:
-            try:
-                raw = path.read_text()
-            except OSError:
-                continue
-            if len(raw.encode()) > MAX_SUBAGENT_BYTES:
+            raw = _read_capability_document(path, MAX_SUBAGENT_BYTES)
+            if raw is None:
                 continue
             front, body = _parse_capability_document(raw)
             if not body.strip():
@@ -382,6 +380,8 @@ class HostStore(
 
     def _mark_review_rolled_back(self, session_id: str, message_id: str) -> None:
         with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            before = self._session_messages(session_id)
             rows = self._connection.execute(
                 "SELECT tm.turn_id, tm.sequence, tm.message_json FROM turn_messages tm "
                 "JOIN turns t ON t.id = tm.turn_id "
@@ -405,6 +405,9 @@ class HostStore(
                     "UPDATE turn_messages SET message_json = ?, search_text = ?, message_id = ? WHERE turn_id = ? AND sequence = ?",
                     (self._json(message), self._search_text(message), message_id, row["turn_id"], row["sequence"]),
                 )
+            self._invalidate_session_compactions(
+                session_id, before, self._session_messages(session_id)
+            )
 
     @staticmethod
     def _path_matches(entry: str, target: str) -> bool:

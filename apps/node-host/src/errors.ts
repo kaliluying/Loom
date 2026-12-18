@@ -52,6 +52,27 @@ export class FailedPreconditionError extends HostServiceError {
   }
 }
 
+export class CancelledError extends HostServiceError {
+  constructor(message: string) {
+    super(grpc.status.CANCELLED, message);
+    this.name = "CancelledError";
+  }
+}
+
+export class DeadlineExceededError extends HostServiceError {
+  constructor(message: string) {
+    super(grpc.status.DEADLINE_EXCEEDED, message);
+    this.name = "DeadlineExceededError";
+  }
+}
+
+export class UnavailableError extends HostServiceError {
+  constructor(message: string) {
+    super(grpc.status.UNAVAILABLE, message);
+    this.name = "UnavailableError";
+  }
+}
+
 export class UnimplementedError extends HostServiceError {
   constructor(message: string) {
     super(grpc.status.UNIMPLEMENTED, message);

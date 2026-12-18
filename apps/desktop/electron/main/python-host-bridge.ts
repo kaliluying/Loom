@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { APP_VERSION, CATALOG_DEFAULT_CONTEXT_WINDOW, isRecord } from "@loom/shared";
-import { readHostSessionConfiguration, type HostSession } from "./python-host-client.ts";
-import type {
-  PythonHostClient,
-  HostProviderRecord,
-} from "./python-host-client.ts";
-import type { LocalHostProcess } from "./local-host-process.ts";
 import type { HostNotificationHandler, ProcessExitHandler } from "./host-process.ts";
+import type { LocalHostProcess } from "./local-host-process.ts";
+import type {
+  HostProviderRecord,
+  HostTurnAdmission,
+  PythonHostClient,
+} from "./python-host-client.ts";
+import { type HostSession, readHostSessionConfiguration } from "./python-host-client.ts";
 
 export type { HostNotificationHandler, ProcessExitHandler };
 
@@ -24,6 +25,12 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
 };
 
 type ProviderWarning = (message: string, providerId: string) => void;
+
+type CompatibilityTurnLease = {
+  admission: HostTurnAdmission;
+  timer?: ReturnType<typeof setTimeout>;
+  renewal?: Promise<void>;
+};
 
 function toRuntimeProvider(p: HostProviderRecord, warn?: ProviderWarning) {
   let parsed: unknown = [];
@@ -113,6 +120,8 @@ export class PythonHostBridge {
   private readonly dataDir: string;
   private readonly client: PythonHostClient;
   private readonly pythonProcess: LocalHostProcess;
+  private readonly compatibilityTurnLeases = new Map<string, CompatibilityTurnLease>();
+  private readonly removeProcessExitHandler: () => void;
   private notificationStream: ReturnType<PythonHostClient["subscribeNotifications"]> | null = null;
   private readonly notificationHandlers = new Set<HostNotificationHandler>();
 
@@ -128,6 +137,7 @@ export class PythonHostBridge {
     this.client = client;
     this.pythonProcess = pythonProcess;
     this.warn = warn;
+    this.removeProcessExitHandler = pythonProcess.onExit(() => this.clearCompatibilityTurnLeases());
   }
 
   isAvailable(): boolean {
@@ -139,6 +149,8 @@ export class PythonHostBridge {
   }
 
   async dispose(): Promise<void> {
+    this.clearCompatibilityTurnLeases();
+    this.removeProcessExitHandler();
     this.notificationStream?.cancel();
     this.notificationStream = null;
     this.notificationHandlers.clear();
@@ -413,9 +425,23 @@ export class PythonHostBridge {
         return { session: toRuntimeSession(s) } as T;
       }
 
-      case "session.beginTurn":
-      case "session.endTurn":
+      case "session.beginTurn": {
+        const turn = await this.client.executeDesktopRpc<HostTurnAdmission>(method, params);
+        if (turn.found && turn.turnId && turn.sessionId && turn.owner && turn.leaseToken &&
+          Number.isFinite(turn.runtimeGeneration) && Number.isFinite(turn.leaseExpiresAtMs)) {
+          this.trackCompatibilityTurn(turn);
+        }
+        return { turnId: turn.turnId } as T;
+      }
+
+      case "session.endTurn": {
+        const turnId = String(params?.turnId ?? "");
+        const lease = this.compatibilityTurnLeases.get(turnId);
+        if (lease?.timer) clearTimeout(lease.timer);
+        this.compatibilityTurnLeases.delete(turnId);
+        await lease?.renewal?.catch(() => {});
         return await this.client.executeDesktopRpc<T>(method, params);
+      }
 
       case "session.moveProject": {
         const session = await this.client.moveSessionProject(
@@ -772,5 +798,31 @@ export class PythonHostBridge {
           errorCode: "CAPABILITY_UNAVAILABLE",
         });
     }
+  }
+
+  private trackCompatibilityTurn(admission: HostTurnAdmission): void {
+    const lease: CompatibilityTurnLease = { admission };
+    this.compatibilityTurnLeases.set(admission.turnId, lease);
+    const schedule = (): void => {
+      if (this.compatibilityTurnLeases.get(admission.turnId) !== lease) return;
+      lease.timer = setTimeout(() => {
+        lease.renewal = this.client.renewTurnLease(lease.admission).then((renewed) => {
+          if (this.compatibilityTurnLeases.get(admission.turnId) !== lease) return;
+          lease.admission = renewed;
+          schedule();
+        });
+        void lease.renewal.catch(() => {
+          this.compatibilityTurnLeases.delete(admission.turnId);
+        });
+      }, Math.max(1, Math.floor((lease.admission.leaseExpiresAtMs - Date.now()) / 3)));
+    };
+    schedule();
+  }
+
+  private clearCompatibilityTurnLeases(): void {
+    for (const lease of this.compatibilityTurnLeases.values()) {
+      if (lease.timer) clearTimeout(lease.timer);
+    }
+    this.compatibilityTurnLeases.clear();
   }
 }

@@ -315,6 +315,12 @@ export async function createHostControlGrpcServer(
 
   registry.registerServerStream("SubscribeEvents", subscribeEventsHandler);
 
+  registry.registerUnary("ExecuteTool", (request, rpc) => {
+    const toolName = readStringField(request, "toolName").trim();
+    if (!toolName) throw new InvalidArgumentError("workspace tool name must be non-empty");
+    return registry.dispatchTool(toolName, request, context, rpc);
+  });
+
   registry.registerUnary("ExecuteDesktopRpc", (request) => {
     const method = readStringField(request, "method").trim();
     if (!method || method.length > MAX_DESKTOP_METHOD_LENGTH) {
@@ -343,7 +349,13 @@ export async function createHostControlGrpcServer(
     registerModule(registry, context);
   }
 
-  server.addService(service, registry.buildServiceImplementation(service, options.authToken));
+  server.addService(
+    service,
+    registry.buildServiceImplementation(service, options.authToken, (abortFn) => {
+      activeStreamAborters.add(abortFn);
+      return () => activeStreamAborters.delete(abortFn);
+    }),
+  );
 
   await new Promise<void>((resolveBind, rejectBind) => {
     server.bindAsync(
