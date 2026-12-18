@@ -12,9 +12,10 @@ export type DesktopRpcContext = {
   store: NodeHostStore;
   authToken: string;
   registerStreamAborter: (abortFn: () => void) => () => void;
+  signal?: AbortSignal;
 };
 
-export type UnaryRpcHandler = (request: unknown) => unknown | Promise<unknown>;
+export type UnaryRpcHandler = (request: unknown, context?: DesktopRpcContext) => unknown | Promise<unknown>;
 export type ServerStreamRpcHandler = (call: grpc.ServerWritableStream<unknown, unknown>) => void;
 export type DesktopRpcHandler = (
   params: Record<string, unknown>,
@@ -52,21 +53,44 @@ export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function wrapUnaryMethod(authToken: string, handler: UnaryRpcHandler): grpc.UntypedHandleCall {
+function wrapUnaryMethod(
+  authToken: string,
+  handler: UnaryRpcHandler,
+  baseContext?: DesktopRpcContext,
+): grpc.UntypedHandleCall {
   return (
     call: grpc.ServerUnaryCall<unknown, unknown>,
     callback: grpc.sendUnaryData<unknown>,
   ): void => {
     try {
       authorizeMetadata(call.metadata, authToken);
-      const outcome = handler(call.request);
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      call.once("cancelled", abort);
+      call.once("close", abort);
+      call.once("error", abort);
+      const context = baseContext ? { ...baseContext, signal: controller.signal } : undefined;
+      const outcome = handler(call.request, context);
       if (isPromiseLike(outcome)) {
         Promise.resolve(outcome).then(
-          (resolved) => callback(null, resolved),
-          (error) => callback(toGrpcServiceError(error)),
+          (resolved) => {
+            call.off("cancelled", abort);
+            call.off("close", abort);
+            call.off("error", abort);
+            if (!call.cancelled) callback(null, resolved);
+          },
+          (error) => {
+            call.off("cancelled", abort);
+            call.off("close", abort);
+            call.off("error", abort);
+            if (!call.cancelled) callback(toGrpcServiceError(error));
+          },
         );
         return;
       }
+      call.off("cancelled", abort);
+      call.off("close", abort);
+      call.off("error", abort);
       callback(null, outcome);
     } catch (error) {
       callback(toGrpcServiceError(error));
@@ -283,6 +307,7 @@ export class HostControlRegistry {
   buildServiceImplementation(
     service: grpc.ServiceDefinition,
     authToken: string,
+    context?: DesktopRpcContext,
   ): grpc.UntypedServiceImplementation {
     const implementation: grpc.UntypedServiceImplementation = {};
     const matchedUnary = new Set<string>();
@@ -301,7 +326,7 @@ export class HostControlRegistry {
         const unaryHandler = this.unaryHandlers.get(normalized);
         if (unaryHandler) {
           matchedUnary.add(normalized);
-          implementation[key] = wrapUnaryMethod(authToken, unaryHandler);
+          implementation[key] = wrapUnaryMethod(authToken, unaryHandler, context);
           continue;
         }
       }

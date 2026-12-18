@@ -343,7 +343,7 @@ export async function createHostControlGrpcServer(
     registerModule(registry, context);
   }
 
-  server.addService(service, registry.buildServiceImplementation(service, options.authToken));
+  server.addService(service, registry.buildServiceImplementation(service, options.authToken, context));
 
   await new Promise<void>((resolveBind, rejectBind) => {
     server.bindAsync(

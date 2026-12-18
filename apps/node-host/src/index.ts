@@ -49,6 +49,7 @@ export {
   type RunningGrpcServer,
 } from "./grpc-server.js";
 export { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
+export { registerShellModule } from "./shell.js";
 export {
   deleteCredential,
   deleteSecret,

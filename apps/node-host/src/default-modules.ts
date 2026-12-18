@@ -5,6 +5,7 @@ import { registerReviewModule } from "./review-rollback.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { registerSessionLifecycleModule } from "./session-lifecycle.js";
 import { registerSettingsNotificationsModule } from "./settings-notifications.js";
+import { registerShellModule } from "./shell.js";
 import { registerTurnDesktopModule } from "./turn-desktop.js";
 import { registerTurnsModule } from "./turns.js";
 import { registerWorktreesModule } from "./worktree-sync.js";
@@ -20,4 +21,5 @@ export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
   registerReviewModule,
   registerTurnsModule,
   registerTurnDesktopModule,
+  registerShellModule,
 ];
