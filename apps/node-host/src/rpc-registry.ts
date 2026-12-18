@@ -14,7 +14,10 @@ export type DesktopRpcContext = {
   registerStreamAborter: (abortFn: () => void) => () => void;
 };
 
-export type UnaryRpcHandler = (request: unknown) => unknown | Promise<unknown>;
+export type UnaryRpcHandler = (
+  request: unknown,
+  call: grpc.ServerUnaryCall<unknown, unknown>,
+) => unknown | Promise<unknown>;
 export type ServerStreamRpcHandler = (call: grpc.ServerWritableStream<unknown, unknown>) => void;
 export type DesktopRpcHandler = (
   params: Record<string, unknown>,
@@ -59,7 +62,7 @@ function wrapUnaryMethod(authToken: string, handler: UnaryRpcHandler): grpc.Unty
   ): void => {
     try {
       authorizeMetadata(call.metadata, authToken);
-      const outcome = handler(call.request);
+      const outcome = handler(call.request, call);
       if (isPromiseLike(outcome)) {
         Promise.resolve(outcome).then(
           (resolved) => callback(null, resolved),

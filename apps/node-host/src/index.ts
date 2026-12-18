@@ -1,5 +1,7 @@
 export {
   AlreadyExistsError,
+  CancelledError,
+  DeadlineExceededError,
   FailedPreconditionError,
   HostServiceError,
   InvalidArgumentError,
@@ -8,6 +10,7 @@ export {
   ResourceExhaustedError,
   UnauthenticatedError,
   UnimplementedError,
+  UnavailableError,
 } from "./errors.js";
 export {
   canonicalJsonStringify,
@@ -49,6 +52,7 @@ export {
   type RunningGrpcServer,
 } from "./grpc-server.js";
 export { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
+export { registerNetworkBrowserModule } from "./network-browser.js";
 export {
   deleteCredential,
   deleteSecret,
