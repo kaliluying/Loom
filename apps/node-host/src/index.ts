@@ -336,3 +336,5 @@ export {
   registerTurnsModule,
   type BeginTurnOptions,
 } from "./turns.js";
+
+export { registerWorkspaceSearchModule } from "./workspace-search.js";

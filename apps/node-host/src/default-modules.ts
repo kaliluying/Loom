@@ -1,3 +1,4 @@
+import { registerWorkspaceSearchModule } from "./workspace-search.js";
 import { registerCredentialsModule } from "./credentials.js";
 import { registerProjectGroupsModule } from "./project-groups.js";
 import { registerProvidersModule } from "./providers.js";
@@ -20,4 +21,5 @@ export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
   registerReviewModule,
   registerTurnsModule,
   registerTurnDesktopModule,
+  registerWorkspaceSearchModule,
 ];
