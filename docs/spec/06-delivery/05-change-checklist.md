@@ -74,8 +74,8 @@ Before editing any file for a new request:
 - [ ] Only mutable, incompatible, or concurrency-sensitive environment state
   stays worktree-local and ignored.
 - [ ] The current branch is not `main` before implementation begins.
-- [ ] Delivery scope is recorded: a commit request stays on the request
-  branch; a push request includes PR-based remote `main` integration after
+- [ ] Delivery scope is recorded. Commit, push, PR creation, merge and cleanup
+  each follow their applicable authorization. Candidate validation uses
   `pnpm check:pr-base`. Explicit branch-only or draft-only limits are honored.
 
 ---
@@ -187,8 +187,8 @@ explicit branch-only or draft-only requests retain their narrower scope:
 
 ## 6.1 Merge Cleanup Checklist
 
-Run immediately after the request branch is integrated into `main`, whether the
-merge happened remotely via PR/MR or locally in the primary checkout:
+Run after integration when cleanup is authorized, whether the merge happened
+remotely via PR/MR or locally in the primary checkout:
 
 - [ ] Expected commits are verified present in local `main`, and remote `main`
   when remote delivery was requested.
@@ -246,7 +246,7 @@ user's delivery scope:
 | 6 | Change committed with conventional message | [R2 — Commit-per-change](03-ai-development-workflow.md#r2--commit-per-change) |
 | 7 | BOARD updated if milestone deliverable completed | Step 9 of development loop |
 | 8 | No secrets or local data in commit | [§4.4 Never commit](03-ai-development-workflow.md#44-never-commit) |
-| 9 | Requested local/remote `main` integration completed under R4; expected commits verified and merged worktree/branch removed; any requested launch uses integrated `main` | [R4 — Request branch + worktree + merge gate](03-ai-development-workflow.md#r4--request-branch--worktree--merge-gate) |
+| 9 | Authorized local/remote `main` integration completed under R4; expected commits verified and merged worktree/branch removed when cleanup is authorized; any requested launch uses integrated `main` | [R4 — Request branch + worktree + merge gate](03-ai-development-workflow.md#r4--request-branch--worktree--merge-gate) |
 | 10 | No merged worktree left on disk; `git worktree list` has no stale entry for this request | [§6.1 Merge Cleanup Checklist](#61-merge-cleanup-checklist) |
 | 11 | If a GitHub issue was linked: verified before work; commented in the issue language; closed when conclusive | [R5 — Verify linked GitHub issues](03-ai-development-workflow.md#r5--verify-linked-github-issues-before-work-then-reply-and-close) |
 | 12 | If a GitHub pull request was linked: root-cause bar reviewed; merged only when it actually fixes the problem with a minimal diff; follow-up after merge; contributor work not discarded for nits | [R6 — Land a linked pull request only when it fixes the root cause with a minimal diff](03-ai-development-workflow.md#r6--land-a-linked-pull-request-only-when-it-fixes-the-root-cause-with-a-minimal-diff) |
