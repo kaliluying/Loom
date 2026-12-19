@@ -30,6 +30,9 @@
     "dist:mac": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
     "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
   },
+  "dependencies": {
+    "unzipper": "^0.12.5"
+  },
   "devDependencies": {
     "@grpc/grpc-js": "^1.14.0",
     "@grpc/proto-loader": "^0.8.0",

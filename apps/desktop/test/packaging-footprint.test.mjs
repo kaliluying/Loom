@@ -45,6 +45,18 @@ test("bundled desktop libraries do not ship as production dependency trees", () 
   }
 });
 
+test("packaged Node Host keeps its ZIP extractor in production dependencies", () => {
+  assert.ok(
+    packageJson.dependencies?.unzipper,
+    "unzipper must be available to the packaged Node Host",
+  );
+  assert.equal(
+    packageJson.devDependencies?.unzipper,
+    undefined,
+    "unzipper must not be dev-only for packaged plugin installation",
+  );
+});
+
 test("renderer output keeps its size controls", async () => {
   // electron-vite's renderer preset hard-defaults minify to false, unlike plain
   // Vite, so leaving it implicit ships unminified chunks.

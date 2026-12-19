@@ -49,7 +49,7 @@ async function verifyNodeFallbackToPython(parentProfile: string): Promise<void> 
   await writeFile(failingEntry, "process.exit(42);\n", "utf8");
 
   const previousEntry = process.env.LOOM_NODE_HOST_ENTRY;
-  delete process.env.LOOM_NODE_HOST_ENTRY;
+  if (previousEntry === undefined) delete process.env.LOOM_NODE_HOST_ENTRY;
   const primary = new NodeHostProcess({ dataDir: fallbackProfile });
   const fallback = new PythonHostProcess({ dataDir: fallbackProfile });
   const host = new FallbackLocalHostProcess(primary, fallback);

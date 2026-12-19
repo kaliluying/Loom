@@ -119,3 +119,17 @@ The focused history gate is `node --test apps/node-host/test/history-context.tes
 It compares Node/Python history contracts and ISO week boundaries, restarts a
 real Host around compaction, and continues native Pi sessions through the
 production sidecar transport with a loopback-only model fixture.
+
+For an unpacked packaged macOS app, run the same authenticated startup, Session
+recovery, crash, and Python fallback checks against the packaged `app.asar` and
+Python runtime:
+
+```bash
+LOOM_NODE_HOST_PACKAGED_RESOURCES="/path/to/loom.app/Contents/Resources" \
+  node scripts/e2e-node-host-electron.mjs
+```
+
+The package must include `host-protocol/agent_host/v1/host.proto` and
+`python-host/.venv/bin/python`. This verifies an unpacked local macOS build;
+signing, notarization, Linux packaging, and release qualification remain
+separate gates.

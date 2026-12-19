@@ -213,6 +213,10 @@ importers:
         version: link:packages/plugin-devkit
 
   apps/desktop:
+    dependencies:
+      unzipper:
+        specifier: ^0.12.5
+        version: 0.12.5
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: 1.9.0
