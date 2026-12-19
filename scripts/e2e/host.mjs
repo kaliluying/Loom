@@ -66,7 +66,7 @@ export class LocalHost {
     const child = spawn(process.execPath, [join(root, "apps/node-host/dist/cli.js"), "--socket", socketPath, "--db", dbPath, "--proto", protoPath], {
       cwd: root,
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...this.env },
+      env: { ...process.env, ...this.env, LOOM_DATA_DIR: this.dataDir, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
     });
     this.child = child;
     this.exitPromise = new Promise((resolveExit) => {

@@ -18,7 +18,6 @@ export type HeldFileLock = {
 
 const DARWIN_O_EXLOCK = 0x20;
 const SOCKET_PROBE_TIMEOUT_MS = 500;
-const LINUX_LOCK_SIGNAL = "LOCKED\n";
 
 function isOwnerOnlyDirectoryMode(mode: number): boolean {
   return (mode & 0o077) === 0;
@@ -87,90 +86,38 @@ async function acquireLinuxFlock(
   lockPath: string,
   helperCommand = "flock",
 ): Promise<HeldFileLock> {
-  const fd = openSync(lockPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
-  let child: ReturnType<typeof spawn>;
+  let fd: number | null = openSync(
+    lockPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600,
+  );
   try {
-    child = spawn(
-      helperCommand,
-      ["-n", "3", "-c", "printf 'LOCKED\\n'; exec cat"],
-      {
-        stdio: ["pipe", "pipe", "pipe", fd],
-      },
-    );
+    await new Promise<void>((resolveLocked, rejectLocked) => {
+      // The parent retains the shared open file description after flock exits.
+      const child = spawn(helperCommand, ["-n", "3"], {
+        stdio: ["ignore", "ignore", "pipe", fd],
+      });
+      let stderr = "";
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => {
+        stderr = (stderr + chunk).slice(-2048);
+      });
+      child.once("error", rejectLocked);
+      child.once("close", (code, signal) => {
+        if (code === 0) resolveLocked();
+        else rejectLocked(new Error(
+          `Unable to acquire lockfile ${lockPath}: ${stderr.trim() || `flock exited with code ${code}, signal ${signal}`}`,
+        ));
+      });
+    });
   } catch (error) {
     closeSync(fd);
     throw error;
   }
-  closeSync(fd);
-
-  child.stdin?.on("error", () => {
-    // Ignore asynchronous EPIPE when the flock helper exits before or during release().
-  });
-
-  let exited = false;
-  let stderr = "";
-  child.stderr?.setEncoding("utf8");
-  const onStderrData = (chunk: string) => {
-    stderr = (stderr + chunk).slice(-2048);
-  };
-  child.stderr?.on("data", onStderrData);
-
-  const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-    (resolveExit) => {
-      child.once("close", (code, signal) => {
-        exited = true;
-        child.stderr?.off("data", onStderrData);
-        resolveExit({ code, signal });
-      });
-    },
-  );
-
-  await new Promise<void>((resolveLocked, rejectLocked) => {
-    let stdout = "";
-    const cleanup = () => {
-      child.stdout?.off("data", onStdout);
-      child.off("error", onError);
-      child.off("close", onEarlyClose);
-      child.stdout?.resume();
-    };
-    const onStdout = (chunk: string | Buffer) => {
-      stdout += chunk.toString();
-      if (stdout.includes(LINUX_LOCK_SIGNAL)) {
-        cleanup();
-        resolveLocked();
-      }
-    };
-    const onError = (error: Error) => {
-      cleanup();
-      child.stderr?.off("data", onStderrData);
-      rejectLocked(error);
-    };
-    const onEarlyClose = (code: number | null) => {
-      cleanup();
-      const reason = stderr.trim() || `flock exited with code ${code}`;
-      rejectLocked(new Error(`Unable to acquire lockfile ${lockPath}: ${reason}`));
-    };
-    child.stdout?.on("data", onStdout);
-    child.once("error", onError);
-    child.once("close", onEarlyClose);
-  });
-
   return {
     async release(): Promise<void> {
-      if (exited) return;
-      try {
-        child.stdin?.end();
-      } catch {
-        // Ignore broken pipe when helper already exited.
-      }
-      const killTimer = setTimeout(() => {
-        if (!exited) child.kill("SIGKILL");
-      }, 1_000);
-      try {
-        await exitPromise;
-      } finally {
-        clearTimeout(killTimer);
-        child.stderr?.off("data", onStderrData);
+      if (fd !== null) {
+        const toClose = fd;
+        fd = null;
+        closeSync(toClose);
       }
     },
   };
