@@ -20,7 +20,8 @@ The rules below govern every change to the PI-Desktop codebase and documentation
 
 ### R2 — Commit on request
 
-> **Commit only when the user asks, as required by `AGENTS.md` section 17.**
+> **Commit only when the user asks. A commit request does not authorize push,
+> PR creation, merge, cleanup, or external messages.**
 
 - Keep each logical change coherent and reviewable. Report uncommitted work and
   validation honestly; do not discard or auto-commit it to satisfy workflow.
@@ -74,24 +75,20 @@ The rules below govern every change to the PI-Desktop codebase and documentation
   origin/main` on a private branch; a non-destructive merge when rewriting
   history would be unsafe). Do not open or update a PR that is behind
   `origin/main`.
-- When a push or other remote delivery is authorized, the fixed delivery order
-  in `AGENTS.md` applies: refresh against latest `origin/main`, run
-  task-candidate E2E in the worktree, push the request branch, open a PR/MR
-  targeting `main`, pass the required remote checks (including the PR-base
-  gate) and reviews, and merge using a permitted strategy. Then fetch and
-  safely synchronize local `main` with the landed change. Do not infer
-  permission to push directly to `main`, force-push, or discard unrelated
-  local work.
+- When push is authorized, refresh against latest `origin/main`, run task-candidate
+  E2E in the worktree, push the request branch and open a PR/MR targeting `main`.
+  Merge, local synchronization and cleanup each require authorization. When merge
+  is authorized, pass remote checks and reviews, merge using a permitted strategy,
+  and verify the landed change before synchronizing local `main`. Never infer
+  permission to push directly to `main`, force-push, or discard unrelated work.
 - Both routes retain the required validation, security, and conflict gates.
   Relevant E2E runs on a candidate that already contains latest `origin/main`
   (R7). If a gate, authentication, permissions, or required review prevents
   integration, report the actual blocker and remaining work; the requested
   integration is not Done.
-- Worktree cleanup is mandatory and immediate. As soon as the request branch is
-  integrated into remote `main` (or the user-authorized local-only delivery is
-  complete), remove the worktree and delete the merged branch. A merged request
-  must not leave a worktree on disk. Remove only your own worktree and branch,
-  and only after verifying the merge commits are present in `main`.
+- After integration, clean up only when the user authorized cleanup. Remove only
+  your own worktree and merged branch, after verifying the merge commits are
+  present in `main`. Never force removal or delete an unmerged branch.
 - If the user requests a launch after delivery, build and start the app from
   the integrated `main` checkout and its development environment.
 
@@ -209,11 +206,11 @@ an unambiguous pull request number for this repository.
 - Removing this subsection lifts the restriction. It is not a permanent
   narrowing of the contribution scope.
 
-### R7 — Code-bearing changes require relevant E2E after main integration
+### R7 — Code-bearing changes require relevant E2E before remote delivery
 
-> **Every code-bearing change must pass relevant E2E on a candidate that
-> already contains the latest `origin/main`, before its request branch is
-> pushed or a PR/MR is opened.**
+> **Every code-bearing change must run relevant E2E on a candidate that already
+> contains the latest `origin/main`, before its request branch is pushed or a
+> PR/MR is opened.**
 
 This rule applies to changes that modify executable or runtime-affecting
 content, including `apps/`, `packages/`, `crates/`, runtime scripts, build or
@@ -229,8 +226,9 @@ regression-surface guidance in `04-e2e-test-plan.md`; build, typecheck,
 lint, unit tests, integration tests, manual review, and source inspection do
 not replace relevant E2E.
 
-Required validation is part of the authorized integration workflow and does
-not require a separate user request to run tests.
+Required validation is part of the authorized implementation workflow and does
+not require a separate user request to run tests. Commit, push, PR creation,
+merge and cleanup still require their own explicit authorization.
 
 If a required suite cannot run in the current environment, record the suite,
 reason, alternative validation, and remaining risk as `NOT RUN`. The branch
@@ -276,13 +274,13 @@ Every change follows this sequence. Steps may be iterated if the implementation 
 5. Update specs / ADR / decisions-log if needed
 6. Update or add e2e scenarios when R3 applies
 7. Run targeted local checks necessary for the change's risk
-8. Commit with conventional message
+8. Commit with a conventional message when requested
 9. Update BOARD if milestone-related
 10. Refresh against latest `origin/main` (`pnpm check:pr-base`) and run
-    task-candidate E2E in the worktree (R7); when remote delivery is authorized,
-    push branch + open PR/MR to main only after that gate
-11. Merge the PR/MR into remote `main` through the remote gates when remote
-    delivery is authorized, synchronize local `main`, verify, and clean up
+    task-candidate E2E in the worktree (R7); when push is authorized, push the
+    branch + open PR/MR to main only after that gate
+11. When merge is authorized, merge the PR/MR into remote `main` through its
+    gates and synchronize local `main`; clean up only when separately authorized
 12. If launch was requested: build and start from integrated main
 ```
 
@@ -464,10 +462,11 @@ The repository uses a mandatory request-branch and worktree workflow:
   Commit-only delivery stops at the request-branch commit in the worktree.
   Authorized push/remote delivery first refreshes against latest `origin/main`
   (`pnpm check:pr-base`), runs task-candidate E2E in the worktree (R7), then
-  pushes the request branch and opens the PR/MR, merges it into remote `main`
-  through the PR/MR gates (including the PR-base check), and synchronizes
-  local `main`. Explicit branch-only or draft-only requests retain their
-  narrower scope. Do not open or update a PR that is behind `origin/main`.
+  pushes the request branch and opens the PR/MR. Merge, local synchronization
+  and cleanup each require authorization. When merge is authorized, use the
+  PR/MR gates (including the PR-base check) and synchronize local `main`.
+  Explicit branch-only or draft-only requests retain their narrower scope.
+  Do not open or update a PR that is behind `origin/main`.
 
 Typical request start (run from the primary checkout; choose a path outside it):
 
@@ -495,8 +494,8 @@ outputs that can race, mutable runtime data, temporary E2E profiles, and
 incompatible dependency trees must remain worktree-local. Clean CI and release
 runners are the exception and may install from lockfiles.
 
-Typical authorized GitHub delivery (use the hosting platform's equivalent when
-needed; synchronize and clean up from the clean primary checkout after merge):
+Typical GitHub delivery (run each stage only when authorized; use the hosting
+platform's equivalent when needed):
 
 ```bash
 # from the request worktree
@@ -507,19 +506,21 @@ pnpm check:pr-base
 git push -u origin <type>/<short-description>
 gh pr create --base main --head <type>/<short-description>
 gh pr checks --watch
+# only when merge is authorized and required gates have passed
 gh pr merge --merge
 git fetch origin main
 # from a clean primary checkout
 git switch main
 git merge --ff-only origin/main
+# only when cleanup is authorized
 git worktree remove <worktree-path>
 git branch -d <type>/<short-description>
 git worktree prune
 git push origin --delete <type>/<short-description>
 ```
 
-After the remote merge, synchronize local `main` with a fast-forward when
-possible. Reset local `main` to `origin/main` only after the request commits
+After a requested remote merge, synchronize local `main` with a fast-forward
+when possible. Reset local `main` to `origin/main` only after the request commits
 are verified present in remote `main` and no local-only commits remain.
 
 If the primary checkout cannot take that synchronization, use a short-lived

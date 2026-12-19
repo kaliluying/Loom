@@ -24,8 +24,8 @@
  *   - run `pnpm check:agent-policy`.
  */
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const failures = [];
@@ -50,6 +50,31 @@ const agentsRaw = read("AGENTS.md");
 const claudeRaw = read("CLAUDE.md");
 const agents = agentsRaw ? normalize(agentsRaw) : "";
 const claude = claudeRaw ? normalize(claudeRaw) : "";
+
+const MAX_AGENT_BYTES = 16 * 1024;
+for (const [label, raw] of [["AGENTS.md", agentsRaw], ["CLAUDE.md", claudeRaw]]) {
+  if (raw && Buffer.byteLength(raw, "utf8") > MAX_AGENT_BYTES) {
+    failures.push(`${label}: exceeds the ${MAX_AGENT_BYTES}-byte agent-context budget`);
+  }
+}
+
+const requiredReferences = [
+  "docs/spec/00-baseline.md",
+  "docs/spec/06-delivery/03-ai-development-workflow.md",
+  "docs/spec/06-delivery/04-e2e-test-plan.md",
+  "docs/spec/06-delivery/05-change-checklist.md",
+  "docs/agents/issue-tracker.md",
+  "docs/agents/triage-labels.md",
+  "docs/agents/domain.md",
+  "docs/architecture/hotspots.json",
+];
+for (const ref of requiredReferences) {
+  try {
+    readFileSync(path.join(root, ref));
+  } catch {
+    failures.push(`required agent reference is missing: ${ref}`);
+  }
+}
 
 // Shared non-negotiables. Each anchor is a distinctive phrase (or alternate
 // phrases) that must remain true in both the authoritative policy and the
