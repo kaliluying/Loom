@@ -143,7 +143,7 @@ export function pythonJsonStringify(value: unknown): string {
 }
 
 /**
- * Serialize event payloads matching Python Host's sorted-key JSON encoding and enforce the 4 KiB cap.
+ * Serialize event payloads matching legacy Host's sorted-key JSON encoding and enforce the 4 KiB cap.
  */
 export function eventPayloadJsonStringify(value: unknown): string {
   const encoded = JSON.stringify(sortJsonValue(value));

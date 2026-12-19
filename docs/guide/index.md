@@ -28,14 +28,14 @@ to read the localized orientation and jump into the matching topic map.
 ## The mental model
 
 ```text
-Renderer UI  →  Electron orchestration  →  Python Host
+Renderer UI  →  Electron orchestration  →  Node Local Host
       ↓                    ↓                       ↓
   transcript          pi Node sidecar          SQLite + local capabilities
 ```
 
 The renderer owns presentation. Electron main coordinates desktop capabilities:
 window lifecycle, IPC routing, process supervision, and the
-plugin, MCP-bridge, and optional loopback MCP-control services. Python Host
+plugin, MCP-bridge, and optional loopback MCP-control services. Node Local Host
 owns tool execution, workspace sandboxing, permissions, plugin host services,
 RPC, and persistence. The pi sidecar owns the agent loop and provider-facing
 model work.

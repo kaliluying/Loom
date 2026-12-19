@@ -3,16 +3,12 @@ import { chmodSync, existsSync, lstatSync, readFileSync, symlinkSync } from "nod
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
-import {
-  FallbackLocalHostProcess,
-  resolveLocalHostKind,
-} from "./local-host-process.ts";
+import { createLocalHostProcess } from "./local-host-process.ts";
 import { NodeHostProcess } from "./node-host-process.ts";
-import { PythonHostProcess } from "./python-host-process.ts";
-import { PythonHostBridge } from "./python-host-bridge.ts";
-import { PythonHostClient } from "./python-host-client.ts";
+import { LocalHostBridge } from "./local-host-bridge.ts";
+import { LocalHostClient } from "./local-host-client.ts";
 
-const profile = process.env.PI_PYTHON_HOST_TEST_PROFILE;
+const profile = process.env.PI_NODE_HOST_TEST_PROFILE;
 if (!profile) {
   throw new Error("Node Host Electron E2E requires an isolated profile directory");
 }
@@ -40,41 +36,34 @@ async function waitFor(condition: () => boolean, timeoutMs: number, description:
   }
 }
 
-async function verifyNodeFallbackToPython(parentProfile: string): Promise<void> {
-  const fallbackProfile = join(parentProfile, "f");
-  const workspaceDir = join(fallbackProfile, "w");
-  const failingEntry = join(parentProfile, "node-host-failing-entry.js");
-  await mkdir(fallbackProfile, { recursive: true, mode: 0o700 });
+async function verifyNodeHostStartup(parentProfile: string): Promise<void> {
+  const defaultProfile = join(parentProfile, "default");
+  const workspaceDir = join(defaultProfile, "workspace");
   await mkdir(workspaceDir, { recursive: true, mode: 0o700 });
-  await writeFile(failingEntry, "process.exit(42);\n", "utf8");
-
-  const previousEntry = process.env.LOOM_NODE_HOST_ENTRY;
-  if (previousEntry === undefined) delete process.env.LOOM_NODE_HOST_ENTRY;
-  const primary = new NodeHostProcess({ dataDir: fallbackProfile });
-  const fallback = new PythonHostProcess({ dataDir: fallbackProfile });
-  const host = new FallbackLocalHostProcess(primary, fallback);
+  const host = createLocalHostProcess({ dataDir: defaultProfile });
   try {
-    const nodeClient = await host.start();
-    const nodePid = primary.getPid();
-    assert.ok(typeof nodePid === "number" && nodePid > 0, "fallback probe Node pid must be present");
-    const created = await nodeClient.createSession(workspaceDir, "fallback recovery", "fallback-key");
-
-    process.kill(nodePid, "SIGKILL");
-    await waitFor(() => !primary.isAvailable(), 5_000, "Node Host crash to be observed");
-    await waitForProcessGone(nodePid);
-    process.env.LOOM_NODE_HOST_ENTRY = failingEntry;
-
-    const pythonClient = await host.start();
-    assert.equal(pythonClient, fallback.getClient());
-    assert.equal((await pythonClient.health()).status, "SERVING");
-    assert.equal((await pythonClient.getSession(created.id)).title, "fallback recovery");
-
-    process.env.LOOM_NODE_HOST_ENTRY = failingEntry;
-    assert.equal(await host.start(), pythonClient);
+    const client = await host.start();
+    assert.equal((await client.health()).status, "SERVING");
+    const session = await client.createSession(workspaceDir, "default Node Host", "default-node-key");
+    assert.equal((await client.getSession(session.id)).title, "default Node Host");
   } finally {
     await host.dispose();
-    if (previousEntry === undefined) delete process.env.LOOM_NODE_HOST_ENTRY;
-    else process.env.LOOM_NODE_HOST_ENTRY = previousEntry;
+  }
+}
+
+async function verifyUnsafeProfileRejected(parentProfile: string): Promise<void> {
+  const dataDir = join(parentProfile, "unsafe-profile");
+  const runtimeDir = join(dataDir, "python-host");
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  chmodSync(runtimeDir, 0o755);
+
+  const host = createLocalHostProcess({ dataDir });
+  try {
+    await assert.rejects(host.start());
+    assert.equal(lstatSync(runtimeDir).mode & 0o777, 0o755);
+    assert.equal(existsSync(join(runtimeDir, "host.sqlite")), false);
+  } finally {
+    await host.dispose();
   }
 }
 
@@ -122,8 +111,8 @@ void app.whenReady().then(async () => {
   await mkdir(primaryDataDir, { recursive: true, mode: 0o700 });
   await mkdir(workspaceDir, { recursive: true, mode: 0o700 });
 
-  assert.equal(resolveLocalHostKind(undefined, {}), "python");
-  assert.equal(resolveLocalHostKind(undefined, { LOOM_HOST_LAUNCHER: "node" }), "node");
+  await verifyNodeHostStartup(profile);
+  await verifyUnsafeProfileRejected(profile);
 
   const nodeHost = new NodeHostProcess({
     dataDir: primaryDataDir,
@@ -139,8 +128,11 @@ void app.whenReady().then(async () => {
     assert.ok(typeof firstPid === "number" && firstPid > 0, "utilityProcess pid must be present");
     assert.equal(nodeHost.isAvailable(), true);
 
-    const bridge = new PythonHostBridge(primaryDataDir, client, nodeHost);
+    const bridge = new LocalHostBridge(primaryDataDir, client, nodeHost);
     assert.equal(bridge.isAvailable(), true);
+    const plugins = await bridge.call<{ plugins: Array<{ id: string }> }>("plugins.list");
+    assert.ok(plugins.plugins.some((plugin) => plugin.id === "pi.browser"));
+    assert.ok(plugins.plugins.some((plugin) => plugin.id === "pi.file-manager"));
     const listedViaBridge = await bridge.call<{ sessions: Array<{ id: string }> }>("session.list");
     assert.deepEqual(listedViaBridge.sessions, []);
 
@@ -149,7 +141,7 @@ void app.whenReady().then(async () => {
     assert.equal(lstatSync(socketPath).mode & 0o777, 0o600);
 
     // Reject wrong token on private Unix socket even while Main client is active.
-    const unauthorizedClient = new PythonHostClient({
+    const unauthorizedClient = new LocalHostClient({
       socketPath,
       authToken: "0".repeat(64),
     });
@@ -213,7 +205,7 @@ void app.whenReady().then(async () => {
     const secondPid = nodeHost.getPid();
     assert.ok(typeof secondPid === "number" && secondPid !== firstPid);
 
-    const staleAuthClient = new PythonHostClient({
+    const staleAuthClient = new LocalHostClient({
       socketPath,
       authToken: "f".repeat(64),
     });
@@ -264,7 +256,7 @@ void app.whenReady().then(async () => {
     });
     nextRenameEvent.catch(() => {});
 
-    const restartedBridge = new PythonHostBridge(primaryDataDir, restartedClient, nodeHost);
+    const restartedBridge = new LocalHostBridge(primaryDataDir, restartedClient, nodeHost);
     const renameResult = await restartedBridge.call<{ ok: boolean }>("session.rename", {
       id: created.id,
       title: "electron utility renamed",
@@ -273,10 +265,7 @@ void app.whenReady().then(async () => {
     assert.equal(await nextRenameEvent, "session.renamed");
     assert.equal((await restartedClient.getSession(created.id)).title, "electron utility renamed");
 
-    // 5. A crashed Node Host falls back to Python and recovers the same profile.
-    await verifyNodeFallbackToPython(profile);
-
-    // 6. Final shutdown & cleanup verification.
+    // 5. Final shutdown & cleanup verification.
     await restartedBridge.dispose();
     await nodeHost.dispose();
     await waitForProcessGone(secondPid);

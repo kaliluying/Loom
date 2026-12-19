@@ -5,7 +5,7 @@
 **PI-Desktop** is a local-first AI coding agent desktop client built on:
 
 - Electron desktop shell
-- Python Host backend
+- Node Local Host backend
 - pi Agent Harness for model/agent loop
 - user-installable plugin extensibility
 - standalone MCP servers, Skills, and Subagents
@@ -16,7 +16,7 @@
 PI-Desktop =
  Electron Shell
  + React UI (English-first)
- + Python Host
+ + Node Local Host
  + pi Agent Runtime
  + Local Tools
  + Plugin System

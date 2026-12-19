@@ -1,11 +1,6 @@
 # 04. E2E Test Plan
 
-> Historical coverage in this plan may name Rust Host tests or binaries. Those
-> references describe retired implementation evidence, not current release
-> gates; current Host acceptance uses the Python Host tests and scenarios named
-> in the active Python Host sections below, together with the dual-host baseline
-> (`pnpm test:e2e:host-control`) and opt-in Node utilityProcess check
-> (`pnpm test:e2e:node-host-electron`) introduced under ADR 0349.
+> Current Host acceptance is Node-only under ADR 0351. The historical Node Local Host migration scenarios have been retired and are not release gates. Current Node Host process and packaging acceptance is defined by the Node Host sections below and the desktop release runbook.
 
 > Scope: MVP acceptance scenarios plus current shipped product increments for PI-Desktop
 > Status: Accepted (protocol/Electron automation is active; full desktop Playwright remains planned)
@@ -47,7 +42,7 @@
   compaction, restart and continue through the production Main client. Change
   its compacted prefix while retaining the anchor ID. Continue native Pi twice
   through production AgentSidecar transport, restarting sidecar and Host in
-  between. Compare Node/Python usage buckets across ISO week/year boundaries.
+  between. Compare usage buckets across ISO week/year boundaries.
 - **Expected:** Exact supplied order; source isolation; atomic abort/rewrite;
   compaction survives only while its canonical prefix is unchanged. Model
   context, visible transcript, search and usage remain consistent after restart.
@@ -55,8 +50,8 @@
   silent SQLite import. ISO weeks use ISO year and earliest original timestamp.
 - **Coverage:** `apps/node-host/test/history-context.test.mjs`, real Host and
   native sidecar processes with an in-process loopback provider fixture.
-- **Specs:** [Host slice](../02-architecture/07-python-host-vertical-slice.md) and
-  [ADR 0349](../../adr/0349-node-local-host-utility-process.md).
+- **Specs:** [Host slice](../02-architecture/07-node-local-host.md) and
+  [ADR 0351](../../adr/0351-retire-python-host.md).
 - **Acceptance:** History/context process path. **Milestone:** Node Host
   migration. GUI, packaged binaries and other operating systems are outside
   this gate.
@@ -67,7 +62,7 @@
 - **Entry:** Build `@loom/node-host` and run
   `node --test apps/node-host/test/network-browser.test.mjs
   apps/node-host/test/workspace-read.test.mjs`.
-- **Preconditions:** Temporary Node and Python Hosts, loopback HTTP fixtures,
+- **Preconditions:** Temporary Node Host, loopback HTTP fixtures,
   synthetic credentials, and disposable Artifact files only.
 - **Steps:** Exercise allowed and denied destinations, cross-origin redirects
   with authorization, cookies and custom credential headers, a POST redirect
@@ -78,325 +73,22 @@
   dispatch, audit marks the remote outcome unknown and redacts the URL path,
   query and credentials. Oversized or modified Artifacts are rejected before
   an unbounded read.
-- **Local Browser relay:** Both Hosts return the canonical admitted file URI;
+- **Local Browser relay:** Node Host returns the canonical admitted file URI;
   Main navigates that URI rather than resolving the original relative path
   again. HTTP(S) navigation preserves its original query and fragment.
-  `apps/desktop/test/python-host-browser.test.mjs` covers the Main relay, and
-  `apps/python-host/tests/test_browser_capability.py` covers Python admission.
+  `apps/desktop/test/local-host-browser.test.mjs` covers the Main relay, and
+  `apps/node-host/test/network-browser.test.mjs` covers Node Host admission.
 - **Skills project selection:** `apps/desktop/test/skills-ipc-scope.test.mjs`
   checks active-workspace and known-project selection, including a Settings
   selection outside the active workspace, and rejects unknown projects.
-  Its mocked Host does not prove Node skill mutation parity.
+  The mocked Host does not prove Node skill mutation behavior.
 - **Coverage:** `apps/node-host/test/network-browser.test.mjs`,
   `apps/node-host/test/workspace-read.test.mjs`, and
-  `apps/python-host/tests/test_network_credentials.py`.
+  `apps/node-host/test/network-browser.test.mjs`.
 - **Acceptance:** Host admission and Artifact boundaries only. The bundled
   Browser plugin path and packaged Desktop acceptance remain separate gates.
   No external network, real credential, or production profile is used.
 - **Status:** Automated loopback RPC scenario.
-
-### E2E-PYTHON-HOST-permissioned-read-recovery
-
-- **Entry:** `pnpm test:e2e:python-host` and
-  `pnpm test:e2e:python-host-electron` after `uv sync --locked --project
-  apps/python-host --group dev` and workspace dependency builds.
-- **Preconditions:** Isolated request worktree, macOS/Linux Unix sockets,
-  existing Python/Node/Electron toolchains, no real provider or user profile.
-- **Steps:** Bootstrap a Python Host with a private token; reject unauthenticated
-  commands and another Principal. Discard first Session/grant responses to model
-  response loss and recover original identities with concurrent retries through
-  canonical project aliases. Reject command key reuse with a changed operation,
-  title, project, or Session. Deny Read before a grant, reject a different project
-  scope and symlink escape, grant `workspace.read`, Read, retry concurrently and
-  reject an idempotency conflict. Revoke the grant, repeat the revoke, deny a
-  later Read, and reject revoke attempts from another Session or project.
-  Receive/cancel event streams, stop/restart Host, reject its old token, and
-  recover the Session, original grant and Read results, revoked grant, redacted
-  audit events, Snapshot and event stream.
-- **Expected:** One committed identity/event for duplicate Session/grant
-  commands, including after restart; one result/event for duplicate reads;
-  revocation is authenticated, idempotent and prevents later admission; a Read
-  admitted before a controlled concurrent revoke completes before revocation
-  commits; project and Session boundaries remain enforced; audit payloads
-  contain no raw contents, paths, credentials, full arguments or error text;
-  reconnect neither loses nor duplicates persisted events. Normal desktop Host
-  selection is unchanged.
-- **Coverage:** Shared real process scenario
-  `scripts/e2e/python-host-scenario.mts`; `apps/python-host/tests/` adds
-  command state/event/cache rollback under injected persistence failure,
-  simultaneous command admission over separate SQLite connections,
-  optional-key compatibility and key bounds, transaction rollback,
-  forced symlink replacement, bounded I/O, all-RPC
-  authentication, incompatible database preservation, private state directories,
-  socket lifecycle and event replay beyond a single page.
-  `scripts/e2e/python-host-electron-runner.test.mjs` covers forced timeout with a
-  real authenticated Python child, repeated interruptions with a TERM-resistant
-  descendant, process-group termination and profile cleanup.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
-- **Acceptance:** Isolated cross-language capability path. **Milestone:**
-  Python migration slice 1. Normal desktop integration, installer distribution
-  and local Windows desktop transport remain outside this gate.
-- **Status:** Automated Node and Electron Main process scenarios; candidate
-  results recorded in the slice plan after validation.
-
-### E2E-PYTHON-HOST-session-capability-surface
-
-- **Expected:** Python Host session projections advertise
-  `canEditMessages: false`, so the Renderer omits message-edit actions while
-  branch/fork remains available. A direct `session.fork` call returns a child
-  Session with the requested message prefix and never returns an empty child
-  for a valid source.
-- **Coverage:** `apps/desktop/test/python-host-session-organization.test.mjs`
-  and `apps/desktop/test/python-host-retire-rust-host.test.mjs`.
-
-### E2E-PYTHON-HOST-bounded-event-recovery
-
-- **Entry:** `node --experimental-strip-types
-  scripts/e2e-python-host-scenario.mts` (or the existing
-  `pnpm test:e2e:python-host` command when the workspace dependency links are
-  valid).
-- **Preconditions:** Isolated temporary Host, project, SQLite database and
-  authenticated gRPC client; no user profile, Provider or real service.
-- **Steps:** Create interleaved Session events, cancel and reconnect real gRPC
-  subscriptions, admit up to the Host and per-Session limits, exceed the
-  retained subscriber cursor, and generate more than 256 and more than 512
-  committed events. Restart the Host, request Snapshot pages with a fixed
-  revision watermark, and continue a subscription from the final cursor.
-  Separately hold a gRPC transport consumer without reading so the bounded
-  write timeout terminates it, then verify another Session remains responsive.
-- **Expected:** Snapshot pages are at most 256 events and recover the complete
-  committed Session history without duplicate event IDs or loss of permission
-  and terminal decisions. Filtered global revision gaps are accepted. Stream
-  cancellation releases capacity; admission and slow-client termination are
-  bounded and recover through Snapshot pagination. Transport write-stall
-  evidence is reported separately from normal gRPC cancellation and admission.
-- **Coverage:** `apps/python-host/tests/test_recovery.py` covers store paging,
-  real gRPC admission/cancellation, restart recovery, overflow, payload bounds,
-  and a non-reading transport. `scripts/e2e/python-host-scenario.mts` covers
-  the shared Node client and Host process across reconnect and restart.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
-- **Acceptance:** Task-candidate recovery gate for ticket 03. **Milestone:**
-  Python migration recovery slice.
-- **Status:** Implemented locally; covered by `apps/python-host/tests/test_recovery.py`
-  and `scripts/e2e/python-host-scenario.mts`.
-
-### E2E-PYTHON-HOST-search-tools
-
-- **Entry:** `node scripts/e2e-python-read-turn.mjs` together with
-  `uv run --locked --directory apps/python-host pytest -q tests/test_search.py`.
-- **Preconditions:** Isolated temporary profile, project fixture, Python Host
-  Unix socket and loopback SSE Provider only; no real credentials, Provider or
-  production workspace.
-- **Steps:** Through the production Preload/Main IPC path, approve `Glob` and
-  `Grep` with the existing `workspace.read` permission; verify default,
-  `.pi-desktopignore` and `.gitignore` exclusions, case-insensitive content,
-  empty results, duplicate gRPC recovery, escaped-path denial, active regex
-  cancellation before the client RPC deadline, Main recreation and Host
-  restart Snapshot recovery. A test-only Host bootstrap pauses after a real
-  file read until RPC cancellation, so Stop cannot pass through a timeout.
-  Unit
-  fixtures additionally cover global ignore, explicit ignored-tree scope,
-  sensitive files, symlink escape, binary skip, output modes, budgets, runtime
-  timeout, lease/principal/capability denial and redacted audit events.
-- **Expected:** Search is only reachable through Renderer -> Preload -> Main ->
-  Python gRPC; no Renderer Node/SQLite access exists. Search results are
-  newest-first and bounded with accurate `truncated`/`notice`; cancelled and
-  denied calls never commit successful idempotency results, while an identical
-  committed retry returns the original result after revocation or restart,
-  without new filesystem access. The cached identity includes the original
-  Session, Turn/Task, generation, owner, Principal, ToolCall and arguments;
-  changed identities conflict. New calls still require current permission,
-  lease and cancellation checks.
-- **Coverage:** `scripts/e2e/python-read-turn-main.mts`,
-  `apps/python-host/tests/test_search.py`, and the shared Host gRPC path in
-  `apps/python-host/tests/test_service.py`.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [workspace ignore rules](../03-runtime/15-workspace-ignore-rules.md),
-  [tool result limits](../03-runtime/16-tool-result-limits.md).
-- **Acceptance:** Ticket 13 candidate path; packaged startup and real Provider
-  behavior remain outside this gate.
-
-### E2E-PYTHON-HOST-project-group-scope
-
-- **Entry:** `PI_PYTHON_HOST_PYTHON=<provisioned-python> node
-  scripts/e2e-python-host-project.mjs` from the request worktree. This is an
-  isolated candidate check and must not use `verify:ui:*`, a user profile, a
-  Provider, or credentials.
-- **Preconditions:** A provisioned Electron binary, the checked-in Python Host
-  environment, and no conflicting Host socket or database. The harness creates
-  all project roots and files under one fresh temporary directory.
-- **Steps:** 1) Start the Python Host from Electron Main and create a named
-  three-root project group. 2) Through the real ProjectsPage, create dialog,
-  store and preload/Main IPC, create and activate a second group; edit the
-  original group's name, promote the member root, and remove an unused root. 3)
-  Attempt a missing-root create, an absolute Read into another root of the
-  same group, and a Read into a second project while the Session is granted
-  only its original root. 4) Attempt to detach a root owned by another
-  Session. 5) Archive the edited project, reload the renderer and restore it,
-  checking persisted local preferences and the unchanged durable group.
-  6) Repeat both denied Reads after the edit and check the running Turn's
-  Session root is unchanged. 7) Update instructions and memory through Main,
-  restart the Python Host and compare identity, name, primary/ordered roots
-  and updated settings.
-- **Expected:** Main logs an authenticated Python Host connection and project
-  RPC markers. Invalid roots are rejected; an existing Read grant does not
-  widen when group roots change; cross-project Read and active-Session root
-  detach are rejected; the UI edit preserves primary-first ordering; unused
-  removed roots remain in `detachedPaths`; restart restores the same group id,
-  name, settings, and roots. Renderer archive/restore remains local and no
-  Host archive behavior is introduced. The native folder chooser is the only
-  replaced UI boundary for local creation; it returns a temporary directory.
-- **Coverage:** `scripts/e2e-python-host-project.mjs` owns temporary directory
-  and Electron/Main lifecycle; `scripts/e2e/python-host-project.tsx` drives the
-  real `ProjectsPage`; `apps/python-host/tests/test_project_groups.py` covers
-  migration, ordered roots, missing-root healing, detached-root history,
-  active Session protection, settings, restart, and Session-scoped Read.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md),
-  [Host RPC project-group contract](../03-runtime/06-host-rpc-protocol.md),
-  [UI project organization](../04-ux/08-component-spec.md).
-- **Acceptance:** C / F / Security / Quality (project identity, persistence,
-  and scope isolation). **Milestone:** Python migration slice 2.
-- **Status:** Passed locally on 2026-10-30 during Python migration slice 2
-  validation (historical ticket evidence archived in git history).
-
-### E2E-PYTHON-HOST-no-tool-root-turn
-
-- **Entry:** The shared `scripts/e2e/python-host-scenario.mts` runs from both
-  `pnpm test:e2e:python-host` and `pnpm test:e2e:python-host-electron`.
-- **Preconditions:** A real isolated Python Host process, a real Node Agent
-  Runtime launched by the reusable Main `AgentSidecar`, and a loopback
-  deterministic OpenAI-compatible SSE fixture. No credentials, live Provider,
-  paid API, Read grant or Shell permission are available.
-- **Steps:** Admit a root Turn through Main, stream an assistant response,
-  retain model deltas in the Runtime-to-desktop callback, and submit one
-  proposal. Verify Main registers the accepted Python Turn identity before
-  publishing transcript rows, then verify `agent_end` clears the Renderer
-  running state. Inject one Host commit failure, retry the exact proposal, and
-  verify transcript, usage, notification and terminal event state are present
-  exactly once. Then return a deterministic provider failure and verify the
-  Runtime error, durable failed Turn and cleared running state.
-- **Expected:** Main is the only Host client and the Runtime only uses the
-  existing reverse Host bridge. `tools.execute` fails closed. A committed
-  proposal is idempotent, a changed proposal is rejected, and a failed commit
-  leaves no partial transcript or terminal state. Every accepted Python Turn
-  carries its identity through normal and error terminal events, so a visible
-  answer cannot leave the Composer in a running state. Provider failure is
-  durable without invoking a real service. Runtime generation, owner and
-  lease remain Host-validated; renewal and restart fencing are Ticket 05
-  scope.
-- **Coverage:** `apps/desktop/electron/main/python-read-turn.ts`,
-  `apps/desktop/electron/main/python-host-agent.ts`, the real
-  `packages/host-runtime` / `packages/agent-runtime` sidecar chain,
-  `apps/python-host/tests/test_turns.py`, `apps/python-host/tests/test_service.py`,
-  and the shared Node/Electron process scenario.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
-- **Acceptance:** Successful no-tool completion, provider failure, and
-  controlled commit-failure retry pass in both the Node and Electron Main
-  entries. `verify:ui:*` is not part of this ticket.
-
-### E2E-PYTHON-HOST-runtime-read-toolcall
-
-- **Entry:** The same shared scenario runs through the Node and Electron Main
-  entries using `pnpm test:e2e:python-host` and
-  `pnpm test:e2e:python-host-electron`.
-- **Preconditions:** An authenticated Python Host, an isolated project, the
-  real Node Agent Runtime sidecar, and a deterministic loopback SSE fixture.
-  No live Provider, credential, or direct Runtime-to-Host connection is used.
-- **Steps:** Request Read before a Session grant, grant `workspace.read`,
-  request Read again, revoke the grant, and submit a stale-owner ToolCall.
-- **Expected:** Main supplies the admitted lease and fixed `agent-runtime`
-  Principal; denied and successful ToolCalls complete through the normal
-  Runtime result path, audit events preserve that Principal, revocation blocks
-  later admission, and stale owner cannot execute. The final Turns remain
-  durable and terminal.
-- **Coverage:** `PythonHostAgent`, `PythonHostClient`, the ExecuteTool gRPC
-  handler/store, and the deterministic provider fixture.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
-- **Acceptance:** Denial, grant, successful read, revocation, stale-owner
-  rejection, audit attribution, and terminal completion pass in both entries.
-
-### E2E-PYTHON-HOST-lease-restart-fencing
-
-- **Entry:** `uv run --locked --directory apps/python-host pytest -q` for
-  controlled-clock SQLite and gRPC coverage, plus
-  `node --experimental-strip-types scripts/e2e-python-host-scenario.mts` for
-  the real Host process boundary.
-- **Preconditions:** An isolated temporary project, authenticated Unix-socket
-  Host, real SQLite database, and no Provider, credential, user Profile, or
-  `verify:ui:*` process.
-- **Steps:** Admit a Turn with Session, optional Task, owner, and Runtime
-  Generation scope. Renew it with a controlled clock and verify token
-  rotation. Reject the old token, wrong Task, wrong owner/generation, late
-  ToolCall, and late result. Explicitly reconnect with the current durable
-  owner, stop and restart the Host against the same database, then inspect
-  GetTurn, Snapshot, and event replay. Start a replacement-generation Turn
-  and verify the interrupted Turn is not adopted.
-- **Expected:** Renewal extends only the admitted Turn lease; every renewal
-  or reconnect rotates the token. Expiry, Host restart, and Runtime replacement
-  produce durable `interrupted` state and terminal events. Stale Runtime
-  requests fail before filesystem or transcript mutation, while the new
-  Runtime can start an independent Turn. Legacy Rust Host startup is retired.
-- **Coverage:** `apps/python-host/tests/test_lease_fencing.py`, the lease and
-  restart gRPC test in `apps/python-host/tests/test_service.py`, and the shared
-  real-process scenario. `apps/desktop/test/python-host-continue-context.test.mjs`
-  also holds a workspace ToolCall before Host admission, rotates the active
-  lease, then checks a single retry with one workspace effect. It verifies
-  that cancelling the call or losing a completed tool response does not retry.
-  This is the Ticket 05 candidate gate; Ticket 06 queue/cancel behavior is not
-  included.
-  Node migration coverage is
-  `node --test apps/node-host/test/turn-lease-recovery.test.mjs` after
-  `pnpm --filter @loom/desktop^... build`. It uses the production Main client,
-  controlled exact-deadline expiry, concurrent token rotations, and injected
-  event-write failures. Real Node and Python child processes are killed with
-  SIGKILL and restarted against their databases; the Python-to-Node variant
-  also verifies existing data. GetTurn, Snapshot, and terminal event replay
-  must agree, active Tasks are fenced, queued Turns remain dormant, stale
-  generations cannot adopt interrupted Turns, and new Turns commit safely.
-  A production Desktop Host Bridge compatibility turn is also exercised on
-  both Host implementations: Main renews its lease before settlement, keeps
-  the public { turnId } response unchanged, then ends the Turn as completed.
-  The harness shortens only Main's observed scheduling deadline; the Host's
-  actual lease remains valid while renewal and settlement run.
-
-### E2E-PYTHON-HOST-queued-turn-cancellation
-
-- **Entry:** The shared `scripts/e2e/python-host-scenario.mts` runs from both
-  `pnpm test:e2e:python-host` and `pnpm test:e2e:python-host-electron`.
-- **Preconditions:** An isolated authenticated Python Host process, temporary
-  SQLite database, real Node/Electron Host client, and no Provider, credential,
-  user profile, or `verify:ui:*` process.
-- **Steps:** Admit one active Turn and two FIFO queued Turns. Pin the second
-  queued `turn_id` and verify `TURN_NOT_NEXT`; the queue head remains first.
-  Retry queue admission and queued cancellation, cancel the second request, explicitly
-  cancel and commit the first, and dispatch the next request. Separately run a
-  real Main-to-sidecar Turn, request active cancellation through the
-  `PythonHostAgent`, and verify the Runtime abort produces the required
-  cancelled result. The isolated Node test also holds the actual Host
-  cancellation response at Runtime completion: the proposal and durable result
-  are cancelled, and the active Turn is released. A second isolated test holds
-  pre-dispatch discovery and the Host cancellation response: Stop settles the
-  Turn without issuing a loopback Provider request. Submit a late successful result
-  for the Host-only race and verify fencing. Restart the Host with one active
-  and one queued Turn and
-  verify only the active Turn is interrupted; dispatch the queued Turn
-  explicitly after recovery.
-- **Expected:** Queue positions and FIFO order are durable; queue and
-  cancellation retries are idempotent; a cancelled queued Turn is never
-  dispatched; an active cancellation wins over a late success; only a
-  `cancelled` terminal proposal completes the cancellation; restart does not
-  replay queued work or adopt interrupted work. Session, generation, owner and
-  lease fencing remain enforced.
-- **Coverage:** `apps/python-host/tests/test_queue_cancellation.py`, the
-  queue/cancellation gRPC tests in `apps/python-host/tests/test_service.py`,
-  `apps/desktop/electron/main/python-host-client.ts`, and the shared real
-  process scenario.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
-- **Acceptance:** Controlled Store/gRPC checks plus the real Node and Electron
-  process boundary. No live model or automatic replay is part of this ticket.
-- **Milestone:** Python migration queue and cancellation slice.
-- **Status:** Implemented candidate; Node and Electron process-boundary checks
-  pass on the task candidate.
 
 ### E2E-NODE-HOST-queued-turn-cancellation
 
@@ -422,40 +114,11 @@
 - **Coverage:** `apps/node-host/test/turn-control.test.mjs` and
   `apps/node-host/test/pending-prompts.test.mjs`.
 - **Specs:** [Node Local Host](../../../apps/node-host/README.md) and
-  [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
+  [Node Local Host slice](../02-architecture/07-node-local-host.md).
 - **Acceptance:** Real HostControl client/process/database boundary with isolated
   temporary state; no live Provider or production profile.
-- **Milestone:** Node Host parity, Ticket 11.
+- **Milestone:** Node Host acceptance, Ticket 11.
 - **Status:** Candidate checks in progress.
-
-### E2E-PYTHON-HOST-delegated-task
-
-- **Entry:** `pnpm test:e2e:python-host` for the real Host/Runtime process
-  scenario and `node scripts/e2e-python-read-turn.mjs` for the production
-  Electron Renderer → Preload → Main → Python Host path.
-- **Preconditions:** Temporary Session/project/database and a deterministic
-  loopback Provider; no real Provider, credential, user profile, or recursive
-  delegation.
-- **Steps:** Delegate one Read Task and observe its parent/child projection and
-  transcript after reload. Exercise child Provider failure, admission-limit
-  refusal, parent Turn cancellation while child work is active, and Host restart
-  while a child lease is running. In Electron, also stop a child awaiting a Read
-  permission. Verify the child settles, stale leases cannot Read or commit, and
-  the fixture has no remaining child Provider stream.
-- **Expected:** Task state and results remain owned by the parent Turn and the
-  same Session; child scope cannot exceed its granted Read. Cancellation reaches
-  the owned execution, commits the appropriate terminal status and leaves no
-  orphan request. Restart fences Task lease/result; recursive Task execution is
-  not exposed.
-- **Coverage:** `scripts/e2e/python-host-scenario.mts`,
-  `scripts/e2e/python-read-turn-main.mts`, `apps/python-host/tests/test_tasks.py`,
-  and `packages/agent-runtime/src/runtime.test.ts`.
-- **Specs:** [Python Host slice](../02-architecture/07-python-host-vertical-slice.md).
-- **Acceptance:** Host persistence and Runtime lifecycle checks plus the
-  production Electron Task/TaskStop path. No recursive delegation or live model
-  is part of this ticket.
-- **Status:** Passed locally on 2026-10-30 during Python migration validation
-  (historical ticket evidence archived in git history).
 
 ### E2E-TRANSCRIPT-scroll-interruption
 
@@ -650,7 +313,7 @@
   background acknowledgement. subagent.test.ts checks conservative policy
   inheritance.
 - Run `node scripts/e2e-parallel-read-batches.mjs` after building agent-runtime,
-shared and Python Host. Set the Python Host environment when reusing a shared target.
+shared and Node Local Host. Set the Node Local Host environment when reusing a shared target.
   It uses a local HTTP provider, real parent/delegate loops and a real Host in
   temporary directories. A gated response proves overlapping Read dispatch;
   actual Read/Glob/Grep results, source-order model results and parent prompt
@@ -665,7 +328,7 @@ shared and Python Host. Set the Python Host environment when reusing a shared ta
 ### E2E-STORAGE-custom-location-and-maintenance
 
 - **Preconditions:** Dedicated request worktree, current remote-main base, shared
-compatible Python/uv and Node toolchains, built Python Host and desktop, isolated temporary data
+compatible Node/pnpm and Node toolchains, built Node Local Host and desktop, isolated temporary data
   and Chromium profiles. No user's running desktop, provider, or network is used.
 - **First-install / new-directory regression:** Run
   `node scripts/e2e-storage-directory.mjs` with `PI_DESKTOP_HOST_BIN` pointing
@@ -692,7 +355,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   sessions, queued attachments, project metadata, credentials and a local installed
   plugin. Add retired root `sessions/`, root `secrets/`, the project-group ownership
   marker, and representative `pi.sqlite*` files. Stop it, copy with the production
-  migration service, invoke the production Python Host offline relocation, and
+  migration service, invoke the production Node Local Host offline relocation, and
   reopen the host. Seed default/persistent Chromium
   localStorage, execute the production cold bootstrap in real Electron, restart with
   its pointer, clear caches, and then separately remove old backups.
@@ -1072,7 +735,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
   running and retains its second prompt and reply. No live tail is overwritten.
   A whole-session fork and a fork within the active tool loop remain rejected.
   A navigation during the fork response records the child without stealing focus.
-- **Coverage:** Python Host fork regression, renderer session-fork-running tests,
+- **Coverage:** Node Local Host fork regression, renderer session-fork-running tests,
   session IPC contract tests, and real-model desktop acceptance. A local model
   fixture or mocked component result is not real-model acceptance evidence.
 
@@ -1427,7 +1090,7 @@ compatible Python/uv and Node toolchains, built Python Host and desktop, isolate
 
 | Level | Scope | Count target | Tooling |
 |---|---|---|---|
-| **Unit** | Single module, no IPC | Many | Vitest / pytest |
+| **Unit** | Single module, no IPC | Many | Vitest / Node tests |
 | **Integration** | IPC contract, host↔renderer, host↔sidecar | Moderate | Vitest + IPC mocks or live Electron |
 | **E2E** | Full user journey through the desktop app | 100+ functional + US-UI visual catalog | protocol smoke + Electron probes now; Playwright later |
 
@@ -1444,7 +1107,7 @@ levels does not waive the relevant E2E gate.
 | Tool | Purpose | Status |
 |---|---|---|
 | **Vitest** | Unit + integration (TS side) | Active (`pnpm test`, shared package) |
-| **Python Host tests** | Host unit and service tests | Active (`pnpm test:python-host`) |
+| **Node Host tests** | Host unit and service tests | Active (`pnpm --filter @loom/node-host test`) |
 | **Protocol smoke** | Host RPC + tools + plugins headless | Active (`test:e2e`, 22 checks) |
 | **Electron probes** | Boot bridge, session-list responsiveness, and crash supervision | Active (`test:e2e:boot`, `test:e2e:supervision`) |
 | **Playwright** | Full UI-driven journeys | Planned (post-M5) |
@@ -1507,7 +1170,7 @@ the candidate.
 
 Task-candidate E2E runs from the request worktree after the candidate is
 prepared, but uses the host development environment already provisioned in the
-primary checkout. Reuse the compatible Node/pnpm and Python Host toolchains,
+primary checkout. Reuse the compatible Node/pnpm and Node Local Host toolchains,
 `node_modules`, Electron, package-manager stores, build caches, and ignored
 configuration by reference or link when needed.
 
@@ -1632,7 +1295,7 @@ identify the platform validation still needed.
   arm64 `ubuntu-22.04-arm` runner is available to the repository.
 - **Steps**: 1) Run the tag release workflow. 2) Confirm the arm64 lane ran on
   an `aarch64` runner and that the packaged
-  the bundled Python Host is built for AArch64. 3) Inspect the
+  the bundled Node Local Host is built for AArch64. 3) Inspect the
   published Release assets for `PI-Desktop-X.Y.Z-linux-arm64.AppImage`,
   `pi-desktop_X.Y.Z_arm64.deb`, `pi-desktop-X.Y.Z-aarch64.rpm`,
   `PI-Desktop-X.Y.Z-linux-arm64.asar`, and
@@ -1640,7 +1303,7 @@ identify the platform validation still needed.
   `latest-linux-arm64.yml` lists the arm64 one. 5) Install the arm64 AppImage,
   deb, or rpm on an arm64 Linux machine and launch it.
 - **Expected**: Both feeds describe exactly one architecture-labelled AppImage
-  each, the arm64 packages carry an arm64 Python Host, the app starts on arm64
+  each, the arm64 packages carry an arm64 Node Local Host, the app starts on arm64
   Linux, and merging the lanes never replaces the x64 feed with the arm64 one.
 - **Specs linked**: `06-delivery/06-release-runbook.md`, `01-product/01-product-scope.md`
 - **Acceptance**: Quality (release artifact and packaging compatibility)
@@ -1725,7 +1388,7 @@ identify the platform validation still needed.
   `Developer ID Application: XingYu Liu (DUV63RKYTW)`. 3) Run
   `codesign --verify --deep --strict --verbose=2`,
   `spctl --assess --type execute --verbose=4`, and `xcrun stapler validate`
-  against the app, including `Contents/Resources/python-host`.
+  against the app, including `Contents/Resources/app.asar`.
   4) Confirm the app stapler shim retries only `xcrun stapler staple` up to six
   total attempts after the app submission is accepted, then confirm the
   workflow's DMG step reported an Apple notary status of `Accepted` and run
@@ -1767,7 +1430,7 @@ identify the platform validation still needed.
   renderer entry, preloads, and the forked plugin host keep their authored
   relative paths instead of resolving one level too deep (black screen). The
   hidden plugin-launcher warm-up performs no Host-backed settings or
-  plugin-list reads before the Python Host is ready, so a normal `pnpm dev`
+  plugin-list reads before the Node Local Host is ready, so a normal `pnpm dev`
   boot logs no `[IPC handler error] Error: host unavailable`; the first
   launcher display still loads the persisted theme and enabled plugin list.
 - **Specs linked**: `03-runtime/07-process-model.md`, `04-ux/01-ui-ia.md`,
@@ -1794,18 +1457,18 @@ identify the platform validation still needed.
 - **Milestone**: M1
 - **Status**: Automated (`scripts/e2e-electron-boot.mjs` — sandboxed preload bridge + IPC round-trip)
 
-#### E2E-003: Python Host healthcheck responds
+#### E2E-003: Node Local Host healthcheck responds
 
 - **Preconditions**: App is running on supported macOS or Linux.
-- **Steps**: Start the Python Host through Electron Main, complete the
+- **Steps**: Start Node Local Host in Electron utilityProcess through Electron Main, complete the
   authenticated handshake, and call the health endpoint.
-- **Expected**: Python Host reports healthy only after authentication and the
+- **Expected**: Node Local Host reports healthy only after authentication and the
   supported protocol handshake complete; startup failure remains visible and
   does not fall back to another Host implementation.
-- **Specs linked**: `03-runtime/07-process-model.md`, `02-architecture/07-python-host-vertical-slice.md`
+- **Specs linked**: `03-runtime/07-process-model.md`, `02-architecture/07-node-local-host.md`
 - **Acceptance**: A (bridge normal)
 - **Milestone**: M1
-- **Status**: Automated (`pnpm test:e2e:python-host`)
+- **Status**: Automated (`pnpm test:e2e:node-host-electron`)
 
 #### E2E-004: First-run inline checklist appears
 
@@ -1856,7 +1519,7 @@ identify the platform validation still needed.
 - **Preconditions**: Isolated settings profile and a local OpenAI-compatible fixture that lists a model without credentials; no live or paid provider.
 - **Steps**: 1) Open Settings → Model configuration → Add provider → Custom endpoint. 2) Enter a name and the fixture URL; leave the optional API key empty, without selecting an authentication mode. 3) Confirm model discovery succeeds without a key, select the returned model, and save. 4) Reopen and save without changes, then type a key and save; confirm API-key authentication is restored. 5) Edit an API-key provider and save with a blank input; confirm its key is retained. Reopen and confirm **Clear saved API key** is an icon-only button to the right of the input on the same row, with a localized accessible name and tooltip. Activate it, confirm focus returns to the input, and confirm subsequent discovery does not reuse the stored key. Close without saving and confirm no credential changed. Repeat Clear followed by Save, and Clear followed by a replacement key and Save. 6) Confirm the no-auth provider and model are offered by chat/default-model and subagent selectors. 7) Send a request through the no-auth provider fixture.
 - **Expected**: The custom form has no no-key switch and keeps the key input enabled. An empty or whitespace-only key with no saved credential automatically saves `authKind: "none"` without `secretValue`; a supplied key uses API-key authentication. A blank edit retains an existing key. Clear is staged until Save and a replacement key takes precedence over removal. The enabled no-auth provider with `hasSecret: false` remains selectable for chat, defaults, subagents, and image generation where its model supports that operation. Named cloud presets remain unchanged. Runtime requests contain no API-key or Authorization credentials.
-- **Automation**: `node --test apps/desktop/test/custom-provider-no-api-key-user-path.test.mjs` covers empty/whitespace keys, keyed creation, save/reopen, preservation, staged removal/cancellation, discovery without the old secret, and replacement. `pnpm test:e2e:provider-api-style` renders the production setup form in English and Simplified Chinese with a stubbed model-discovery/API boundary and verifies create/update payloads and chat/default/subagent selector eligibility. `pnpm --filter @pi-desktop/agent-runtime exec vitest run src/provider-binding.test.ts` verifies request headers; `apps/desktop/test/image-generation-default.test.mjs` covers no-auth image-model availability. Host persistence coverage for this transition must be added to Python Host tests.
+- **Automation**: `node --test apps/desktop/test/custom-provider-no-api-key-user-path.test.mjs` covers empty/whitespace keys, keyed creation, save/reopen, preservation, staged removal/cancellation, discovery without the old secret, and replacement. `pnpm test:e2e:provider-api-style` renders the production setup form in English and Simplified Chinese with a stubbed model-discovery/API boundary and verifies create/update payloads and chat/default/subagent selector eligibility. `pnpm --filter @pi-desktop/agent-runtime exec vitest run src/provider-binding.test.ts` verifies request headers; `apps/desktop/test/image-generation-default.test.mjs` covers no-auth image-model availability. Host persistence coverage for this transition belongs in Node Host tests.
 - **Specs linked**: `03-runtime/11-provider-model-system.md`, `03-runtime/12-provider-config-schema.md`, `03-runtime/13-model-catalog-and-selection.md`, `04-ux/06-settings-ia.md`.
 - **Acceptance**: B (model configuration), F (provider persistence), Security.
 - **Milestone**: M2.
@@ -3405,7 +3068,7 @@ identify the platform validation still needed.
   `node scripts/e2e-composer-ime-stack.mjs` exercises the real React editor,
   completion controller and keyboard/mouse acceptance in isolated Electron.
   `node scripts/e2e-composer-mcp.mjs` uses production sidecar transport, an
-  isolated Python Host, a real stdio MCP child and a local SSE model fixture.
+  isolated Node Local Host, a real stdio MCP child and a local SSE model fixture.
   It verifies the sixth tool executes without ToolSearch and its server-only
   nonce reaches the next model request. These fixtures do not prove a real
   provider's tool choice or remote MCP health.
@@ -4795,13 +4458,13 @@ window; opening a normal panel afterward must still work.
 
 #### E2E-032: Backend crash triggers supervised restart
 
-- **Preconditions**: App running; Python Host and sidecar healthy.
-- **Steps**: 1) Kill the Python Host (or sidecar) process externally. 2) Observe app behavior.
+- **Preconditions**: App running; Node Local Host and sidecar healthy.
+- **Steps**: 1) Kill the Node Local Host (or sidecar) process externally. 2) Observe app behavior.
 - **Expected**: In-flight RPCs fail fast (no long hang); `hostStatus` shows degraded then restored; child restarts with backoff; after 3 failed restarts in 2 minutes the app stays degraded with a visible fatal status. Repeat the kill with the main window closed: the crash is still logged (with the child's last stderr lines), the child still restarts, and no unhandled renderer-send error appears — supervision is independent of a live window.
 - **Specs linked**: `03-runtime/07-process-model.md`
 - **Acceptance**: Quality (main path no crash)
 - **Milestone**: M5
-- **Status**: Automated (`scripts/e2e-supervision.mjs` — SIGKILL Python Host, assert restart + healthy RPC)
+- **Status**: Automated (`scripts/e2e-supervision.mjs` — SIGKILL Node Local Host, assert restart + healthy RPC)
 
 #### E2E-033: Window bounds persist across restart
 
@@ -6785,7 +6448,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Preconditions**: A built Electron desktop, the bundled models.dev catalog,
   and a fresh temporary profile with no configured providers. The probe uses
   only a synthetic `authKind: none` provider and never starts an Agent turn.
-- **Steps**: 1) Create 800 empty durable sessions through the Python Host API,
+- **Steps**: 1) Create 800 empty durable sessions through the Node Local Host API,
   distributed over up to thirteen known model IDs. 2) After fixture creation,
   request eight session lists concurrently through the renderer preload bridge.
   3) Measure Electron Main timer gaps and renderer-to-Main version IPC latency
@@ -8059,9 +7722,9 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      modules, source maps, tests/examples/declarations, Chromium locales, and
      native prebuild targets.
   3. On each macOS package, run `file` (or `lipo -info`) against the app
-     executable and `Resources/python-host`; confirm arm64 and
+     executable and `Resources/app.asar`; confirm arm64 and
      x86_64 packages contain only their declared architecture and that the
-     Python Host bundle matches the Electron app. Confirm the shared
+     Node Local Host bundle matches the Electron app. Confirm the shared
      `apps/desktop/package.json` macOS configuration produces arm64 assets named
      `PI-Desktop-X.Y.Z-arm64.dmg` and `PI-Desktop-X.Y.Z-arm64-mac.zip`, while
      the Intel assets use `PI-Desktop-X.Y.Z-x64.dmg` and
@@ -8084,7 +7747,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      assistant output stays readable through the system CJK fallback tier, and
      the sidebar plus startup-splash logos render crisply on a HiDPI display.
 - **Expected**: Each macOS package contains exactly one bundled agent sidecar,
-  one Python Host bundle matching its declared architecture, and only configured
+  one Node Local Host bundle matching its declared architecture, and only configured
   Chromium locale packs. The release output contains both native macOS
   architectures and DMG/ZIP artifacts. Each macOS DMG and ZIP carries its
   standard `-arm64` or `-x64` architecture marker.
@@ -10962,10 +10625,10 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - An isolated Electron Settings run confirms that the rail and search omit
   Cloud sync and a stale route falls back to General. It also saves an ordinary
   preference through the fixture preload. Run `pnpm test:e2e:settings-scroll`.
-- The Python Host gRPC suite seeds legacy settings, an encrypted credential,
+- The Node Local Host gRPC suite seeds legacy settings, an encrypted credential,
   and local sync files. It verifies the old RPC is unavailable, general settings
   remain writable, and the legacy artifacts survive startup and shutdown.
-  Run `uv run --locked --directory apps/python-host pytest -q tests/test_service.py -k retired_config_sync`.
+  Run `pnpm --filter @loom/node-host test`.
 
 **E2E-CHAT-session-todo-checklist: TodoWrite to session-aware TodoDock**
 
@@ -11020,12 +10683,6 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 | Acceptance | Scenarios |
 |---|---|
-| Python migration / Security / Recovery — Isolated permissioned Read | E2E-PYTHON-HOST-permissioned-read-recovery |
-| Python migration / Reliability / Recovery — Durable queue and cancellation fencing | E2E-PYTHON-HOST-queued-turn-cancellation |
-| C / F / Security / Quality — Python project-group persistence and workspace scope | E2E-PYTHON-HOST-project-group-scope |
-| C / Security / Reliability — Python Host delegated Task ownership and cancellation | E2E-PYTHON-HOST-delegated-task |
-| C / Security / Quality — Python Host immutable Artifact retrieval | E2E-PYTHON-HOST-artifact-read |
-| C / Security / Recovery — Renderer Read Turn lifecycle and Snapshot recovery | E2E-PYTHON-HOST-renderer-read-turn |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |
@@ -12268,7 +11925,7 @@ This test plan spec is accepted when:
   app is running, start a development build (the `dev` script, with no
   `PI_DESKTOP_DATA_DIR`). 6) Quit the app, confirm no process remains, and
   launch once more.
-- **Expected**: Steps 1–3 never create a second window, tray icon, Python Host,
+- **Expected**: Steps 1–3 never create a second window, tray icon, Node Local Host,
   agent sidecar, or log file: the existing window is restored and focused, the
   duplicate process exits, and the running instance's session list, in-flight
   turn, and `python-host/host.sqlite` are untouched. Step 4 starts normally as
@@ -17622,7 +17279,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - Reopen the Composer model menu: groups follow the provider order. Restart the
   host and renderer and verify persistence. Check English and Chinese labels.
 - Automated: `pnpm test:e2e:provider-order` runs the real settings component,
-  sandboxed preload, provider IPC registrar, and an isolated Python Host. It uses
+  sandboxed preload, provider IPC registrar, and an isolated Node Local Host. It uses
   synthetic Chromium pointer/key events and test providers without credentials;
   model-catalog/OAuth discovery is stubbed and no provider requests are sent.
 - Host unit tests cover no metadata, disabled/plugin rows, new/deleted IDs,
@@ -18007,7 +17664,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** Configured image generation/editing, safe cancellation and persistence.
 - **Milestone:** Post-MVP.
 - **Status:** Automated by `scripts/e2e-image-generation.mjs` and
-  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Python Host/stdio/HTTP/files,
+  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Node Local Host/stdio/HTTP/files,
   UI test uses real Chromium and production components with API-boundary fixtures.
 
 | Scenario | Acceptance | Specification | Automation |
@@ -18058,7 +17715,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** C / F — task configuration and persistence.
 - **Milestone:** Maintenance.
 - **Status:** `node scripts/e2e-scheduled-hourly-update.mjs` exercises the real
-  Python Host, permission path, stdio and SQLite; no model inference or desktop UI.
+  Node Local Host, permission path, stdio and SQLite; no model inference or desktop UI.
 
 ### E2E-SCHEDULED-manual-workspace-binding
 
@@ -18075,7 +17732,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Milestone:** Maintenance.
 - **Status:** Automated by `node --experimental-strip-types
   scripts/e2e-scheduled-workspace.mjs`, using production Electron dispatch and
-  real Python Host/stdio/SQLite. Only external inference is replaced with an observer.
+  real Node Local Host/stdio/SQLite. Only external inference is replaced with an observer.
 
 ### E2E-SESSION-temporary-attachment-fork: Preview and independent branch inputs
 
@@ -18848,7 +18505,7 @@ host-created files. The full app's file-preview viewer is covered separately.
   re-render, and donut edge cases), a fragment script error shown in the
   card, focus/guest Escape,
   viewport release, and unsandboxed callers through a real isolated Host.
-  `test_desktop_rpc.py` covers the Python Host's 2 MiB byte boundary and rejects
+  `test_desktop_rpc.py` covers the Node Local Host's 2 MiB byte boundary and rejects
   non-regular files and redirected visualization paths.
   `gen-ui-file-safety.test.mjs` validates the private Host-to-Main boundary.
 - **Status**: Automated without a paid provider or a user's running instance.
@@ -18899,105 +18556,6 @@ host-created files. The full app's file-preview viewer is covered separately.
   event/result agreement, batch rejection and delegate restoration.
 - **Status**: Automated offline; native UI clicking and live providers are
   outside this fixture's coverage.
-
-#### E2E-PYTHON-HOST-renderer-read-turn
-
-- **Setup:** `node scripts/e2e-python-read-turn.mjs`; real Electron with a
-  temporary profile/project, production sandboxed Preload, Session/Agent IPC,
-  transcript and permission components, real Node Runtime and Python Host.
-  Only the Provider is a loopback SSE fixture, with no real credentials.
-- **Steps:** Start a Session, send Read, reload during approval, deny; start
-  another Session, approve once, view the tool result and reload. Cancel a
-  pending approval and a streaming reply. Approve a missing-file Read and
-  trigger fixture Provider failure after a Read.
-  Approve for the chat, revoke in Host, and request Read again. Dispose Runtime
-  during streaming. Disconnect and restart Host during approval, then reload.
-- **Expected:** Running/denied/completed/cancelled/failed are visible. Durable
-  tool identity/arguments/result/error and aggregate request usage survive reload.
-  An approved missing-file Read remains a failure rather than a denial.
-  Usage before cancellation or later Provider failure remains committed. Cancellation
-  waits for Runtime completion before Host commit and UI completion. Revocation
-  cannot silently regrant. Disconnect fails closed; restart Snapshot marks the
-  active Turn interrupted, restores committed transcript and rejects stale
-  approvals. Renderer has no Node, direct gRPC, or SQLite access.
-- **Isolated process regressions:** The Node/gRPC/SQLite continuation suite
-  stops after prompt acceptance but before sidecar dispatch, then reopens with
-  the same durable user row exactly once. Normal completion sends the prompt
-  to the loopback Provider once, including when the admitted row would push
-  the Runtime's prior history over the transport limit. Main refuses startup
-  if a Host lacks either required handshake capability. A controlled-clock
-  test extends the Turn lease while the Runtime drains past the original expiry.
-  Hold the renewal response after the Host rotates the token, issue Stop while
-  draining, and verify Main records durable cancellation with the new token.
-  A dense Unicode transcript exceeds the default transport size unwindowed;
-  newest, older and focused reads fit, report physical cursors, and preserve
-  focused text and the capped navigation parent even with no explicit cap.
-  Hold the Provider's terminal frame while the assistant streams: the newest
-  read returns exact durable cursors and exposes the assistant only in the
-  separate live tail, even in a one-row page that excludes the durable prompt.
-  Renderer regressions cover first attachment with deltas before hydration,
-  replay of only newer deltas and replacements, durable terminal updates,
-  uncapped cached replies, and retries of shortened forward pages.
-- **Evidence:** Covered by `apps/python-host/tests/test_recovery.py` and `node scripts/e2e-python-read-turn.mjs`.
-- **Scope:** Isolated text-only Read entry; normal installed startup, real
-  Providers, paid APIs, full desktop shell and Windows are not covered.
-
-### E2E-PYTHON-HOST-artifact-read
-
-- **Entry:** `pnpm test:e2e:python-host` runs the Host process scenario,
-  `node scripts/e2e-python-read-turn.mjs` exercises the production Electron
-  consumer, and `runArtifactScenario` is in
-  `scripts/e2e/python-artifact-scenario.mts`.
-- **Steps:** Request a large deterministic Read, approve through the production
-  permission card, expand its tool row and retrieve two bounded windows. Reload,
-  reject foreign-Session retrieval, restart Host and retrieve the original
-  identity again. The Node process scenario also retrieves binary bytes, rejects
-  a pre-aborted request and oversized ranges, and checks corrupt/missing snapshots.
-  `apps/python-host/tests/test_artifact_cancellation.py` starts a separate real
-  Host, waits for the first chunk of retrieval/creation, cancels its RPC, then
-  asserts the worker observes cancellation and exits. Retrieval preserves the
-  snapshot; creation leaves no partial output or committed result and permits
-  an identical-key retry.
-- **Expected:** The durable transcript retains bounded preview/metadata;
-  the tool consumer displays byte ranges and the next window. Source mutation
-  does not change committed bytes. Every range validates Session/Main scope
-  and snapshot integrity. Renderer accesses artifacts only through preload/Main.
-- **Evidence:** Covered by `scripts/e2e/python-artifact-scenario.mts` and `apps/python-host/tests/test_artifact_cancellation.py`.
-- **Scope:** Temporary profiles/projects and deterministic loopback Provider;
-  normal installed startup and real Providers remain outside this validation.
-- **Status:** Passed locally on 2026-10-30 during Python migration validation
-  (historical ticket evidence archived in git history).
-  The earlier isolated Electron timeout is superseded by the later passing
-  Read Turn Electron run. Active read/write cancellation passed through a
-  synchronized real Host subprocess regression; focused independent review
-  resolved both original findings with no remaining local acceptance blocker.
-
-### E2E-PYTHON-HOST-workspace-write
-
-- **Entry:** `uv run --locked --directory apps/python-host pytest -q` covers the
-  filesystem/store boundary; `node scripts/e2e-python-read-turn.mjs` covers the
-  production Renderer -> Preload -> Electron Main -> Python gRPC path.
-- **Preconditions:** A temporary authenticated Python Host, isolated project,
-  deterministic loopback SSE fixture, and no real Provider, credential, or
-  installed profile. The Write call is admitted only from the Agent root Turn.
-- **Steps:** Approve Read, request Write, verify a distinct high-risk permission
-  card, deny after reload, allow once and inspect the durable tool result. Stop
-  a pending Write, retry the same idempotency key, exercise traversal and
-  sensitive/Host-state paths, inject pre-mutation, post-mutation and commit
-  failures, revoke while a write is admitted, and restart the Host before
-  recovering the Snapshot.
-- **Expected:** Read approval does not authorize Write; delegated Tasks and
-  non-Agent modes are rejected. Atomic replacement protects unrelated files and
-  symlink, hardlink, FIFO, parent-swap and path-containment checks fail closed.
-  A committed retry never rewrites changed content. Response loss or uncertain
-  mutation yields `TOOL_UNKNOWN_OUTCOME` rather than an automatic replay.
-  Cancellation reports the mutation boundary, and reload/Host restart retain
-  the durable result through Snapshot. Renderer has no gRPC or SQLite access.
-- **Coverage:** `apps/python-host/tests/test_writes.py`,
-  `apps/python-host/tests/test_write_service.py`,
-  `apps/desktop/electron/main/python-host-agent.ts`, and the shared Electron
-  scenario. No live model or paid API is used.
-- **Evidence:** Covered by `apps/python-host/tests/test_writes.py`, `test_write_service.py`, and `node scripts/e2e-python-read-turn.mjs`.
 
 ### E2E-SESSION-IPC-configuration-and-discovery
 

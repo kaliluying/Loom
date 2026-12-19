@@ -231,7 +231,7 @@ export function createRuntimeLifecycle({
     logger.app("lifecycle", "info", "app boot " + APP_NAME + " " + APP_VERSION, {
       data: { protocolVersion: PROTOCOL_VERSION },
     });
-    // Spawn the agent sidecar process concurrently with the Python Host so V8
+    // Spawn the agent sidecar process concurrently with the Local Host so V8
     // cold-start overlaps host boot instead of adding serially afterward.
     prewarmSidecar?.();
     try {

@@ -5,7 +5,7 @@ import { readHostSourceSync } from "./helpers/host-source.mjs";
 
 /*
  * Background tasks: the Bash tool gains runInBackground, the registry lives in
- * Python Host, and the renderer surfaces the running tasks above the composer.
+ * Local Host, and the renderer surfaces the running tasks above the composer.
  * These are contract tests over the sources: each layer must name the same
  * wire fields, and the bar must only reflect registry state (never own the
  * process lifecycle).
@@ -19,11 +19,8 @@ const toolShaping = await readFile(
   new URL("../../../packages/agent-runtime/src/tool-call-shaping.ts", import.meta.url),
   "utf8",
 );
-const shell = await readFile(
-  new URL("../../python-host/pi_host/workspace_shell.py", import.meta.url),
-  "utf8",
-);
-const backgroundTasks = readHostSourceSync();
+const shell = readHostSourceSync();
+const backgroundTasks = shell;
 const bar = await readFile(
   new URL("../src/components/TaskDock.tsx", import.meta.url),
   "utf8",
@@ -58,25 +55,25 @@ test("the runtime forwards runInBackground on a Bash tools.execute call", () => 
   );
 });
 
-test("Python Host dispatches runInBackground to its session-owned task registry", () => {
-  assert.match(shell, /run_in_background = bool\(args\.get\("runInBackground"\)/);
-  assert.match(shell, /started = store\.start_background_task\(session_id, command, command_shell_id\)/);
+test("Local Host dispatches runInBackground to its session-owned task registry", () => {
+  assert.match(shell, /runInBackground: boolean/);
+  assert.match(shell, /startBackgroundTask\(store, sessionId, args\.command, args\.commandShellId\)/);
 });
 
 test("a background Bash call returns a backgroundTaskId and never a blocking stdout payload", () => {
-  assert.match(shell, /result\.update\(\{\*\*started, "exitCode": None, "stdout": "", "stderr": ""\}\)/);
+  assert.match(shell, /Background command started\./);
 });
 
-test("background task capacity remains bounded in Python Host", () => {
-  assert.match(backgroundTasks, /MAX_BACKGROUND_TASKS_PER_SESSION = 10/);
-  assert.match(backgroundTasks, /MAX_BACKGROUND_TASKS_TOTAL = 64/);
-  assert.match(backgroundTasks, /if running_here >= MAX_BACKGROUND_TASKS_PER_SESSION/);
-  assert.match(backgroundTasks, /if len\(running\) >= MAX_BACKGROUND_TASKS_TOTAL/);
+test("background task capacity remains bounded in Local Host", () => {
+  assert.match(backgroundTasks, /MAX_TASKS_PER_SESSION = 10/);
+  assert.match(backgroundTasks, /MAX_TASKS_TOTAL = 64/);
+  assert.match(backgroundTasks, /MAX_TASKS_PER_SESSION/);
+  assert.match(backgroundTasks, /MAX_TASKS_TOTAL/);
 });
 
 test("the registry keeps output bounded and stops everything on shutdown", () => {
-  assert.match(backgroundTasks, /while task\[bytes_key\] > 256 \* 1024/);
-  assert.match(backgroundTasks, /def close\(self\)[^:]*:[\s\S]*?os\.killpg\(process\.pid, signal\.SIGTERM\)/);
+  assert.match(backgroundTasks, /MAX_OUTPUT_BYTES = 256 \* 1024/);
+  assert.match(backgroundTasks, /store\.registerCloseHook/);
 });
 
 test("the renderer container lists tasks, offers output and stop, and mounts above the composer input", () => {
@@ -162,6 +159,6 @@ test("deleting a session signals its tasks from the shared cleanup path only", (
   // D6: every deletion path converges on `drop_session_side_data`, so that is
   // the one place a stop is issued. There is no archive RPC: archiving is a
   // renderer flag, which is what keeps it from killing live processes.
-  assert.match(backgroundTasks, /def stop_session_background_tasks\(self, session_id: str\)/);
-  assert.match(backgroundTasks, /self\.stop_session_background_tasks\(session_id\)/);
+  assert.match(backgroundTasks, /withStoppedSessionBackgroundTasks/);
+  assert.match(backgroundTasks, /filter\(\(task\) => task\.sessionId === sessionId\)\.map\(stopTask\)/);
 });

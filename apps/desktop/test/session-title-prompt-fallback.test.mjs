@@ -63,17 +63,17 @@ test("the fallback travels through the existing IPC bridge", async () => {
   assert.match(main, /handle\(IPC\.invoke\.sessionDeriveTitle/);
   assert.match(main, /host\.call\("session\.deriveTitle", \{ id, title \}\)/);
 
-  const pythonRpc = await read("../../python-host/pi_host/rpc.py");
+  const nodeHistory = await read("../../../apps/node-host/src/session-history.ts");
   for (const [locale, catalog] of Object.entries(catalogs)) {
     const untitled = String(catalog?.chat?.untitledTask ?? "").trim().toLowerCase();
     const newChat = String(catalog?.nav?.newChat ?? "").trim().toLowerCase();
     assert.ok(
-      untitled && pythonRpc.includes(`"${untitled}"`),
-      `python-host rpc.py DEFAULT_SESSION_TITLES missing ${locale} chat.untitledTask (${untitled})`,
+      untitled && nodeHistory.includes(`"${untitled}"`),
+      `Node Host DEFAULT_TITLES missing ${locale} chat.untitledTask (${untitled})`,
     );
     assert.ok(
-      newChat && pythonRpc.includes(`"${newChat}"`),
-      `python-host rpc.py DEFAULT_SESSION_TITLES missing ${locale} nav.newChat (${newChat})`,
+      newChat && nodeHistory.includes(`"${newChat}"`),
+      `Node Host DEFAULT_TITLES missing ${locale} nav.newChat (${newChat})`,
     );
   }
 });

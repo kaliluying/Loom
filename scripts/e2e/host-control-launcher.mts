@@ -3,9 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PythonHostClient } from "../../apps/desktop/electron/main/python-host-client.ts";
-
-export const HOST_LAUNCHER_ENV = "LOOM_HOST_LAUNCHER";
+import { LocalHostClient } from "../../apps/desktop/electron/main/local-host-client.ts";
 
 export type HostLaunchOptions = {
   root: string;
@@ -21,7 +19,7 @@ export type HostExitResult = {
 
 export type RunningHost = {
   launcher: string;
-  client: PythonHostClient;
+  client: LocalHostClient;
   options: {
     socketPath: string;
     authToken: string;
@@ -34,12 +32,6 @@ export type RunningHost = {
 export type HostLauncher = {
   readonly name: string;
   start(options: HostLaunchOptions): Promise<RunningHost>;
-};
-
-export type PythonHostLauncherConfig = {
-  pythonBin?: string;
-  pythonHostDir?: string;
-  protoPath?: string;
 };
 
 export type NodeHostLauncherConfig = {
@@ -75,29 +67,6 @@ function resolveExistingPath(candidates: ReadonlyArray<string | undefined>, labe
     throw new Error(`Unable to resolve ${label} (checked: ${candidates.filter(Boolean).join(", ")})`);
   }
   return match;
-}
-
-/** Parse `--launcher <name>` or `--launcher=<name>` from CLI arguments. */
-export function parseLauncherArg(argv: readonly string[]): string | undefined {
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--launcher") {
-      return argv[index + 1];
-    }
-    if (arg?.startsWith("--launcher=")) {
-      return arg.slice("--launcher=".length);
-    }
-  }
-  return undefined;
-}
-
-/** Resolve the launcher name from an explicit override or `LOOM_HOST_LAUNCHER`, defaulting to `python`. */
-export function resolveHostLauncherName(
-  explicit?: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
-  const candidate = (explicit ?? env[HOST_LAUNCHER_ENV] ?? "python").trim();
-  return candidate || "python";
 }
 
 const READY_SIGNAL_TIMEOUT_MS = 1_500;
@@ -224,7 +193,7 @@ function createProcessHostLauncher(spec: {
       ready.catch(() => {});
       child.stdin.end(`${authToken}\n`);
 
-      const client = new PythonHostClient({
+      const client = new LocalHostClient({
         socketPath,
         authToken,
         protoPath: spec.protoPath,
@@ -273,45 +242,6 @@ function createProcessHostLauncher(spec: {
   };
 }
 
-/** Create the parameterized launcher for the Python Local Host over Unix domain socket gRPC. */
-export function createPythonHostLauncher(config: PythonHostLauncherConfig = {}): HostLauncher {
-  const repoRoot = findRepoRoot();
-  const pythonHostDir = resolveExistingPath(
-    [
-      config.pythonHostDir,
-      process.env.LOOM_PYTHON_HOST_ROOT,
-      join(repoRoot, "apps/python-host"),
-    ],
-    "Python Host directory",
-  );
-  const pythonBin = resolveExistingPath(
-    [
-      config.pythonBin,
-      process.env.LOOM_PYTHON_HOST_BIN,
-      join(pythonHostDir, ".venv/bin/python"),
-      join(pythonHostDir, ".venv/bin/python3"),
-    ],
-    "Python Host executable",
-  );
-  const protoPath = resolveExistingPath(
-    [
-      config.protoPath,
-      process.env.LOOM_HOST_PROTO,
-      join(repoRoot, "packages/host-protocol/proto/agent_host/v1/host.proto"),
-    ],
-    "HostControl protobuf schema",
-  );
-
-  return createProcessHostLauncher({
-    name: "python",
-    label: "Python Host",
-    command: pythonBin,
-    defaultEntrypoint: ["-m", "pi_host.server"],
-    cwd: pythonHostDir,
-    protoPath,
-  });
-}
-
 /** Create the parameterized launcher for the Node Local Host over Unix domain socket gRPC. */
 export function createNodeHostLauncher(config: NodeHostLauncherConfig = {}): HostLauncher {
   const repoRoot = findRepoRoot();
@@ -346,21 +276,4 @@ export function createNodeHostLauncher(config: NodeHostLauncherConfig = {}): Hos
   });
 }
 
-/** Resolve a registered HostLauncher or fail clearly with the available choices. */
-export function resolveHostLauncher(
-  name?: string,
-  options: {
-    pythonConfig?: PythonHostLauncherConfig;
-    nodeConfig?: NodeHostLauncherConfig;
-    env?: NodeJS.ProcessEnv;
-  } = {},
-): HostLauncher {
-  const resolvedName = resolveHostLauncherName(name, options.env);
-  if (resolvedName === "python") {
-    return createPythonHostLauncher(options.pythonConfig);
-  }
-  if (resolvedName === "node") {
-    return createNodeHostLauncher(options.nodeConfig);
-  }
-  throw new Error(`Unknown Host launcher "${resolvedName}". Available launchers: python, node`);
-}
+export const resolveNodeHostLauncher = createNodeHostLauncher;

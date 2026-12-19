@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,17 +8,15 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import { PythonHostAgent } from "../../desktop/electron/main/python-host-agent.ts";
-import { PythonHostBridge } from "../../desktop/electron/main/python-host-bridge.ts";
-import { PythonHostClient } from "../../desktop/electron/main/python-host-client.ts";
+import { LocalHostAgent } from "../../desktop/electron/main/local-host-agent.ts";
+import { LocalHostBridge } from "../../desktop/electron/main/local-host-bridge.ts";
+import { LocalHostClient } from "../../desktop/electron/main/local-host-client.ts";
 import { startNodeHostServer } from "../dist/index.js";
 
 const PROTO_PATH = resolve(
   import.meta.dirname,
   "../../../packages/host-protocol/proto/agent_host/v1/host.proto",
 );
-const PYTHON_BIN = resolve(import.meta.dirname, "../../python-host/.venv/bin/python");
-const PYTHON_REPO_ROOT = resolve(import.meta.dirname, "../../python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -75,55 +72,6 @@ async function desktopRpc(client, method, params, meta) {
     meta,
   );
   return JSON.parse(res.resultJson);
-}
-
-async function startPythonHost(socketPath, dbPath, authToken) {
-  const child = spawn(PYTHON_BIN, ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath], {
-    cwd: PYTHON_REPO_ROOT,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  child.stdin.write(`${authToken}\n`);
-  child.stdin.end();
-
-  await new Promise((resolveReady, rejectReady) => {
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => {
-      rejectReady(new Error(`Python Host readiness timeout: stderr=${stderr}`));
-    }, 10_000);
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString("utf8");
-      if (stdout.includes("READY")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString("utf8");
-    });
-    child.once("exit", (code, sig) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python Host exited early (${code ?? sig}): ${stderr}`));
-    });
-  });
-
-  return {
-    stop: () =>
-      new Promise((resolveStop) => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          resolveStop();
-          return;
-        }
-        child.once("exit", () => resolveStop());
-        child.kill("SIGTERM");
-        setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill("SIGKILL");
-          }
-        }, 3_000).unref();
-      }),
-  };
 }
 
 async function startStreamingProviderFixture() {
@@ -243,10 +191,10 @@ test(
         authToken: token,
         protoPath: PROTO_PATH,
       });
-      client = new PythonHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
+      client = new LocalHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
       await client.connect();
-      bridge = new PythonHostBridge(dir, client, { onExit: () => () => {} });
-      agent = new PythonHostAgent({
+      bridge = new LocalHostBridge(dir, client, { onExit: () => () => {} });
+      agent = new LocalHostAgent({
         client,
         onEvent: (evt) => {
           events.push(evt);
@@ -375,7 +323,7 @@ test(
       assert.equal(notifications.notifications[0].kind, "task.completed");
 
       // Retry exact same Turn Result Proposal (simulating lost CommitTurnResult response)
-      assert.ok(capturedProposal, "expected PythonHostAgent to send CommitTurnResult proposal");
+      assert.ok(capturedProposal, "expected LocalHostAgent to send CommitTurnResult proposal");
       const replay = await client.commitTurnResult(capturedProposal);
       assert.equal(replay.resultHash, turnRun.result.resultHash);
       assert.equal(replay.eventRevision, turnRun.result.eventRevision);
@@ -515,7 +463,7 @@ test(
       );
       assert.equal(inflightAfter, undefined);
 
-      // Provider HTTP 400 failure through real PythonHostAgent persists failed turn & notification
+      // Provider HTTP 400 failure through real LocalHostAgent persists failed turn & notification
       providerFixture.setBehavior({
         mode: "http-error",
         statusCode: 400,
@@ -932,271 +880,15 @@ test(
   },
 );
 
-test(
-  "Bidirectional Node <-> Python Host shared DB interop & proposalHash / requestHash / parity",
-  async (t) => {
-    if (!existsSync(PYTHON_BIN)) {
-      t.skip("apps/python-host/.venv not present");
-      return;
-    }
 
-    const dir = makeTempDir("nh-turn-parity-");
-    const socketPath = join(dir, "host.sock");
-    const dbPath = join(dir, "host.sqlite");
-    const workspace = join(dir, "proj");
-    mkdirSync(workspace, { recursive: true });
 
-    let sessionId = "";
-    let nodeTurnId = "";
-    let nodeReplayProposal = null;
-    const nodeUserMsg = {
-      id: "parity-user-1",
-      role: "user",
-      content: "Parity unicode check: 中文",
-      status: "complete",
-      createdAt: "2026-12-16T12:00:00Z",
-    };
-
-    try {
-      // 1. Node Host creates session, admits + commits turn, leaves an inflight checkpoint, configures session
-      const nToken = randomBytes(32).toString("hex");
-      let nHost = null;
-      let nClient = null;
-      const nMeta = authMeta(nToken);
-      try {
-        nHost = await startNodeHostServer({ socketPath, dbPath, authToken: nToken, protoPath: PROTO_PATH });
-        nClient = createRawHostClient(socketPath);
-        const sess = await callRpc(nClient, "CreateSession", { projectRoot: workspace, title: "Parity" }, nMeta);
-        sessionId = sess.id;
-
-        const adm = await callRpc(
-          nClient,
-          "BeginTurn",
-          {
-            sessionId,
-            runtimeGeneration: 1,
-            owner: "electron-main",
-            idempotencyKey: "parity-begin-node",
-            userMessageJson: JSON.stringify(nodeUserMsg),
-          },
-          nMeta,
-        );
-        nodeTurnId = adm.turnId;
-
-        const commitMsg = {
-          id: "parity-asst-1",
-          role: "assistant",
-          content: "Parity reply with unicode: 🎉",
-          status: "complete",
-          createdAt: "2026-12-16T12:00:05Z",
-        };
-        const commitUsage = {
-          operationId: "node-op-1",
-          inputTokens: 20,
-          outputTokens: 10,
-          totalTokens: 30,
-          cost: { input: 0.01, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.03 },
-          costStatus: "reported",
-        };
-        const commitNotif = { kind: "turn", turnId: nodeTurnId, status: "completed" };
-        await callRpc(
-          nClient,
-          "CommitTurnResult",
-          {
-            turnId: nodeTurnId,
-            sessionId,
-            runtimeGeneration: 1,
-            owner: "electron-main",
-            leaseToken: adm.leaseToken,
-            status: "completed",
-            messagesJson: [JSON.stringify(nodeUserMsg), JSON.stringify(commitMsg)],
-            usageJson: JSON.stringify(commitUsage),
-            notificationJson: JSON.stringify(commitNotif),
-          },
-          nMeta,
-        );
-
-        nodeReplayProposal = {
-          turnId: nodeTurnId,
-          sessionId,
-          runtimeGeneration: 1,
-          owner: "electron-main",
-          leaseToken: adm.leaseToken,
-          status: "completed",
-          messagesJson: [JSON.stringify(nodeUserMsg), JSON.stringify(commitMsg)],
-          usageJson: JSON.stringify(commitUsage),
-          notificationJson: JSON.stringify(commitNotif),
-        };
-      } finally {
-        nClient?.close();
-        await nHost?.stop().catch(() => {});
-      }
-
-      // 2. Python Host reopens the Node-written SQLite DB, verifies byte-for-byte hash parity,
-      //    then writes its own turn + uncommitted inflight checkpoint
-      const pToken = randomBytes(32).toString("hex");
-      let pHost = null;
-      let pClient = null;
-      const pMeta = authMeta(pToken);
-      let pyReplayProposal = null;
-      let pyBeginIdemAdm = null;
-      const pyUserMsg = {
-        id: "parity-user-2",
-        role: "user",
-        content: "From Python Host: こんにちは",
-        status: "complete",
-        createdAt: "2026-12-16T12:01:00Z",
-      };
-      let pyInflightTurnId = "";
-
-      try {
-        pHost = await startPythonHost(socketPath, dbPath, pToken);
-        pClient = createRawHostClient(socketPath);
-        // BeginTurn idempotency replay in Python matches Node's requestHash!
-        const replayAdm = await callRpc(
-          pClient,
-          "BeginTurn",
-          {
-            sessionId,
-            runtimeGeneration: 1,
-            owner: "electron-main",
-            idempotencyKey: "parity-begin-node",
-            userMessageJson: JSON.stringify(nodeUserMsg),
-          },
-          pMeta,
-        );
-        assert.equal(replayAdm.turnId, nodeTurnId);
-
-        // CommitTurnResult replay in Python matches Node's proposalHash!
-        const pyReplay = await callRpc(pClient, "CommitTurnResult", nodeReplayProposal, pMeta);
-        assert.equal(pyReplay.turnId, nodeTurnId);
-        assert.equal(pyReplay.status, "completed");
-
-        // Conflicting CommitTurnResult in Python raises ALREADY_EXISTS
-        await assert.rejects(
-          callRpc(
-            pClient,
-            "CommitTurnResult",
-            {
-              ...nodeReplayProposal,
-              messagesJson: [JSON.stringify(nodeUserMsg), JSON.stringify({ id: "x", role: "assistant", content: "diff", status: "complete" })],
-            },
-            pMeta,
-          ),
-          (err) => err.code === grpc.status.ALREADY_EXISTS,
-        );
-
-        // Python reads Node's notifications and search index
-        const pNotifs = await callRpc(pClient, "ListNotifications", {}, pMeta);
-        assert.equal(pNotifs.notifications.some((n) => n.turnId === nodeTurnId), true);
-        const pSearch = await callRpc(pClient, "SearchSessions", { query: "unicode" }, pMeta);
-        assert.equal(pSearch.hits.length, 1);
-
-        // Now Python runs a turn + commits + starts another with inflight checkpoint
-        pyBeginIdemAdm = await callRpc(
-          pClient,
-          "BeginTurn",
-          {
-            sessionId,
-            runtimeGeneration: 1,
-            owner: "electron-main",
-            idempotencyKey: "parity-begin-py",
-            userMessageJson: JSON.stringify(pyUserMsg),
-          },
-          pMeta,
-        );
-        const pyAsst = {
-          id: "parity-asst-2",
-          role: "assistant",
-          content: "Python committed reply 🚀",
-          status: "complete",
-          createdAt: "2026-12-16T12:01:05Z",
-        };
-        pyReplayProposal = {
-          turnId: pyBeginIdemAdm.turnId,
-          sessionId,
-          runtimeGeneration: 1,
-          owner: "electron-main",
-          leaseToken: pyBeginIdemAdm.leaseToken,
-          status: "completed",
-          messagesJson: [JSON.stringify(pyUserMsg), JSON.stringify(pyAsst)],
-          usageJson: JSON.stringify({ operationId: "py-op-1", inputTokens: 8, outputTokens: 4, totalTokens: 12 }),
-        };
-        await callRpc(pClient, "CommitTurnResult", pyReplayProposal, pMeta);
-
-        const pyCompat = await desktopRpc(pClient, "session.beginTurn", { sessionId }, pMeta);
-        pyInflightTurnId = pyCompat.turnId;
-        await callRpc(
-          pClient,
-          "SaveInflightMessage",
-          {
-            sessionId,
-            turnId: pyInflightTurnId,
-            messageJson: JSON.stringify({
-              id: "py-inflight-1",
-              role: "assistant",
-              content: "Python inflight recovered by Node",
-              status: "streaming",
-            }),
-          },
-          pMeta,
-        );
-      } finally {
-        pClient?.close();
-        await pHost?.stop().catch(() => {});
-      }
-
-      // 3. Reopen DB in Node Host, verify replay of Python's hashes & recovery of Python's inflight
-      const n2Token = randomBytes(32).toString("hex");
-      let n2Host = null;
-      let n2Client = null;
-      const n2Meta = authMeta(n2Token);
-      try {
-        n2Host = await startNodeHostServer({ socketPath, dbPath, authToken: n2Token, protoPath: PROTO_PATH });
-        n2Client = createRawHostClient(socketPath);
-        const admFromPy = await callRpc(
-          n2Client,
-          "BeginTurn",
-          {
-            sessionId,
-            runtimeGeneration: 1,
-            owner: "electron-main",
-            idempotencyKey: "parity-begin-py",
-            userMessageJson: JSON.stringify(pyUserMsg),
-          },
-          n2Meta,
-        );
-        assert.equal(admFromPy.turnId, pyBeginIdemAdm.turnId);
-
-        const commitFromPy = await callRpc(n2Client, "CommitTurnResult", pyReplayProposal, n2Meta);
-        assert.equal(commitFromPy.turnId, pyBeginIdemAdm.turnId);
-        assert.equal(commitFromPy.status, "completed");
-
-        const recovered = await callRpc(n2Client, "RecoverInflightMessages", {}, n2Meta);
-        assert.deepEqual(recovered, { ok: true, count: 1 });
-
-        const finalSess = await callRpc(n2Client, "GetSession", { sessionId }, n2Meta);
-        assert.equal(finalSess.messagesJson.length, 5);
-        assert.equal(JSON.parse(finalSess.messagesJson[4]).status, "aborted");
-        assert.equal(JSON.parse(finalSess.messagesJson[4]).content, "Python inflight recovered by Node");
-      } finally {
-        n2Client?.close();
-        await n2Host?.stop().catch(() => {});
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test("Turn execution Spec & post-review parity: resultHash, mergeUsage, session.configure modes, interrupted events, collab completion, and endTurn edge cases", async () => {
+test("Turn execution spec and post-review behavior: resultHash, mergeUsage, session.configure modes, interrupted events, collab completion, and endTurn edge cases", async () => {
   const dir = makeTempDir("nh-turn-spec-");
   const hosts = [];
-  const pyAvailable = existsSync(PYTHON_BIN);
 
   try {
-    const runSpecSuite = async (kind) => {
-      const subDir = join(dir, kind);
+    const runSpecSuite = async () => {
+      const subDir = join(dir, "node");
       mkdirSync(subDir, { recursive: true, mode: 0o700 });
       chmodSync(subDir, 0o700);
       const ws = join(subDir, "ws");
@@ -1204,10 +896,7 @@ test("Turn execution Spec & post-review parity: resultHash, mergeUsage, session.
       const sock = join(subDir, "host.sock");
       const dbPath = join(subDir, "host.sqlite");
       const tok = randomBytes(32).toString("hex");
-      const srv =
-        kind === "node"
-          ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
-          : await startPythonHost(sock, dbPath, tok);
+      const srv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH });
       const cli = createRawHostClient(sock);
       hosts.push({ srv, cli });
       const meta = authMeta(tok);
@@ -1545,21 +1234,7 @@ test("Turn execution Spec & post-review parity: resultHash, mergeUsage, session.
       };
     };
 
-    const nodeRes = await runSpecSuite("node");
-    if (pyAvailable) {
-      const pyRes = await runSpecSuite("python");
-      assert.deepEqual(nodeRes.cfgResults, pyRes.cfgResults);
-      assert.equal(nodeRes.op2TotalCost, pyRes.op2TotalCost);
-      assert.equal(nodeRes.nullTokErr, pyRes.nullTokErr);
-      assert.equal(nodeRes.badOpsErr, pyRes.badOpsErr);
-      assert.equal(nodeRes.cbStatus, pyRes.cbStatus);
-      assert.equal(nodeRes.cbResult, pyRes.cbResult);
-      assert.equal(nodeRes.recIntStatus, pyRes.recIntStatus);
-      assert.equal(nodeRes.taskIntEvt.parentToolCallId, pyRes.taskIntEvt.parentToolCallId);
-      assert.equal(nodeRes.taskIntEvt.status, pyRes.taskIntEvt.status);
-      assert.equal(nodeRes.turnIntEvt.reason, pyRes.turnIntEvt.reason);
-      assert.equal(nodeRes.turnIntEvt.status, pyRes.turnIntEvt.status);
-    }
+    await runSpecSuite();
 
     // Node-specific strict endTurn param validation and mid-commit DB rollback + retry
     const ndDir = join(dir, "node-rollback");

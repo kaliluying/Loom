@@ -1,7 +1,11 @@
 # ADR 0349: Node.js Local Host in a dedicated Electron utilityProcess
 
-- Status: Accepted for implementation (supersedes ADR 0347's Python-only clause progressively; Python Host remains the production default until cutover)
+- Status: Superseded for runtime selection by ADR 0351 (historical introduction of Node Local Host)
 - Date: 2026-12-16
+
+> Superseded by [ADR 0351](0351-retire-python-host.md) for current Host
+> selection, packaging, and fallback policy. This record preserves the original
+> staged introduction decision and its historical rationale.
 
 ## Context
 
@@ -68,3 +72,6 @@ default until parity, profile compatibility, and rollback gates complete:
   by both `PythonHostProcess` (default) and `NodeHostProcess` (opt-in).
 - Existing tests and production builds remain unchanged until the later default
   switch and Python retirement stages.
+
+These consequences describe the implementation checkpoint at the date of this
+record. ADR 0351 supersedes its staged default, parity, and fallback policy.

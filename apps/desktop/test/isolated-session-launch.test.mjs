@@ -126,9 +126,9 @@ test("an isolated session launches in its worktree with its project's configurat
 
     const previousContextReads = groupContextPaths.length;
     runtimeState.projectGroupHost = {
-      async call() { throw new Error("Python Host disconnected"); },
+      async call() { throw new Error("Local Host disconnected"); },
     };
-    await assert.rejects(launch({}), /Python Host disconnected/);
+    await assert.rejects(launch({}), /Local Host disconnected/);
     assert.equal(groupContextPaths.length, previousContextReads);
     runtimeState.projectGroupHost = null;
 

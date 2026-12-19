@@ -10,5 +10,5 @@
 | [03-repo-struct.md](/zh-CN/spec/02-architecture/03-repo-structure) | 存储库结构 |
 | [04-documentation-site.md](/zh-CN/spec/02-architecture/04-documentation-site) | 文档站点 |
 | [06-pi-runtime-dependency-boundary.md](/zh-CN/spec/02-architecture/06-pi-runtime-dependency-boundary) | pi 运行时依赖边界、pi-durable 评估和 pi-coding-agent 后续移除路径 |
-| [07-python-host-vertical-slice.md](/zh-CN/spec/02-architecture/07-python-host-vertical-slice) | 本地 Python Host 能力迁移切片 |
+| [07-node-local-host.md](/zh-CN/spec/02-architecture/07-node-local-host) | Node Local Host 进程、所有权与存储兼容性 |
 | [05-remote-agent-control.md](/zh-CN/spec/02-architecture/05-remote-agent-control) | 已退役的远程 Host 架构 |

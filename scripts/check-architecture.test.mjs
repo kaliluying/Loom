@@ -14,10 +14,6 @@ function lines(count, prefix = "export const line") {
   return Array.from({ length: count }, (_, index) => `${prefix}${index} = ${index};`).join("\n") + "\n";
 }
 
-function pyLines(count) {
-  return Array.from({ length: count }, (_, index) => `LINE_${index} = ${index}`).join("\n") + "\n";
-}
-
 function writeFiles(root, files) {
   for (const [relPath, content] of Object.entries(files)) {
     const target = join(root, relPath);
@@ -99,10 +95,10 @@ test("growing a hotspot past maxLoc fails without rewriting hotspots.json", () =
 test("shrinking a hotspot lowers its ratchet and removes it upon graduation", () => {
   const root = createRepo({
     "packages/agent-runtime/src/runtime.ts": lines(850),
-    "apps/python-host/pi_host/server.py": pyLines(680),
+    "apps/node-host/src/server.ts": lines(680),
     "docs/architecture/hotspots.json": JSON.stringify({
       files: {
-        "apps/python-host/pi_host/server.py": 1100,
+        "apps/node-host/src/server.ts": 1100,
         "packages/agent-runtime/src/runtime.ts": 900,
       },
     }, null, 2) + "\n",
@@ -113,25 +109,25 @@ test("shrinking a hotspot lowers its ratchet and removes it upon graduation", ()
     assert.match(result.stdout, /Hotspot baseline updated/);
     const updated = readHotspots(root).files;
     assert.equal(updated["packages/agent-runtime/src/runtime.ts"], 850);
-    assert.equal(updated["apps/python-host/pi_host/server.py"], undefined);
+    assert.equal(updated["apps/node-host/src/server.ts"], undefined);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("new Python files over 1000 LOC fail unless allowlisted, while generated agent_host is excluded", () => {
+test("new files over 1000 LOC fail unless allowlisted, while generated protocol output is excluded", () => {
   const root = createRepo(
     {},
     {
-      "apps/python-host/pi_host/big_module.py": pyLines(1005),
-      "apps/python-host/agent_host/v1/host_pb2.py": pyLines(2000),
+      "apps/node-host/src/big_module.ts": lines(1005),
+      "apps/node-host/agent_host/v1/host_pb.ts": lines(2000),
     },
   );
   try {
     const result = run(root);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /apps\/python-host\/pi_host\/big_module\.py \(1005 LOC\)/);
-    assert.doesNotMatch(result.stderr, /host_pb2\.py/);
+    assert.match(result.stderr, /apps\/node-host\/src\/big_module\.ts \(1005 LOC\)/);
+    assert.doesNotMatch(result.stderr, /host_pb\.ts/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

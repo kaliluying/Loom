@@ -43,7 +43,7 @@ const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
 export const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
 export const READ_ONLY_CORE_TOOLS = new Set(["Read", "Glob", "Grep"]);
 /**
- * How long a stop request waits for a tool that the Python Host can actually
+ * How long a stop request waits for a tool that the Node Host can actually
  * interrupt (`Bash`, `GenerateImages`) to hand back the output it collected
  * before the kill (#1767). Tools without host-side cancellation do not wait at
  * all: the runtime stops waiting the moment the signal fires.

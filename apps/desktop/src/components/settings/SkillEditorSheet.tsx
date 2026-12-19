@@ -10,7 +10,7 @@ import {
 import { Button, Field, HelpIcon, Input, SettingsToggle, Textarea, TooltipButton, portalOverlay } from "../ui";
 import { IconFolderOpen, IconX } from "../icons";
 
-/** Hard cap the Python Host enforces on a skill document. */
+/** Hard cap the Node Host enforces on a skill document. */
 export const MAX_SKILL_BYTES = 128 * 1024;
 
 export type SkillDraft = {

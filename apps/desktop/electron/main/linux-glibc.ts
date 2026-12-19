@@ -54,7 +54,7 @@ export function maxNeededGlibc(text: string): GlibcVersion | null {
 }
 
 /**
- * True when the packaged Python Host's needed glibc is at or below the floor
+ * True when the packaged Local Host's needed glibc is at or below the floor
  * we advertise. A 2.39 symbol on a 2.35 floor means the Linux runner was too new.
  */
 export function hostGlibcWithinFloor(needed: GlibcVersion | null): boolean {

@@ -279,7 +279,7 @@ export async function deleteSession(
       const info = lstatSync(filePath);
       if (!info.isSymbolicLink() && info.isFile()) unlinkSync(filePath);
     } catch {
-      // Deletion is committed; ignore filesystem cleanup errors just like Python Host.
+      // Deletion is committed; ignore filesystem cleanup errors just like legacy Host.
     }
   }
   return outcome;

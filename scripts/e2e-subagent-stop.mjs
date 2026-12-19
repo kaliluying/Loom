@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const root = repositoryRoot();
 const show = process.argv.includes("--show");
@@ -122,7 +122,7 @@ async function connect(port, type) {
   } };
 }
 const ports = [await freePort(), await freePort()];
-const env = { ...process.env, HOME: join(scratch, "home"), LOOM_DATA_DIR: join(scratch, "data"), LOOM_PYTHON_HOST_BIN: resolvePythonHostExecutable(), LOOM_PLAN_UI_PROBE: "1", LOOM_TEST_API_KEY: "local-fixture", LOOM_TEST_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, LOOM_TEST_MODEL: "deepseek-flash", ELECTRON_RENDERER_URL: "", LOOM_START_MAXIMIZED: "0" };
+const env = { ...process.env, HOME: join(scratch, "home"), LOOM_DATA_DIR: join(scratch, "data"), LOOM_PLAN_UI_PROBE: "1", LOOM_TEST_API_KEY: "local-fixture", LOOM_TEST_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, LOOM_TEST_MODEL: "deepseek-flash", ELECTRON_RENDERER_URL: "", LOOM_START_MAXIMIZED: "0" };
 delete env.ELECTRON_RUN_AS_NODE;
 const child = spawn(resolveElectronBinary(root).electronBinary, [`--remote-debugging-port=${ports[0]}`, `--inspect=${ports[1]}`, `--user-data-dir=${join(scratch, "profile")}`, "."], { cwd: join(root, "apps/desktop"), env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
 let output = "";

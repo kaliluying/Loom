@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const PROTOCOL_VERSION = 11;
 const grpcStatus = { INVALID_ARGUMENT: 3, NOT_FOUND: 5, FAILED_PRECONDITION: 9 };
@@ -142,9 +142,9 @@ async function cancelRunningDelivery(host, message) {
 }
 
 async function main() {
-  const pythonExecutable = resolvePythonHostExecutable();
+  const nodeExecutable = resolveLocalHostExecutable();
   const dataDir = mkdtempSync(join(tmpdir(), "pi-desktop-e2e-collaboration-"));
-  const host = new PythonHost(pythonExecutable, dataDir);
+  const host = new LocalHost(nodeExecutable, dataDir);
   const knownMessageIds = [];
   const hopMessageIds = [];
 

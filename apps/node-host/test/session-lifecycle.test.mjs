@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -35,8 +34,6 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -83,51 +80,6 @@ async function expectGrpcCode(promise, expectedCode) {
   assert.ok(caught, `expected gRPC error with code ${expectedCode}, but call succeeded`);
   assert.equal(caught.code, expectedCode, `expected gRPC code ${expectedCode}, got ${caught.code}: ${caught.details}`);
   return caught;
-}
-
-async function spawnPythonHost(socketPath, dbPath, authToken) {
-  const proc = spawn(
-    PYTHON_BIN,
-    ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
-    { cwd: PYTHON_HOST_DIR, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  let stderr = "";
-  proc.stderr.on("data", (chunk) => {
-    stderr += chunk.toString();
-  });
-
-  await new Promise((resolveReady, rejectReady) => {
-    let stdout = "";
-    const timer = setTimeout(() => {
-      proc.kill("SIGKILL");
-      rejectReady(new Error(`Python Host startup timeout: ${stderr}`));
-    }, 10_000);
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.includes("READY\n")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    proc.once("error", (err) => {
-      clearTimeout(timer);
-      rejectReady(err);
-    });
-    proc.once("close", (code) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python Host exited ${code}: ${stderr}`));
-    });
-    proc.stdin.end(`${authToken}\n`);
-  });
-
-  return {
-    async stop() {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill("SIGTERM");
-        await new Promise((done) => proc.once("close", done));
-      }
-    },
-  };
 }
 
 function seedTranscriptRows(dbPath, sessionId, turnId, createdAtMs, messages, { omitSearchText = false } = {}) {
@@ -767,258 +719,7 @@ test("Archive, restore, trash, and permanent delete preserve unrelated Sessions,
   }
 });
 
-test("Python Host vs Node Host parity on missing/invalid targets, soft-delete visibility, retries, conflicts, and GetSnapshot", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-lc-parity-");
-  const hosts = [];
-  try {
-    const setupHost = async (kind) => {
-      const root = join(dir, kind);
-      const repo1 = join(root, "repo1");
-      const repo2 = join(root, "repo2");
-      const repo2Alias = join(root, "repo2-alias");
-      const badFile = join(root, "not-a-dir");
-      mkdirSync(repo1, { recursive: true, mode: 0o700 });
-      mkdirSync(repo2, { recursive: true, mode: 0o700 });
-      symlinkSync(repo2, repo2Alias);
-      writeFileSync(badFile, "x", "utf8");
-      const socketPath = join(root, "host.sock");
-      const dbPath = join(root, "host.sqlite");
-      const token = randomBytes(32).toString("hex");
-      const handle =
-        kind === "python"
-          ? await spawnPythonHost(socketPath, dbPath, token)
-          : await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-      const client = createRawHostClient(socketPath);
-      const meta = authMeta(token);
-      hosts.push({ handle, client });
-      return {
-        kind,
-        root,
-        repo1,
-        repo2,
-        repo2Alias,
-        badFile,
-        dbPath,
-        client,
-        meta,
-        rpc: (method, req) => callRpc(client, method, req, meta),
-      };
-    };
 
-    const py = await setupHost("python");
-    const nd = await setupHost("node");
-
-    const runParity = async (fn) => {
-      const [pyRes, ndRes] = await Promise.all([fn(py), fn(nd)]);
-      return { pyRes, ndRes };
-    };
-
-    // 1. Missing target error codes match across all session lifecycle RPCs
-    for (const [method, req] of [
-      ["GetSession", { sessionId: "sess_missing" }],
-      ["RenameSession", { sessionId: "sess_missing", title: "X" }],
-      ["ArchiveSession", { sessionId: "sess_missing" }],
-      ["RestoreSession", { sessionId: "sess_missing" }],
-      ["DeleteSession", { sessionId: "sess_missing", mode: "trash" }],
-      ["DeleteSession", { sessionId: "sess_missing", mode: "permanent" }],
-      ["MoveSessionProject", { sessionId: "sess_missing", projectRoot: null }],
-      ["GetSnapshot", { sessionId: "sess_missing", lastSeenRevision: 0, snapshotRevision: 0 }],
-    ]) {
-      await runParity((h) =>
-        expectGrpcCode(
-          h.rpc(method, req.projectRoot === null ? { ...req, projectRoot: h.repo1 } : req),
-          grpc.status.NOT_FOUND,
-        ),
-      );
-    }
-
-    // 2. Invalid targets / invalid arguments match
-    const { pyRes: pyCreated, ndRes: ndCreated } = await runParity((h) =>
-      h.rpc("CreateSession", { projectRoot: h.repo1, title: "Parity One", idempotencyKey: "c1" }),
-    );
-    await runParity(async (h) => {
-      const sid = h.kind === "python" ? pyCreated.id : ndCreated.id;
-      await expectGrpcCode(h.rpc("RenameSession", { sessionId: sid, title: "   " }), grpc.status.INVALID_ARGUMENT);
-      await expectGrpcCode(h.rpc("DeleteSession", { sessionId: sid, mode: "bogus" }), grpc.status.INVALID_ARGUMENT);
-      await expectGrpcCode(
-        h.rpc("MoveSessionProject", { sessionId: sid, projectRoot: join(h.root, "missing-dir") }),
-        grpc.status.INVALID_ARGUMENT,
-      );
-      await expectGrpcCode(
-        h.rpc("MoveSessionProject", { sessionId: sid, projectRoot: h.badFile }),
-        grpc.status.INVALID_ARGUMENT,
-      );
-      await expectGrpcCode(h.rpc("SearchSessions", { query: "z".repeat(501) }), grpc.status.INVALID_ARGUMENT);
-    });
-
-    // 3. Archive -> idempotent replay -> conflict -> GetSnapshot -> Restore -> Move (with symlink alias replay) -> GetSnapshot
-    const { pyRes: pySnapMid, ndRes: ndSnapMid } = await runParity(async (h) => {
-      const sid = h.kind === "python" ? pyCreated.id : ndCreated.id;
-      const arch1 = await h.rpc("ArchiveSession", { sessionId: sid, idempotencyKey: "k-arch" });
-      const arch2 = await h.rpc("ArchiveSession", { sessionId: sid, idempotencyKey: "k-arch" });
-      assert.equal(arch1.status, "archived");
-      assert.equal(arch2.updatedAtMs, arch1.updatedAtMs);
-      await expectGrpcCode(
-        h.rpc("RestoreSession", { sessionId: sid, idempotencyKey: "k-arch" }),
-        grpc.status.ALREADY_EXISTS,
-      );
-
-      // Search excludes archived by default, includes when includeArchived=true
-      const searchDefault = await h.rpc("SearchSessions", { query: "Parity" });
-      assert.equal(searchDefault.hits.length, 0);
-      const searchInc = await h.rpc("SearchSessions", { query: "Parity", includeArchived: true });
-      assert.equal(searchInc.hits.length, 1);
-      assert.equal(searchInc.hits[0].metadataMatch, true);
-
-      const rest = await h.rpc("RestoreSession", { sessionId: sid, idempotencyKey: "k-rest" });
-      assert.equal(rest.status, "active");
-
-      const mov1 = await h.rpc("MoveSessionProject", {
-        sessionId: sid,
-        projectRoot: h.repo2Alias,
-        idempotencyKey: "k-mov",
-      });
-      const mov2 = await h.rpc("MoveSessionProject", {
-        sessionId: sid,
-        projectRoot: h.repo2,
-        idempotencyKey: "k-mov",
-      });
-      assert.equal(mov1.projectRoot, realpathSync(h.repo2));
-      assert.equal(mov2.updatedAtMs, mov1.updatedAtMs);
-      await expectGrpcCode(
-        h.rpc("MoveSessionProject", {
-          sessionId: sid,
-          projectRoot: h.repo1,
-          idempotencyKey: "k-mov",
-        }),
-        grpc.status.ALREADY_EXISTS,
-      );
-
-      const snap = await h.rpc("GetSnapshot", { sessionId: sid, lastSeenRevision: 0, snapshotRevision: 0 });
-      return normalizeSnapshotForParity(snap, {
-        [realpathSync(h.repo1)]: "<repo1>",
-        [realpathSync(h.repo2)]: "<repo2>",
-      });
-    });
-    assert.deepEqual(ndSnapMid, pySnapMid);
-
-    // 3b. SearchSessions transcript snippet, array content, fallback createdAt, and pagination parity
-    const { pyRes: pySearchHit, ndRes: ndSearchHit } = await runParity(async (h) => {
-      const sid = h.kind === "python" ? pyCreated.id : ndCreated.id;
-      const bodyLong = `${"word ".repeat(20)}Shared Token Match${" tail".repeat(25)}`;
-      seedTranscriptRows(h.dbPath, sid, "t_search", 1_700_000_003_000, [
-        { id: "ms_1", role: "user", content: bodyLong, createdAt: "2026-02-03T04:05:06.000Z" },
-        { id: "ms_2", role: "assistant", content: [{ type: "text", text: "Second token match here" }] },
-        { id: "ms_3", role: "assistant", content: "Third token match ignored in preview" },
-      ]);
-      const res = await h.rpc("SearchSessions", { query: "TOKEN match", offset: 0, limit: 10 });
-      return {
-        nextOffset: res.nextOffset,
-        hasMore: res.hasMore,
-        hits: res.hits.map((hit) => ({
-          projectName: hit.projectName,
-          metadataMatch: hit.metadataMatch,
-          messageCount: hit.messageCount,
-          matches: hit.matches.map((m) => ({
-            messageId: m.messageId,
-            role: m.role,
-            hasValidCreatedAt: Date.parse(m.createdAt) > 0,
-            snippet: m.snippet,
-          })),
-        })),
-      };
-    });
-    assert.deepEqual(ndSearchHit, pySearchHit);
-    assert.equal(ndSearchHit.hits[0].messageCount, 3);
-    assert.equal(ndSearchHit.hits[0].matches.length, 2);
-
-    // 4. Active turn rejects DeleteSession and MoveSessionProject with FAILED_PRECONDITION on both
-    await runParity(async (h) => {
-      const sid = h.kind === "python" ? pyCreated.id : ndCreated.id;
-      const db = new DatabaseSync(h.dbPath);
-      db.exec("PRAGMA busy_timeout = 5000;");
-      db.prepare(
-        "INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms) VALUES ('t_act', ?, 1, 'agent-runtime', 'l_act', 9999999999999, 'running', 1000, 1000)",
-      ).run(sid);
-      db.close();
-
-      await expectGrpcCode(h.rpc("DeleteSession", { sessionId: sid, mode: "trash" }), grpc.status.FAILED_PRECONDITION);
-      await expectGrpcCode(
-        h.rpc("MoveSessionProject", { sessionId: sid, projectRoot: h.repo1 }),
-        grpc.status.FAILED_PRECONDITION,
-      );
-
-      const dbDone = new DatabaseSync(h.dbPath);
-      dbDone.exec("PRAGMA busy_timeout = 5000;");
-      dbDone.prepare("UPDATE turns SET status = 'completed' WHERE id = 't_act'").run();
-      dbDone.close();
-    });
-
-    // 5. Soft delete visibility, restore, GetSnapshot parity, then permanent delete + retry + conflict
-    const { pyRes: pySnapFinal, ndRes: ndSnapFinal } = await runParity(async (h) => {
-      const sid = h.kind === "python" ? pyCreated.id : ndCreated.id;
-      const trashed = await h.rpc("DeleteSession", { sessionId: sid, mode: "trash" });
-      assert.deepEqual(trashed, { ok: true, sessionId: sid, mode: "trash" });
-
-      await expectGrpcCode(h.rpc("GetSession", { sessionId: sid }), grpc.status.NOT_FOUND);
-      await expectGrpcCode(
-        h.rpc("GetSnapshot", { sessionId: sid, lastSeenRevision: 0, snapshotRevision: 0 }),
-        grpc.status.NOT_FOUND,
-      );
-      await expectGrpcCode(h.rpc("ArchiveSession", { sessionId: sid }), grpc.status.NOT_FOUND);
-      await expectGrpcCode(
-        h.rpc("MoveSessionProject", { sessionId: sid, projectRoot: h.repo1 }),
-        grpc.status.NOT_FOUND,
-      );
-      assert.equal((await h.rpc("ListSessions", { includeDeleted: false })).sessions.length, 0);
-      const delList = await h.rpc("ListSessions", { includeDeleted: true });
-      assert.equal(delList.sessions.length, 1);
-      assert.equal(delList.sessions[0].status, "soft_deleted");
-      assert.ok(delList.sessions[0].deletedAtMs > 0);
-      assert.equal((await h.rpc("SearchSessions", { query: "Parity", includeArchived: true })).hits.length, 0);
-
-      const restored = await h.rpc("RestoreSession", { sessionId: sid });
-      assert.equal(restored.status, "active");
-      assert.equal(restored.deletedAtMs, 0);
-
-      const snap = await h.rpc("GetSnapshot", { sessionId: sid, lastSeenRevision: 0, snapshotRevision: 0 });
-      const normalized = normalizeSnapshotForParity(snap, {
-        [realpathSync(h.repo1)]: "<repo1>",
-        [realpathSync(h.repo2)]: "<repo2>",
-      });
-
-      const purged = await h.rpc("DeleteSession", {
-        sessionId: sid,
-        mode: "permanent",
-        idempotencyKey: "k-perm",
-      });
-      assert.deepEqual(purged, { ok: true, sessionId: sid, mode: "permanent" });
-      const replayPurge = await h.rpc("DeleteSession", {
-        sessionId: sid,
-        mode: "permanent",
-        idempotencyKey: "k-perm",
-      });
-      assert.deepEqual(replayPurge, purged);
-      await expectGrpcCode(
-        h.rpc("DeleteSession", { sessionId: sid, mode: "trash", idempotencyKey: "k-perm" }),
-        grpc.status.ALREADY_EXISTS,
-      );
-      await expectGrpcCode(h.rpc("RestoreSession", { sessionId: sid }), grpc.status.NOT_FOUND);
-      assert.equal((await h.rpc("ListSessions", { includeDeleted: true })).sessions.length, 0);
-      return normalized;
-    });
-
-    assert.deepEqual(ndSnapFinal, pySnapFinal);
-  } finally {
-    for (const { handle, client } of hosts) {
-      client.close();
-      await handle.stop().catch(() => {});
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("Session lifecycle post-review edge cases: detach blocks on move/trash, unblocks on purge, search boundaries, and symlinked legacyDir", async () => {
   const dir = makeTempDir("nh-session-postreview-");
@@ -1034,7 +735,6 @@ test("Session lifecycle post-review edge cases: detach blocks on move/trash, unb
     writeFileSync(join(extTarget, "keep.txt"), "do-not-delete", "utf8");
 
     const hostsToRun = [{ kind: "node" }];
-    if (existsSync(PYTHON_BIN)) hostsToRun.push({ kind: "python" });
 
     const results = {};
     for (const { kind } of hostsToRun) {
@@ -1043,17 +743,14 @@ test("Session lifecycle post-review edge cases: detach blocks on move/trash, unb
       const socketPath = join(subDir, "host.sock");
       const dbPath = join(subDir, "host.sqlite");
       const token = randomBytes(32).toString("hex");
-      const handle =
-        kind === "node"
-          ? await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH })
-          : await spawnPythonHost(socketPath, dbPath, token);
+      const handle = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
       const client = createRawHostClient(socketPath);
       hosts.push({ handle, client });
       const meta = authMeta(token);
       const rpc = (m, r) => callRpc(client, m, r, meta);
 
       const grp = (
-        await rpc("CreateProjectGroup", { name: "Detach Parity", folders: [dirA, dirB] })
+        await rpc("CreateProjectGroup", { name: "Detach behavior", folders: [dirA, dirB] })
       ).group;
       const sess = await rpc("CreateSession", { projectRoot: dirA, title: "MoveAndTrash" });
       await rpc("MoveSessionProject", { sessionId: sess.id, projectRoot: dirB });
@@ -1166,10 +863,6 @@ test("Session lifecycle post-review edge cases: detach blocks on move/trash, unb
         snippetWellFormed: snippet.isWellFormed(),
         hasNeedle: snippet.includes("needle_astral"),
       };
-    }
-
-    if (results.python) {
-      assert.deepEqual(results.node, results.python);
     }
 
     // Verify searchSessions helper with limit=0 matches gRPC limit=0 behavior directly

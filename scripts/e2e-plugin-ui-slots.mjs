@@ -8,7 +8,7 @@
  * Protocol). See apps/desktop/test/e2e/plugin-ui-slots/README.md.
  *
  * Prerequisites: built JS packages, the desktop bundle, Electron, and a
- * Python interpreter (LOOM_PYTHON_HOST_BIN overrides the lookup). The runner
+ * Node Host executable. The runner
  * does not build the repository.
  */
 import { spawn } from "node:child_process";
@@ -21,7 +21,7 @@ import { drive } from "../apps/desktop/test/e2e/plugin-ui-slots/drive.mjs";
 import { seed } from "../apps/desktop/test/e2e/plugin-ui-slots/seed.mjs";
 import { startStubModel } from "../apps/desktop/test/e2e/plugin-ui-slots/stub-model.mjs";
 import { assertDesktopBuild, repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const root = repositoryRoot();
 const configuredRoot = process.env.E2E_ROOT?.trim();
@@ -65,14 +65,13 @@ function isolatedEnv(extra) {
   };
 }
 
-function launchElectron(electronBinary, pythonExecutable, mcpPort, cdpPort) {
+function launchElectron(electronBinary, mcpPort, cdpPort) {
   const child = spawn(
     electronBinary,
     [`--user-data-dir=${join(runRoot, "profile")}`, `--remote-debugging-port=${cdpPort}`, "."],
     {
       cwd: join(root, "apps", "desktop"),
       env: isolatedEnv({
-        LOOM_PYTHON_HOST_BIN: pythonExecutable,
         LOOM_MCP_CONTROL: "1",
         LOOM_MCP_PORT: String(mcpPort),
         ELECTRON_RENDERER_URL: "",
@@ -130,7 +129,7 @@ async function waitForControl(mcpPort, electron) {
 }
 
 async function main() {
-  const pythonExecutable = resolvePythonHostExecutable();
+  const nodeExecutable = resolveLocalHostExecutable();
   const { electronBinary } = resolveElectronBinary(root);
   assertDesktopBuild(root);
   mkdirSync(runRoot, { recursive: true });
@@ -140,7 +139,7 @@ async function main() {
   let renderer;
   try {
     const { project } = await seed({
-      pythonExecutable,
+      nodeExecutable,
       dataDir,
       runRoot,
       labDir: join(root, "examples", "plugins", "ui-slots-lab"),
@@ -148,7 +147,7 @@ async function main() {
     });
     const mcpPort = await freePort();
     const cdpPort = await freePort();
-    electron = launchElectron(electronBinary, pythonExecutable, mcpPort, cdpPort);
+    electron = launchElectron(electronBinary, mcpPort, cdpPort);
     await waitForControl(mcpPort, electron);
     const control = await connectControl(dataDir);
     renderer = await connectRenderer(cdpPort);

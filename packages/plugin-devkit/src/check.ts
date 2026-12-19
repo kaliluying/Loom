@@ -164,7 +164,7 @@ async function fileExists(path: string): Promise<boolean> {
 }
 
 /**
- * Validate a plugin directory against every rule the Python Host enforces at install
+* Validate a plugin directory against every rule the Local Host enforces at install
  * time, so a clean `check` means `install` will not reject the package.
  *
  * Errors block packaging; warnings are advice a plugin author should read
@@ -294,7 +294,7 @@ export async function check(dirInput: string): Promise<CheckResult> {
     }
   }
 
-  // ADR 0255 (theme assets are absolute paths): the Python Host installer
+  // ADR 0255 (theme assets are absolute paths): the Local Host installer
   // rejects package-relative `contributes.themes[].assets` entries with
   // PLUGIN_INVALID, while `validateManifest` above still accepts both
   // spellings. Catch the disagreement at author time instead of letting a

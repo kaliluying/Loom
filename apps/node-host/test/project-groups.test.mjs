@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -21,8 +20,6 @@ import { startNodeHostServer } from "../dist/index.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -67,57 +64,6 @@ async function callDesktopRpc(client, method, params, meta) {
     meta,
   );
   return JSON.parse(res.resultJson);
-}
-
-async function startPythonHost({ socketPath, dbPath, authToken }) {
-  const proc = spawn(
-    PYTHON_BIN,
-    ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
-    { cwd: PYTHON_HOST_DIR, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  let stderr = "";
-  proc.stderr.on("data", (chunk) => {
-    stderr += chunk.toString();
-  });
-  await new Promise((resolveReady, rejectReady) => {
-    let stdout = "";
-    const timer = setTimeout(() => rejectReady(new Error(`Python ready timeout: ${stderr}`)), 8_000);
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.includes("READY\n")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    proc.once("error", (err) => {
-      clearTimeout(timer);
-      rejectReady(err);
-    });
-    proc.once("close", (code) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python exited ${code}: ${stderr}`));
-    });
-    proc.stdin.end(`${authToken}\n`);
-  });
-  return {
-    async stop() {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill("SIGTERM");
-        await new Promise((done) => proc.once("close", done));
-      }
-    },
-  };
-}
-
-function normalizeGroupForParity(group) {
-  return {
-    name: group.name,
-    primaryPath: group.primaryPath,
-    roots: group.roots,
-    pinned: group.pinned,
-    legacy: group.legacy,
-    detachedPaths: group.detachedPaths,
-  };
 }
 
 test("ProjectGroup CRUD, reordering, memory, instructions, context, desktop RPCs, and restart persistence", async () => {
@@ -653,188 +599,7 @@ test("UpdateProjectGroup preserves unavailable owned roots, rejects invalid addi
   }
 });
 
-test("Node vs Python parity for all project-group RPCs, desktop RPCs, error codes, and shared DB interop", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-pg-parity-");
-  const nodeWorkspace = join(dir, "node-ws");
-  const pyWorkspace = join(dir, "py-ws");
-  const sharedDir = join(dir, "shared-ws");
-  for (const base of [nodeWorkspace, pyWorkspace, sharedDir]) {
-    mkdirSync(join(base, "alpha"), { recursive: true, mode: 0o700 });
-    mkdirSync(join(base, "beta"), { recursive: true, mode: 0o700 });
-    mkdirSync(join(base, "gamma"), { recursive: true, mode: 0o700 });
-  }
 
-  const nodeToken = randomBytes(32).toString("hex");
-  const pyToken = randomBytes(32).toString("hex");
-  const nodeSock = join(dir, "node.sock");
-  const pySock = join(dir, "py.sock");
-  const nodeDb = join(dir, "node.sqlite");
-  const pyDb = join(dir, "py.sqlite");
-
-  const nodeHost = await startNodeHostServer({ socketPath: nodeSock, dbPath: nodeDb, authToken: nodeToken, protoPath: PROTO_PATH });
-  const pyHost = await startPythonHost({ socketPath: pySock, dbPath: pyDb, authToken: pyToken });
-  const nodeClient = createRawHostClient(nodeSock);
-  const pyClient = createRawHostClient(pySock);
-  const nodeMeta = authMeta(nodeToken);
-  const pyMeta = authMeta(pyToken);
-
-  try {
-    // 1. Differential parity across identical flows on Node vs Python
-    const runFlow = async (client, meta, wsBase) => {
-      const a = join(wsBase, "alpha");
-      const b = join(wsBase, "beta");
-      const c = join(wsBase, "gamma");
-      const created = (await callRpc(client, "CreateProjectGroup", { name: "Demo", folders: [a, b] }, meta)).group;
-      const renamed = (await callRpc(client, "RenameProjectGroup", { groupId: created.id, name: "Demo Two" }, meta)).group;
-      const updated = (
-        await callRpc(client, "UpdateProjectGroup", { groupId: created.id, name: "Demo Edited", folders: [a, b, c], primary: b }, meta)
-      ).group;
-      const detached = (
-        await callRpc(client, "UpdateProjectGroup", { groupId: created.id, name: "Demo Edited", folders: [b, c] }, meta)
-      ).group;
-      const mem = await callRpc(
-        client,
-        "SetProjectGroupMemory",
-        { groupId: created.id, entriesJson: JSON.stringify([{ id: "k1", title: "Title", content: "Body" }]) },
-        meta,
-      );
-      const instr = await callRpc(client, "SetProjectGroupInstructions", { groupId: created.id, content: "Be precise." }, meta);
-      const ctx = await callRpc(client, "GetProjectGroupContext", { path: c }, meta);
-      const missingCtx = await callRpc(client, "GetProjectGroupContext", { path: join(wsBase, "unknown") }, meta);
-      const listed = await callRpc(client, "ListProjectGroups", {}, meta);
-
-      // Snapshot block & clear parity
-      await callRpc(client, "ReplaceProjectGroupSessionRoots", { sessionRoots: [c] }, meta);
-      let detachBlockedCode = null;
-      try {
-        await callRpc(client, "UpdateProjectGroup", { groupId: created.id, name: "Demo Edited", folders: [b] }, meta);
-      } catch (err) {
-        detachBlockedCode = err.code;
-      }
-      await callRpc(client, "ReplaceProjectGroupSessionRoots", { sessionRoots: [] }, meta);
-
-      // Negative gRPC status codes parity
-      const errCodes = {};
-      for (const [label, op] of [
-        ["emptyName", () => callRpc(client, "CreateProjectGroup", { name: "   ", folders: [a] }, meta)],
-        ["missingDir", () => callRpc(client, "CreateProjectGroup", { name: "X", folders: [join(wsBase, "nope")] }, meta)],
-        ["notFound", () => callRpc(client, "RenameProjectGroup", { groupId: "missing", name: "X" }, meta)],
-        ["badMemJson", () => callRpc(client, "SetProjectGroupMemory", { groupId: created.id, entriesJson: "{" }, meta)],
-        ["badInstrSize", () => callRpc(client, "SetProjectGroupInstructions", { groupId: created.id, content: "z".repeat(32 * 1024 + 1) }, meta)],
-      ]) {
-        try {
-          await op();
-        } catch (err) {
-          errCodes[label] = err.code;
-        }
-      }
-
-      // Desktop RPCs parity
-      const deskMemDefault = await callDesktopRpc(client, "project.memory.get", { path: a }, meta);
-      const deskMemSet = await callDesktopRpc(client, "project.memory.set", { path: a, content: "Desktop note" }, meta);
-      const deskMemGet = await callDesktopRpc(client, "project.memory.get", { path: a }, meta);
-      const sess = await callRpc(client, "CreateSession", { projectRoot: b, title: "Removable" }, meta);
-      const deskRemove = await callDesktopRpc(client, "projects.remove", { path: sess.projectRoot }, meta);
-      const deskRemoveEmpty = await callDesktopRpc(client, "projects.remove", { path: sess.projectRoot }, meta);
-
-      return {
-        created: normalizeGroupForParity({ ...created, primaryPath: created.primaryPath.replace(realpathSync(wsBase), "<WS>"), roots: created.roots.map((r) => ({ ...r, path: r.path.replace(realpathSync(wsBase), "<WS>") })) }),
-        renamedName: renamed.name,
-        updatedPrimary: updated.primaryPath.replace(realpathSync(wsBase), "<WS>"),
-        detachedPaths: detached.detachedPaths.map((p) => p.replace(realpathSync(wsBase), "<WS>")),
-        memWireMatch: /"id": "k1"/.test(mem.memoryJson),
-        memParsed: { ...JSON.parse(mem.memoryJson), updatedAt: 0 },
-        instr: instr.content,
-        ctxFound: ctx.found,
-        ctxInstructions: ctx.context.instructions,
-        missingCtxFound: missingCtx.found,
-        listCount: listed.groups.length,
-        detachBlockedCode,
-        errCodes,
-        deskMemDefault,
-        deskMemSet: { memory: { ...deskMemSet.memory, updatedAt: 0 } },
-        deskMemGet: { memory: { ...deskMemGet.memory, updatedAt: 0 } },
-        deskRemove,
-        deskRemoveEmpty,
-      };
-    };
-
-    const [nodeRes, pyRes] = await Promise.all([
-      runFlow(nodeClient, nodeMeta, nodeWorkspace),
-      runFlow(pyClient, pyMeta, pyWorkspace),
-    ]);
-    assert.deepEqual(nodeRes, pyRes);
-    assert.equal(nodeRes.detachBlockedCode, grpc.status.FAILED_PRECONDITION);
-    assert.deepEqual(nodeRes.errCodes, {
-      emptyName: grpc.status.INVALID_ARGUMENT,
-      missingDir: grpc.status.INVALID_ARGUMENT,
-      notFound: grpc.status.NOT_FOUND,
-      badMemJson: grpc.status.INVALID_ARGUMENT,
-      badInstrSize: grpc.status.INVALID_ARGUMENT,
-    });
-  } finally {
-    nodeClient.close();
-    pyClient.close();
-    await nodeHost.stop();
-    await pyHost.stop();
-  }
-
-  // 2. Shared DB bidirectional interop: Node -> Python -> Node
-  const interopSock = join(dir, "interop.sock");
-  const interopDb = join(dir, "interop.sqlite");
-  const sa = join(sharedDir, "alpha");
-  const sb = join(sharedDir, "beta");
-
-  const nTok1 = randomBytes(32).toString("hex");
-  const nHost1 = await startNodeHostServer({ socketPath: interopSock, dbPath: interopDb, authToken: nTok1, protoPath: PROTO_PATH });
-  const nCli1 = createRawHostClient(interopSock);
-  let gid;
-  try {
-    const g = (await callRpc(nCli1, "CreateProjectGroup", { name: "Shared", folders: [sa, sb] }, authMeta(nTok1))).group;
-    gid = g.id;
-    await callRpc(nCli1, "SetProjectGroupMemory", { groupId: gid, entriesJson: JSON.stringify([{ id: "m1", title: "Node", content: "Saved by Node" }]) }, authMeta(nTok1));
-    await callRpc(nCli1, "SetProjectGroupInstructions", { groupId: gid, content: "Node instructions" }, authMeta(nTok1));
-    await callRpc(nCli1, "ReplaceProjectGroupSessionRoots", { sessionRoots: [sb] }, authMeta(nTok1));
-  } finally {
-    nCli1.close();
-    await nHost1.stop();
-  }
-
-  const pTok = randomBytes(32).toString("hex");
-  const pHost = await startPythonHost({ socketPath: interopSock, dbPath: interopDb, authToken: pTok });
-  const pCli = createRawHostClient(interopSock);
-  try {
-    const pMeta = authMeta(pTok);
-    const listed = await callRpc(pCli, "ListProjectGroups", {}, pMeta);
-    assert.equal(listed.groups[0].id, gid);
-    assert.equal((await callRpc(pCli, "GetProjectGroupInstructions", { groupId: gid }, pMeta)).content, "Node instructions");
-    assert.equal(JSON.parse((await callRpc(pCli, "GetProjectGroupMemory", { groupId: gid }, pMeta)).memoryJson).entries[0].content, "Saved by Node");
-    await assert.rejects(
-      callRpc(pCli, "UpdateProjectGroup", { groupId: gid, name: "Shared", folders: [sa] }, pMeta),
-      (err) => err.code === grpc.status.FAILED_PRECONDITION,
-    );
-    await callRpc(pCli, "ReplaceProjectGroupSessionRoots", { sessionRoots: [] }, pMeta);
-    await callRpc(pCli, "UpdateProjectGroup", { groupId: gid, name: "Edited By Py", folders: [sa] }, pMeta);
-  } finally {
-    pCli.close();
-    await pHost.stop();
-  }
-
-  const nTok2 = randomBytes(32).toString("hex");
-  const nHost2 = await startNodeHostServer({ socketPath: interopSock, dbPath: interopDb, authToken: nTok2, protoPath: PROTO_PATH });
-  const nCli2 = createRawHostClient(interopSock);
-  try {
-    const finalGroups = await callRpc(nCli2, "ListProjectGroups", {}, authMeta(nTok2));
-    assert.equal(finalGroups.groups[0].name, "Edited By Py");
-    assert.deepEqual(finalGroups.groups[0].detachedPaths, [realpathSync(sb)]);
-  } finally {
-    nCli2.close();
-    await nHost2.stop();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("Project groups post-review edge cases: secondary sort order, >80 char auto-group name rejection, non-hex & read-only artifact cleanup", async () => {
   const dir = makeTempDir("nh-pg-postreview-");
@@ -851,19 +616,13 @@ test("Project groups post-review edge cases: secondary sort order, >80 char auto
     const fRem = join(ws, "rem-proj");
     for (const d of [fZ, fA, fB, fTooLong, fRem]) mkdirSync(d, { mode: 0o700 });
 
-    const hostsToRun = ["node", ...(existsSync(PYTHON_BIN) ? ["python"] : [])];
-    const parity = {};
-
-    for (const kind of hostsToRun) {
-      const subDir = join(dir, kind);
+    {
+      const subDir = join(dir, "node");
       mkdirSync(subDir, { mode: 0o700 });
       const sock = join(subDir, "host.sock");
       const dbPath = join(subDir, "host.sqlite");
       const tok = randomBytes(32).toString("hex");
-      const srv =
-        kind === "node"
-          ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
-          : await startPythonHost({ socketPath: sock, dbPath, authToken: tok });
+      const srv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH });
       const cli = createRawHostClient(sock);
       const meta = authMeta(tok);
       cleanups.push(async () => {
@@ -893,16 +652,8 @@ test("Project groups post-review edge cases: secondary sort order, >80 char auto
         (e) => e,
       );
 
-      parity[kind] = {
-        order: listed.groups.map((g) => g.name),
-        longErrCode: longErr?.code ?? null,
-      };
-    }
-
-    assert.deepEqual(parity.node.order, ["Alpha", "beta", "zeta"]);
-    assert.equal(parity.node.longErrCode, grpc.status.INVALID_ARGUMENT);
-    if (parity.python) {
-      assert.deepEqual(parity.node, parity.python);
+      assert.deepEqual(listed.groups.map((g) => g.name), ["Alpha", "beta", "zeta"]);
+      assert.equal(longErr?.code ?? null, grpc.status.INVALID_ARGUMENT);
     }
 
     // projects.remove cleans non-32-hex artifact IDs and ignores post-commit unlink errors

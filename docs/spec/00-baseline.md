@@ -4,8 +4,8 @@
 - Date: `2026-10-08`
 - Status: `Frozen for implementation details (indefinite local permission approvals + Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + edge-specific work-panel/chat resize ownership + models.dev chat model catalog + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font + ChatGPT-style logical project groups + categorized plugin providers in Add Service)`
 - Language policy: **English-first**
-- Backend policy: **Python Host (default) + opt-in Node Host (ADR 0349) + Node pi agent sidecar** (Rust Host retired by ADR 0347; data import stopped by ADR 0348)
-- Current versions: Python Host SQLite schema **v21**, Local Host gRPC negotiation **v1**, and shared application protocol **v11** (note `packages/shared/src/protocol.ts` retains legacy `SCHEMA_VERSION = 16` for historical contract compatibility while `apps/python-host/pi_host/schema.py` and `apps/node-host/src/schema.ts` share SQLite `v21`). See the [Python Host architecture](02-architecture/07-python-host-vertical-slice.md) and [ADR 0349](../adr/0349-node-local-host-utility-process.md).
+- Backend policy: **Node Local Host + Node pi agent sidecar** (Python Host retired; see ADR 0351)
+- Current versions: Node Host SQLite schema **v21**, Local Host gRPC negotiation **v1**, and shared application protocol **v11** (`packages/shared/src/protocol.ts` retains the historical `SCHEMA_VERSION = 16` contract constant). Node Host opens `python-host/host.sqlite` in place; that path is retained for existing user data. See [Node Local Host](02-architecture/07-node-local-host.md) and [ADR 0351](../adr/0351-retire-python-host.md).
 
 > Version history: `0.3.4` froze provider/runtime-safety decisions
 > (D001–D033). `0.4.0` absorbs the Codex visual-parity decision series
@@ -108,20 +108,17 @@
 > inline card and host pending state remain open until an explicit decision,
 > cancellation, or process shutdown; per-tool execution timeouts remain.
 
-> ADR 0347 retires the frozen Rust Host implementation. Supported macOS/Linux
-> Desktop builds keep Python Host as the default local Host and SQLite owner,
-> while ADR 0349 introduces an opt-in Node.js Local Host (`apps/node-host`) in
-> a dedicated Electron `utilityProcess` behind `LOOM_HOST_LAUNCHER=node` over the
-> same gRPC v1 and SQLite v21 contract. ADR 0348 stops Rust Host data import:
-> the current application ignores a data-root `pi.sqlite` and legacy
-> transcripts, opens only `python-host/host.sqlite`, and upgrades existing
-> Python schemas in place to v21. Retired Rust files remain untouched for an
-> older release or manual recovery. Local Windows Host support remains
-> unsupported.
+> ADR 0347 and ADR 0348 record the retired Rust Host and its importer. ADR 0349
+> records the Node Host introduction and is superseded for current runtime
+> selection by ADR 0351: Node Host is now the only Local Host implementation.
+> It upgrades the existing `python-host/host.sqlite` database in place; that
+> legacy directory name remains stable and does not imply a Python runtime. No
+> Node Local Host runtime, launcher, or fallback is shipped. Local Windows Host
+> support remains unsupported.
 >
 > The current post-baseline amendments add the P0/P1 host-owned plugin session
 > API, explicit project ids, host-owned session refresh, and the opt-in local MCP
-> control plane. The shared application protocol is v11, and Python Host gRPC
+> control plane. The shared application protocol is v11, and Node Host gRPC
 > negotiates v1. The local
 > control plane is loopback-only and does not expose a network listener. Remote
 > Host, headless Host, SSH pairing, tunneling, and remote project/session
@@ -136,13 +133,14 @@
 4. UI language default: **English**
 5. Docs / issues / commits language: **English primary**
 6. Agent engine: **pi (`pi-ai` + `pi-agent-core`)**
-7. Backend Host: **Python Host** by default; **Node Host** opt-in via dedicated `utilityProcess` (ADR 0349); the original Rust Host decision is retired
-   by ADR 0347 and its data importer is retired by ADR 0348
+7. Backend Host: **Node Local Host** in a dedicated `utilityProcess` (ADR 0351);
+   Python Host is retired. The original Rust Host and importer were retired
+   by ADRs 0347 and 0348.
 8. Agent loop location: **Node/TypeScript pi sidecar** (not renderer)
 9. Electron main role: **thin orchestrator**
 10. Bridge: **preload IPC only for renderer**
 11. Host services transport: **authenticated local gRPC over Unix socket**
-12. Storage ownership: **active Local Host owns `python-host/host.sqlite` exclusively** (Python Host by default; opt-in Node Host per ADR 0349)
+12. Storage ownership: **Node Local Host exclusively owns `python-host/host.sqlite` in place**; the legacy path is retained for existing user data (ADR 0351)
 13. MVP domain: **local coding agent**
 14. Default mode: **Agent**
 15. Product operating selector: **Agent | Plan | Goal**; the internal `page = "chat"`
@@ -176,7 +174,7 @@
 33. Error model: **shared AppError code registry**
 34. Provider coverage: **universal via pi-ai native + OpenAI-compatible + custom**
 35. Model policy: **no closed allowlist; models.dev chat metadata, live account IDs, generic unknown IDs, and free-form model IDs**
-36. Provider storage: **Python Host SQLite configs + OS secret store references**
+36. Provider storage: **Node Host SQLite configs + OS secret store references**
 37. Secrets backend: **safeStorage primary + encrypted file fallback**
 38. Workspace ignore: **denylist + defaults + `.pi-desktopignore`**
 39. Tool result limits: **per-tool budgets (128KB / 4000 lines search, 96KB / 4000 lines shell); `truncated` only when a result is cut short**
@@ -204,7 +202,7 @@
     `EnterPlanMode` and `SubmitPlan`; Write/Edit/plugin and
     unknown tools are denied. Bash follows `ask`, `accept-edits`, or `auto`, so
     Plan is planning intent, not a strict read-only security profile.**
-45. Plan checkpoint: **`SubmitPlan(title, markdown, question)` causes Python Host
+45. Plan checkpoint: **`SubmitPlan(title, markdown, question)` causes Node Host
     to preserve the exact Markdown bytes in a new unique
     `<workspaceRoot>/.pi/plan/*.md` artifact, while title/question remain
     structured fields in the existing `plan_approvals` row. The row records the

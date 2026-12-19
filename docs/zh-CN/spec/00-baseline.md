@@ -7,8 +7,8 @@
 - 日期：`2026-10-08`
 - 状态：`Frozen for implementation details (Plan checkpoint artifact + approval/execution startup fence + host-owned plugin session import/read/update/delete P0/P1 + selectable shell catalog + icon-free composer prompt row + turn-boundary context checkpoint compaction + session-scoped work panel + pi-owned model metadata + provider/runtime safety + M5 hardening + settings IA + project archive + sidebar organization + three-platform release + Extensions page density and theme-readable actions + custom global UI font)`
 - 语言政策：**英语优先**
-- 后端策略：**Python Host（默认）+ 可选 Node Host（ADR 0349）+ pi 代理 sidecar**（Rust Host 已由 ADR 0347 退役，数据导入已由 ADR 0348 停止）
-- 当前版本：SQLite schema **v21**，Local Host gRPC 协商版本 **v1**，共享应用协议 **v11**（`packages/shared/src/protocol.ts` 保留兼容常量 `SCHEMA_VERSION = 16`，实际数据库架构由 `apps/python-host/pi_host/schema.py` 与 `apps/node-host/src/schema.ts` 共用的 `v21` 定义）。参见 [Python Host 架构](02-architecture/07-python-host-vertical-slice.md) 与 [ADR 0349](../adr/0349-node-local-host-utility-process.md)。
+- 后端策略：**Node Local Host 与 pi 代理 sidecar**（Python Host 已由 ADR 0351 退役；Rust Host 与数据导入分别由 ADR 0347、0348 退役）
+- 当前版本：Node Host SQLite schema **v21**，Local Host gRPC 协商版本 **v1**，共享应用协议 **v11**（`packages/shared/src/protocol.ts` 保留历史兼容常量 `SCHEMA_VERSION = 16`）。Node Host 原地打开兼容路径 `python-host/host.sqlite`。参见 [Node Local Host](02-architecture/07-node-local-host.md) 与 [ADR 0351](../adr/0351-retire-python-host.md)。
 
 > 版本历史记录：`0.3.4` 冻结了 provider/runtime-safety 决定
 > (D001–D033)。 `0.4.0` 吸收了 Codex 视觉平价决策系列
@@ -80,7 +80,7 @@
 > 主机协议或存储架构没有更改。
 
 > 当前基线后的修订增加了宿主拥有的插件会话 API、显式项目 id、宿主拥有的会话刷新
-> 以及默认关闭的本地 MCP 控制面。共享应用协议为 v11，Python Host gRPC 协商版本为 v1。本地控制面只绑定回环，
+> 以及默认关闭的本地 MCP 控制面。共享应用协议为 v11，Node Host gRPC 协商版本为 v1。本地控制面只绑定回环，
 > 不暴露网络监听器。远程 Host、无头 Host、SSH 配对、隧道和远程项目/会话控制属于
 > 已退役产品范围。
 
@@ -88,12 +88,9 @@
 ## 冻结的决定
 
 > ADR 0347 退役了冻结基线中的 Rust Host 实现。当前支持的 macOS/Linux 桌面版
-> 默认由 Python Host 担任本地 Host 与 SQLite 所有者；ADR 0349 则引入可选启用的
-> Node.js Local Host（`apps/node-host`，`LOOM_HOST_LAUNCHER=node`，运行于独立
-> Electron `utilityProcess`），复用同一 gRPC v1 与 SQLite v21 契约。ADR 0348
-> 已停止 Rust Host 数据导入：当前程序忽略数据根目录下的 `pi.sqlite` 和旧转录，
-> 只打开 `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v21。旧
-> Rust 文件保持不变，供旧版本程序或人工恢复使用。Windows 本地 Host 仍不受支持。
+> ADR 0349 记录 Node Host 的初始迁移方案；当前唯一 Host 为 Node Local Host（ADR 0351）。
+> 它原地打开 `python-host/host.sqlite` 并升级 SQLite schema；保留该旧目录名仅为兼容已有用户数据，
+> 不表示存在 Python runtime。当前包不含 Python Host runtime、launcher 或 fallback。ADR 0348 记录停止 Rust Host 数据导入。
 
 1.产品名称：**PI-Desktop**
 2. 桌面外壳：**Electron**
@@ -101,12 +98,12 @@
 4. UI语言默认：**英语**
 5. 文档/问题/提交语言：**英语为主**
 6. Agent 引擎：**pi (`pi-ai` + `pi-agent-core`)**
-7. 后端主机：默认为 **Python Host**；可通过独立 Electron `utilityProcess` 可选启用 **Node Host**（ADR 0349）；原 Rust Host 决策已退役（ADR 0347），其数据导入已退役（ADR 0348）
+7. 后端主机：**Node Local Host** 在独立 Electron `utilityProcess` 中运行（ADR 0351）；Node Local Host 已退役，Rust Host 与其数据导入由 ADR 0347、0348 退役
 8. Agent循环位置：**Node/TypeScript pi sidecar**（不是渲染器）
 9. Electron主要作用：**瘦编排器**
 10. 桥： **preload IPC 仅适用于渲染器**
 11. 主机服务传输：**authenticated local gRPC over Unix socket**
-12. 存储所有权：**由当前激活的 Local Host 独家拥有 `python-host/host.sqlite`**（默认 Python Host；可选启用 Node Host 见 ADR 0349）
+12. 存储所有权：**Node Local Host 原地独占 `python-host/host.sqlite`**；保留该路径以兼容已有用户数据（ADR 0351）
 13. MVP 域：**本地编码代理**
 14.默认模式：**Agent**
 15. 产品操作选择器：**Agent | Plan | Goal**；内部 `page = "chat"`
@@ -135,7 +132,7 @@
 33.错误模型：**共享AppError代码注册表**
 34. 提供商覆盖范围：**通过 pi-ai 原生 + OpenAI 兼容 + 定制实现通用**
 35. 示范政策：**无封闭许可名单；可刷新的目录+自由格式的模型ID**
-36. 提供程序存储：**Python Host SQLite 配置 + 兼容密钥存储**
+36. 提供程序存储：**Node Host SQLite 配置 + 兼容密钥存储**
 37. Secrets后端：**safeStorage主+加密文件后备**
 38. 工作区忽略：**拒绝列表 + 默认值 + `.pi-desktopignore`**
 39. 工具结果限制：**按工具预算（搜索 128KB / 4000 行，shell 96KB / 4000 行）；仅在结果被切断时 `truncated`**
@@ -158,7 +155,7 @@
     `EnterPlanMode` 和 `SubmitPlan`； Write/Edit/plugin 和
     未知工具被拒绝。 Bash 遵循 `ask`、`accept-edits` 或 `auto`，因此
     Plan 是计划意图，而不是严格的只读安全配置文件。**
-45. Plan 检查点：**`SubmitPlan(title, markdown, question)` 导致 Python Host
+45. Plan 检查点：**`SubmitPlan(title, markdown, question)` 导致 Node Local Host
     将确切的 Markdown 字节保留在新的唯一文件中
     `<workspaceRoot>/.pi/plan/*.md` 工件，而 title/question 仍然存在
     现有 `plan_approvals` 行中的结构化字段。该行记录了

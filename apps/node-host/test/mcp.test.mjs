@@ -13,9 +13,6 @@ import { startNodeHostServer } from "../dist/index.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const NODE_CLI_PATH = resolve(REPO_ROOT, "apps/node-host/dist/cli.js");
-const PYTHON_BIN = process.env.LOOM_PYTHON_BIN || resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -44,36 +41,6 @@ function callRpc(client, method, request, token) {
       else resolveCall(response);
     });
   });
-}
-
-async function startPythonHost(socketPath, dbPath, authToken) {
-  const child = spawn(PYTHON_BIN, ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath], {
-    cwd: PYTHON_HOST_DIR,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => { stdout += chunk; });
-  child.stderr.on("data", (chunk) => { stderr += chunk; });
-  const exit = new Promise((resolveExit) => child.once("close", resolveExit));
-  child.stdin.end(`${authToken}\n`);
-  const deadline = Date.now() + 10_000;
-  while (!stdout.includes("READY\n")) {
-    if (Date.now() >= deadline) {
-      child.kill("SIGKILL");
-      throw new Error(`Python Host startup timeout: ${stderr}`);
-    }
-    if (child.exitCode !== null) throw new Error(`Python Host exited early: ${stderr}`);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 25));
-  }
-  return {
-    stop: async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-      await exit;
-    },
-  };
 }
 
 function grantMcpCall(dbPath, sessionId, projectRoot) {
@@ -105,8 +72,8 @@ function createSyntheticExtensionPlane(client, token) {
   };
 }
 
-async function runScenario(kind, loopbackUrl) {
-  const root = makeTempDir(`nh-mcp-${kind}-`);
+async function runScenario(loopbackUrl) {
+  const root = makeTempDir("nh-mcp-node-");
   const project = join(root, "project");
   mkdirSync(project, { mode: 0o700 });
   const socketPath = join(root, "host.sock");
@@ -115,11 +82,9 @@ async function runScenario(kind, loopbackUrl) {
   let host;
   let client;
   try {
-    host = kind === "python"
-      ? await startPythonHost(socketPath, dbPath, token)
-      : await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
     client = createRawHostClient(socketPath);
-    const session = await callRpc(client, "CreateSession", { projectRoot: project, title: "MCP parity" }, token);
+    const session = await callRpc(client, "CreateSession", { projectRoot: project, title: "MCP Node fixture" }, token);
     const stdio = await callRpc(client, "SetMcpServer", {
       server: {
         id: "echo-server", label: "Echo", transport: "stdio", command: "node",
@@ -218,7 +183,7 @@ async function runScenario(kind, loopbackUrl) {
   }
 }
 
-test("Node Host MCP RPCs match Python Host over real gRPC with loopback fixtures", async (t) => {
+test("Node Host MCP RPCs work over real gRPC with loopback fixtures", async (t) => {
   const fixture = createServer((_request, response) => { response.end("fixture"); });
   await new Promise((resolveListen) => fixture.listen(0, "127.0.0.1", resolveListen));
   const address = fixture.address();
@@ -226,9 +191,7 @@ test("Node Host MCP RPCs match Python Host over real gRPC with loopback fixtures
   const loopbackUrl = `http://127.0.0.1:${address.port}/mcp`;
   t.after(() => new Promise((resolveClose) => fixture.close(resolveClose)));
 
-  const python = await runScenario("python", loopbackUrl);
-  const node = await runScenario("node", loopbackUrl);
-  assert.deepEqual(node, python);
+  const node = await runScenario(loopbackUrl);
   assert.equal(node.admitted, true);
   assert.equal(node.admissionIdempotent, true);
   assert.equal(node.transferred.id, "echo-server-2");

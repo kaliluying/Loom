@@ -3,14 +3,14 @@
 > Frozen baseline: `0.4.22` · current app line: `0.21.x`
 > Updated: `2026-11-03`
 > Language: **English-first**
-> Stack: Electron + **Python Host** + pi Agent Harness + user-installable plugins
+> Stack: Electron + **Node Local Host** + pi Agent Harness + user-installable plugins
 
 The baseline is a frozen decision artifact, not a complete list of every
 feature in the current app. The current implementation adds Goal contracts,
 standalone MCP/Skills/Subagents, plugin marketplace and launcher flows, session
 import, scheduled tasks, next-turn composer configuration, and host-owned
-session collaboration messages. The Python Host uses authenticated local gRPC
-and SQLite schema v20 (see the Python Host slice).
+session collaboration messages. The Node Local Host uses authenticated local gRPC
+and SQLite schema v20 (see the Node Local Host slice).
 
 ## Quick entry
 
@@ -22,7 +22,6 @@ and SQLite schema v20 (see the Python Host slice).
 | [01-product/00-overview.md](01-product/00-overview.md) | Overview |
 | [01-product/01-product-scope.md](01-product/01-product-scope.md) | Current product scope and operating modes |
 | [02-architecture/01-architecture.md](02-architecture/01-architecture.md) | Architecture |
-| [Python Host migration slice](02-architecture/07-python-host-vertical-slice.md) | Active Host boundary and SQLite ownership |
 | [04-ux/02-i18n-english-first.md](04-ux/02-i18n-english-first.md) | i18n policy |
 | [04-ux/07-ui-design-system.md](04-ux/07-ui-design-system.md) | Design system (tokens, motion, density) |
 | [04-ux/01-ui-ia.md](04-ux/01-ui-ia.md) | Shipped shell and destination map |
@@ -57,7 +56,7 @@ docs/spec/
 ### Implementation
 1. `00-baseline.md`
 2. `02-architecture/01-architecture.md`
-3. `02-architecture/07-python-host-vertical-slice.md`
+3. `02-architecture/07-node-local-host.md`
 4. `03-runtime/02-agent-runtime.md`
 5. `03-runtime/01-ipc-protocol.md`
 6. `03-runtime/11-provider-model-system.md`
@@ -75,10 +74,10 @@ docs/spec/
 
 1. Electron shell
 2. English-first product/docs
-3. Python Host backend
+3. Node Local Host backend
 4. pi agent engine in Node sidecar
 5. Host RPC = authenticated local gRPC
-6. SQLite owned exclusively by Python Host
+6. SQLite owned exclusively by Node Local Host
 7. Default mode = Agent; operating selector = Agent | Plan | Goal. Plan and Goal
    are contract states of the same Agent and are not strict read-only security
    profiles because Bash follows the selected permission mode
@@ -86,7 +85,7 @@ docs/spec/
    `.pi/plan/*.md` artifact; title/question stay structured in
    `plan_approvals`, approval opens the artifact, is approve/reject only, and
    expires after 30 absolute minutes with `PLAN_APPROVAL_TIMEOUT`
-9. Python Host RPC and SQLite schema v20 are authoritative for Plan/Goal
+9. Node Local Host RPC and SQLite schema v20 are authoritative for Plan/Goal
    checkpoints, `plan_approvals` execution fields, startup interruption, shell
    identity, and host-owned session collaboration. v11 withdraws the A2A method
    domain added in v10.

@@ -16,21 +16,18 @@ const result = await build({
   plugins: [{ name: "external-storage-boundaries", setup(builder) {
     builder.onResolve({ filter: /^@loom\/shared$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/shared/src/index.ts", import.meta.url)) }));
     builder.onResolve({ filter: /^@loom\/i18n$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/i18n/src/index.ts", import.meta.url)) }));
-    builder.onResolve({ filter: /^(electron|node:child_process)$|python-host-process$/ }, (args) => {
-      if (args.path === "node:child_process" && args.importer.endsWith("link-types.ts")) return { path: args.path, external: true };
+    builder.onResolve({ filter: /^electron$/ }, (args) => {
       return { path: args.path, namespace: "storage-test-boundary" };
     });
     builder.onLoad({ filter: /.*/, namespace: "storage-test-boundary" }, (args) => {
-      if (args.path === "electron") return { contents: "export const app = globalThis.__storageHarness.app; export const dialog = globalThis.__storageHarness.dialog; export const BrowserWindow = globalThis.__storageHarness.BrowserWindow;" };
-      if (args.path === "node:child_process") return { contents: "export function execFile(command, args, options, callback) { globalThis.__storageHarness.execFile(command, args, options, callback); }" };
-      return { contents: "export function resolvePythonHostCommand(args = []) { return { command: '/fake/python', args, cwd: '/fake/python-host' }; }" };
+      return { contents: "export const app = globalThis.__storageHarness.app; export const dialog = globalThis.__storageHarness.dialog; export const BrowserWindow = globalThis.__storageHarness.BrowserWindow; export const utilityProcess = { fork: (...args) => globalThis.__storageHarness.fork(...args) };" };
     });
   } }],
 });
 
 const exitSignal = new Error("test process exited");
 const harness = {
-  anchor: "", selection: null, selections: [], paths: [], windows: [], errors: [], messageBoxes: [], messageResponses: [], restarts: 0, hostError: null,
+  anchor: "", selection: null, selections: [], paths: [], windows: [], errors: [], messageBoxes: [], messageResponses: [], restarts: 0, hostError: null, forks: [],
   app: { getPath: (name) => name === "temp" ? maintenanceTemp : harness.anchor, getLocale: () => "en", setPath: (...value) => harness.paths.push(value), whenReady: async () => {}, relaunch: () => { harness.restarts++; }, exit: () => { throw exitSignal; } },
   dialog: {
     showOpenDialog: async () => {
@@ -50,7 +47,15 @@ const harness = {
     async loadURL(url) { this.url = url; }
     isDestroyed() { return false; }
   },
-  execFile: (_command, _args, _options, callback) => callback(harness.hostError, "", ""),
+  fork: (...args) => {
+    harness.forks.push(args);
+    const listeners = new Map();
+    return { stderr: { setEncoding() {}, on: (event, listener) => { listeners.set(event, listener); } },
+      once: (event, listener) => { listeners.set(event, listener); if (event === "exit") queueMicrotask(() => {
+        if (harness.hostError) listeners.get("data")?.(harness.hostError.message + "\n");
+        listener(harness.hostError ? 1 : 0);
+      }); }, kill() { return true; } };
+  },
 };
 globalThis.__storageHarness = harness;
 const bundleDirectory = await mkdtemp(join(tmpdir(), "pi-storage-bundle-"));
@@ -93,7 +98,7 @@ const migrate = (value, overrides = {}) => storage.migrateFiles({ source: value.
 function resetHarness(anchor) {
   harness.anchor = anchor; harness.paths = []; harness.windows = []; harness.errors = [];
   harness.selections = []; harness.messageBoxes = []; harness.messageResponses = [];
-  harness.restarts = 0; harness.hostError = null; harness.selection = null;
+  harness.restarts = 0; harness.hostError = null; harness.selection = null; harness.forks = [];
 }
 function registerHandlers() {
   const handlers = new Map();
@@ -272,8 +277,8 @@ test("cold migration leaves retired Rust data in the source and excludes only ro
   ];
   for (const name of retiredDatabases) await put(join(value.roots.data, name), name);
   await put(join(value.roots.data, "python-host/project-groups-owner-v1"), "owner marker");
-  await put(join(value.roots.data, "python-host/secrets/.machine-key"), "current key");
-  await put(join(value.roots.data, "python-host/sessions/current"), "nested lookalike");
+  await put(join(value.roots.data, "local-host/secrets/.machine-key"), "current key");
+  await put(join(value.roots.data, "local-host/sessions/current"), "nested lookalike");
   await put(join(value.roots.data, "attachments/sessions/current"), "nested sessions");
   await put(join(value.roots.data, "nested/pi.sqlite"), "nested database lookalike");
 
@@ -288,24 +293,24 @@ test("cold migration leaves retired Rust data in the source and excludes only ro
   for (const path of ["sessions", "secrets", ...retiredDatabases, "python-host/project-groups-owner-v1"]) {
     assert.equal(await exists(join(next.data, path)), false, path);
   }
-  assert.equal(await readFile(join(next.data, "python-host/secrets/.machine-key"), "utf8"), "current key");
-  assert.equal(await readFile(join(next.data, "python-host/sessions/current"), "utf8"), "nested lookalike");
+  assert.equal(await readFile(join(next.data, "local-host/secrets/.machine-key"), "utf8"), "current key");
+  assert.equal(await readFile(join(next.data, "local-host/sessions/current"), "utf8"), "nested lookalike");
   assert.equal(await readFile(join(next.data, "attachments/sessions/current"), "utf8"), "nested sessions");
   assert.equal(await readFile(join(next.data, "nested/pi.sqlite"), "utf8"), "nested database lookalike");
 });
 
 test("migration detects changed copy content before relocating persistent paths", { timeout: 60_000 }, async (t) => {
-  const value = await fixture(t); await put(join(value.roots.data, "python-host/secrets/.machine-key"), "original");
+  const value = await fixture(t); await put(join(value.roots.data, "local-host/secrets/.machine-key"), "original");
   let corrupted = false; let relocated = false;
   await assert.rejects(migrate(value, { progress: (event) => {
     if (event.stage === "verifying" && !corrupted) {
       corrupted = true;
       // Synchronous corruption provides an explicit verification boundary without sleeps.
-      createRequire(import.meta.url)("node:fs").writeFileSync(join(value.target, "data/python-host/secrets/.machine-key"), "corrupt");
+      createRequire(import.meta.url)("node:fs").writeFileSync(join(value.target, "data/local-host/secrets/.machine-key"), "corrupt");
     }
   }, relocate: async () => { relocated = true; } }), /changed|verification/);
   assert.equal(relocated, false);
-  assert.equal(await readFile(join(value.roots.data, "python-host/secrets/.machine-key"), "utf8"), "original");
+  assert.equal(await readFile(join(value.roots.data, "local-host/secrets/.machine-key"), "utf8"), "original");
 });
 
 test("migration relocates internal absolute links and preserves external links", { timeout: 60_000 }, async (t) => {
@@ -567,6 +572,8 @@ test("failed migration keeps the original pointer and lets the user retry the sa
   await invoke("storageMigrate", { path: value.target, language: "en" });
   harness.hostError = new Error("interrupted host relocation");
   await assert.rejects(storage.prepareStorage(value.roots.data, false), (error) => error === exitSignal);
+  assert.match(harness.forks[0][0], /node-host-relocation\.js$/);
+  assert.deepEqual(harness.forks[0][1], [value.roots.data, join(value.target, "data")]);
   const file = join(value.anchor, storage.STORAGE_PREFERENCE_FILE);
   const failed = storage.readStoragePreferences(file, value.roots);
   assert.deepEqual(failed.roots, value.roots);

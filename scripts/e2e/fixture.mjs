@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { PythonHost } from "./host.mjs";
+import { LocalHost } from "./host.mjs";
 
 export async function withScenario(
   id,
@@ -15,7 +15,7 @@ export async function withScenario(
   const workspace = join(scenarioRoot, "workspace");
   await mkdir(dataDir, { recursive: true });
   await mkdir(workspace, { recursive: true });
-  const host = new PythonHost(binary, dataDir);
+  const host = new LocalHost(binary, dataDir);
   let primaryError = null;
   try {
     await host.start(protocolVersion);

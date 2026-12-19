@@ -32,8 +32,8 @@ export type ShutdownDependencies = {
   hasSingleInstanceLock: boolean;
   state: ShutdownState;
   getHost: () => HostProcess | null;
-  getPythonHost?: () => LocalHostProcess | null;
-  getPythonReadTurn: () => { dispose(): Promise<void> } | null;
+  getLocalHost?: () => LocalHostProcess | null;
+  getHostAgentTurn: () => { dispose(): Promise<void> } | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
   activeTurns: Map<string, string>;
@@ -60,8 +60,8 @@ export function registerShutdownHandlers({
   hasSingleInstanceLock,
   state,
   getHost,
-  getPythonHost,
-  getPythonReadTurn,
+  getLocalHost,
+  getHostAgentTurn,
   getSidecar,
   getMcpControl,
   activeTurns,
@@ -151,7 +151,7 @@ export function registerShutdownHandlers({
     }
     state.shutdownPromise = (async () => {
       // Replies still streaming are stopped through the sidecar first so their
-      // aborted final rows can reach the transcript while the Python Host is alive;
+      // aborted final rows can reach the transcript while the Local Host is alive;
       // whatever does not make it in time is covered by the last checkpoint
       // (D299). Bounded: a quit must not hang on an unresponsive provider.
       await settleRunningTurnsForQuit({
@@ -176,7 +176,7 @@ export function registerShutdownHandlers({
       await pluginSurfacesShutdown;
       // Stop event production before draining the terminal writes. A finished
       // turn can already have left activeTurns while its branch archive is
-      // still awaiting the host; closing the Python Host first loses that archive.
+      // still awaiting the host; closing the Local Host first loses that archive.
       const sidecarShutdown = getSidecar()?.dispose();
       await Promise.allSettled([sidecarShutdown]);
       await inflightCheckpointer.flushAll().catch((error: unknown) => {
@@ -200,8 +200,8 @@ export function registerShutdownHandlers({
       }
       await persistenceOutbox.flush(getHost);
       const hostShutdown = getHost()?.dispose();
-      const pythonHostShutdown = getPythonHost?.()?.dispose();
-      const pythonReadTurnShutdown = getPythonReadTurn()?.dispose();
+      const localHostShutdown = getLocalHost?.()?.dispose();
+      const hostAgentTurnShutdown = getHostAgentTurn()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
       // Plugin hosts are stopped as a shutdown, not left for the process teardown
       // to kill: an unannounced exit is indistinguishable from a crash, and would
@@ -219,11 +219,11 @@ export function registerShutdownHandlers({
         logger.app("lifecycle", "warn", "host shutdown failed", { data: String(error) });
       }
       try {
-        await pythonReadTurnShutdown;
+        await hostAgentTurnShutdown;
       } catch (error) {
-        logger.app("lifecycle", "warn", "python read turn shutdown failed", { data: String(error) });
+        logger.app("lifecycle", "warn", "host agent turn shutdown failed", { data: String(error) });
       }
-      await pythonHostShutdown;
+      await localHostShutdown;
       await Promise.allSettled([
         pluginShutdown,
         sidecarShutdown,

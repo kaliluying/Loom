@@ -138,7 +138,7 @@ export function extractTypedRpcsFromProto(protoSource: string): string[] {
   return [...names].sort();
 }
 
-/** Extract all reachable `ExecuteDesktopRpc` method names routed by `PythonHostBridge`. */
+/** Extract all reachable `ExecuteDesktopRpc` method names routed by `LocalHostBridge`. */
 export function extractReachableDesktopRpcMethods(bridgeSource: string): string[] {
   const methods = new Set<string>();
   let pendingCases: string[] = [];
@@ -182,21 +182,24 @@ export function extractReachableDesktopRpcMethods(bridgeSource: string): string[
   return [...methods].sort();
 }
 
-/** Extract all desktop method literals explicitly dispatched by Python Host's `rpc.py` and `capabilities.py`. */
-export function extractPythonDesktopRpcMethods(
-  rpcPySource: string,
-  capabilitiesPySource: string,
-): string[] {
+/** Extract all registered Node Host Desktop RPC method literals. */
+export function extractNodeDesktopRpcMethods(source: string): string[] {
   const methods = new Set<string>();
-  for (const source of [rpcPySource, capabilitiesPySource]) {
-    for (const match of source.matchAll(/method\s*==\s*"([^"]+)"/g)) {
-      methods.add(match[1]);
+  for (const match of source.matchAll(/registerDesktopMethod\(\s*"([^"]+)"/g)) {
+    methods.add(match[1]);
+  }
+  for (const match of source.matchAll(/for \(const \[prefix, kind\] of \[\["([^"]+)", [^\]]+\], \["([^"]+)", [^\]]+\]\]\)/g)) {
+    for (const prefix of match.slice(1)) {
+      methods.add(`${prefix}.disabledBuiltins`);
+      methods.add(`${prefix}.setBuiltinEnabled`);
     }
-    for (const match of source.matchAll(/method\s+in\s*\{([^}]+)\}/g)) {
-      for (const item of match[1].matchAll(/"([^"]+)"/g)) {
-        methods.add(item[1]);
-      }
-    }
+  }
+  for (const match of source.matchAll(/for \(const method of \[([\s\S]*?)\]\)\s*\{([\s\S]*?)\}/g)) {
+    if (!match[2].includes("registerDesktopMethod(method")) continue;
+    for (const name of match[1].matchAll(/"([^"]+)"/g)) methods.add(name[1]);
+  }
+  for (const match of source.matchAll(/for \(const method of \[([^\]]+)\]\)\s+registry\.registerDesktopMethod\(method/g)) {
+    for (const name of match[1].matchAll(/"([^"]+)"/g)) methods.add(name[1]);
   }
   return [...methods].sort();
 }

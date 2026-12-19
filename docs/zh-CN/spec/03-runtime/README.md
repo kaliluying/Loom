@@ -8,7 +8,7 @@
 | [01-ipc-protocol.md](/zh-CN/spec/03-runtime/01-ipc-protocol) | Electron IPC 协议 |
 | [02-agent-runtime.md](/zh-CN/spec/03-runtime/02-agent-runtime) | pi 代理运行时 |
 | [03-工具和权限.md](/zh-CN/spec/03-runtime/03-tools-and-permissions) | 工具和权限 |
-| [Python Host 架构](../02-architecture/07-python-host-vertical-slice.md) | SQLite 所有权与 schema 升级 |
+| [Node Local Host 架构](../02-architecture/07-node-local-host.md) | SQLite 所有权与 schema 升级 |
 | [07-process-model.md](/zh-CN/spec/03-runtime/07-process-model) | 流程拓扑和生命周期 |
 | [08-错误代码.md](/zh-CN/spec/03-runtime/08-error-codes) | 共享错误代码注册表 |
 | [09-logging-and-observability.md](/zh-CN/spec/03-runtime/09-logging-and-observability) | 日志记录和审计 |

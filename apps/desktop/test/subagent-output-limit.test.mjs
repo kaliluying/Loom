@@ -62,10 +62,11 @@ test("the record and its input expose the cap to the settings API", () => {
   );
 });
 
-test("Python Host parses, clamps and persists the cap in the subagent document", () => {
-  assert.match(hostSource, /int\(front\["maxtokens"\]\)/);
-  assert.match(hostSource, /min\(int\(max_tokens\), 200000\)/);
-  assert.match(hostSource, /front\["maxTokens"\] = str\(min\(int\(max_tokens\), 200000\)\)/);
+test("Local Host parses, clamps and persists the cap in the subagent document", () => {
+  assert.match(hostSource, /front\.get\("maxtokens"\)/);
+  assert.match(hostSource, /Number\(front\.get\("maxtokens"\)\)/);
+  assert.ok(hostSource.includes("front.push(`maxTokens: ${Math.min(maxTokens, 200000)}`)"));
+  assert.match(hostSource, /maxTokens: \/\^\\d\+\$\/\.test\(front\.get\("maxtokens"\)/);
 });
 
 test("the editor draft round-trips the cap through create, edit and save", () => {

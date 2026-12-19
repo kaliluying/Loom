@@ -1,33 +1,30 @@
 #!/usr/bin/env node
-/** Real host RPC → cold Node copy → offline Python relocation → reopened host.
+/** Real Node Host RPC → cold copy → offline Node relocation → reopened host.
  * Uses only temporary profiles, local plugin fixtures, and no inference/network.
- * Build the candidate Host first and set LOOM_PYTHON_HOST_BIN when reusing a shared target.
+ * Build the candidate Node Host first when reusing a shared target.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const binary = resolvePythonHostExecutable();
-const pythonRoot = join(root, "apps/python-host");
-const python = process.env.LOOM_PYTHON_HOST_BIN ??
-  (existsSync(join(pythonRoot, ".venv/bin/python")) ? join(pythonRoot, ".venv/bin/python") : "python3");
+const binary = resolveLocalHostExecutable();
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
 const scratch = await realpath(await mkdtemp(join(tmpdir(), "pi-storage-migration-e2e-")));
 const source = { data: join(scratch, "old-data"), browser: join(scratch, "old-browser") };
 const target = join(scratch, "destination");
 const pluginSource = join(scratch, "plugin-source");
-const sourceHost = new PythonHost(binary, source.data);
+const sourceHost = new LocalHost(binary, source.data);
 let destinationHost;
 const storageBundle = join(scratch, "storage.mjs");
+const relocationEntry = join(root, "apps/node-host/dist/relocation-entry.js");
 
 async function put(path, content, mode = 0o600) {
   await mkdir(dirname(path), { recursive: true });
@@ -93,11 +90,11 @@ try {
   });
   await sourceHost.call("settings.set", { language: "zh-CN", theme: "light", enterToSend: false });
   await sourceHost.call("secrets.set", { secretRef: "secret:e2e-storage-fixture", value: "temporary-fixture-credential" });
-  await put(join(pluginSource, "manifest.json"), JSON.stringify({ schemaVersion: 1, id: "storage-e2e", name: "Storage fixture", version: "1.0.0", main: "main.js", permissions: [] }));
+  await put(join(pluginSource, "manifest.json"), JSON.stringify({ schemaVersion: 1, id: "loom.storage-e2e", name: "Storage fixture", version: "1.0.0", main: "main.js", permissions: [] }));
   await put(join(pluginSource, "main.js"), "module.exports = {};");
   await sourceHost.call("plugins.installFromPath", { path: pluginSource, enable: false });
   await closeGracefully(sourceHost);
-  await put(join(source.data, "plugins/data/storage-e2e/state.json"), '{"keep":"private plugin state"}');
+  await put(join(source.data, "plugins/data/loom.storage-e2e/state.json"), '{"keep":"private plugin state"}');
   await put(join(source.data, "cache/disposable.bin"), "disposable host cache");
   await put(join(source.data, "attachments/blob"), "durable attachment bytes");
   await put(join(source.data, "logs/keep.log"), "historical diagnostic log");
@@ -121,9 +118,9 @@ try {
     progress: (value) => { stages.push(value.stage); },
     relocate: async (oldRoot, newRoot) => {
       relocations++;
-      assert(stages.includes("verifying"), "copy verification precedes Python database relocation");
-      await promisify(execFile)(python, ["-m", "pi_host.relocation", oldRoot, newRoot], {
-        cwd: pythonRoot, timeout: 20_000, maxBuffer: 1024 * 1024,
+      assert(stages.includes("verifying"), "copy verification precedes Node database relocation");
+      await promisify(execFile)(process.execPath, [relocationEntry, oldRoot, newRoot], {
+        cwd: root, timeout: 20_000, maxBuffer: 1024 * 1024,
       });
     },
   });
@@ -140,7 +137,7 @@ try {
     assert.equal(await readlink(join(next.data, "scratch", session.id, "absolute-link")), movedPasted);
     assert.equal((await lstat(join(next.data, "python-host/secrets/.machine-key"))).mode & 0o777, 0o600);
   }
-  destinationHost = new PythonHost(binary, next.data);
+  destinationHost = new LocalHost(binary, next.data);
   await destinationHost.start();
   const { session: restored } = await destinationHost.call("session.get", { id: session.id });
   assert.equal(restored.messages[0].attachments[0].ref, movedPasted);
@@ -156,7 +153,7 @@ try {
   const { value: credential } = await destinationHost.call("secrets.getForRuntime", { secretRef: "secret:e2e-storage-fixture" });
   assert.equal(credential, "temporary-fixture-credential");
   const { plugins } = await destinationHost.call("plugins.list");
-  assert.equal(plugins.find((plugin) => plugin.id === "storage-e2e").path, join(next.data, "plugins/installed/storage-e2e"));
+  assert.equal(plugins.find((plugin) => plugin.id === "loom.storage-e2e").path, join(next.data, "plugins/installed/loom.storage-e2e"));
   await closeGracefully(destinationHost);
   const critical = [
     "python-host/host.sqlite", "python-host/secrets", "scratch",
@@ -169,7 +166,7 @@ try {
   await assert.rejects(readFile(join(next.browser, "Cache/disposable")), { code: "ENOENT" });
   assert.equal(await readFile(join(next.browser, "Local Storage/leveldb/000003.log"), "utf8"), "persisted renderer preferences fixture");
   assert.equal(await readFile(join(next.browser, "Partitions/plugin-fixture/Cookies"), "utf8"), "persisted cookie fixture");
-  console.log("PASS real storage migration: verified Node copy, offline Python relocation, reopened session/project/plugin/settings/credential/queue, visible stages, source backups, cache preservation");
+  console.log("PASS real storage migration: verified Node copy, offline Node relocation, reopened session/project/plugin/settings/credential/queue, visible stages, source backups, cache preservation");
 } finally {
   await sourceHost.stop();
   await destinationHost?.stop();

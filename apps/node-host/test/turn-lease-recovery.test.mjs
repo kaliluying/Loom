@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { PythonHostBridge } from "../../desktop/electron/main/python-host-bridge.ts";
-import { PythonHostClient } from "../../desktop/electron/main/python-host-client.ts";
+import { LocalHostBridge } from "../../desktop/electron/main/local-host-bridge.ts";
+import { LocalHostClient } from "../../desktop/electron/main/local-host-client.ts";
 import { startNodeHostServer } from "../dist/index.js";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -29,7 +29,7 @@ function sql(path, fn) {
 }
 
 async function connect(paths, authToken) {
-  const client = new PythonHostClient({
+  const client = new LocalHostClient({
     ...paths, authToken, protoPath: PROTO, callTimeoutMs: 3_000,
   });
   try {
@@ -198,7 +198,7 @@ test("Main client: controlled lease boundary, identity fences, atomic rotation a
 });
 
 test("compatibility settlement durably interrupts an expired lease without a late result", async (t) => {
-  for (const kind of ["node", "python"]) {
+  for (const kind of ["node"]) {
     const paths = fixture();
     const host = await spawnHost(kind, paths, t);
     const session = await host.client.createSession(paths.dir, "Expired compatibility turn");
@@ -218,15 +218,15 @@ test("compatibility settlement durably interrupts an expired lease without a lat
   }
 });
 
-test("Desktop compatibility bridge renews long turns on Node and Python Hosts", async (t) => {
-  for (const kind of ["node", "python"]) {
+test("Desktop compatibility bridge renews long turns on the Node Host", async (t) => {
+  for (const kind of ["node"]) {
     const paths = fixture();
     const host = await spawnHost(kind, paths, t);
     const exitHandlers = new Set();
     const hostProcess = {
       onExit(handler) { exitHandlers.add(handler); return () => exitHandlers.delete(handler); },
     };
-    const bridge = new PythonHostBridge(paths.dir, host.client, hostProcess);
+    const bridge = new LocalHostBridge(paths.dir, host.client, hostProcess);
     const executeDesktopRpc = host.client.executeDesktopRpc.bind(host.client);
     let finishRenewal;
     let failRenewal;
@@ -278,12 +278,9 @@ test("Desktop compatibility bridge renews long turns on Node and Python Hosts", 
 
 async function spawnHost(kind, paths, t) {
   const authToken = randomBytes(32).toString("hex");
-  const python = kind === "python";
-  const child = spawn(python ? join(ROOT, "apps/python-host/.venv/bin/python") : process.execPath,
-    python ? ["-m", "pi_host.server", "--socket", paths.socketPath, "--db", paths.dbPath]
-      : [join(ROOT, "apps/node-host/dist/cli.js"), "--socket", paths.socketPath,
-        "--db", paths.dbPath, "--proto", PROTO],
-    { cwd: python ? join(ROOT, "apps/python-host") : ROOT, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [join(ROOT, "apps/node-host/dist/cli.js"),
+    "--socket", paths.socketPath, "--db", paths.dbPath, "--proto", PROTO],
+    { cwd: ROOT, stdio: ["pipe", "pipe", "pipe"] });
   const exited = new Promise((resolveExit) => child.once("close", (code, signal) => resolveExit({ code, signal })));
   const stop = async (signal = "SIGTERM") => {
     if (child.exitCode === null && child.signalCode === null) child.kill(signal);
@@ -308,7 +305,7 @@ async function spawnHost(kind, paths, t) {
   return { client, stop };
 }
 
-for (const [kind, recoveryKind] of [["node", "node"], ["python", "python"], ["python", "node"]]) {
+for (const [kind, recoveryKind] of [["node", "node"]]) {
   test(`${kind} -> ${recoveryKind}: production Main client survives actual Host death and fences superseded Runtimes`, async (t) => {
     const paths = fixture();
     let host = await spawnHost(kind, paths, t);

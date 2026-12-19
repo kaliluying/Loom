@@ -87,7 +87,7 @@ export function registerSettingsIpc({
           : {}),
       });
     } catch (error) {
-        // Python Host does not expose this Node Host-only method.
+        // Local Host does not expose this Node Host-only method.
         if ((error as { code?: number }).code !== 12) throw error;
     }
     if (sidecar) {

@@ -1,12 +1,10 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, utilityProcess } from "electron";
 import { mkdirSync, existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { join } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { catalogs, resolveLocale } from "@loom/i18n";
 import { APP_NAME, type StorageProgress } from "@loom/shared";
-import { resolvePythonHostCommand } from "../python-host-process";
 import { clearCaches, migrateFiles, removeBackups } from "./files";
 import { readStoragePreferences, STORAGE_PREFERENCE_FILE, writeStoragePreferences, type StoragePreferences } from "./preferences";
 import { recoverMissingDefaultStorage, sameStorageRoots } from "./startup-recovery";
@@ -98,10 +96,7 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
     if (job.kind === "migrate") {
       if (!job.target) throw new Error("Missing migration destination.");
       const next = await migrateFiles({ source: preferences.roots, target: job.target, anchor, id: job.id, progress: report,
-        relocate: async (oldRoot, newRoot) => {
-          const { command, args, cwd } = resolvePythonHostCommand(["-m", "pi_host.relocation", oldRoot, newRoot]);
-          await promisify(execFile)(command, args, { cwd, timeout: 30 * 60_000, maxBuffer: 1024 * 1024 });
-        } });
+        relocate: (oldRoot, newRoot) => relocateCopiedStorage(oldRoot, newRoot) });
       writeStoragePreferences(file, { version: 1, roots: next,
         backups: [...preferences.backups, {
           data: existsSync(preferences.roots.data) ? await realpath(preferences.roots.data) : preferences.roots.data,
@@ -126,4 +121,34 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
   app.exit(0);
   // app.exit terminates the process; do not initialize writers even if a test double returns.
   return new Promise<StorageBootstrap>(() => {});
+}
+
+function relocateCopiedStorage(source: string, destination: string): Promise<void> {
+  const entry = join(dirname(fileURLToPath(import.meta.url)), "node-host-relocation.js");
+  const child = utilityProcess.fork(entry, [source, destination], { serviceName: "loom-storage-relocation", stdio: "pipe" });
+  return new Promise<void>((resolve, reject) => {
+    let stderr = "";
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error("Storage relocation timed out after 30 minutes"));
+    }, 30 * 60_000);
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-8_000); });
+    child.once("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.once("exit", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (code === 0) resolve();
+      else reject(new Error(stderr.trim() || "Storage relocation process exited with code " + code));
+    });
+  });
 }

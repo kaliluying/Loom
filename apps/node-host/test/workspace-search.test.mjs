@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,8 +11,6 @@ import { startNodeHostServer } from "../dist/index.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const PYTHON_BIN = process.env.LOOM_TEST_PYTHON_BIN ?? resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function callRpc(client, method, request, metadata) {
   return new Promise((resolveCall, rejectCall) => {
@@ -47,45 +44,7 @@ function hashlineTag(text) {
   return createHash("sha256").update(normalized).digest().subarray(-2).toString("hex").toUpperCase();
 }
 
-async function startPythonHost({ socketPath, dbPath, authToken }) {
-  const proc = spawn(PYTHON_BIN, ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath], {
-    cwd: PYTHON_HOST_DIR,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  let stderr = "";
-  proc.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-  await new Promise((resolveReady, rejectReady) => {
-    let stdout = "";
-    const timer = setTimeout(() => rejectReady(new Error(`Python Host readiness timeout: ${stderr}`)), 10_000);
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.includes("READY\n")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    proc.once("error", (error) => {
-      clearTimeout(timer);
-      rejectReady(error);
-    });
-    proc.once("close", (code) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python Host exited ${code}: ${stderr}`));
-    });
-    proc.stdin.end(`${authToken}\n`);
-  });
-  return {
-    async stop() {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill("SIGTERM");
-        await new Promise((done) => proc.once("close", done));
-      }
-    },
-  };
-}
-
 test("ExecuteTool dispatches Glob and Grep beside Read and enforces lease and grant", async () => {
-  assert.ok(existsSync(PYTHON_BIN), `Python Host environment not found: ${PYTHON_BIN}`);
   const dir = mkdtempSync(join(tmpdir(), "nh-workspace-search-"));
   chmodSync(dir, 0o700);
   const workspace = join(dir, "project");
@@ -107,22 +66,20 @@ test("ExecuteTool dispatches Glob and Grep beside Read and enforces lease and gr
   const token = randomBytes(32).toString("hex");
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
-  let pythonHost;
-  let pythonClient;
   let host;
   let client;
   let lossyClient;
   try {
-    pythonHost = await startPythonHost({ socketPath, dbPath, authToken: token });
-    pythonClient = createRawHostClient(socketPath);
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
+    client = createRawHostClient(socketPath);
     const metadata = authMeta(token);
-    const grantedSession = await callRpc(pythonClient, "CreateSession", {
+    const grantedSession = await callRpc(client, "CreateSession", {
       projectRoot: workspace, title: "Granted search",
     }, metadata);
-    const deniedSession = await callRpc(pythonClient, "CreateSession", {
+    const deniedSession = await callRpc(client, "CreateSession", {
       projectRoot: workspace, title: "Ungrant search",
     }, metadata);
-    const grant = await callRpc(pythonClient, "GrantCapability", {
+    const grant = await callRpc(client, "GrantCapability", {
       sessionId: grantedSession.id,
       projectRoot: workspace,
       capability: "read",
@@ -131,26 +88,14 @@ test("ExecuteTool dispatches Glob and Grep beside Read and enforces lease and gr
     assert.equal(grant.sessionId, grantedSession.id);
     assert.equal(grant.capability, "read");
     assert.equal(grant.capabilityClass, "workspace.read");
-    await callRpc(pythonClient, "GrantCapability", {
+    await callRpc(client, "GrantCapability", {
       sessionId: grantedSession.id, projectRoot: workspace,
       capability: "write", capabilityClass: "workspace.write",
     }, metadata);
-    await callRpc(pythonClient, "GrantCapability", {
+    await callRpc(client, "GrantCapability", {
       sessionId: grantedSession.id, projectRoot: workspace,
       capability: "edit", capabilityClass: "workspace.edit",
     }, metadata);
-    pythonClient.close();
-    pythonClient = undefined;
-    await pythonHost.stop();
-    pythonHost = undefined;
-
-    host = await startNodeHostServer({
-      socketPath,
-      dbPath,
-      authToken: token,
-      protoPath: PROTO_PATH,
-    });
-    client = createRawHostClient(socketPath);
     const admission = await callRpc(client, "BeginTurn", {
       sessionId: grantedSession.id,
       runtimeGeneration: 1,
@@ -639,9 +584,7 @@ test("ExecuteTool dispatches Glob and Grep beside Read and enforces lease and gr
   } finally {
     lossyClient?.close();
     client?.close();
-    pythonClient?.close();
     await host?.stop();
-    await pythonHost?.stop();
     rmSync(dir, { recursive: true, force: true });
   }
 });

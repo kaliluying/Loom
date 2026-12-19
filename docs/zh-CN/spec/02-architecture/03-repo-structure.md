@@ -5,7 +5,7 @@
 
 ## 1. 工作区布局
 
-pnpm 管理 JavaScript 包（`apps/*`、`packages/*`、`docs`），`apps/python-host` 由 uv 管理。
+pnpm 管理 JavaScript 包（`apps/*`、`packages/*`、`docs`），`apps/node-host` 由 pnpm 管理。
 
 ```text
 PI-Desktop/
@@ -29,8 +29,7 @@ PI-Desktop/
 │ │ ├── index.html
 │ │ ├── electron.vite.config.ts
 │ │ └── package.json          # 同时承载 electron-builder 配置
-│ ├── node-host/              # 可选 Node.js Local Host（utilityProcess + node:sqlite，ADR 0349）
-│ └── python-host/            # 默认 Python 特权 Host 与 SQLite 所有者
+│ └── node-host/              # 唯一特权 Local Host 与 SQLite 所有者
 ├── packages/
 │ ├── shared/                 # IPC/协议契约、错误码、更新日志
 │ ├── i18n/                   # en 与 zh-CN 目录及 locale 辅助函数
@@ -39,7 +38,7 @@ PI-Desktop/
 │ ├── host-runtime/           # 与 Electron 无关的运行时：stdio 传输、监督器、回合生命周期
 │ ├── plugin-sdk/             # 插件作者类型与校验器
 │ ├── plugin-devkit/          # pi-plugin CLI：scaffold、check、pack、publish
-│ ├── host-protocol/         # Python Host 本地 gRPC 的 Protobuf 契约
+│ ├── host-protocol/         # Node Local Host 本地 gRPC 的 Protobuf 契约
 │ ├── voice/                  # 可选 Electron 宿主集成，包含 Live Work
 │ └── voice-runtime/          # 转写、实时音频协议与 PCM 处理
 ├── examples/
@@ -66,22 +65,17 @@ PI-Desktop/
 产品入口：
 - Electron 生命周期、窗口、托盘、应用菜单
 - 渲染器与主进程之间的 IPC 面
-- Python Host 与 sidecar 进程监管
+- Node Local Host 与 sidecar 进程监管
 - 插件运行时、面板与视图
 - 打包配置
 
-### `apps/python-host`
-Python Host 服务（默认 Local Host）：
+### `apps/node-host`
+Node Local Host 服务（唯一 Local Host 实现）：
 - 工具执行
 - 权限网关
 - 插件宿主服务
 - 持久化（SQLite、转录、工件、密钥）
 - 审计日志
-
-### `apps/node-host`
-可选 Node.js Local Host（`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`，ADR 0349）：
-- 通过 `LOOM_HOST_LAUNCHER=node` 启用，渐进迁移期间默认仍为 Python Host
-- 启用时共享 `packages/host-protocol` gRPC v1 与 SQLite v21 所有权
 
 ### `packages/agent-runtime`
 Node 对 pi 的包装：
@@ -120,7 +114,7 @@ Node 对 pi 的包装：
 ```text
 ~/.pi-desktop/
  ├── python-host/
- │   ├── host.sqlite         # Python Host 数据库（含转录行）
+│   ├── host.sqlite         # Node Local Host 数据库（含转录行；旧目录名保留以兼容数据）
  │   └── secrets/            # 加密凭据 blob 与 machine key
  ├── attachments/            # content-addressed prompt attachment blobs (main)
  ├── scratch/<sessionId>/    # session-scoped temporary files
@@ -145,7 +139,6 @@ Node 对 pi 的包装：
 | 对象 | 约定 |
 |---|---|
 | JS 包 | `@pi-desktop/*` |
-| Python 应用 | `pi_host` |
 | IPC 通道 | `pi-desktop/<domain>/<action>` |
 | i18n 键 | `domain.section.key` |
 | 插件 ID | 反向域名风格 |

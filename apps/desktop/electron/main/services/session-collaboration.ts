@@ -84,7 +84,7 @@ function delivery(message: SessionCollaborationMessage): SessionCollaborationDel
   };
 }
 
-/** Coordinates reviewed operations; the Python Host owns all identity and outcome state. */
+/** Coordinates reviewed operations; the Local Host owns all identity and outcome state. */
 export function createSessionCollaborationService(deps: SessionCollaborationDependencies) {
   const dispatching = new Map<string, Promise<SessionCollaborationDelivery>>();
   // Turn IDs awaiting settlement. The host keys the receipt by the turn row in

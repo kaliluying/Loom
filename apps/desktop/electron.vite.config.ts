@@ -72,10 +72,10 @@ export default defineConfig({
         ],
         input: {
           index: resolve(__dirname, "electron/main/entry.ts"),
-          "python-host-e2e": resolve(__dirname, "electron/main/python-host-e2e.ts"),
           "node-host-e2e": resolve(__dirname, "electron/main/node-host-e2e.ts"),
           // Forked as a dedicated utilityProcess (ADR 0349); must stay standalone.
           "node-host-process": resolve(__dirname, "electron/main/node-host-entry.ts"),
+          "node-host-relocation": resolve(__dirname, "../node-host/src/relocation-entry.ts"),
           // Forked per plugin by PluginRuntime (ADR 0008); must stay a
           // standalone entry so utilityProcess can point at a real file.
           "plugin-host-process": resolve(__dirname, "electron/main/plugin-host-process.mjs"),

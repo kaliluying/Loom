@@ -249,7 +249,7 @@ export function beginTurn(store: NodeHostStore, options: BeginTurnOptions): Prot
       status: "running",
       queuePosition: 0,
     };
-    // Python Host persists snake_case keys inside idempotency.result_json for BeginTurn.
+    // legacy Host persists snake_case keys inside idempotency.result_json for BeginTurn.
     store.writeIdempotentResult(idempotencyKey, requestHash, {
       found: true,
       id: turnId,

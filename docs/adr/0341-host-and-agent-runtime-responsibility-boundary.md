@@ -1,6 +1,6 @@
 # ADR 0341: Separate Host capabilities from Agent Runtime orchestration
 
-- Status: Accepted for design
+- Status: Accepted for design; Python-only implementation ownership superseded in part by ADR 0350
 - Date: 2026-10-29
 
 ## Context
@@ -11,7 +11,7 @@ code, and would let plugins or MCP servers create a second execution path.
 
 ## Decision
 
-The Python Host will own privileged capabilities, durable state, permissions, process supervision, MCP/plugin lifecycle, and recovery. The Node Agent Runtime will remain the Agent Loop boundary: it owns Pi integration, model Provider calls, context assembly, model streaming, and translation of Agent events into typed Host requests. All system-affecting tools go through the Python Host, while Third-Party Plugins and external MCP integrations run out of process by default. Built-in trusted modules may run in process but cannot bypass Host policy. The Python Host is split by domain ownership rather than a generic service/controller layering.
+The active Local Host owns privileged capabilities, durable state, permissions, process supervision, MCP/plugin lifecycle, and recovery (Node by default, Python rollback per ADR 0350). The Node Agent Runtime remains the Agent Loop boundary: it owns Pi integration, model Provider calls, context assembly, model streaming, and translation of Agent events into typed Host requests. All system-affecting tools go through the active Local Host, while Third-Party Plugins and external MCP integrations run out of process by default. Built-in trusted modules may run in process but cannot bypass Host policy. Host implementations are split by domain ownership rather than a generic service/controller layering.
 
 ## Consequences
 

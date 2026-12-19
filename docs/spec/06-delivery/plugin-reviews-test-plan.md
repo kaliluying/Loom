@@ -2,11 +2,11 @@
 
 > Historical note: the Rust/host-core commands and evidence in this plan are
 > retired implementation records, not current release gates. The current
-> desktop Host is Python Host; the JavaScript review tests remain the active
+> desktop Host is Node Local Host; the JavaScript review tests remain the active
 > evidence for this surface.
 
 Portable, repo-resident test plan for the read-only public plugin-reviews
-surface: shared types, Python Host RPC/HTTP client, Electron IPC bridge, renderer
+surface: shared types, Node Local Host RPC/HTTP client, Electron IPC bridge, renderer
 data layer, installed-grid/detail-sheet UI, review drawer, locale coverage, and
 the Electron fixtures.
 

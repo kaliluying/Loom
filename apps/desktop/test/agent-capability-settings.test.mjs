@@ -309,7 +309,8 @@ test("skill file import stays single-select while folder import selects many", (
   assert.match(skillImport, /writeLastSkillImportDirectory\(dataDir, lastImportedPath\)/);
   assert.match(skillImport, /importSkillFolders<UserSkillRecord>\(\s*picked\.filePaths/);
   assert.match(skillImport, /currentHost\.call\("skills\.import"/);
-  assert.match(readHostSourceSync(), /shutil\.copy2\(source, target\)/);
+  assert.match(readHostSourceSync(), /copyCapabilityTree\(source, safePath\)/);
+  assert.match(readHostSourceSync(), /writeFileAtomicNoFollow\(safePath, raw\)/);
 });
 
 test("MCP management reuses the validated modal and blocks same-level duplicates", () => {
@@ -323,11 +324,11 @@ test("MCP management reuses the validated modal and blocks same-level duplicates
 
 test("capability state stays outside capability files and active merge shadows disabled project rows", () => {
   const host = readHostSourceSync();
-  assert.match(host, /agent-capabilities/);
-  assert.match(host, /Path\.home\(\) \/ "\.agents"/);
-  assert.match(host, /_capability_root\(level, project, "skills"\)/);
-  assert.match(host, /merged\[record\["name"\]\.lower\(\)\] = record/);
-  assert.match(host, /if not item\.get\("enabled"\)/);
+  assert.match(host, /globalAgentsRoot\(\)/);
+  assert.match(host, /join\(homedir\(\), "\.agents"\)/);
+  assert.match(host, /function capabilityRoot\(level: string, projectPath: string, leaf: string\)/);
+  assert.match(host, /merged\.set\(item\.name\.toLowerCase\(\), item\)/);
+  assert.match(host, /filter\(\(item\) => isActiveInProject/);
 });
 
 test("all capability paths are agents roots, not legacy capability directories", () => {
@@ -395,11 +396,11 @@ test("a capability can be moved between the global and a project level", () => {
   assert.match(api, /transferMcpServer: \(move: AgentCapabilityMove\) =>/);
   assert.match(api, /transferUserSkill: \(move: AgentCapabilityMove\) =>/);
   assert.match(mcpIpc, /host\.call<\{ server: McpServerRecord \}>\("mcp\.transfer", payload\)/);
-  assert.match(host, /if method == "mcp\.transfer":/);
-  assert.match(host, /if method == "skills\.transfer":/);
+  assert.match(host, /registerDesktopMethod\("mcp\.transfer"/);
+  assert.match(host, /registerDesktopMethod\("skills\.transfer"/);
   assert.match(host, /UPDATE mcp_servers SET id = \?, label = \?, level = \?, project_path = \?/);
-  assert.match(host, /source = old\.parent if old\.name\.lower\(\) == "skill\.md"/);
-  assert.match(host, /shutil\.move\(str\(source\), destination\)/);
+  assert.match(host, /renameSync\(sourcePath, target\)/);
+  assert.match(host, /copyCapabilityTree\(sourcePath, target\)/);
 });
 
 test("the move action offers a level only when there is a destination", () => {

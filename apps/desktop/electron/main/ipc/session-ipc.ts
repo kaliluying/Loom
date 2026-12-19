@@ -16,7 +16,7 @@ import type { PluginRuntime } from "../plugin-runtime";
 import { readSessionCollaboration } from "../services/session-collaboration";
 import { localNativeProjectPaths, searchSessionsAcrossSources } from "../services/session-search";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
-import type { PythonReadTurn } from "../python-read-turn";
+import type { HostAgentTurn } from "../host-agent-turn";
 import type { ProviderCatalogRuntime } from "../runtime/provider-catalog";
 import { errorCodeOf } from "../coded-error";
 
@@ -46,7 +46,7 @@ function rejectNativeMutation(sessionId: unknown, action: string): void {
 
 export type SessionIpcDependencies = {
   registrar: IpcRegistrar;
-  pythonReadTurn?: PythonReadTurn;
+  hostAgentTurn?: HostAgentTurn;
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
   dataDir: string;
@@ -68,7 +68,7 @@ export type SessionIpcDependencies = {
 
 export function registerSessionIpc({
   registrar,
-  pythonReadTurn,
+  hostAgentTurn,
   getHost,
   getSidecar,
   dataDir,
@@ -149,10 +149,10 @@ export function registerSessionIpc({
 
   handle(IPC.invoke.sessionSearch, async (input) => {
     if (!host) {
-      if (pythonReadTurn) return pythonReadTurn.searchSessions(input);
+      if (hostAgentTurn) return hostAgentTurn.searchSessions(input);
       throw new Error("host unavailable");
     }
-    return searchSessionsAcrossSources(host, sidecar, input, pythonReadTurn?.searchSessions.bind(pythonReadTurn));
+    return searchSessionsAcrossSources(host, sidecar, input, hostAgentTurn?.searchSessions.bind(hostAgentTurn));
   });
   handle(IPC.invoke.sessionSearchContext, async (input) => {
     if (!host) throw new Error("host unavailable");
@@ -169,7 +169,7 @@ export function registerSessionIpc({
   });
   handle(IPC.invoke.sessionList, async () => {
     if (!host) {
-      if (pythonReadTurn) return pythonReadTurn.listSessions();
+      if (hostAgentTurn) return hostAgentTurn.listSessions();
       throw new Error("host unavailable");
     }
     const [projectPaths, result, { providers, defaults }] = await Promise.all([
@@ -197,10 +197,10 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionCreate,
     async (
-      input: Parameters<NonNullable<typeof pythonReadTurn>["createSession"]>[0] = {},
+      input: Parameters<NonNullable<typeof hostAgentTurn>["createSession"]>[0] = {},
     ) => {
     if (!host) {
-      if (pythonReadTurn) return pythonReadTurn.createSession(input);
+      if (hostAgentTurn) return hostAgentTurn.createSession(input);
       throw new Error("host unavailable");
     }
     const capabilityPromise = sessionCapabilityContext();
@@ -320,8 +320,8 @@ export function registerSessionIpc({
         if (!sidecar) throw new Error("sidecar unavailable");
         return sidecar.call("native.session.get", { id, ...window });
       }
-      if (pythonReadTurn) {
-        const detail = Object.keys(window).length ? pythonReadTurn.getSession(id, window) : pythonReadTurn.getSession(id);
+      if (hostAgentTurn) {
+        const detail = Object.keys(window).length ? hostAgentTurn.getSession(id, window) : hostAgentTurn.getSession(id);
         if (!host) return detail;
         const [result, { providers, defaults }] = await Promise.all([detail, sessionCapabilityContext()]);
         return result.session ? { ...result, session: enrichSession(result.session, providers, defaults) } : result;
@@ -375,8 +375,8 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    if (pythonReadTurn) {
-      const res = await pythonReadTurn.deleteSession(id);
+    if (hostAgentTurn) {
+      const res = await hostAgentTurn.deleteSession(id);
       await persistenceOutbox.dropSession(id);
       forgetTranscriptRewriteHistory(id);
       sessionProjects.delete(id);
@@ -406,7 +406,7 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    if (pythonReadTurn) return pythonReadTurn.renameSession(id, title);
+    if (hostAgentTurn) return hostAgentTurn.renameSession(id, title);
     if (!host) throw new Error("host unavailable");
     return host.call("session.rename", { id, title });
   });
@@ -435,13 +435,13 @@ export function registerSessionIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      if (pythonReadTurn) {
+      if (hostAgentTurn) {
         if (activeTurns.has(sessionId)) {
           throw Object.assign(new Error("Cannot move a running session"), {
             errorCode: ErrorCodes.AGENT_BUSY,
           });
         }
-        const result = await pythonReadTurn.moveSessionProject({ sessionId, projectPath });
+        const result = await hostAgentTurn.moveSessionProject({ sessionId, projectPath });
         sessionProjects.set(sessionId, projectPath);
         logger.app("session", "info", "session project moved", {
           sessionId,

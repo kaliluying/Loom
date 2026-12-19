@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real transcript clicks, Python Host storage, preload IPC and native HTML guests.
+// Real transcript clicks, Node Host storage, preload IPC and native HTML guests.
 // Only the loopback model fixture receives requests; all session data is synthetic.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
 import { startHtmlPreviewModel } from "./e2e/html-preview-model.mjs";
 
@@ -19,8 +19,8 @@ const { _electron } = require(process.env.PI_TEST_PLAYWRIGHT || "playwright");
 const output = await mkdtemp(join(process.env.PI_TEST_OUTPUT || tmpdir(), "pi-html-links-"));
 const data = join(output, "data"), primary = join(output, "project"), secondary = join(output, "assets");
 await Promise.all([data, primary, secondary].map(path => mkdir(path, { recursive: true })));
-const binary = resolvePythonHostExecutable();
-const host = new PythonHost(binary, data, { quiet: true });
+const binary = resolveLocalHostExecutable();
+const host = new LocalHost(binary, data, { quiet: true });
 const model = await startHtmlPreviewModel();
 const cases = [];
 let outside;
@@ -100,7 +100,7 @@ try {
   }
 } finally { await host.stop(); }
 
-const env = { ...process.env, LOOM_DATA_DIR: data, LOOM_PYTHON_HOST_BIN: binary,
+const env = { ...process.env, LOOM_DATA_DIR: data,
   LOOM_MCP_CONTROL: "0", ELECTRON_RENDERER_URL: "", LOOM_START_MAXIMIZED: "0" };
 delete env.ELECTRON_RUN_AS_NODE;
 const { appDir, electronBinary } = resolveElectronBinary(root);

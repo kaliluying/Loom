@@ -35,13 +35,8 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: astral-sh/setup-uv@v5
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Prepare Python Host
-        run: uv sync --locked --directory apps/python-host
 
       - name: Build workspace packages
         run: pnpm build:js
@@ -55,12 +50,6 @@ jobs:
 
       - name: Check Pi dependencies and patches
         run: pnpm check:pi-dependencies && pnpm check:pi-patches
-
-      - name: Lint Python Host
-        run: pnpm lint:python-host
-
-      - name: Typecheck Python Host
-        run: pnpm typecheck:python-host
 
       - name: Check type escapes
         # `as unknown as` / `as any` are baselined in scripts/type-escapes-allowlist.json;
@@ -84,9 +73,6 @@ jobs:
       - name: Unit tests
         run: pnpm -r --if-present test
 
-      - name: Python Host tests
-        run: uv run --locked --directory apps/python-host pytest -q
-
   trusted-extensions-e2e:
     name: Trusted extensions Electron E2E
     runs-on: ubuntu-latest
@@ -101,8 +87,6 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: astral-sh/setup-uv@v5
-
       - name: Install virtual display
         run: |
           sudo apt-get update
@@ -110,9 +94,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Prepare Python Host
-        run: uv sync --locked --directory apps/python-host
 
       - name: Install Electron binary
         run: pnpm --filter @loom/desktop exec install-electron

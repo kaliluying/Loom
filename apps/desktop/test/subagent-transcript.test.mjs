@@ -105,7 +105,7 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
 
 test("a live delegate row keeps the attribution its stream carried", () => {
   // Without these the row would render as a top-level tool call until the
-  // session was reloaded from the Python Host.
+  // session was reloaded from the Local Host.
   assert.match(
     storeSource,
     /envelope\.parentToolCallId\n\s+\? \{ parentToolCallId: envelope\.parentToolCallId \}/,

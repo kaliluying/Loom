@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Production Composer queue, Main IPC, AgentHost, Python Host and agent sidecar.
+// Production Composer queue, Main IPC, AgentHost, Node Host and agent sidecar.
 // Only model transport and launch configuration are fixtures; data is isolated.
 // The harness persists steering echoes and settles Host turns; it does not
 // replace coverage of the production outbox or rendered Electron UI.
@@ -15,13 +15,13 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 import { IPC, PROTOCOL_VERSION } from "../packages/shared/dist/index.js";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
 const { createAgentHostBridge } = await import("../apps/desktop/electron/main/agent-host-bridge.ts");
 const { registerAgentIpc } = await import("../apps/desktop/electron/main/ipc/agent-ipc.ts");
 const { createSessionCoordination } = await import("../apps/desktop/electron/main/runtime/session-coordination.ts");
-// The local Python Host supports macOS and Linux only. Refuse before Host
+// The local Node Host supports macOS and Linux only. Refuse before Host
 // startup rather than risk touching real global agent documents.
 if (process.platform === "win32") throw new Error("Send now E2E requires Linux/macOS HOME isolation; no Host or registry writes were attempted.");
 const root = mkdtempSync(join(tmpdir(), "pi-send-now-e2e-"));
@@ -31,7 +31,7 @@ const projectPath = join(root, "project");
 for (const path of [dataDir, homeDir, projectPath]) mkdirSync(path);
 const env = { ...process.env, HOME: homeDir, USERPROFILE: homeDir, LOOM_DATA_DIR: dataDir,
   HTTP_PROXY: "", HTTPS_PROXY: "", ALL_PROXY: "", NO_PROXY: "127.0.0.1,localhost" };
-const host = new PythonHost(resolvePythonHostExecutable(), dataDir, { env });
+const host = new LocalHost(resolveLocalHostExecutable(), dataDir, { env });
 const events = [];
 const requests = [];
 const calls = [];

@@ -38,6 +38,6 @@ test("the Host records the active root branch revision", () => {
   const host = readHostSourceSync();
 
   assert.match(host, /"session\.saveActiveRevision"/);
-  assert.match(host, /root = next\(\(m\.get\("id"\) for m in current if m\.get\("role"\) == "user"\)/);
+  assert.match(host, /const id = messages\.find\(\(message\) => message\.role === "user"\)\?\.id/);
   assert.match(host, /messages_json, message_count, created_at/);
 });

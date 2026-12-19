@@ -42,7 +42,7 @@ test("sidecar routes main-local tools before the Host proxy", () => {
     /method === "tools\.execute"\s*\?\s*this\.localTools\.get/,
   );
   // Host availability is only required on the proxy path, after local
-  // dispatch — a local tool must work even if the Python Host is restarting.
+  // dispatch — a local tool must work even if the Local Host is restarting.
   const proxyBranch = sidecarSource.slice(
     sidecarSource.indexOf('msg.method === "host.proxy"'),
   );

@@ -39,7 +39,7 @@
 
 **工作台本身就是产品。** `项目 → 会话 → Agent → 工作`。会话、流式检查点和草稿都存在 SQLite 里，中断的运行会接着走而不是消失。diff、命令输出、生成的卡片和实时 HTML 预览都在对话旁边打开。
 
-**特权只跨一道边界。** 所有触碰文件、shell、网络或密钥的工具调用都经过 Python Host：路径锁、系统钥匙串凭证、审计记录，以及权限模式（`ask` / `accept-edits` / `auto`）。
+**特权只跨一道边界。** 所有触碰文件、shell、网络或密钥的工具调用都经过 Node Host：路径锁、系统钥匙串凭证、审计记录，以及权限模式（`ask` / `accept-edits` / `auto`）。
 
 **一个上下文窗口装不下所有事。** 在隔离的 QuickJS 沙箱里批量执行工具调用，或把任务委派给带 git worktree 隔离和备用模型链的子 Agent。
 
@@ -82,7 +82,7 @@
 
 | 数据 | 存在哪 |
 | --- | --- |
-| 项目、会话、设置、日志 | 本地 SQLite，由 Python Host 持有 |
+| 项目、会话、设置、日志 | 本地 SQLite，由 Node Host 持有，沿用数据兼容路径 `python-host/host.sqlite` |
 | API Key、OAuth 凭证 | 系统钥匙串 |
 | 遥测 | 无 |
 | 模型请求 | 从你的机器直接发给你配置的供应商 |
@@ -95,17 +95,16 @@
 Renderer（React + Zustand）
    ↓ preload IPC
 Electron Main（薄编排层，插件 / MCP 代理）
-   ├──→ Python Host（SQLite、工具执行、权限、审计、worktree）
+   ├──→ Node Host（SQLite、工具执行、权限、审计、worktree）
    └──→ Agent Runtime（pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0）
 ```
 
 ## 快速开始
 
-依赖：**Node.js** `>= 22.19.0`、**pnpm** `>= 10`、**Python** `>= 3.10`、**uv**。
+依赖：**Node.js** `>= 22.19.0`、**pnpm** `>= 10`。
 
 ```bash
 pnpm install
-uv sync --locked --directory apps/python-host
 
 pnpm build:js
 pnpm --filter @loom/agent-runtime bundle

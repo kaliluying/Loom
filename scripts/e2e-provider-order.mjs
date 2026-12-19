@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Provider drag/drop through the settings UI, production IPC and an isolated Python Host. */
+/** Provider drag/drop through the settings UI, production IPC and an isolated Node Host. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -8,13 +8,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "packages/agent-runtime/package.json"));
 const { build } = require("esbuild");
 const { electronBinary } = resolveElectronBinary(root);
-const binary = resolvePythonHostExecutable();
+const binary = resolveLocalHostExecutable();
 const temp = await mkdtemp(join(tmpdir(), "pi-provider-order-"));
 try {
   await build({
@@ -42,9 +42,9 @@ const path = require("node:path");
 const { registerProviderIpc } = require("./provider-ipc.cjs");
 app.setPath("userData", path.join(__dirname, "profile"));
 app.whenReady().then(async () => {
-  const { PythonHost } = await import(${JSON.stringify(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href)});
+  const { LocalHost } = await import(${JSON.stringify(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href)});
   const { IPC } = await import(${JSON.stringify(pathToFileURL(join(root, "packages/shared/dist/protocol.js")).href)});
-  const host = new PythonHost(${JSON.stringify(binary)}, path.join(__dirname, "data"));
+  const host = new LocalHost(${JSON.stringify(binary)}, path.join(__dirname, "data"));
   let window;
   let failure;
   try {

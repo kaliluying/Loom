@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
 import { waitFor } from "./e2e/wait.mjs";
 import { imageChatModel } from "./e2e/image-chat-model.mjs";
@@ -21,7 +21,7 @@ if (evidence) mkdirSync(evidence, { recursive: true });
 const model = imageChatModel();
 const server = createServer(model.handler);
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
+const host = new LocalHost(resolveLocalHostExecutable(), dataDir);
 await host.start();
 await host.call("workspace.set", { path: project });
 const { provider } = await host.call("providers.create", {

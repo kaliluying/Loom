@@ -273,7 +273,7 @@ export function clearNotifications(store: NodeHostStore): { ok: boolean } {
 
 /**
  * Push an in-process `HostNotification` to all active `SubscribeNotifications` streams for `store`,
- * matching Python Host's bounded (`maxsize=64`, drop-when-full) fan-out semantics.
+ * matching legacy Host's bounded (`maxsize=64`, drop-when-full) fan-out semantics.
  */
 export function emitHostNotification(
   store: NodeHostStore,

@@ -41,7 +41,7 @@ export function isIsoTimestampWithZone(value: string): boolean {
   );
 }
 
-/** Validate a transcript or inflight message shape matching Python Host rules. */
+/** Validate a transcript or inflight message shape matching legacy Host rules. */
 export function validateTurnMessage(raw: unknown): JsonRecord {
   if (!isPlainRecord(raw)) {
     throw new InvalidArgumentError("turn message must be an object");

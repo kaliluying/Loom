@@ -1,4 +1,5 @@
 import { readStoreSourceSync } from "./helpers/source-contracts.mjs";
+import { readHostSourceSync } from "./helpers/host-source.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -23,8 +24,8 @@ const view = read(`${FILE_MANAGER}/views/index.html`);
 const viewBundle = read(`${FILE_MANAGER}/views/assets/index.js`);
 const upstream = read(`${FILE_MANAGER}/UPSTREAM.md`);
 const panelSource = read("src/components/workpanel/WorkPanel.tsx");
-const hostProcessSource = read("electron/main/python-host-process.ts");
 const packageJson = JSON.parse(read("package.json"));
+const hostSource = readHostSourceSync();
 
 test("the file view ships as an ordinary plugin, not a privileged one", () => {
   assert.equal(manifest.id, "pi.file-manager");
@@ -107,7 +108,7 @@ test("the vendored copy stays traceable to its upstream release", () => {
 });
 
 test("the host no longer bundles the old Files plugin", () => {
-  // Its view is what this plugin replaced. The Python Host drops the stale registry
+  // Its view is what this plugin replaced. The Local Host drops the stale registry
   // row through `drop_missing_builtin` on the first launch after the swap.
   assert.equal(existsSync(resolve("resources/plugins/pi.files")), false);
 });
@@ -252,9 +253,8 @@ test("bundled plugins are packaged and located at runtime", () => {
     ),
     "resources/plugins must be copied outside the asar",
   );
-  // The Host cannot know whether it runs from resources/ or a checkout, so
-  // Electron resolves the directory and hands it over.
-  assert.match(hostProcessSource, /function resolveBuiltinPluginsDir\(\)/);
-  assert.match(hostProcessSource, /LOOM_BUILTIN_PLUGINS_DIR/);
-  assert.match(hostProcessSource, /join\(process\.resourcesPath, "plugins"\)/);
+  // Electron passes the packaged directory through the child environment;
+  // the Node Host consumes that explicit path.
+  assert.match(hostSource, /LOOM_BUILTIN_PLUGINS_DIR/);
+  assert.match(hostSource, /new PluginStore\(dataDir, builtins \|\| undefined\)/);
 });

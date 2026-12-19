@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopPaths, repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const root = repositoryRoot();
 const { appDir } = desktopPaths(root);
@@ -389,7 +389,6 @@ function startElectron(state) {
       env: {
         ...process.env,
         LOOM_DATA_DIR: state.dataDir,
-        LOOM_PYTHON_HOST_BIN: state.pythonExecutable,
         LOOM_PLAN_UI_PROBE: "1",
         ELECTRON_RENDERER_URL: "",
         LOOM_START_MAXIMIZED: "0",
@@ -1649,7 +1648,7 @@ async function main() {
     profileDir: null,
     workspace: null,
     artifactDir: null,
-    pythonExecutable: resolvePythonHostExecutable(),
+    nodeExecutable: resolveLocalHostExecutable(),
     electronBinary: resolveElectronBinary(root).electronBinary,
     cdpPort: await allocatePort(),
     inspectorPort: await allocatePort(),

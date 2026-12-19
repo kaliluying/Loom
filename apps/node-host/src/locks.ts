@@ -24,6 +24,13 @@ function isOwnerOnlyDirectoryMode(mode: number): boolean {
   return (mode & 0o077) === 0;
 }
 
+export class UnsafeHostStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeHostStateError";
+  }
+}
+
 /** Reject unsupported host platforms early (Python and Node Hosts both support macOS and Linux). */
 export function assertSupportedPlatform(): void {
   if (process.platform === "win32") {
@@ -36,11 +43,11 @@ export function assertPrivateDirectory(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true, mode: 0o700 });
   const info = statSync(dirPath);
   if (!info.isDirectory()) {
-    throw new Error(`State path is not a directory: ${dirPath}`);
+    throw new UnsafeHostStateError("State path is not a directory");
   }
   const currentUid = typeof process.getuid === "function" ? process.getuid() : null;
   if ((currentUid !== null && info.uid !== currentUid) || !isOwnerOnlyDirectoryMode(info.mode)) {
-    throw new Error("Node Host requires owner-only state directories");
+    throw new UnsafeHostStateError("Node Host requires owner-only state directories");
   }
 }
 
@@ -49,11 +56,11 @@ export function assertPrivateNonSymlinkDirectory(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true, mode: 0o700 });
   const info = lstatSync(dirPath);
   if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw new Error(`Private directory cannot be a symlink or non-directory: ${dirPath}`);
+    throw new UnsafeHostStateError("Private directory cannot be a symlink or non-directory");
   }
   const currentUid = typeof process.getuid === "function" ? process.getuid() : null;
   if ((currentUid !== null && info.uid !== currentUid) || !isOwnerOnlyDirectoryMode(info.mode)) {
-    throw new Error(`Node Host requires owner-only directory permissions: ${dirPath}`);
+    throw new UnsafeHostStateError("Node Host requires owner-only directory permissions");
   }
 }
 
@@ -177,10 +184,17 @@ export async function acquireFileLock(
   lockPath: string,
   options: { linuxHelperCommand?: string } = {},
 ): Promise<HeldFileLock> {
-  if (process.platform === "darwin" && !options.linuxHelperCommand) {
-    return acquireDarwinFlock(lockPath);
+  try {
+    if (process.platform === "darwin" && !options.linuxHelperCommand) {
+      return await acquireDarwinFlock(lockPath);
+    }
+    return await acquireLinuxFlock(lockPath, options.linuxHelperCommand);
+  } catch (error) {
+    if (error && typeof error === "object" && Reflect.get(error, "code") === "ELOOP") {
+      throw new UnsafeHostStateError("Host lock path cannot be a symlink");
+    }
+    throw error;
   }
-  return acquireLinuxFlock(lockPath, options.linuxHelperCommand);
 }
 
 function probeUnixSocketListening(socketPath: string): Promise<boolean> {
@@ -222,7 +236,7 @@ function probeUnixSocketListening(socketPath: string): Promise<boolean> {
  */
 export async function prepareUnixSocketEndpoint(socketPath: string): Promise<void> {
   if (!isAbsolute(socketPath)) {
-    throw new Error("Host socket path must be absolute");
+    throw new UnsafeHostStateError("Host socket path must be absolute");
   }
 
   let info: ReturnType<typeof lstatSync> | null = null;
@@ -236,12 +250,12 @@ export async function prepareUnixSocketEndpoint(socketPath: string): Promise<voi
   if (info === null) return;
 
   if (info.isSymbolicLink() || !info.isSocket()) {
-    throw new Error(`refusing to replace a non-socket path: ${socketPath}`);
+    throw new UnsafeHostStateError("refusing to replace a non-socket path");
   }
 
   const active = await probeUnixSocketListening(socketPath);
   if (active) {
-    throw new Error(`Node Host is already running at the socket: ${socketPath}`);
+    throw new UnsafeHostStateError("A Host process already owns the socket");
   }
   unlinkSync(socketPath);
 }

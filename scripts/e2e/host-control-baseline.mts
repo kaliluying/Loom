@@ -5,13 +5,13 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  PythonHostClient,
+  LocalHostClient,
   type HostEvent,
   type HostSession,
   type HostSnapshot,
-} from "../../apps/desktop/electron/main/python-host-client.ts";
+} from "../../apps/desktop/electron/main/local-host-client.ts";
 import {
-  resolveHostLauncher,
+  resolveNodeHostLauncher,
   type HostLauncher,
   type RunningHost,
 } from "./host-control-launcher.mts";
@@ -45,7 +45,7 @@ function hasGrpcCode(code: number): (error: unknown) => boolean {
 }
 
 /**
- * Unix domain socket proxy forwarding bytes between a production PythonHostClient and the Host.
+ * Unix domain socket proxy forwarding bytes between a production LocalHostClient and the Host.
  * Once armed after handshake, it forwards the next RPC request to the Host and drops the
  * first server-to-client response bytes while tearing down both sockets.
  */
@@ -141,7 +141,7 @@ export async function createResponseLossProxy(
 }
 
 function subscribeNextEvent(
-  client: PythonHostClient,
+  client: LocalHostClient,
   sessionId: string,
   afterRevision: number,
   expectedType?: string,
@@ -181,7 +181,7 @@ function subscribeNextEvent(
  * recovery, and unsupported ExecuteDesktopRpc behavior.
  */
 export async function runHostControlBaselineScenario(
-  launcher: HostLauncher = resolveHostLauncher(),
+  launcher: HostLauncher = resolveNodeHostLauncher(),
   scratchParent = tmpdir(),
 ): Promise<HostControlBaselineResult> {
   if (process.platform === "win32") {
@@ -193,9 +193,9 @@ export async function runHostControlBaselineScenario(
   let canonicalProject = project;
   let running: RunningHost | undefined;
   let proxy: ResponseLossProxy | undefined;
-  let proxyClient: PythonHostClient | undefined;
-  let unauthorizedClient: PythonHostClient | undefined;
-  let staleClient: PythonHostClient | undefined;
+  let proxyClient: LocalHostClient | undefined;
+  let unauthorizedClient: LocalHostClient | undefined;
+  let staleClient: LocalHostClient | undefined;
 
   try {
     await mkdir(project);
@@ -215,7 +215,7 @@ export async function runHostControlBaselineScenario(
 
     await assert.rejects(client.handshake("plugin"), hasGrpcCode(GRPC_STATUS.PERMISSION_DENIED));
 
-    unauthorizedClient = new PythonHostClient({
+    unauthorizedClient = new LocalHostClient({
       ...running.options,
       authToken: "0".repeat(64),
     });
@@ -229,7 +229,7 @@ export async function runHostControlBaselineScenario(
 
     // 2. Session creation, real transport response loss after commit, idempotent retry, conflict
     proxy = await createResponseLossProxy(running.options.socketPath, join(root, "p.sock"));
-    proxyClient = new PythonHostClient({
+    proxyClient = new LocalHostClient({
       socketPath: proxy.socketPath,
       authToken: running.options.authToken,
       protoPath: running.options.protoPath,
@@ -311,7 +311,7 @@ export async function runHostControlBaselineScenario(
     running = undefined;
 
     running = await launcher.start({ root });
-    staleClient = new PythonHostClient({
+    staleClient = new LocalHostClient({
       ...running.options,
       authToken: oldToken,
     });

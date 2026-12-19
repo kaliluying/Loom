@@ -2,8 +2,8 @@
 
 > Historical note: the recorded M1–M6 evidence below predates the Rust Host
 > retirement. Rust/host-core test references are historical evidence only; the
-> current local Host is Python Host and current regressions are covered by the
-> Python Host pytest suites and the active Desktop E2E scenarios.
+> current local Host is Node Local Host and current regressions are covered by the
+> Node Local Host Node Host tests and the active Desktop E2E scenarios.
 
 > Language: English (per ADR 0009).
 > Sign-off state: M1–M4 accepted 2026-07-25;

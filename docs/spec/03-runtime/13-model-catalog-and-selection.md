@@ -160,7 +160,7 @@ and remain selectable. Republishing a model restores its normal choices.
 Unconfigured missing discovered rows are pruned, and user-owned rows remain
 untouched. The settings service-model pane excludes unlisted and configured-only
 rows; the chosen pane retains bindings for editing. Changing the endpoint or
-wire format clears old discovery state. The Python Host checks the expected
+wire format clears old discovery state. The Node Local Host checks the expected
 saved endpoint and wire format when committing discovery results. Late responses
 for a previous endpoint or wire format leave the current cache intact. Failed,
 empty, explicitly paginated,

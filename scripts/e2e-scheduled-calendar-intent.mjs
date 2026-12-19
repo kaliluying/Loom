@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 
-const host = new PythonHost(resolvePythonHostExecutable(), await mkdtemp(join(tmpdir(), "pi-scheduled-calendar-")));
+const host = new LocalHost(resolveLocalHostExecutable(), await mkdtemp(join(tmpdir(), "pi-scheduled-calendar-")));
 
 try {
   await host.start();
@@ -31,7 +31,7 @@ try {
       (await host.call("scheduled.list")).tasks.find((task) => task.id === id).schedule,
       before.schedule,
     );
-    console.log(`PASS ${cadence}: Python Host persists calendar data across cadence updates and restart`);
+    console.log(`PASS ${cadence}: Node Host persists calendar data across cadence updates and restart`);
   }
 } finally {
   await host.stop();

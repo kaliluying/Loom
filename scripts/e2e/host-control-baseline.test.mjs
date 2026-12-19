@@ -14,16 +14,13 @@ import {
   runHostControlBaselineScenario,
 } from "./host-control-baseline.mts";
 import {
-  HOST_LAUNCHER_ENV,
-  createPythonHostLauncher,
-  parseLauncherArg,
-  resolveHostLauncher,
-  resolveHostLauncherName,
+  createNodeHostLauncher,
+  resolveNodeHostLauncher,
 } from "./host-control-launcher.mts";
 import {
   assertContractMatch,
   diffContractResponse,
-  extractPythonDesktopRpcMethods,
+  extractNodeDesktopRpcMethods,
   extractReachableDesktopRpcMethods,
   extractTypedRpcsFromProto,
   normalizeContractValue,
@@ -32,32 +29,10 @@ import {
 
 const repoRoot = resolve(import.meta.dirname, "../..");
 
-test("launcher selection resolves python by default and rejects unknown launchers", () => {
-  assert.equal(resolveHostLauncherName(undefined, {}), "python");
-  assert.equal(resolveHostLauncherName(undefined, { [HOST_LAUNCHER_ENV]: "python" }), "python");
-  assert.equal(parseLauncherArg(["--foo", "--launcher", "python"]), "python");
-  assert.equal(parseLauncherArg(["--launcher=python"]), "python");
-  assert.equal(parseLauncherArg(["--foo"]), undefined);
-
-  const pythonLauncher = resolveHostLauncher("python");
-  assert.equal(pythonLauncher.name, "python");
-  const nodeLauncher = resolveHostLauncher("node");
-  assert.equal(nodeLauncher.name, "node");
-
-  assert.throws(
-    () => resolveHostLauncher("unknown"),
-    (error) =>
-      error instanceof Error &&
-      error.message.includes("unknown") &&
-      error.message.includes("python") &&
-      error.message.includes("node"),
-  );
-});
-
-test("python launcher fails fast when process exits before emitting READY", async () => {
+test("Node Host launcher fails fast when process exits before emitting READY", async () => {
   const dir = await mkdtemp(join(tmpdir(), "hcb-ready-"));
   try {
-    const launcher = createPythonHostLauncher({ pythonBin: process.execPath });
+    const launcher = createNodeHostLauncher({ nodeBin: process.execPath });
     await assert.rejects(
       launcher.start({ root: dir, entrypoint: ["-e", "process.exit(2)"] }),
       /READY|exited during startup/,
@@ -67,25 +42,26 @@ test("python launcher fails fast when process exits before emitting READY", asyn
   }
 });
 
-test("HostControl coverage maps all typed RPCs and reachable ExecuteDesktopRpc methods and flags unmapped ops", async () => {
-  const [protoSource, bridgeSource, rpcPySource, capPySource, manifestRaw] = await Promise.all([
+test("HostControl coverage maps all typed RPCs and Node handlers and flags unmapped ops", async () => {
+  const [protoSource, bridgeSource, nodeSources, manifestRaw] = await Promise.all([
     readFile(resolve(repoRoot, "packages/host-protocol/proto/agent_host/v1/host.proto"), "utf8"),
-    readFile(resolve(repoRoot, "apps/desktop/electron/main/python-host-bridge.ts"), "utf8"),
-    readFile(resolve(repoRoot, "apps/python-host/pi_host/rpc.py"), "utf8"),
-    readFile(resolve(repoRoot, "apps/python-host/pi_host/capabilities.py"), "utf8"),
+    readFile(resolve(repoRoot, "apps/desktop/electron/main/local-host-bridge.ts"), "utf8"),
+    (await import("node:fs/promises")).readdir(resolve(repoRoot, "apps/node-host/src"), { withFileTypes: true })
+      .then((entries) => Promise.all(entries.filter((entry) => entry.isFile() && entry.name.endsWith(".ts")).map((entry) => readFile(resolve(repoRoot, "apps/node-host/src", entry.name), "utf8"))))
+      .then((sources) => sources.join("\n")),
     readFile(resolve(repoRoot, "scripts/e2e/host-control-coverage.json"), "utf8"),
   ]);
 
   const typedRpcs = extractTypedRpcsFromProto(protoSource);
   const desktopRpcMethods = extractReachableDesktopRpcMethods(bridgeSource);
-  const pythonHandledMethods = extractPythonDesktopRpcMethods(rpcPySource, capPySource);
+  const nodeHandledMethods = extractNodeDesktopRpcMethods(nodeSources);
   const manifest = JSON.parse(manifestRaw);
 
   assert.ok(typedRpcs.length > 0);
   assert.ok(desktopRpcMethods.length > 0);
-  assert.ok(pythonHandledMethods.length > 0);
+  assert.ok(nodeHandledMethods.length > 0);
   assert.deepEqual(
-    desktopRpcMethods.filter((method) => !pythonHandledMethods.includes(method)),
+    desktopRpcMethods.filter((method) => !nodeHandledMethods.includes(method)),
     ["network.configureSystemProxyRelay"],
   );
 
@@ -435,17 +411,10 @@ test("contract normalization preserves references and detects changed responses,
     },
   };
 
-  // Consolidated dual-Host verification: identical scenario on Python and Node against independent contract & parity diff.
-  const pythonActual = await runHostControlBaselineScenario(resolveHostLauncher("python"));
-  assert.equal(pythonActual.launcher, "python");
-  const normalizedPython = projectBaselineContract(pythonActual);
-  assertContractMatch(expectedSpec, normalizedPython, "Python Host baseline contract");
-
-  const nodeActual = await runHostControlBaselineScenario(resolveHostLauncher("node"));
+  const nodeActual = await runHostControlBaselineScenario(resolveNodeHostLauncher());
   assert.equal(nodeActual.launcher, "node");
   const normalizedNode = projectBaselineContract(nodeActual);
   assertContractMatch(expectedSpec, normalizedNode, "Node Host baseline contract");
-  assertContractMatch(normalizedPython, normalizedNode, "Python vs Node baseline parity");
 
   const driftedClone = structuredClone(normalizedNode);
   driftedClone.renamedSession.title = "drifted title";
@@ -508,7 +477,7 @@ test("benchmark stats helper computes median, p95, MiB conversions, and CLI flag
 
   const parsed = parseBenchArgs([
     "--launcher",
-    "python",
+    "node",
     "--cold-runs",
     "5",
     "--rpc-samples=50",
@@ -524,7 +493,7 @@ test("benchmark stats helper computes median, p95, MiB conversions, and CLI flag
     "/tmp/out.json",
   ]);
   assert.deepEqual(parsed, {
-    launcher: "python",
+    launcher: "node",
     coldRuns: 5,
     rpcSamples: 50,
     sqliteRuns: 3,

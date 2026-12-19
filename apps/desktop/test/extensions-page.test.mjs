@@ -173,7 +173,7 @@ test("skill import is one native file and physically targets the selected level"
   assert.match(handler, /path: picked\.filePaths\[0\]/);
   assert.match(handler, /currentHost\.call\("skills\.import"/);
   assert.match(settingsComponents.get("AgentSkillsPage.tsx"), /api\.importUserSkill\(/);
-  assert.match(hostCapabilitySources, /shutil\.copy2\(source, target\)/);
+  assert.match(hostCapabilitySources, /copyCapabilityTree\(source, safePath\)/);
 });
 
 test("MCP management reuses the modal and validates its locked id and transport branches", () => {
@@ -199,9 +199,8 @@ test("MCP management reuses the modal and validates its locked id and transport 
 });
 
 test("project records shadow global records before disabled records are filtered", () => {
-  assert.match(hostCapabilitySources, /merged\[record\["name"\]\.lower\(\)\] = record/);
-  assert.match(hostCapabilitySources, /item for item in merged\.values\(\) if _is_active_in_project\(item, project\)/);
-  assert.match(hostCapabilitySources, /def _is_active_in_project[\s\S]*?if not item\.get\("enabled"\):\s+return False/);
+  assert.match(hostCapabilitySources, /merged\.set\(item\.name\.toLowerCase\(\), item\)/);
+  assert.match(hostCapabilitySources, /filter\(\(item\) => isActiveInProject\(item as/);
 });
 
 test("subagents are global-only and use the agents root", () => {
@@ -215,7 +214,7 @@ test("subagents are global-only and use the agents root", () => {
   assert.match(helper, /level: "global"/);
   assert.match(page, /api\.subagentCatalog|fetchSubagentPageData/);
   assert.match(electronMainSrc, /IPC\.invoke\.subagentList/);
-  assert.match(hostCapabilitySources, /_capability_root\("global", "", "subagents"\)/);
+  assert.match(hostCapabilitySources, /join\(globalAgentsRoot\(\), "subagents"\)/);
 });
 
 test("capability implementation does not use legacy .pi capability roots", () => {
@@ -227,7 +226,7 @@ test("capability implementation does not use legacy .pi capability roots", () =>
     hostCapabilitySources,
   ].join("\n");
   assert.doesNotMatch(implementation, /\.pi\/(?:agents|skills|mcp)/);
-  assert.match(implementation, /Path\.home\(\) \/ "\.agents"/);
+  assert.match(implementation, /join\(homedir\(\), "\.agents"\)/);
   assert.match(implementation, /"skills"/);
   assert.match(implementation, /"servers"/);
   assert.match(implementation, /"subagents"/);

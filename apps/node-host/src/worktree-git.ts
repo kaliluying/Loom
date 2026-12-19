@@ -57,7 +57,7 @@ export class WorktreeError extends Error {
   }
 }
 
-/** Convert a `WorktreeError` to gRPC `FAILED_PRECONDITION` matching Python Host `ExecuteDesktopRpc`. */
+/** Convert a `WorktreeError` to gRPC `FAILED_PRECONDITION` matching legacy Host `ExecuteDesktopRpc`. */
 export function toWorktreeFailedPrecondition(error: unknown): never {
   if (error instanceof WorktreeError) {
     throw new FailedPreconditionError(`${error.code}: ${error.message}`);

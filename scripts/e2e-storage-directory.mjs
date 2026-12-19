@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, readFile, readlink, realpath, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readlink, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
 
 const root = resolve(repositoryRoot());
@@ -13,7 +13,7 @@ const artifactRoot = process.env.PI_STORAGE_E2E_ARTIFACTS ?? join(root, ".artifa
 await mkdir(artifactRoot, { recursive: true });
 const artifacts = await realpath(await mkdtemp(join(artifactRoot, "storage-directory-e2e-")));
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
-const pythonExecutable = resolvePythonHostExecutable();
+const nodeExecutable = resolveLocalHostExecutable();
 const electronBinary = resolveElectronBinary(root).electronBinary;
 const sourceRoot = process.env.PI_STORAGE_E2E_SOURCE_ROOT ?? artifacts;
 await mkdir(sourceRoot, { recursive: true });
@@ -39,18 +39,20 @@ const css = (await Promise.all(cssPaths.map(path => readFile(join(root, "apps/de
 await writeFile(join(artifacts, "index.html"), '<!doctype html><html data-platform="win32" data-theme="dark"><head><meta charset="utf-8"><style>' + css + '</style></head><body><div id="root"></div><script type="module" src="renderer.js"></script></body></html>');
 
 const main = join(artifacts, "main.mjs");
+await copyFile(join(root, "apps/desktop/out/main/node-host-relocation.js"), join(artifacts, "node-host-relocation.js"));
+await cp(join(root, "apps/desktop/out/main/chunks"), join(artifacts, "chunks"), { recursive: true });
 await build({ entryPoints: [join(root, "scripts/e2e/storage-directory-main.mjs")], outfile: main,
   bundle: true, platform: "node", format: "esm", external: ["electron", "original-fs"],
-  alias: { "@loom/i18n": join(root, "packages/i18n/src/index.ts"), "@loom/shared": join(root, "packages/shared/src/protocol.ts") },
+  alias: { "@loom/i18n": join(root, "packages/i18n/src/index.ts"), "@loom/shared": join(root, "packages/shared/src/index.ts") },
   plugins: [{ name: "fixture-host-location", setup(builder) {
     builder.onResolve({ filter: /host-process$/ }, () => ({ path: "host-location", namespace: "fixture" }));
-    builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export function resolvePythonHostExecutable() { return process.env.LOOM_PYTHON_HOST_BIN; }" }));
+    builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export function resolveLocalHostExecutable() { return process.execPath; }" }));
   } }],
 });
 
 async function launch(config, mode) {
   const result = join(config.directory, mode + ".json");
-  const env = { ...process.env, LOOM_PYTHON_HOST_BIN: pythonExecutable, PI_STORAGE_E2E_CONFIG: JSON.stringify({ ...config, mode, result, artifacts }) };
+  const env = { ...process.env, PI_STORAGE_E2E_CONFIG: JSON.stringify({ ...config, mode, result, artifacts }) };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electronBinary, [main], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
@@ -78,12 +80,13 @@ for (const name of ["first-install", "existing-profile"]) {
   const config = { directory, anchor: join(source, "browser"), data: join(source, "not initialized", "PI data"), target: join(directory, "new volume", "PI storage") };
   await mkdir(config.anchor);
   let sessionId;
-  const host = new PythonHost(pythonExecutable, config.data);
+  const host = new LocalHost(nodeExecutable, config.data);
   try {
     if (name === "existing-profile") {
       await host.start();
       const { session } = await host.call("session.create", { title: "Conversation survives storage migration" });
       sessionId = session.id;
+      const { turnId } = await host.call("session.beginTurn", { sessionId, owner: "storage-directory-e2e" });
       await host.call("settings.set", { language: "zh-CN", theme: "light", enterToSend: false });
       const project = join(config.data, "projects", "saved project");
       await mkdir(project, { recursive: true });
@@ -91,7 +94,7 @@ for (const name of ["first-install", "existing-profile"]) {
       await host.call("project.memory.set", { path: project, content: "Keep project instructions after moving drives" });
       const attachment = join(config.data, "attachments", "迁移 attachment.txt");
       await mkdir(dirname(attachment), { recursive: true }); await writeFile(attachment, "retained attachment");
-      await host.call("session.appendMessage", { sessionId, message: { id: "storage-fixture-message", role: "user", content: "Keep my conversation", createdAt: new Date().toISOString(), attachments: [{ kind: "file", name: "migration.txt", ref: attachment, mimeType: "text/plain" }] } });
+      await host.call("session.appendMessage", { sessionId, turnId, message: { id: "storage-fixture-message", role: "user", content: "Keep my conversation", createdAt: new Date().toISOString(), attachments: [{ kind: "file", name: "migration.txt", ref: attachment, mimeType: "text/plain" }] } });
       await stopHost(host);
       const resources = join(config.data, "scratch", "packaged-app", "resources");
       await mkdir(resources, { recursive: true });
@@ -112,7 +115,7 @@ for (const name of ["first-install", "existing-profile"]) {
     const reopened = await launch(config, "inspect");
     assert.equal(reopened.sessionData, join(config.target, "browser"));
     assert.equal(reopened.browserState, "browser state survives restart");
-    const nextHost = new PythonHost(pythonExecutable, pointer.roots.data);
+    const nextHost = new LocalHost(nodeExecutable, pointer.roots.data);
     try {
       await nextHost.start();
       if (sessionId) {
@@ -141,16 +144,17 @@ for (const name of ["first-install", "existing-profile"]) {
   const config = { directory, anchor: join(directory, "installation"), data: join(directory, "already-removed-data") };
   const active = { data: join(directory, "active-data"), browser: join(directory, "active-browser") };
   await mkdir(config.anchor); await mkdir(active.browser);
-  const host = new PythonHost(pythonExecutable, active.data);
+  const host = new LocalHost(nodeExecutable, active.data);
   let sessionId;
   try {
     await host.start();
     const { session } = await host.call("session.create", { title: "History survives backup cleanup" });
     sessionId = session.id;
+    const { turnId } = await host.call("session.beginTurn", { sessionId, owner: "storage-backup-e2e" });
     await mkdir(join(active.data, "attachments"));
     const attachment = join(active.data, "attachments", "retained.txt");
     await writeFile(attachment, "current attachment");
-    await host.call("session.appendMessage", { sessionId, message: { id: "backup-cleanup-fixture", role: "user", content: "Current history stays available", createdAt: new Date().toISOString(), attachments: [{ kind: "file", name: "retained.txt", ref: attachment, mimeType: "text/plain" }] } });
+    await host.call("session.appendMessage", { sessionId, turnId, message: { id: "backup-cleanup-fixture", role: "user", content: "Current history stays available", createdAt: new Date().toISOString(), attachments: [{ kind: "file", name: "retained.txt", ref: attachment, mimeType: "text/plain" }] } });
     await stopHost(host);
   } finally { await host.stop(); }
   const preferenceFile = join(config.anchor, "storage-location.json");
@@ -167,7 +171,7 @@ for (const name of ["first-install", "existing-profile"]) {
   assert.equal(reopened.backupControlRemoved, true);
   assert.equal(reopened.sessionData, active.browser);
   assert.equal(reopened.browserState, "browser state survives restart");
-  const nextHost = new PythonHost(pythonExecutable, active.data);
+  const nextHost = new LocalHost(nodeExecutable, active.data);
   try {
     await nextHost.start();
     const { session } = await nextHost.call("session.get", { id: sessionId });
@@ -177,5 +181,5 @@ for (const name of ["first-install", "existing-profile"]) {
   } finally { await nextHost.stop(); }
   checks.push({ name: "backup-cleanup-with-installation-lock", passed: true, directory });
 }
-await writeFile(join(artifacts, "result.json"), JSON.stringify({ checks, pythonExecutable, artifacts }, null, 2));
-console.log(JSON.stringify({ checks, pythonExecutable, artifacts }, null, 2));
+await writeFile(join(artifacts, "result.json"), JSON.stringify({ checks, nodeExecutable, artifacts }, null, 2));
+console.log(JSON.stringify({ checks, nodeExecutable, artifacts }, null, 2));

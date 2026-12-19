@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
-import { startNodeHostServer } from "./runtime.js";
+import { startNodeHostServer, UnsafeHostProfileError } from "./runtime.js";
 import {
   applyNodeHostNetworkProxy,
   type NodeHostNetworkProxyConfig,
@@ -200,12 +200,20 @@ export async function runNodeHostCli(argv: string[]): Promise<void> {
     applyNodeHostNetworkProxy(bootstrap.networkProxy);
   }
 
-  const host = await startNodeHostServer({
-    socketPath,
-    dbPath,
-    authToken: bootstrap.authToken,
-    protoPath,
-  });
+  let host: Awaited<ReturnType<typeof startNodeHostServer>>;
+  try {
+    host = await startNodeHostServer({
+      socketPath,
+      dbPath,
+      authToken: bootstrap.authToken,
+      protoPath,
+    });
+  } catch (error) {
+    if (error instanceof UnsafeHostProfileError) {
+      parentPort?.postMessage({ type: "startup-error", code: "unsafe-profile" });
+    }
+    throw error;
+  }
 
   let shuttingDown = false;
   const shutdown = async () => {

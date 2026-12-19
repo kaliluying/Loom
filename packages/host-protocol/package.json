@@ -2,6 +2,6 @@
   "name": "@loom/host-protocol",
   "version": "0.1.0",
   "private": true,
-  "description": "Cross-language Protobuf contracts for the local Python Host",
+  "description": "Protobuf contracts for the local Node Host",
   "files": ["proto"]
 }

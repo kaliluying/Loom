@@ -5,8 +5,7 @@
  * E2E-SESSION-list-refresh-keeps-desktop-responsive against 800 synthetic
  * sessions (BOOT_PROBE emitted by electron/main/bootstrap/startup.ts).
  *
- * Prereqs: `pnpm --filter @loom/desktop build` and the Python Host
- * package/runtime (LOOM_PYTHON_HOST_BIN can override its interpreter).
+ * Prereq: `pnpm --filter @loom/desktop build`.
  */
 import { spawn } from "node:child_process";
 import { rmSync, existsSync, mkdirSync, readFileSync } from "node:fs";

@@ -114,7 +114,7 @@ message HealthRequest {}
 
 // Compatibility surface for desktop operations that are not yet worth a
 // dedicated protobuf message. The method name and payload are still validated
-// by the Python Host; this is not a generic unauthenticated escape hatch.
+// by the Node Host; this is not a generic unauthenticated escape hatch.
 message DesktopRpcRequest {
   string method = 1;
   string params_json = 2;

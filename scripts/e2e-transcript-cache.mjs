@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PythonHost, resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "./e2e/host.mjs";
 
 const temp = await mkdtemp(join(tmpdir(), "pi-transcript-layout-"));
 const dataDir = join(temp, "data");
 const workspace = join(temp, "workspace");
-const host = new PythonHost(resolvePythonHostExecutable(), dataDir, {
+const host = new LocalHost(resolveLocalHostExecutable(), dataDir, {
   env: {
     OPENAI_API_KEY: "",
     ANTHROPIC_API_KEY: "",

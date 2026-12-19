@@ -568,7 +568,7 @@ export function createPluginServices({
   /**
    * Activation scopes for the loaded plugins, keyed by plugin id.
    *
-   * Python Host is the source of truth; this cache exists because scope has to be
+   * Local Host is the source of truth; this cache exists because scope has to be
    * consulted on every session assembly and every tool dispatch, which are hot
    * paths that must not wait on an RPC round trip. It is refreshed whenever the
    * plugin list is read.
@@ -576,7 +576,7 @@ export function createPluginServices({
   const pluginScopes = new Map<string, ActivationScope>();
   /**
    * Project path per live session, so a tool dispatch can be scope-checked
-   * without asking the Python Host which project the session belongs to. Two windows
+   * without asking the Local Host which project the session belongs to. Two windows
    * can hold sessions on different projects, so this cannot be a single value.
    */
   const sessionProjects = new Map<string, string | null>();

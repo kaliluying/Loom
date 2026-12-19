@@ -207,7 +207,7 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/gen-ui",
       to: "gen-ui",
     },
-    // Bundled first-party plugins, for the same reason: the Python Host reads their
+    // Bundled first-party plugins, for the same reason: the Local Host reads their
     // manifests from disk and the views are loaded as file:// pages (ADR 0105).
     {
       from: "resources/plugins",
@@ -219,6 +219,29 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
     },
   ]);
   assert.doesNotMatch(JSON.stringify(packageJson.build), /node-pty/);
+});
+
+test("desktop packaging ships Node Host protocol and utility entry without Python runtime", async () => {
+  const rootPackageJson = JSON.parse(
+    await readFile(new URL("../../../package.json", import.meta.url), "utf8"),
+  );
+  assert.equal(rootPackageJson.scripts["test:e2e"], "pnpm test:e2e:node-host-electron");
+  assert.equal(rootPackageJson.scripts["test:local-host"], undefined);
+  assert.equal(rootPackageJson.scripts["lint:local-host"], undefined);
+  assert.equal(rootPackageJson.scripts["typecheck:local-host"], undefined);
+  assert.ok(packageJson.build.files.includes("out/**/*"));
+  assert.deepEqual(
+    packageJson.build.extraResources.find((resource) => resource.to === "host-protocol"),
+    { from: "../../packages/host-protocol/proto", to: "host-protocol" },
+  );
+  assert.ok(
+    viteConfigSource.includes(
+      '"node-host-process": resolve(__dirname, "electron/main/node-host-entry.ts")',
+    ),
+  );
+  assert.doesNotMatch(JSON.stringify(packageJson.build), /local-host|dist-bundle-(?:mac|linux)/);
+  assert.doesNotMatch(JSON.stringify(packageJson.scripts), /bundle:local-host/);
+  assert.doesNotMatch(rootPackageJson.scripts["test:e2e"], /local-host/);
 });
 
 test("macOS targets follow the native architecture selected by the runner", () => {

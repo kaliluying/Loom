@@ -56,7 +56,7 @@ describe("host ports", () => {
     expect(await createHostSessionPort(() => null).get("s1")).toBeNull();
   });
 
-  it("round-trips queue records through the Python Host RPC shape", async () => {
+it("round-trips queue records through the Local Host RPC shape", async () => {
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const store = createHostQueueStore(() => ({
       async call<T>(method: string, params: Record<string, unknown> = {}) {
@@ -105,7 +105,7 @@ describe("host ports", () => {
   it("propagates a missing pending-permissions capability to the caller", async () => {
     const host = {
       async call<T>(): Promise<T> {
-        throw Object.assign(new Error("desktop RPC is not implemented on Python Host: permissions.pending"), {
+        throw Object.assign(new Error("desktop RPC is not implemented on Local Host: permissions.pending"), {
           errorCode: "CAPABILITY_UNAVAILABLE",
         });
       },

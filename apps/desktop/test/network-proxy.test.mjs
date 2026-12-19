@@ -14,11 +14,10 @@ const nodeProxy = await readFile(
   new URL("../../../packages/agent-runtime/src/node-proxy.ts", import.meta.url),
   "utf8",
 );
-const pythonPluginHost = await readFile(
-  new URL("../../python-host/pi_host/plugins.py", import.meta.url),
+const nodePluginMarket = await readFile(
+  new URL("../../node-host/src/plugin-market.ts", import.meta.url),
   "utf8",
 );
-
 test("Electron main applies Chromium proxy and net.fetch", () => {
   assert.match(electronProxy, /ses\.setProxy\(config\)/);
   assert.match(electronProxy, /net\.fetch\.bind\(net\)/);
@@ -37,7 +36,7 @@ test("sidecar reconfigures undici without a restart", () => {
   assert.match(nodeProxy, /setGlobalDispatcher/);
 });
 
-test("Python marketplace downloads use the standard proxy-aware URL opener", () => {
-  assert.match(pythonPluginHost, /urllib\.request\.build_opener/);
-  assert.match(pythonPluginHost, /class _NoRedirect/);
+test("Node marketplace downloads use the standard proxy-aware fetch boundary", () => {
+  assert.match(nodePluginMarket, /fetch\(url, \{ redirect: "manual"/);
+  assert.match(nodePluginMarket, /response\.headers\.get\("location"\)/);
 });

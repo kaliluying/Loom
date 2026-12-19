@@ -212,7 +212,7 @@ function migrateV1ProjectGroups(db: DatabaseSync): void {
 
 /**
  * Upgrade a validated pre-v21 database in place to SQLite v21 inside one transaction.
- * Mirrors `apps/python-host/pi_host/store.py` lines 148-230 while dropping retired migration tables.
+ * Mirrors `legacy store` lines 148-230 while dropping retired migration tables.
  */
 export function migrateDatabaseToV21(db: DatabaseSync, fromVersion: number): void {
   db.exec("BEGIN IMMEDIATE");

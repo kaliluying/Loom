@@ -245,7 +245,7 @@ const PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS = 1_500;
 const PLUGIN_DISPOSE_ALL_TIMEOUT_MS = 3_000;
 /** Command palette invocations are user-facing; fail fast. */
 const PLUGIN_COMMAND_TIMEOUT_MS = 30_000;
-/** Kept under the Python Host's 120s tool budget so the plugin-side error wins. */
+/** Kept under the Local Host's 120s tool budget so the plugin-side error wins. */
 const PLUGIN_TOOL_TIMEOUT_MS = 110_000;
 /** User-invoked Composer transforms share the bounded plugin tool budget. */
 const PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS = PLUGIN_TOOL_TIMEOUT_MS;

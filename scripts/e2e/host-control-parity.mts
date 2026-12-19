@@ -4,11 +4,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PythonHostClient } from "../../apps/desktop/electron/main/python-host-client.ts";
-import {
-  resolveHostLauncher,
-  type HostLauncher,
-} from "./host-control-launcher.mts";
+import type { LocalHostClient } from "../../apps/desktop/electron/main/local-host-client.ts";
+import { resolveNodeHostLauncher, type HostLauncher } from "./host-control-launcher.mts";
 
 export type HostControlParityResult = {
   launcher: string;
@@ -34,7 +31,7 @@ export type HostControlParityResult = {
   };
 };
 
-async function openAndCancelNotificationStream(client: PythonHostClient): Promise<boolean> {
+async function openAndCancelNotificationStream(client: LocalHostClient): Promise<boolean> {
   const stream = client.subscribeNotifications();
   await new Promise<void>((resolveOpen, rejectOpen) => {
     const timer = setTimeout(() => rejectOpen(new Error("notification stream metadata timeout")), 5_000);
@@ -74,7 +71,7 @@ function stable(value: unknown): unknown {
 }
 
 export async function runHostControlParityScenario(
-  launcher: HostLauncher = resolveHostLauncher(),
+  launcher: HostLauncher = resolveNodeHostLauncher(),
   scratchParent = tmpdir(),
 ): Promise<HostControlParityResult> {
   const root = await mkdtemp(join(scratchParent, "hcp-"));

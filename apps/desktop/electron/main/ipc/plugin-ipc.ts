@@ -486,6 +486,6 @@ export function registerPluginIpc({
   );
 
   // --- MCP servers the user owns -------------------------------------------
-  // Python Host persists and validates; this side owns the connections, so every
+  // Local Host persists and validates; this side owns the connections, so every
   // mutation is followed by a refresh that drops stale ones.
 }

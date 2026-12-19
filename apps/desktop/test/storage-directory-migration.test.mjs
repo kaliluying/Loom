@@ -70,7 +70,7 @@ test("first-install validation handles several missing source ancestors", async 
   await assert.rejects(stat(join(value.directory, "not initialized")), { code: "ENOENT" });
 });
 
-test("current Python Host data migrates to a newly selected destination without changing originals", async () => {
+test("current Local Host data migrates to a newly selected destination without changing originals", async () => {
   const { source, target } = await fixture();
   await mkdir(join(source.data, "python-host", "secrets"), { recursive: true });
   await writeFile(join(source.data, "python-host", "host.sqlite"), "existing database");

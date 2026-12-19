@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/06-release-runbook) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前发布边界：** 仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。桌面包默认捆绑 Python Host，同时依据 ADR 0349 内置可选 Node Local Host `utilityProcess` 入口；Rust Host 已彻底退役。
+> **当前 Host 边界（ADR 0351）：** Node Local Host 是唯一随包交付的 Host。CI 与发布包不含 Python Host runtime、launcher、fallback 或 parity lane。现有用户数据库路径 `python-host/host.sqlite` 保持不变，由 Node 原地打开。仅发布 macOS arm64/x64 与 Linux x64/arm64 Desktop 包；本地 Windows Desktop 路径不支持。
 
 > 范围：macOS arm64、Intel x64 和 Linux x64 及 arm64 的 D126/D285/D603 标记工件，
 > 包括 Linux 系统 Electron ASAR 资产；
@@ -44,8 +44,7 @@ Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
 2. 本地签名通道的环境变量：
    - `MAC_SIGNING_IDENTITY` — 裸通用名 `XingYu Liu (DUV63RKYTW)`；electron-builder 拒绝保留 `Developer ID Application:` 前缀的名称，脚本会自动去掉该前缀
    - `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` — 公证所必需（`APPLE_TEAM_ID` 必须为 `DUV63RKYTW`）
-3. 安装 Python/uv 和 pnpm 工作区。捆绑的 Python Host 必须针对本机运行器构建：
-   Apple Silicon 使用 arm64，Intel 使用 x86_64。
+3. 安装 Node/pnpm 工作区。Node Host utility 入口随 Desktop 应用针对本机运行器构建。
 
 ## 3. 构建内容
 
@@ -57,12 +56,12 @@ Electron 43+ 上的首次 `pnpm dev` 会按需下载 Electron 二进制文件
   Chromium 主进程与 `ELECTRON_RUN_AS_NODE` 的 agent sidecar；否则主进程的
   Test Provider 能过，但 sidecar 走局域网请求会以 `EHOSTUNREACH` 失败
   （issue #573）。
-- `Resources/python-host/` — 捆绑的默认 Python Host 运行时和包。本地 Desktop 持久化默认通过该已认证的 gRPC 服务运行。
+- `Resources/app.asar` — Electron Main、preload 与 Node Local Host utility 入口。Node Host 通过已认证的本地 gRPC 独占持久化。
 - `Resources/agent-runtime/` — 捆绑的 sidecar，执行
   `ELECTRON_RUN_AS_NODE=1`（未发货单独的 Node）。
 - `Resources/licenses/` — 通知必须在以下情况下保持可分发：
   相应依赖项的仅构建源树被修剪。
-- `Resources/app.asar` — Electron Main、preload、依据 ADR 0349 可选启用的 Node Local Host `utilityProcess` 入口、渲染器输出以及仅
+- `Resources/app.asar` — Electron Main、preload、依据 ADR 0351 运行的 Node Local Host `utilityProcess` 入口、渲染器输出以及仅
   运行时解析的生产模块。 Renderer 库已存在
   在 Vite 输出中，并且不会再次复制为原始包树。
 - Chromium 语言环境包适用于英语、简体中文、繁体中文和土耳其语。产品目录
@@ -161,7 +160,7 @@ scripts/release-macos.sh
 工件落在 `apps/desktop/release/`（DMG + ZIP + 块图）中。
 
 `scripts/release-macos.sh` 默认使用主机架构，也接受 `MAC_ARCH=arm64` 或
-`MAC_ARCH=x64`，但该值必须与主机匹配，以保持捆绑 Python Host 和 Electron 软件包的架构一致。
+`MAC_ARCH=x64`，但该值必须与主机匹配，以保持 Electron 软件包与本机运行器架构一致。
 
 ### 4.3 GitHub 标签和手动工作流程
 
@@ -170,13 +169,13 @@ GitHub Release 工作流程启动所有本机平台运行程序，无需
 结账后、打包前立即匹配 `apps/desktop/package.json`
 输入已准备好。
 
-在每个平台上，发布准备步骤都会与 pnpm 安装和本机依赖项重建并行准备捆绑的 Python Host。它然后仅构建由 `@pi-desktop/desktop^...` 选择的工作区依赖项，如果该依赖项选择意外为空则失败。平台 `dist:*` 命令仍负责捆绑代理运行时，验证 Python Host 包，构建一次桌面应用程序并调用 electron-builder。
+在每个平台上，发布准备步骤安装 pnpm 依赖并重建本机依赖。它然后仅构建由 `@pi-desktop/desktop^...` 选择的工作区依赖项，如果该依赖项选择意外为空则失败。平台 `dist:*` 命令仍负责捆绑代理运行时，构建一次桌面应用程序并调用 electron-builder。
 
 **macOS 默认发布策略：** GitHub tag 发布会在上传前对 macOS DMG/ZIP 做 Developer ID 签名、公证、装订和 Gatekeeper 校验（D450 / ADR 0289）。缺少签名或公证密钥则作业失败。`workflow_dispatch` 仅可把 `sign_macos: false` 用于未签名调试产物，不得用于 GitHub Release 标签。本地 `scripts/release-macos.sh` 仍是明确的本地签名通道；未配置证书时 `pnpm dist:mac` 保持未签名（D078）。
 
 macOS 矩阵使用 arm64 的 `macos-15` 和 Intel x64 的
 `macos-15-intel`。每个作业验证 `uname -m`，向 electron-builder 传入匹配
-的 `--arm64` 或 `--x64`，并在同一本机运行器上验证 Python Host 包。
+的 `--arm64` 或 `--x64`，并在同一本机运行器上构建 Desktop 包。
 
 共享的 electron-builder 配置在 macOS 平台级别为 ZIP 应用带架构后缀的命名模板，
 并在 DMG 目标级别覆盖该模板。两个公开架构都会明确可见：arm64 通道发布
@@ -192,7 +191,7 @@ macOS ZIP 在安装包根目录包含 `PI-Desktop.app`。DMG 和 ZIP 都不附�
 启动命令助手，本地与未签名调试构建也一样。标签发布工件仍会签名并公证；未签名通道
 仅用于调试，不代表已通过 Gatekeeper 验证。
 
-标签构建和 `sign_macos: true`（手动运行的默认值）仅从 GitHub Actions 密钥接收 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`，通过 `CSC_NAME=XingYu Liu (DUV63RKYTW)`（裸通用名——electron-builder 拒绝 `Developer ID Application:` 前缀）固定证书，强制代码签名与 `notarytool` 公证 `PI-Desktop.app`。随后 DMG 会由 `scripts/notarize-and-staple-macos-release-dmg.sh` 单独提交到同一个服务，只有返回 `Accepted` 才允许装订票据。之后验证身份、代码签名完整性（含捆绑的 Python Host 资源）、Gatekeeper `Notarized Developer ID` 以及两份已装订票据，再进行任何工件上传。
+标签构建和 `sign_macos: true`（手动运行的默认值）仅从 GitHub Actions 密钥接收 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`，通过 `CSC_NAME=XingYu Liu (DUV63RKYTW)`（裸通用名——electron-builder 拒绝 `Developer ID Application:` 前缀）固定证书，强制代码签名与 `notarytool` 公证 `PI-Desktop.app`。随后 DMG 会由 `scripts/notarize-and-staple-macos-release-dmg.sh` 单独提交到同一个服务，只有返回 `Accepted` 才允许装订票据。之后验证身份、代码签名完整性（含 Node Host utility 入口）、Gatekeeper `Notarized Developer ID` 以及两份已装订票据，再进行任何工件上传。
 
 对于 app 票据，当设置 `PI_STAPLER_MAX_ATTEMPTS` 时，签名看门狗会注入临时 `xcrun` shim。它只重试确切的 `stapler staple` 操作，最多总计六次、间隔 10 秒；`notarytool` 和其他 `xcrun` 命令会原样透传。electron-notarize 仅会在 Apple 接受 app 提交后调用该命令。DMG 脚本会在其单独提交被接受后执行自己的有界重试。任一重试耗尽都会让作业失败；工件验证仍要求 app 和 DMG 都包含有效的装订票据。
 
@@ -337,8 +336,7 @@ framework/runtime、区域设置和未打包的本机大小。将它们与
 
 包裹库存必须确认：
 
-- 正好一个 `Resources/agent-runtime/sidecar.js` 和一个捆绑的
-  `Resources/python-host/` Python Host 树
+- 正好一个 `Resources/agent-runtime/sidecar.js` 和 `Resources/app.asar` 中的 Node Host utility 入口
 - 没有原始渲染器包，例如 Mermaid、Shiki、React、KaTeX 或 Lucide
   封装后的 `node_modules`
 - 无依赖性 `*.map`、测试、示例、声明或第二个代理运行时
@@ -365,7 +363,7 @@ Electron 目标布局。
 | `Resources/app.asar.unpacked` 本机负载 | 137,336 | 0.1 |
 | 历史英语和简体中文 Chromium 语言环境包基线 | 1,033,673 | 1.0 |
 | Agent sidecar | 3,258,983 | 3.1 |
-| Python Host | 每个发布包单独测量 | — |
+| Node Local Host | 位于 `Resources/app.asar` | — |
 
 优化前解压的常规文件总数为 559,355,716 字节
 (533.4 MiB)。审计后的包小了 307,630,906 字节，减少了 55.0%
@@ -445,7 +443,7 @@ project/Temporary 使用消息加会话图标创建控件。
 ## 6. 本机运行器发布包
 
 该存储库为每个发布目标公开本机运行器构建命令。
-每个打包命令捆绑 Python Host、代理运行时和 Electron 应用程序。标签工作流程发布这些安装包。在该目标操作系统上运行目标命令：
+每个打包命令捆绑 Node Host utility 入口、代理运行时和 Electron 应用程序。标签工作流程发布这些安装包。在该目标操作系统上运行目标命令：
 
 ```text
 macOS Apple Silicon: pnpm --filter @pi-desktop/desktop run dist:mac -- --arm64
@@ -453,7 +451,7 @@ macOS Intel:         pnpm --filter @pi-desktop/desktop run dist:mac -- --x64
 Linux:   pnpm --filter @pi-desktop/desktop dist:linux -- --x64|--arm64
 ```
 
-macOS 和 Linux 软件包包括按本机架构构建的 `python-host/`。签名、回滚和安装程序升级资质仍保持发布硬化工作；发布本身已在 D126/D285/D603 下启用。
+macOS 和 Linux 软件包在 `Resources/app.asar` 中包含 Node Host utility 入口。用户数据仍位于旧路径 `python-host/host.sqlite` 并由 Node 原地打开。签名、回滚和安装程序升级资质仍保持发布硬化工作；发布本身已在 D126/D285/D603 下启用。
 
 Native-runner 输出矩阵：
 
@@ -491,7 +489,7 @@ electron PI-Desktop-<version>-linux-<arch>.asar
 
 - 更新桌面应用需手动安装新版本的安装包。
 - Linux x64 和 arm64 包在 Ubuntu 22.04 上构建（本机 `ubuntu-22.04` 和
-  `ubuntu-22.04-arm` 运行器）。打包的 Python Host 运行时需要 glibc 2.35
+  `ubuntu-22.04-arm` 运行器）。打包的 Linux 应用需要 glibc 2.35
   或更高版本（Ubuntu 22.04、Debian 12、Fedora 36+）；低于此版本时，启动流程会在
   Host 启动前拒绝运行。
 - Linux arm64 的麦克风采集仅在 Raspberry Pi 板卡上可用：

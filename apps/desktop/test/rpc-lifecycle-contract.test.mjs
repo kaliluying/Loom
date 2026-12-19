@@ -11,8 +11,8 @@ const runtimeSidecarSource = await readFile(
   new URL("../electron/main/runtime/sidecar.ts", import.meta.url),
   "utf8",
 );
-const pythonHostProcessSource = await readFile(
-  new URL("../electron/main/python-host-process.ts", import.meta.url),
+const localHostProcessSource = await readFile(
+  new URL("../electron/main/node-host-process.ts", import.meta.url),
   "utf8",
 );
 const mainSource = await readMainSource();
@@ -86,14 +86,14 @@ test("tool diagnostics emit one bounded outcome instead of start/end spam", () =
   assert.doesNotMatch(runtimeSidecarSource, /logger\.app\([\s\S]*?"tool end"/);
 });
 
-test("Python Host starts with bootstrap authentication and bounded child shutdown", () => {
-  assert.match(pythonHostProcessSource, /child\.stdin\.write\(`\$\{authToken\}\\n`\)/);
-  assert.match(pythonHostProcessSource, /client\.handshake\("electron-main", "loom-python-host"\)/);
-  const disposeSource = pythonHostProcessSource.slice(pythonHostProcessSource.indexOf("async dispose()"));
-  assert.match(disposeSource, /child\.kill\("SIGTERM"\)/);
-  assert.match(disposeSource, /waitForExit\(child, 2_000\)/);
-  assert.match(disposeSource, /child\.kill\("SIGKILL"\)/);
-  assert.match(disposeSource, /waitForExit\(child, 500\)/);
+test("Local Host starts with bootstrap authentication and bounded child shutdown", () => {
+  assert.match(localHostProcessSource, /type: "bootstrap",\s*authToken/);
+  assert.match(localHostProcessSource, /client\.handshake\("electron-main", "loom-node-host"\)/);
+  const disposeSource = localHostProcessSource.slice(localHostProcessSource.indexOf("async dispose()"));
+  assert.match(disposeSource, /child\.postMessage\(\{ type: "shutdown" \}\)/);
+  assert.match(disposeSource, /waitForChildExit[\s\S]*?2_000/);
+  assert.match(disposeSource, /process\.kill\(pid, "SIGKILL"\)/);
+  assert.match(disposeSource, /waitForChildExit[\s\S]*?500/);
 });
 
 test("Bash execution remains bounded while permission transport has no deadline", () => {

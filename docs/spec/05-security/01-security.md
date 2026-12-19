@@ -92,11 +92,11 @@ storage, Target and network-interception methods remain denied.
 
 ## 3. Secrets
 
-- Keys are stored by Python Host in its owner-only encrypted secret store
+- Keys are stored by Node Local Host in its owner-only encrypted secret store
   (see [14-secrets-storage](../03-runtime/14-secrets-storage.md))
 - UI shows configured/not-configured only; never echoes key material
 - Logs must never contain secrets: Logger redaction (key-name patterns +
-  `sk-`-style token pattern) in Electron main and redacted Python Host audit
+  `sk-`-style token pattern) in Electron main and redacted Node Local Host audit
   records
   audit writes; verified by the no-secret-leak smoke check
 - Error messages must not echo full keys
@@ -106,11 +106,11 @@ storage, Target and network-interception methods remain denied.
 - File tools are restricted to the project root by default; an explicit path
   outside the session workspace and scratch roots requires the host permission
   decision described in `03-runtime/03-tools-and-permissions.md`
-- Path normalization + root boundary checks are enforced by Python Host
+- Path normalization + root boundary checks are enforced by Node Local Host
 - Symlink targets outside the root are rejected when detectable unless the
   explicit path was approved by the host permission layer
 
-Plan is not itself the workspace security boundary. Python Host resolves the
+Plan is not itself the workspace security boundary. Node Local Host resolves the
 durable session mode for every `tools.execute` call and applies the Plan matrix
 before permission modes, grants, plugin risk, or renderer/sidecar state. Plan
 denies Write/Edit/plugin/unknown tools, while BrowserPreview is the explicit
@@ -119,13 +119,13 @@ CDP plugin tools stay denied in Plan). Bash remains available in Plan: Ask and
 Accept edits prompt, and Auto runs without confirmation and may mutate the
 workspace or scratch directory. The UI must state this tradeoff. `SubmitPlan`
 preserves exact Markdown bytes in a new unique `<workspaceRoot>/.pi/plan/*.md`
-file through Python Host, validates the in-root artifact path, computes SHA-256
+file through Node Local Host, validates the in-root artifact path, computes SHA-256
 and byte size, and only then creates the `plan_approvals` record with
 structured title/question fields. Renderer and sidecar state cannot write or
 replace an artifact.
 
 Tools from user-configured MCP servers (`mcp_<serverId>_<tool>`) are never
-low-risk by default: Python Host classifies them `medium` and ignores any risk
+low-risk by default: Node Local Host classifies them `medium` and ignores any risk
 level the MCP server declares for itself. `ask` and `accept-edits` require
 approval (an `allow-session` grant covers the same tool name for the rest of
 that session, in memory only), `auto` auto-allows, and Plan/Goal still deny
@@ -193,7 +193,7 @@ transport. Existing encrypted credentials and backups remain stored in place.
 
 - Bash requires confirmation by default (risk-tiered permission cards); in
   either Agent or Plan, explicit Auto may run it without confirmation
-- The Bash protocol name remains stable, but Python Host selects a catalog shell
+- The Bash protocol name remains stable, but Node Local Host selects a catalog shell
   (`windows-powershell`, `windows-pwsh`, `cmd`, `git-bash`, or `bash`) from persisted
   `defaultCommandShell` where supported by the platform. Settings writes reject
   unavailable/wrong-platform IDs. If a persisted choice later becomes
@@ -213,7 +213,7 @@ transport. Existing encrypted credentials and backups remain stored in place.
 
 ## 6. Supply chain
 
-- Dependency versions locked via `pnpm-lock.yaml` and `apps/python-host/uv.lock`
+- Dependency versions locked via `pnpm-lock.yaml` and `apps/node-host/uv.lock`
   to the repo; upgrades are explicit commits
 - Prefer official pi packages
 - Marketplace package installation is remote-capable. Current SHA-256 checks
@@ -271,14 +271,14 @@ remote clients. `confirm: true` does not ask the visible desktop for approval.
 
 ## 9. Host process attack surface
 
-- Python Host serves authenticated gRPC over a private Unix-domain socket to
+- Node Local Host serves authenticated gRPC over a private Unix-domain socket to
   Electron Main; it binds no network ports
 - The agent sidecar reaches host services only through the main-process
   proxy (`host.proxy`), which enforces a **method allowlist**
   (`tools.execute`, `tools.list`, `session.get`, `session.appendMessage`,
   `workspace.get`, `app.health`) — the sidecar cannot pull secrets or
   mutate providers/settings/plugins through the proxy
-- Python Host child processes (Bash tool) run with the user's privileges;
+- Node Local Host child processes (Bash tool) run with the user's privileges;
   containment relies on the permission layer, catalog identity, process-group/
   job-tree shutdown, and workspace sandbox rather than OS sandboxing
 

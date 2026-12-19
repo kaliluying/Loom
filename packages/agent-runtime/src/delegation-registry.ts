@@ -20,7 +20,7 @@ export type DelegationRecord = {
   /** True when the delegate declares file-mutating tools (`Write` / `Edit`). */
   writable?: boolean;
   /**
-   * Chain id under which the Python Host keeps this Write/Edit subagent's own git
+   * Chain id under which the Node Host keeps this Write/Edit subagent's own git
    * worktree in an isolated session (ADR 0329); absent otherwise.
    */
   worktreeKey?: string;

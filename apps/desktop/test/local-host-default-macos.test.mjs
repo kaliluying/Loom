@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { register, registerHooks } from "node:module";
+import test from "node:test";
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "electron") return { url: "test:electron", shortCircuit: true };
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (url === "test:electron") return {
+      format: "module", shortCircuit: true,
+      source: `import { EventEmitter } from "node:events";
+        export const app = new EventEmitter();
+        app.quit = () => {};
+        export const globalShortcut = { unregister() {} };
+        export const shell = { openPath: async () => {}, openExternal: async () => {} };
+        export const dialog = { showOpenDialog: async () => ({}) };
+        export const BrowserWindow = class { isDestroyed() { return false; } };
+        export const ipcMain = { handle() {}, on() {}, removeHandler() {} };`,
+    };
+    return next(url, context);
+  },
+});
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+
+const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
+const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts");
+const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
+const { registerShutdownHandlers } = await import("../electron/main/bootstrap/shutdown.ts");
+const { IPC } = await import("@loom/shared");
+
+test("macOS can explicitly inject HostAgentTurn for the vertical-slice route", async () => {
+  const handlers = new Map();
+  const registrar = {
+    handle: (channel, handler) => handlers.set(channel, handler),
+  };
+
+  const hostCalls = [];
+  const mockHostAgentTurn = {
+    plansPending: async (sessionId) => {
+      hostCalls.push({ method: "plansPending", sessionId });
+      return { proposals: [{ id: "mac-plan-1", sessionId }] };
+    },
+    plansResolve: async (resolution) => {
+      hostCalls.push({ method: "plansResolve", resolution });
+      return { ok: true, planId: resolution.proposalId };
+    },
+    listSessions: async () => {
+      hostCalls.push({ method: "listSessions" });
+      return { sessions: [{ id: "mac-session-default" }] };
+    },
+    createSession: async (input) => {
+      hostCalls.push({ method: "createSession", input });
+      return { session: { id: "mac-created-session", projectPath: input.projectPath } };
+    },
+    listScheduled: async () => {
+      hostCalls.push({ method: "listScheduled" });
+      return { tasks: [{ id: "mac-sched-task" }] };
+    },
+    createScheduled: async (input) => {
+      hostCalls.push({ method: "createScheduled", input });
+      return { task: { id: "mac-created-task", prompt: input.prompt } };
+    },
+    runScheduled: async (id) => {
+      hostCalls.push({ method: "runScheduled", id });
+      return { sessionId: "mac-sess-sched", runId: "mac-run-1" };
+    },
+  };
+
+  const isDefaultMac = true;
+
+  registerAgentIpc({
+    registrar,
+    hostAgentTurn: isDefaultMac ? mockHostAgentTurn : undefined,
+    getHost: () => null,
+    getSidecar: () => null,
+    getAgentHostBridge: () => null,
+    activeTurns: new Map(),
+    dataDir: "/tmp",
+    mcpOAuth: {},
+    desktopServices: {},
+    agentService: {},
+    userMcp: {},
+    systemProxy: {},
+    plugins: {},
+    providerRegistry: {},
+    sessionProjects: { get: () => null },
+    logger: { app: () => {}, child: () => ({ app: () => {} }) },
+    sendToRenderer: () => {},
+  });
+
+  registerSessionIpc({
+    registrar,
+    hostAgentTurn: isDefaultMac ? mockHostAgentTurn : undefined,
+    getHost: () => null,
+    getSidecar: () => null,
+    dataDir: "/tmp",
+    activeTurns: new Map(),
+    sessionProjects: { get: () => null, set: () => {}, delete: () => {} },
+    persistenceOutbox: {},
+    logger: { app: () => {} },
+    plugins: {},
+    sessionCapabilityContext: () => ({}),
+    enrichSession: (s) => s,
+    acquireSessionOperation: async () => ({ release: () => {} }),
+    beginTranscriptRewrite: () => ({ commit: () => {}, rollback: () => [] }),
+    forgetTranscriptRewriteHistory: () => {},
+    stripWinLongPrefix: (p) => p,
+  });
+
+  const scheduledRunsBySession = new Map();
+  registerScheduledIpc({
+    registrar,
+    hostAgentTurn: isDefaultMac ? mockHostAgentTurn : undefined,
+    getHost: () => null,
+    scheduledRunsBySession,
+    invoke: async () => {},
+    isQuitting: () => false,
+  });
+
+  // Verify plans pending
+  const plans = await handlers.get(IPC.invoke.plansPending)({}, { sessionId: "sess-mac" });
+  assert.equal(plans.proposals[0].id, "mac-plan-1");
+
+  // Verify session list & create
+  const sessions = await handlers.get(IPC.invoke.sessionList)({}, {});
+  assert.equal(sessions.sessions[0].id, "mac-session-default");
+  const created = await handlers.get(IPC.invoke.sessionCreate)({}, { projectPath: "/repo" });
+  assert.equal(created.session.id, "mac-created-session");
+
+  // Verify scheduled list & run
+  const schedList = await handlers.get(IPC.invoke.scheduledList)({}, {});
+  assert.equal(schedList.tasks[0].id, "mac-sched-task");
+  const schedRun = await handlers.get(IPC.invoke.scheduledRun)({}, "mac-sched-task");
+  assert.equal(schedRun.runId, "mac-run-1");
+
+  assert.equal(hostCalls.length, 5);
+});
+
+test("macOS shutdown cleans up optional HostAgentTurn and LocalHost safely", async () => {
+  let hostAgentTurnDisposed = false;
+  let localHostDisposed = false;
+
+  const state = {
+    shutdownComplete: false,
+    shutdownPromise: null,
+    quitting: false,
+    quitConfirmed: true,
+    closeBehavior: "quit",
+    tray: null,
+    pluginLauncherAccelerator: null,
+    toggleWindowAccelerator: null,
+  };
+
+  const dispose = () => undefined;
+  registerShutdownHandlers({
+    hasSingleInstanceLock: true,
+    state,
+    getHost: () => ({ dispose: async () => {} }),
+    getLocalHost: () => ({ dispose: async () => { localHostDisposed = true; } }),
+    getHostAgentTurn: () => ({ dispose: async () => { hostAgentTurnDisposed = true; } }),
+    getSidecar: () => null,
+    getMcpControl: () => null,
+    activeTurns: new Map(),
+    persistenceOutbox: { flush: async () => {} },
+    inflightCheckpointer: { flushAll: async () => {}, dispose },
+    flushEventPersistence: async () => {},
+    pluginPanels: { closeAll: async () => {} },
+    plugins: { disposeAll: async () => {} },
+    userMcp: { disposeAll: dispose },
+    browserHost: { dispose },
+    pluginViews: { dispose: async () => {} },
+    logger: { app: () => {}, child: () => ({ app: () => {} }) },
+    confirmQuitDialog: async () => true,
+    disposePowerSaveBlockers: dispose,
+  });
+
+  const { app } = await import("electron");
+  app.emit("before-quit", { preventDefault() {} });
+
+  await state.shutdownPromise;
+  assert.equal(hostAgentTurnDisposed, true);
+  assert.equal(localHostDisposed, true);
+  app.removeAllListeners();
+});

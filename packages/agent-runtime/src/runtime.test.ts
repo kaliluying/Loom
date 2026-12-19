@@ -2507,7 +2507,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     controller.abort();
 
-    // The Grep is still running in the Python Host; only this turn stops waiting.
+    // The Grep is still running in the Node Host; only this turn stops waiting.
     await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
     expect(host.call).toHaveBeenCalledWith("tools.abort", {
       sessionId: "session-1",

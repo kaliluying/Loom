@@ -3,8 +3,9 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { LocalHostProcess, LocalHostProcessOptions } from "./local-host-process.ts";
 import { getModuleDirectory } from "./module-path.ts";
-import { PythonHostClient } from "./python-host-client.ts";
-import type { ProcessExitHandler } from "./python-host-process.ts";
+import { LocalHostClient } from "./local-host-client.ts";
+import { NodeHostStartupRejectedError } from "./local-host-errors.ts";
+import type { ProcessExitHandler } from "./local-host-process.ts";
 
 const PROTO_RELATIVE_PATH = join("agent_host", "v1", "host.proto");
 const DEFAULT_READY_TIMEOUT_MS = 5_000;
@@ -23,6 +24,9 @@ const SAFE_CHILD_ENV_KEYS = [
   "XDG_CONFIG_HOME",
   "XDG_DATA_HOME",
   "LOOM_HOST_PROTO",
+  "LOOM_AGENTS_DIR",
+  "PI_DESKTOP_PLUGIN_MARKET_URL",
+  "LOOM_PLUGIN_MARKET_URL",
 ] as const;
 
 export type NodeHostUtilityChild = {
@@ -92,7 +96,7 @@ function resolveNodeHostProtoPath(explicit?: string): string {
   return resolved;
 }
 
-function buildMinimalChildEnv(): Record<string, string> {
+function buildMinimalChildEnv(dataDir: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of SAFE_CHILD_ENV_KEYS) {
     const value = process.env[key];
@@ -100,6 +104,15 @@ function buildMinimalChildEnv(): Record<string, string> {
       env[key] = value;
     }
   }
+  env.LOOM_DATA_DIR = dataDir;
+  const moduleDir = getModuleDirectory(import.meta.url);
+  const resourcesPath = Reflect.get(process, "resourcesPath");
+  const builtins = [
+    typeof resourcesPath === "string" ? join(resourcesPath, "plugins") : undefined,
+    join(moduleDir, "../../resources/plugins"),
+    join(moduleDir, "../../../resources/plugins"),
+  ].find((candidate) => candidate && existsSync(candidate));
+  if (builtins) env.LOOM_BUILTIN_PLUGINS_DIR = builtins;
   return env;
 }
 
@@ -220,6 +233,13 @@ function waitForNodeHostReady(
         Reflect.get(message, "type") === "ready"
       ) {
         finish();
+      } else if (
+        message &&
+        typeof message === "object" &&
+        Reflect.get(message, "type") === "startup-error" &&
+        Reflect.get(message, "code") === "unsafe-profile"
+      ) {
+        finish(new NodeHostStartupRejectedError());
       }
     });
 
@@ -260,8 +280,8 @@ export class NodeHostProcess implements LocalHostProcess {
   private exitUnsub: (() => void) | null = null;
   private errorUnsub: (() => void) | null = null;
   private stderrUnsub: (() => void) | null = null;
-  private client: PythonHostClient | null = null;
-  private startPromise: Promise<PythonHostClient> | null = null;
+  private client: LocalHostClient | null = null;
+  private startPromise: Promise<LocalHostClient> | null = null;
   private disposing = false;
   private readonly exitHandlers = new Set<ProcessExitHandler>();
   private readonly options: NodeHostProcessOptions;
@@ -284,7 +304,7 @@ export class NodeHostProcess implements LocalHostProcess {
     return () => this.exitHandlers.delete(handler);
   }
 
-  getClient(): PythonHostClient | null {
+  getClient(): LocalHostClient | null {
     return this.client;
   }
 
@@ -309,7 +329,7 @@ export class NodeHostProcess implements LocalHostProcess {
     this.stderrUnsub = null;
   }
 
-  start(): Promise<PythonHostClient> {
+  start(): Promise<LocalHostClient> {
     if (this.client?.isAvailable() && !this.exited) {
       return Promise.resolve(this.client);
     }
@@ -326,7 +346,7 @@ export class NodeHostProcess implements LocalHostProcess {
     return activeStart;
   }
 
-  private async performStart(): Promise<PythonHostClient> {
+  private async performStart(): Promise<LocalHostClient> {
     if (process.platform === "win32") {
       throw new Error("The local Node Host supports macOS and Linux only.");
     }
@@ -356,7 +376,7 @@ export class NodeHostProcess implements LocalHostProcess {
       {
         serviceName: "loom-node-host",
         stdio: "pipe",
-        env: buildMinimalChildEnv(),
+        env: buildMinimalChildEnv(this.options.dataDir),
       },
     );
 
@@ -397,7 +417,7 @@ export class NodeHostProcess implements LocalHostProcess {
       }
     });
 
-    let client: PythonHostClient | null = null;
+    let client: LocalHostClient | null = null;
     try {
       if (this.disposing) {
         throw new Error("Node Host startup aborted by dispose()");
@@ -424,7 +444,7 @@ export class NodeHostProcess implements LocalHostProcess {
           : {}),
       });
 
-      client = new PythonHostClient({
+      client = new LocalHostClient({
         socketPath,
         authToken,
         protoPath,

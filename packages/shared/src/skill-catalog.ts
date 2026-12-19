@@ -35,7 +35,7 @@ export type SkillCatalogFile = {
   skills: SkillCatalogEntry[];
 };
 
-/** Mirrors Python Host `MAX_SKILL_BYTES` in `pi_host/store.py`. */
+/** Shared with the Node Host skill document size guard. */
 export const MAX_SKILL_DOCUMENT_BYTES = 128 * 1024;
 
 /** Host `valid_capability_id`: lowercase ASCII, digits, hyphen; starts alphanumeric. */
@@ -237,7 +237,7 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-/** Byte length of the document the Python Host would persist (frontmatter + body). */
+/** Byte length of the document the Node Host persists (frontmatter + body). */
 export function renderedSkillDocumentBytes(
   name: string,
   description: string | undefined,

@@ -15,7 +15,7 @@ each item costs here.
 - Divergence that matters: upstream owns persistence in Rust
   (`crates/host-core`, `rusqlite`) and remote hosts through RACP
   (`packages/racp`, `apps/pi-host`). Loom replaced both with
-  `apps/python-host`. Every upstream host-side commit is reference behavior
+  `apps/node-host`. Every upstream host-side commit is reference behavior
   only, not a cherry-pick.
 
 Effort scale:

@@ -101,7 +101,7 @@ test("resolveAskByRequestId returns null for unknown requests", async (t) => {
   assert.equal(invoked, 0);
 });
 
-test("missing Python Host permissions RPC does not discard an open approval", async (t) => {
+test("missing Local Host permissions RPC does not discard an open approval", async (t) => {
   const server = await createServer({
     root: dirname(here),
     configFile: false,
@@ -118,7 +118,7 @@ test("missing Python Host permissions RPC does not discard an open approval", as
         if (arguments[0] === "session.get") {
           return { session: { id: "s1", mode: "agent", permissionMode: "ask" } };
         }
-        throw Object.assign(new Error("desktop RPC is not implemented on Python Host: permissions.pending"), {
+        throw Object.assign(new Error("desktop RPC is not implemented on Local Host: permissions.pending"), {
           errorCode: "CAPABILITY_UNAVAILABLE",
         });
       },

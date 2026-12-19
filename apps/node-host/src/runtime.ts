@@ -7,6 +7,7 @@ import {
   lockDownBoundSocket,
   prepareUnixSocketEndpoint,
   unlinkOwnedSocket,
+  UnsafeHostStateError,
   type HeldFileLock,
 } from "./locks.js";
 import { createHostControlGrpcServer, type RunningGrpcServer } from "./grpc-server.js";
@@ -28,6 +29,13 @@ export type RunningNodeHost = {
   dbPath: string;
   stop: () => Promise<void>;
 };
+
+export class UnsafeHostProfileError extends Error {
+  constructor() {
+    super("Node Host requires owner-only state directories");
+    this.name = "UnsafeHostProfileError";
+  }
+}
 
 export function validateBootstrapToken(token: string): string {
   const trimmed = token.trim();
@@ -152,6 +160,7 @@ export async function startNodeHostServer(
     };
   } catch (error) {
     await stop();
+    if (error instanceof UnsafeHostStateError) throw new UnsafeHostProfileError();
     throw error;
   }
 }

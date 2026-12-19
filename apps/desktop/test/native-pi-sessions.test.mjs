@@ -171,7 +171,7 @@ test("native prompt, status and abort dispatch to the sidecar with Python enable
   const calls = [];
   registerAgentIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
-    pythonReadTurn: { prompt: forbidden, abort: forbidden, status: forbidden },
+    hostAgentTurn: { prompt: forbidden, abort: forbidden, status: forbidden },
     getHost: () => backend, getAgentHostBridge: () => backend, setNotificationViewingSessionId() {},
     getSidecar: () => ({ call: async (...args) => { calls.push(args); return { accepted: true, turnId: "native-turn" }; } }),
   });
@@ -240,7 +240,7 @@ function loadSessionIpc(imports) {
   return module.exports;
 }
 
-function forkHarness({ host, sidecar, pythonReadTurn, activeTurns = new Map() }) {
+function forkHarness({ host, sidecar, hostAgentTurn, activeTurns = new Map() }) {
   const handlers = new Map();
   const hostCalls = [];
   const sidecarCalls = [];
@@ -268,7 +268,7 @@ function forkHarness({ host, sidecar, pythonReadTurn, activeTurns = new Map() })
   });
   registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
-    pythonReadTurn,
+    hostAgentTurn,
     getHost: () => host(hostCalls),
     getSidecar: () => sidecar(sidecarCalls),
     dataDir: "/tmp/pi-desktop-test",
@@ -340,7 +340,7 @@ test("global search includes native results when the Python adapter is present",
       return { projects: [] };
     } }),
     sidecar: () => ({ call: async () => ({ hits: [nativeHit], nextOffset: null }) }),
-    pythonReadTurn: { searchSessions: async () => ({ hits: [desktopHit], nextOffset: null }) },
+    hostAgentTurn: { searchSessions: async () => ({ hits: [desktopHit], nextOffset: null }) },
   });
   assert.deepEqual((await search({ query: "side chat" })).hits, [nativeHit, desktopHit]);
 });

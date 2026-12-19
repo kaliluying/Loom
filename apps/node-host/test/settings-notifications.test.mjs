@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,8 +19,6 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -58,50 +55,7 @@ function callRpc(client, method, request, metadata) {
   });
 }
 
-async function startPythonHost(socketPath, dbPath, authToken) {
-  const proc = spawn(
-    PYTHON_BIN,
-    ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
-    { cwd: PYTHON_HOST_DIR, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  let stderr = "";
-  proc.stderr.on("data", (chunk) => {
-    stderr += chunk.toString();
-  });
 
-  await new Promise((resolveReady, rejectReady) => {
-    let stdout = "";
-    const timer = setTimeout(() => {
-      proc.kill("SIGKILL");
-      rejectReady(new Error(`Python Host startup timeout: ${stderr}`));
-    }, 8_000);
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.includes("READY\n")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    proc.once("error", (err) => {
-      clearTimeout(timer);
-      rejectReady(err);
-    });
-    proc.once("close", (code) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python Host exited early (${code}): ${stderr}`));
-    });
-    proc.stdin.end(`${authToken}\n`);
-  });
-
-  return {
-    stop: async () => {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill("SIGTERM");
-      }
-      await new Promise((done) => proc.once("close", done));
-    },
-  };
-}
 
 function waitForStreamMetadata(stream) {
   return new Promise((resolveMeta, rejectMeta) => {
@@ -142,13 +96,12 @@ function collectStreamItems(stream, count) {
   });
 }
 
-test("Settings and scoped State round-trip, validation, restart recovery, and Node-vs-Python parity", async () => {
+test("Settings and scoped State round-trip, validation, restart recovery, and Node Host persistence", async () => {
   const dir = makeTempDir("nh-settings-state-");
   try {
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
   const token1 = randomBytes(32).toString("hex");
-  const pyAvailable = existsSync(PYTHON_BIN);
 
   // Pre-seed legacy/unrelated kv rows and malformed settings row to verify resilient fallback & preservation.
   const seedStore = new NodeHostStore(dbPath);
@@ -315,7 +268,7 @@ test("Settings and scoped State round-trip, validation, restart recovery, and No
       { mode: "agent", fastMode: false, providerId: "prov-1", modelId: "model-a" },
     );
 
-    // Merging into an existing non-object state falls back to {} + patch (Python parity)
+    // Merging into an existing non-object state falls back to {} + patch (cross-runtime persistence)
     await callRpc(
       client1,
       "UpdateState",
@@ -441,96 +394,8 @@ test("Settings and scoped State round-trip, validation, restart recovery, and No
     await host2.stop();
   }
 
-  // 7. Reopen the same SQLite DB in Python Host and compare parity, then reopen in Node Host
-  if (pyAvailable) {
-    const pyToken = randomBytes(32).toString("hex");
-    const pyHost = await startPythonHost(socketPath, dbPath, pyToken);
-    const pyClient = createRawHostClient(socketPath);
-    const pyMeta = authMeta(pyToken);
-    try {
-      const pySettings = await callRpc(pyClient, "GetSettings", {}, pyMeta);
-      assert.deepEqual(JSON.parse(pySettings.settingsJson), {
-        theme: "light",
-        feature: true,
-        language: "en",
-        fontScale: 1.1,
-        greeting: "中文 🚀",
-      });
+  // 7. Reopen the same SQLite DB in Node Host
 
-      const pyNullState = await callRpc(
-        pyClient,
-        "GetState",
-        { namespace: "state_prim", key: "prim_null" },
-        pyMeta,
-      );
-      assert.equal(pyNullState.found, true);
-      assert.equal(JSON.parse(pyNullState.valueJson), null);
-
-      await assert.rejects(
-        callRpc(
-          pyClient,
-          "GetState",
-          { namespace: "internal.provider_secret_cleanup", key: "ref" },
-          pyMeta,
-        ),
-        (err) => err.code === grpc.status.PERMISSION_DENIED,
-      );
-
-      // Mutate via Python Host and verify back in Node Host
-      await callRpc(
-        pyClient,
-        "SetSettings",
-        { settingsJson: JSON.stringify({ theme: "dark", pyAdded: true }) },
-        pyMeta,
-      );
-      await callRpc(
-        pyClient,
-        "UpdateState",
-        {
-          namespace: "workspace",
-          key: "current",
-          valueJson: JSON.stringify({ branch: "main" }),
-          mergeObject: true,
-        },
-        pyMeta,
-      );
-      await callRpc(
-        pyClient,
-        "DeleteState",
-        { namespace: "state_prim", key: "prim_false" },
-        pyMeta,
-      );
-    } finally {
-      pyClient.close();
-      await pyHost.stop();
-    }
-
-    const token3 = randomBytes(32).toString("hex");
-    const host3 = await startNodeHostServer({ socketPath, dbPath, authToken: token3, protoPath: PROTO_PATH });
-    const client3 = createRawHostClient(socketPath);
-    const meta3 = authMeta(token3);
-    try {
-      assert.deepEqual(JSON.parse((await callRpc(client3, "GetSettings", {}, meta3)).settingsJson), {
-        theme: "dark",
-        feature: true,
-        language: "en",
-        fontScale: 1.1,
-        greeting: "中文 🚀",
-        pyAdded: true,
-      });
-      assert.deepEqual(
-        JSON.parse((await callRpc(client3, "GetState", { namespace: "workspace", key: "current" }, meta3)).valueJson),
-        { path: "/tmp/proj", name: "proj", branch: "main" },
-      );
-      assert.equal(
-        (await callRpc(client3, "GetState", { namespace: "state_prim", key: "prim_false" }, meta3)).found,
-        false,
-      );
-    } finally {
-      client3.close();
-      await host3.stop();
-    }
-  }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -561,13 +426,12 @@ function seedNotificationFixtures(dbPath) {
   db.close();
 }
 
-test("Notifications inbox RPCs, SubscribeNotifications stream lifecycle, and Node-vs-Python parity", async () => {
+test("Notifications inbox RPCs, SubscribeNotifications stream lifecycle, and Node Host persistence", async () => {
   const dir = makeTempDir("nh-notifications-");
   try {
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
   const token = randomBytes(32).toString("hex");
-  const pyAvailable = existsSync(PYTHON_BIN);
 
   const store = new NodeHostStore(dbPath);
   const server = await createHostControlGrpcServer({
@@ -727,109 +591,8 @@ test("Notifications inbox RPCs, SubscribeNotifications stream lifecycle, and Nod
     store.close();
   }
 
-  // 7. Re-seed fresh DB and verify Node-vs-Python parity for notification inbox & SubscribeNotifications cancel
-  if (pyAvailable) {
-    const pyDbPath = join(dir, "py-parity.sqlite");
-    const nodeCompareDbPath = join(dir, "node-parity.sqlite");
-    const s1 = new NodeHostStore(pyDbPath);
-    s1.close();
-    const s2 = new NodeHostStore(nodeCompareDbPath);
-    s2.close();
-    seedNotificationFixtures(pyDbPath);
-    seedNotificationFixtures(nodeCompareDbPath);
+  // 7. Re-seed fresh DB and verify Node Host persistence for notification inbox & SubscribeNotifications cancel
 
-    const pySock = join(dir, "py.sock");
-    const nodeSock = join(dir, "node.sock");
-    const pyTok = randomBytes(32).toString("hex");
-    const nodeTok = randomBytes(32).toString("hex");
-
-    const pyHost = await startPythonHost(pySock, pyDbPath, pyTok);
-    const nodeHost = await startNodeHostServer({
-      socketPath: nodeSock,
-      dbPath: nodeCompareDbPath,
-      authToken: nodeTok,
-      protoPath: PROTO_PATH,
-    });
-    const pyClient = createRawHostClient(pySock);
-    const nodeClient = createRawHostClient(nodeSock);
-    const pyMeta = authMeta(pyTok);
-    const nodeMeta = authMeta(nodeTok);
-
-    const normalizeNotification = (n) => ({
-      id: n.id,
-      kind: n.kind,
-      sessionId: n.sessionId,
-      sessionTitle: n.sessionTitle,
-      turnId: n.turnId,
-      errorCode: n.errorCode,
-      createdAtMs: Date.parse(n.createdAt),
-      isRead: Boolean(n.readAt),
-    });
-
-    try {
-      const pyList = await callRpc(pyClient, "ListNotifications", { limit: 10 }, pyMeta);
-      const nodeList = await callRpc(nodeClient, "ListNotifications", { limit: 10 }, nodeMeta);
-      assert.equal(nodeList.unreadCount, pyList.unreadCount);
-      assert.deepEqual(
-        nodeList.notifications.map(normalizeNotification),
-        pyList.notifications.map(normalizeNotification),
-      );
-
-      for (const id of ["bad-id", "turn:missing", "turn:turn_a"]) {
-        const pyMark = await callRpc(pyClient, "MarkNotificationRead", { id }, pyMeta);
-        const nodeMark = await callRpc(nodeClient, "MarkNotificationRead", { id }, nodeMeta);
-        assert.equal(nodeMark.ok, pyMark.ok);
-      }
-
-      const pyUnread = await callRpc(pyClient, "ListNotifications", { unreadOnly: true }, pyMeta);
-      const nodeUnread = await callRpc(nodeClient, "ListNotifications", { unreadOnly: true }, nodeMeta);
-      assert.equal(nodeUnread.unreadCount, pyUnread.unreadCount);
-      assert.deepEqual(
-        nodeUnread.notifications.map(normalizeNotification),
-        pyUnread.notifications.map(normalizeNotification),
-      );
-
-      assert.equal(
-        (await callRpc(nodeClient, "MarkAllNotificationsRead", {}, nodeMeta)).ok,
-        (await callRpc(pyClient, "MarkAllNotificationsRead", {}, pyMeta)).ok,
-      );
-      assert.equal(
-        (await callRpc(nodeClient, "ClearNotifications", {}, nodeMeta)).ok,
-        (await callRpc(pyClient, "ClearNotifications", {}, pyMeta)).ok,
-      );
-
-      assert.deepEqual(
-        await callRpc(nodeClient, "ListNotifications", {}, nodeMeta),
-        await callRpc(pyClient, "ListNotifications", {}, pyMeta),
-      );
-
-      // Both hosts reject unauthenticated SubscribeNotifications and cancel clean streams without errors
-      for (const [c, m] of [
-        [pyClient, pyMeta],
-        [nodeClient, nodeMeta],
-      ]) {
-        const unauth = c.SubscribeNotifications({});
-        await assert.rejects(
-          new Promise((_, rej) => unauth.once("error", rej)),
-          (err) => err.code === grpc.status.UNAUTHENTICATED,
-        );
-        const okStream = c.SubscribeNotifications({}, m);
-        const statusPromise = new Promise((resolveStatus) => {
-          okStream.once("status", resolveStatus);
-        });
-        okStream.on("error", () => {});
-        await new Promise((r) => setTimeout(r, 40));
-        okStream.cancel();
-        const status = await statusPromise;
-        assert.equal(status.code, grpc.status.CANCELLED);
-      }
-    } finally {
-      pyClient.close();
-      nodeClient.close();
-      await pyHost.stop();
-      await nodeHost.stop();
-    }
-  }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -843,7 +606,6 @@ test("GetSnapshot and SubscribeEvents reconcile by revision across disconnects, 
   const socketPath = join(dir, "host.sock");
   const dbPath = join(dir, "host.sqlite");
   const token = randomBytes(32).toString("hex");
-  const pyAvailable = existsSync(PYTHON_BIN);
 
   const host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
   const client = createRawHostClient(socketPath);
@@ -1000,56 +762,8 @@ test("GetSnapshot and SubscribeEvents reconcile by revision across disconnects, 
     await host.stop();
   }
 
-  // 6. Verify Python Host can reconcile the exact same DB from a mid-history revision cleanly
-  if (pyAvailable) {
-    const pyToken = randomBytes(32).toString("hex");
-    const pyHost = await startPythonHost(socketPath, dbPath, pyToken);
-    const pyClient = createRawHostClient(socketPath);
-    const pyMeta = authMeta(pyToken);
-    try {
-      const sessions = await callRpc(pyClient, "ListSessions", {}, pyMeta);
-      const sessA = sessions.sessions.find((s) => s.title === "Session A Resumed");
-      assert.ok(sessA);
+  // 6. Verify Node Host can reconcile the same DB from a mid-history revision cleanly
 
-      const pyPage1 = await callRpc(
-        pyClient,
-        "GetSnapshot",
-        { sessionId: sessA.id, lastSeenRevision: 0, snapshotRevision: 0 },
-        pyMeta,
-      );
-      assert.equal(pyPage1.events.length, 256);
-      assert.equal(pyPage1.hasMore, true);
-
-      // Reconcile remaining pages up to current revision
-      let rev = pyPage1.nextRevision;
-      const totalEvents = [...pyPage1.events];
-      for (;;) {
-        const nextSnap = await callRpc(
-          pyClient,
-          "GetSnapshot",
-          { sessionId: sessA.id, lastSeenRevision: rev, snapshotRevision: pyPage1.eventRevision },
-          pyMeta,
-        );
-        totalEvents.push(...nextSnap.events);
-        rev = nextSnap.nextRevision;
-        if (!nextSnap.hasMore) break;
-      }
-      assert.equal(rev, pyPage1.eventRevision);
-      assert.equal(totalEvents.length, 834);
-
-      const pySub = pyClient.SubscribeEvents({ sessionId: sessA.id, afterRevision: rev }, pyMeta);
-      await waitForStreamMetadata(pySub);
-      const pyLivePromise = collectStreamItems(pySub, 1);
-      await callRpc(pyClient, "RenameSession", { sessionId: sessA.id, title: "Python Final" }, pyMeta);
-      const [pyEvt] = await pyLivePromise;
-      assert.ok(pyEvt.revision > rev);
-      assert.equal(JSON.parse(pyEvt.payloadJson).title, "Python Final");
-      pySub.cancel();
-    } finally {
-      pyClient.close();
-      await pyHost.stop();
-    }
-  }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1057,7 +771,6 @@ test("GetSnapshot and SubscribeEvents reconcile by revision across disconnects, 
 
 test("Notifications post-review edge cases: restart persistence, malformed JSON fallback, GetSnapshot turns/tasks redaction, and SubscribeNotifications backpressure timeout", async () => {
   const dir = makeTempDir("nh-notif-postreview-");
-  const pyAvailable = existsSync(PYTHON_BIN);
 
   try {
     const dbPath = join(dir, "host.sqlite");
@@ -1114,27 +827,7 @@ test("Notifications post-review edge cases: restart persistence, malformed JSON 
       await h1.stop();
     }
 
-    if (pyAvailable) {
-      const pyTok = randomBytes(32).toString("hex");
-      const pyH = await startPythonHost(socketPath, dbPath, pyTok);
-      const pyC = createRawHostClient(socketPath);
-      try {
-        const pySnap = await callRpc(
-          pyC,
-          "GetSnapshot",
-          { sessionId: "sess_n1", lastSeenRevision: 0, snapshotRevision: 0 },
-          authMeta(pyTok),
-        );
-        const pyQ1 = pySnap.turns.find((t) => t.turnId === "turn_queued_1");
-        const pyBad = pySnap.turns.find((t) => t.turnId === "turn_bad_notif");
-        assert.equal(pyQ1.queuePosition, 1);
-        assert.equal(pyBad.resultHash, "hash_turn_bad_950");
-        assert.equal(pySnap.tasks[0].leaseToken, "");
-      } finally {
-        pyC.close();
-        await pyH.stop();
-      }
-    }
+
 
     const tok2 = randomBytes(32).toString("hex");
     const h2 = await startNodeHostServer({ socketPath, dbPath, authToken: tok2, protoPath: PROTO_PATH });

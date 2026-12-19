@@ -255,7 +255,7 @@ export function registerSkillsIpc({
   /**
    * File import stays single-select. Folder import selects multiple
    * `<name>/SKILL.md` packages, then delegates validation and copying to
-   * the Python Host one folder at a time.
+   * the Local Host one folder at a time.
    */
   handle(
     IPC.invoke.skillImport,
@@ -488,7 +488,7 @@ export function registerSkillsIpc({
 
   /**
    * Turn one shipped default off, or back on. The row owns no document:
-   * the Python Host keeps the handle in app-local state, and the exclusion lands on
+   * the Local Host keeps the handle in app-local state, and the exclusion lands on
    * the next catalog load — this prompt's catalog if it has not launched yet.
    */
   handle(

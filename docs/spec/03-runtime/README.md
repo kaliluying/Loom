@@ -5,7 +5,7 @@
 | [01-ipc-protocol.md](01-ipc-protocol.md) | Electron IPC protocol |
 | [02-agent-runtime.md](02-agent-runtime.md) | pi agent runtime |
 | [03-tools-and-permissions.md](03-tools-and-permissions.md) | Tools & permissions |
-| [Python Host architecture](../02-architecture/07-python-host-vertical-slice.md) | SQLite ownership and schema upgrades |
+| [Node Local Host architecture](../02-architecture/07-node-local-host.md) | SQLite ownership and schema upgrades |
 | [07-process-model.md](07-process-model.md) | Process topology & lifecycle |
 | [08-error-codes.md](08-error-codes.md) | Shared error code registry |
 | [09-logging-and-observability.md](09-logging-and-observability.md) | Logging & audit |

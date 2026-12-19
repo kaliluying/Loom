@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-16.1
+Policy-Sync: 2026-12-19.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -101,8 +101,7 @@ Common scoped rules:
 | --- | --- |
 | Electron main process | `apps/desktop/electron/AGENTS.md` |
 | Renderer & UI | `apps/desktop/src/AGENTS.md` |
-| Python Host | `apps/python-host/README.md` and its tests |
-| Node Local Host | `apps/node-host/README.md` and its tests |
+| Node Local Host | apps/node-host/README.md and its tests |
 | Node agent runtime | `packages/agent-runtime/AGENTS.md` |
 | Plugin SDK | `packages/plugin-sdk/AGENTS.md` |
 | Shared contracts | `packages/shared/AGENTS.md` |
@@ -150,7 +149,7 @@ Preload IPC
    ↓
 Electron Main
    ↓
-Local Host (Python / opt-in Node) / Node Agent Runtime
+Local Host (Node-only) / Node Agent Runtime
    ↓
 pi-ai / pi-agent-core
 ```
@@ -160,7 +159,7 @@ Ownership:
 ```text
 Renderer       = UI and interaction
 Electron Main  = thin orchestrator
-Local Host     = persistence and authoritative host/native state (Python default; opt-in Node per ADR 0349)
+Local Host     = persistence and authoritative host/native state (Node-only per ADR 0351)
 Agent Runtime  = agent execution
 Plugin SDK     = extension contract
 Shared         = cross-boundary contracts and schemas
@@ -170,7 +169,7 @@ Mandatory boundaries:
 
 * Renderer must not access SQLite directly.
 * Renderer must not depend on Electron Main implementation internals.
-* SQLite is owned exclusively by the active Local Host (Python Host by default; opt-in Node Host per ADR 0349).
+* SQLite is owned exclusively by Node Host. It opens the existing `python-host/host.sqlite` path in place; the directory name does not select a Python runtime.
 * Agent execution must not move into the renderer.
 * Electron Main must remain a thin orchestrator.
 * `packages/shared` must not depend on desktop implementation code.
@@ -241,8 +240,8 @@ task-candidate E2E happen inside the task's dedicated worktree.
 Task-candidate E2E runs from the dedicated request worktree but reuses the
 host development environment already provisioned in the primary checkout.
 Reuse the host Node/pnpm toolchain, compatible `node_modules`, Electron,
-Python Host environment, package-manager stores, build caches, and ignored
-local configuration by reference or link when needed.
+package-manager stores, build caches, and ignored local configuration by
+reference or link when needed.
 
 Do not run `pnpm install`, `npm install`, or create a second dependency or
 runtime environment solely to execute E2E. Keep only mutable test state
@@ -411,7 +410,6 @@ packages/agent-runtime/src/runtime.ts
 apps/desktop/electron/main/plugin-runtime.ts
 apps/desktop/src/components/Sidebar.tsx
 packages/plugin-sdk/src/index.ts
-apps/python-host/pi_host/server.py
 apps/desktop/electron/main/index.ts
 ```
 
@@ -466,13 +464,14 @@ buttons, placeholders, menus, notifications, `title`, and `aria-*`.
 Keyboard shortcuts belong in the configurable keybinding registry, not
 hard-coded in business logic.
 
-### Local Host (Python default / opt-in Node)
+### Local Host (Node-only)
 
-The active Local Host (Python Host by default; opt-in Node Host per ADR 0349)
-exclusively owns SQLite persistence, schema migration, host capabilities, and
-filesystem operations. Keep persistence, schema, repository, domain logic, and
-filesystem responsibilities separated where they represent distinct concerns. Do
-not add abstraction layers without a real boundary.
+Node Host exclusively owns SQLite persistence, schema migration, host
+capabilities, and filesystem operations. It opens the existing
+`python-host/host.sqlite` path in place and does not provide a Python fallback,
+launcher, runtime bundle, or parity path. Keep persistence, schema, repository,
+domain logic, and filesystem responsibilities separated where they represent
+distinct concerns. Do not add abstraction layers without a real boundary.
 
 ---
 
@@ -680,9 +679,9 @@ pnpm --filter @loom/desktop typecheck
 pnpm lint
 pnpm -r --if-present test
 
-pnpm lint:python-host
-pnpm typecheck:python-host
-pnpm test:python-host
+pnpm --filter @loom/node-host build
+pnpm --filter @loom/node-host typecheck
+pnpm --filter @loom/node-host test
 ```
 
 The exact set follows the surface changed. Do not run unrelated

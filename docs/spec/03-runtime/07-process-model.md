@@ -8,12 +8,11 @@ MVP target topology:
 PI-Desktop.app
 ├── Electron Main
 │   ├── Renderer (React UI)
-│   ├── Python Host (macOS/Linux local Desktop)
+│   ├── Node Local Host (Electron utilityProcess)
 │   └── Node pi agent sidecar
 ```
 
-The local Windows Desktop path is unsupported. The Python Host is shipped only
-for the supported macOS/Linux Desktop path.
+The local Windows Desktop path is unsupported. Node Local Host runs in an Electron utilityProcess on supported desktop platforms.
 
 ## 2. Ownership
 
@@ -21,13 +20,13 @@ for the supported macOS/Linux Desktop path.
 |---|---|
 | Electron Main | window lifecycle, cross-platform tray integration, IPC fan-in/out, child process supervision |
 | Renderer | UI only |
-| Python Host | local SQLite, sessions, tools, permissions, Plan/Goal artifacts, shell catalog, plugin host services, and secrets adapters |
+| Node Local Host | local SQLite, sessions, tools, permissions, Plan/Goal artifacts, shell catalog, plugin host services, and secrets adapters |
 | Node pi sidecar | pi agent loop, provider streaming, tool-call planning |
 
 ## 3. Boot order
 
 Boot begins with a single-instance lock. One data directory admits exactly one
-app process: Python Host owns its private SQLite database exclusively (D002), Electron main owns
+app process: Node Local Host owns its private SQLite database exclusively (D002), Electron main owns
 the persistence outbox and the log tree beside it, and the tray and the global
 launcher shortcut are singletons of the running desktop. A
 launch that does not take the lock quits before it creates a window, a tray, a
@@ -49,15 +48,15 @@ E2E harnesses point a build at a throwaway profile with it.
 
 1. Electron main starts
 2. Load English locale defaults
-3. Spawn the bundled Python Host and connect over its authenticated gRPC socket
-4. Complete the Python Host handshake
+3. Spawn Node Local Host in Electron `utilityProcess` and connect over its authenticated gRPC socket
+4. Complete the Node Local Host handshake
 5. Spawn Node pi agent sidecar
-6. Connect agent sidecar tool-bridge to Python Host via main
+6. Connect agent sidecar tool-bridge to Node Local Host via main
 7. Create main window / renderer
 8. Renderer performs `app/getVersion` healthcheck through main
 
 If step 3–4 fails: block app with recovery message. Before a successful host
-boot serves RPC, Python Host transactionally marks prior pending approvals and
+boot serves RPC, Node Local Host transactionally marks prior pending approvals and
 queued/running `plan_approvals` execution states interrupted and aborts their
 running turns. This internal process-epoch fence is not serialized or sent over
 the protocol.
@@ -75,17 +74,17 @@ frameless Windows/Linux window can always be closed, and quitting from it goes
 through the renderer quit channel (`pi-desktop/app/quit`), which runs the same
 ordered shutdown as the Quit menu item.
 
-After Python Host is up, Electron main reads `AppSettings.networkProxy` and
+After Node Local Host is up, Electron main reads `AppSettings.networkProxy` and
 applies it before spawning the agent sidecar (D340). Chromium sessions use
 `session.setProxy`; main-process `fetch` is `net.fetch`. In System mode, the
-  sidecar provider dispatcher and Python Host marketplace `curl` use an
+  sidecar provider dispatcher and Node Local Host marketplace requests use an
 authenticated, loopback-only SOCKS5 relay. Electron resolves each destination
 with `session.defaultSession.resolveProxy`, including PAC rules and their
 ordered fallbacks. The relay's random credential is runtime-only and is sent
 over sidecar configuration / host RPC, never through process environment.
 Custom URLs with userinfo keep credentials for Node and curl; Chromium is
 pointed at a loopback SOCKS5 relay that injects them, because `proxyRules`
-cannot carry userinfo (issue #490). Python Host marketplace `curl` gets explicit
+cannot carry userinfo (issue #490). Node Local Host marketplace requests gets explicit
 proxy arguments and does **not** inherit proxy env, so workspace Bash cannot
 see proxy credentials. Direct mode bypasses the System relay. TLS certificate
 verification remains enabled on every route.
@@ -109,8 +108,8 @@ errors remain readable instead of becoming replacement characters.
 | Crash | Policy |
 |---|---|
 | Renderer crash | reload the current window after an unexpected renderer exit, unless the window is closing or the app is quitting; keep host/agent processes; same-host reload restores only live pending Plan/Goal approvals and their deadlines, not terminal cards |
-| Python Host crash | mark app degraded, interrupt pending/queued/running approval work, keep pending sessions in their contract mode (Plan or Goal) and already-approved sessions in Agent, attempt restart host, and fail active sessions closed |
-| Node agent crash | abort active turns and live approval waiters/queue entries, keep pending sessions in their contract mode, preserve already-approved Agent mode in Python Host, restart sidecar, and never replay an execution; the sidecar's stderr tail is classified at exit — a V8 heap-exhaustion banner settles the owning turn as `AGENT_SIDECAR_OOM`, any other unexpected exit as `AGENT_SIDECAR_CRASHED` (issue #1077) |
+| Node Local Host crash | mark app degraded, interrupt pending/queued/running approval work, keep pending sessions in their contract mode (Plan or Goal) and already-approved sessions in Agent, attempt restart host, and fail active sessions closed |
+| Node agent crash | abort active turns and live approval waiters/queue entries, keep pending sessions in their contract mode, preserve already-approved Agent mode in Node Local Host, restart sidecar, and never replay an execution; the sidecar's stderr tail is classified at exit — a V8 heap-exhaustion banner settles the owning turn as `AGENT_SIDECAR_OOM`, any other unexpected exit as `AGENT_SIDECAR_CRASHED` (issue #1077) |
 | Electron main crash | full app exit |
 
 Crashpad is started local-only (`uploadToServer: false`) before `ready`, and
@@ -122,7 +121,7 @@ window close do not trigger recovery.
 The next launch that holds the single-instance lock writes one diagnostics
 line for dumps newer than `crash-dumps.json`. Crashpad records
 Chromium-process crashes (main, renderer, GPU, utility); a renderer crash the
-app already recovered still leaves a dump and is logged at warn. Python Host and
+app already recovered still leaves a dump and is logged at warn. Node Local Host and
 sidecar crashes stay on the supervisor path in this section and the `host` /
 `agent` log channels.
 
@@ -142,14 +141,14 @@ appears on Windows behind a system proxy or gateway that injects Unicode
 header values. The next `net.fetch` or updater request must not re-open that
 native dialog.
 
-The packaged Python Host runtime requires glibc 2.35 or newer (Ubuntu 22.04,
+The packaged Linux application requires glibc 2.35 or newer (Ubuntu 22.04,
 Debian 12, Fedora 36+). A lower glibc is a fatal host status, not a restart
 loop: the UI names those releases instead of "Can't reach the local service".
 Linux release jobs use Ubuntu 22.04 runners to keep this floor stable.
 
 Two more boot outcomes are named rather than left as a generic outage (D380):
 
-- **Downgraded build.** Python Host refuses a data directory whose SQLite schema
+- **Downgraded build.** Node Local Host refuses a data directory whose SQLite schema
   is newer than the build supports (`database schema version N is newer than
   supported M` on stderr). Electron parses that line from the last stderr
   before exit, stops the restart loop on the first failure, and pushes
@@ -164,8 +163,7 @@ Two more boot outcomes are named rather than left as a generic outage (D380):
   download. An arm64 build on an Intel Mac never launches, so only the
   Intel-on-Apple-Silicon direction is detectable.
 
-There is no local Windows Desktop package; the Python Host transport requires
-the supported macOS/Linux Unix-domain-socket environment.
+There is no local Windows Desktop package; the Host transport requires the supported Unix-domain-socket environment.
 
 Supervision parameters (the restart policy and turn lifecycle are
 `packages/host-runtime`, ADR 0284; Electron main adapts them and owns the
@@ -173,7 +171,7 @@ renderer-facing status):
 
 - Child exit rejects all in-flight RPCs for that child immediately (no 130s timeout wait).
 - Every RPC carries a finite transport deadline. Bash and desktop-dispatched
-(`plugin_*` / `mcp_*`) tools add the waits Python Host can spend before it
+(`plugin_*` / `mcp_*`) tools add the waits Node Local Host can spend before it
   reports an outcome, and `agent.compact` adds the sidecar's own summary budget
   — its stream watchdog per attempt plus its retry backoff (**D614**, issue
   #795); everything else uses the 130s default. Never widen the default to cover
@@ -230,17 +228,17 @@ retains the lifecycle boundary whenever the local log write succeeds.
 1. Reject new prompts
 2. Flush the in-flight reply checkpoints, then abort active turns through the
    sidecar and wait, bounded (2 s total), for their aborted final rows to
-   drain through the persistence outbox while Python Host is still alive (D299).
+   drain through the persistence outbox while Node Local Host is still alive (D299).
    An idle quit still awaits the outbox. The next handshake awaits any
    leftover drain before the renderer can `session.get` (D327).
 3. Interrupt pending/queued/running Plan and Goal work and reject late responses
 4. Unload plugins
 5. Stop Node agent sidecar
 6. Drain terminal event writes (turn finalization and regenerate archival),
-   checkpoints and the outbox while Python Host remains available, then
+   checkpoints and the outbox while Node Local Host remains available, then
    flush/close its DB. Terminal writes use a bounded wait of 2 s; a timeout logs
    `quit before event persistence settled` and allows quit to proceed.
-7. Stop Python Host
+7. Stop Node Local Host
 8. Close windows / exit
 
 A quit that runs out of its budget logs `quit before streaming replies settled`
@@ -274,10 +272,10 @@ front of the launcher or a plugin panel (ADR 0086).
 
 ### Dev
 - Electron via electron-vite
-- Python Host via the bundled/development Python runtime
+- Node Local Host via the Node.js runtime
 - Node via system Node (`>= 22.19`)
 - `desktop` `predev` rebuilds every workspace dependency in topological order
-  (`shared`, `i18n`, `plugin-sdk`, and `agent-runtime`) before Python Host and
+  (`shared`, `i18n`, `plugin-sdk`, and `agent-runtime`) before Node Local Host and
   Electron startup; Electron must never compile against or load stale ignored
   package artifacts from an earlier source revision
 - Electron 43+ no longer installs its binary during `pnpm install`;
@@ -290,7 +288,7 @@ front of the launcher or a plugin panel (ADR 0086).
 
 ### Release
 - package Electron app
-- ship the bundled Python Host in resources (`Resources/python-host/`)
+- ship the Node Host utility entry in `Resources/app.asar`; `python-host/` remains only as a compatibility path for existing user data
 - agent sidecar runs the bundled `agent-runtime/sidecar.js` on the Electron
   binary itself with `ELECTRON_RUN_AS_NODE=1` — no separate Node runtime is
   shipped (resolves **D008**)

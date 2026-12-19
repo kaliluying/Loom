@@ -33,7 +33,7 @@ import { SubagentModelPicker } from "./SubagentModelPicker";
 import { SubagentFallbackModels } from "./SubagentFallbackModels";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
 
-/** Hard cap the Python Host enforces on a definition document. */
+/** Hard cap the Node Host enforces on a definition document. */
 export const MAX_SUBAGENT_BYTES = 32 * 1024;
 
 export type SubagentDraft = {

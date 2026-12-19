@@ -45,7 +45,7 @@
 - 编辑前保留未提交工作，获取 `origin/main`，工作树干净时快进本地 `main`，并从该提交创建请求分支和工作树。不得为了开新请求而移动、藏匿或覆盖主工作区里的现有工作。
 - 每个请求使用一个短期分支，命名为 `<type>/<short-description>`。
 - 每个请求使用一个专用工作树。不要在主工作区或别人的工作树里实现新请求。
-- 在安全的情况下复用主工作区的宿主开发环境：Node/pnpm、Python/uv、兼容的
+- 在安全的情况下复用主工作区的宿主开发环境：Node/pnpm、Node/pnpm、兼容的
   `node_modules`、Electron、包存储、缓存和忽略的本地配置。
   必要时通过引用或链接使用，不要为 E2E 单独安装第二套环境。
 - 禁止在 `main` 上开发或直接推送。
@@ -248,7 +248,7 @@
 | `build` | 构建系统或外部依赖项更改 |
 | `ci` | CI/CD 配置更改 |
 
-**范围**是可选的，但受到鼓励 - 例如 `feat(python-host):`、`fix(ui):`、`docs(spec):`。
+**范围**是可选的，但受到鼓励 - 例如 `feat(node-host):`、`fix(ui):`、`docs(spec):`。
 
 ### 4. 2 语言
 
@@ -390,7 +390,7 @@ git push origin --delete <type>/<short-description>
 打标签**之前**，所有带版本号的位置都描述新版本：`packages/shared/src/changelog.ts`
 中的已发货语言应用内变更日志条目（英语和每个已发货产品语言，亮点条数一致）及其
 `changelog.test.ts` 清单、每个工作区 `package.json`（含 `docs/package.json`）、
-Python Host 的 `uv.lock`、`APP_VERSION`，以及 `README.md` +
+Node Local Host 的 `uv.lock`、`APP_VERSION`，以及 `README.md` +
 `README.en.md` 中声明的版本线。`node scripts/check-release-docs.mjs` 必须
 通过；`scripts/release.mjs` 会执行它，未通过则拒绝打标签。参见
 [06-release-runbook.md §4.1](/zh-CN/spec/06-delivery/06-release-runbook#_4-1-强制发布版本面门禁-d164-d260)、

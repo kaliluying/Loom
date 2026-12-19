@@ -9,8 +9,8 @@ import type { ActiveToolCall, FinishTurn } from "./plans";
 import type { SessionLaunchRuntime } from "./session-launch";
 import type { LocalHostProcess } from "../local-host-process";
 import { initializeProjectGroups } from "../project-group-host";
-import { PythonHostBridge } from "../python-host-bridge";
-import { PythonReadTurn } from "../python-read-turn";
+import { LocalHostBridge } from "../local-host-bridge";
+import { HostAgentTurn } from "../host-agent-turn";
 import type { BrowserHost } from "../browser-host";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { VendorOAuth } from "../oauth";
@@ -54,7 +54,7 @@ export type HostRuntimeDependencies = {
   superviseRestart: (kind: "host" | "sidecar") => Promise<void>;
   isQuitting: () => boolean;
   ensureSystemProxyRelay: () => Promise<string>;
-  pythonHost: LocalHostProcess;
+  localHost: LocalHostProcess;
   browserHost?: BrowserHost;
   resolveAgentRuntimeLaunch?: SessionLaunchRuntime["resolveAgentRuntimeLaunch"];
 };
@@ -86,7 +86,7 @@ export function createHostRuntime({
   superviseRestart,
   isQuitting,
   ensureSystemProxyRelay,
-  pythonHost,
+  localHost,
   browserHost,
   resolveAgentRuntimeLaunch,
 }: HostRuntimeDependencies): {
@@ -227,7 +227,7 @@ export function createHostRuntime({
           try {
             let modelKey: string | undefined;
             let thinkingLevel: string | undefined;
-            // The Python Host sends the session mode; fall back to a session.get
+            // The Host sends the session mode; fall back to a session.get
             // call when it is missing (legacy callers). The plugin-runtime
             // uses the mode to enforce plan-safe action restrictions
             // (ADR 0211).
@@ -369,7 +369,7 @@ export function createHostRuntime({
         "PLAN_EXECUTION_INTERRUPTED",
       );
     }
-    logger.app("runtime", "error", "Python Host exited unexpectedly", {
+    logger.app("runtime", "error", "Local Host exited unexpectedly", {
       code: ErrorCodes.HOST_UNAVAILABLE,
       data: { exitCode: code, signal },
     });
@@ -381,19 +381,19 @@ export function createHostRuntime({
     void superviseRestart("host");
   });
   };
-  // The durable turn identity the Python Host turn owns, kept in the one map
+  // The durable turn identity the Local Host turn owns, kept in the one map
   // the rest of the main process reads.
-  const onPythonTurnStarted = (sessionId: string, turnId: string): void => {
+  const onLocalTurnStarted = (sessionId: string, turnId: string): void => {
     activeTurns.set(sessionId, turnId);
     recordTurnStart(sessionId, turnId);
   };
-  const onPythonTurnEnded = (sessionId: string, turnId: string): void => {
+  const onLocalTurnEnded = (sessionId: string, turnId: string): void => {
     if (activeTurns.get(sessionId) === turnId) activeTurns.delete(sessionId);
   };
   const startHost = async (): Promise<void> => {
     try {
-      const pythonClient = await pythonHost.start();
-      const bridge = new PythonHostBridge(dataDir, pythonClient, pythonHost, (message, providerId) =>
+      const hostClient = await localHost.start();
+      const bridge = new LocalHostBridge(dataDir, hostClient, localHost, (message, providerId) =>
         logger.app("runtime", "warn", message, { data: providerId }),
       );
       // Launch parameters describe a session's runtime. A turn builds them at
@@ -412,20 +412,20 @@ export function createHostRuntime({
       runtimeState.host = bridge as unknown as HostProcess;
       try {
         await startupProfiler.span("host.projectGroups", () =>
-          initializeProjectGroups(pythonHost, runtimeState),
+          initializeProjectGroups(localHost, runtimeState),
         );
-        logger.app("runtime", "info", "project groups initialized on Python Host");
+        logger.app("runtime", "info", "project groups initialized on Local Host");
       } catch (error) {
-        logger.app("runtime", "error", "Python project group initialization failed", { data: String(error) });
+        logger.app("runtime", "error", "Local Host project group initialization failed", { data: String(error) });
       }
       // A restarted host must not leave the previous turn route listening.
-      await runtimeState.pythonReadTurn?.dispose().catch(() => {});
-      // Agent prompts run this turn route: it admits the turn in the Python
+      await runtimeState.hostAgentTurn?.dispose().catch(() => {});
+      // Agent prompts run this turn route: it admits the turn in the Local
       // Host and executes tools through the host-linked permission gate. The
       // generic sidecar host link has no `tools.execute`, so leaving this unset
       // fails every built-in tool with CAPABILITY_UNAVAILABLE.
-      runtimeState.pythonReadTurn = new PythonReadTurn({
-        client: pythonClient,
+      runtimeState.hostAgentTurn = new HostAgentTurn({
+        client: hostClient,
         provider: {},
         browserHost,
         userMcp,
@@ -434,9 +434,9 @@ export function createHostRuntime({
         extensionBridge,
         vendorOAuth,
         emit: emitAgentEvent,
-        onTurnStarted: onPythonTurnStarted,
-        onTurnEnded: onPythonTurnEnded,
-        onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+        onTurnStarted: onLocalTurnStarted,
+        onTurnEnded: onLocalTurnEnded,
+        onStderr: (text) => logger.child("host", `[local-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};
           const launch = await launchFor(sessionId);
@@ -448,7 +448,7 @@ export function createHostRuntime({
           return (launch?.sidecarParams as Record<string, unknown>) ?? null;
         },
       });
-      logger.app("runtime", "info", "Python Host initialized as the only local host", { data: { generation: bridge.generation } });
+      logger.app("runtime", "info", "Local Host initialized as the only local host", { data: { generation: bridge.generation } });
       void importLegacyScheduled();
       await startupProfiler.span("host.outboxFlush", () =>
         persistenceOutbox.flush(() => runtimeState.host),
@@ -456,7 +456,7 @@ export function createHostRuntime({
     } catch (error) {
       runtimeState.host = null;
       logger.flushChild("host");
-      await pythonHost.dispose().catch(() => {});
+      await localHost.dispose().catch(() => {});
       throw error;
     }
   };

@@ -9,9 +9,8 @@ cleanup:
 pnpm test:e2e:trusted-extensions
 ```
 
-The command expects the JavaScript packages, desktop bundle, Electron, and the
-locked Python Host development environment prepared with
-`uv sync --locked --directory apps/python-host`.
+The command expects the JavaScript packages, desktop bundle, and Electron to be
+built from the workspace.
 Use `E2E_KEEP_ARTIFACTS=1` to retain the generated run directory for debugging;
 use `DEBUG_E2E=1` to stream child-process output.
 

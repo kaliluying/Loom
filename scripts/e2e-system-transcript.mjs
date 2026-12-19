@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { AgentSidecar } from "../packages/host-runtime/dist/agent-sidecar.js";
 import { PROTOCOL_VERSION } from "../packages/shared/dist/protocol.js";
 import { withScenario } from "./e2e/fixture.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 import { createSession } from "./e2e/session.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "pi-system-state-e2e-"));
@@ -164,7 +164,7 @@ try {
       assert(!JSON.stringify(requests.at(-1).messages).includes("Updated skill"));
       console.log("PASS: removing the final skill removes its catalog and executable schema");
     } finally { await sidecar.dispose(); await writes; }
-  }, resolvePythonHostExecutable(), root, PROTOCOL_VERSION);
+  }, resolveLocalHostExecutable(), root, PROTOCOL_VERSION);
 } finally {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));

@@ -1,5 +1,5 @@
 /**
- * Isolated sessions in git worktrees (ADR 0329). The Python Host owns every
+ * Isolated sessions in git worktrees (ADR 0329). The Local Host owns every
  * worktree path and git command; these shapes carry no filesystem path.
  */
 

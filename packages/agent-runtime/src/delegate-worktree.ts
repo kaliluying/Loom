@@ -1,6 +1,6 @@
 /** Delegate worktree settlement notes and isolated-session rules (ADR 0329). */
 
-/** Python Host's `worktree.delegate.settle` result (ADR 0329). */
+/** Node Host's `worktree.delegate.settle` result (ADR 0329). */
 export type DelegateWorktreeSettlement =
   | { result: "none" }
   | { result: "noChanges" }

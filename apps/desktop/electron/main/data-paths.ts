@@ -9,7 +9,7 @@ import { APP_NAME } from "@loom/shared";
  * A packaged PI-Desktop and a `pnpm dev` host used to share both: the
  * name-derived `userData` — where Electron keeps the single-instance lock,
  * renderer `localStorage`, and the plugin panel partitions — and
- * `~/.loom`, where the local Python Host keeps its SQLite database beside the persistence
+ * `~/.loom`, where the local Local Host keeps its SQLite database beside the persistence
  * outbox and the log tree. Sharing them meant a shipped app that was already
  * running held the lock, so the development launch quit on arrival; a
  * development host that won the race instead put a second Host over the

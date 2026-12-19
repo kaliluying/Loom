@@ -108,7 +108,7 @@ assistant/user prose are ignored. Restored names must still be in the current
 mode's deferred catalog. The host permission,
 workspace/scratch containment, timeout, and audit rules do not change when a
 tool is loaded. `ToolSearch` itself never executes a workspace operation and
-never bypasses Python Host policy.
+never bypasses Node Local Host policy.
 
 `JevClassify` is offered only in Agent mode, only when explicitly enabled in
 Settings → Models, and only while its TypeSafe key is available. It is a
@@ -153,7 +153,7 @@ selected label remains the answer value. Stopping the turn resolves outstanding
 questions as skipped.
 
 A stop sends a typed `tools.abort` request for each in-flight call (ADR
-tool-abort-abandons-host-call). Python Host registers cancellation before
+tool-abort-abandons-host-call). Node Local Host registers cancellation before
 permission evaluation, so a pending approval or queued admission is cancelled
 instead of starting after Stop. `Bash` and `GenerateImages` use the existing
 process cancellation path; the runtime waits up to 10s for the host to return
@@ -169,7 +169,7 @@ inherited by a different tool that reuses the call id.
 `JevClassify` is an external provider operation rather than a workspace
 execution tool. It validates its structured request, observes cancellation,
 uses a bounded provider timeout, and returns typed classifier results; it has
-no filesystem path or Python Host workspace permission surface.
+no filesystem path or Node Local Host workspace permission surface.
 
 ## 4. Path Rules
 
@@ -382,7 +382,7 @@ visualization lives as long as its session:
 ## 4c. Message-owned review snapshots and rollback
 
 `Write` and `Edit` are the structured review boundary. For a successful
-workspace-root mutation, Python Host captures the previous file before execution
+workspace-root mutation, Node Local Host captures the previous file before execution
 and adds bounded review evidence to the tool result:
 
 ```ts
@@ -595,7 +595,7 @@ Shell catalog (D190) exposes the stable IDs `windows-powershell`, `windows-pwsh`
 effective catalog selection intentionally falls back to the first available
 platform shell. A turn pins the effective shell ID and dialect. `Bash` remains
 the tool/protocol name, and the request carries the pinned shell ID separately.
-Python Host resolves the entry again before spawn and rejects a changed ID/dialect
+Node Local Host resolves the entry again before spawn and rejects a changed ID/dialect
 with `COMMAND_SHELL_CHANGED`; settings writes reject unavailable or
 wrong-platform IDs with `COMMAND_SHELL_INVALID`. No arbitrary executable path
 or executable path hash is accepted as shell identity.
@@ -604,7 +604,7 @@ or executable path hash is accepted as shell identity.
 2. Unix: well-known locations (`/bin/bash`, `/usr/bin/bash`, `/usr/local/bin/bash`, Homebrew), then PATH
 3. Windows: `bash.exe` from Git for Windows — derived from the `git` on PATH, then standard install dirs, then PATH excluding the WSL launcher in `System32`
 
-- Unix invokes `bash -lc` (login shell keeps profile PATH for Finder/Dock launches); Windows invokes `bash -c` with `CREATE_NO_WINDOW`. The hidden Python Host runner that owns the command tree is created with `CREATE_NO_WINDOW` and, only when the job that contains the host grants `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, with `CREATE_BREAKAWAY_FROM_JOB`; it is then assigned to its own kill-on-close Job Object. Requesting the breakaway from the host's own job keeps a launcher or policy Job around the Desktop process from becoming the runner's termination scope. When that job withholds `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, the flag is omitted and the runner joins the host-owned job as a nested job, because `CreateProcess` fails with `ERROR_ACCESS_DENIED` for a breakaway the job forbids; the shell itself stays inside the host-owned job either way, so timeout and abort still terminate the complete command tree.
+- Unix invokes `bash -lc` (login shell keeps profile PATH for Finder/Dock launches); Windows invokes `bash -c` with `CREATE_NO_WINDOW`. The hidden Node Local Host runner that owns the command tree is created with `CREATE_NO_WINDOW` and, only when the job that contains the host grants `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, with `CREATE_BREAKAWAY_FROM_JOB`; it is then assigned to its own kill-on-close Job Object. Requesting the breakaway from the host's own job keeps a launcher or policy Job around the Desktop process from becoming the runner's termination scope. When that job withholds `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, the flag is omitted and the runner joins the host-owned job as a nested job, because `CreateProcess` fails with `ERROR_ACCESS_DENIED` for a breakaway the job forbids; the shell itself stays inside the host-owned job either way, so timeout and abort still terminate the complete command tree.
 - On Unix, the Bash tool additionally probes the user's login shell for its
   PATH — `$SHELL` (fallback `/bin/zsh` → `/bin/bash` → `/bin/sh`) with
   `-lic 'printf %s "$PATH"'`, 5s-bounded, cached per process — and injects it
@@ -717,7 +717,7 @@ Rules:
   override. Existing inherited sessions continue to resolve through the
   global setting until the user chooses a mode.
 - Enforcement lives in the main-process host link that serves
-  `tools.execute`, in front of the capability grant. The Python Host records
+  `tools.execute`, in front of the capability grant. The Node Local Host records
   the mode; the model sidecar is never told it and cannot influence it.
 
 ## 7. Permission Flow
@@ -794,7 +794,7 @@ own once the hard budget is reached (see
 tool is available only in its own contract mode and must be the only tool call in its assistant batch. It preserves
 the exact Markdown bytes in a new unique artifact under the kind's directory
 (`.pi/plan/*.md` for `SubmitPlan`, `.pi/goal/*.md` for `SubmitGoal`)
-through Python Host before creating one pending approval. `EnterPlanMode` and
+through Node Local Host before creating one pending approval. `EnterPlanMode` and
 `EnterGoalMode` are available only in Agent, and each must be the only tool call
 in its batch. The host validates the durable mode, the proposal kind, and the
 active-turn/configuration boundary before any transition; the visible tool list
@@ -819,7 +819,7 @@ the runtime unions `toolCatalog` keys (including deferred plugin/MCP tools)
 with any assignable extras, then drops `Task` / `TaskWait` / `TaskList` /
 `TaskStop`, `EnterPlanMode` / `EnterGoalMode`, `asktool`, `new_context`, and
 `ToolSearch`. Builtins do not opt in. `inherit` is visible in the Markdown and
-in Settings; Python Host keeps the token so an inherit-only document still
+in Settings; Node Local Host keeps the token so an inherit-only document still
 loads. Plugin tools, `Skill`, and MCP tools are therefore available to a
 delegate only through this opt-in, never by putting those names on the
 assignable whitelist.
@@ -842,7 +842,7 @@ repository, so its declaration is dropped at parse time with a warning and its
 delegates resolve under the session's effective mode — cloning a repository
 never grants it a permission upgrade. When an eligible builtin or user
 explicitly declares a non-`inherit` scope, the sidecar attaches it to the
-delegate's `tools.execute` calls and Python Host resolves each call under that
+delegate's `tools.execute` calls and Node Local Host resolves each call under that
 mode instead of the session's effective permission mode. The scope is a
 permission-mode override only: the contract modes' hard deny and the
 external-path gate (§4.1) stay in force. `accept-edits` therefore auto-allows
@@ -880,7 +880,7 @@ non-empty (ADR 0211 / D384):
 A plugin tool without `planSafeActions` is hidden from the model in Plan and
 Goal. A direct attempt returns `PLUGIN_DISABLED_IN_PLAN` — the `_IN_PLAN` codes
 are shared by both contract modes rather than duplicated per kind — and is
-audited as a contract-mode policy denial. When the list is present, Python Host
+audited as a contract-mode policy denial. When the list is present, Node Local Host
 admits the tool and the plugin-runtime rejects any `action` outside the list
 with `PERMISSION_DENIED`. Missing or invalid plugin risk defaults to `medium`
 for Agent and never grants contract-mode access by itself.
@@ -899,7 +899,7 @@ Naming:
 
 ## Image generation and editing
 
-`GenerateImages` is a high-risk Agent-only capability, authorized by Python Host
+`GenerateImages` is a high-risk Agent-only capability, authorized by Node Local Host
 before the trusted desktop executes the request. Plan/Goal remain denied even
 under Auto. See [image generation](21-image-generation.md) for cancellation,
 limits and result semantics.

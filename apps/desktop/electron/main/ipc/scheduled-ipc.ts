@@ -1,13 +1,13 @@
 import { IPC } from "@loom/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
-import type { PythonReadTurn } from "../python-read-turn";
+import type { HostAgentTurn } from "../host-agent-turn";
 import { executeScheduledTask } from "../runtime/scheduled-runner";
 
 export type ScheduledIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
-  pythonReadTurn?: PythonReadTurn;
+  hostAgentTurn?: HostAgentTurn;
   scheduledRunsBySession: Map<string, string>;
   invoke: (channel: string, args: readonly unknown[]) => Promise<unknown>;
   isQuitting: () => boolean;
@@ -16,7 +16,7 @@ export type ScheduledIpcDependencies = {
 export function registerScheduledIpc({
   registrar,
   getHost,
-  pythonReadTurn,
+  hostAgentTurn,
   scheduledRunsBySession,
   invoke,
   isQuitting,
@@ -38,7 +38,7 @@ export function registerScheduledIpc({
         ...(taskId ? { taskId } : {}),
         ...(limit === undefined ? {} : { limit: Math.trunc(limit) }),
       };
-      if (pythonReadTurn) return pythonReadTurn.listScheduledRuns(request);
+      if (hostAgentTurn) return hostAgentTurn.listScheduledRuns(request);
       const host = getHost();
       if (!host) throw new Error("host unavailable");
       return host.call("scheduled.listRuns", request);
@@ -46,7 +46,7 @@ export function registerScheduledIpc({
   );
   registrar.handle(IPC.invoke.scheduledExecute, async (id: string, automatic = false) => {
     if (typeof id !== "string" || typeof automatic !== "boolean") throw new Error("invalid task request");
-    if (pythonReadTurn) return pythonReadTurn.executeScheduledTask(id, automatic);
+    if (hostAgentTurn) return hostAgentTurn.executeScheduledTask(id, automatic);
     const host = getHost();
     if (!host) throw new Error("host unavailable");
     return executeScheduledTask({
@@ -63,30 +63,30 @@ export function registerScheduledIpc({
   };
 
   handle(IPC.invoke.scheduledList, async (host: HostProcess | null) => {
-    if (pythonReadTurn) return pythonReadTurn.listScheduled();
+    if (hostAgentTurn) return hostAgentTurn.listScheduled();
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.list");
   });
-  handle(IPC.invoke.scheduledCreate, async (host: HostProcess | null, input: Parameters<PythonReadTurn["createScheduled"]>[0]) => {
-    if (pythonReadTurn) return pythonReadTurn.createScheduled(input);
+  handle(IPC.invoke.scheduledCreate, async (host: HostProcess | null, input: Parameters<HostAgentTurn["createScheduled"]>[0]) => {
+    if (hostAgentTurn) return hostAgentTurn.createScheduled(input);
     if (!host) throw new Error("host unavailable");
     const prompt = String(input.prompt || "").trim();
     if (!prompt) throw new Error("prompt required");
     return host.call("scheduled.create", { ...input, prompt });
   });
-  handle(IPC.invoke.scheduledUpdate, async (host: HostProcess | null, input: Parameters<PythonReadTurn["updateScheduled"]>[0]) => {
-    if (pythonReadTurn) return pythonReadTurn.updateScheduled(input);
+  handle(IPC.invoke.scheduledUpdate, async (host: HostProcess | null, input: Parameters<HostAgentTurn["updateScheduled"]>[0]) => {
+    if (hostAgentTurn) return hostAgentTurn.updateScheduled(input);
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.update", input);
   });
   handle(IPC.invoke.scheduledDelete, async (host: HostProcess | null, id: string) => {
-    if (pythonReadTurn) return pythonReadTurn.deleteScheduled(id);
+    if (hostAgentTurn) return hostAgentTurn.deleteScheduled(id);
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.delete", { id });
   });
   handle(IPC.invoke.scheduledRun, async (host: HostProcess | null, id: string) => {
-    if (pythonReadTurn) {
-      const result = await pythonReadTurn.runScheduled(id);
+    if (hostAgentTurn) {
+      const result = await hostAgentTurn.runScheduled(id);
       scheduledRunsBySession.set(result.sessionId, result.runId);
       return result;
     }

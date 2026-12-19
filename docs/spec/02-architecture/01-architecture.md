@@ -2,11 +2,11 @@
 
 ## 1. Overview
 
-The following diagram describes normal desktop startup. Python Host is the
-default local privileged Host implementation shipped by the desktop, with an
-opt-in Node Local Host (`apps/node-host`, `LOOM_HOST_LAUNCHER=node`) running in a
-dedicated Electron `utilityProcess` over the same gRPC v1 and SQLite v21
-boundary (ADR 0349).
+The diagram describes normal desktop startup. Node Local Host
+(`apps/node-host`) is the only shipped privileged Host and runs in a dedicated
+Electron `utilityProcess` over authenticated local gRPC and SQLite (ADR 0351).
+It opens the existing `python-host/host.sqlite` database in place; the directory
+name is retained for data compatibility and does not select an implementation.
 
 PI-Desktop uses a layered desktop architecture:
 
@@ -26,7 +26,7 @@ PI-Desktop uses a layered desktop architecture:
 └───────────────▲─────────────────────────────▲────────────┘
  │ local RPC │ process bridge
 ┌───────────────┴──────────────┐ ┌──────────┴────────────┐
-│ Python Host │ │ Node pi Agent Sidecar │
+│ Node Local Host │ │ Node pi Agent Sidecar │
 │ - tools + permissions │ │ - pi-ai │
 │ - SQLite persistence │ │ - pi-agent-core │
 │ - plugin host services │◄─►│ - turn orchestration │
@@ -37,7 +37,7 @@ PI-Desktop uses a layered desktop architecture:
 ## 2. Design principles
 
 1. **UI and privileged runtime are separated**
-2. **Python Host owns persistence, host capabilities, and approval policy**
+2. **Node Local Host owns persistence, host capabilities, and approval policy**
 3. **pi owns model/agent loop semantics**
 4. **Renderer is unprivileged**
 5. **All cross-boundary contracts are typed**
@@ -55,7 +55,7 @@ PI-Desktop uses a layered desktop architecture:
 Electron Main exclusively owns the update client and fixed GitHub Releases
 target. The renderer can request allowlisted operations and render typed state,
 but cannot supply a feed URL or access the updater directly. App updates do
-not pass through the Python Host or the agent sidecar (D120 / ADR 0022).
+not pass through the Node Local Host or the agent sidecar (D120 / ADR 0022).
 
 ### 3.2 UI (React)
 - session UX
@@ -65,7 +65,7 @@ not pass through the Python Host or the agent sidecar (D120 / ADR 0022).
 - plugin manager UI
 - command palette
 
-### 3.3 Python Host
+### 3.3 Node Local Host
 - workspace path enforcement
 - builtin tool execution
 - permission policy evaluation
@@ -79,7 +79,7 @@ not pass through the Python Host or the agent sidecar (D120 / ADR 0022).
 - model catalog/provider setup
 - `Agent.prompt/abort`
 - event normalization from pi events
-- tool call requests emitted to the Python Host
+- tool call requests emitted to Node Local Host
 - one-Agent planning state, host-written Plan checkpoint submission, and
   approve/reject execution boundary
 
@@ -117,17 +117,17 @@ remote Gateway / WebUI architecture.
 4. UI renders text deltas
 5. On tool call:
  5.1 pi requests tool execution via host bridge
-  5.2 Python Host resolves the durable session mode and evaluates the authoritative
+  5.2 Node Local Host resolves the durable session mode and evaluates the authoritative
       Plan/Goal/Agent tool policy before permission modes
   5.3 UI confirms if required, including a separate Plan/Goal approval request and
       the selected shell identity for Bash
- 5.4 Python Host resolves the durable session's project and executes the tool in that
+ 5.4 Node Local Host resolves the durable session's project and executes the tool in that
      workspace sandbox (never whichever sidebar tab is currently active)
  5.5 result returns to pi runtime
 6. turn ends; session persistence updates
 ```
 
-When the same Agent calls `SubmitPlan`, the Python Host preserves the exact Markdown
+When the same Agent calls `SubmitPlan`, Node Local Host preserves the exact Markdown
 bytes in a new immutable `<workspaceRoot>/.pi/plan/*.md` artifact, records its
 relative path/hash/size and structured title/question in `plan_approvals`, and
 waits for `plans.resolve`. The approval card opens that artifact. Approval
@@ -149,17 +149,16 @@ The renderer may retain several project tabs, but this does not create several
 host workspace singletons. One project supplies visible shell context;
 session-bound project identity supplies each turn's privileged tool root.
 
-## 5. Why Python Host + pi
+## 5. Why Node Local Host + pi
 
 | Approach | Verdict |
 |---|---|
 | Pure TS Electron main for everything | simpler, weaker systems boundary |
-| Full Python Host rewrite of agent loop | duplicates pi behavior and loses pi leverage |
-| **Python Host + pi sidecar** | chosen: one local persistence and capability owner plus the mature agent engine |
+| Full Node Local Host rewrite of agent loop | duplicates pi behavior and loses pi leverage |
+| **Node Local Host + pi sidecar** | chosen: one local persistence and capability owner plus the mature agent engine |
 
-Rust Host in the frozen baseline is retired from the desktop runtime. Python
-Host remains the default local privileged Host implementation, while ADR 0349
-provides an opt-in Node.js Local Host in a dedicated Electron `utilityProcess`.
+Rust and Python Hosts are retired from the desktop runtime. ADR 0351 makes Node
+Local Host the only implementation in a dedicated Electron `utilityProcess`.
 
 ## 6. Process model
 
@@ -169,7 +168,7 @@ MVP target processes:
 
 1. Electron main (including the optional loopback MCP control server)
 2. Electron renderer
-3. Python Host
+3. Node Local Host
 4. Node pi agent sidecar
 
 Dev mode may colocate some services, but contracts stay the same.
@@ -189,7 +188,7 @@ Dev mode may colocate some services, but contracts stay the same.
 Desktop package must ship:
 
 - Electron app
-- one bundled Python Host runtime
+- one bundled Node Local Host utility process
 - one bundled pi sidecar entry under `Resources/agent-runtime/sidecar.js`, run
   by the Electron binary with `ELECTRON_RUN_AS_NODE=1`
 - Every shipped product locale catalog, plus only the Chromium locale packs

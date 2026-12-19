@@ -115,7 +115,6 @@ if (process.env.STORAGE_E2E_MODE === 'seed') {
       ...process.env,
       STORAGE_E2E_ROOT: scratch,
       STORAGE_E2E_MODE: mode,
-      LOOM_PYTHON_HOST_ROOT: join(root, "apps/python-host"),
       ...extraEnv,
     };
     delete env.ELECTRON_RUN_AS_NODE;

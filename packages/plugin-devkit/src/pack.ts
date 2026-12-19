@@ -42,7 +42,7 @@ type ZipEntry = { name: string; data: Uint8Array };
 /**
  * Build a store-only (uncompressed) zip.
  *
- * Python Host accepts store-compressed piplug archives and rejects deflate.
+ * Local Host accepts store-compressed piplug archives and rejects deflate.
  * Keep this header layout aligned with its plugin installer.
  */
 function buildStoreZip(entries: ZipEntry[]): Buffer {
@@ -116,7 +116,7 @@ export type PackOptions = {
  * Validate and package a plugin directory into an installable `.piplug`.
  *
  * `check` runs first and a failing check aborts the pack: shipping a package
- * the Python Host will reject at install time helps nobody.
+ * the Local Host will reject at install time helps nobody.
  */
 export async function pack(dirInput: string, options: PackOptions = {}): Promise<PackResult> {
   const dir = resolve(dirInput);

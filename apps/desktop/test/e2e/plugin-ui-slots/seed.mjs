@@ -1,10 +1,10 @@
-// Seeds the E2E data dir through the Python Host's own RPC bridge (the MCP control
+// Seeds the E2E data dir through the Local Host's own RPC bridge (the MCP control
 // plane blocks provider writes): a provider row pointing at the stub model
 // and the UI Slots Lab as a development plugin, which a dev load enables with
 // the permissions its manifest declares.
 import { cpSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PythonHost } from "../../../../../scripts/e2e/host.mjs";
+import { LocalHost } from "../../../../../scripts/e2e/host.mjs";
 
 export async function seed({ pythonExecutable, dataDir, runRoot, labDir, stubPort }) {
   const project = join(runRoot, "project");
@@ -14,7 +14,7 @@ export async function seed({ pythonExecutable, dataDir, runRoot, labDir, stubPor
   // The dev plugin is watched from its directory: load a copy, not the repo.
   cpSync(labDir, pluginDir, { recursive: true });
 
-  const host = new PythonHost(pythonExecutable, dataDir);
+  const host = new LocalHost(pythonExecutable, dataDir);
   await host.start();
   try {
     const created = await host.call("providers.create", {

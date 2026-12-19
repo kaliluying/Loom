@@ -538,10 +538,10 @@ export type AgentRuntimeOptions = {
   /** Trusted extensions enabled for this session (D387); loaded by
    * `loadTrustedExtensions()` before the first prompt. */
   trustedExtensions?: TrustedExtensionSpec[];
-  /** Effective command shell selected by the Python Host for this session. */
+  /** Effective command shell selected by the Node Host for this session. */
   commandShell: CommandShellOption;
   /** Absolute per-session scratch directory for temporary files (D114).
-   * Advertised to the model in the system prompt; the Python Host enforces it as
+   * Advertised to the model in the system prompt; the Node Host enforces it as
    * a second containment root. */
   scratchDir?: string;
   /** Absolute per-session directory for inline visualization fragments
@@ -1208,7 +1208,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         : []),
       // Editing workflow.
       `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
-      // Shell dialect and scratch variable are selected by the Python Host.
+      // Shell dialect and scratch variable are selected by the Node Host.
       commandShellGuidance(this.commandShell, this.scratchDir),
       // Session scratch directory (D114).
       ...(this.scratchDir

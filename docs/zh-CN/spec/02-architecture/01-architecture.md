@@ -5,7 +5,7 @@
 
 ## 1. 概述
 
-以下架构图描述正常桌面启动流程：Python Host 仍为桌面默认本地特权 Host，
+以下架构图描述正常桌面启动流程：Node Local Host 仍为桌面默认本地特权 Host，
 同时依据 ADR 0349 在同一 gRPC v1 与 SQLite v21 边界上提供可选启用的 Node
 Local Host（`apps/node-host`，`LOOM_HOST_LAUNCHER=node`，独立 Electron `utilityProcess`）。
 
@@ -26,7 +26,7 @@ PI-Desktop 使用分层桌面架构：
 └───────────────▲─────────────────────────────▲────────────┘
  │ local RPC │ process bridge
 ┌───────────────┴──────────────┐ ┌──────────┴────────────┐
-│ Python Host │ │ Node pi Agent Sidecar │
+│ Node Local Host │ │ Node pi Agent Sidecar │
 │ - tools + workspace security │ │ - pi-ai │
 │ - permission gateway │ │ - pi-agent-core │
 │ - plugin host services │◄─►│ - turn orchestration │
@@ -38,7 +38,7 @@ PI-Desktop 使用分层桌面架构：
 ## 2. 设计原则
 
 1. **UI和特权运行时是分离的**
-2. **Python Host 拥有本地 Host 能力、SQLite、权限和审批状态**
+2. **Node Local Host 拥有本地 Host 能力、SQLite、权限和审批状态**
 3. **pi 拥有 model/agent 循环语义**
 4. **Renderer 没有特权**
 5. **所有跨边界契约均已类型化**
@@ -56,7 +56,7 @@ PI-Desktop 使用分层桌面架构：
 Electron Main 独家拥有更新客户端和修复的 GitHub 版本
 目标。渲染器可以请求白名单操作并渲染类型化状态，
 但无法提供提要 URL 或直接访问更新程序。应用程序更新可以
-不通过 Python Host 或代理 sidecar (D120 / ADR 0022)。
+不通过 Node Local Host 或代理 sidecar (D120 / ADR 0022)。
 
 ### 3. 2 用户界面（React）
 - 会话用户体验
@@ -66,7 +66,7 @@ Electron Main 独家拥有更新客户端和修复的 GitHub 版本
 - 插件管理器用户界面
 - 命令面板
 
-### 3.3 Python Host
+### 3.3 Node Local Host
 - 工作空间路径强制
 - 内置工具执行
 - 权限策略评估
@@ -112,17 +112,17 @@ Streamable HTTP MCP 服务。服务提供项目/会话/Agent/工作区常用命�
 4. UI renders text deltas
 5. On tool call:
  5.1 pi requests tool execution via host bridge
- 5.2 Python Host resolves the durable session mode and evaluates the authoritative
+ 5.2 Node Local Host resolves the durable session mode and evaluates the authoritative
       Plan/Goal/Agent tool policy before permission modes
   5.3 UI confirms if required, including a separate Plan/Goal approval request and
       the selected shell identity for Bash
- 5.4 Python Host resolves the durable session's project and executes the tool in that
+ 5.4 Node Local Host resolves the durable session's project and executes the tool in that
      workspace sandbox (never whichever sidebar tab is currently active)
  5.5 result returns to pi runtime
 6. turn ends; session persistence updates
 ```
 
-当同一个 Agent 调用 `SubmitPlan` 时，Python Host 会保留确切的 Markdown
+当同一个 Agent 调用 `SubmitPlan` 时，Node Local Host 会保留确切的 Markdown
 新的不可变 `<workspaceRoot>/.pi/plan/*.md` 工件中的字节，记录其
 `plan_approvals` 中的相对 path/hash/size 和结构化 title/question，以及
 等待 `plans.resolve`。批准卡打开该工件。批准
@@ -144,13 +144,13 @@ reload 仅通过 `plans.pending` 重新水化仍待处理的行，而不是
 宿主工作区单例。一个项目提供可见的 shell 上下文；
 会话绑定的项目身份提供每个回合的特权工具根。
 
-## 5. 为什么使用 Python Host + pi
+## 5. 为什么使用 Node Local Host + pi
 
 | 方法 | 判决 |
 |---|---|
 | 纯 TS Electron 主要用于一切 | 更简单、更弱的系统边界 |
 | 代理循环的完整 Rust 重写 | 太贵了，失去了 pi 杠杆 |
-| **Python Host + pi sidecar** | 选择：单一本地权限与持久化所有者 + 成熟的代理引擎 |
+| **Node Local Host + pi sidecar** | 选择：单一本地权限与持久化所有者 + 成熟的代理引擎 |
 
 ## 6. 进程模型
 
@@ -160,7 +160,7 @@ MVP 目标进程：
 
 1.Electron主要（包括可选的回环 MCP 控制服务）
 2.Electron渲染器
-3. Python Host
+3. Node Local Host
 4. Node pi 代理 sidecar
 
 开发模式可能会托管一些服务，但合同保持不变。
@@ -180,7 +180,7 @@ MVP 目标进程：
 台式机包装必须运送：
 
 - Electron 应用程序
-- 一个捆绑的 Python Host 运行时
+- 一个捆绑的 Node Local Host 运行时
 - `Resources/agent-runtime/sidecar.js` 下的一个捆绑 pi sidecar 条目，运行
   通过 Electron 二进制文件和 `ELECTRON_RUN_AS_NODE=1`
 - 英文和简体中文产品区域设置目录，仅加上

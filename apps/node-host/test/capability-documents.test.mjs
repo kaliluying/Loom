@@ -33,7 +33,7 @@ function desktop(client, method, params, token) {
   return rpc(client, "ExecuteDesktopRpc", { method, paramsJson: JSON.stringify(params) }, token).then((response) => JSON.parse(response.resultJson));
 }
 
-test("registered Host skill list/read and global custom agent list match Python Host scope", async () => {
+test("registered Host skill list/read and global custom agent list match Node Host scope", async () => {
   const root = mkdtempSync(join(tmpdir(), "node-host-capability-documents-"));
   chmodSync(root, 0o700);
   const agentsRoot = join(root, "agents");
@@ -159,9 +159,11 @@ test("skill and custom agent create/update RPCs validate input and preserve scop
 
     const agent = await desktop(client, "agents.create", { subagent: {
       name: "Release Reviewer", description: "Review release changes", tools: ["Read", "Grep"],
-      fallbackModels: ["backup/model"], thinkingLevel: "medium", body: "Check the release notes.",
+      fallbackModels: ["backup/model"], thinkingLevel: "medium", maxTokens: 300000, body: "Check the release notes.",
     } }, token);
     assert.equal(agent.subagent.id, "release-reviewer");
+    assert.equal(agent.subagent.maxTokens, 200000);
+    assert.match(readFileSync(agent.subagent.path, "utf8"), /maxTokens: 200000/);
     assert.deepEqual(agent.subagent.fallbackModels, ["backup/model"]);
     const agentUpdate = await desktop(client, "agents.update", { id: "release-reviewer", subagent: {
       description: "Updated reviewer", fallbackModels: "[backup/two, backup/three]", enabled: false,
@@ -169,6 +171,7 @@ test("skill and custom agent create/update RPCs validate input and preserve scop
     assert.equal(agentUpdate.subagent.description, "Updated reviewer");
     assert.deepEqual(agentUpdate.subagent.fallbackModels, ["backup/two", "backup/three"]);
     assert.equal(agentUpdate.subagent.enabled, false);
+    assert.equal(agentUpdate.subagent.maxTokens, 200000);
     assert.match(readFileSync(agentUpdate.subagent.path, "utf8"), /Check the release notes\./);
     await assert.rejects(desktop(client, "agents.create", { subagent: { name: "Bad Agent", description: "No tools", tools: ["unknown"] } }, token), (error) => error.code === grpc.status.INVALID_ARGUMENT);
     await assert.rejects(desktop(client, "agents.create", { subagent: { name: "Bad Agent", description: "Bad level", thinkingLevel: "ultra" } }, token), (error) => error.code === grpc.status.INVALID_ARGUMENT);

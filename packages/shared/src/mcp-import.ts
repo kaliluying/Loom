@@ -34,7 +34,7 @@ export function stringList(value: unknown): string[] | undefined {
   return value.filter((entry): entry is string => typeof entry === "string");
 }
 
-/** Turn a config key into an id the Python Host will accept. */
+/** Turn a config key into an id the Node Host will accept. */
 export function mcpImportId(key: string, index: number): string {
   const cleaned = key.trim().replace(/[^a-zA-Z0-9_-]/g, "-").replace(/^-+/, "");
   const id = cleaned.slice(0, 64);

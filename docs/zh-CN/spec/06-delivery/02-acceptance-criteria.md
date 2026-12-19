@@ -3,8 +3,8 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/02-acceptance-criteria) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 > 历史说明：下文记录的 M1–M6 证据早于 Rust Host 退役。Rust 与 host-core
-> 测试引用仅作为历史证据；当前本地 Host 是 Python Host，当前回归以
-> Python Host pytest 套件和仍在使用的 Desktop E2E 场景为准。
+> 测试引用仅作为历史证据；当前本地 Host 是 Node Local Host，当前回归以
+> Node Host 测试套件和仍在使用的 Desktop E2E 场景为准。
 
 > 语言：英语（根据 ADR 0009）。
 > 签署状态：M1–M4 于 2026 年 7 月 25 日接受；
@@ -41,27 +41,27 @@ MVP 在以下情况下通过：
 - [x] 生成可以中止 — 手动：M2（中止→保留部分输出）
 - [x] 在历史会话之间切换有效 — 手册：M2
 - [x] 空闲会话可以分叉为独立会话 -
-  auto:Python Host + 桌面合约测试
+  auto:Node Local Host + 桌面合约测试
 
 ### D. 工作区
 - [x] 可以选择项目目录 — 手册：M3
 - [x] UI 显示当前项目 — 手册：M3
-- [x] 工具路径根据项目根解析 - auto:Python Host 测试 (`workspace::tests`)
+- [x] 工具路径根据项目根解析 - auto:Node Local Host 测试 (`workspace::tests`)
 
 ### E. 工具和权限
 - [x] Plan 和 Goal 在每种权限模式下拒绝 Write/Edit/plugin 工具 —
-  auto:`test:e2e:plan` E2E-105 + Python Host 权限测试
+  auto:`test:e2e:plan` E2E-105 + Node Local Host 权限测试
 - [x] Plan 和 Goal Ask/Accept 下的 Bash 提示编辑并运行而无需确认
-  在显式 Auto — auto:`test:e2e:plan` E2E-105 + Python Host 权限测试下
+  在显式 Auto — auto:`test:e2e:plan` E2E-105 + Node Local Host 权限测试下
 - [x] Agent 模式使用 Write/Edit/Bash 的权限策略 — 手册：M3
-- [x] 本地权限卡片会一直保持待处理，直到明确决定或取消；批准后的工具执行预算仍然生效 — 单元/Python Host：issue #1214 (D636)
+- [x] 本地权限卡片会一直保持待处理，直到明确决定或取消；批准后的工具执行预算仍然生效 — 单元/Node Local Host：issue #1214 (D636)
 - [x] Read/Glob/Grep 在项目内部工作 — auto:`test:e2e`（glob 工具）
 - [x] Write/Edit/Bash 触发内联、会话范围的确认卡 — 手册：M3
 - [x] 后台事件和权限请求永远不会激活或覆盖其他事件
   session — 单位：桌面权限合约；完整的用户界面手册：M5
 - [x] 拒绝阻止执行 — 手册：M3
 - [x] 允许将结果返回到模型和 UI — 手册：M3
-- [x] 工作区之外的路径受到权限限制 — auto:Python Host 测试
+- [x] 工作区之外的路径受到权限限制 — auto:Node Local Host 测试
 （外部路径 prompt/deny/allow 和自动执行）
 
 ### M6。 Plan 检查点和 shell 执行
@@ -71,7 +71,7 @@ MVP 在以下情况下通过：
   `.pi/goal/*.md` 工件，并在 Agent 模式下恢复以验证接受情况
   标准 — auto:agent-runtime + desktop/runtime 合约覆盖范围
 - [x] `EnterPlanMode` 和 UI/session Plan 选择收敛于同一状态 —
-  自动：Python Host CAS 测试 + `test:e2e:plan-ui`
+  自动：Node Local Host CAS 测试 + `test:e2e:plan-ui`
 - [x] `SubmitPlan(title, markdown, question)` 保留精确的 Markdown 字节
   独特的 `.pi/plan/*.md` 工件，使 title/question 保持结构化
   `plan_approvals`，并记录 path/hash/size — auto:`test:e2e:plan` E2E-106
@@ -79,7 +79,7 @@ MVP 在以下情况下通过：
   默认情况下选择“询问”的权限模式 — auto:`test:e2e:plan-ui`
   E2E-106/E2E-117
 - [x] 批准截止日期绝对是 30 分钟，陈旧的回复会失败
-  已关闭 — auto:`test:e2e:plan` E2E-107 + Python Host 过期测试
+  已关闭 — auto:`test:e2e:plan` E2E-107 + Node Local Host 过期测试
 - [x] Renderer 仅保留最新的 Plan/Goal proposal/execution 快照
   当前渲染器的生命周期； `plans.pending` 仅重新水化挂起的行，并且
   渲染器重新加载后的原始截止日期，终端卡未重新水化
@@ -93,7 +93,7 @@ v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
   顶级操作模式以及未知或错误平台的默认 shell 失败
   以 v8 权威模式关闭；平台有效的 shell 仍然可迁移
   暂时无法使用时。会话、成绩单、嵌套扩展模式、
-  和 `plan_approvals` artifact/execution 字段保留 — auto:Python Host
+  和 `plan_approvals` artifact/execution 字段保留 — auto:Node Local Host
   迁移测试（139/139；15 个重点数据库测试）
 - [x] 挂起、排队和正在运行的 Plan/Goal 工作在主机重新启动时被中断
   没有重播；已批准的中断执行离开会话 Agent —
@@ -101,12 +101,12 @@ v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
 - [x] Scheduled/unattended Plan/Goal 在提供商请求之前运行失败 —
   汽车：`test:e2e:plan` E2E-110
 - [x] Plan/Goal 插件工具尽管风险低、赠款或自动，但仍被拒绝 —
-  auto:`test:e2e:plan` E2E-105 + Python Host 策略测试
+  auto:`test:e2e:plan` E2E-105 + Node Local Host 策略测试
 - [x] Shell 目录选择保留平台有效 ID，回退到
   当以后的查找不可用时，第一个可用的平台 shell 会拒绝
   陈旧转 ID/dialect，流 stdout/stderr，强制执行 60 秒默认值
   超时，并在中止时终止进程树 — auto:`test:e2e:plan`
-  E2E-112–E2E-116 + Python Host 回退测试
+  E2E-112–E2E-116 + Node Local Host 回退测试
 
 ### M6+当前产品增量
 - [x] 扩展页只保留“已安装”和“市场”两个选项卡；设置 > 智能体提供独立的
@@ -118,11 +118,11 @@ v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
   E2E-102a、E2E-103、E2E-120
 
 ### F. 坚持
-- [x] 会话在重新启动后仍然有效 - 手动：M2（SQLite 通过 Python Host）
+- [x] 会话在重新启动后仍然有效 - 手动：M2（SQLite 通过 Node Local Host）
 - [x] 消息历史记录已恢复 — 手动：M2
 - [x] 会话删除生效 — auto:`test:e2e`
 - [x] 分叉的 source/child 历史独立存在和分歧 —
-  自动：Python Host 测试
+  自动：Node Local Host 测试
 
 ### G.插件系统（局部最小值）
 - [x] 插件从本地目录加载 — auto:`test:e2e` (dev load)

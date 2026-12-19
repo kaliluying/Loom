@@ -1,7 +1,7 @@
 /**
  * The local host port consumed by Electron Main.
  *
- * The implementation is PythonHostBridge. Keeping this structural type in a
+ * The implementation is LocalHostBridge. Keeping this structural type in a
  * small module avoids making every consumer depend on the transport details.
  */
 export type HostNotificationHandler = (method: string, params: unknown) => void;

@@ -2,11 +2,7 @@
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/04-e2e-test-plan) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
-> 本计划中的历史覆盖记录可能引用 Rust Host 测试或二进制；这些不是当前发布门禁。
-> 当前 Host 验收以 Python Host 章节列出的测试和场景为准，同时包含 ADR 0349 引入的
-> 双实现基线（`pnpm test:e2e:host-control`）与可选 Node `utilityProcess` 验证
-> （`pnpm test:e2e:node-host-electron`）。
-
+> **当前 Host 验收：**依据 ADR 0351 仅使用 Node Host。旧 Node Local Host 迁移场景已从当前发布门禁退役。Node Host 进程与打包验收见下方 Node Host 场景及发布 runbook。
 
 > 范围：MVP 接受场景加上 PI-Desktop 当前发货的产品增量
 > 状态：已接受（protocol/Electron 自动化已激活；完整桌面 Playwright 仍在计划中）
@@ -17,24 +13,24 @@
 ### E2E-NODE-HOST-history-context（Node Host 会话历史与上下文）
 
 - **验证：** 从较晚用户消息处截断后切换到历史修订，确认此前的规范历史仍在；跨 Turn 插入或追加消息后，读取顺序与输入一致，摘要仅在规范前缀变化时失效。重启后比较可见历史、搜索、用量与下一轮模型上下文。
-- **覆盖：** `apps/node-host/test/history-context.test.mjs`，包含真实 Node/Python Host 进程及隔离的本地模型 fixture。
+- **覆盖：** `apps/node-host/test/history-context.test.mjs`，包含真实 Node Host 进程及隔离的本地模型 fixture。
 
 ### E2E-NODE-HOST-network-browser（Node Host 网络与浏览器）
 
-- **本地导航：** 两种 Host 返回规范文件 URI，Main 使用准入结果导航，不重新解析原相对路径；HTTP(S) 查询参数与片段保持完整。`apps/desktop/test/python-host-browser.test.mjs` 覆盖 Main 转发，`apps/python-host/tests/test_browser_capability.py` 覆盖 Python 准入。
+- **本地导航：** Node Host 返回规范文件 URI，Main 使用准入结果导航，不重新解析原相对路径；HTTP(S) 查询参数与片段保持完整。`apps/desktop/test/local-host-browser.test.mjs` 覆盖 Main 转发，`apps/node-host/test/network-browser.test.mjs` 覆盖 Node Host 准入。
 - **Skills 项目选择：** `apps/desktop/test/skills-ipc-scope.test.mjs` 验证设置页可选择当前工作区之外的已知项目，并拒绝未知项目。该测试模拟 Host，不能证明 Node 的 Skill 修改操作已对等实现。
 - **验证：** 使用 loopback HTTP fixture 和合成凭据验证跨源重定向不会转发凭据头或请求体；拒绝缺失或过期的运行时租约、含多个或敏感目标的 Browser 请求。已发出的网络请求在取消后记为结果未知，审计隐藏 URL 路径、查询参数和凭据。检查 Artifact 分段读取和完整性。
-- **覆盖：** apps/node-host/test/network-browser.test.mjs、apps/node-host/test/workspace-read.test.mjs 与 apps/python-host/tests/test_network_credentials.py。不访问外部网络、真实凭据或生产 Profile。
+- **覆盖：** apps/node-host/test/network-browser.test.mjs、apps/node-host/test/workspace-read.test.mjs 与 apps/node-host/test/network-browser.test.mjs。不访问外部网络、真实凭据或生产 Profile。
 - **验收范围：** Host 准入与 Artifact 边界。内置 Browser 插件链路和桌面安装包仍需单独验收。
 
 ### E2E-NODE-HOST-queued-turn-cancellation（Node Host 队列与取消）
 
 - **验证：** 重启后队列保持休眠；将 `turn_id` 固定为后续排队项时返回 `TURN_NOT_NEXT`，队首不变，再按 FIFO 显式派发；取消队列及活动 Turn 并重试；父 Turn 取消结果原子终止已收到取消请求的子 Task；过期运行租约经 `session.endTurn` 不能迟到完成，且持久化为中断状态。
-- **覆盖：** `apps/node-host/test/turn-control.test.mjs`、`apps/node-host/test/turn-lease-recovery.test.mjs` 及 Python Host 的 `tests/test_tasks.py`。
+- **覆盖：** `apps/node-host/test/turn-control.test.mjs`、`apps/node-host/test/turn-lease-recovery.test.mjs` 及 Node Local Host 的 `tests/test_tasks.py`。
 
 ### E2E-NODE-HOST-desktop-compat-turn-lease（桌面兼容 Turn 租约续期）
 
-- **验证：** 使用生产 Host Bridge 分别连接 Node 与 Python Host，通过兼容 session.beginTurn 开始长 Turn；确认 Main 续租成功后仍为运行状态，再通过 session.endTurn 正常完成。Begin 响应仍只包含 turnId。测试仅缩短 Main 看到的调度截止时间，Host 实际租约在续租期间保持有效。
+- **验证：** 使用生产 Host Bridge 连接 Node Host，通过兼容 session.beginTurn 开始长 Turn；确认 Main 续租成功后仍为运行状态，再通过 session.endTurn 正常完成。Begin 响应仍只包含 turnId。测试仅缩短 Main 看到的调度截止时间，Host 实际租约在续租期间保持有效。
 - **覆盖：** apps/node-host/test/turn-lease-recovery.test.mjs。
 
 ### E2E-PI-130-kernel-upgrade
@@ -280,7 +276,7 @@
 
 | 级别 | 适用范围 | 计数目标 | 工装 |
 |---|---|---|---|
-| **单位** | 单模块，无 IPC | 很多 | Vitest / pytest |
+| **单位** | 单模块，无 IPC | 很多 | Vitest / Node tests |
 | **整合** | IPC 合约，主机↔渲染器，主机↔sidecar | 中等 | Vitest + IPC 模拟或现场 Electron |
 | **E2E** | 桌面应用程序的完整用户旅程 | 100 多个功能+ US-UI 视觉目录 | 现在协议烟雾 + Electron 探针；后来成为剧作家 |
 
@@ -294,7 +290,7 @@ unit/integration 测试；代码 pull request 使用有选择且高价值的 E2E
 | 工具 | 目的 | 状态 |
 |---|---|---|
 | **维斯特** | 单元+集成（TS侧） | 活动（`pnpm test`，共享包） |
-| **Python Host 测试** | Host 单元与服务测试 | 活跃（`pnpm test:python-host`） |
+| **Node Host 测试** | Host 单元与服务测试 | 活跃（`pnpm --filter @loom/node-host test`） |
 | **协议烟雾** | 主机 RPC + 工具 + 无头插件 | 有效（`test:e2e`，20 次检查） |
 | **Electron 探针** | 启动桥、会话列表响应性和崩溃监控 | 活跃（`test:e2e:boot`、`test:e2e:supervision`） |
 | **剧作家** | 完整的 UI 驱动旅程 | 计划（M5 之后） |
@@ -336,11 +332,11 @@ unit/integration 测试；代码 pull request 使用有选择且高价值的 E2E
 
 ## E2E PR 合入门
 
-每个代码 pull request 都必须在打开或更新前，在已经包含最新 `origin/main` 的候选上通过与其回归面相关的 E2E（`pnpm check:pr-base`）。不得打开落后于 `origin/main` 的 PR。不要为了跑 E2E 把任务合进本地 `main`。代码变更包括渲染器、Electron Main、Preload、Agent Runtime、Python Host、会话、转录、计划、插件、MCP、权限、供应商/模型运行时、持久化、进程生命周期、打包/启动，以及影响应用执行的构建或 CI 行为。仅文档更改在不影响可执行行为时可豁免。
+每个代码 pull request 都必须在打开或更新前，在已经包含最新 `origin/main` 的候选上通过与其回归面相关的 E2E（`pnpm check:pr-base`）。不得打开落后于 `origin/main` 的 PR。不要为了跑 E2E 把任务合进本地 `main`。代码变更包括渲染器、Electron Main、Preload、Agent Runtime、Node Local Host、会话、转录、计划、插件、MCP、权限、供应商/模型运行时、持久化、进程生命周期、打包/启动，以及影响应用执行的构建或 CI 行为。仅文档更改在不影响可执行行为时可豁免。
 
 ### E2E 环境复用
 
-task-candidate E2E 从请求工作树运行，但使用主工作区已经准备好的宿主开发环境。必要时通过引用或链接复用兼容的 Node/pnpm、Python/uv 工具链、`node_modules`、Electron、包存储、构建缓存和忽略的配置。
+task-candidate E2E 从请求工作树运行，但使用主工作区已经准备好的宿主开发环境。必要时通过引用或链接复用兼容的 Node/pnpm、Node/pnpm 工具链、`node_modules`、Electron、包存储、构建缓存和忽略的配置。
 
 不得为了 E2E 单独运行 `pnpm install`、`npm install`，或创建第二套依赖/运行时环境。只隔离可变测试状态：临时 profile、数据目录、socket、端口、日志和工件。仅当宿主环境缺失或不兼容时才安装或重建依赖，并记录原因；干净的 CI 和发布 runner 可以按 lockfile 安装。
 
@@ -384,14 +380,14 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   监督探针可以终止主机进程。
 - **步骤**：1) 调度比主机工具预算更大的突发，其中包含
   读取工具和 shell 命令。 2) 突发运行时观察 `app.health`。
-  3) 在活动呼叫期间终止 Python Host。 4）等待一位监督者
+  3) 在活动呼叫期间终止 Node Local Host。 4）等待一位监督者
   重新启动。 5) 冲洗持久性发件箱。
 - **预期**：活动 shell 进程永远不会超过配置的全局和
   每个会话的限制。多余的工作返回 `HOST_OVERLOADED` 或在
   有界队列。仅运行一个重启循环；过时的一代调用很快就会失败
   作为 `HOST_UNAVAILABLE`；无重复`ERR_STREAM_DESTROYED`持久风暴
   被发射。同一突发期间的临时操作系统线程压力不会
-  通过其 stdio 控制路径终止 Python Host；主机仍保留在一台上
+  通过其 stdio 控制路径终止 Node Local Host；主机仍保留在一台上
   发电和容量错误保持结构化。已完成 assistant/tool
   恢复后消息将保留一次。
 - **链接规格**：`03-runtime/06-host-rpc-protocol.md`，
@@ -411,7 +407,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **步骤**：1) 启动 PI-Desktop。在开发通道中，使用 `pnpm dev`。
   2) 观察主窗口出现。
 - **预期**：开发启动之前会重建所有工作区依赖项
-  Python Host 和 Electron 启动。窗口首先显示品牌启动画面
+  Node Local Host 和 Electron 启动。窗口首先显示品牌启动画面
   当 bootstrap 运行时，然后用当前的英文显示主 shell
   语言环境目录；没有编译错误、缺少菜单运行时错误或崩溃；
   版本信息可见。分类日志会写入关键生命周期和错误记录。
@@ -432,15 +428,15 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **里程碑**：M1
 - **状态**：自动化（`scripts/e2e-electron-boot.mjs` — 沙盒 preload 桥 + IPC 往返）
 
-#### E2E-003：Python Host 健康检查响应
+#### E2E-003：Node Local Host 健康检查响应
 
 - **前提条件**：应用程序运行于受支持的 macOS 或 Linux。
-- **步骤**：通过 Electron Main 启动 Python Host，完成带认证的握手并调用健康检查。
+- **步骤**：通过 Electron Main 在 utilityProcess 中启动 Node Local Host，完成带认证的握手并调用健康检查。
 - **预期**：仅在认证和受支持的协议握手完成后报告健康；启动失败清晰可见，且不会回退到其他 Host 实现。
-- **链接规格**：`03-runtime/07-process-model.md`、`02-architecture/07-python-host-vertical-slice.md`
+- **链接规格**：`03-runtime/07-process-model.md`、`02-architecture/07-node-local-host.md`
 - **验收**：A（桥梁正常）
 - **里程碑**：M1
-- **状态**：自动（`pnpm test:e2e:python-host`）
+- **状态**：自动（`pnpm test:e2e:node-host-electron`）
 
 #### E2E-004：出现首次运行内联检查表
 
@@ -484,7 +480,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **步骤**：编辑该模型，将最大输出 token 设为通用种子值 8,192；将图片输入开关先关再开，使显式选择与当前目录值相同；保存并重开设置。再用更新后的目录记录刷新该模型。
 - **预期**：最大输出 token 仍是 8,192，且来源标记为 `user`，即使上下文窗口来源为 `catalog`；图片输入仍保持用户显式选择。目录修正只更新来源标记为 `catalog` 的限额，不会把用户显式设置重新解释为跟随目录。
 - **关联规格**：`03-runtime/11-provider-model-system.md`、`03-runtime/12-provider-config-schema.md`、`03-runtime/13-model-catalog-and-selection.md`
-- **状态**：由 shared/runtime 与 Python Host 回归测试覆盖；真实桌面 UI 验收待执行
+- **状态**：由 shared/runtime 与 Node Local Host 回归测试覆盖；真实桌面 UI 验收待执行
 
 #### E2E-PROVIDER-defaults-survive-an-added-provider：新增提供商不改写应用默认值
 
@@ -1244,7 +1240,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   `03-runtime/15-workspace-ignore-rules.md`、`04-ux/03-permission-ux.md`
 - **接受**：E（工作空间外部权限策略）
 - **里程碑**：M3
-- **状态**：自动（Python Host protocol/unit 覆盖范围；桌面旅程待定）
+- **状态**：自动（Node Local Host protocol/unit 覆盖范围；桌面旅程待定）
 
 #### E2E-019e：有界搜索参数在平台之间保持可移植性
 
@@ -1269,7 +1265,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   `03-runtime/16-tool-result-limits.md`、ADR 0057、ADR 0069
 - **接受**：E（有界跨平台搜索）
 - **里程碑**：M5
-- **状态**：单元覆盖（Python Host 和代理运行时）；多平台直播
+- **状态**：单元覆盖（Node Local Host 和代理运行时）；多平台直播
   协议捕获待处理。工作区相对路径这一预期在 Windows 上由
   `relative_display` 覆盖：它必须用解析器自身的拼写
   （`simple_canonicalize`）规范化工作区根目录——标准库
@@ -1284,7 +1280,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **链接规格**：`03-runtime/03-tools-and-permissions.md §4b`、`03-runtime/04-data-storage.md`
 - **接受**：E（与工作区隔离的临时文件）
 - **里程碑**：M5
-- **状态**：部分自动化（Python Host 单元测试：双根解析、暂存读写、Windows Git Bash `PI_SCRATCH_DIR` 路径格式、清理）
+- **状态**：部分自动化（Node Local Host 单元测试：双根解析、暂存读写、Windows Git Bash `PI_SCRATCH_DIR` 路径格式、清理）
 
 #### E2E-019b：划痕遏制与工作空间防御相匹配 (D114)
 
@@ -1295,7 +1291,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **链接规格**：`03-runtime/03-tools-and-permissions.md §4b`
 - **接受**：E（scratch root 无法逃脱）
 - **里程碑**：M5
-- **状态**：自动化（Python Host 单元测试）
+- **状态**：自动化（Node Local Host 单元测试）
 
 #### E2E-019c：权限模式管理高风险批准 (D115/D132)
 
@@ -1305,7 +1301,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **链接规格**：`03-runtime/03-tools-and-permissions.md §6`、`03-runtime/04-data-storage.md`、`08-meta/decisions-log.md` (D115/D132)
 - **接受**：E（权限模式解析并强制主机端）
 - **里程碑**：M5
-- **状态**：部分自动化（Python Host 单元测试：评估矩阵、Plan 策略优先级、询问下的会话授权；渲染器源测试：仅有效的输入框选项和选择）
+- **状态**：部分自动化（Node Local Host 单元测试：评估矩阵、Plan 策略优先级、询问下的会话授权；渲染器源测试：仅有效的输入框选项和选择）
 
 #### E2E-019d：Bash 工具查看用户的登录 shell 工具链 (D181)
 
@@ -1324,7 +1320,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **链接规格**：`03-runtime/03-tools-and-permissions.md §5`、`08-meta/decisions-log.md` (D181)、ADR 0045
 - **接受**：E（Bash 工具中可见的用户工具链）
 - **里程碑**：M5
-- **状态**：自动化（Python Host 单元测试：登录路径探测 + 子路径注入）
+- **状态**：自动化（Node Local Host 单元测试：登录路径探测 + 子路径注入）
 
 #### E2E-MCP-stdio-windows-npx：官方 Node 与 fnm 都能启动 `npx` MCP（issue #789）
 
@@ -1555,8 +1551,8 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **先决条件**：夹具数据目录包含一个 `pi.sqlite`，其
   `PRAGMA user_version` 介于 1 和 6 之间（D119 之前的内容数据库模式）
   具有代表性的行。
-- **步骤**： 1) 针对灯具启动 Python Host。 2）创建一个会话并
-  通过主机 RPC 附加消息。 3) 停止并重新启动 Python Host。 4) 重新加载
+- **步骤**： 1) 针对灯具启动 Node Local Host。 2）创建一个会话并
+  通过主机 RPC 附加消息。 3) 停止并重新启动 Node Local Host。 4) 重新加载
   通过 RPC 进行会话并检查数据目录。
 - **预期**：主机核心将旧文件重命名为 1
   `pi.sqlite.v6.bak`，引导一个新的 schema-v7 数据库（仅索引
@@ -1672,7 +1668,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **预期**：市场使用 `plugins.aiuo.net/catalog.json`；页面没有来源选择器；刷新失败时仍可使用缓存的官方目录。
 - **链接规格**：`07-plugins/07-plugin-marketplace.md`
 - **接受**：G（远程市场来源）
-- **状态**：已记录/涵盖 Python Host 单元
+- **状态**：已记录/涵盖 Node Local Host 单元
 
 #### E2E-024P：市场忽略旧版来源设置
 
@@ -1681,7 +1677,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **预期**：页面没有来源控制；所有配置都请求 `https://plugins.aiuo.net/catalog.json`，并忽略持久化来源与自定义 URL；安装使用官方平台 resolve，必要时从官方目录 URL 回退并校验摘要；旧版设置仍可读取，无需迁移。
 - **链接规格**：`07-plugins/07-plugin-marketplace.md` §2
 - **接受**：G（远程市场来源）
-- **状态**：已记录 / 涵盖 Python Host 单元
+- **状态**：已记录 / 涵盖 Node Local Host 单元
 
 #### E2E-024B：带有权限审查的市场安装
 
@@ -1690,7 +1686,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **预期**：在下载之前，权限分为高/中/低，并带有简单的语言解释；从市场包安装的插件，校验和已验证，已授予权限，panel/tools可用；安装的选项卡和风险分组行反映了新插件，没有单独的概述卡行。
 - **链接规格**：`07-plugins/07-plugin-marketplace.md`、`07-plugins/13-plugin-permissions-matrix.md`
 - **接受**：G（市场安装+权限审查）
-- **状态**：单元测试+协议方法已记录/Python Host
+- **状态**：单元测试+协议方法已记录/Node Local Host
 
 #### E2E-024C：插件包安装和自动更新路径
 
@@ -1755,7 +1751,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **预期**：带包内相对图片的插件包成功安装，图片在插件根目录内解析；插件主题出现在选择器中并立即应用，图片通过 `plugin-asset:` 提供；选择在重启后仍保留为 `plugin:demo.hello:midnight`；禁用或卸载提供程序会退回到 `system` 而不是无样式的 shell；不安全 CSS 在加载时被拒绝并记录原因，且不注入 `<style>` 元素；仅在注释中提到关键字的样式表正常加载并提供主题，因为消毒器只检查浏览器实际生效的 CSS；声明的资源在宿主外壳与插件自己的面板中都经 `plugin-asset:` 渲染，未声明引用被拒绝并记录原因，声明的背景在 Windows/Linux 上给原生窗口着色、在 macOS 上不下发；取消选中主题或收回权限后窗口回到宿主背景；整个外壳都跟随主题，包括工作面板列、标题栏以及浏览器/文件查看器条目栏，其表面色读取 `--ds-bg-dock` / `--ds-bg-dock-raised` 而不是字面量。
 - **链接规格**：`07-plugins/02-plugin-manifest-schema.md`、`07-plugins/04-plugin-security.md` §3.1、`04-ux/07-ui-design-system.md`、D175
 - **接受**：G（主题贡献）+安全
-- **状态**：单元覆盖（`plugin-themes.test.mjs`、`theme-css` SDK 测试、Python Host 包内相对资源/安装测试）；视觉场景草稿
+- **状态**：单元覆盖（`plugin-themes.test.mjs`、`theme-css` SDK 测试、Node Local Host 包内相对资源/安装测试）；视觉场景草稿
 
 #### E2E-024K：插件 MCP 服务器工具到达代理
 
@@ -1780,7 +1776,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **步骤**：1) 会话处于 `ask` 时，让代理调用该 MCP 工具。2) 以“允许一次”回应卡片后再次调用，再以“本会话允许”回应并第三次调用。3) 在新会话中切到 `accept-edits` 并重复调用。4) 切到 `auto` 调用。5) 依次切到 Plan、Goal 调用。
 - **预期**：在 `ask` 与 `accept-edits` 下，每次调用都显示审批卡片，原因为 "MCP server tool requires approval"，风险为 `medium`，与服务器自行声明的标注无关。“允许一次”只覆盖该次调用；“本会话允许”只在该会话内对同一 `mcp_<serverId>_<tool>` 名称不再提示，不覆盖该服务器的其他工具。`auto` 不显示卡片直接执行。Plan 与 Goal 即使存在会话授权也拒绝。
 - **关联规格**：`03-runtime/03-tools-and-permissions.md`、`05-security/01-security.md`、D640、ADR `mcp-tool-approval-risk`
-- **状态**：已有单元测试（Python Host `permissions.rs` MCP 风险与模式测试）；桌面流程待验证
+- **状态**：已有单元测试（Node Local Host `permissions.rs` MCP 风险与模式测试）；桌面流程待验证
 
 #### E2E-024L：常驻插件服务受监督且可见
 
@@ -1937,13 +1933,13 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 
 #### E2E-032：后端崩溃触发受监督的重启
 
-- **前提条件**：应用程序运行；Python Host 和 sidecar 健康。
-- **步骤**： 1) 从外部终止 Python Host（或 sidecar）进程。 2) 观察应用程序行为。
+- **前提条件**：应用程序运行；Node Local Host 和 sidecar 健康。
+- **步骤**： 1) 从外部终止 Node Local Host（或 sidecar）进程。 2) 观察应用程序行为。
 - **预期**：运行中的 RPC 快速失败（不会长时间挂起）； `hostStatus` 显示降级然后恢复；孩子以退避方式重新开始；在 2 分钟内 3 次重新启动失败后，应用程序会保持降级状态，并出现明显的致命状态。
 - **链接规格**：`03-runtime/07-process-model.md`
 - **验收**：质量（主路径无崩溃）
 - **里程碑**：M5
-- **状态**：自动（`scripts/e2e-supervision.mjs` — SIGKILL Python Host，断言重新启动 + 正常的 RPC）
+- **状态**：自动（`scripts/e2e-supervision.mjs` — SIGKILL Node Local Host，断言重新启动 + 正常的 RPC）
 
 #### E2E-033：重新启动后窗口边界仍然存在
 
@@ -2002,10 +1998,10 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **先决条件**：Linux x64 或 arm64 打包应用；本机 glibc 低于 2.35（例如 Ubuntu 20.04 /
   Debian 11 / Fedora 35），或测试将 `process.report` 设为 `2.31`。
 - **步骤**：1) 启动 AppImage、deb 或 rpm。2) 观察主窗口和致命横幅。3) 确认
-  Python Host 没有进入重启循环。
+  Node Local Host 没有进入重启循环。
 - **预期**：Electron 仍能打开。没有未捕获的 `write EPIPE` 对话框。致命横幅
   说明构建需要 glibc 2.35 或更高版本，并列出 Ubuntu 22.04、Debian 12 和
-  Fedora 36+。监管重启不会空转。符号需要 glibc 2.39 的 Python Host 二进制会
+  Fedora 36+。监管重启不会空转。符号需要 glibc 2.39 的 Node Local Host 二进制会
   让 `scripts/check-linux-host-glibc.mjs` 失败。
 - **链接规格**：`03-runtime/07-process-model.md`、
   `01-product/01-product-scope.md`、`06-delivery/06-release-runbook.md`
@@ -2077,7 +2073,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   的 arm64 `ubuntu-22.04-arm` 运行器。
 - **步骤**：1) 运行标签发布工作流程。2) 确认 arm64 通道运行在
   `aarch64` 运行器上，且打包出的
-  捆绑的 Python Host 为 AArch64 构建。3) 检查
+  捆绑的 Node Local Host 为 AArch64 构建。3) 检查
   已发布的 Release 资产中是否有 `PI-Desktop-X.Y.Z-linux-arm64.AppImage`、
   `pi-desktop_X.Y.Z_arm64.deb`、`pi-desktop-X.Y.Z-aarch64.rpm`、
   `PI-Desktop-X.Y.Z-linux-arm64.asar`。4) 确认
@@ -2085,7 +2081,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   `latest-linux-arm64.yml` 列出 arm64 的那个。5) 在 arm64 Linux 机器上安装 arm64
   的 AppImage、deb 或 rpm 并启动它。
 - **预期**：两个更新源各自只描述一个带架构标记的 AppImage，
-  arm64 包携带 arm64 Python Host，应用能在 arm64 Linux 上启动，
+  arm64 包携带 arm64 Node Local Host，应用能在 arm64 Linux 上启动，
   且合并通道永远不会用 arm64 更新源替换 x64 更新源。
 - **链接规格**：`06-delivery/06-release-runbook.md`、`01-product/01-product-scope.md`
 - **验收**：质量（发布工件与打包兼容性）
@@ -2100,7 +2096,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **先决条件**：Linux x64 软件包验证运行或标签发布可以在 Ubuntu 22.04
   上完成；有一台干净的 Fedora 44 KDE/Wayland 机器用于安装和启动。
 - **步骤**：1) 构建 Linux 目标，并使用 `rpm -qip` 和 `rpm -qpl` 检查 RPM。
-  2) 确认软件包包含应用归档、Python Host、`pi-desktop.desktop` 和 512px
+  2) 确认软件包包含应用归档、Node Local Host、`pi-desktop.desktop` 和 512px
   的 `pi-desktop` 图标。3) 确认 RPM 没有全局 `/usr/lib/.build-id` 链接。
   4) 在 Fedora KDE/Wayland 机器上安装 RPM，并从桌面项启动 PI-Desktop。
   5) 检查任务栏分组和已安装的桌面项。
@@ -3168,7 +3164,7 @@ Markdown 源码，不是 `text/html` 负载；对禁用行内 HTML 的外部编�
 - **预期**：首次打开选择器即呈现已配置的模型/提供商缓存，不从空列表开始。
   重启时无需网络即可使用随应用提供的 models.dev 发布快照。设置页刷新失败会保留该内存
   快照；自定义提供商仅针对 models.dev 未收录的 ID 回退到其端点，最后回退到已配置的绑定。
-  离线刷新保留所有缓存和配置条目。提供商发现成功后，规范化的模型列表保存到 Python Host
+  离线刷新保留所有缓存和配置条目。提供商发现成功后，规范化的模型列表保存到 Node Local Host
   的 SQLite 并在重启后可读。完整且非空的发现结果移除未绑定的过期模型，将缺失的已绑定
   模型标记为未列出。更改端点或 API 格式会清除发现状态并保留模型绑定。models.dev 元数据
   和用户自定义绑定保持原有内容。目录刷新成功会同时替换缓存中命中和未命中的结果；刷新失败
@@ -3390,7 +3386,7 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
 
 - **前提条件**：已构建的 Electron 桌面应用、随应用提供的 models.dev 目录，以及未配置
   提供商的全新临时 profile。探针仅使用合成的 `authKind: none` 提供商，不启动 Agent 回合。
-- **步骤**：1）通过 Python Host API 创建 800 个空的持久化会话，分配到最多十三个已知模型 ID。
+- **步骤**：1）通过 Node Local Host API 创建 800 个空的持久化会话，分配到最多十三个已知模型 ID。
   2）夹具创建完成后，通过渲染器 preload 桥并发请求八次会话列表。
   3）读取期间测量 Electron Main 定时器间隔，以及渲染器到 Main 的版本 IPC 延迟。
   4）比较所有返回的会话 ID 和能力字段。
@@ -3998,7 +3994,7 @@ IPC 请求无法关闭。
 - **验收**：C (chat/stream)、F（持久性）、质量
 - **里程碑**：M5
 - **状态**：部分自动化（`runtime.test.ts`，
-  `context-compaction.test.mjs`、`assistant-turns.test.mjs`、Python Host
+  `context-compaction.test.mjs`、`assistant-turns.test.mjs`、Node Local Host
   transcript/session 单元测试）；完整的 provider/UI 旅程草稿
 
 #### E2E-PROVIDER-custom-endpoint-session-identity：自建端点收到会话 id
@@ -4181,7 +4177,7 @@ IPC 请求无法关闭。
 #### E2E-196c：macOS 标签工件通过 Gatekeeper 且无需移除隔离属性
 
 - **先决条件**：推送与 `apps/desktop/package.json` 匹配的 `vX.Y.Z` 标签，或手动运行 Release 工作流并保持 `sign_macos: true`（默认）；GitHub Actions 已配置 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID` 密钥；两个本机 macOS 运行器均可用。
-- **步骤**：1) 运行标签工作流。2) 对每个 macOS 架构检查解压后的应用，使用 `codesign -dv --verbose=4` 确认权限为 `Developer ID Application: XingYu Liu (DUV63RKYTW)`。3) 对应用运行 `codesign --verify --deep --strict --verbose=2`、`spctl --assess --type execute --verbose=4` 和 `xcrun stapler validate`，并检查 `Contents/Resources/python-host`。4) 确认 app stapler shim 只在 app 公证提交被接受后重试 `xcrun stapler staple`，最多六次；再确认工作流的 DMG 步骤报告 Apple 公证状态为 `Accepted`，并对对应的 DMG 运行 `xcrun stapler validate`。5) 在干净的 macOS 配置文件中下载 DMG，将应用移到 `/Applications` 后不清除 `com.apple.quarantine` 直接打开。
+- **步骤**：1) 运行标签工作流。2) 对每个 macOS 架构检查解压后的应用，使用 `codesign -dv --verbose=4` 确认权限为 `Developer ID Application: XingYu Liu (DUV63RKYTW)`。3) 对应用运行 `codesign --verify --deep --strict --verbose=2`、`spctl --assess --type execute --verbose=4` 和 `xcrun stapler validate`，并检查 `Contents/Resources/app.asar`。4) 确认 app stapler shim 只在 app 公证提交被接受后重试 `xcrun stapler staple`，最多六次；再确认工作流的 DMG 步骤报告 Apple 公证状态为 `Accepted`，并对对应的 DMG 运行 `xcrun stapler validate`。5) 在干净的 macOS 配置文件中下载 DMG，将应用移到 `/Applications` 后不清除 `com.apple.quarantine` 直接打开。
 - **预期**：每个 macOS 应用通过签名完整性检查，Gatekeeper 报告 `source=Notarized Developer ID`，应用和 DMG 都包含有效的装订票据。DMG 有自己的提交：从未提交过的 DMG 没有票据，装订会以 error 65 失败，因此标签构建绝不能走到该状态。应用可正常打开，无需 `xattr` 命令或“安全性与隐私”覆盖。缺少密钥、提交被拒或装订重试耗尽都会让作业失败。
 - **关联规格**：`06-delivery/06-release-runbook.md`、`05-security/01-security.md`、ADR 0289
 - **验收**：质量、安全
@@ -4203,8 +4199,8 @@ IPC 请求无法关闭。
      模块、源映射、tests/examples/declarations、Chromium 语言环境以及
      本机预构建目标。
   3. 对每个 macOS 软件包使用 `file`（或 `lipo -info`）检查应用程序
-     可执行文件和 `Resources/python-host`；确认 arm64 和
-     x86_64 软件包只包含声明的架构，且 Python Host 与 Electron 应用一致。
+     可执行文件和 `Resources/app.asar`；确认 arm64 和
+     x86_64 软件包只包含声明的架构，且 Node Local Host 与 Electron 应用一致。
      确认共享的 `apps/desktop/package.json` macOS 配置生成 arm64 文件
      `PI-Desktop-X.Y.Z-arm64.dmg` 和 `PI-Desktop-X.Y.Z-arm64-mac.zip`，
      Intel 工件使用 `PI-Desktop-X.Y.Z-x64.dmg` 和
@@ -4217,7 +4213,7 @@ IPC 请求无法关闭。
      栅栏加上 KaTeX 和美人鱼图，打开终端并验证主机
      和代理边车健康状况。
 - **预期**：每个 macOS 软件包仅包含一个捆绑代理 sidecar、一个与声明
-  架构匹配的 Python Host，并且仅包含配置的 Chromium 语言包。发布包含两个 macOS
+  架构匹配的 Node Local Host，并且仅包含配置的 Chromium 语言包。发布包含两个 macOS
   架构的 DMG 和 ZIP，各自带标准的 `-arm64` 或 `-x64` 架构标记。 Renderer 依赖关系通过 Vite 输出存在，而不是重复
   原始 `node_modules`；依赖源映射、测试、示例、声明、
   第二个代理运行时树，以及可靠的排他性非目标本机资产
@@ -4357,7 +4353,7 @@ eleven-tool-round desktop paths are verified by
 - **先决条件**：Schema-v8 固定装置包含会话、应用程序默认值和
   具有旧版 `chat` 值以及成绩单和权限的预定记录；
   schema-v7 和 schema-v9 固定装置覆盖两个受保护的入口路径。
-- **步骤**：1) 启动 Python Host 并允许受保护的迁移（首先是 v7）
+- **步骤**：1) 启动 Node Local Host 并允许受保护的迁移（首先是 v7）
   达到 v8)。 2) 检查会话、设置、计划模式、
   `plan_approvals` fields/indexes，以及精确可读的 v8/v9 备份。 3）
   重新启动并检查相同的记录。 4) 对格式错误的应用程序设置重复此操作，
@@ -4377,7 +4373,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/01-ipc-protocol.md`、`04-ux/06-settings-ia.md`、ADR 0053
 - **接受**：F（持续），H（诊断）
 - **里程碑**：M6
-- **状态**：自动（2026-08-05通过）：Python Host 139/139，包括 15 个
+- **状态**：自动（2026-08-05通过）：Node Local Host 139/139，包括 15 个
   专注于数据库测试，涵盖 schema-v7→v8→v11、v8→v11、v9→v11 和 v10→v11
   守卫的路径，
   精确可读的备份、故障关闭回滚、重新启动、转录、设置、
@@ -4399,7 +4395,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/06-host-rpc-protocol.md`、`05-security/01-security.md`、ADR 0053
 - **接受**：E（工具和权限）、安全
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 加 Python Host
+- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 加 Node Local Host
   permission/policy 和代理运行时工具组合测试
 
 #### E2E-106：SubmitPlan 拒绝进入可编辑计划并重新提交新工件
@@ -4495,7 +4491,7 @@ eleven-tool-round desktop paths are verified by
 - **接受**：E（权限）、H（诊断）、安全
 - **里程碑**：M6
 - **状态**：自动（2026-08-04 通过）：`test:e2e:plan-ui` 涵盖待定
-  渲染器重新加载； `test:e2e:plan` 和确定性 Python Host 延迟到期
+  渲染器重新加载； `test:e2e:plan` 和确定性 Node Local Host 延迟到期
   测试涵盖绝对期限、超时持久性和失败关闭
   分辨率。没有声称终端卡重新加载水合。
 
@@ -4519,7 +4515,7 @@ eleven-tool-round desktop paths are verified by
 - **接受**：F（持久性）、H（诊断）、安全性
 - **里程碑**：M6
 - **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 执行真实操作
-  主机重启和Python Host恢复测试验证中断的持久状态；
+  主机重启和Node Local Host恢复测试验证中断的持久状态；
   待处理的渲染器重新加载断言由 E2E-107 UI 通道覆盖。
 
 #### E2E-109：重新启动后不会重播已批准的 Plan 执行
@@ -4610,7 +4606,7 @@ eleven-tool-round desktop paths are verified by
 - **接受**：B (model/config)、E (tools/permissions)、F（持久）
 - **里程碑**：M6
 - **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证目录，
-  验证、持久化和重启；确定性 Python Host 目录
+  验证、持久化和重启；确定性 Node Local Host 目录
   当存储的 shell 不可用时，测试验证第一个可用的回退
 
 #### E2E-113：过时的 shell 身份无法关闭
@@ -4629,7 +4625,7 @@ eleven-tool-round desktop paths are verified by
 - **接受**：E (tools/permissions)、H（诊断）、安全
 - **里程碑**：M6
 - **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证过时
-  创建标记之前的方言拒绝加上 Python Host 过时的 ID/dialect 测试
+  创建标记之前的方言拒绝加上 Node Local Host 过时的 ID/dialect 测试
 
 #### E2E-114：Bash 独立流 stdout 和 stderr
 
@@ -4688,7 +4684,7 @@ eleven-tool-round desktop paths are verified by
 - **接受**：C（中止）、E（工具）、H（诊断）、安全
 - **里程碑**：M6
 - **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 中止真实的
-  后代进程树并验证没有迟到的 marker/output； Python Host 测试
+  后代进程树并验证没有迟到的 marker/output； Node Local Host 测试
   验证取消注册表清理
 
 #### E2E-265：后台 Bash 任务在回合结束后继续运行
@@ -4710,7 +4706,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/06-host-rpc-protocol.md`（§4）
 - **验收标准**：C、E、F
 - **里程碑**：M6+
-- **状态**：部分自动化（Python Host `background_tasks::tests`、渲染层契约测试
+- **状态**：部分自动化（Node Local Host `background_tasks::tests`、渲染层契约测试
   `apps/desktop/test/background-tasks.test.mjs`；运行
   `node scripts/e2e-background-tasks-host.mjs` 验证真实宿主、进程和管道压力路径，
   `node scripts/e2e-background-tasks.mjs` 在隔离 Electron 中以 1280px、700px、
@@ -4785,7 +4781,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/06-host-rpc-protocol.md` §4、ADR 0041、ADR 0060
 - **接受**：C（对话）、F（持久）、H（诊断）、质量
 - **里程碑**：M6
-- **状态**：由 Python Host 单元测试覆盖（2026-08-06）：
+- **状态**：由 Node Local Host 单元测试覆盖（2026-08-06）：
   `save_active_branch_revision_keeps_a_message_appended_after_its_read` 档案
   在读取后附加一条消息并断言转录本，
   存档的有效负载和索引 `(seq, turn_id)` 行；
@@ -4898,7 +4894,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：C（对话）、品质
 - **里程碑**：M6
 - **状态**：草稿——单元测试覆盖在 `packages/shared`、`packages/agent-runtime`
-  以及 Python Host 的 `user_subagents` 回归测试中；完整的 UI 旅程需要具备条件的环境。
+  以及 Node Local Host 的 `user_subagents` 回归测试中；完整的 UI 旅程需要具备条件的环境。
 
 #### E2E-SUBAGENT-resume-a-settled-delegation
 
@@ -4996,7 +4992,7 @@ eleven-tool-round desktop paths are verified by
   简报加最近的若干条消息，该次运行依然完成，报告与生命周期 details 会说明它已被
   降级，而不是把一个不完整的答案当作完整答案呈现。只含思考块或空白文本的摘要也会
   走同一降级路径、保留最近的工具证据，并且不会安装空的成功检查点。委托压缩不添加
-  转录行、不写 Python Host 检查点、不弹警告 toast、也不添加上下文检查器条目；委托自己的
+  转录行、不写 Node Local Host 检查点、不弹警告 toast、也不添加上下文检查器条目；委托自己的
   行保持完整，父级的模型上下文里依旧只有那份报告。会话 Agent 的行为与改动之前完全一致。
 - **链接规格**：`03-runtime/02-agent-runtime.md` §5.1、§5f、
   `03-runtime/08-error-codes.md` §3.2、ADR 0299、ADR 0064、ADR 0136
@@ -5191,7 +5187,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/02-agent-runtime.md` §7、`08-meta/decisions-log.md` (D194、D306、D315)
 - **验收**：C（聊天和直播）、E（工具和权限）、质量
 - **里程碑**：M5
-- **状态**：单位覆盖（Python Host `tools` 测试，`runtime.test.ts` 提示
+- **状态**：单位覆盖（Node Local Host `tools` 测试，`runtime.test.ts` 提示
   断言）；完整的 provider/UI 旅程草稿
 
 #### E2E-100：粘贴的 MCP 服务器仅在其作用域内运行
@@ -5248,7 +5244,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：E（工具和权限）、质量
 - **里程碑**：M5
 - **状态**：单位覆盖（`apps/desktop/test/user-mcp.test.mjs`，
-  `packages/shared/src/mcp-import.test.ts`、Python Host `mcp_servers` 测试）；满
+  `packages/shared/src/mcp-import.test.ts`、Node Local Host `mcp_servers` 测试）；满
   UI 之旅草案
 
 #### E2E-100B：远程 HTTP MCP 服务器 OAuth 2.1 授权与令牌生命周期
@@ -5273,8 +5269,8 @@ eleven-tool-round desktop paths are verified by
 
 - **前提**：隔离 Electron 配置及一个超时覆盖为 45 秒的已保存 MCP 服务器；不连接真实服务器或提供商。
 - **步骤**：打开生产 MCP 编辑器，输入超出范围的值并确认保存按钮禁用，然后清空超时字段并保存。
-- **预期**：无效超时无法保存。清空已有覆盖是有效操作，并序列化为 `timeoutSeconds: null`，使 Python Host 删除覆盖并使用默认值。
-- **验收**：`node scripts/e2e-mcp-timeout-clear.mjs` 使用生产编辑器验证表单和保存序列化。`apps/desktop/test/mcp-editor-timeout.test.mjs` 覆盖值转换；Python Host MCP 测试覆盖 null 清除及默认行为。不连接真实 MCP 服务器。
+- **预期**：无效超时无法保存。清空已有覆盖是有效操作，并序列化为 `timeoutSeconds: null`，使 Node Local Host 删除覆盖并使用默认值。
+- **验收**：`node scripts/e2e-mcp-timeout-clear.mjs` 使用生产编辑器验证表单和保存序列化。`apps/desktop/test/mcp-editor-timeout.test.mjs` 覆盖值转换；Node Local Host MCP 测试覆盖 null 清除及默认行为。不连接真实 MCP 服务器。
 - **里程碑**：M6+
 
 #### E2E-101：用户技能编写一次并限定每个项目的范围
@@ -5309,7 +5305,7 @@ eleven-tool-round desktop paths are verified by
   D194）
 - **验收**：E（工具和权限）、质量
 - **里程碑**：M5
-- **状态**：单位覆盖（Python Host `user_skills` 测试，
+- **状态**：单位覆盖（Node Local Host `user_skills` 测试，
   `apps/desktop/test/extensions-page.test.mjs`);完整的 UI 旅程草稿
 
 #### E2E-102：Composer 文件和图像粘贴成为会话草稿参考
@@ -5570,7 +5566,7 @@ eleven-tool-round desktop paths are verified by
 - **里程碑**：M6+
 - **状态**：由 `apps/desktop/test/agent-capability-settings.test.mjs`、
   `apps/desktop/test/extensions-page.test.mjs`、
-  `apps/desktop/test/subagent-models.test.mjs` 和 Python Host 能力测试覆盖源码/单元；
+  `apps/desktop/test/subagent-models.test.mjs` 和 Node Local Host 能力测试覆盖源码/单元；
   原生选择器、渲染模态框、项目切换和运行时完整旅程仍为 Draft（除非明确要求，不在本地运行 E2E）
 
 #### E2E-120：全局插件启动、下一回合编辑和停止吞吐量
@@ -5644,7 +5640,7 @@ eleven-tool-round desktop paths are verified by
   F（持久性）、H（诊断）、安全性
 - **里程碑**：M6+
 - **状态**：Unit/source-contract 已覆盖（`packages/agent-runtime` 和
-  Python Host Goal 测试）；完整的 UI 旅程草案（适用变更合入前需在具备条件的环境中运行 E2E）
+  Node Local Host Goal 测试）；完整的 UI 旅程草案（适用变更合入前需在具备条件的环境中运行 E2E）
 
 #### E2E-122：插件请求并传递本机通知
 
@@ -5738,7 +5734,7 @@ eleven-tool-round desktop paths are verified by
   `08-meta/decisions-log.md`（D237）、ADR 0095
 - **接受**：B（模型配置）、C（对话与流式）、F（持久性）、安全性、品质
 - **里程碑**：M6+
-- **状态**：`packages/agent-runtime`（认证解析与 runtime 复用）与 Python Host 密钥引用
+- **状态**：`packages/agent-runtime`（认证解析与 runtime 复用）与 Node Local Host 密钥引用
   测试已覆盖；完整桌面旅程为草稿且需要真实厂商账户（除非明确要求，否则不要在本地
   运行 E2E）
 
@@ -5811,7 +5807,7 @@ eleven-tool-round desktop paths are verified by
 - **链接规格**：`07-plugins/07-plugin-marketplace.md`、ADR 0104、ADR 0241
 - **接受**：G（插件）、品质
 - **里程碑**：M6+
-- **状态**：Python Host 的 `a_bundled_plugin_keeps_the_update_the_user_installed`、`a_newer_shipped_version_replaces_an_older_user_install`、`a_plugin_a_build_stops_shipping_is_no_longer_bundled`、`market_entry_offers_an_update_only_when_the_catalog_is_newer` 已覆盖；完整打包旅程为草稿
+- **状态**：Node Local Host 的 `a_bundled_plugin_keeps_the_update_the_user_installed`、`a_newer_shipped_version_replaces_an_older_user_install`、`a_plugin_a_build_stops_shipping_is_no_longer_bundled`、`market_entry_offers_an_update_only_when_the_catalog_is_newer` 已覆盖；完整打包旅程为草稿
 
 #### E2E-NAV-plugins-button-goes-back：插件按钮复用导航历史
 
@@ -5908,12 +5904,6 @@ eleven-tool-round desktop paths are verified by
 ## 8. 可追溯性矩阵
 | 验收 | 应用场景 |
 |---|---|
-| Python 迁移 / 安全 / 恢复 —— 隔离的授权 Read | E2E-PYTHON-HOST-permissioned-read-recovery |
-| Python 迁移 / 可靠性 / 恢复 —— 持久队列与取消栅栏 | E2E-PYTHON-HOST-queued-turn-cancellation |
-| C / F / 安全 / 品质 —— Python 项目组持久化与工作区范围 | E2E-PYTHON-HOST-project-group-scope |
-| C / 安全 / 可靠性 —— Python Host 委托 Task 归属与取消 | E2E-PYTHON-HOST-delegated-task |
-| C / 安全 / 品质 —— Python Host 不可变 Artifact 读取 | E2E-PYTHON-HOST-artifact-read |
-| C / 安全 / 恢复 —— 渲染器 Read Turn 生命周期与 Snapshot 恢复 | E2E-PYTHON-HOST-renderer-read-turn |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |
@@ -6897,7 +6887,7 @@ eleven-tool-round desktop paths are verified by
   启动。4）在应用运行期间，用指向空目录的 `PI_DESKTOP_DATA_DIR` 启动一个构建。
   5）在正式版仍在运行时启动一个开发构建（`dev` 脚本，不设
   `PI_DESKTOP_DATA_DIR`）。6）退出应用，确认没有残留进程，然后再启动一次。
-- **预期**：步骤 1–3 不会创建第二个窗口、托盘图标、Python Host、agent sidecar 或
+- **预期**：步骤 1–3 不会创建第二个窗口、托盘图标、Node Local Host、agent sidecar 或
   日志文件：已有窗口被恢复并聚焦，重复的进程退出，运行中实例的会话列表、进行中
   的轮次和 `python-host/host.sqlite` 都不受影响。步骤 4 作为面向自有数据目录的独立实例正常
   启动。步骤 5 同样正常启动：开发构建使用自己的 `userData` 与
@@ -7288,7 +7278,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：C（对话和直播）、E（工具和权限）、F（坚持）、安全性、质量
 - **里程碑**：M6+
 - **状态**：草稿（单元覆盖在 `packages/agent-runtime` 的 `runtime.test.ts`
-  子代理套件与 Python Host `rpc/mod.rs` 的委托作用域测试中；桌面端旅程待补）
+  子代理套件与 Node Local Host `rpc/mod.rs` 的委托作用域测试中；桌面端旅程待补）
 
 #### E2E-160：跨显示器拖动窗口保持放下的位置
 
@@ -7521,7 +7511,7 @@ eleven-tool-round desktop paths are verified by
   `04-ux/08-component-spec.md` §9.2、`08-meta/decisions-log.md`（D306）
 - **验收**：C（聊天和直播）、E（工具和权限）
 - **里程碑**：M5
-- **状态**：单元已覆盖（Python Host `tools` 测试）
+- **状态**：单元已覆盖（Node Local Host `tools` 测试）
 
 #### E2E-176：设置 → 信息保留本地诊断入口并移除上游反馈
 
@@ -7665,7 +7655,7 @@ eleven-tool-round desktop paths are verified by
   D194）
 - **验收**：E（工具和权限）、质量
 - **里程碑**：M5
-- **状态**：单元已覆盖（Python Host `user_skills` / `agent_capabilities` 测试、
+- **状态**：单元已覆盖（Node Local Host `user_skills` / `agent_capabilities` 测试、
   `apps/desktop/test/plugin-skills.test.mjs`）；完整 UI 旅程仍为草稿（除非用户明确要求，否则不要在本地跑 E2E）
 
 #### E2E-185：外部链接只打开 http(s) 和 mailto
@@ -7715,7 +7705,7 @@ eleven-tool-round desktop paths are verified by
   3. 让 Agent 调用插件工具。在 `execute` 内调用 `getLlmContext()`，再调用 `agent.complete({ modelKey, includeSessionContext: true })`。确认工具结果含评审文本和 usage，不含密钥。
   4. 在 60 秒内重复 `agent.complete`，直到第 8 次成功、第 9 次返回 `RATE_LIMITED`。
   5. 让该补全在供应商侧失败（例如使用一个用户已撤销凭据的模型）。确认插件读到的是分类后的错误码 `PROVIDER_UNAUTHORIZED`，而不是一个通用失败。
-  6. 停止 Python Host 后再调用 `pi.models.list()`。确认返回 `[]` 且没有 warn 日志。
+  6. 停止 Node Local Host 后再调用 `pi.models.list()`。确认返回 `[]` 且没有 warn 日志。
 - **预期**：凭据不离开 Electron main。审计行记录插件 id、模型 key、体积和 usage，不含转录或补全文本。Plan 仍对插件工具返回 `PLUGIN_DISABLED_IN_PLAN`。宿主传输不可用时模型列表为空且不记警告（D080）。
 - **链接规格**：`07-plugins/03-plugin-api.md`、`07-plugins/13-plugin-permissions-matrix.md`、ADR 0174、D336
 - **验收**：G（插件智能体工具）、安全
@@ -7751,7 +7741,7 @@ eleven-tool-round desktop paths are verified by
 - **链接规格**：`04-ux/06-settings-ia.md`、`03-runtime/07-process-model.md`、ADR 0177、D340
 - **验收**：B（设置）、F（供应商）、安全
 - **里程碑**：M5
-- **状态**：单元已覆盖（`network-proxy.test.ts`、`node-proxy.test.ts`、`authenticated-proxy-relay.test.ts`、`settings-general.test.mjs`、Python Host `network_proxy`）；畸形认证信息和不支持的 SOCKS4 协议由共享解析器测试覆盖；完整 UI 旅程仍为草稿
+- **状态**：单元已覆盖（`network-proxy.test.ts`、`node-proxy.test.ts`、`authenticated-proxy-relay.test.ts`、`settings-general.test.mjs`、Node Local Host `network_proxy`）；畸形认证信息和不支持的 SOCKS4 协议由共享解析器测试覆盖；完整 UI 旅程仍为草稿
 
 #### E2E-210：文档截图在 GitHub 与 VitePress 中都能解析
 
@@ -7779,7 +7769,7 @@ eleven-tool-round desktop paths are verified by
   会话。2）重复导入，确认使用同一个主机生成 id 并跳过。3）调用 list、get 和消息分页，
   覆盖倒序与内容截断。4）尝试未声明来源、system/running 角色、无效时间戳、过大或过深
   的工具值，以及缺少各权限的调用。5）从第二个插件重复 list/get/messages/rename/delete。
-- **预期**：Electron 在转发到主机前执行来源和权限校验；id 由 Python Host 生成；原始绑定
+- **预期**：Electron 在转发到主机前执行来源和权限校验；id 由 Node Local Host 生成；原始绑定
   只作为历史返回；消息标记为 external；主机保留的工具元数据被移除；无效输入返回稳定
   错误码；第二个插件看不到该行及其转录本。
 - **关联规格**：`07-plugins/02-plugin-manifest-schema.md`、
@@ -7791,7 +7781,7 @@ eleven-tool-round desktop paths are verified by
 
 #### E2E-215：插件批量导入与删除生命周期
 
-- **前置条件**：测试插件可调用 `session.importBatch`、rename 和 delete；Python Host 使用
+- **前置条件**：测试插件可调用 `session.importBatch`、rename 和 delete；Node Local Host 使用
   空的 v14 数据库启动。
 - **步骤**：1）运行包含有效、重复和无效项目的 `skip` 批量导入。2）运行包含一个无效或
   冲突项目的 `fail` 批量导入，确认整个批次没有落盘。3）重命名归属会话并确认列表顺序
@@ -7815,7 +7805,7 @@ eleven-tool-round desktop paths are verified by
 - **关联规格**：`07-plugins/03-plugin-api.md`、`07-plugins/13-plugin-permissions-matrix.md`、`03-runtime/06-host-rpc-protocol.md`、ADR 0173、D335
 - **验收**：安全、质量
 - **里程碑**：M6+
-- **状态**：单元/RPC/连线已覆盖（`plugin-session-api.test.mjs`、Python Host `plugin_usage`）；完整 UI 路径草稿
+- **状态**：单元/RPC/连线已覆盖（`plugin-session-api.test.mjs`、Node Local Host `plugin_usage`）；完整 UI 路径草稿
 
 #### E2E-216：插件显式绑定项目与宿主拥有的侧栏刷新
 
@@ -7917,7 +7907,7 @@ eleven-tool-round desktop paths are verified by
 #### E2E-204：显式退出在关机前确认（D363）
 
 - **前提条件**：普通交互会话正在运行（不是 boot / supervision / capture 探针）。主窗口可见或已藏到托盘。
-- **步骤**：1) 从托盘菜单选择退出，或按 Cmd+Q / 应用菜单退出；若窗口藏在托盘，确认主窗口先恢复。2) 确认显示主题化应用内弹窗、标题与正文分开且初始焦点为“取消”；弹窗打开时再次触发退出，确认仍只等待同一个决定，既不重复弹窗也不绕过确认。分别按 Escape、点击遮罩取消，确认窗口、托盘、Python Host 和 sidecar 仍在。3) 再次操作并确认退出，验证有序关机。4) Linux 在关闭行为未设置时关窗，确认 D230 主题弹窗提供取消 / 关闭到托盘 / 退出；取消保持未设置，选择退出不会二次询问。5) 以 `PI_DESKTOP_BOOT_PROBE=1`（及 supervision/capture 等价项）启动，确认 `app.quit()` 不弹窗。6) 在打包的 macOS 或 Linux AppImage 安装上选择“重启以更新”，确认退出警告不出现且安装器完成升级和重启。
+- **步骤**：1) 从托盘菜单选择退出，或按 Cmd+Q / 应用菜单退出；若窗口藏在托盘，确认主窗口先恢复。2) 确认显示主题化应用内弹窗、标题与正文分开且初始焦点为“取消”；弹窗打开时再次触发退出，确认仍只等待同一个决定，既不重复弹窗也不绕过确认。分别按 Escape、点击遮罩取消，确认窗口、托盘、Node Local Host 和 sidecar 仍在。3) 再次操作并确认退出，验证有序关机。4) Linux 在关闭行为未设置时关窗，确认 D230 主题弹窗提供取消 / 关闭到托盘 / 退出；取消保持未设置，选择退出不会二次询问。5) 以 `PI_DESKTOP_BOOT_PROBE=1`（及 supervision/capture 等价项）启动，确认 `app.quit()` 不弹窗。6) 在打包的 macOS 或 Linux AppImage 安装上选择“重启以更新”，确认退出警告不出现且安装器完成升级和重启。
 - **预期**：显式退出可取消；待确认期间的重复退出不会重复弹窗或绕过确认，取消后后续退出会再次询问。托盘退出即使窗口隐藏也能呈现弹窗。已在 D230 选择退出的关窗路径不会再次确认。renderer 不可用、崩溃或超时无响应时限时回退到原生弹窗；原生弹窗也不可用时不得阻塞退出。自动化探针和应用内更新重启均跳过警告，后者直接进入有序关机。
 - **链接规格**：`04-ux/08-component-spec.md`、`04-ux/09-interaction-patterns.md`、`08-meta/decisions-log.md`（D216、D230、D363）、ADR 0022、ADR 0090
 - **验收**：A、质量
@@ -8275,7 +8265,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   ADR 0237、ADR subagent-model-opt-in
 - **接受**：C（并行持久化会话）、D（插件安全性）、品质
 - **里程碑**：M6+
-- **状态**：host ledger 覆盖由 `pnpm test:e2e:collaboration` 自动化；marketplace 插件测试覆盖插件运行时，Python Host 和 desktop 单元测试覆盖新增的宿主原子能力。完整真实 provider/Electron 旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
+- **状态**：host ledger 覆盖由 `pnpm test:e2e:collaboration` 自动化；marketplace 插件测试覆盖插件运行时，Node Local Host 和 desktop 单元测试覆盖新增的宿主原子能力。完整真实 provider/Electron 旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
 
 #### E2E-SESSION-independent-top-level-communication：SessionTask 发现并与现有会话通信
 
@@ -8285,11 +8275,11 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`07-plugins/03-plugin-api.md`、`07-plugins/04-plugin-security.md`、`03-runtime/01-ipc-protocol.md`、`03-runtime/04-data-storage.md`、ADR 0239、ADR 0240
 - **验收**：C（对话与流式）、D（插件安全）、G（插件）、品质
 - **里程碑**：M6+
-- **状态**：host 发现和双向投递由 `pnpm test:e2e:collaboration` 自动化；插件和 Python Host 回归覆盖已自动化。真实 provider/Electron 多会话旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
+- **状态**：host 发现和双向投递由 `pnpm test:e2e:collaboration` 自动化；插件和 Node Local Host 回归覆盖已自动化。真实 provider/Electron 多会话旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
 
 #### E2E-SESSION-completion-notice-allows-silence：可信完成通知允许无需确认即结束
 
-- **前提**：候选提交拥有独立构建的 Python Host 和 runtime sidecar；本地 SSE
+- **前提**：候选提交拥有独立构建的 Node Local Host 和 runtime sidecar；本地 SSE
   提供商确定性返回可见文本或成功的空响应，无需真实凭证。
 - **步骤**：1）通过真实 Host 协作账本及 sidecar 投递任务，读取成功结果并完成
   协调者总结。2）使用生产 Main 输入解析器解析排队的完成回调，再让接收会话
@@ -8342,7 +8332,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 
 #### E2E-238：未知会话的工具请求不会回退
 
-- **前提条件**：Python Host 运行中；一个 JSON-RPC 探针接到其 stdio 上。
+- **前提条件**：Node Local Host 运行中；一个 JSON-RPC 探针接到其 stdio 上。
 - **步骤**：1）发送 `sessionId: "missing"` 的 `tools.execute`，请求 `Read`
   `README.md`。2）以同一个 id 发送 `plans.enter`。
 - **预期**：两者都以 `SESSION_NOT_FOUND` 失败（分别对应数字码 `1007` 和
@@ -8356,11 +8346,11 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 
 #### E2E-239：旧版构建会指出数据 schema 更新，而不是循环重启
 
-- **前提条件**：数据目录上次由更新版 PI-Desktop 打开，其 Python Host 已把
+- **前提条件**：数据目录上次由更新版 PI-Desktop 打开，其 Node Local Host 已把
   schema 迁移到超出当前构建支持的版本。
 - **步骤**：1）用旧版打包应用打开该数据目录。2）观察横幅和
   `logs/app/runtime.log`。
-- **预期**：Python Host 只退出一次；日志中没有后续重启尝试。致命横幅说明当前
+- **预期**：Node Local Host 只退出一次；日志中没有后续重启尝试。致命横幅说明当前
   PI-Desktop 比本地数据更旧，显示两个 schema 版本号，并提示安装更新版本。数据
   目录未被修改。
 - **链接规格**：`03-runtime/07-process-model.md`（启动结果）
@@ -8389,7 +8379,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`03-runtime/01-ipc-protocol.md`、`03-runtime/04-data-storage.md` §4.9/§7、`03-runtime/06-host-rpc-protocol.md` §4、ADR 0216、D390
 - **验收**：C（对话）、F（持久化）、Quality
 - **里程碑**：M6
-- **状态**：由 Python Host 单元测试覆盖（2026-09-10）：`truncate_from_drops_the_tail_and_archives_the_discarded_branch`、`truncate_from_rejects_an_unknown_message`、`truncate_from_refreshes_the_stamped_revision`、`truncate_from_rpc_cuts_without_shipping_the_kept_prefix`。桌面行程仍为草稿。
+- **状态**：由 Node Local Host 单元测试覆盖（2026-09-10）：`truncate_from_drops_the_tail_and_archives_the_discarded_branch`、`truncate_from_rejects_an_unknown_message`、`truncate_from_refreshes_the_stamped_revision`、`truncate_from_rpc_cuts_without_shipping_the_kept_prefix`。桌面行程仍为草稿。
 
 #### E2E-250：上下文用量显示偏好切换检查器引导数值
 
@@ -8448,7 +8438,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **预期**：关闭后的 imagegen 不会出现在提示词技能目录和 `skill:pi-desktop/imagegen` 斜杠条目中。使用旧 id 直接加载时会提示该内置技能已关闭。重新开启后，新会话可再次看到两项入口；设置在重启后仍保留。plugin-development 在设置中始终可见，但只在插件工作区进入会话目录。关联的 Agent 工具保持独立可用。
 - **链接规格**：`07-plugins/01-plugin-system.md`（§12.3）、`03-runtime/01-ipc-protocol.md`（§12b）、`03-runtime/02-agent-runtime.md`（§7.0.0）、`04-ux/04-builtin-commands.md`（§8）
 - **验收**：C（对话和直播）、E（工具和权限）、F（持久化）、品质
-- **覆盖范围**：`settings-inline-import-user-path.test.mjs` 在隔离 Electron 中验证设置开关、持久化 IPC 请求和页面关闭状态；`image-generation.test.mjs`、`composer-mcp.test.mjs` 及 Python Host 技能/RPC 测试覆盖目录过滤、旧 id 加载拒绝、持久化和激活协议。重启和完整新会话旅程仍由桌面验收覆盖。
+- **覆盖范围**：`settings-inline-import-user-path.test.mjs` 在隔离 Electron 中验证设置开关、持久化 IPC 请求和页面关闭状态；`image-generation.test.mjs`、`composer-mcp.test.mjs` 及 Node Local Host 技能/RPC 测试覆盖目录过滤、旧 id 加载拒绝、持久化和激活协议。重启和完整新会话旅程仍由桌面验收覆盖。
 - **里程碑**：M6+
 - **状态**：桌面交互旅程草稿
 
@@ -9049,7 +9039,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 
 ### E2E-RPC-unicode-separators
 
-- **前置条件**：已构建 Python Host、shared 与 agent-runtime；隔离的临时数据目录；仅回环的 fixture provider。不使用真实凭证。
+- **前置条件**：已构建 Node Local Host、shared 与 agent-runtime；隔离的临时数据目录；仅回环的 fixture provider。不使用真实凭证。
 - **步骤**：追加一条含 U+2028/U+2029、中文、emoji 以及转义 CR/LF 的用户消息；读取、重启 host 后再读。通过 AgentSidecar 发送 Unicode 提示；经 parent host proxy 恢复历史；流式返回并持久化 Unicode 回复。发送一条含相同字符的未知方法，再发健康检查。
 - **预期**：文本在持久化与所有 stdio 方向上保持不变。请求在 RPC 超时前完成；错误回复之后的请求仍可用。无需迁移现有会话。
 - **自动化**：`pnpm test:e2e:rpc-unicode`；`packages/shared/src/ndjson.test.ts` 额外覆盖每个 UTF-8 切分位置、连续帧、CRLF、EOF 与销毁。
@@ -9070,7 +9060,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - Reopen the Composer model menu: groups follow the provider order. Restart the
   host and renderer and verify persistence. Check English and Chinese labels.
 - Automated: `pnpm test:e2e:provider-order` runs the real settings component,
-  sandboxed preload, provider IPC registrar, and an isolated Python Host. It uses
+  sandboxed preload, provider IPC registrar, and an isolated Node Local Host. It uses
   synthetic Chromium pointer/key events and test providers without credentials;
   model-catalog/OAuth discovery is stubbed and no provider requests are sent.
 - Host unit tests cover no metadata, disabled/plugin rows, new/deleted IDs,
@@ -9085,7 +9075,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 
 ### E2E-CHROME-window-controls-survive-work-panel
 
-- **Preconditions:** A built desktop and matching Python Host binary; isolated
+- **Preconditions:** A built desktop and matching Node Local Host binary; isolated
   profile and data directory with one local session; no real provider calls.
 - **Steps:** Open the work panel from the titlebar, toggle the sidebar, maximize
   and restore the panel, maximize and restore the native window, close the panel,
@@ -9115,11 +9105,11 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Steps:** Ask the agent to use the tool, approve it if prompted, and wait for
   the call to finish. Repeat with the permission card left open for a while
   before approving.
-- **Expected:** The call returns the plugin's result. Python Host does not answer
+- **Expected:** The call returns the plugin's result. Node Local Host does not answer
   `TOOL_TIMEOUT` before Electron's budget expires, and no transport layer reports
   `host RPC timeout`, `sidecar RPC timeout`, or `parent host proxy timeout` for
   the call. Budgets nest from the inside out: plugin `agent.complete` 90s < MCP
-  call 100s < plugin tool 110s < Python Host dispatch 150s, while the widest MCP leg
+  call 100s < plugin tool 110s < Node Local Host dispatch 150s, while the widest MCP leg
   (a lazy handshake, then a `tools/list` traversal, then the call) is 140s. The
   transport deadline covers the permission wait, the admission queue wait, and
   that dispatch, so a call that waited for a saturated plugin class before it was
@@ -9130,7 +9120,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Milestone:** Post-MVP regression coverage.
 - **Automation:** `apps/desktop/test/plugin-timeout-budgets.test.mjs` checks the
   budget order and the dispatch call site across the TypeScript and Rust sources;
-  `packages/shared/src/protocol.test.ts` covers the transport deadline; Python Host
+  `packages/shared/src/protocol.test.ts` covers the transport deadline; Node Local Host
   `desktop_dispatch_outlasts_every_electron_budget_it_wraps` covers the dispatch
   default.
 - **Status:** Contract-covered; no end-to-end driver waits out a real 70s call.
@@ -9218,7 +9208,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 ### E2E-CONFIG-SYNC-retirement
 
 - 隔离的 Electron 设置测试验证导轨和搜索不再显示“云同步”，访问旧入口会回到“常规”，并继续通过测试 preload 保存本机偏好。运行 `pnpm test:e2e:settings-scroll`。
-- Python Host gRPC 测试验证旧专用 RPC 不再可用、本机设置可读写，旧同步配置、加密凭据与同步文件在 Host 启停后仍存在。运行 `uv run --locked --directory apps/python-host pytest -q tests/test_service.py -k retired_config_sync`。
+- Node Local Host gRPC 测试验证旧专用 RPC 不再可用、本机设置可读写，旧同步配置、加密凭据与同步文件在 Host 启停后仍存在。运行 `pnpm --filter @loom/node-host test`。
 
 ### E2E-DIALOG-long-text-boundaries
 
@@ -9459,7 +9449,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** Configured image generation/editing, safe cancellation and persistence.
 - **Milestone:** Post-MVP.
 - **Status:** Automated by `scripts/e2e-image-generation.mjs` and
-  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Python Host/stdio/HTTP/files,
+  `scripts/e2e-image-generation-ui.mjs`; backend test uses real Node Local Host/stdio/HTTP/files,
   UI test uses real Chromium and production components with API-boundary fixtures.
 
 | Scenario | Acceptance | Specification | Automation |
@@ -9501,7 +9491,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** C / F — task configuration and persistence.
 - **Milestone:** Maintenance.
 - **Status:** `node scripts/e2e-scheduled-hourly-update.mjs` exercises the real
-  Python Host, permission path, stdio and SQLite; no model inference or desktop UI.
+  Node Local Host, permission path, stdio and SQLite; no model inference or desktop UI.
 
 ### E2E-SCHEDULED-manual-workspace-binding
 
@@ -9518,11 +9508,11 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Milestone:** Maintenance.
 - **Status:** Automated by `node --experimental-strip-types
   scripts/e2e-scheduled-workspace.mjs`, using production Electron dispatch and
-  real Python Host/stdio/SQLite. Only external inference is replaced with an observer.
+  real Node Local Host/stdio/SQLite. Only external inference is replaced with an observer.
 
 #### E2E-PROVIDER-stored-binding-array-reads-entry-by-entry：存储的模型绑定数组逐条读取
 
-- **前置条件**：一次性数据目录与 Python Host 可执行文件；通过 `providers.create`
+- **前置条件**：一次性数据目录与 Node Local Host 可执行文件；通过 `providers.create`
   建立一个至少含三条完整绑定的提供商；不使用真实提供商或凭据。
 - **步骤**：调用 `providers.list`，确认全部绑定都返回。编辑存储的
   `config_json`，删掉其中一个绑定的 `maxTokens`，再次 list。补回该字段后再
@@ -9704,9 +9694,9 @@ the latest destination. These assertions measure work counts, not device FPS.
   路径能创建和删除；worktree 中有文件被锁定时删除会明确失败并可重试。
 - **关联规范：** `03-runtime/03-tools-and-permissions.md` §4e、§10.2；
   `03-runtime/06-host-rpc-protocol.md`；`04-ux/01-ui-ia.md` §3.2；ADR 0329。
-- **覆盖：** Python Host `session_worktrees` 测试（创建、合并、冲突、删除、链接安全、启动
+- **覆盖：** Node Local Host `session_worktrees` 测试（创建、合并、冲突、删除、链接安全、启动
   对账、子代理）、worktree IPC 契约测试、渲染层 `worktree-ui` 测试和 agent-runtime 子代理
-  测试。Windows 检查在 Windows 主机上以 Python Host 测试运行：junction 删除（`remove::tests`）、
+  测试。Windows 检查在 Windows 主机上以 Node Local Host 测试运行：junction 删除（`remove::tests`）、
   根目录被替换为链接（`lifecycle::tests`），以及经 RPC 用户路径的深路径和文件占用时删除
   （`rpc::worktree_rpc::tests`）。`pnpm test:e2e:worktree-live`
   （`scripts/e2e-worktree-live.mjs`）在协议层用真实模型执行上述步骤，不经过渲染层。

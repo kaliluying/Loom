@@ -21,7 +21,7 @@ import type { StartupState } from "./startup";
 import type { ShutdownState } from "./shutdown";
 import type { HostProcess } from "../host-process";
 import type { LocalHostProcess } from "../local-host-process";
-import type { PythonReadTurn } from "../python-read-turn";
+import type { HostAgentTurn } from "../host-agent-turn";
 import type { ProjectGroupHost } from "../project-group-host";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { AgentHostBridge } from "../agent-host-bridge";
@@ -68,8 +68,8 @@ export class MainProcessState {
   setWorkPanelChatWidthForWindow: ((width: number) => number) | null = null;
 
   host: HostProcess | null = null;
-  pythonHost: LocalHostProcess | null = null;
-  pythonReadTurn: PythonReadTurn | null = null;
+  localHost: LocalHostProcess | null = null;
+  hostAgentTurn: HostAgentTurn | null = null;
   projectGroupHost: ProjectGroupHost | null = null;
   sidecar: AgentSidecar | null = null;
   mcpControl: McpControlServer | null = null;
@@ -294,11 +294,11 @@ export class MainProcessState {
       set projectGroupHost(value) {
         self.projectGroupHost = value;
       },
-      get pythonReadTurn() {
-        return self.pythonReadTurn;
+      get hostAgentTurn() {
+        return self.hostAgentTurn;
       },
-      set pythonReadTurn(value) {
-        self.pythonReadTurn = value;
+      set hostAgentTurn(value) {
+        self.hostAgentTurn = value;
       },
       get sidecar() {
         return self.sidecar;

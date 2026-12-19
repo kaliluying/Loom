@@ -1,11 +1,9 @@
 # 01. MVP Milestones
 
-> Historical note: M0–M6 below record the pre-Python Host implementation
+> Historical note: M0–M6 below record the pre-Node Local Host implementation
 > milestones. Rust Host references and their recorded evidence are retained as
-> history only. The current implementation keeps Python Host as the default local
-> privileged Host alongside the opt-in Node Local Host (ADR 0349); current
-> acceptance is defined in the Python Host, HostControl baseline, and Node Host
-> tests and active E2E scenarios.
+> history only. The current implementation uses Node Local Host as the only local Host (ADR 0351); current
+> acceptance is defined in the Node Host, HostControl baseline, and active E2E scenarios.
 
 ## Version slices
 
@@ -20,7 +18,7 @@
 ### M1 — App Skeleton
 Status: **Implemented (MVP)**
 
-Goal: bootable desktop shell with dual backend skeletons.
+Goal: bootable desktop shell with the Node Local Host skeleton.
 
 Deliverables:
 - pnpm monorepo

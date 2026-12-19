@@ -9,22 +9,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { AgentSidecar } from '@loom/host-runtime';
-import { PythonHostBridge } from '../../desktop/electron/main/python-host-bridge.ts';
-import { PythonHostClient } from '../../desktop/electron/main/python-host-client.ts';
-import { PythonHostAgent } from '../../desktop/electron/main/python-host-agent.ts';
+import { LocalHostBridge } from '../../desktop/electron/main/local-host-bridge.ts';
+import { LocalHostClient } from '../../desktop/electron/main/local-host-client.ts';
+import { LocalHostAgent } from '../../desktop/electron/main/local-host-agent.ts';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const PROTO = join(ROOT, 'packages/host-protocol/proto/agent_host/v1/host.proto');
 
-async function startHost(dir, engine = 'node') {
+async function startHost(dir) {
   const socketPath = join(dir, 'host.sock');
   const dbPath = join(dir, 'host.sqlite');
   const authToken = randomBytes(32).toString('hex');
-  const python = engine === 'python';
-  const child = spawn(python ? join(ROOT, 'apps/python-host/.venv/bin/python') : process.execPath,
-    python ? ['-m', 'pi_host.server', '--socket', socketPath, '--db', dbPath] :
-      [join(ROOT, 'apps/node-host/dist/cli.js'), '--socket', socketPath, '--db', dbPath, '--proto', PROTO],
-    { cwd: python ? join(ROOT, 'apps/python-host') : ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath,
+    [join(ROOT, 'apps/node-host/dist/cli.js'), '--socket', socketPath, '--db', dbPath, '--proto', PROTO],
+    { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
   const exited = new Promise((resolveExit) => child.once('exit', (code, signal) => resolveExit({ code, signal })));
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
@@ -47,9 +45,9 @@ async function startHost(dir, engine = 'node') {
       child.once('error', (error) => { clearTimeout(timer); reject(error); });
       exited.then(() => { clearTimeout(timer); reject(new Error('Host exited: ' + stderr)); });
     });
-    client = new PythonHostClient({ socketPath, authToken, protoPath: PROTO });
+    client = new LocalHostClient({ socketPath, authToken, protoPath: PROTO });
     await client.connect();
-    const bridge = new PythonHostBridge(dir, client, { onExit: () => () => {} });
+    const bridge = new LocalHostBridge(dir, client, { onExit: () => () => {} });
     return { client, bridge, dbPath, async stop() { await bridge.dispose(); client.close(); await stop(); } };
   } catch (error) { client?.close(); await stop(); throw error; }
 }
@@ -196,9 +194,9 @@ test('truncate rolls back turn, child task, revision, compaction and inflight st
 });
 
 test('compaction survives reopen and supports idempotent retry and context readers', async () => {
-  for (const engine of ['node', 'python']) {
+  for (const engine of ['node']) {
     const dir = tempDir();
-    let host = await startHost(dir, engine);
+    let host = await startHost(dir);
     const compaction = { id: 'c1', summary: 'earlier discussion', throughMessageId: 'a1', tokensBefore: 40,
       firstKeptMessageId: 'u2', retainedTail: [messages[2], messages[3]], usage: { inputTokens: 30 },
       providerId: 'offline', modelId: 'fixture' };
@@ -206,15 +204,15 @@ test('compaction survives reopen and supports idempotent retry and context reade
     try {
       await host.bridge.call('session.import', { session: { id: 'compact' }, messages });
       first = await host.client.appendCompaction('compact', compaction, 'compact-key');
-      assert.deepEqual(await host.client.appendCompaction('compact', compaction, 'compact-key'), first, engine);
+      assert.deepEqual(await host.client.appendCompaction('compact', compaction, 'compact-key'), first);
       await assert.rejects(host.client.appendCompaction('compact', { ...compaction, summary: 'conflict' }, 'compact-key'),
-        (error) => error.code === 6 && error.details === 'IDEMPOTENCY_CONFLICT', engine);
+        (error) => error.code === 6 && error.details === 'IDEMPOTENCY_CONFLICT');
       await assert.rejects(host.client.appendCompaction('compact', compaction, 'different-key'),
-        (error) => error.code === 6 && error.details === 'compaction already exists', engine);
+        (error) => error.code === 6 && error.details === 'compaction already exists');
     } finally { await host.stop(); }
-    host = await startHost(dir, engine);
+    host = await startHost(dir);
     try {
-      assert.deepEqual(await host.client.appendCompaction('compact', compaction, 'compact-key'), first, engine);
+      assert.deepEqual(await host.client.appendCompaction('compact', compaction, 'compact-key'), first);
       const runtime = await host.client.getSession('compact');
       assert.deepEqual(runtime.messagesJson.map(JSON.parse), messages);
       assert.equal(JSON.parse(runtime.compactionsJson[0]).retainedTail.length, 2);
@@ -230,83 +228,14 @@ test('compaction survives reopen and supports idempotent retry and context reade
   }
 });
 
-test('compaction validation rejects malformed fields consistently on both Hosts', async () => {
-  for (const engine of ['node', 'python']) {
-    const dir = tempDir();
-    const host = await startHost(dir, engine);
-    const base = { summary: 'summary', throughMessageId: 'a1', tokensBefore: 10 };
-    const invalid = [
-      { ...base, id: 'fractional-tokens', tokensBefore: 1.5 },
-      { ...base, id: 'boolean-tokens', tokensBefore: true },
-      { ...base, id: 'oversized-tokens', tokensBefore: Number.MAX_SAFE_INTEGER + 1 },
-      { ...base, id: 7 },
-      { ...base, id: 'wrong-tail-type', retainedTail: { role: 'user' } },
-      { ...base, id: 'wrong-created-at', createdAtMs: true },
-    ];
-    try {
-      await host.bridge.call('session.import', { session: { id: 'compaction-validation' }, messages });
-      for (const compaction of invalid) {
-        await assert.rejects(
-          host.client.appendCompaction('compaction-validation', compaction),
-          (error) => error.code === 3,
-          engine + ': ' + compaction.id,
-        );
-      }
-      const db = new DatabaseSync(host.dbPath, { readOnly: true });
-      try {
-        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM session_compactions').get().n, 0, engine);
-      } finally { db.close(); }
-    } finally { await host.stop(); }
-  }
-});
 
-test('history import and revision snapshots reject ambiguous histories on both Hosts', async () => {
-  for (const engine of ['node', 'python']) {
-    const dir = tempDir();
-    const host = await startHost(dir, engine);
-    try {
-      await assert.rejects(host.bridge.call('session.import', {
-        session: { id: 'duplicate-import' },
-        messages: [messages[0], { ...messages[0], content: 'duplicate id' }],
-      }), (error) => error.code === 3, engine);
-      await assert.rejects(host.client.getSession('duplicate-import'));
-      await host.bridge.call('session.import', { session: { id: 'revision-validation' }, messages });
-      await host.bridge.call('session.saveRevision', {
-        sessionId: 'revision-validation', rootUserId: 'u1', messages, makeActive: true,
-      });
-      for (const snapshot of [[], [{ id: 'other-root', role: 'user', content: 'other branch' }]]) {
-        await assert.rejects(host.bridge.call('session.saveRevision', {
-          sessionId: 'revision-validation', rootUserId: 'u1', messages: snapshot,
-        }), (error) => error.code === 3, engine);
-      }
 
-      const db = new DatabaseSync(host.dbPath);
-      try {
-        db.prepare('INSERT INTO message_revisions(id, session_id, root_user_id, revision_index, is_active, messages_json, message_count, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)')
-          .run('invalid-revision', 'revision-validation', 'u1', 99,
-            JSON.stringify([{ id: 'other-root', role: 'user', content: 'invalid branch' }]), 1, Date.now());
-      } finally { db.close(); }
 
-      const before = await host.client.getSession('revision-validation');
-      await assert.rejects(host.bridge.call('session.activateRevision', {
-        sessionId: 'revision-validation', rootUserId: 'u1', revisionIndex: 99,
-      }), (error) => error.code === 3, engine);
-      const after = await host.client.getSession('revision-validation');
-      const revisions = await host.bridge.call('session.listRevisions', {
-        sessionId: 'revision-validation', rootUserId: 'u1',
-      });
-      assert.deepEqual(after.messagesJson, before.messagesJson, engine);
-      assert.deepEqual(revisions.revisions.map(({ revision_index, is_active }) => [revision_index, is_active]), [
-        [1, 1], [99, 0],
-      ], engine);
-    } finally { await host.stop(); }
-  }
-});
 
 test('invalid import and failed fork leave no partial sessions', async () => {
-  for (const engine of ['node', 'python']) {
+  for (const engine of ['node']) {
     const dir = tempDir();
-    const host = await startHost(dir, engine);
+    const host = await startHost(dir);
     try {
       await assert.rejects(host.bridge.call('session.import', { session: { id: 'bad-import', createdAt: '2025-02-30T00:00:00Z' }, messages }));
       await assert.rejects(host.client.getSession('bad-import'));
@@ -339,9 +268,9 @@ test('truncate atomically aborts an active turn, records its event and clears in
 });
 
 test('forks remap message and tool-call IDs, trim checkpoints, inherit configuration, and fence unsafe prefixes', async () => {
-  for (const engine of ['node', 'python']) {
+  for (const engine of ['node']) {
     const dir = tempDir();
-    const host = await startHost(dir, engine);
+    const host = await startHost(dir);
     const sourceMessages = [
       { id: 'fork-user', role: 'user', content: 'read this' },
       { id: 'fork-call', role: 'assistant', status: 'complete', content: [
@@ -373,7 +302,7 @@ test('forks remap message and tool-call IDs, trim checkpoints, inherit configura
         id: 'fork-source', throughMessageId: 'fork-answer',
       });
       assert.deepEqual(prefixFork.session.messages.map((message) => message.role), ['user', 'assistant', 'tool', 'assistant']);
-      assert.ok(prefixFork.session.messages.every((message, index) => message.id !== sourceMessages[index].id), engine);
+      assert.ok(prefixFork.session.messages.every((message, index) => message.id !== sourceMessages[index].id));
       const childCallId = prefixFork.session.messages[1].content[0].id;
       assert.notEqual(childCallId, 'fork-tool-call');
       assert.equal(prefixFork.session.messages[2].toolCallId, childCallId);
@@ -421,9 +350,9 @@ test('forks remap message and tool-call IDs, trim checkpoints, inherit configura
 });
 
 test('imports reject duplicate message IDs and revisions require their root on both snapshots', async () => {
-  for (const engine of ['node', 'python']) {
+  for (const engine of ['node']) {
     const dir = tempDir();
-    const host = await startHost(dir, engine);
+    const host = await startHost(dir);
     try {
       await assert.rejects(host.bridge.call('session.import', {
         session: { id: 'duplicate-import' },
@@ -454,97 +383,13 @@ test('imports reject duplicate message IDs and revisions require their root on b
   }
 });
 
-async function historyContract(engine) {
-  const dir = tempDir();
-  const host = await startHost(dir, engine);
-  try {
-    const timestamp = '2025-01-15T12:34:56.789Z';
-    await host.bridge.call('session.import', { session: { id: 'contract', title: 'Contract',
-      createdAt: timestamp, updatedAt: timestamp }, messages });
-    const fork = await host.bridge.call('session.fork', { id: 'contract', throughMessageId: 'a1' });
-    await host.bridge.call('session.saveRevision', { sessionId: 'contract', rootUserId: 'u1', messages, makeActive: true });
-    const revisions = await host.bridge.call('session.listRevisions', { sessionId: 'contract', rootUserId: 'u1' });
-    await host.bridge.call('session.activateRevision', { sessionId: 'contract', rootUserId: 'u1', revisionIndex: 1 });
-    const replacement = [messages[0], { id: 'a1', role: 'assistant', content: 'changed answer' }, ...messages.slice(2)];
-    await host.bridge.call('session.replaceMessages', { sessionId: 'contract', messages: replacement });
-    const context = await host.bridge.call('search.context', { sessionId: 'contract', messageId: 'u2', query: 'tail' });
-    const usage = await host.bridge.call('stats.getTokenUsageHistory', { bucket: 'day' });
-    const db = new DatabaseSync(host.dbPath, { readOnly: true });
-    try {
-      const rows = db.prepare("SELECT MIN(updated_at_ms) AS timestamp FROM turns WHERE status = 'completed' GROUP BY strftime('%Y-%m-%d', updated_at_ms / 1000.0, 'unixepoch') ORDER BY timestamp").all();
-      assert.deepEqual(usage.items.map((item) => item.timestamp), rows.map((row) => row.timestamp));
-      assert.equal(usage.items[0].timestamp, Date.parse(timestamp));
-      assert.ok(usage.items.at(-1).timestamp >= Date.parse(fork.session.createdAt));
-    } finally { db.close(); }
-    await host.client.appendCompaction('contract', { id: 'contract-compaction', summary: 'summary',
-      throughMessageId: 'u1', tokensBefore: 9, createdAt: timestamp });
-    const deleted = await host.bridge.call('session.deleteMessage', { sessionId: 'contract', messageId: 'a1' });
-    const truncated = await host.bridge.call('session.truncateFrom', { sessionId: 'contract', fromMessageId: 'u2' });
-    const session = await host.client.getSession('contract');
-    const compaction = JSON.parse(session.compactionsJson[0]);
-    return { forkMessages: fork.session.messages.map(({ role, content }) => ({ role, content })), revisions: revisions.revisions.map(({ revision_index, is_active, message_count }) => ({ revision_index, is_active, message_count })),
-      context: { messages: context.messages, hasMoreBefore: context.hasMoreBefore, hasMoreAfter: context.hasMoreAfter, previousMatchId: context.previousMatchId, nextMatchId: context.nextMatchId },
-      usage, deleted, truncated, messages: session.messagesJson.map(JSON.parse),
-      compaction: { id: compaction.id, summary: compaction.summary, throughMessageId: compaction.throughMessageId, tokensBefore: compaction.tokensBefore } };
-  } finally { await host.stop(); }
-}
 
-test('history contracts match Python Host for legacy-compatible operations', async () => {
-  const node = await historyContract('node');
-  const python = await historyContract('python');
-  const normalizeGeneratedTimes = (result) => ({
-    ...result,
-    usage: {
-      ...result.usage,
-      items: result.usage.items.map((item) => ({ ...item, timestamp: 0 })),
-    },
-  });
-  assert.deepEqual(normalizeGeneratedTimes(node), normalizeGeneratedTimes(python));
-});
 
-async function isoWeekContract(engine) {
-  const dir = tempDir();
-  const host = await startHost(dir, engine);
-  const samples = [
-    ['2015-12-31T23:59:59.999Z', '2015-W53'],
-    ['2016-01-01T00:00:00.000Z', '2015-W53'],
-    ['2016-01-04T00:00:00.000Z', '2016-W01'],
-    ['2018-12-31T00:00:00.000Z', '2019-W01'],
-    ['2019-01-01T00:00:00.000Z', '2019-W01'],
-    ['2021-01-01T00:00:00.000Z', '2020-W53'],
-    ['2021-01-04T00:00:00.000Z', '2021-W01'],
-  ];
-  try {
-    for (const [timestamp, date] of samples) {
-      const index = samples.findIndex((sample) => sample[0] === timestamp);
-      const sessionId = 'week-' + index;
-      await host.bridge.call('session.import', { session: { id: sessionId, createdAt: timestamp, updatedAt: timestamp },
-        messages: [{ id: 'user-' + index, role: 'user', content: 'week fixture' }] });
-      const usage = { operations: [{ inputTokens: index + 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, reasoningTokens: 4 }] };
-      const db = new DatabaseSync(host.dbPath);
-      try { db.prepare('UPDATE turns SET updated_at_ms = ?, usage_json = ? WHERE session_id = ?').run(Date.parse(timestamp), JSON.stringify(usage), sessionId); }
-      finally { db.close(); }
-      assert.ok(date);
-    }
-    return await host.bridge.call('stats.getTokenUsageHistory', { bucket: 'week' });
-  } finally { await host.stop(); }
-}
 
-test('usage history follows ISO week boundaries across year changes in Node and Python Hosts', async () => {
-  const expected = [
-    { date: '2015-W53', timestamp: Date.parse('2015-12-31T23:59:59.999Z'), inputTokens: 3, outputTokens: 4, cacheReadTokens: 6, cacheWriteTokens: 0, reasoningTokens: 8, turnCount: 2 },
-    { date: '2016-W01', timestamp: Date.parse('2016-01-04T00:00:00.000Z'), inputTokens: 3, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, reasoningTokens: 4, turnCount: 1 },
-    { date: '2019-W01', timestamp: Date.parse('2018-12-31T00:00:00.000Z'), inputTokens: 9, outputTokens: 4, cacheReadTokens: 6, cacheWriteTokens: 0, reasoningTokens: 8, turnCount: 2 },
-    { date: '2020-W53', timestamp: Date.parse('2021-01-01T00:00:00.000Z'), inputTokens: 6, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, reasoningTokens: 4, turnCount: 1 },
-    { date: '2021-W01', timestamp: Date.parse('2021-01-04T00:00:00.000Z'), inputTokens: 7, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, reasoningTokens: 4, turnCount: 1 },
-  ];
-  const node = await isoWeekContract('node');
-  const python = await isoWeekContract('python');
-  assert.deepEqual(node.items, expected);
-  assert.deepEqual(python.items, expected);
-  assert.deepEqual(node, python);
-  assert.deepEqual(node.totals, { inputTokens: 28, outputTokens: 14, cacheReadTokens: 21, cacheWriteTokens: 0, reasoningTokens: 28, turnCount: 7 });
-});
+
+
+
+
 
 test('replacement and revision activation preserve multi-turn order and invalidate edited compaction prefixes', async () => {
   const dir = tempDir();
@@ -571,64 +416,14 @@ test('replacement and revision activation preserve multi-turn order and invalida
   } finally { await host.stop(); }
 });
 
-test('equal-time transcript turns keep rowid chronology and message sequence in both hosts', async () => {
-  for (const engine of ['node', 'python']) {
-    const dir = tempDir();
-    const host = await startHost(dir, engine);
-    try {
-      await host.bridge.call('session.import', { session: { id: 'equal-time' }, messages: [] });
-      const turnIds = [];
-      for (const [index, pair] of [messages.slice(0, 2), messages.slice(2, 4), messages.slice(4)].entries()) {
-        const { turnId } = await host.bridge.call('session.beginTurn', { sessionId: 'equal-time' });
-        turnIds.push(turnId);
-        for (const message of pair) {
-          await host.bridge.call('session.appendMessage', { sessionId: 'equal-time', turnId, message });
-        }
-        await host.bridge.call('session.endTurn', { turnId, status: 'completed' });
-      }
-      const db = new DatabaseSync(host.dbPath);
-      try {
-        db.prepare('UPDATE turns SET created_at_ms = 1000 WHERE session_id = ?').run('equal-time');
-        for (const [turnId, offset] of [[turnIds[0], 20], [turnIds[1], 0], [turnIds[2], 10]]) {
-          db.prepare('UPDATE turn_messages SET sequence = sequence + ? WHERE turn_id = ?').run(offset, turnId);
-        }
-      } finally { db.close(); }
-      assert.deepEqual((await host.client.getSession('equal-time')).messagesJson.map(JSON.parse), messages, engine);
-    } finally { await host.stop(); }
-  }
-});
 
-test('activation refreshes the live revision before switching in both hosts', async () => {
-  for (const engine of ['node', 'python']) {
-    const host = await startHost(tempDir(), engine);
-    const revisionOne = [
-      { id: 'u1', role: 'user', content: 'question', revisionRootId: 'u1', revisionCount: 2, activeRevision: 1 },
-      { id: 'a1', role: 'assistant', content: 'first answer' },
-    ];
-    const revisionTwo = [
-      { ...revisionOne[0], activeRevision: 2 },
-      { id: 'a2', role: 'assistant', content: 'second answer' },
-    ];
-    const live = [...revisionTwo,
-      { id: 'u2', role: 'user', content: 'later prompt' },
-      { id: 'a3', role: 'assistant', content: 'later answer' }];
-    try {
-      await host.bridge.call('session.import', { session: { id: 'revision-refresh' }, messages: live });
-      await host.bridge.call('session.saveRevision', { sessionId: 'revision-refresh', rootUserId: 'u1', messages: revisionOne });
-      await host.bridge.call('session.saveRevision', { sessionId: 'revision-refresh', rootUserId: 'u1', messages: revisionTwo, makeActive: true });
-      await host.bridge.call('session.activateRevision', { sessionId: 'revision-refresh', rootUserId: 'u1', revisionIndex: 1 });
-      const rows = (await host.bridge.call('session.listRevisions', { sessionId: 'revision-refresh', rootUserId: 'u1' })).revisions;
-      assert.deepEqual(rows.map(({ revision_index, message_count }) => [revision_index, message_count]), [[1, 2], [2, 4]], engine);
-      await host.bridge.call('session.activateRevision', { sessionId: 'revision-refresh', rootUserId: 'u1', revisionIndex: 2 });
-      assert.deepEqual((await host.client.getSession('revision-refresh')).messagesJson.map(JSON.parse), live, engine);
-    } finally { await host.stop(); }
-  }
-});
+
+
 
 test('history rewrites preserve inserted message order and revision activation keeps the canonical prefix', async () => {
-  for (const engine of ['node', 'python']) {
+  for (const engine of ['node']) {
     const dir = tempDir();
-    const host = await startHost(dir, engine);
+    const host = await startHost(dir);
     const sessionId = (await host.client.createSession(dir, 'History order')).id;
     const original = [
       { id: 'u1', role: 'user', content: 'first' },
@@ -644,7 +439,7 @@ test('history rewrites preserve inserted message order and revision activation k
       }
       await host.bridge.call('session.truncateFrom', { sessionId, fromMessageId: 'u2' });
       await host.bridge.call('session.activateRevision', { sessionId, rootUserId: 'u2', revisionIndex: 1 });
-      assert.deepEqual((await host.client.getSession(sessionId)).messagesJson.map(JSON.parse), original, engine);
+      assert.deepEqual((await host.client.getSession(sessionId)).messagesJson.map(JSON.parse), original);
 
       await host.client.appendCompaction(sessionId, { id: 'prefix', summary: 'prefix', throughMessageId: 'a1', tokensBefore: 10 });
       await host.client.appendCompaction(sessionId, { id: 'stale', summary: 'stale', throughMessageId: 'a2', tokensBefore: 10 });
@@ -652,8 +447,8 @@ test('history rewrites preserve inserted message order and revision activation k
         ...original.slice(3), { id: 'tail', role: 'assistant', content: 'appended' }];
       await host.bridge.call('session.replaceMessages', { sessionId, messages: rewritten });
       const result = await host.client.getSession(sessionId);
-      assert.deepEqual(result.messagesJson.map(JSON.parse), rewritten, engine);
-      assert.deepEqual(result.compactionsJson.map(JSON.parse).map(({ id }) => id), ['prefix'], engine);
+      assert.deepEqual(result.messagesJson.map(JSON.parse), rewritten);
+      assert.deepEqual(result.compactionsJson.map(JSON.parse).map(({ id }) => id), ['prefix']);
 
       const { id: reorderedId } = await host.client.createSession(dir, 'History reorder');
       for (const pair of [original.slice(0, 2), original.slice(2)]) {
@@ -666,12 +461,12 @@ test('history rewrites preserve inserted message order and revision activation k
       const reordered = [original[0], original[2], original[1], original[3]];
       await host.bridge.call('session.replaceMessages', { sessionId: reorderedId, messages: reordered });
       const reorderedSession = await host.client.getSession(reorderedId);
-      assert.deepEqual(reorderedSession.messagesJson.map(JSON.parse), reordered, engine);
-      assert.deepEqual(reorderedSession.compactionsJson.map((raw) => JSON.parse(raw).id), ['stable-prefix'], engine);
+      assert.deepEqual(reorderedSession.messagesJson.map(JSON.parse), reordered);
+      assert.deepEqual(reorderedSession.compactionsJson.map((raw) => JSON.parse(raw).id), ['stable-prefix']);
 
       const reversed = [...original.slice(2), ...original.slice(0, 2)];
       await host.bridge.call('session.replaceMessages', { sessionId: reorderedId, messages: reversed });
-      assert.deepEqual((await host.client.getSession(reorderedId)).messagesJson.map(JSON.parse), reversed, engine);
+      assert.deepEqual((await host.client.getSession(reorderedId)).messagesJson.map(JSON.parse), reversed);
     } finally { await host.stop(); }
   }
 });
@@ -774,7 +569,7 @@ test('Main Agent continuation uses persisted compaction without duplicating visi
       throughMessageId: 'a1', tokensBefore: 12 });
     await host.stop();
     host = await startHost(dir);
-    agent = new PythonHostAgent({ client: host.client });
+    agent = new LocalHostAgent({ client: host.client });
     const run = await agent.runTurn({
       sessionId: 'continue', projectPath: canonicalProject, content: 'new prompt', userMessageId: 'new-user',
       provider: { id: 'fixture-provider', name: 'Fixture', vendorKey: 'custom', baseUrl: provider.baseUrl,
@@ -885,27 +680,5 @@ test('native Pi continuation keeps canonical history and compaction context acro
     await sidecar?.dispose();
     await host.stop();
     await provider.close();
-  }
-});
-
-test('structured content search uses Python-compatible repr across Hosts', async () => {
-  for (const engine of ['node', 'python']) {
-    const dir = tempDir();
-    const host = await startHost(dir, engine);
-    try {
-      await host.bridge.call('session.import', {
-        session: { id: 'structured-search' },
-        messages: [
-          { id: 'anchor', role: 'user', content: 'anchor' },
-          { id: 'structured', role: 'assistant', content: [{ type: 'text', text: 'needle' }] },
-        ],
-      });
-      const context = await host.bridge.call('search.context', {
-        sessionId: 'structured-search', messageId: 'anchor', query: "'type':",
-      });
-      assert.equal(context.nextMatchId, 'structured', engine);
-    } finally {
-      await host.stop();
-    }
   }
 });

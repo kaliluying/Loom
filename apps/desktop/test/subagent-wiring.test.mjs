@@ -20,12 +20,12 @@ const hostCollectionSource = await readFile(
   new URL("../src/hooks/use-host-collection.ts", import.meta.url),
   "utf8",
 );
-const pythonHostProcessSource = await readFile(
-  new URL("../electron/main/python-host-process.ts", import.meta.url),
+const localHostProcessSource = await readFile(
+  new URL("../electron/main/node-host-process.ts", import.meta.url),
   "utf8",
 );
-const pythonHostClientSource = await readFile(
-  new URL("../electron/main/python-host-client.ts", import.meta.url),
+const localHostClientSource = await readFile(
+  new URL("../electron/main/local-host-client.ts", import.meta.url),
   "utf8",
 );
 
@@ -116,8 +116,8 @@ test("a dead host transport degrades quietly instead of warning", () => {
     sessionLaunchSource,
     /const isHostUnavailable = \(error: unknown\): boolean =>[\s\S]*?ErrorCodes\.HOST_UNAVAILABLE/,
   );
-  assert.match(pythonHostClientSource, /code === grpc\.status\.UNAVAILABLE[\s\S]*?ErrorCodes\.HOST_UNAVAILABLE/);
-  assert.match(pythonHostProcessSource, /client\?\.close\(\)/);
+  assert.match(localHostClientSource, /code === grpc\.status\.UNAVAILABLE[\s\S]*?ErrorCodes\.HOST_UNAVAILABLE/);
+  assert.match(localHostProcessSource, /client\?\.close\(\)/);
 });
 
 test("the subagents page recovers when the host comes back", () => {
@@ -131,7 +131,7 @@ test("the subagents page recovers when the host comes back", () => {
 });
 
 test("a switched-off builtin leaves the delegation catalog, not the page", () => {
-  // The Python Host owns the handle; every launch re-reads it, so the switch takes
+  // The Local Host owns the handle; every launch re-reads it, so the switch takes
   // effect on the next prompt and the catalog keeps the row for Settings.
   assert.match(sessionLaunchSource, /"agents\.disabledBuiltins"/);
   assert.match(

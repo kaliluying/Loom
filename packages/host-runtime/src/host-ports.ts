@@ -11,7 +11,7 @@ import type {
 import { RacpError } from "@loom/agent-host";
 import type { RacpItemSummary, RacpPermissionMode, UiMessage, VoiceOrigin } from "@loom/shared";
 
-/** The Python Host RPC surface used by the Agent Runtime ports below. */
+/** The Local Host RPC surface used by the Agent Runtime ports below. */
 export type HostRpc = {
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
 };
@@ -144,7 +144,7 @@ export function fromHostQueueEntry(entry: HostQueueEntry): QueuedTurnRecord {
   };
 }
 
-/** The Host-owned turn queue exposed through Python Host RPC (ADR 0213). */
+/** The Host-owned turn queue exposed through Local Host RPC (ADR 0213). */
 export function createHostQueueStore(getHost: () => HostRpc | null): QueueStore {
   return {
     async listAll() {

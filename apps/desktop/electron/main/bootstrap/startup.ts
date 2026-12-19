@@ -66,7 +66,7 @@ export type StartupDependencies = {
    */
   isSessionBusy: (sessionId: string) => boolean;
   getHost: () => HostProcess | null;
-  pythonHost: LocalHostProcess;
+  localHost: LocalHostProcess;
   getMainWindow: () => BrowserWindow | null;
   sendToRenderer: (channel: string, payload: unknown) => void;
   applyDevelopmentBranding: () => void;
@@ -138,7 +138,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       plugins,
       isSessionBusy,
       getHost,
-      pythonHost,
+      localHost,
       getMainWindow,
       sendToRenderer,
       applyDevelopmentBranding,
@@ -267,7 +267,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     state.scheduledRunner = scheduledRunner;
     scheduledRunner.start();
     if (!bootError && state.agentHostBridge) {
-      // Restore the persisted turn queue now that the Python Host answers. Restored
+      // Restore the persisted turn queue now that the Local Host answers. Restored
       // entries stay held until a controller attaches (D375).
       state.agentHostBridge.agentHost.start().catch((error) => {
         logger.app("runtime", "warn", "agent host queue restore failed", {
@@ -404,7 +404,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
                        action: "getState",
                      });
                // Project removal channel: a path that cannot have a durable row
-               // still has to survive preload -> main -> Python Host and come back
+               // still has to survive preload -> main -> Local Host and come back
                // as the documented idempotent no-op.
                const projectRemove = await api.invoke(
                  api.channels.invoke.projectRemove,
@@ -481,12 +481,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         })();
       }, 800);
     }
-    // Supervision probe (scripts/e2e-supervision.mjs): kill our Python Host,
+    // Supervision probe (scripts/e2e-supervision.mjs): kill our Local Host,
     // then assert the supervisor brings a fresh one back that answers RPCs.
     if (process.env.LOOM_SUPERVISION_PROBE === "1") {
       setTimeout(() => {
-        logger.app("runtime", "info", "supervision probe: killing Python Host");
-        pythonHost.killForSupervisionProbe();
+        logger.app("runtime", "info", "supervision probe: killing Local Host");
+        localHost.killForSupervisionProbe();
       }, 1500);
       const startedAt = Date.now();
       const poll = setInterval(() => {

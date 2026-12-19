@@ -9,7 +9,7 @@ Provide one stable error vocabulary across:
 
 - Renderer UI
 - Electron IPC
-- Python Host gRPC
+- Node Local Host gRPC
 - Node pi sidecar bridge
 
 ## 2. Error object
@@ -34,7 +34,7 @@ Rules:
 
 The desktop test suite (`apps/desktop/test/error-code-registry.test.mjs`) verifies
 that every `ErrorCodes` entry appears in this document and that every
-`errorCode` Python Host emits from its RPC handlers and tools is
+`errorCode` Node Local Host emits from its RPC handlers and tools is
 registered; reserved codes in §3.7 remain intentionally absent from
 `ErrorCodes` until an implementation emits them.
 
@@ -45,7 +45,7 @@ registered; reserved codes in §3.7 remain intentionally absent from
 | code | retriable | meaning |
 |---|---|---|
 | `PROTOCOL_MISMATCH` | no | handshake/protocol version mismatch |
-| `HOST_UNAVAILABLE` | yes | Python Host not running/reachable |
+| `HOST_UNAVAILABLE` | yes | Node Local Host not running/reachable |
 | `HOST_OVERLOADED` | yes | bounded host RPC/tool capacity is full; retry after backpressure |
 | `AGENT_UNAVAILABLE` | yes | pi sidecar not running/reachable |
 | `APP_DEGRADED` | yes | app running with limited capabilities |
@@ -69,7 +69,7 @@ registered; reserved codes in §3.7 remain intentionally absent from
 `HOST_UNAVAILABLE` is reserved for a missing or broken host process/transport,
 not ordinary admission pressure. RPC capacity returns `HOST_OVERLOADED`, and
 an admitted shell that cannot start because the OS is temporarily out of
-process resources returns `PROCESS_RESOURCE_EXHAUSTED`. Python Host's control
+process resources returns `PROCESS_RESOURCE_EXHAUSTED`. Node Local Host's control
 gRPC transport and process supervision keep temporary admission pressure
 separate from Host process availability.
 

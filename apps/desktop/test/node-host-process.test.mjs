@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { startNodeHostServer } from "../../node-host/dist/index.js";
-import { FallbackLocalHostProcess, resolveLocalHostKind } from "../electron/main/local-host-process.ts";
 import { NodeHostProcess } from "../electron/main/node-host-process.ts";
 
 const PROTO_PATH = resolve(import.meta.dirname, "../../../packages/host-protocol/proto/agent_host/v1/host.proto");
@@ -74,75 +73,6 @@ function createFakeUtilityChild({ exitOnBootCode = null } = {}) {
   };
   return child;
 }
-
-test("resolveLocalHostKind defaults to python, accepts node, and rejects unknown values", () => {
-  assert.equal(resolveLocalHostKind(undefined, {}), "python");
-  assert.equal(resolveLocalHostKind("", {}), "python");
-  assert.equal(resolveLocalHostKind(undefined, { LOOM_HOST_LAUNCHER: "python" }), "python");
-  assert.equal(resolveLocalHostKind(undefined, { LOOM_HOST_LAUNCHER: "node" }), "node");
-  assert.equal(resolveLocalHostKind("node", { LOOM_HOST_LAUNCHER: "python" }), "node");
-  assert.throws(
-    () => resolveLocalHostKind(undefined, { LOOM_HOST_LAUNCHER: "rust" }),
-    /Available implementations: python, node/,
-  );
-});
-
-function fakeLocalHost({ failStart = false, name }) {
-  let available = false;
-  const exitHandlers = new Set();
-  const client = { name };
-  return {
-    isAvailable: () => available,
-    onExit(handler) {
-      exitHandlers.add(handler);
-      return () => exitHandlers.delete(handler);
-    },
-    getClient: () => (available ? client : null),
-    killForSupervisionProbe: () => false,
-    async start() {
-      if (failStart) throw new Error(name + " startup failed");
-      available = true;
-      return client;
-    },
-    async dispose() {
-      available = false;
-    },
-    crash(code = 17) {
-      available = false;
-      for (const handler of exitHandlers) handler({ code, signal: null, intentional: false });
-    },
-    setFailStart(value) {
-      failStart = value;
-    },
-  };
-}
-
-test("Node selection falls back to Python after startup failure and after a failed restart", async () => {
-  const primary = fakeLocalHost({ name: "node" });
-  const fallback = fakeLocalHost({ name: "python" });
-  const process = new FallbackLocalHostProcess(primary, fallback);
-  const exits = [];
-  process.onExit((info) => exits.push(info));
-
-  primary.setFailStart(true);
-  assert.equal((await process.start()).name, "python");
-  assert.equal(process.getClient().name, "python");
-
-  const stablePrimary = fakeLocalHost({ name: "node" });
-  const stableFallback = fakeLocalHost({ name: "python" });
-  const recovering = new FallbackLocalHostProcess(stablePrimary, stableFallback);
-  assert.equal((await recovering.start()).name, "node");
-  stablePrimary.setFailStart(true);
-  const recoveryExits = [];
-  recovering.onExit((info) => recoveryExits.push(info));
-  stablePrimary.crash(19);
-  assert.equal(recoveryExits.length, 1);
-  assert.equal((await recovering.start()).name, "python");
-  assert.equal(recovering.getClient().name, "python");
-  assert.equal(exits.length, 0);
-  await process.dispose();
-  await recovering.dispose();
-});
 
 test("NodeHostProcess delivers auth token privately via postMessage, preserves existing dir perms, and cleans up on exit", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nh-proc-"));
@@ -284,6 +214,8 @@ test("NodeHostProcess delivers auth token privately via postMessage, preserves e
     assert.equal(bootstrapMsg.systemProxyRelayUrl, "socks5://127.0.0.1:1080");
     assert.equal(capturedForkArgs.args.join(" ").includes(bootstrapMsg.authToken), false);
     assert.equal(JSON.stringify(capturedForkArgs.options.env).includes(bootstrapMsg.authToken), false);
+    assert.equal(capturedForkArgs.options.env.LOOM_DATA_DIR, dir);
+    assert.equal(capturedForkArgs.options.env.LOOM_BUILTIN_PLUGINS_DIR, resolve(import.meta.dirname, "../resources/plugins"));
 
     await procReady.dispose();
     assert.equal(procReady.isAvailable(), false);
@@ -520,3 +452,32 @@ test("NodeHostProcess handles dispose during in-flight start and synchronous chi
 function dirnameSafe(target) {
   return resolve(target, "..");
 }
+
+test("NodeHostProcess passes packaged plugins and its own data root without inheriting unrelated environment", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nh-packaged-"));
+  const resourcesDescriptor = Object.getOwnPropertyDescriptor(process, "resourcesPath");
+  const resourcesPath = join(dir, "resources");
+  mkdirSync(join(resourcesPath, "plugins"), { recursive: true });
+  Object.defineProperty(process, "resourcesPath", { configurable: true, value: resourcesPath });
+  let env;
+  const proc = new NodeHostProcess({
+    dataDir: dir,
+    protoPath: PROTO_PATH,
+    async forkProcess(_entry, _args, options) {
+      env = options.env;
+      return createFakeUtilityChild({ exitOnBootCode: 1 });
+    },
+  });
+  try {
+    await assert.rejects(proc.start(), /exited before becoming ready/);
+    assert.equal(env.LOOM_BUILTIN_PLUGINS_DIR, join(resourcesPath, "plugins"));
+    assert.equal(env.LOOM_DATA_DIR, dir);
+    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.PYTHONPATH, undefined);
+  } finally {
+    await proc.dispose();
+    if (resourcesDescriptor) Object.defineProperty(process, "resourcesPath", resourcesDescriptor);
+    else delete process.resourcesPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

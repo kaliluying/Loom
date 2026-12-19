@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -31,8 +30,6 @@ import {
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
 const NODE_CLI_PATH = resolve(REPO_ROOT, "apps/node-host/dist/cli.js");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -88,389 +85,6 @@ function callRpc(client, method, request, token) {
     });
   });
 }
-
-function spawnHostChild(kind, { socketPath, dbPath, authToken }) {
-  const cmd = kind === "python" ? PYTHON_BIN : process.execPath;
-  const args =
-    kind === "python"
-      ? ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath]
-      : [NODE_CLI_PATH, "--socket", socketPath, "--db", dbPath, "--proto", PROTO_PATH];
-  const cwd = kind === "python" ? PYTHON_HOST_DIR : REPO_ROOT;
-
-  const child = spawn(cmd, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
-  let stdout = "";
-  let stderr = "";
-  let settled = false;
-
-  const exitPromise = new Promise((resolveExit) => {
-    child.once("close", (code, signal) => resolveExit({ code, signal }));
-  });
-
-  const startPromise = new Promise((resolveStart) => {
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill("SIGKILL");
-      resolveStart({ kind, ok: false, reason: `startup timeout: ${stderr}`, stdout, stderr });
-    }, 10_000);
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (!settled && stdout.includes("READY\n")) {
-        settled = true;
-        clearTimeout(timer);
-        resolveStart({
-          kind,
-          ok: true,
-          getLogs: () => ({ stdout, stderr }),
-          stop: async (sig = "SIGTERM") => {
-            if (child.exitCode === null && child.signalCode === null) {
-              child.kill(sig);
-            }
-            const exitInfo = await exitPromise;
-            return { ...exitInfo, stdout, stderr };
-          },
-        });
-      }
-    });
-
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.once("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolveStart({ kind, ok: false, reason: error.message, stdout, stderr });
-    });
-
-    child.once("close", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolveStart({
-        kind,
-        ok: false,
-        code,
-        signal,
-        reason: stderr.trim() || `exited ${code}/${signal}`,
-        stdout,
-        stderr,
-      });
-    });
-  });
-
-  child.stdin.on("error", () => {});
-  child.stdin.end(`${authToken}\n`);
-  return { startPromise, exitPromise };
-}
-
-function runPython(script, args) {
-  return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(PYTHON_BIN, ["-c", script, ...args], {
-      cwd: PYTHON_HOST_DIR,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d) => {
-      out += d.toString();
-    });
-    child.stderr.on("data", (d) => {
-      err += d.toString();
-    });
-    child.once("error", rejectRun);
-    child.once("close", (code) => {
-      if (code !== 0) rejectRun(new Error(`Python exited ${code}: ${err}`));
-      else resolveRun(out.trim());
-    });
-  });
-}
-
-test("Python creates AES-GCM and legacy HMAC-XOR secrets/credentials -> Node reads & upgrades -> Python reopens cleanly", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-sec-interop-");
-  const hostDir = join(dir, "python-host");
-  const workspace = join(dir, "workspace");
-  mkdirSync(hostDir, { mode: 0o700 });
-  mkdirSync(workspace, { mode: 0o700 });
-  const socketPath = join(hostDir, "host.sock");
-  const dbPath = join(hostDir, "host.sqlite");
-
-  const pyProviderRef = secretRefForProvider("openai");
-  const pyOauthRef = secretRefForProviderOauth("openai");
-  const pyLegacyProviderRef = secretRefForProvider("legacy-hmac");
-  const pyUnicodeSecret = "sk-py-\u4e2d\u6587-\ud83d\ude80";
-  const pyOauthSecret = "oauth-refresh-token-py";
-  const pyLegacySecret = "legacy-hmac-provider-secret-abc";
-  const pyLegacyCredSecret = "legacy-hmac-cred-secret-xyz";
-  const pyGcmCredSecret = "mcp-gcm-cred-secret-123";
-
-  let sessionId = "";
-  let pyLegacyCreatedAtMs = 0;
-  try {
-    // 1. Seed AES-GCM records via Python Host gRPC server.
-    const pyTok1 = "1".repeat(64);
-    const py1 = await spawnHostChild("python", { socketPath, dbPath, authToken: pyTok1 }).startPromise;
-    assert.equal(py1.ok, true, py1.reason);
-    const pyClient1 = createRawHostClient(socketPath);
-    try {
-      const sess = await callRpc(
-        pyClient1,
-        "CreateSession",
-        { projectRoot: workspace, title: "Secrets Interop" },
-        pyTok1,
-      );
-      sessionId = sess.id;
-      for (const cap of ["credentials.user", "credentials.mcp", "credentials.plugin"]) {
-        await callRpc(
-          pyClient1,
-          "GrantCapability",
-          { sessionId, projectRoot: workspace, capability: cap, capabilityClass: cap },
-          pyTok1,
-        );
-      }
-      await callRpc(pyClient1, "SetSecret", { secretRef: pyProviderRef, value: pyUnicodeSecret }, pyTok1);
-      await callRpc(pyClient1, "SetSecret", { secretRef: pyOauthRef, value: pyOauthSecret }, pyTok1);
-      const gcmCredRes = await callRpc(
-        pyClient1,
-        "SetCredential",
-        {
-          credentialId: "cred-py-gcm",
-          credentialType: "mcp",
-          purpose: "token",
-          secretValue: pyGcmCredSecret,
-          description: "Python GCM MCP cred",
-        },
-        pyTok1,
-      );
-      assert.equal(gcmCredRes.found, true);
-      assert.equal(gcmCredRes.credential.hasSecret, true);
-    } finally {
-      pyClient1.close();
-      await py1.stop("SIGTERM");
-    }
-
-    // 2. Seed legacy HMAC-XOR blobs directly via Python HostStore/SecretStore.
-    const pySeedInfo = await runPython(
-      `import base64, hashlib, hmac, json, sys
-from pathlib import Path
-from pi_host.store import HostStore
-from pi_host.secrets import secret_ref_for_credential
-
-db_path = Path(sys.argv[1])
-legacy_ref = sys.argv[2]
-legacy_secret = sys.argv[3]
-cred_secret = sys.argv[4]
-
-store = HostStore(db_path)
-try:
-    def write_legacy(ref: str, val: str) -> None:
-        nonce = bytes(range(16))
-        pt = val.encode("utf-8")
-        ks = store.secrets._keystream(nonce, len(pt))
-        ct = bytes(a ^ b for a, b in zip(pt, ks, strict=True))
-        tag = hmac.new(store.secrets._key, b"auth:" + nonce + ct, hashlib.sha256).digest()
-        store.secrets._path_for(ref).write_text(base64.b64encode(nonce + tag + ct).decode("ascii"))
-
-    write_legacy(legacy_ref, legacy_secret)
-    cred = store.set_credential(
-        id="cred-py-legacy",
-        credential_type="user",
-        purpose="api",
-        secret_value="placeholder",
-        description="Legacy HMAC user cred",
-    )
-    write_legacy(cred["secret_ref"], cred_secret)
-    assert store.get_secret(legacy_ref) == legacy_secret
-    print(json.dumps({"created_at_ms": cred["created_at_ms"], "secret_ref": cred["secret_ref"]}))
-finally:
-    store.close()`,
-      [dbPath, pyLegacyProviderRef, pyLegacySecret, pyLegacyCredSecret],
-    );
-    const seedMeta = JSON.parse(pySeedInfo);
-    pyLegacyCreatedAtMs = seedMeta.created_at_ms;
-    assert.equal(seedMeta.secret_ref, secretRefForCredential("user", "cred-py-legacy", "api"));
-
-    const keyPath = join(hostDir, "secrets", ".machine-key");
-    const keyDigestBefore = sha256File(keyPath);
-    assert.equal(lstatSync(keyPath).mode & 0o777, 0o600);
-
-    // 3. Open profile with Node Host, read both AES-GCM and legacy HMAC-XOR records, upgrade & add records.
-    const nodeTok = "2".repeat(64);
-    const nodeProc = await spawnHostChild("node", { socketPath, dbPath, authToken: nodeTok }).startPromise;
-    assert.equal(nodeProc.ok, true, nodeProc.reason);
-    const nodeClient = createRawHostClient(socketPath);
-    let nodeCredCreatedAtMs = 0;
-    try {
-      const handshake = await callRpc(
-        nodeClient,
-        "Handshake",
-        { protocolVersion: 1, principal: "electron-main", clientName: "interop-test" },
-        nodeTok,
-      );
-      assert.ok(handshake.capabilities.includes("credentials.user"));
-      assert.ok(handshake.capabilities.includes("credentials.mcp"));
-      assert.ok(handshake.capabilities.includes("credentials.plugin"));
-
-      const gotUni = await callRpc(nodeClient, "GetSecret", { secretRef: pyProviderRef }, nodeTok);
-      assert.deepEqual({ ok: gotUni.ok, has: gotUni.has, value: gotUni.value }, {
-        ok: false,
-        has: true,
-        value: pyUnicodeSecret,
-      });
-
-      const gotOauth = await callRpc(nodeClient, "GetSecret", { secretRef: pyOauthRef }, nodeTok);
-      assert.equal(gotOauth.has, true);
-      assert.equal(gotOauth.value, pyOauthSecret);
-
-      const gotLegacy = await callRpc(nodeClient, "GetSecret", { secretRef: pyLegacyProviderRef }, nodeTok);
-      assert.equal(gotLegacy.has, true);
-      assert.equal(gotLegacy.value, pyLegacySecret);
-
-      const resolvedLegacy = await callRpc(
-        nodeClient,
-        "ResolveCredential",
-        { sessionId, credentialId: "cred-py-legacy", principal: "electron-main" },
-        nodeTok,
-      );
-      assert.equal(resolvedLegacy.secretValue, pyLegacyCredSecret);
-      assert.equal(resolvedLegacy.credentialType, "user");
-      assert.equal(resolvedLegacy.purpose, "api");
-
-      const resolvedGcm = await callRpc(
-        nodeClient,
-        "ResolveCredential",
-        { sessionId, credentialId: "cred-py-gcm", principal: "mcp:srv-1" },
-        nodeTok,
-      );
-      assert.equal(resolvedGcm.secretValue, pyGcmCredSecret);
-
-      // Upgrade legacy HMAC secret via Node SetSecret and verify AES-GCM blob size on disk.
-      const upgradedProviderSecret = "upgraded-by-node-provider-secret";
-      await callRpc(
-        nodeClient,
-        "SetSecret",
-        { secretRef: pyLegacyProviderRef, value: upgradedProviderSecret },
-        nodeTok,
-      );
-      const legacyBinPath = new NodeSecretStore(hostDir).pathFor(pyLegacyProviderRef);
-      const upgradedBlob = Buffer.from(readFileSync(legacyBinPath, "ascii").trim(), "base64");
-      assert.equal(upgradedBlob.length, 12 + Buffer.byteLength(upgradedProviderSecret, "utf8") + 16);
-
-      // Upgrade legacy credential & add new Node credential + secret.
-      const upgradedCredRes = await callRpc(
-        nodeClient,
-        "SetCredential",
-        {
-          credentialId: "cred-py-legacy",
-          credentialType: "user",
-          purpose: "api",
-          secretValue: "upgraded-by-node-cred-secret",
-          description: "Upgraded under Node Host",
-        },
-        nodeTok,
-      );
-      assert.equal(upgradedCredRes.credential.secretRef, seedMeta.secret_ref);
-      assert.equal(upgradedCredRes.credential.createdAtMs, pyLegacyCreatedAtMs);
-
-      const nodeCreatedCred = await callRpc(
-        nodeClient,
-        "SetCredential",
-        {
-          credentialId: "cred-node-plugin",
-          credentialType: "plugin",
-          purpose: "webhook",
-          secretValue: "node-plugin-secret-\u00e9",
-          description: "Created under Node Host",
-        },
-        nodeTok,
-      );
-      nodeCredCreatedAtMs = nodeCreatedCred.credential.createdAtMs;
-      assert.equal(nodeCreatedCred.credential.hasSecret, true);
-      assert.equal("secretValue" in nodeCreatedCred.credential, false);
-
-      await callRpc(
-        nodeClient,
-        "SetSecret",
-        { secretRef: "secret:custom:node-added", value: "node-added-custom-secret" },
-        nodeTok,
-      );
-    } finally {
-      nodeClient.close();
-      await nodeProc.stop("SIGTERM");
-    }
-
-    assert.equal(sha256File(keyPath), keyDigestBefore);
-
-    // 4. Reopen with Python Host and verify every untouched, upgraded, and Node-added record decrypts cleanly.
-    const pyTok2 = "3".repeat(64);
-    const py2 = await spawnHostChild("python", { socketPath, dbPath, authToken: pyTok2 }).startPromise;
-    assert.equal(py2.ok, true, py2.reason);
-    const pyClient2 = createRawHostClient(socketPath);
-    try {
-      const pyUni = await callRpc(pyClient2, "GetSecret", { secretRef: pyProviderRef }, pyTok2);
-      assert.equal(pyUni.value, pyUnicodeSecret);
-
-      const pyUpgradedProv = await callRpc(
-        pyClient2,
-        "GetSecret",
-        { secretRef: pyLegacyProviderRef },
-        pyTok2,
-      );
-      assert.equal(pyUpgradedProv.value, "upgraded-by-node-provider-secret");
-
-      const pyNodeCustom = await callRpc(
-        pyClient2,
-        "GetSecret",
-        { secretRef: "secret:custom:node-added" },
-        pyTok2,
-      );
-      assert.equal(pyNodeCustom.value, "node-added-custom-secret");
-
-      const pyResolvedUpgraded = await callRpc(
-        pyClient2,
-        "ResolveCredential",
-        { sessionId, credentialId: "cred-py-legacy", principal: "electron-main" },
-        pyTok2,
-      );
-      assert.equal(pyResolvedUpgraded.secretValue, "upgraded-by-node-cred-secret");
-
-      const pyGotUpgraded = await callRpc(
-        pyClient2,
-        "GetCredential",
-        { credentialId: "cred-py-legacy" },
-        pyTok2,
-      );
-      assert.equal(pyGotUpgraded.found, true);
-      assert.equal(pyGotUpgraded.credential.description, "Upgraded under Node Host");
-      assert.equal(pyGotUpgraded.credential.createdAtMs, pyLegacyCreatedAtMs);
-      assert.equal(pyGotUpgraded.credential.secretRef, seedMeta.secret_ref);
-
-      const pyResolvedNodePlugin = await callRpc(
-        pyClient2,
-        "ResolveCredential",
-        { sessionId, credentialId: "cred-node-plugin", principal: "plugin:webhook-ext" },
-        pyTok2,
-      );
-      assert.equal(pyResolvedNodePlugin.secretValue, "node-plugin-secret-\u00e9");
-
-      const pyListed = await callRpc(pyClient2, "ListCredentials", { credentialType: "" }, pyTok2);
-      assert.deepEqual(
-        pyListed.credentials.map((c) => c.credentialId),
-        ["cred-py-gcm", "cred-py-legacy", "cred-node-plugin"],
-      );
-      assert.equal(pyListed.credentials[2].createdAtMs, nodeCredCreatedAtMs);
-    } finally {
-      pyClient2.close();
-      await py2.stop("SIGTERM");
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("Secret & Credential CRUD, reference stability, authorization, lease fencing, missing records, and restart recovery", async () => {
   const dir = makeTempDir("nh-sec-crud-");
@@ -914,15 +528,13 @@ test("Unavailable keys, damaged records, and symlink/permission guards fail safe
 
   async function withSpawnedNodeHost(fn) {
     const tok = randomBytes(32).toString("hex");
-    const proc = await spawnHostChild("node", { socketPath, dbPath, authToken: tok }).startPromise;
-    assert.equal(proc.ok, true, proc.reason);
+    const host = await startNodeHostServer({ socketPath, dbPath, authToken: tok, protoPath: PROTO_PATH });
     const client = createRawHostClient(socketPath);
     try {
       return await fn(client, tok);
     } finally {
       client.close();
-      const exit = await proc.stop("SIGTERM");
-      capturedLogs.push(exit.stdout, exit.stderr);
+      await host.stop();
     }
   }
 
@@ -1154,18 +766,13 @@ test("Credentials & Secrets post-review edge cases: 0644 key rejection, lone sur
     const ws = join(dir, "ws");
     mkdirSync(ws, { mode: 0o700 });
 
-    const runPostReviewHost = async (kind) => {
-      const subDir = join(dir, kind);
+    const runPostReviewHost = async () => {
+      const subDir = join(dir, "node");
       mkdirSync(subDir, { mode: 0o700 });
       const sock = join(subDir, "host.sock");
       const dbPath = join(subDir, "host.sqlite");
       const tok = randomBytes(32).toString("hex");
-      const spawnSrv = async () =>
-        kind === "node"
-          ? startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
-          : await spawnHostChild("python", { socketPath: sock, dbPath, authToken: tok }).startPromise;
-
-      const srv = await spawnSrv();
+      const srv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH });
       const cli = createRawHostClient(sock);
       try {
         await callRpc(cli, "SetSecret", { secretRef: "secret:perm-check", value: "keep-secret" }, tok);
@@ -1263,7 +870,6 @@ test("Credentials & Secrets post-review edge cases: 0644 key rejection, lone sur
         // Node-only secret store integrity checks (0644 key + DeleteCredential rollback safety)
         let rollbackPreserved = null;
         let chmod0644Rejected = null;
-        if (kind === "node") {
           const trigDb = new DatabaseSync(dbPath);
           trigDb.exec(
             "CREATE TRIGGER block_cred_delete BEFORE DELETE ON credentials FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'simulated delete failure'); END;",
@@ -1300,8 +906,6 @@ test("Credentials & Secrets post-review edge cases: 0644 key rejection, lone sur
           } else {
             chmod0644Rejected = true;
           }
-        }
-
         return {
           loneSurrogateCode: loneSurrogateErr?.code ?? null,
           missingTurnCode: missingTurn.code,
@@ -1325,7 +929,7 @@ test("Credentials & Secrets post-review edge cases: 0644 key rejection, lone sur
       }
     };
 
-    const nodeRes = await runPostReviewHost("node");
+    const nodeRes = await runPostReviewHost();
     assert.equal(nodeRes.rollbackPreserved, true);
     assert.equal(nodeRes.chmod0644Rejected, true);
     assert.equal(nodeRes.missingTurnCode, grpc.status.NOT_FOUND);
@@ -1340,20 +944,6 @@ test("Credentials & Secrets post-review edge cases: 0644 key rejection, lone sur
     assert.deepEqual(nodeRes.expTaskRow, { status: "interrupted", error_code: "lease_expired" });
     assert.equal(nodeRes.hasInterruptedEvents, true);
 
-    if (existsSync(PYTHON_BIN)) {
-      const pyRes = await runPostReviewHost("python");
-      assert.equal(pyRes.missingTurnCode, nodeRes.missingTurnCode);
-      assert.deepEqual(pyRes.turnTask, nodeRes.turnTask);
-      assert.deepEqual(pyRes.turnInterrupted, nodeRes.turnInterrupted);
-      assert.deepEqual(pyRes.turnCancelled, nodeRes.turnCancelled);
-      assert.deepEqual(pyRes.turnTerminal, nodeRes.turnTerminal);
-      assert.deepEqual(pyRes.wrongGen, nodeRes.wrongGen);
-      assert.deepEqual(pyRes.wrongOwner, nodeRes.wrongOwner);
-      assert.deepEqual(pyRes.leaseExpired, nodeRes.leaseExpired);
-      assert.deepEqual(pyRes.expTurnRow, nodeRes.expTurnRow);
-      assert.deepEqual(pyRes.expTaskRow, nodeRes.expTaskRow);
-      assert.equal(pyRes.hasInterruptedEvents, nodeRes.hasInterruptedEvents);
-    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

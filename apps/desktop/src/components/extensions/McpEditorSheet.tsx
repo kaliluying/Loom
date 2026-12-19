@@ -119,7 +119,7 @@ export function splitArgs(value: string): string[] {
   return out;
 }
 
-/** Slug the Python Host will accept: starts with a letter, `[A-Za-z0-9_-]` after. */
+/** Slug the Node Host will accept: starts with a letter, `[A-Za-z0-9_-]` after. */
 export function mcpIdFromLabel(label: string): string {
   const cleaned = label
     .trim()

@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { PythonHostClient } from "../../desktop/electron/main/python-host-client.ts";
+import { LocalHostClient } from "../../desktop/electron/main/local-host-client.ts";
 import { startNodeHostServer } from "../dist/index.js";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -17,13 +17,13 @@ async function fixture(t) {
   const token = randomBytes(32).toString("hex");
   const paths = { socketPath: join(dir, "host.sock"), dbPath: join(dir, "host.sqlite") };
   let host = await startNodeHostServer({ ...paths, authToken: token, protoPath: PROTO });
-  let client = new PythonHostClient({ ...paths, authToken: token, protoPath: PROTO, callTimeoutMs: 3_000 });
+  let client = new LocalHostClient({ ...paths, authToken: token, protoPath: PROTO, callTimeoutMs: 3_000 });
   await client.connect();
   const session = await client.createSession(dir, "Queue test");
   t.after(async () => { client.close(); if (host) await host.stop(); rmSync(dir, { recursive: true, force: true }); });
   return { dir, paths, token, get client() { return client; }, session, restart: async () => {
     client.close(); await host.stop(); host = await startNodeHostServer({ ...paths, authToken: token, protoPath: PROTO });
-    client = new PythonHostClient({ ...paths, authToken: token, protoPath: PROTO, callTimeoutMs: 3_000 });
+    client = new LocalHostClient({ ...paths, authToken: token, protoPath: PROTO, callTimeoutMs: 3_000 });
     await client.connect(); return client;
   } };
 }

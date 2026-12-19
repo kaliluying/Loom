@@ -1,5 +1,7 @@
 # 06. Desktop Release Runbook
 
+> Current Host policy (ADR 0351): Node Local Host is the only shipped Host. Release packages and CI contain no Python Host runtime, launcher, fallback, or parity lane. The existing `python-host/host.sqlite` user-data path remains and Node opens it in place.
+>
 > Scope: D126/D285/D603 tag artifacts for macOS arm64 and Intel x64 and Linux
 > x64 and arm64, including the Linux system-Electron ASAR assets. The local
 > Windows Desktop path is unsupported;
@@ -49,8 +51,7 @@ when macOS `iconutil` is available, without overwriting the canonical source.
      `Developer ID Application:` prefix, so the script strips it
    - `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — required for
      notarization (`APPLE_TEAM_ID` must be `DUV63RKYTW`)
-3. Python/uv and pnpm workspace installed. The bundled Python Host is built
-   for the native runner: arm64 for Apple Silicon or x86_64 for Intel.
+3. Node/pnpm workspace installed. The Node Host utility entry is built with the Desktop app for the native runner.
 
 ## 3. What the build ships
 
@@ -65,14 +66,13 @@ when macOS `iconutil` is available, without overwriting the canonical source.
   agent sidecar — without it, LAN provider requests from the sidecar fail with
   `EHOSTUNREACH` even though the main process's Test Provider fetch succeeds
   (issue #573).
-- `Resources/python-host/` — bundled default Python Host runtime and package. Local
-  Desktop persistence runs through this authenticated gRPC service by default.
+- `Resources/app.asar` — Electron Main, preload, and the Node Local Host utility entry. Node Host owns persistence through authenticated local gRPC.
 - `Resources/agent-runtime/` — bundled sidecar, executed with
   `ELECTRON_RUN_AS_NODE=1` (no separate Node shipped).
 - `Resources/licenses/` — notices that must remain distributable when the
   corresponding dependency's build-only source tree is pruned.
-- `Resources/app.asar` — Electron Main, preload, the opt-in Node Local Host
-  `utilityProcess` entry (ADR 0349), renderer output, and only the
+- `Resources/app.asar` — Electron Main, preload, the Node Local Host
+  `utilityProcess` entry (ADR 0351), renderer output, and only the
   runtime-resolved production modules. Renderer libraries are already present
   in Vite output and are not copied again as raw package trees.
 - Chromium locale packs for English, Simplified Chinese, Traditional Chinese,
@@ -193,7 +193,7 @@ Artifacts land in `apps/desktop/release/` (DMG + ZIP).
 
 `scripts/release-macos.sh` defaults to the host architecture and accepts
 `MAC_ARCH=arm64` or `MAC_ARCH=x64` only when that architecture matches the
-host. This keeps the bundled Python Host and Electron package aligned.
+host. This keeps the Electron package aligned with the native runner.
 
 ### 4.3 GitHub tag and manual workflow
 
@@ -202,12 +202,11 @@ separate validation-job barrier. Each runner validates that the pushed tag
 matches `apps/desktop/package.json` immediately after checkout, before package
 inputs are prepared.
 
-On every platform, the release preparation step prepares the bundled Python
-Host in parallel with pnpm installation and native dependency rebuilding. It
+On every platform, release preparation installs pnpm dependencies and rebuilds native dependencies. It
 then builds only the workspace dependencies selected by
 `@pi-desktop/desktop^...`, failing if that dependency selection is unexpectedly
 empty. The platform `dist:*` command remains responsible for bundling the agent
-runtime, verifying the Python Host bundle, building the Desktop application once, and
+runtime, building the Desktop application once, and
 invoking electron-builder. This avoids a redundant Desktop build without
 changing the package scripts or release artifacts.
 
@@ -221,7 +220,7 @@ stays unsigned without a configured certificate (D078).
 
 The macOS matrix uses `macos-15` for arm64 and `macos-15-intel` for Intel x64.
 Each job verifies `uname -m`, passes the matching `--arm64` or `--x64` flag to
-electron-builder, and verifies the Python Host bundle on that same native runner. Tag builds and `sign_macos: true` (the dispatch default) receive
+electron-builder, on that same native runner. Tag builds and `sign_macos: true` (the dispatch default) receive
 `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
 `APPLE_TEAM_ID` only from GitHub Actions secrets, pin the certificate through
 `CSC_NAME=XingYu Liu (DUV63RKYTW)` (bare common name — electron-builder rejects
@@ -230,7 +229,7 @@ the `Developer ID Application:` prefix), force code signing and
 same service on its own (`scripts/notarize-and-staple-macos-release-dmg.sh`),
 and only an `Accepted` status allows the ticket to be stapled. Verification
 then checks the identity, code-signing integrity (including
-the bundled Python Host resources), Gatekeeper `Notarized Developer ID`, and both stapled
+the Node Host utility entry), Gatekeeper `Notarized Developer ID`, and both stapled
 tickets before any artifact upload.
 
 For the app ticket, the signing watchdog injects a temporary `xcrun` shim when
@@ -430,8 +429,7 @@ until reviewed.
 
 The package inventory must confirm:
 
-- exactly one `Resources/agent-runtime/sidecar.js` and one bundled
-  `Resources/python-host/` Python Host tree
+- exactly one `Resources/agent-runtime/sidecar.js` and one Node Host utility entry in `Resources/app.asar`
 - no raw renderer packages such as Mermaid, Shiki, React, KaTeX, or Lucide
   under packaged `node_modules`
 - no dependency `*.map`, test, example, declaration, or second agent-runtime
@@ -459,7 +457,7 @@ applicable to this directory-only validation build.
 | `Resources/app.asar.unpacked` native payload | 137,336 | 0.1 |
 | Historical English and Simplified Chinese Chromium locale packs baseline | 1,033,673 | 1.0 |
 | Agent sidecar | 3,258,983 | 3.1 |
-| Python Host | measured per release bundle | — |
+| Node Local Host | included in `Resources/app.asar` | — |
 
 The pre-optimization unpacked regular-file total was 559,355,716 bytes
 (533.4 MiB). The audited package is 307,630,906 bytes smaller, a 55.0%
@@ -546,7 +544,7 @@ Manual smoke on a clean profile (`PI_DESKTOP_DATA_DIR=$(mktemp -d)`):
 ## 6. Native-runner release packages
 
 The repository exposes native-runner commands for the supported Desktop targets.
-Each packaging command bundles the Python Host, agent runtime, and Electron app.
+Each packaging command bundles the Node Host utility entry, agent runtime, and Electron app.
 The tag workflow publishes these installers. Run a target command on that target OS:
 
 ```text
@@ -555,8 +553,7 @@ macOS Intel:         pnpm --filter @pi-desktop/desktop run dist:mac -- --x64
 Linux:   pnpm --filter @pi-desktop/desktop dist:linux -- --x64|--arm64
 ```
 
-The macOS and Linux packages include `python-host/` built for their runner
-architecture. Signing, rollback, and installer upgrade
+The macOS and Linux packages include the Node Host utility entry in `Resources/app.asar`. User data remains at the legacy `python-host/host.sqlite` path and Node opens it in place. Signing, rollback, and installer upgrade
 qualification remain release hardening work; publication is active under
 D126/D285/D603.
 
@@ -597,7 +594,7 @@ Shell smoke on each native runner:
 
 - To upgrade the desktop app, manually install a newer release package.
 - Linux x64 and arm64 packages are built on Ubuntu 22.04 (native `ubuntu-22.04`
-  and `ubuntu-22.04-arm` runners). The packaged Python Host runtime requires
+  and `ubuntu-22.04-arm` runners). The packaged Linux application requires
   glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36+); startup rejects an
   older runtime before launching the Host.
 - Linux arm64 microphone capture works on Raspberry Pi boards only:

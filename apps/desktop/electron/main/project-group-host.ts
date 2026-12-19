@@ -1,6 +1,6 @@
 import type { ProjectGroupRecord } from "@loom/shared";
 import type { LocalHostProcess } from "./local-host-process";
-import type { PythonHostClient, HostProjectGroup, HostProjectMemory } from "./python-host-client";
+import type { LocalHostClient, HostProjectGroup, HostProjectMemory } from "./local-host-client";
 
 type GroupCall = {
   isAvailable: () => boolean;
@@ -23,22 +23,22 @@ function localGroup(group: HostProjectGroup): ProjectGroupRecord {
 }
 
 export async function initializeProjectGroups(
-  pythonHost: Pick<LocalHostProcess, "start">,
+  localHost: Pick<LocalHostProcess, "start">,
   state: { projectGroupHost?: ProjectGroupHost | null },
 ): Promise<void> {
-  const client = await pythonHost.start();
+  const client = await localHost.start();
   state.projectGroupHost = new ProjectGroupHost(client);
 }
 
-/** Local project-group state is owned exclusively by Python Host. */
+/** Local project-group state is owned exclusively by Local Host. */
 export class ProjectGroupHost implements GroupCall {
-  private readonly client: PythonHostClient | null;
+  private readonly client: LocalHostClient | null;
 
-  constructor(client: PythonHostClient | null) {
+  constructor(client: LocalHostClient | null) {
     this.client = client;
   }
 
-  private get python(): PythonHostClient {
+  private get localHost(): LocalHostClient {
     if (!this.client) throw new Error("project group host unavailable");
     return this.client;
   }
@@ -48,7 +48,7 @@ export class ProjectGroupHost implements GroupCall {
   }
 
   private async syncSessionRoots(): Promise<void> {
-    const { sessions } = await this.python.listSessions({ includeArchived: true });
+    const { sessions } = await this.localHost.listSessions({ includeArchived: true });
     const roots = [
       ...new Set(
         sessions
@@ -56,7 +56,7 @@ export class ProjectGroupHost implements GroupCall {
           .filter((path) => path.length > 0 && !path.startsWith("remote-project:")),
       ),
     ];
-    await this.python.syncProjectGroupSessionRoots(roots);
+    await this.localHost.syncProjectGroupSessionRoots(roots);
   }
 
   async call<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> {
@@ -64,11 +64,11 @@ export class ProjectGroupHost implements GroupCall {
     const input = (params ?? {}) as Record<string, unknown>;
     switch (method) {
       case "project.groups.list": {
-        const local = await this.python.listProjectGroups();
+        const local = await this.localHost.listProjectGroups();
         return { groups: local.groups.map(localGroup) } as T;
       }
       case "project.group.create": {
-        const result = await this.python.createProjectGroup(
+        const result = await this.localHost.createProjectGroup(
           String(input.name ?? ""),
           Array.isArray(input.folders) ? input.folders.filter((item): item is string => typeof item === "string") : [],
         );
@@ -76,7 +76,7 @@ export class ProjectGroupHost implements GroupCall {
       }
       case "project.group.update": {
         await this.syncSessionRoots();
-        const result = await this.python.updateProjectGroup(
+        const result = await this.localHost.updateProjectGroup(
           String(input.groupId ?? ""),
           String(input.name ?? ""),
           Array.isArray(input.folders) ? input.folders.filter((item): item is string => typeof item === "string") : [],
@@ -85,24 +85,24 @@ export class ProjectGroupHost implements GroupCall {
         return { group: localGroup(result.group) } as T;
       }
       case "project.group.rename": {
-        const result = await this.python.renameProjectGroup(String(input.groupId ?? ""), String(input.name ?? ""));
+        const result = await this.localHost.renameProjectGroup(String(input.groupId ?? ""), String(input.name ?? ""));
         return { group: localGroup(result.group) } as T;
       }
       case "project.group.memory.get":
-        return this.python.getProjectGroupMemory(String(input.groupId ?? "")) as Promise<T>;
+        return this.localHost.getProjectGroupMemory(String(input.groupId ?? "")) as Promise<T>;
       case "project.group.memory.set":
-        return this.python.setProjectGroupMemory(
+        return this.localHost.setProjectGroupMemory(
           String(input.groupId ?? ""),
           (input.entries ?? []) as HostProjectMemory["entries"],
         ) as Promise<T>;
       case "project.group.instructions.get":
-        return this.python.getProjectGroupInstructions(String(input.groupId ?? "")) as Promise<T>;
+        return this.localHost.getProjectGroupInstructions(String(input.groupId ?? "")) as Promise<T>;
       case "project.group.instructions.set":
-        return this.python.setProjectGroupInstructions(
+        return this.localHost.setProjectGroupInstructions(
           String(input.groupId ?? ""), String(input.content ?? ""),
         ) as Promise<T>;
       case "project.group.context":
-        return this.python.getProjectGroupContext(String(input.path ?? "")) as Promise<T>;
+        return this.localHost.getProjectGroupContext(String(input.path ?? "")) as Promise<T>;
       case "project.memory.get":
         return this.call<T>("project.group.context", { path: input.path }).then(async (context) => {
           const groupId = (context as { context?: { groupId?: string } | null }).context?.groupId;

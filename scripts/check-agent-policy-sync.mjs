@@ -71,15 +71,15 @@ const REQUIRED_ANCHORS = [
   {
     id: "process-model",
     anyOf: [
-      "renderer preload ipc electron main local host (python / opt-in node) / node agent runtime",
-      "renderer preload ipc electron main python host / node agent runtime",
+      "renderer preload ipc electron main local host (node-only) / node agent runtime",
     ],
   },
   {
-    id: "sqlite-python-host-only",
+    id: "sqlite-node-host-only",
     anyOf: [
       "sqlite is owned exclusively by the active local host",
-      "sqlite is owned exclusively by the python host",
+      "sqlite is owned exclusively by node host",
+      "sqlite is owned exclusively by the local host",
     ],
   },
   {
@@ -110,7 +110,8 @@ const REQUIRED_ANCHORS = [
     anyOf: [
       "docs/architecture/hotspots.json",
       "apps/desktop/src/stores/app-store.ts",
-      "apps/python-host/pi_host/store.py",
+      "apps/desktop/electron/main/index.ts",
+      "apps/node-host/src/runtime.ts",
     ],
   },
   {

@@ -23,12 +23,10 @@
     "lint": "node ../../scripts/check-style-tokens.mjs",
     "clean": "node -e \"fs.rmSync('out',{recursive:true,force:true});fs.rmSync('dist',{recursive:true,force:true})\"",
     "bundle:runtime": "pnpm -C ../../packages/agent-runtime bundle",
-    "pack": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --dir",
-    "dist": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && pnpm run bundle:python-host:linux && electron-vite build && node ../../scripts/build-desktop-release.mjs",
-    "bundle:python-host:mac": "node ../../scripts/bundle-python-host-mac.mjs",
-    "bundle:python-host:linux": "node ../../scripts/bundle-python-host-linux.mjs",
-    "dist:mac": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:mac && electron-vite build && electron-builder --mac --publish never",
-    "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && pnpm run bundle:python-host:linux && electron-vite build && electron-builder --linux --publish never"
+    "pack": "pnpm run build:deps && pnpm run bundle:runtime && electron-vite build && electron-builder --dir",
+    "dist": "pnpm run build:deps && pnpm run bundle:runtime && electron-vite build && node ../../scripts/build-desktop-release.mjs",
+    "dist:mac": "pnpm run build:deps && pnpm run bundle:runtime && electron-vite build && electron-builder --mac --publish never",
+    "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
     "unzipper": "^0.12.5"
@@ -158,10 +156,6 @@
         {
           "from": "build/tray-icon-mac.png",
           "to": "tray-icon-mac.png"
-        },
-        {
-          "from": "../../apps/python-host/dist-bundle-mac",
-          "to": "python-host"
         }
       ]
     },
@@ -217,13 +211,7 @@
         }
       ],
       "category": "Development",
-      "icon": "build/icon.png",
-      "extraResources": [
-        {
-          "from": "../../apps/python-host/dist-bundle-linux",
-          "to": "python-host"
-        }
-      ]
+      "icon": "build/icon.png"
     },
     "asar": {
       "smartUnpack": false

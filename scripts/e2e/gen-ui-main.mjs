@@ -24,8 +24,8 @@ let nativeHost;
 process.once("exit", () => nativeHost?.child?.kill());
 
 async function run() {
-  const { PythonHost, resolvePythonHostExecutable } = await import(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href);
-  nativeHost = new PythonHost(resolvePythonHostExecutable(), dataDir, { quiet: true });
+  const { LocalHost, resolveLocalHostExecutable } = await import(pathToFileURL(join(root, "scripts/e2e/host.mjs")).href);
+  nativeHost = new LocalHost(resolveLocalHostExecutable(), dataDir, { quiet: true });
   await nativeHost.start();
   const readFragment = createGenUiFragmentReader(() => nativeHost);
   const networkRequests = [];

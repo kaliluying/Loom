@@ -12,7 +12,7 @@
 | 捆绑器 | 电子vite / Vite | 稳定 | 多入口构建 |
 | 造型 | Tailwind CSS 4 | 稳定 | 效用第一 |
 | 状态 | 祖斯坦 | 稳定 | 用户界面状态 |
-| 主机后端 | **Python**（默认）/ **Node**（可选启用） | Python 3.10+（`uv.lock`）；Node `utilityProcess`（`apps/node-host`，ADR 0349） | tools/plugins/permissions/persistence 适配器 |
+| 主机后端 | **Node Local Host** | Node `utilityProcess`（`apps/node-host`，ADR 0351） | tools/plugins/permissions/persistence 适配器 |
 | 主机 RPC | authenticated local gRPC | `packages/host-protocol` 中的 Protobuf 契约（`grpcio` / `@grpc/grpc-js`） | Electron 主 ↔ Local Host |
 | Agent engine | `@earendil-works/pi-agent-core` | 1.9.0 | agent loop |
 | Model API | `@earendil-works/pi-ai` | 1.9.0 | provider adapters, OAuth, and stream handling |
@@ -29,7 +29,7 @@
 | 数据库 | SQLite | Python `sqlite3` / Node `node:sqlite`（v21） | sessions/settings |
 | 包装 | 电子制造商 | 稳定 | macOS arm64、Intel x64 及 Linux x64、arm64 发布通道 |
 | 包管理器 | PNPM | 12.26.0 | JS 单一仓库 |
-| Lint/test | Biome + Vitest + Node tests + pytest | 锁定的工作区工具 | JavaScript 与 Python Host 质量 |
+| Lint/test | Biome + Vitest + Node tests | 锁定的工作区工具 | JavaScript 与 Node Local Host 质量 |
 | 架构 (TS) | 打字机 | 冷冻（D011） | 共享合约 |
 | 国际化 | i18next + 反应-i18next | 冷冻 (D012) | 英语源语言环境 |
 
@@ -42,13 +42,13 @@
 
 ## 3. Host 实现
 
-Python Host 是受支持 macOS/Linux 桌面版默认的本地特权 Host，负责 SQLite、
+Node Local Host 是受支持 macOS/Linux 桌面版默认的本地特权 Host，负责 SQLite、
 工作区能力、权限、插件和 Host RPC；ADR 0349 则提供可选启用的 Node.js
 Local Host（`apps/node-host`，通过 `LOOM_HOST_LAUNCHER=node` 选择），运行在独立
 Electron `utilityProcess` 中并通过 `node:sqlite` 与 `@grpc/grpc-js` 复用同一
 gRPC v1 与 SQLite v21 契约。Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其
 数据导入。当前程序只打开 `python-host/host.sqlite`；数据根目录下的
-`pi.sqlite` 和旧转录会被忽略并保持不变。已有 Python Host schema 会原地升级到 v21。
+`pi.sqlite` 和旧转录会被忽略并保持不变。已有 Node Local Host schema 会原地升级到 v21。
 
 ## 4. 为什么将 pi 保留在 Node/TS 中
 
@@ -62,7 +62,7 @@ gRPC v1 与 SQLite v21 契约。Rust Host 已由 ADR 0347 退役，ADR 0348 已�
 ### 允许
 - 官方 pi 包
 - 主流Electron/React生态系统
-- Python Host 用于文件系统、进程、SQLite 与 RPC 能力
+- Node Local Host 用于文件系统、进程、SQLite 与 RPC 能力
 
 ### 小心
 - 重型本机节点插件
@@ -92,5 +92,5 @@ gRPC v1 与 SQLite v21 契约。Rust Host 已由 ADR 0347 退役，ADR 0348 已�
 ## 6. 构建矩阵 (MVP)
 
 - JS 工作区构建 (`pnpm`)
-- Python Host 环境与测试（`uv sync`、`pytest`）
+- Node Local Host 构建、类型检查与测试（`pnpm`）
 - 集成烟雾（`pnpm dev`启动所有层）

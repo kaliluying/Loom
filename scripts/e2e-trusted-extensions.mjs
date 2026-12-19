@@ -8,7 +8,7 @@
  * manual debugging; this runner owns their lifecycle for CI.
  *
  * Prerequisites: built JS packages, the desktop bundle, Electron, and the
- * locked Python Host development environment. The runner does not build the repository.
+ * locked Node Host development environment. The runner does not build the repository.
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";

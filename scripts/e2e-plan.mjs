@@ -22,7 +22,7 @@ import {
   shortJson,
   toolErrorCode,
 } from "./e2e/assert.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 import { withScenario } from "./e2e/fixture.mjs";
 import { waitFor } from "./e2e/wait.mjs";
 import {
@@ -638,7 +638,7 @@ async function scenario111(binary, tempRoot) {
     if (!alternateShell) {
       skip(
         "E2E-111-shell-change",
-        "only one available shell; genuine-change coverage is provided by deterministic Python Host settings tests",
+        "only one available shell; genuine-change coverage is provided by deterministic Node Host settings tests",
       );
     }
     const activeTurn = await beginTurn(ctx.host, sessionA.id);
@@ -719,7 +719,7 @@ async function scenario111(binary, tempRoot) {
     assert(idleConfigured.mode === "agent" && idleConfigured.permissionMode === "auto", shortJson(idleConfigured));
     const idleShell = alternateShell?.id || shell.id;
     await ctx.host.call("settings.set", { defaultCommandShell: idleShell });
-    return `active=${duplicateCode}/${activeConfigureCode}/${activeShellCode} pending=${pendingDuplicateCode}/${pendingConfigureCode}/${pendingShellCode} idleSessionIndependent=true resubmit=true shellChange=${alternateShell ? `${shell.id}->${alternateShell.id}` : "python-host-covered"}`;
+    return `active=${duplicateCode}/${activeConfigureCode}/${activeShellCode} pending=${pendingDuplicateCode}/${pendingConfigureCode}/${pendingShellCode} idleSessionIndependent=true resubmit=true shellChange=${alternateShell ? `${shell.id}->${alternateShell.id}` : "node-host-covered"}`;
   }, binary, tempRoot);
 }
 
@@ -828,7 +828,7 @@ async function scenario115(binary, tempRoot) {
     const invalidLegs = [
       ["zero", 0, ["INVALID_ARGUMENT"]],
       ["negative", -1, ["INVALID_PARAMS"]],
-      // Python Host validates the 60-second default and 21,600-second maximum.
+      // Node Host validates the 60-second default and 21,600-second maximum.
       ["over-max", 21_600_001, ["INVALID_ARGUMENT"]],
     ];
     const invalidDetails = [];
@@ -984,7 +984,7 @@ async function runScenario(id, fn) {
 async function main() {
   let binary;
   try {
-    binary = resolvePythonHostExecutable();
+    binary = resolveLocalHostExecutable();
   } catch (error) {
     record("E2E-harness-host", false, errorText(error));
     printSummary();

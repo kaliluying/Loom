@@ -51,7 +51,7 @@ test("session listing returns the current host-owned running IDs after its reads
   } };
   loaded.exports.registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
-    pythonReadTurn: { listSessions: () => ({ sessions: [] }) },
+    hostAgentTurn: { listSessions: () => ({ sessions: [] }) },
     getHost: () => host,
     getSidecar: () => ({
       call: async (method) => {

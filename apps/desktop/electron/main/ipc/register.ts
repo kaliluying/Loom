@@ -67,7 +67,7 @@ export type RegisterIpcDependencies = {
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   getProjectGroupHost: () => import("../project-group-host").ProjectGroupHost | null;
-  getPythonReadTurn: () => import("../python-read-turn").PythonReadTurn | null;
+  getHostAgentTurn: () => import("../host-agent-turn").HostAgentTurn | null;
   traySessions: ReturnType<typeof createTraySessions>;
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
@@ -130,7 +130,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     getHost,
     getProjectGroupHost,
-    getPythonReadTurn,
+    getHostAgentTurn,
     getSidecar,
     getAgentHostBridge,
     getNotificationViewingSessionId,
@@ -291,11 +291,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     setViewingSessionId: setNotificationViewingSessionId,
     sendToRenderer,
   });
-  const pythonReadTurn = getPythonReadTurn
-    ? new Proxy({} as import("../python-read-turn").PythonReadTurn, {
+  const hostAgentTurn = getHostAgentTurn
+    ? new Proxy({} as import("../host-agent-turn").HostAgentTurn, {
         get(_target, prop) {
-          const target = getPythonReadTurn();
-          if (!target) throw new Error("Python Host is unavailable");
+          const target = getHostAgentTurn();
+          if (!target) throw new Error("Local Host is unavailable");
           const val = Reflect.get(target, prop);
           return typeof val === "function" ? val.bind(target) : val;
         },
@@ -303,7 +303,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     : undefined;
   registerSessionIpc({
     registrar,
-    pythonReadTurn,
+    hostAgentTurn,
     getHost,
     getSidecar,
     dataDir,
@@ -390,7 +390,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerScheduledIpc({
     registrar,
     getHost,
-    pythonReadTurn,
+    hostAgentTurn,
     scheduledRunsBySession,
     isQuitting: dependencies.isQuitting,
     invoke: async (channel, args) => {
@@ -436,7 +436,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       return loaded;
     },
     runCommand: async (input) => {
-      if (pythonReadTurn) return pythonReadTurn.runExtensionCommand(input);
+      if (hostAgentTurn) return hostAgentTurn.runExtensionCommand(input);
       const currentSidecar = getSidecar();
       if (!currentSidecar) throw new Error("agent sidecar unavailable");
       return currentSidecar.call<{ handled: boolean }>("extensions.command.run", input);
@@ -444,7 +444,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   });
   registerAgentIpc({
     registrar,
-    pythonReadTurn,
+    hostAgentTurn,
     getHost,
     getSidecar,
     getAgentHostBridge,

@@ -497,7 +497,7 @@ function listTableNames(db: DatabaseSync): string[] {
 /**
  * Inspect `user_version` and existing table names BEFORE modifying anything so incompatible
  * databases fail closed without mutating the file on disk.
- * Mirrors `apps/python-host/pi_host/schema.py:validate_schema`.
+ * Mirrors `legacy schema:validate_schema`.
  */
 export function validateDatabaseSchema(db: DatabaseSync): {
   version: number;
@@ -508,7 +508,7 @@ export function validateDatabaseSchema(db: DatabaseSync): {
   const existing = listTableNames(db);
 
   if (version < 0) {
-    throw new Error("database is not a supported Python Host schema");
+    throw new Error("database is not a supported Local Host schema");
   }
 
   if (version > SCHEMA_VERSION) {
@@ -522,7 +522,7 @@ export function validateDatabaseSchema(db: DatabaseSync): {
 
   for (const table of existing) {
     if (!allowedTables.has(table)) {
-      throw new Error(`database is not a supported Python Host schema: unexpected table ${table}`);
+      throw new Error(`database is not a supported Local Host schema: unexpected table ${table}`);
     }
   }
 
@@ -530,13 +530,13 @@ export function validateDatabaseSchema(db: DatabaseSync): {
     const existingSet = new Set(existing);
     for (const required of REQUIRED_POST_V2_TABLES) {
       if (!existingSet.has(required)) {
-        throw new Error(`database is not a supported Python Host schema: missing ${required}`);
+        throw new Error(`database is not a supported Local Host schema: missing ${required}`);
       }
     }
     if (version === SCHEMA_VERSION) {
       for (const required of REQUIRED_V21_CORE_TABLES) {
         if (!existingSet.has(required)) {
-          throw new Error(`database is not a supported Python Host schema: missing ${required}`);
+          throw new Error(`database is not a supported Local Host schema: missing ${required}`);
         }
       }
     }

@@ -31,7 +31,7 @@ const zhSrc = readFileSync(join(repoRoot, "packages/i18n/src/locales/zh-CN/index
 const HOST_SCHEMA_LINE =
   "Error: database schema version 14 is newer than supported 13";
 
-test("Python Host's downgrade refusal is parsed from stderr", () => {
+test("Local Host's downgrade refusal is parsed from stderr", () => {
   assert.deepEqual(parseSchemaTooNew(HOST_SCHEMA_LINE), { found: 14, supported: 13 });
   assert.deepEqual(
     parseSchemaTooNew(`2026-09-10T03:46:01Z ERROR ${HOST_SCHEMA_LINE}\n`),

@@ -58,7 +58,7 @@ export const DESKTOP_PRINCIPAL: Principal = {
 /**
  * Electron Main's adapter around the local Agent Host module (rollout R1,
  * D374/D375). The module wraps the existing registered IPC handlers through
- * `invokeIpc` rather than the renderer, `host.proxy`, or Python Host RPC, so the
+ * `invokeIpc` rather than the renderer, `host.proxy`, or Local Host RPC, so the
  * local permission and persistence behavior is reused unchanged. Later steps
  * move handler logic into the module; the wire contract does not change.
  */
@@ -209,7 +209,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
   };
 
   // Session reads and the persisted turn queue (schema v15, ADR 0213) go
-  // straight to the Python Host.
+  // straight to the Local Host.
   const sessions = createHostSessionPort(options.getHost);
   const queueStore = createHostQueueStore(options.getHost);
 
@@ -295,7 +295,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
      * A renderer that reloaded reads this instead of keeping a card that no
      * longer exists; both lists are bounded.
      *
-     * Python Host does not yet implement `permissions.pending`, so a host read
+     * Local Host does not yet implement `permissions.pending`, so a host read
      * can fail with that capability error. Open approvals raised through the
      * local event stream are still authoritative here; reconstructing them
      * keeps a reload or session switch from treating "cannot confirm" as an

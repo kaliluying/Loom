@@ -17,7 +17,7 @@ const excludedSegments = new Set([
   "target",
   "coverage",
 ]);
-const excludedPrefixes = ["apps/python-host/agent_host/"];
+const excludedPrefixes = ["apps/node-host/agent_host/"];
 
 const defaultHotspotsPath = "docs/architecture/hotspots.json";
 

@@ -18,7 +18,7 @@
  *     at the 244px minimum.
  *
  * Prereqs: `pnpm --filter @loom/desktop build` (or `pnpm build:js`) and
- * the Python PythonHost runtime from `apps/python-host`.
+ * the Python LocalHost runtime from `apps/node-host`.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -28,7 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { PythonHost } from "./e2e/host.mjs";
+import { LocalHost } from "./e2e/host.mjs";
 import { checkSidebarProjectMenuPlacement, checkSidebarRowStates } from "./e2e/sidebar-row-states.mjs";
 import { checkSidebarSettings } from "./e2e/sidebar-settings.mjs";
 
@@ -95,7 +95,7 @@ async function seedSidebarProjects(dataDir, tempDirs) {
   ]);
   const alphaSessionIds = [];
 
-  const host = new PythonHost(null, dataDir);
+  const host = new LocalHost(null, dataDir);
   try {
     await host.start();
     await host.call("settings.set", { sidebarSessionTime: true });

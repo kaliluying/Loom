@@ -344,16 +344,10 @@ test("Windows/Linux explicit minimize paths use the native taskbar", () => {
     from: "build/icon.png",
     to: "tray-icon.png",
   });
-  assert.deepEqual(packageJson.build.mac.extraResources, [
-    {
-      from: "build/tray-icon-mac.png",
-      to: "tray-icon-mac.png",
-    },
-   {
-     from: "../../apps/python-host/dist-bundle-mac",
-     to: "python-host",
-   },
-  ]);
+  assert.deepEqual(packageJson.build.mac.extraResources, [{
+    from: "build/tray-icon-mac.png",
+    to: "tray-icon-mac.png",
+  }]);
   assert.match(iconScriptSource, /tray-icon-mac\.png/);
   assert.match(iconScriptSource, /ImageChops\.multiply/);
 });
@@ -397,14 +391,19 @@ test("macOS activation resurfaces a tray-hidden window", () => {
   );
 });
 
-test("desktop packaging bundles Python Host for supported local targets", () => {
+test("desktop packaging keeps the Node Host utility entry in the app bundle", () => {
   for (const name of ["pack", "dist", "dist:mac", "dist:linux"]) {
     const script = packageJson.scripts[name];
     assert.doesNotMatch(script, /build:host-release|dist:win|cargo build/);
-    assert.match(script, /bundle:python-host/);
+    assert.match(script, /bundle:runtime/);
+    assert.doesNotMatch(script, /bundle:(?:python|local)-host/);
   }
-  assert.equal(packageJson.build.linux.extraResources[0].to, "python-host");
-  assert.equal(packageJson.build.mac.extraResources[1].to, "python-host");
+  const resources = [
+    ...packageJson.build.extraResources,
+    ...packageJson.build.mac.extraResources,
+    ...(packageJson.build.linux.extraResources ?? []),
+  ];
+  assert.equal(resources.some((resource) => /(?:python|local)-host/.test(String(resource.to))), false);
   assert.match(iconScriptSource, /package_icon = BUILD \/ "icon\.png"/);
   assert.match(iconScriptSource, /shutil\.which\("iconutil"\)/);
 });

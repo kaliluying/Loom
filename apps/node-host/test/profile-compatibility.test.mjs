@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -29,9 +27,6 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const NODE_CLI_PATH = resolve(REPO_ROOT, "apps/node-host/dist/cli.js");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
@@ -121,96 +116,7 @@ function createV1Database(dbPath, projectRoot) {
   db.close();
 }
 
-function spawnHostChild(kind, { socketPath, dbPath, authToken }) {
-  const cmd = kind === "python" ? PYTHON_BIN : process.execPath;
-  const args =
-    kind === "python"
-      ? ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath]
-      : [NODE_CLI_PATH, "--socket", socketPath, "--db", dbPath, "--proto", PROTO_PATH];
-  const cwd = kind === "python" ? PYTHON_HOST_DIR : REPO_ROOT;
-
-  const child = spawn(cmd, args, {
-    cwd,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-
-  let stdout = "";
-  let stderr = "";
-  let settled = false;
-
-  const exitPromise = new Promise((resolveExit) => {
-    child.once("close", (code, signal) => resolveExit({ code, signal }));
-  });
-
-  const startPromise = new Promise((resolveStart) => {
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill("SIGKILL");
-      resolveStart({ kind, ok: false, reason: `startup timeout: ${stderr}` });
-    }, 10_000);
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (!settled && stdout.includes("READY\n")) {
-        settled = true;
-        clearTimeout(timer);
-        resolveStart({
-          kind,
-          ok: true,
-          stop: async (sig = "SIGTERM") => {
-            if (child.exitCode === null && child.signalCode === null) {
-              child.kill(sig);
-            }
-            return exitPromise;
-          },
-        });
-      }
-    });
-
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.once("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolveStart({ kind, ok: false, reason: error.message });
-    });
-
-    child.once("close", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolveStart({
-        kind,
-        ok: false,
-        code,
-        signal,
-        reason: stderr.trim() || `exited ${code}/${signal}`,
-      });
-    });
-  });
-
-  child.stdin.on("error", () => {
-    // Ignore asynchronous EPIPE when a losing concurrent process exits immediately.
-  });
-  child.stdin.end(`${authToken}\n`);
-  return {
-    startPromise,
-    exitPromise,
-    kill: (sig = "SIGKILL") => {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill(sig);
-      }
-    },
-  };
-}
-
-test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible DB preservation, and retired Rust untouched", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
+test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible DB preservation, and retired Rust untouched", async () => {
   const dir = makeTempDir("nh-compat-upgrade-");
   try {
     const dataRoot = join(dir, "app-data");
@@ -232,16 +138,14 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
       secret: sha256File(join(retiredSecretsDir, "blob")),
     };
 
-    // 1. Upgrade synthetic v1 profile (using a symlinked project_root) and verify Python parity.
+    // 1. Upgrade synthetic v1 profile (using a symlinked project_root) and verify the legacy migration result.
     const realProject = join(dir, "real-project");
     mkdirSync(realProject, { mode: 0o700 });
     const linkProject = join(dir, "link-project");
     symlinkSync(realProject, linkProject);
 
     const v1DbNode = join(hostDir, "host.sqlite");
-    const v1DbPy = join(dir, "py-v1.sqlite");
     createV1Database(v1DbNode, linkProject);
-    cpSync(v1DbNode, v1DbPy);
 
     // Populate <db>.artifacts with valid referenced artifact, partial, orphaned artifact, symlink, and unrelated file.
     const rawV1Seed = new DatabaseSync(v1DbNode);
@@ -251,13 +155,7 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
         "', 'Extra V1 Session', 'active', 50, 400);",
     );
     rawV1Seed.close();
-    const rawV1PySeed = new DatabaseSync(v1DbPy);
-    rawV1PySeed.exec(
-      "INSERT INTO sessions VALUES ('sess_v1_extra', '" +
-        linkProject.replaceAll("'", "''") +
-        "', 'Extra V1 Session', 'active', 50, 400);",
-    );
-    rawV1PySeed.close();
+
 
     const artifactsDir = `${v1DbNode}.artifacts`;
     mkdirSync(artifactsDir, { mode: 0o700 });
@@ -281,13 +179,6 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
        INSERT INTO artifacts VALUES ('${keptArtifactName}', 'sess_v1_legacy', 'tool', 'tc_keep', 25, '${"0".repeat(64)}', 'text/plain');`,
     );
     artSeedDb.close();
-    const artSeedPy = new DatabaseSync(v1DbPy);
-    artSeedPy.exec(
-      `CREATE TABLE artifacts (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, principal TEXT NOT NULL, tool_call_id TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, media_type TEXT NOT NULL);
-       INSERT INTO artifacts VALUES ('${keptArtifactName}', 'sess_v1_legacy', 'tool', 'tc_keep', 25, '${"0".repeat(64)}', 'text/plain');`,
-    );
-    artSeedPy.close();
-
     const storeV1 = new NodeHostStore(v1DbNode);
     try {
       assert.equal(storeV1.queryOne("PRAGMA user_version").user_version, SCHEMA_VERSION);
@@ -327,48 +218,7 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
     assert.equal(sha256File(join(retiredSessionsDir, "chat.jsonl")), retiredDigests.transcript);
     assert.equal(sha256File(join(retiredSecretsDir, "blob")), retiredDigests.secret);
 
-    // Reopen Node-upgraded DB with Python Host AND compare v1 group migration against Python.
-    const pyCheckScript = `
-import json, sys
-from pathlib import Path
-from pi_host.store import HostStore
-
-node_upgraded = HostStore(Path(sys.argv[1]))
-py_upgraded = HostStore(Path(sys.argv[2]))
-try:
-    out = {
-        "node_groups": [g["id"] for g in node_upgraded.list_project_groups()],
-        "py_groups": [g["id"] for g in py_upgraded.list_project_groups()],
-        "sess_title": node_upgraded.get_session("sess_v1_legacy")["title"],
-    }
-    print(json.dumps(out))
-finally:
-    node_upgraded.close()
-    py_upgraded.close()
-`;
-    const pyCheckOut = await new Promise((resolvePy, rejectPy) => {
-      const p = spawn(PYTHON_BIN, ["-c", pyCheckScript, v1DbNode, v1DbPy], {
-        cwd: PYTHON_HOST_DIR,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      let out = "";
-      let err = "";
-      p.stdout.on("data", (d) => {
-        out += d.toString();
-      });
-      p.stderr.on("data", (d) => {
-        err += d.toString();
-      });
-      p.once("error", rejectPy);
-      p.once("close", (code) => {
-        if (code !== 0) rejectPy(new Error(`Python v1 parity check failed (${code}): ${err}`));
-        else resolvePy(JSON.parse(out));
-      });
-    });
-    assert.deepEqual(pyCheckOut.node_groups, pyCheckOut.py_groups);
-    assert.equal(pyCheckOut.sess_title, "Legacy V1 Session");
-
-    // Verify resolvePathStrictFalse handles symlink/.. and dangling symlinks identically to Python.
+    // Verify resolvePathStrictFalse handles symlink/.. and dangling symlinks with the legacy path.
     const symDeepDir = join(dir, "sym-deep");
     const realParent = join(dir, "real-parent");
     const realSub = join(realParent, "nested");
@@ -504,28 +354,6 @@ finally:
       upgraded17.close();
     }
 
-    // Reopen Node-upgraded v17 DB directly in Python Host to verify upgraded state is accepted cleanly.
-    await new Promise((resolvePy17, rejectPy17) => {
-      const py17 = spawn(
-        PYTHON_BIN,
-        [
-          "-c",
-          "import sys; from pathlib import Path; from pi_host.store import HostStore; s = HostStore(Path(sys.argv[1])); assert s.get_session('sess_17')['title'] == 'Before Upgrade'; s.close()",
-          v17Db,
-        ],
-        { cwd: PYTHON_HOST_DIR, stdio: ["ignore", "pipe", "pipe"] },
-      );
-      let err17 = "";
-      py17.stderr.on("data", (d) => {
-        err17 += d.toString();
-      });
-      py17.once("error", rejectPy17);
-      py17.once("close", (code) => {
-        if (code !== 0) rejectPy17(new Error(`Python v17 reopen failed (${code}): ${err17}`));
-        else resolvePy17();
-      });
-    });
-
     // 3. Preserve incompatible databases byte-for-byte unchanged without creating WAL/artifacts sidecars.
     const incompatibleCases = [
       {
@@ -536,7 +364,7 @@ finally:
       {
         name: "negative-version",
         sql: "CREATE TABLE sessions (id TEXT PRIMARY KEY); PRAGMA user_version = -1;",
-        match: /supported Python Host schema/,
+        match: /supported Local Host schema/,
       },
       {
         name: "v0-unrelated",
@@ -569,7 +397,7 @@ finally:
       {
         name: "retired-rust-v27",
         sql: "CREATE TABLE projects (id TEXT PRIMARY KEY); PRAGMA user_version = 27;",
-        match: /newer|supported Python Host schema/,
+        match: /newer|supported Local Host schema/,
       },
     ];
 
@@ -601,328 +429,9 @@ finally:
   }
 });
 
-test("Python vs Node concurrent ownership race on shared endpoint/DB plus bidirectional clean and SIGKILL crash recovery", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-race-");
-  const spawned = [];
-  try {
-    const hostDir = join(dir, "python-host");
-    const workspace = join(dir, "workspace");
-    mkdirSync(hostDir, { mode: 0o700 });
-    mkdirSync(workspace, { mode: 0o700 });
 
-    const socketPath = join(hostDir, "host.sock");
-    const dbPath = join(hostDir, "host.sqlite");
 
-    // Pre-create hostDir cleanly, then race both implementations against the exact same DB/socket target.
-    const tokenA = "a".repeat(64);
-    const tokenB = "b".repeat(64);
-    const pyProc = spawnHostChild("python", { socketPath, dbPath, authToken: tokenA });
-    const nodeProc = spawnHostChild("node", { socketPath, dbPath, authToken: tokenB });
-    spawned.push(pyProc, nodeProc);
 
-    const results = await Promise.all([pyProc.startPromise, nodeProc.startPromise]);
-    const winners = results.filter((r) => r.ok);
-    const losers = results.filter((r) => !r.ok);
-    assert.equal(winners.length, 1, `expected exactly 1 winner, got ${JSON.stringify(results)}`);
-    assert.equal(losers.length, 1);
-    assert.equal(lstatSync(socketPath).isSocket(), true);
-
-    const winner = winners[0];
-    const winnerToken = winner.kind === "python" ? tokenA : tokenB;
-    const secondKind = winner.kind === "python" ? "node" : "python";
-    const thirdKind = winner.kind;
-
-    const winnerClient = createRawHostClient(socketPath);
-    let sessionOne;
-    try {
-      const health = await callRpc(winnerClient, "Health", {}, winnerToken);
-      assert.equal(health.status, "SERVING");
-      sessionOne = await callRpc(
-        winnerClient,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: `Owned by ${winner.kind}`,
-          idempotencyKey: "race-winner-key",
-        },
-        winnerToken,
-      );
-      assert.ok(sessionOne.id.startsWith("sess_"));
-    } finally {
-      winnerClient.close();
-      await winner.stop("SIGTERM");
-    }
-
-    // Exercise SIGTERM handover -> SIGKILL crash recovery -> opposite-direction SIGKILL crash recovery.
-    const tokenSecond = "c".repeat(64);
-    const secondProc = spawnHostChild(secondKind, { socketPath, dbPath, authToken: tokenSecond });
-    spawned.push(secondProc);
-    const secondOutcome = await secondProc.startPromise;
-    assert.equal(secondOutcome.ok, true, `takeover by ${secondKind} failed: ${secondOutcome.reason}`);
-
-    const secondClient = createRawHostClient(socketPath);
-    let sessionTwo;
-    try {
-      const recovered = await callRpc(secondClient, "GetSession", { sessionId: sessionOne.id }, tokenSecond);
-      assert.equal(recovered.title, `Owned by ${winner.kind}`);
-
-      sessionTwo = await callRpc(
-        secondClient,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: `Before first crash by ${secondKind}`,
-          idempotencyKey: "crash-key-1",
-        },
-        tokenSecond,
-      );
-    } finally {
-      secondClient.close();
-    }
-
-    secondProc.kill("SIGKILL");
-    await secondProc.exitPromise;
-
-    const tokenThird = "d".repeat(64);
-    const thirdProc = spawnHostChild(thirdKind, { socketPath, dbPath, authToken: tokenThird });
-    spawned.push(thirdProc);
-    const thirdOutcome = await thirdProc.startPromise;
-    assert.equal(thirdOutcome.ok, true, `first crash recovery by ${thirdKind} failed: ${thirdOutcome.reason}`);
-    const thirdClient = createRawHostClient(socketPath);
-    let sessionThree;
-    try {
-      const r1 = await callRpc(thirdClient, "GetSession", { sessionId: sessionOne.id }, tokenThird);
-      const r2 = await callRpc(thirdClient, "GetSession", { sessionId: sessionTwo.id }, tokenThird);
-      assert.equal(r1.title, `Owned by ${winner.kind}`);
-      assert.equal(r2.title, `Before first crash by ${secondKind}`);
-      sessionThree = await callRpc(
-        thirdClient,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: `Before second crash by ${thirdKind}`,
-          idempotencyKey: "crash-key-2",
-        },
-        tokenThird,
-      );
-    } finally {
-      thirdClient.close();
-    }
-
-    // Reverse SIGKILL direction: crash thirdKind abruptly and recover with secondKind over stale socket + existing DB.
-    thirdProc.kill("SIGKILL");
-    await thirdProc.exitPromise;
-
-    const tokenFourth = "f".repeat(64);
-    const fourthProc = spawnHostChild(secondKind, { socketPath, dbPath, authToken: tokenFourth });
-    spawned.push(fourthProc);
-    const fourthOutcome = await fourthProc.startPromise;
-    assert.equal(fourthOutcome.ok, true, `reverse crash recovery by ${secondKind} failed: ${fourthOutcome.reason}`);
-    const fourthClient = createRawHostClient(socketPath);
-    try {
-      const r1 = await callRpc(fourthClient, "GetSession", { sessionId: sessionOne.id }, tokenFourth);
-      const r2 = await callRpc(fourthClient, "GetSession", { sessionId: sessionTwo.id }, tokenFourth);
-      const r3 = await callRpc(fourthClient, "GetSession", { sessionId: sessionThree.id }, tokenFourth);
-      assert.equal(r1.title, `Owned by ${winner.kind}`);
-      assert.equal(r2.title, `Before first crash by ${secondKind}`);
-      assert.equal(r3.title, `Before second crash by ${thirdKind}`);
-    } finally {
-      fourthClient.close();
-      await fourthOutcome.stop("SIGTERM");
-    }
-  } finally {
-    for (const childHandle of spawned) {
-      childHandle.kill("SIGKILL");
-      await childHandle.exitPromise.catch(() => {});
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("backup stopped fixture, write Session with Node Host, reopen in Python without restoring stale backup", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-rollback-roundtrip-");
-  try {
-    const workspace = join(dir, "workspace");
-    const hostDir = join(dir, "python-host");
-    const backupDir = join(dir, "python-host-backup");
-    mkdirSync(workspace, { mode: 0o700 });
-    mkdirSync(hostDir, { mode: 0o700 });
-    const socketPath = join(hostDir, "host.sock");
-    const dbPath = join(hostDir, "host.sqlite");
-
-    // 1. Seed fixture profile with Python Host, stop cleanly, and take a static backup snapshot.
-    const pyTok1 = "1".repeat(64);
-    const py1 = spawnHostChild("python", { socketPath, dbPath, authToken: pyTok1 });
-    const py1Res = await py1.startPromise;
-    assert.equal(py1Res.ok, true, py1Res.reason);
-    const pyClient1 = createRawHostClient(socketPath);
-    let preSession;
-    let preSecond;
-    try {
-      preSession = await callRpc(
-        pyClient1,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: "Original Python Session",
-          idempotencyKey: "pre-create-1",
-        },
-        pyTok1,
-      );
-      preSecond = await callRpc(
-        pyClient1,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: "Untouched Python Session",
-          idempotencyKey: "pre-create-2",
-        },
-        pyTok1,
-      );
-    } finally {
-      pyClient1.close();
-      await py1Res.stop("SIGTERM");
-    }
-
-    cpSync(hostDir, backupDir, { recursive: true });
-    assert.equal(existsSync(join(backupDir, "host.sqlite")), true);
-
-    // 2. Open with Node Host, create a new keyed Session + rename preSession, and shut down cleanly.
-    const nodeTok = "2".repeat(64);
-    const nodeHost = await startNodeHostServer({
-      socketPath,
-      dbPath,
-      authToken: nodeTok,
-      protoPath: PROTO_PATH,
-    });
-    const nodeClient = createRawHostClient(socketPath);
-    let nodeCreated;
-    try {
-      const replayPre = await callRpc(
-        nodeClient,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: "Original Python Session",
-          idempotencyKey: "pre-create-1",
-        },
-        nodeTok,
-      );
-      assert.equal(replayPre.id, preSession.id);
-
-      await callRpc(
-        nodeClient,
-        "RenameSession",
-        {
-          sessionId: preSession.id,
-          title: "Updated Under Node Host",
-          idempotencyKey: "node-rename-pre",
-        },
-        nodeTok,
-      );
-
-      nodeCreated = await callRpc(
-        nodeClient,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: "Node Added \u4e2d\u6587 Session",
-          idempotencyKey: "node-create-key",
-        },
-        nodeTok,
-      );
-      assert.ok(nodeCreated.id.startsWith("sess_"));
-    } finally {
-      nodeClient.close();
-      await nodeHost.stop();
-    }
-
-    // 3. Reopen the live profile (NOT the backup) with Python Host and verify all pre-existing + new records.
-    const pyTok2 = "3".repeat(64);
-    const py2 = spawnHostChild("python", { socketPath, dbPath, authToken: pyTok2 });
-    const py2Res = await py2.startPromise;
-    assert.equal(py2Res.ok, true, py2Res.reason);
-    const pyClient2 = createRawHostClient(socketPath);
-    try {
-      const recoveredPre = await callRpc(pyClient2, "GetSession", { sessionId: preSession.id }, pyTok2);
-      const recoveredUntouched = await callRpc(pyClient2, "GetSession", { sessionId: preSecond.id }, pyTok2);
-      const recoveredNode = await callRpc(pyClient2, "GetSession", { sessionId: nodeCreated.id }, pyTok2);
-
-      assert.equal(recoveredPre.title, "Updated Under Node Host");
-      assert.equal(recoveredPre.createdAtMs, preSession.createdAtMs);
-      assert.equal(recoveredPre.projectRoot, preSession.projectRoot);
-      assert.equal(recoveredUntouched.title, "Untouched Python Session");
-      assert.equal(recoveredNode.title, "Node Added \u4e2d\u6587 Session");
-
-      const replayedByPython = await callRpc(
-        pyClient2,
-        "CreateSession",
-        {
-          projectRoot: workspace,
-          title: "Node Added \u4e2d\u6587 Session",
-          idempotencyKey: "node-create-key",
-        },
-        pyTok2,
-      );
-      assert.equal(replayedByPython.id, nodeCreated.id);
-
-      const replayedRenameByPython = await callRpc(
-        pyClient2,
-        "RenameSession",
-        {
-          sessionId: preSession.id,
-          title: "Updated Under Node Host",
-          idempotencyKey: "node-rename-pre",
-        },
-        pyTok2,
-      );
-      assert.equal(replayedRenameByPython.title, "Updated Under Node Host");
-
-      const preSnapshot = await callRpc(
-        pyClient2,
-        "GetSnapshot",
-        { sessionId: preSession.id, lastSeenRevision: 0, snapshotRevision: 0 },
-        pyTok2,
-      );
-      assert.deepEqual(
-        preSnapshot.events.map((e) => e.type),
-        ["session.created", "session.renamed"],
-      );
-
-      const listRes = await callRpc(
-        pyClient2,
-        "ListSessions",
-        { includeArchived: true, includeDeleted: false, projectRoot: "" },
-        pyTok2,
-      );
-      const ids = new Set(listRes.sessions.map((s) => s.id));
-      assert.equal(ids.has(preSession.id), true);
-      assert.equal(ids.has(preSecond.id), true);
-      assert.equal(ids.has(nodeCreated.id), true);
-
-      // Verify the untouched backup still retains the pre-Node state (never overwritten or restored).
-      const backupCheckDb = new DatabaseSync(join(backupDir, "host.sqlite"));
-      const backupPreRow = backupCheckDb
-        .prepare("SELECT title FROM sessions WHERE id = ?")
-        .get(preSession.id);
-      const backupNodeRow = backupCheckDb
-        .prepare("SELECT id FROM sessions WHERE id = ?")
-        .get(nodeCreated.id);
-      backupCheckDb.close();
-      assert.equal(backupPreRow.title, "Original Python Session");
-      assert.equal(backupNodeRow, undefined);
-    } finally {
-      pyClient2.close();
-      await py2Res.stop("SIGTERM");
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("HostControlRegistry modular dispatch seam validates duplicates/mismatches, errors, capabilities, and stream aborters", async () => {
   const dir = makeTempDir("nh-registry-");

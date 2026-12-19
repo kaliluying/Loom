@@ -433,7 +433,7 @@ export type PluginHostServices = {
   project?: {
     create: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
   };
-  /** Read-only completed-turn facts served by the Python Host's usage domain. */
+  /** Read-only completed-turn facts served by the Local Host's usage domain. */
   usage?: {
     listTurns: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
   };

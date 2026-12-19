@@ -2,8 +2,8 @@
 
 ## 1. Workspace layout
 
-The pnpm workspace owns JavaScript packages (`apps/*`, `packages/*`, `docs`);
-`apps/python-host` is managed with `uv`.
+The pnpm workspace owns application and documentation packages (`apps/*`,
+`packages/*`, and `docs`).
 
 ```text
 PI-Desktop/
@@ -27,8 +27,7 @@ PI-Desktop/
 │ │ ├── index.html
 │ │ ├── electron.vite.config.ts
 │ │ └── package.json          # also holds the electron-builder config
-│ ├── node-host/              # opt-in Node.js Local Host (utilityProcess + node:sqlite, ADR 0349)
-│ └── python-host/            # default Python privileged Host and SQLite owner
+│ └── node-host/              # only privileged Local Host and SQLite owner
 ├── packages/
 │ ├── shared/                 # IPC/protocol contracts, error codes, changelog
 │ ├── i18n/                   # shipped UI catalogs plus locale helpers
@@ -37,7 +36,7 @@ PI-Desktop/
 │ ├── host-runtime/           # Electron-independent runtime: stdio transports, supervisor, turn lifecycle
 │ ├── plugin-sdk/             # plugin author types and validators
 │ ├── plugin-devkit/          # pi-plugin CLI: scaffold, check, pack, publish
-│ ├── host-protocol/         # Protobuf contract for local Python Host gRPC
+│ ├── host-protocol/         # Protobuf contract for local Host gRPC
 │ ├── voice/                  # Optional Electron host integration, including Live Work
 │ └── voice-runtime/          # Transcription and Live audio wire/PCM logic
 ├── examples/
@@ -63,7 +62,7 @@ PI-Desktop/
 Large entry points remain compatibility facades while their implementation is
 owned by domain modules. Electron main wires `ipc/`, `runtime/`, `bootstrap/`,
 and `services/`; renderer page entry points delegate to `features/app`,
-`features/plugins`, and `features/settings`; and Python Host services delegate
+`features/plugins`, and `features/settings`; and Node Host services delegate
 to focused store, tool, and domain modules. The shared
 `types.ts` entry point re-exports the domain files under `shared/src/types/`.
 
@@ -80,22 +79,14 @@ allowlist records only existing extraction debt with a reason.
 Product entry:
 - Electron lifecycle, windows, tray, application menu
 - IPC surface between renderer and main
-- Python Host and sidecar process supervision
+- Node Host and sidecar process supervision
 - plugin runtime, panels, and views
 - packaging configuration
 
-### `apps/python-host`
-Python Host services (default Local Host):
-- tools execution
-- permission gateway
-- plugin host services
-- persistence (SQLite, transcripts, artifacts, secrets)
-- audit logging
-
 ### `apps/node-host`
-Opt-in Node.js Local Host (`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`, ADR 0349):
-- runs behind `LOOM_HOST_LAUNCHER=node` with Python remaining default during staged migration
-- shares `packages/host-protocol` gRPC v1 and SQLite v21 ownership when selected
+Node Local Host (`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`, ADR 0351):
+- only Local Host implementation, owning tools, permissions, plugins, audit and persistence
+- opens existing `python-host/host.sqlite` in place for data compatibility
 
 ### `packages/agent-runtime`
 Node wrapper over pi:
@@ -135,7 +126,7 @@ how `pnpm dev` runs beside the packaged app (D599).
 ```text
 ~/.pi-desktop/
  ├── python-host/
- │   ├── host.sqlite         # Python Host database, including transcript rows
+│   ├── host.sqlite         # Node Host SQLite database; legacy directory name retained for compatibility
  │   └── secrets/            # encrypted credential blobs and machine key
  ├── attachments/            # content-addressed prompt attachment blobs (main)
  ├── scratch/<sessionId>/    # session-scoped temporary files
@@ -160,7 +151,6 @@ how `pnpm dev` runs beside the packaged app (D599).
 | Object | Convention |
 |---|---|
 | JS packages | `@pi-desktop/*` |
-| Python application | `pi_host` |
 | IPC channels | `pi-desktop/<domain>/<action>` |
 | i18n keys | `domain.section.key` |
 | Plugin IDs | reverse-domain style |

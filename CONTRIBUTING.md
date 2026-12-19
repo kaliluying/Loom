@@ -92,9 +92,9 @@ Before editing:
 While editing:
 
 - Keep one logical concern per change and avoid unrelated cleanup.
-- Preserve the process boundary: Renderer → Preload IPC → Electron Main → Python
-  Host / Node Agent Runtime.
-- Keep SQLite ownership in the Python Host and keep Electron Main a thin
+- Preserve the process boundary: Renderer → Preload IPC → Electron Main → Node
+  Local Host / Node Agent Runtime.
+- Keep SQLite ownership in Node Local Host and keep Electron Main a thin
   orchestrator.
 - Update the relevant specification when behavior changes.
 - Add or update an E2E scenario for user-visible or protocol-visible behavior.
@@ -116,7 +116,7 @@ pnpm build:js
 pnpm typecheck
 pnpm lint
 pnpm -r --if-present test
-uv run --locked --directory apps/python-host pytest -q
+pnpm --filter @loom/node-host test
 ```
 
 Run only the relevant subset when the change is low risk. Documentation-only

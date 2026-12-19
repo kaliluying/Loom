@@ -263,7 +263,7 @@ async function loadGlobalSubagents(
 
 /**
  * One document from the user's registry (D202). Electron main reads the
- * registry — the Python Host owns it — and hands the documents in, so this module
+ * registry — the Node Host owns it — and hands the documents in, so this module
  * keeps one parser and one merge for all three sources.
  */
 export type UserSubagentDocument = {
@@ -278,7 +278,7 @@ export type UserSubagentDocument = {
 export type LoadSubagentOptions = {
   /** Global directory override, primarily for isolated tests. */
   overrideDir?: string;
-  /** Documents already scanned by the Python Host from `~/.agents/subagents`. */
+  /** Documents already scanned by the Node Host from `~/.agents/subagents`. */
   userDocuments?: readonly UserSubagentDocument[];
   /**
    * Handles whose shipped definition the user turned off (D202 activation for

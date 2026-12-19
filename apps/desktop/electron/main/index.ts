@@ -194,24 +194,24 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
-const pythonHostProcess = createLocalHostProcess({ dataDir,
+const localHostProcess = createLocalHostProcess({ dataDir,
   resolveNetworkProxy: resolveNetworkProxyForHost,
-  onStderr: (text) => logger.child("host", `[python-host] ${text}`),
+  onStderr: (text) => logger.child("host", `[local-host] ${text}`),
   onExit: (code, signal) => {
     const hadProjectGroups = knownProjectGroups() !== null;
     rememberProjectGroups(null);
-    logger.app("runtime", "error", "Python Host exited unexpectedly", {
+    logger.app("runtime", "error", "Local Host exited unexpectedly", {
       data: { exitCode: code, signal },
     });
     if (hadProjectGroups) {
       const workspace = pluginWorkspaceInfo(currentWorkspacePath());
       broadcastPluginPanelEvent("workspace:changed", workspace);
       plugins.broadcastEvent("workspace:changed", [workspace]);
-      sendToRenderer(IPC.event.pluginChanged, { reason: "pythonHostExit" });
+      sendToRenderer(IPC.event.pluginChanged, { reason: "localHostExit" });
     }
   },
 });
-mainState.pythonHost = pythonHostProcess;
+mainState.localHost = localHostProcess;
 installMainProcessErrorHandlers({
   emit: (record) => {
     logger.app("runtime", "error", record.message, {
@@ -231,7 +231,7 @@ const scheduledRuntime = createScheduledRuntime({
   logger,
 });
 const { importLegacyScheduled } = scheduledRuntime;
-// The reply currently streaming in each session, checkpointed to the Python Host so
+// The reply currently streaming in each session, checkpointed to the Local Host so
 // a quit or crash mid-reply keeps the text the user already saw (D299). A
 // checkpoint is a best-effort write against a live host; the outbox is not
 // involved because a stale checkpoint must never be replayed after the final
@@ -389,7 +389,7 @@ const {
 /**
  * Refresh the cached plugin scopes from a `plugins.list` payload.
  *
- * Anything that changes a scope goes through the Python Host, so every read of the
+ * Anything that changes a scope goes through the Local Host, so every read of the
  * list is also the moment to re-learn them.
  */
 function rememberPluginScopes(list: Array<{ id?: string; scope?: ActivationScope }>): void {
@@ -451,7 +451,7 @@ function setCurrentWorkspacePath(path: string | null): void {
   }
 }
 
-/** Pull the user's MCP server records from the Python Host into the local runtime. */
+/** Pull the user's MCP server records from the Local Host into the local runtime. */
 function sendToRenderer(channel: string, payload: unknown) {
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
   applicationLifecycle?.taskbarUnreadBadge.observeEvent(channel, payload);
@@ -799,7 +799,7 @@ const { startHost } = createHostRuntime({
   superviseRestart,
   isQuitting: () => mainState.quitting,
   ensureSystemProxyRelay,
-  pythonHost: pythonHostProcess,
+  localHost: localHostProcess,
   browserHost,
   resolveAgentRuntimeLaunch: (...args) => {
     if (!sessionLaunchRuntime) {
@@ -852,7 +852,7 @@ function registerIpc() {
     getMainWindow,
     getHost,
     getProjectGroupHost: () => mainState.runtimeState.projectGroupHost ?? null,
-    getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
+    getHostAgentTurn: () => mainState.runtimeState.hostAgentTurn ?? null,
     getSidecar,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getNotificationViewingSessionId: () => mainState.notificationViewingSessionId,
@@ -974,7 +974,7 @@ registerApplicationStartup({
   plugins,
   isSessionBusy,
   getHost,
-  pythonHost: pythonHostProcess,
+  localHost: localHostProcess,
   getMainWindow,
   sendToRenderer,
   applyDevelopmentBranding,
@@ -1010,8 +1010,8 @@ registerShutdownHandlers({
   hasSingleInstanceLock,
   state: shutdownState,
   getHost,
-  getPythonHost: () => mainState.pythonHost,
-  getPythonReadTurn: () => mainState.runtimeState.pythonReadTurn ?? null,
+  getLocalHost: () => mainState.localHost,
+  getHostAgentTurn: () => mainState.runtimeState.hostAgentTurn ?? null,
   getSidecar,
   getMcpControl: () => mainState.mcpControl,
   activeTurns,

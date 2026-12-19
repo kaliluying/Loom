@@ -34,7 +34,7 @@ We standardize on pi’s multi-provider layer and add product-level configuratio
 
 ```text
 Settings / UI
-  → ProviderConfigStore (Python Host DB)
+  → ProviderConfigStore (Node Local Host DB)
   → AgentRuntime (Node/pi)
       ├─ built-in vendor providers (via pi-ai)
       ├─ openai-compatible provider
@@ -457,7 +457,7 @@ Request auth is resolved **per request**, not at launch:
 sidecar request
   → runtime provider binding (`resolveAuth` injected at launch)
   → host-proxy `provider.resolveAuth` { sessionId, providerId }
-  → Electron main (answered locally, never forwarded to Python Host)
+  → Electron main (answered locally, never forwarded to Node Local Host)
       · binding table check → PROVIDER_NOT_BOUND on a mismatch
       · row-scoped pi-ai `models.getAuth(vendorKey)` → refresh under that row's lock only if expired
   → short-lived ModelAuth { apiKey?, headers?, baseUrl? }

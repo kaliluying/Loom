@@ -368,7 +368,7 @@ slack — instead of the flat 130s default, which expired while the sidecar was
 still summarizing a large context (**D614**, issue #795). The host also treats a
 transport deadline as "unknown" rather than "failed": when the call times out it
 re-reads the session's durable record, and reports success when a new checkpoint
-landed, because the sidecar persists through Python Host whether or not Electron
+landed, because the sidecar persists through Node Local Host whether or not Electron
 received the reply. A verdict the sidecar itself reported (for example
 `CONTEXT_COMPACTION_FAILED`) is never reconciled this way.
 
@@ -515,7 +515,7 @@ renderer does not receive contract approval transitions as AgentEvent variants.
 hydration data; the renderer retains its latest contract snapshot only for the
 current renderer lifetime while live `plans.changed` events arrive.
 
-For `approve`, Python Host and Electron require an explicit
+For `approve`, Node Local Host and Electron require an explicit
 `targetPermissionMode`; Electron never fills it from stored settings. The
 renderer initializes each approval to Ask, which remains the product default,
 and the host does not persist the selection as the next approval default.
@@ -1034,7 +1034,7 @@ explicit Composer draft override) into the durable ids; later default-model
 changes do not rewrite an already created session. A home draft with no session
 still follows the live default. An ID absent from the snapshot, or a session with no resolvable
 default, gets `supportsReasoning: false` and `off`; cached/provider claims do
-not replace catalog semantics. The Python Host remains authoritative only for the
+not replace catalog semantics. The Node Local Host remains authoritative only for the
 durable `thinkingLevel`.
 
 The global plugin launcher uses Electron-only allowlisted channels:
@@ -1044,10 +1044,10 @@ The global plugin launcher uses Electron-only allowlisted channels:
 - `pi-desktop/pluginLauncher/event/shown` resets its query, reloads installed
   plugins, and restores input focus after every invocation
 
-The launcher reuses `plugin/list` and `plugin/openPanel`; it adds no Python Host
+The launcher reuses `plugin/list` and `plugin/openPanel`; it adds no Node Local Host
 plugin RPC. The Electron main process also calls the additive host method
 `keyboard.setGlobalShortcut({ binding })` to enable the Windows-only fallback
-for the reserved `Alt+Space` binding. Python Host emits the notification
+for the reserved `Alt+Space` binding. Node Local Host emits the notification
 `keyboard.shortcut({ binding: "Alt+Space" })` when its low-level Windows
 keyboard hook detects the chord; the hook consumes that chord so the active
 window system menu does not open. Non-Windows hosts treat the method as a
@@ -1081,7 +1081,7 @@ Minimal interface:
   read-window options returns the complete UI projection; with them returns a
   bounded newest/older page plus `messageStart` and `hasMoreBefore`. The
   content limit applies only to display values and never changes the lossless
-  transcript or model context. Python Host window values above `4294967295`
+  transcript or model context. Node Local Host window values above `4294967295`
   are rejected as `INVALID_ARGUMENT` before protobuf serialization.
   `messageBefore` and `messageStart` are physical
   message-line positions in the transcript file, not deduplicated index counts.
@@ -1090,7 +1090,7 @@ Minimal interface:
   no session. Only the selected user/assistant text bypasses the display cap.
   Bounded responses also include exclusive `messageEnd` and `hasMoreAfter` for
   forward paging; reading windows never replace the live transcript cache.
-  For Python Host storage, offsets count only ordered durable SQLite transcript
+  For Node Local Host storage, offsets count only ordered durable SQLite transcript
   rows. The newest bounded response may also include a separate `liveMessages`
   array for active Session hydration, excluding the already durable prompt.
   Its `liveMessagePosition` (`turnId`, `sequence`) marks which Python agent
@@ -1098,7 +1098,7 @@ Minimal interface:
   for that Turn, so a delta received before hydration does not erase a missed
   prefix or repeat text. The live fields do not change page contents or cursors
   and are omitted from older, focused and unwindowed responses. A focused
-  Python Host read defaults to a 64 KiB display cap for neighboring content and
+  Node Local Host read defaults to a 64 KiB display cap for neighboring content and
   navigation context when `contentLimit` is omitted. The Host may shorten the
   contiguous page to fit the 4 MiB encoded response limit
   while retaining the requested end or focus. Forward paging retries a smaller
@@ -1109,7 +1109,7 @@ Minimal interface:
   extra history line. The renderer shares one reading view between ordinary
   paging, search navigation, and subagent details.
 - `session/search({ query, offset? }) -> SessionSearchPage` forwards to
-  `search.sessions`; Python Host owns discovery, counts, filtering, and pagination.
+  `search.sessions`; Node Local Host owns discovery, counts, filtering, and pagination.
 - `session/searchContext(SessionSearchContextRequest) -> SessionSearchContext`
   forwards to `search.context`. This read-only text window is separate from
   `session/get` and must never enter the renderer's live transcript cache.
@@ -1121,7 +1121,7 @@ Minimal interface:
   not alter transcript content, message count, or activity timestamps. It marks
   the title source as manual so an installed title plugin cannot replace it.
 - `session/deriveTitle({ id, title }) -> { updated: boolean }` applies the
-  deterministic first-prompt fallback. Python Host accepts it only while the
+  deterministic first-prompt fallback. Node Local Host accepts it only while the
   stored title is still a recognized placeholder with the `default` title
   source, and it is applied only to metadata: `updated_at`, transcript content,
   and message count are unchanged. The derived title keeps that source, so an
@@ -1277,7 +1277,7 @@ Non-sensitive config that can be returned to the UI:
   runs one bounded Chromium fetch through the supplied config and does not
   persist it.
 
-`settings.set` accepts a partial settings object. Python Host merges supplied
+`settings.set` accepts a partial settings object. Node Local Host merges supplied
 fields into the stored app settings, so omitted fields, including
 `defaultCommandShell`, are preserved. Only an incoming shell field is shell
 validated; the idle Plan/configuration gate runs only when its effective shell
@@ -1568,7 +1568,7 @@ type PluginSummary = {
 
 User-owned MCP configuration is stored as one JSON file per id under
 `~/.agents/servers/<id>.json` or `<project>/.agents/servers/<id>.json`.
-Enablement is not written to those files; Python Host stores it in the
+Enablement is not written to those files; Node Local Host stores it in the
 application-local `<data>/agent-capabilities/mcp.json` state file.
 
 - `mcp.list({ level, projectPath? })` → `{ servers: McpServerRecord[]; statuses: McpServerStatus[] }`
@@ -1786,9 +1786,9 @@ When authorization-server metadata has no `registration_endpoint` and no reusabl
 
 #### Status and Token Storage
 - `McpServerStatus` includes:
-  - `hasOauth: boolean` — whether the server has an encrypted OAuth secret stored in Python Host (`secret:mcp:<serverId>:oauth`).
+  - `hasOauth: boolean` — whether the server has an encrypted OAuth secret stored in Node Local Host (`secret:mcp:<serverId>:oauth`).
   - `authRequired: boolean` — flags that a connection attempt or `tools/call` returned HTTP 401 Unauthorized and user re-authentication is required.
-- OAuth tokens (`accessToken`, `refreshToken`, `expiresAt`, `resource`, `clientId`, `redirectUris`) are persisted exclusively in Python Host encrypted secrets under `secret:mcp:<serverId>:oauth` and never exposed to the renderer. Authorization-server endpoints must be HTTPS (loopback HTTP is the only exception). Token-endpoint error bodies stay in main-process logs and are not copied into renderer events.
+- OAuth tokens (`accessToken`, `refreshToken`, `expiresAt`, `resource`, `clientId`, `redirectUris`) are persisted exclusively in Node Local Host encrypted secrets under `secret:mcp:<serverId>:oauth` and never exposed to the renderer. Authorization-server endpoints must be HTTPS (loopback HTTP is the only exception). Token-endpoint error bodies stay in main-process logs and are not copied into renderer events.
 
 ## 12c. Subagent API (D202)
 
@@ -1820,7 +1820,7 @@ normalized alias at both ends of the app, so a display name containing spaces
 is valid.
 
 The `tools` array may include the token `inherit` (ADR 0246). `inherit` alone
-is a valid grant; Python Host must not drop the document. Settings round-trips
+is a valid grant; Node Local Host must not drop the document. Settings round-trips
 the token as `tools: inherit` or `tools: [inherit, Bash]`.
 
 `agents.disabledBuiltins` and `agents.setBuiltinEnabled` carry activation for the
@@ -1830,7 +1830,7 @@ of its own: the user-document scan prunes state for ids it cannot see, and a
 builtin is never scanned, so a shared file would drop every builtin exclusion on
 the next scan. `agents.setBuiltinEnabled` normalizes the id the way a document
 name is normalized and rejects an empty one with `SUBAGENT_INVALID`; a handle no
-current builtin uses is stored inertly rather than refused, because Python Host
+current builtin uses is stored inertly rather than refused, because Node Local Host
 does not ship the builtin list.
 
 Electron's `subagent/list` IPC channel exposes the same global-only list to

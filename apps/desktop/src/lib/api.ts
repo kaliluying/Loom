@@ -184,7 +184,7 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   return result.data;
 }
 
-/** One chat-started background command reported by the Python Host. */
+/** One chat-started background command reported by the Node Host. */
 export type BackgroundTaskSummary = {
   id: string;
   sessionId: string;

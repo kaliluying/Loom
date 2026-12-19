@@ -22,11 +22,11 @@ import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import { scopedRegistrar, type IpcRegistrar } from "./types";
-import type { PythonReadTurn } from "../python-read-turn";
+import type { HostAgentTurn } from "../host-agent-turn";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
-  pythonReadTurn?: PythonReadTurn;
+  hostAgentTurn?: HostAgentTurn;
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
@@ -90,7 +90,7 @@ function parseVoiceOrigin(value: unknown): VoiceOrigin | undefined {
 /** Register prompt, agent lifecycle, queue, approval and plan channels. */
 export function registerAgentIpc({
   registrar,
-  pythonReadTurn,
+  hostAgentTurn,
   getHost,
   getSidecar,
   getAgentHostBridge,
@@ -214,7 +214,7 @@ export function registerAgentIpc({
         userMessageId: req.messageId,
       });
     }
-    if (pythonReadTurn) return pythonReadTurn.prompt(req);
+    if (hostAgentTurn) return hostAgentTurn.prompt(req);
     if (!sidecar) throw new Error("sidecar unavailable");
     if (!host) throw new Error("host unavailable");
     const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
@@ -618,7 +618,7 @@ export function registerAgentIpc({
     );
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
     // A lost reply is not the sidecar's verdict: the sidecar keeps summarizing
-    // and persists the checkpoint through the Python Host, so the durable record
+    // and persists the checkpoint through the Local Host, so the durable record
     // decides whether this manual compaction succeeded (issue #795).
     const startedWith = compactionRecordId(detail.session);
     let result: unknown;
@@ -649,7 +649,7 @@ export function registerAgentIpc({
       if (!sidecar) throw new Error("sidecar unavailable");
       return sidecar.call("agent.abort", req);
     }
-    if (pythonReadTurn) return pythonReadTurn.abort(req);
+    if (hostAgentTurn) return hostAgentTurn.abort(req);
     if (!sidecar) throw new Error("sidecar unavailable");
     // Prompt admission holds this same session operation until the sidecar has
     // accepted the turn. Waiting here closes the startup window where the
@@ -731,7 +731,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentGetStatus, async (sessionId: string) => {
-    if (!sessionId.startsWith("native-pi:") && pythonReadTurn) return pythonReadTurn.status(sessionId);
+    if (!sessionId.startsWith("native-pi:") && hostAgentTurn) return hostAgentTurn.status(sessionId);
     if (!sidecar) throw new Error("sidecar unavailable");
     return sidecar.call("agent.getStatus", { sessionId });
   });
@@ -771,14 +771,14 @@ export function registerAgentIpc({
   );
 
   handle(IPC.invoke.toolReadArtifact, async (input: { sessionId: string; artifactId: string; offset: number; length: number }) => {
-    if (!pythonReadTurn) throw new Error("Artifact retrieval is unavailable");
-    return pythonReadTurn.readArtifact(input);
+    if (!hostAgentTurn) throw new Error("Artifact retrieval is unavailable");
+    return hostAgentTurn.readArtifact(input);
   });
   handle(IPC.invoke.toolResolvePermission, async (resolution: {
     requestId: string;
     decision: string;
   }) => {
-    if (pythonReadTurn) return pythonReadTurn.resolvePermission(resolution);
+    if (hostAgentTurn) return hostAgentTurn.resolvePermission(resolution);
     if (!host) throw new Error("host unavailable");
     logger.app("permission", "info", "permission resolved", {
       data: { requestId: resolution.requestId, decision: resolution.decision },
@@ -827,7 +827,7 @@ export function registerAgentIpc({
     if (!sessionId) {
       throw Object.assign(new Error("sessionId required"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
-    if (pythonReadTurn) return pythonReadTurn.pendingInteractive(sessionId);
+    if (hostAgentTurn) return hostAgentTurn.pendingInteractive(sessionId);
     const empty: PendingInteractiveRequests = { asks: [], permissions: [] };
     if (sessionId.startsWith("native-pi:")) return empty;
     const bridge = getAgentHostBridge();
@@ -835,7 +835,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.plansPending, async (input: { sessionId?: string } = {}) => {
-    if (pythonReadTurn) return pythonReadTurn.plansPending(String(input?.sessionId ?? ""));
+    if (hostAgentTurn) return hostAgentTurn.plansPending(String(input?.sessionId ?? ""));
     if (!host) throw new Error("host unavailable");
     return host.call("plans.pending", {
       ...(typeof input.sessionId === "string" && input.sessionId.trim()
@@ -845,7 +845,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.plansResolve, async (resolution: PlanResolveRequest) => {
-    if (pythonReadTurn) return pythonReadTurn.plansResolve(resolution);
+    if (hostAgentTurn) return hostAgentTurn.plansResolve(resolution);
     if (!host) throw new Error("host unavailable");
     const proposalId = String(resolution?.proposalId ?? "").trim();
     if (!proposalId) throw new Error("proposalId required");

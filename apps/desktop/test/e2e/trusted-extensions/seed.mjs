@@ -1,7 +1,7 @@
-// Seeds the E2E data dir through the production Python Host bridge.
+// Seeds the E2E data dir through the production Local Host bridge.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PythonHost, resolvePythonHostExecutable } from "../../../../../scripts/e2e/host.mjs";
+import { LocalHost, resolveLocalHostExecutable } from "../../../../../scripts/e2e/host.mjs";
 
 const root = process.env.E2E_ROOT || "/tmp/pi-ext-e2e";
 const dataDir = join(root, "data");
@@ -223,7 +223,7 @@ module.exports = {
 }
 const pluginDirs = Object.fromEntries(["fx", "greet", "tui", "bad", "queue", "proj", "agent"].map((n) => [n, pluginFor(n)]));
 
-const host = new PythonHost(resolvePythonHostExecutable(), dataDir);
+const host = new LocalHost(resolveLocalHostExecutable(), dataDir);
 try {
 await host.start();
 const created = await host.call("providers.create", {

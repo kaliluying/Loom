@@ -27,11 +27,10 @@ import {
   startNodeHostServer,
 } from "../dist/index.js";
 import { acquireFileLock } from "../dist/locks.js";
+import { UnsafeHostProfileError } from "../dist/runtime.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function createRawHostClient(socketPath) {
   const pkgDef = protoLoader.loadSync(PROTO_PATH, {
@@ -350,7 +349,6 @@ test("Session lifecycle, symlink canonicalization, idempotency, Snapshot paging,
 test("unsafe endpoint guards, live lock contention, incompatible DB preservation, and turn restart recovery", async () => {
   const dir = makeTempDir("nh-safety-");
   const token = randomBytes(32).toString("hex");
-  const pyAvailable = existsSync(PYTHON_BIN);
 
   try {
     // 1. Relative socket path fails closed
@@ -400,7 +398,7 @@ test("unsafe endpoint guards, live lock contention, incompatible DB preservation
         authToken: token,
         protoPath: PROTO_PATH,
       }),
-      /non-socket/,
+      UnsafeHostProfileError,
     );
     assert.equal(readFileSync(regSock, "utf8"), "keep-file");
     assert.equal(existsSync(join(privSockDir, "reg.sqlite")), false);
@@ -416,7 +414,7 @@ test("unsafe endpoint guards, live lock contention, incompatible DB preservation
         authToken: token,
         protoPath: PROTO_PATH,
       }),
-      /non-socket/,
+      UnsafeHostProfileError,
     );
     assert.equal(lstatSync(symSock).isSymbolicLink(), true);
     assert.equal(readFileSync(target, "utf8"), "keep-target");
@@ -477,7 +475,7 @@ srv.listen(process.argv[1], () => { process.stdout.write("READY\\n"); });`,
           authToken: token,
           protoPath: PROTO_PATH,
         }),
-        /already running/,
+        UnsafeHostProfileError,
       );
       assert.equal(existsSync(join(privSockDir, "live.sqlite")), false);
     } finally {
@@ -551,77 +549,25 @@ srv.listen(process.argv[1], () => { process.stdout.write("READY\\n"); });`,
       await canonHost.stop();
     }
 
-    // 5. Bidirectional Python <-> Node flock contention
-    if (pyAvailable) {
-      const lockDir = join(dir, "flock-interop");
-      mkdirSync(lockDir, { mode: 0o700 });
-      const lockSock = join(lockDir, "host.sock");
-      const pyHolder = spawn(
-        PYTHON_BIN,
-        [
-          "-c",
-          `import fcntl, os, sys, time
-fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-print("LOCKED", flush=True)
-time.sleep(10)`,
-          `${lockSock}.lock`,
-        ],
-        { stdio: ["ignore", "pipe", "pipe"] },
-      );
-      await new Promise((resolveLocked, rejectLocked) => {
-        pyHolder.stdout.once("data", () => resolveLocked());
-        pyHolder.once("error", rejectLocked);
-        pyHolder.once("close", (code) => rejectLocked(new Error(`pyHolder exited ${code}`)));
-      });
-      await assert.rejects(
-        startNodeHostServer({
-          socketPath: lockSock,
-          dbPath: join(lockDir, "host.sqlite"),
-          authToken: token,
-          protoPath: PROTO_PATH,
-        }),
-      );
-      pyHolder.kill("SIGKILL");
-      await new Promise((done) => pyHolder.once("close", done));
-
-      // Now Node holds the lock, verify Python fcntl.flock fails with BlockingIOError
-      const nodeHost = await startNodeHostServer({
-        socketPath: lockSock,
-        dbPath: join(lockDir, "host.sqlite"),
-        authToken: token,
-        protoPath: PROTO_PATH,
-      });
-      try {
-        const probeResult = await new Promise((resolveProbe, rejectProbe) => {
-          const child = spawn(
-            PYTHON_BIN,
-            [
-              "-c",
-              `import fcntl, os, sys
-fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-try:
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    print("ACQUIRED")
-except BlockingIOError:
-    print("BLOCKED")`,
-              `${lockSock}.lock`,
-            ],
-            { stdio: ["ignore", "pipe", "pipe"] },
-          );
-          let out = "";
-          child.stdout.on("data", (d) => {
-            out += d.toString();
-          });
-          child.once("error", rejectProbe);
-          child.once("close", () => resolveProbe(out.trim()));
-        });
-        assert.equal(probeResult, "BLOCKED");
-      } finally {
-        await nodeHost.stop();
-        assert.equal(existsSync(lockSock), false);
-        assert.equal(existsSync(`${lockSock}.lock`), true);
-      }
+    // A second Host cannot claim an active socket or database lock.
+    const heldSocket = join(privSockDir, "held.sock");
+    const heldDatabase = join(privSockDir, "held.sqlite");
+    const heldHost = await startNodeHostServer({
+      socketPath: heldSocket, dbPath: heldDatabase, authToken: token, protoPath: PROTO_PATH,
+    });
+    try {
+      await assert.rejects(startNodeHostServer({
+        socketPath: join(privSockDir, "held-again.sock"),
+        dbPath: heldDatabase, authToken: token, protoPath: PROTO_PATH,
+      }));
+      await assert.rejects(startNodeHostServer({
+        socketPath: heldSocket,
+        dbPath: join(privSockDir, "held-again.sqlite"), authToken: token, protoPath: PROTO_PATH,
+      }));
+    } finally {
+      await heldHost.stop();
+      assert.equal(existsSync(heldSocket), false);
+      assert.equal(existsSync(`${heldSocket}.lock`), true);
     }
 
     // 6. Incompatible DB (v42 and v10 unmigrated) preserved untouched
@@ -678,123 +624,7 @@ except BlockingIOError:
   }
 });
 
-test("Node Host v21 SQLite DB and SHA-256 idempotency hash interop directly with Python Host", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-py-interop-");
-  const workspace = join(dir, "workspace");
-  mkdirSync(workspace, { mode: 0o700 });
-  const socketPath = join(dir, "host.sock");
-  const dbPath = join(dir, "host.sqlite");
-  const unicodeTitle = "Node -> Python \u4e2d\u6587 \ud83d\ude80";
-  const idempotencyKey = "cross-host-create-key";
 
-  // 1. Node Host creates fresh v21 DB, creates a Session with Unicode title + idempotency key, then exits.
-  const nodeToken = randomBytes(32).toString("hex");
-  const nodeHost = await startNodeHostServer({ socketPath, dbPath, authToken: nodeToken, protoPath: PROTO_PATH });
-  const nodeClient = createRawHostClient(socketPath);
-  let nodeCreated;
-  try {
-    nodeCreated = await callRpc(
-      nodeClient,
-      "CreateSession",
-      { projectRoot: workspace, title: unicodeTitle, idempotencyKey },
-      authMeta(nodeToken),
-    );
-  } finally {
-    nodeClient.close();
-    await nodeHost.stop();
-  }
-  assert.ok(nodeCreated.id.startsWith("sess_"));
-
-  // 2. Python Host opens that exact Node-created DB, reads the Session, and replays the idempotency key.
-  const pyToken = randomBytes(32).toString("hex");
-  const pyProc = spawn(
-    PYTHON_BIN,
-    ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
-    { cwd: PYTHON_HOST_DIR, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  let pyStderr = "";
-  pyProc.stderr.on("data", (d) => {
-    pyStderr += d.toString();
-  });
-  await new Promise((resolveReady, rejectReady) => {
-    let out = "";
-    const timer = setTimeout(() => rejectReady(new Error(`Python ready timeout: ${pyStderr}`)), 5_000);
-    pyProc.stdout.on("data", (d) => {
-      out += d.toString();
-      if (out.includes("READY\n")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    pyProc.once("close", (code) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python exited ${code}: ${pyStderr}`));
-    });
-    pyProc.stdin.end(`${pyToken}\n`);
-  });
-
-  const pyClient = createRawHostClient(socketPath);
-  const pyMeta = authMeta(pyToken);
-  try {
-    const fetched = await callRpc(pyClient, "GetSession", { sessionId: nodeCreated.id }, pyMeta);
-    assert.equal(fetched.id, nodeCreated.id);
-    assert.equal(fetched.title, unicodeTitle);
-
-    const replayed = await callRpc(
-      pyClient,
-      "CreateSession",
-      { projectRoot: workspace, title: unicodeTitle, idempotencyKey },
-      pyMeta,
-    );
-    assert.equal(replayed.id, nodeCreated.id);
-
-    await assert.rejects(
-      callRpc(
-        pyClient,
-        "CreateSession",
-        { projectRoot: workspace, title: "conflict", idempotencyKey },
-        pyMeta,
-      ),
-      (err) => err.code === grpc.status.ALREADY_EXISTS,
-    );
-
-    const snap = await callRpc(
-      pyClient,
-      "GetSnapshot",
-      { sessionId: nodeCreated.id, lastSeenRevision: 0, snapshotRevision: 0 },
-      pyMeta,
-    );
-    assert.equal(snap.events[0].type, "session.created");
-
-    const renamedByPy = await callRpc(
-      pyClient,
-      "RenameSession",
-      { sessionId: nodeCreated.id, title: "Updated by Python", idempotencyKey: "py-rename" },
-      pyMeta,
-    );
-    assert.equal(renamedByPy.title, "Updated by Python");
-  } finally {
-    pyClient.close();
-    pyProc.kill("SIGTERM");
-    await new Promise((done) => pyProc.once("close", done));
-  }
-
-  // 3. Reopen cleanly in Node Host and verify Python-written changes are visible.
-  const nodeToken2 = randomBytes(32).toString("hex");
-  const nodeHost2 = await startNodeHostServer({ socketPath, dbPath, authToken: nodeToken2, protoPath: PROTO_PATH });
-  const nodeClient2 = createRawHostClient(socketPath);
-  try {
-    const recovered = await callRpc(nodeClient2, "GetSession", { sessionId: nodeCreated.id }, authMeta(nodeToken2));
-    assert.equal(recovered.title, "Updated by Python");
-  } finally {
-    nodeClient2.close();
-    await nodeHost2.stop();
-    if (existsSync(socketPath)) unlinkSync(socketPath);
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("JSON hardening, INVALID_ARGUMENT error mapping, concurrent stop, and Linux flock helper safety", async () => {
   const dir = makeTempDir("nh-json-lock-");

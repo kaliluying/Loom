@@ -180,7 +180,7 @@ my-plugin/
 ```
 
 ### 字段限制
-- `schemaVersion` 为必填项，且必须为 `1`；Python Host 会拒绝没有它的清单
+- `schemaVersion` 为必填项，且必须为 `1`；Node Local Host 会拒绝没有它的清单
 - `id`全球独一无二；建议使用反向域名命名
 - `version` 遵循 semver
 - `permissions` 必须显式声明

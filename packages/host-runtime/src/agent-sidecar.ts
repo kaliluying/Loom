@@ -121,7 +121,7 @@ export type SidecarLaunch = {
 
 export type AgentSidecarOptions = {
   launch: SidecarLaunch;
-  /** Enable the embedding Python Host's scoped Task lease bridge. */
+  /** Enable the embedding Host's scoped Task lease bridge. */
   hostTaskLeases?: boolean;
   /** Receives raw stderr text as it arrives; the embedding host owns redaction and logging. */
   onStderr: StderrHandler;

@@ -33,8 +33,6 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -113,62 +111,6 @@ async function expectGrpcError(promise, expectedCode, detailPattern) {
     assert.match(caught.details, detailPattern);
   }
   return caught;
-}
-
-async function startPythonHost({ socketPath, dbPath, authToken }) {
-  const proc = spawn(
-    PYTHON_BIN,
-    ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath],
-    {
-      cwd: PYTHON_HOST_DIR,
-      env: { ...process.env, GRPC_VERBOSITY: "ERROR" },
-      stdio: ["pipe", "pipe", "pipe"],
-    },
-  );
-  let stderr = "";
-  proc.stderr.on("data", (chunk) => {
-    stderr += chunk.toString();
-  });
-  await new Promise((resolveReady, rejectReady) => {
-    let stdout = "";
-    const timer = setTimeout(() => {
-      proc.kill("SIGKILL");
-      rejectReady(new Error(`Python ready timeout: ${stderr}`));
-    }, 10_000);
-    proc.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.includes("READY\n")) {
-        clearTimeout(timer);
-        resolveReady();
-      }
-    });
-    proc.once("error", (err) => {
-      clearTimeout(timer);
-      rejectReady(err);
-    });
-    proc.once("close", (code) => {
-      clearTimeout(timer);
-      rejectReady(new Error(`Python exited ${code}: ${stderr}`));
-    });
-    proc.stdin.end(`${authToken}\n`);
-  });
-  return {
-    stop() {
-      return new Promise((resolveStop) => {
-        if (proc.exitCode !== null || proc.signalCode !== null) {
-          resolveStop();
-          return;
-        }
-        proc.once("close", () => resolveStop());
-        proc.kill("SIGTERM");
-        setTimeout(() => {
-          if (proc.exitCode === null && proc.signalCode === null) {
-            proc.kill("SIGKILL");
-          }
-        }, 2_000).unref();
-      });
-    },
-  };
 }
 
 async function waitForSetupDone(client, meta, sessionId) {
@@ -868,219 +810,9 @@ test("Worktree orphan recovery, unmanaged cleanup containment, failed delete pre
   }
 });
 
-test("Python Host vs Node Host dual-host parity for all 12 worktree and review.rollback RPCs", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-wt-parity-");
-  const hosts = [];
-  try {
-    const setupHost = async (kind) => {
-      const root = join(dir, kind);
-      const repo = initRepo(join(root, "repo"), {
-        "shared.txt": "base\n",
-        "keep.txt": "keep\n",
-        ".gitignore": ".env\n",
-        ".worktreeinclude": ".env\n",
-      });
-      writeFileSync(join(repo, ".env"), "KEY=val\n", "utf8");
-      const plain = join(root, "plain");
-      mkdirSync(plain, { mode: 0o700 });
 
-      const socketPath = join(root, "host.sock");
-      const dbPath = join(root, "host.sqlite");
-      const token = randomBytes(32).toString("hex");
-      const handle =
-        kind === "python"
-          ? await startPythonHost({ socketPath, dbPath, authToken: token })
-          : await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
-      const client = createRawHostClient(socketPath);
-      const meta = authMeta(token);
-      hosts.push({ handle, client });
-      return {
-        kind,
-        root,
-        repo,
-        plain,
-        dataDir: root,
-        dbPath,
-        call: (method, req) => callRpc(client, method, req, meta),
-        desktop: (method, params) => callDesktopRpc(client, method, params, meta),
-      };
-    };
 
-    const py = await setupHost("python");
-    const nd = await setupHost("node");
-
-    // 1. probe & setupCommand parity
-    for (const target of [
-      (h) => h.plain,
-      (h) => h.repo,
-    ]) {
-      const [pyRes, ndRes] = await Promise.all([
-        py.desktop("worktree.probe", { projectPath: target(py) }),
-        nd.desktop("worktree.probe", { projectPath: target(nd) }),
-      ]);
-      assert.deepEqual(ndRes, pyRes);
-    }
-
-    await Promise.all([
-      py.desktop("worktree.setupCommand.set", { projectPath: py.repo, command: "echo parity-ok" }),
-      nd.desktop("worktree.setupCommand.set", { projectPath: nd.repo, command: "echo parity-ok" }),
-    ]);
-    assert.deepEqual(
-      await nd.desktop("worktree.setupCommand.get", { projectPath: nd.repo }),
-      await py.desktop("worktree.setupCommand.get", { projectPath: py.repo }),
-    );
-
-    // 2. Isolated sessions + location + setupLog + pendingWork + preview + behind + behindAll + sync + merge
-    const [pyA, ndA] = await Promise.all([
-      py.call("CreateSession", { projectRoot: py.repo, title: "A", isolated: true }),
-      nd.call("CreateSession", { projectRoot: nd.repo, title: "A", isolated: true }),
-    ]);
-    const [pyB, ndB] = await Promise.all([
-      py.call("CreateSession", { projectRoot: py.repo, title: "B", isolated: true }),
-      nd.call("CreateSession", { projectRoot: nd.repo, title: "B", isolated: true }),
-    ]);
-
-    const pollSetup = async (hostObj, sessionId) => {
-      for (let i = 0; i < 60; i += 1) {
-        const res = await hostObj.desktop("worktree.setupLog", { sessionId });
-        if (res.setupStatus !== "running") return res;
-        await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
-      }
-      throw new Error(`${hostObj.kind} setup timeout on ${sessionId}`);
-    };
-    const [pyLogA, ndLogA] = await Promise.all([
-      pollSetup(py, pyA.id),
-      pollSetup(nd, ndA.id),
-    ]);
-    assert.deepEqual(ndLogA, pyLogA);
-
-    const [pyLocA, ndLocA] = await Promise.all([
-      py.desktop("worktree.location", { sessionId: pyA.id }),
-      nd.desktop("worktree.location", { sessionId: ndA.id }),
-    ]);
-    const [pyLocB, ndLocB] = await Promise.all([
-      py.desktop("worktree.location", { sessionId: pyB.id }),
-      nd.desktop("worktree.location", { sessionId: ndB.id }),
-    ]);
-    assert.equal(readFileSync(join(ndLocA.path, ".env"), "utf8"), readFileSync(join(pyLocA.path, ".env"), "utf8"));
-
-    for (const [loc, file, text] of [
-      [pyLocA.path, "shared.txt", "from-A\n"],
-      [ndLocA.path, "shared.txt", "from-A\n"],
-      [pyLocB.path, "shared.txt", "from-B\n"],
-      [ndLocB.path, "shared.txt", "from-B\n"],
-    ]) {
-      writeFileSync(join(loc, file), text, "utf8");
-    }
-
-    const [pyPendA, ndPendA] = await Promise.all([
-      py.desktop("worktree.pendingWork", { sessionId: pyA.id }),
-      nd.desktop("worktree.pendingWork", { sessionId: ndA.id }),
-    ]);
-    assert.deepEqual(ndPendA, pyPendA);
-
-    const [pyPrevA, ndPrevA] = await Promise.all([
-      py.desktop("worktree.preview", { sessionId: pyA.id }),
-      nd.desktop("worktree.preview", { sessionId: ndA.id }),
-    ]);
-    assert.deepEqual(ndPrevA.preview.files, pyPrevA.preview.files);
-    assert.deepEqual(ndPrevA.preview.commits, pyPrevA.preview.commits);
-    assert.equal(ndPrevA.preview.ownerBranch, pyPrevA.preview.ownerBranch);
-    assert.equal(ndPrevA.preview.conflict, pyPrevA.preview.conflict);
-
-    const [pyMergeA, ndMergeA] = await Promise.all([
-      py.desktop("worktree.merge", { sessionId: pyA.id, previewToken: pyPrevA.preview.previewToken }),
-      nd.desktop("worktree.merge", { sessionId: ndA.id, previewToken: ndPrevA.preview.previewToken }),
-    ]);
-    assert.deepEqual(ndMergeA, pyMergeA);
-
-    const [pyBehB, ndBehB] = await Promise.all([
-      py.desktop("worktree.behind", { sessionId: pyB.id }),
-      nd.desktop("worktree.behind", { sessionId: ndB.id }),
-    ]);
-    assert.deepEqual(ndBehB, pyBehB);
-
-    const [pyBehAll, ndBehAll] = await Promise.all([
-      py.desktop("worktree.behindAll", {}),
-      nd.desktop("worktree.behindAll", {}),
-    ]);
-    assert.equal(ndBehAll.statusesChanged, pyBehAll.statusesChanged);
-    assert.equal(ndBehAll.counts[ndB.id], pyBehAll.counts[pyB.id]);
-    assert.equal(ndBehAll.counts[ndA.id], pyBehAll.counts[pyA.id]);
-
-    // Conflict parity on worktree.sync
-    const [pySyncErr, ndSyncErr] = await Promise.all([
-      expectGrpcError(py.desktop("worktree.sync", { sessionId: pyB.id }), grpc.status.FAILED_PRECONDITION, /^WORKTREE_CONFLICT:/),
-      expectGrpcError(nd.desktop("worktree.sync", { sessionId: ndB.id }), grpc.status.FAILED_PRECONDITION, /^WORKTREE_CONFLICT:/),
-    ]);
-    assert.ok(pySyncErr && ndSyncErr);
-
-    // Non-isolated error code parity
-    const plainPy = await py.call("CreateSession", { projectRoot: py.repo, title: "Plain" });
-    const plainNd = await nd.call("CreateSession", { projectRoot: nd.repo, title: "Plain" });
-    await Promise.all([
-      expectGrpcError(py.desktop("worktree.location", { sessionId: plainPy.id }), grpc.status.FAILED_PRECONDITION, /^WORKTREE_NOT_ISOLATED:/),
-      expectGrpcError(nd.desktop("worktree.location", { sessionId: plainNd.id }), grpc.status.FAILED_PRECONDITION, /^WORKTREE_NOT_ISOLATED:/),
-    ]);
-
-    // 3. review.rollback parity (success, replay, conflict, traversal unavailable)
-    for (const h of [py, nd]) {
-      const sid = h === py ? plainPy.id : plainNd.id;
-      writeFileSync(join(h.repo, "rev.txt"), "after\n", "utf8");
-      writeFileSync(join(h.repo, "stale.txt"), "changed-later\n", "utf8");
-      createReviewFixture({ dataDir: h.dataDir, sessionId: sid, snapshotId: "s_ok", messageId: "m_ok", relPath: "rev.txt", beforeContent: "before\n", afterContent: "after\n" });
-      createReviewFixture({ dataDir: h.dataDir, sessionId: sid, snapshotId: "s_stale", messageId: "m_stale", relPath: "stale.txt", beforeContent: "before\n", afterContent: "expected-after\n" });
-      createReviewFixture({ dataDir: h.dataDir, sessionId: sid, snapshotId: "s_oob", messageId: "m_oob", relPath: "../escape.txt", beforeContent: "x", afterContent: "y" });
-    }
-    for (const h of [py, nd]) {
-      const sid = h === py ? plainPy.id : plainNd.id;
-      const db = new DatabaseSync(h.dbPath);
-      try {
-        db.prepare("INSERT INTO turns(id, session_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms) VALUES (?, ?, 1, 'agent-runtime', ?, 9999999999999, 'completed', 1000, 1000)")
-          .run("review-turn", sid, "review-lease");
-        const reviewMessage = { id: "m_ok", role: "tool", toolName: "Write",
-          toolCallId: "tc_review", toolStatus: "success", content: "Applied write",
-          toolResult: { details: { review: { snapshotId: "s_ok", messageId: "m_ok", state: "active" } } } };
-        db.prepare("INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) VALUES (?, 0, ?, ?, ?)")
-          .run("review-turn", JSON.stringify(reviewMessage), "applied write", "m_ok");
-      } finally { db.close(); }
-      await h.call("AppendCompaction", { sessionId: sid, compactionJson: JSON.stringify({
-        id: "review-prefix", summary: "review prefix", throughMessageId: "m_ok", tokensBefore: 5,
-      }) });
-    }
-    assert.deepEqual(
-      await nd.desktop("review.rollback", { sessionId: plainNd.id, snapshotId: "s_ok" }),
-      await py.desktop("review.rollback", { sessionId: plainPy.id, snapshotId: "s_ok" }),
-    );
-    for (const h of [py, nd]) {
-      const sid = h === py ? plainPy.id : plainNd.id;
-      assert.deepEqual((await h.call("GetSession", { sessionId: sid })).compactionsJson, []);
-    }
-    assert.deepEqual(
-      await nd.desktop("review.rollback", { sessionId: plainNd.id, snapshotId: "s_ok" }),
-      await py.desktop("review.rollback", { sessionId: plainPy.id, snapshotId: "s_ok" }),
-    );
-    assert.deepEqual(
-      await nd.desktop("review.rollback", { sessionId: plainNd.id, snapshotId: "s_stale" }),
-      await py.desktop("review.rollback", { sessionId: plainPy.id, snapshotId: "s_stale" }),
-    );
-    assert.deepEqual(
-      await nd.desktop("review.rollback", { sessionId: plainNd.id, snapshotId: "s_oob" }),
-      await py.desktop("review.rollback", { sessionId: plainPy.id, snapshotId: "s_oob" }),
-    );
-    assert.equal(readFileSync(join(nd.repo, "rev.txt"), "utf8"), readFileSync(join(py.repo, "rev.txt"), "utf8"));
-  } finally {
-    for (const h of hosts) {
-      h.client.close();
-      await h.handle.stop().catch(() => {});
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("Worktree & Review post-review hardening and parity gaps: .worktreeinclude symlink containment, NUL command, scratch/isolated rollback, dirty/conflict merge & missing probe parity", async () => {
+test("Worktree & Review post-review hardening: .worktreeinclude symlink containment, NUL command, scratch/isolated rollback, dirty/conflict merge & missing probe parity", async () => {
   const dir = makeTempDir("nh-wt-postreview-");
   const hosts = [];
 
@@ -1194,7 +926,6 @@ test("Worktree & Review post-review hardening and parity gaps: .worktreeinclude 
     );
     assert.equal(existsSync(join(outsideNested, "nested")), false);
 
-    // 3. Python vs Node missing probe, dirty project merge, and merge conflict parity
     const missingProbeNode = await callDesktopRpc(
       cliNode,
       "worktree.probe",
@@ -1204,51 +935,6 @@ test("Worktree & Review post-review hardening and parity gaps: .worktreeinclude 
     assert.equal(missingProbeNode.available, false);
     assert.equal(missingProbeNode.errorCode, "WORKTREE_NOT_GIT");
 
-    if (existsSync(PYTHON_BIN)) {
-      const pair = {};
-      for (const kind of ["node", "python"]) {
-        const sub = join(dir, `pair-${kind}`);
-        mkdirSync(sub, { recursive: true, mode: 0o700 });
-        chmodSync(sub, 0o700);
-        const repo = initRepo(join(sub, "repo"), { "f.txt": "base\n" });
-        const sock = join(sub, "host.sock");
-        const db = join(sub, "host.sqlite");
-        const tok = randomBytes(32).toString("hex");
-        const h =
-          kind === "node"
-            ? await startNodeHostServer({ socketPath: sock, dbPath: db, authToken: tok, protoPath: PROTO_PATH })
-            : await startPythonHost({ socketPath: sock, dbPath: db, authToken: tok });
-        const c = createRawHostClient(sock);
-        hosts.push({ handle: h, client: c });
-        const m = authMeta(tok);
-        const sDirty = await callRpc(c, "CreateSession", { projectRoot: repo, title: "Dirty", isolated: true }, m);
-        const sLoc = (await callDesktopRpc(c, "worktree.location", { sessionId: sDirty.id }, m)).path;
-        writeFileSync(join(sLoc, "f.txt"), "branch-change\n", "utf8");
-        git(sLoc, "add", "f.txt");
-        git(sLoc, "commit", "-q", "-m", "branch edit");
-        const prev = (await callDesktopRpc(c, "worktree.preview", { sessionId: sDirty.id }, m)).preview;
-
-        writeFileSync(join(repo, "untracked-dirty.txt"), "dirty\n", "utf8");
-        const dirtyErr = await expectGrpcError(
-          callDesktopRpc(c, "worktree.merge", { sessionId: sDirty.id, previewToken: prev.previewToken }, m),
-          grpc.status.FAILED_PRECONDITION,
-          /^WORKTREE_PROJECT_DIRTY:/,
-        );
-        rmSync(join(repo, "untracked-dirty.txt"));
-
-        writeFileSync(join(repo, "f.txt"), "main-conflict\n", "utf8");
-        git(repo, "add", "f.txt");
-        git(repo, "commit", "-q", "-m", "main edit");
-        const prevBeforeConflict = (await callDesktopRpc(c, "worktree.preview", { sessionId: sDirty.id }, m)).preview;
-        const mergeConflictErr = await expectGrpcError(
-          callDesktopRpc(c, "worktree.merge", { sessionId: sDirty.id, previewToken: prevBeforeConflict.previewToken }, m),
-          grpc.status.FAILED_PRECONDITION,
-          /^WORKTREE_CONFLICT:/,
-        );
-        pair[kind] = { dirtyCode: dirtyErr.code, conflictCode: mergeConflictErr.code };
-      }
-      assert.deepEqual(pair.node, pair.python);
-    }
   } finally {
     for (const h of hosts) {
       h.client?.close();

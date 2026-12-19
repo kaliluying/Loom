@@ -3,7 +3,7 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/07-process-model) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
-> **当前桌面边界：** 支持的 macOS/Linux Desktop 只使用 Python Host，由其独占 SQLite；Rust Host 已退役，不存在回退实现。本地 Windows Desktop 路径不支持。
+> **当前桌面边界：** 支持的 macOS/Linux Desktop 只使用 Node Local Host，由其独占 SQLite；Rust Host 已退役，不存在回退实现。本地 Windows Desktop 路径不支持。
 
 ## 1. 流程
 
@@ -13,7 +13,7 @@ MVP 目标拓扑：
 PI-Desktop.app
 ├── Electron Main
 │   ├── Renderer (React UI)
-│   ├── Python Host（macOS/Linux 本地 Desktop）
+│   ├── Node Local Host（Electron utilityProcess）
 │   └── Node pi agent sidecar
 ```
 
@@ -23,12 +23,12 @@ PI-Desktop.app
 |---|---|
 | Electron 主要 | 窗口生命周期、跨平台托盘集成、IPC fan-in/out、子进程监控 |
 | Renderer | 仅用户界面 |
-| Python Host | 本地 SQLite、会话、工具、权限、Plan/Goal artifacts、shell 目录、插件主机服务及机密适配器 |
+| Node Local Host | 本地 SQLite、会话、工具、权限、Plan/Goal artifacts、shell 目录、插件主机服务及机密适配器 |
 | Node pi sidecar | pi 代理循环、提供商流、工具调用规划 |
 
 ## 3. 启动顺序
 
-启动从单实例锁开始。一个数据目录只允许一个应用进程：Python Host 独占其私有 SQLite 数据库（D002），Electron 主进程拥有其旁边的持久化 outbox 和日志树，托盘、
+启动从单实例锁开始。一个数据目录只允许一个应用进程：Node Local Host 独占其私有 SQLite 数据库（D002），Electron 主进程拥有其旁边的持久化 outbox 和日志树，托盘、
 全局启动器快捷键也都是运行中桌面应用的单例。没有拿到锁的启动会在创建
 窗口、托盘、日志行或子进程之前退出；持有锁的实例通过 `second-instance` 恢复并
 聚焦自己的主窗口，若窗口已关闭或隐藏到托盘则重新创建，与托盘的“显示”操作完全
@@ -45,15 +45,15 @@ profile。
 
 1. Electron 主启动
 2. 加载英文语言环境默认值
-3. 生成捆绑的 Python Host，并连接其已认证的 gRPC socket
-4. 完成 Python Host handshake
+3. 在 Electron `utilityProcess` 中启动 Node Local Host，并连接其已认证的 gRPC socket
+4. 完成 Node Local Host handshake
 5. 生成 Node pi 代理 sidecar
-6. 通过 main 将代理 sidecar 工具桥连接到 Python Host
+6. 通过 main 将代理 sidecar 工具桥连接到 Node Local Host
 7. 创建主窗口/渲染器
 8. Renderer 通过 main 执行 `app/getVersion` 健康检查
 
 如果步骤 3-4 失败：使用恢复消息阻止应用程序。在成功的 Host 启动之前
-引导服务 RPC、Python Host 以事务方式标记先前的待批准批准
+引导服务 RPC、Node Local Host 以事务方式标记先前的待批准批准
 queued/running `plan_approvals` 执行状态已中断并中止它们
 跑步轮流。此内部进程纪元栅栏未序列化或发送
 协议。
@@ -72,15 +72,15 @@ queued/running `plan_approvals` 执行状态已中断并中止它们
 | 崩溃 | 政策 |
 |---|---|
 | Renderer 崩溃 | 重新加载窗口，保留 host/agent 进程；同一主机重新加载仅恢复实时待处理的 Plan/Goal 批准及其截止日期，而不是终端卡 |
-| Python Host 崩溃 | 将应用程序标记为降级、中断 pending/queued/running 审批工作、将待处理会话保留在其合同模式（Plan 或 Goal）中并将已批准的会话保留在 Agent 中、尝试重新启动主机并关闭活动会话失败 |
-| Node 代理崩溃 | 中止活动轮次和实时批准 waiters/queue 条目，在合同模式下保留待处理会话，在 Python Host 中保留已批准的 Agent 模式，重新启动 sidecar，并且从不重播执行；sidecar 退出时对其 stderr 尾部做分类——V8 堆耗尽横幅使所属回合以 `AGENT_SIDECAR_OOM` 收尾，其他意外退出以 `AGENT_SIDECAR_CRASHED` 收尾（issue #1077） |
+| Node Local Host 崩溃 | 将应用程序标记为降级、中断 pending/queued/running 审批工作、将待处理会话保留在其合同模式（Plan 或 Goal）中并将已批准的会话保留在 Agent 中、尝试重新启动主机并关闭活动会话失败 |
+| Node 代理崩溃 | 中止活动轮次和实时批准 waiters/queue 条目，在合同模式下保留待处理会话，在 Node Local Host 中保留已批准的 Agent 模式，重新启动 sidecar，并且从不重播执行；sidecar 退出时对其 stderr 尾部做分类——V8 堆耗尽横幅使所属回合以 `AGENT_SIDECAR_OOM` 收尾，其他意外退出以 `AGENT_SIDECAR_CRASHED` 收尾（issue #1077） |
 | Electron 主要崩溃 | 完整的应用程序退出 |
 
 Crashpad 在 `ready` 之前以本地模式启动（`uploadToServer: false`），转储放在
 `<data_dir>/crash-dumps`（D602），因此 `PI_DESKTOP_DATA_DIR` profile 不会与
 其它安装共用转储。下一次持有单实例锁的启动会为新于 `crash-dumps.json` 的
 转储写一条诊断记录。Crashpad 记录 Chromium 进程崩溃（main、renderer、GPU、
-utility）；应用已经恢复的 renderer 崩溃仍会留下转储，并记为 warn。Python Host
+utility）；应用已经恢复的 renderer 崩溃仍会留下转储，并记为 warn。Node Local Host
 与 sidecar 崩溃仍走本节的监督器路径以及 `host` / `agent` 日志通道。
 
 断开的 stdout/stderr（`EPIPE`/`EIO`）不是主进程崩溃。Main 会忽略这些写入，
@@ -95,14 +95,14 @@ utility）；应用已经恢复的 renderer 崩溃仍会留下转储，并记为
 （`TypeError: Cannot convert argument to a ByteString`），常见于 Windows 系统
 代理或网关注入 Unicode 头。下一次 `net.fetch` 或更新检查不得再弹出该原生框。
 
-打包的 Python Host runtime 要求 glibc 2.35 或更高版本
+打包的 Linux 应用要求 glibc 2.35 或更高版本
 （Ubuntu 22.04、Debian 12、Fedora 36+）。更低的 glibc 是致命 host 状态，而不是
 重启循环：界面会列出这些发行版，而不是只显示“无法连接本地服务”。Linux 标签
 Linux release 作业使用 Ubuntu 22.04 runner 固定此版本下限。
 
 另有两种启动结果会被明确命名，而不是笼统地当作服务不可用（D380）：
 
-- **降级安装。** 当数据目录的 SQLite schema 比当前构建支持的更新时，Python Host
+- **降级安装。** 当数据目录的 SQLite schema 比当前构建支持的更新时，Node Local Host
   会拒绝打开（stderr 输出 `database schema version N is newer than supported
   M`）。Electron 从退出前的最后一段 stderr 解析该行，首次失败即停止重启循环，
   并推送 `message: "DB_SCHEMA_TOO_NEW"` 且带有两个版本号的 `hostStatus`。横幅
@@ -114,16 +114,16 @@ Linux release 作业使用 Ubuntu 22.04 runner 固定此版本下限。
   Apple Silicon）并指向对应下载。arm64 构建在 Intel Mac 上根本无法启动，因此
   只能检测 Intel 构建跑在 Apple Silicon 上这一方向。
 
-不存在本地 Windows Desktop 软件包；Python Host transport 依赖受支持的 macOS/Linux Unix-domain-socket 环境。
+不存在本地 Windows Desktop 软件包；Node Local Host transport 依赖受支持的 macOS/Linux Unix-domain-socket 环境。
 
 监管参数（传输、重启策略与回合生命周期位于 `packages/host-runtime`，ADR 0284；Electron main 适配它们并负责面向渲染层的状态）：
 
 - 子进程退出立即拒绝该子进程的所有正在进行的 RPC（无 130 秒超时等待）。
 - 每个 RPC 都带有有限的传输超时。Bash 与桌面分发的（`plugin_*` / `mcp_*`）工具会
-  叠加 Python Host 在报告结果前可能消耗的等待，`agent.compact` 则叠加 sidecar 自身的摘要
+  叠加 Node Local Host 在报告结果前可能消耗的等待，`agent.compact` 则叠加 sidecar 自身的摘要
   预算——每次尝试的流空转看门狗加上重试退避（**D614**，issue #795）；其余调用使用 130
   秒默认值。绝不要为了迁就某个慢方法而放宽默认值：那会同时掩盖其他调用上真正丢失的回复。
-- Python Host 使用带认证的本地 gRPC socket；gRPC 请求受共享 RPC 大小及期限限制。
+- Node Local Host 使用带认证的本地 gRPC socket；gRPC 请求受共享 RPC 大小及期限限制。
 - 使用指数退避 `0.5s → 1s → 2s` 自动重启（上限 4 秒）。
 - 每个孩子最多**每 2 分钟窗口** 3 次重新启动；除此之外，该应用程序
   保持降级并发出 `hostStatus { ok: false, component, fatal: true }`。
@@ -153,14 +153,14 @@ Linux release 作业使用 Ubuntu 22.04 runner 固定此版本下限。
 ## 5. 关机命令
 
 1.拒绝新的提示
-2. 刷写进行中回复检查点，然后通过 sidecar 中止活动回合，并在 Python Host 仍存活时
+2. 刷写进行中回复检查点，然后通过 sidecar 中止活动回合，并在 Node Local Host 仍存活时
    有界等待（总计 2 秒）其中止最终行经由持久化发件箱落盘（D299）。
    空闲退出仍等待 outbox。下一次握手在渲染器能够 `session.get` 之前等待残留排空（D327）。
 3. 中断 pending/queued/running Plan 和 Goal 工作并拒绝迟到的响应
 4.卸载插件
 5. 停止 Node 代理 sidecar
-6. Flush/close Python Host 数据库
-7. 停止 Python Host
+6. Flush/close Node Local Host 数据库
+7. 停止 Node Local Host
 8. 关闭窗口/退出
 
 用尽预算的退出会记录 `quit before streaming replies settled` 并继续；下一次主机
@@ -179,10 +179,10 @@ shutdown: Electron Main 隐藏窗口并使进程保持活动状态
 
 ### 开发
 - Electron 通过 electron-vite
-- Python Host 通过捆绑/开发 Python 运行时
+- Node Local Host 通过 Node.js runtime
 - Node 通过系统 Node (`>= 22.19`)
 - `desktop` `predev` 按拓扑顺序重建每个工作区依赖关系
-  （`shared`、`i18n`、`plugin-sdk` 和 `agent-runtime`）在 Python Host 之前和
+  （`shared`、`i18n`、`plugin-sdk` 和 `agent-runtime`）在 Node Local Host 之前和
   Electron 启动； Electron 绝不能编译或忽略加载过时的内容
   来自早期源版本的软件包工件
 - Electron 43+ 不再在 `pnpm install` 期间安装其二进制文件；
@@ -191,7 +191,7 @@ shutdown: Electron Main 隐藏窗口并使进程保持活动状态
 
 ### 发布
 - Electron 应用程序包
-- 在资源中发送捆绑的 Python Host (`Resources/python-host/`)
+- 在 `Resources/app.asar` 中发送 Node Host utility 入口；`python-host/` 仅作为兼容旧用户数据的路径保留
 - 代理 sidecar 在 Electron 上运行捆绑的 `agent-runtime/sidecar.js`
   二进制文件本身与 `ELECTRON_RUN_AS_NODE=1` — 没有单独的 Node 运行时
   已发货（解决 **D008**）

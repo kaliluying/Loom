@@ -9,8 +9,8 @@
 | Bundler | electron-vite / Vite | stable | multi-entry build |
 | Styling | Tailwind CSS 4 | stable | utility-first |
 | State | Zustand | stable | UI state |
-| Host backend | **Python** (default) / **Node** (opt-in) | Python 3.10+ (`uv.lock`); Node `utilityProcess` (`apps/node-host`, ADR 0349) | tools/plugins/permissions/persistence adapters |
-| Host RPC | authenticated local gRPC | Protobuf contract in `packages/host-protocol` (`@grpc/grpc-js` / `grpcio`) | Electron main ↔ Local Host |
+| Host backend | **Node Local Host** | Node `utilityProcess` (`apps/node-host`, ADR 0351) | tools/plugins/permissions/persistence adapters |
+| Host RPC | authenticated local gRPC | Protobuf contract in `packages/host-protocol` (`@grpc/grpc-js`) | Electron main ↔ Local Host |
 | Agent engine | `@earendil-works/pi-agent-core` | 1.9.0 | agent loop |
 | Model API | `@earendil-works/pi-ai` | 1.9.0 | provider adapters, OAuth, and stream handling |
 | Model catalog | models.dev + Pi Providers/Models | bundled models.dev + pinned Pi 1.9.0 | models.dev chat metadata; Pi account IDs, wire capabilities, and typed operations |
@@ -24,10 +24,10 @@
 > [the pi runtime dependency boundary](06-pi-runtime-dependency-boundary.md).
 
 | Node runtime | Node.js | `>= 22.19` | pi requirement |
-| DB | SQLite | Python `sqlite3` / Node `node:sqlite` (v21) | sessions/settings |
+| DB | SQLite | Node `node:sqlite` (v21) | sessions/settings |
 | Packaging | electron-builder | stable | macOS arm64 and Intel x64, and Linux x64 and arm64 release lanes |
 | Package manager | pnpm | 12.26.0 | JS monorepo |
-| Lint/test | Biome + Vitest + Node tests + pytest | locked workspace tools | JS and Python Host quality |
+| Lint/test | Biome + Vitest + Node tests | locked workspace tools | JavaScript workspace quality |
 | Schema (TS) | typebox | frozen (D011) | shared contracts |
 | i18n | i18next + react-i18next | frozen (D012) | English source locale |
 
@@ -40,15 +40,12 @@
 
 ## 3. Host implementation
 
-Python Host remains the default local privileged Host on supported macOS/Linux
-builds, owning SQLite, workspace capabilities, permissions, plugins, and host
-RPC. ADR 0349 adds an opt-in Node.js Local Host (`apps/node-host`, selected via
-`LOOM_HOST_LAUNCHER=node`) running inside a dedicated Electron `utilityProcess` over
-`node:sqlite` and `@grpc/grpc-js` on the same gRPC v1 and SQLite v21 contract.
-The Rust Host was retired by ADR 0347, and ADR 0348 stops importing its data.
-The current application opens only `python-host/host.sqlite`; a data-root
-`pi.sqlite` and legacy transcripts are ignored and kept intact. Existing Python
-Host schemas upgrade in place to v21.
+Node Local Host is the only shipped privileged Host. It owns SQLite, workspace
+capabilities, permissions, plugins, and gRPC inside a dedicated Electron
+`utilityProcess`. ADR 0351 supersedes ADR 0349 staged opt-in and Python fallback.
+It opens the existing `python-host/host.sqlite` path in place and upgrades the
+SQLite schema to v21; the directory name is retained for existing user data.
+Rust Host retirement and stopped data import are recorded by ADRs 0347 and 0348.
 
 ## 4. Why keep pi in Node/TS
 
@@ -62,7 +59,7 @@ Host schemas upgrade in place to v21.
 ### Allowed
 - official pi packages
 - mainstream Electron/React ecosystem
-- Python Host for filesystem, process, SQLite, and RPC capabilities
+- Node Local Host for filesystem, process, SQLite, and RPC capabilities
 
 ### Careful
 - heavy native node addons
@@ -92,5 +89,5 @@ Host schemas upgrade in place to v21.
 ## 6. Build matrix (MVP)
 
 - JS workspace build (`pnpm`)
-- Python Host environment and tests (`uv sync`, `pytest`)
+- Node workspace build, typecheck, and tests (`pnpm`)
 - integration smoke (`pnpm dev` boots all layers)

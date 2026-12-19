@@ -42,7 +42,7 @@ const SPEECH_HTTP_PARSE = new Set([
 
 /**
  * Error code one host API call answers with. Host services classify their own
- * failures as `errorCode` (agent-runtime, Python Host) while this runtime's own
+ * failures as `errorCode` (agent-runtime, Local Host) while this runtime's own
  * refusals carry `code`; the broker forwards whichever is present so a plugin
  * can branch on the same documented code the app uses instead of reading every
  * service failure as a generic one. Every other host boundary reads the same

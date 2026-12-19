@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -15,14 +14,11 @@ import {
   secretRefForProviderOauth,
   startNodeHostServer,
 } from "../dist/index.js";
-import { PythonHostAgent } from "../../desktop/electron/main/python-host-agent.ts";
-import { PythonHostClient } from "../../desktop/electron/main/python-host-client.ts";
+import { LocalHostAgent } from "../../desktop/electron/main/local-host-agent.ts";
+import { LocalHostClient } from "../../desktop/electron/main/local-host-client.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
-const NODE_CLI_PATH = resolve(REPO_ROOT, "apps/node-host/dist/cli.js");
-const PYTHON_BIN = resolve(REPO_ROOT, "apps/python-host/.venv/bin/python");
-const PYTHON_HOST_DIR = resolve(REPO_ROOT, "apps/python-host");
 
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -73,83 +69,6 @@ function callRpc(client, method, request, token) {
   });
 }
 
-function spawnHostChild(kind, { socketPath, dbPath, authToken }) {
-  const cmd = kind === "python" ? PYTHON_BIN : process.execPath;
-  const args =
-    kind === "python"
-      ? ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath]
-      : [NODE_CLI_PATH, "--socket", socketPath, "--db", dbPath, "--proto", PROTO_PATH];
-  const cwd = kind === "python" ? PYTHON_HOST_DIR : REPO_ROOT;
-
-  const child = spawn(cmd, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
-  let stdout = "";
-  let stderr = "";
-  let settled = false;
-
-  const exitPromise = new Promise((resolveExit) => {
-    child.once("close", (code, signal) => resolveExit({ code, signal }));
-  });
-
-  const startPromise = new Promise((resolveStart) => {
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill("SIGKILL");
-      resolveStart({ kind, ok: false, reason: `startup timeout: ${stderr}`, stdout, stderr });
-    }, 10_000);
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-      if (!settled && stdout.includes("READY\n")) {
-        settled = true;
-        clearTimeout(timer);
-        resolveStart({
-          kind,
-          ok: true,
-          getLogs: () => ({ stdout, stderr }),
-          stop: async (sig = "SIGTERM") => {
-            if (child.exitCode === null && child.signalCode === null) {
-              child.kill(sig);
-            }
-            const exitInfo = await exitPromise;
-            return { ...exitInfo, stdout, stderr };
-          },
-        });
-      }
-    });
-
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.once("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolveStart({ kind, ok: false, reason: error.message, stdout, stderr });
-    });
-
-    child.once("close", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolveStart({
-        kind,
-        ok: false,
-        code,
-        signal,
-        reason: stderr.trim() || `exited ${code}/${signal}`,
-        stdout,
-        stderr,
-      });
-    });
-  });
-
-  child.stdin.on("error", () => {});
-  child.stdin.end(`${authToken}\n`);
-  return { startPromise, exitPromise };
-}
-
 async function startStreamingProviderFixture(expectedTokensByModel) {
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -158,42 +77,31 @@ async function startStreamingProviderFixture(expectedTokensByModel) {
     const payload = rawBody ? JSON.parse(rawBody) : {};
     const authHeader = req.headers.authorization ?? "";
     requests.push({ method: req.method, url: req.url, authHeader, payload });
-
     const expectedToken = expectedTokensByModel.get(String(payload.model ?? ""));
     if (expectedToken !== undefined && authHeader !== `Bearer ${expectedToken}`) {
       res.writeHead(401, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { message: "unauthorized" } }));
       return;
     }
-
     res.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache",
       connection: "keep-alive",
     });
     const model = String(payload.model ?? "fixture-model");
-    res.write(
-      `data: ${JSON.stringify({ model, choices: [{ index: 0, delta: { role: "assistant", content: "hello " }, finish_reason: null }] })}\n\n`,
-    );
-    res.write(
-      `data: ${JSON.stringify({ model, choices: [{ index: 0, delta: { content: "stream" }, finish_reason: "stop" }] })}\n\n`,
-    );
+    res.write(`data: ${JSON.stringify({ model, choices: [{ index: 0, delta: { role: "assistant", content: "hello " }, finish_reason: null }] })}\n\n`);
+    res.write(`data: ${JSON.stringify({ model, choices: [{ index: 0, delta: { content: "stream" }, finish_reason: "stop" }] })}\n\n`);
     res.end("data: [DONE]\n\n");
   });
-
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
-  if (!address || typeof address === "string") {
-    throw new Error("streaming provider fixture did not bind");
-  }
+  if (!address || typeof address === "string") throw new Error("streaming provider fixture did not bind");
   return {
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
     requests,
     close: async () => {
       server.closeAllConnections();
-      await new Promise((resolveClose, rejectClose) => {
-        server.close((err) => (err ? rejectClose(err) : resolveClose()));
-      });
+      await new Promise((resolveClose, rejectClose) => server.close((error) => (error ? rejectClose(error) : resolveClose())));
     },
   };
 }
@@ -218,24 +126,6 @@ async function consumeStreamingCompletion(baseUrl, secretToken, model) {
     chunks.push(parsed.choices?.[0]?.delta?.content ?? "");
   }
   return { status: response.status, content: chunks.join("") };
-}
-
-function normalizeProviderForParity(provider) {
-  return {
-    id: provider.id,
-    name: provider.name,
-    vendorKey: provider.vendorKey,
-    baseUrl: provider.baseUrl,
-    apiStyle: provider.apiStyle,
-    authKind: provider.authKind,
-    hasSecret: provider.hasSecret,
-    modelsJson: provider.modelsJson,
-    defaultModelId: provider.defaultModelId,
-    configJson: provider.configJson,
-    enabled: provider.enabled,
-    ownerPluginId: provider.ownerPluginId,
-    hasOauth: provider.hasOauth,
-  };
 }
 
 test("Provider CRUD, account isolation, reordering, model cache, plugin sync, and restart persistence", async () => {
@@ -994,401 +884,7 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
   }
 });
 
-test("Python-vs-Node dual-host parity across all 11 Provider RPCs, lease fencing, and Python->Node->Python DB interop", {
-  skip: !existsSync(PYTHON_BIN),
-}, async () => {
-  const dir = makeTempDir("nh-prov-parity-");
-  const ws = join(dir, "ws");
-  mkdirSync(ws, { mode: 0o700 });
 
-  try {
-    // Part A: Run identical script against independent Python and Node hosts and compare outputs/error codes.
-    const runParityScript = async (kind) => {
-      const subDir = join(dir, `parity-${kind}`);
-      mkdirSync(subDir, { mode: 0o700 });
-      const sock = join(subDir, "host.sock");
-      const dbPath = join(subDir, "host.sqlite");
-      const tok = randomBytes(32).toString("hex");
-      let srv = null;
-      let cli = null;
-
-      const errCode = (p) => p.then(() => 0, (e) => e.code);
-      try {
-        srv =
-          kind === "node"
-            ? await startNodeHostServer({ socketPath: sock, dbPath, authToken: tok, protoPath: PROTO_PATH })
-            : await spawnHostChild("python", { socketPath: sock, dbPath, authToken: tok }).startPromise;
-        if (kind === "python") assert.equal(srv.ok, true, srv.reason);
-        cli = createRawHostClient(sock);
-        const hs = await callRpc(cli, "Handshake", { protocolVersion: 1, principal: "electron-main" }, tok);
-        const sess = await callRpc(cli, "CreateSession", { projectRoot: ws, title: "Parity" }, tok);
-
-        const c1 = await callRpc(
-          cli,
-          "CreateProvider",
-          {
-            id: "p1",
-            name: "One",
-            vendorKey: "openai",
-            baseUrl: "https://one.example.test/v1",
-            apiStyle: "chat_completions",
-            authKind: "api_key_and_base_url",
-            modelsJson: JSON.stringify([{ id: "m1", name: "M1", contextWindow: 8192 }]),
-            defaultModelId: "m1",
-            configJson: JSON.stringify({ k: 1 }),
-            secretValue: "sec-one-\u00e9",
-          },
-          tok,
-        );
-        const c2 = await callRpc(
-          cli,
-          "CreateProvider",
-          { id: "p2", name: "Two", authKind: "none", enabled: false },
-          tok,
-        );
-        const dupCode = await errCode(callRpc(cli, "CreateProvider", { id: "p1", name: "Dup" }, tok));
-        const emptyNameCode = await errCode(callRpc(cli, "CreateProvider", { name: "   " }, tok));
-
-        const reordered = await callRpc(
-          cli,
-          "ReorderProviders",
-          { id: "p2", targetId: "p1", placement: "before" },
-          tok,
-        );
-        const listActive = await callRpc(cli, "ListProviders", { includeDisabled: false }, tok);
-        const listAll = await callRpc(cli, "ListProviders", { includeDisabled: true }, tok);
-
-        const cached1 = await callRpc(
-          cli,
-          "CacheProviderModels",
-          {
-            providerId: "p1",
-            modelsJson: JSON.stringify([{ id: "m1", capabilities: ["vision"] }, { id: "m2" }]),
-            complete: true,
-            expectedBaseUrl: "https://one.example.test/v1",
-            expectedApiStyle: "chat_completions",
-          },
-          tok,
-        );
-        const cachedStale = await callRpc(
-          cli,
-          "CacheProviderModels",
-          {
-            providerId: "p1",
-            modelsJson: JSON.stringify([{ id: "m3" }]),
-            complete: true,
-            expectedBaseUrl: "https://stale.example.test/v1",
-          },
-          tok,
-        );
-        const modelsP1 = await callRpc(cli, "ListProviderModels", { providerId: "p1" }, tok);
-
-        const pluginSynced = await callRpc(
-          cli,
-          "SyncPluginProviders",
-          {
-            pluginId: "plug.a",
-            providers: [
-              {
-                id: "gw",
-                name: "GW",
-                authKind: "oauth",
-                baseUrl: "https://gw.example.test/v1",
-                modelsJson: JSON.stringify([{ id: "gw-1" }]),
-              },
-            ],
-            enabled: true,
-          },
-          tok,
-        );
-        const pluginUpdateCode = await errCode(
-          callRpc(cli, "UpdateProvider", { id: "plugin:plug.a:gw", name: "X" }, tok),
-        );
-        const pluginDeleteCode = await errCode(
-          callRpc(cli, "DeleteProvider", { id: "plugin:plug.a:gw" }, tok),
-        );
-
-        withDb(dbPath, (db) => {
-          db.exec(`
-            INSERT INTO turns(id, session_id, task_id, runtime_generation, owner, lease_token, lease_expires_at_ms, status, created_at_ms, updated_at_ms)
-            VALUES
-              ('t_ok', '${sess.id}', NULL, 3, 'agent-runtime', 'tok_ok', ${Date.now() + 60_000}, 'running', 100, 100),
-              ('t_exp', '${sess.id}', NULL, 3, 'agent-runtime', 'tok_exp', 1, 'running', 101, 101),
-              ('t_task', '${sess.id}', 'task_1', 3, 'agent-runtime', 'tok_task', ${Date.now() + 60_000}, 'running', 102, 102);
-          `);
-        });
-
-        const resOk = await callRpc(
-          cli,
-          "ResolveProviderSecret",
-          {
-            sessionId: sess.id,
-            providerId: "p1",
-            purpose: "chat",
-            turnId: "t_ok",
-            runtimeGeneration: 3,
-            owner: "agent-runtime",
-            leaseToken: "tok_ok",
-            principal: "agent-runtime",
-          },
-          tok,
-        );
-        const resNone = await callRpc(
-          cli,
-          "ResolveProviderSecret",
-          { sessionId: sess.id, providerId: "p2", principal: "electron-main" },
-          tok,
-        );
-        const resUntrusted = await errCode(
-          callRpc(cli, "ResolveProviderSecret", { sessionId: sess.id, providerId: "p1", principal: "plugin:x" }, tok),
-        );
-        const resWrongLease = await errCode(
-          callRpc(
-            cli,
-            "ResolveProviderSecret",
-            {
-              sessionId: sess.id,
-              providerId: "p1",
-              turnId: "t_ok",
-              runtimeGeneration: 3,
-              owner: "agent-runtime",
-              leaseToken: "bad",
-              principal: "agent-runtime",
-            },
-            tok,
-          ),
-        );
-        const resExpired = await errCode(
-          callRpc(
-            cli,
-            "ResolveProviderSecret",
-            {
-              sessionId: sess.id,
-              providerId: "p1",
-              turnId: "t_exp",
-              runtimeGeneration: 3,
-              owner: "agent-runtime",
-              leaseToken: "tok_exp",
-              principal: "agent-runtime",
-            },
-            tok,
-          ),
-        );
-        const resTask = await errCode(
-          callRpc(
-            cli,
-            "ResolveProviderSecret",
-            {
-              sessionId: sess.id,
-              providerId: "p1",
-              turnId: "t_task",
-              runtimeGeneration: 3,
-              owner: "agent-runtime",
-              leaseToken: "tok_task",
-              principal: "agent-runtime",
-            },
-            tok,
-          ),
-        );
-
-        const cleared = await callRpc(cli, "SetProviderSecret", { id: "p1", secretValue: "" }, tok);
-        const resMissing = await errCode(
-          callRpc(cli, "ResolveProviderSecret", { sessionId: sess.id, providerId: "p1", principal: "electron-main" }, tok),
-        );
-
-        const delOk = await callRpc(cli, "DeleteProvider", { id: "p2" }, tok);
-        const delMissing = await callRpc(cli, "DeleteProvider", { id: "p2" }, tok);
-
-        const snap = await callRpc(
-          cli,
-          "GetSnapshot",
-          { sessionId: sess.id, lastSeenRevision: 0, snapshotRevision: 0 },
-          tok,
-        );
-
-        return {
-          hasCaps: ["providers", "credentials.provider", "provider.secret"].every((c) =>
-            hs.capabilities.includes(c),
-          ),
-          c1: normalizeProviderForParity(c1.provider),
-          c2: normalizeProviderForParity(c2.provider),
-          dupCode,
-          emptyNameCode,
-          reordered: reordered.moved,
-          activeIds: listActive.providers.map((p) => p.id),
-          allIds: listAll.providers.map((p) => p.id),
-          cachedCount: cached1.cached,
-          cachedStale,
-          modelsP1: JSON.parse(modelsP1.modelsJson),
-          pluginSynced: pluginSynced.providers.map(normalizeProviderForParity),
-          pluginUpdateCode,
-          pluginDeleteCode,
-          resOk,
-          resNone,
-          resUntrusted,
-          resWrongLease,
-          resExpired,
-          resTask,
-          clearedHasSecret: cleared.provider.hasSecret,
-          resMissing,
-          delOk: delOk.ok,
-          delMissing: delMissing.ok,
-          auditDecisions: snap.events
-            .filter((e) => e.type === "audit.provider.secret")
-            .map((e) => {
-              const p = JSON.parse(e.payloadJson);
-              return { decision: p.decision, reason: p.reason ?? "", secretLength: p.secretLength };
-            }),
-          hasInterruptedTurnEvent: snap.events.some((e) => e.type === "turn.interrupted"),
-        };
-      } finally {
-        cli?.close();
-        await srv?.stop?.().catch(() => {});
-      }
-    };
-
-    const nodeOut = await runParityScript("node");
-    const pyOut = await runParityScript("python");
-    assert.deepEqual(nodeOut, pyOut);
-
-    // Part B: Shared-DB Python -> Node -> Python interop.
-    const interopDir = join(dir, "interop");
-    mkdirSync(interopDir, { mode: 0o700 });
-    const sock = join(interopDir, "host.sock");
-    const dbPath = join(interopDir, "host.sqlite");
-
-    // 1. Python seeds providers, OAuth secret, ordering, and model cache.
-    const pyTok1 = "1".repeat(64);
-    let py1 = null;
-    let pyCli1 = null;
-    try {
-      py1 = await spawnHostChild("python", { socketPath: sock, dbPath, authToken: pyTok1 }).startPromise;
-      assert.equal(py1.ok, true, py1.reason);
-      pyCli1 = createRawHostClient(sock);
-      await callRpc(
-        pyCli1,
-        "CreateProvider",
-        {
-          id: "py-prov-1",
-          name: "Python Seeded",
-          baseUrl: "https://py.example.test/v1",
-          apiStyle: "chat_completions",
-          modelsJson: JSON.stringify([{ id: "py-m1", name: "Py M1" }]),
-          defaultModelId: "py-m1",
-          secretValue: "py-secret-\u4e2d\u6587",
-        },
-        pyTok1,
-      );
-      await callRpc(
-        pyCli1,
-        "CreateProvider",
-        { id: "py-prov-2", name: "Python Second", authKind: "none" },
-        pyTok1,
-      );
-      await callRpc(
-        pyCli1,
-        "ReorderProviders",
-        { id: "py-prov-2", targetId: "py-prov-1", placement: "before" },
-        pyTok1,
-      );
-      await callRpc(
-        pyCli1,
-        "CacheProviderModels",
-        { providerId: "py-prov-1", modelsJson: JSON.stringify([{ id: "py-cached" }]), complete: true },
-        pyTok1,
-      );
-      await callRpc(
-        pyCli1,
-        "SyncPluginProviders",
-        {
-          pluginId: "interop.plug",
-          providers: [{ id: "oauth", name: "Interop OAuth", authKind: "oauth", modelsJson: '[{"id":"o1"}]' }],
-          enabled: true,
-        },
-        pyTok1,
-      );
-      await callRpc(
-        pyCli1,
-        "SetSecret",
-        { secretRef: secretRefForProviderOauth("plugin:interop.plug:oauth"), value: '{"accessToken":"py-oauth"}' },
-        pyTok1,
-      );
-    } finally {
-      pyCli1?.close();
-      await py1?.stop?.("SIGTERM").catch(() => {});
-    }
-
-    // 2. Node opens the Python profile, reads/resolves everything, updates/rotates, and adds a Node provider.
-    const nodeTok = "2".repeat(64);
-    let nodeSrv = null;
-    let nodeCli = null;
-    try {
-      nodeSrv = await startNodeHostServer({ socketPath: sock, dbPath, authToken: nodeTok, protoPath: PROTO_PATH });
-      nodeCli = createRawHostClient(sock);
-      const list = await callRpc(nodeCli, "ListProviders", { includeDisabled: true }, nodeTok);
-      assert.deepEqual(
-        list.providers.map((p) => p.id),
-        ["py-prov-2", "py-prov-1", "plugin:interop.plug:oauth"],
-      );
-      assert.equal(list.providers[1].hasSecret, true);
-      assert.equal(list.providers[2].hasOauth, true);
-      assert.equal(
-        (await callRpc(nodeCli, "ResolveProviderSecret", { sessionId: "", providerId: "py-prov-1", principal: "electron-main" }, nodeTok))
-          .secretValue,
-        "py-secret-\u4e2d\u6587",
-      );
-
-      await callRpc(nodeCli, "SetProviderSecret", { id: "py-prov-1", secretValue: "rotated-by-node" }, nodeTok);
-      await callRpc(
-        nodeCli,
-        "CreateProvider",
-        { id: "node-prov", name: "Node Added", secretValue: "node-secret-val" },
-        nodeTok,
-      );
-      await callRpc(nodeCli, "DeleteProvider", { id: "py-prov-2" }, nodeTok);
-    } finally {
-      nodeCli?.close();
-      await nodeSrv?.stop().catch(() => {});
-    }
-
-    // 3. Python reopens the shared profile and verifies Node mutations & secrets cleanly.
-    const pyTok2 = "3".repeat(64);
-    let py2 = null;
-    let pyCli2 = null;
-    try {
-      py2 = await spawnHostChild("python", { socketPath: sock, dbPath, authToken: pyTok2 }).startPromise;
-      assert.equal(py2.ok, true, py2.reason);
-      pyCli2 = createRawHostClient(sock);
-      const list = await callRpc(pyCli2, "ListProviders", { includeDisabled: true }, pyTok2);
-      assert.deepEqual(
-        list.providers.map((p) => p.id),
-        ["py-prov-1", "plugin:interop.plug:oauth", "node-prov"],
-      );
-      assert.equal(
-        (await callRpc(pyCli2, "ResolveProviderSecret", { sessionId: "", providerId: "py-prov-1", principal: "electron-main" }, pyTok2))
-          .secretValue,
-        "rotated-by-node",
-      );
-      assert.equal(
-        (await callRpc(pyCli2, "ResolveProviderSecret", { sessionId: "", providerId: "node-prov", principal: "electron-main" }, pyTok2))
-          .secretValue,
-        "node-secret-val",
-      );
-      const models = JSON.parse(
-        (await callRpc(pyCli2, "ListProviderModels", { providerId: "py-prov-1" }, pyTok2)).modelsJson,
-      );
-      assert.deepEqual(
-        models.map((m) => m.modelId),
-        ["py-m1", "py-cached"],
-      );
-    } finally {
-      pyCli2?.close();
-      await py2?.stop?.("SIGTERM").catch(() => {});
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("Providers post-review gaps: real AgentRuntime api_key_and_base_url turn-lease resolution and SyncPluginProviders endpoint change cache clear", async () => {
   const dir = makeTempDir("nh-prov-gaps-");
@@ -1435,9 +931,9 @@ test("Providers post-review gaps: real AgentRuntime api_key_and_base_url turn-le
 
     host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath: PROTO_PATH });
     rawClient = createRawHostClient(socketPath);
-    client = new PythonHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
+    client = new LocalHostClient({ socketPath, authToken: token, protoPath: PROTO_PATH });
     await client.connect();
-    agent = new PythonHostAgent({ client, onEvent: () => {} });
+    agent = new LocalHostAgent({ client, onEvent: () => {} });
 
     const sess = await client.createSession(workspace, "Runtime Secret Turn");
     const createdProv = await callRpc(

@@ -16,7 +16,7 @@ import {
   computeNumericSummary,
   parseBenchArgs,
 } from "./e2e/host-control-bench-stats.mjs";
-import { resolveHostLauncher } from "./e2e/host-control-launcher.mts";
+import { resolveNodeHostLauncher } from "./e2e/host-control-launcher.mts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -88,18 +88,6 @@ function readEnvironmentMetadata(launcherName) {
       console.warn(`Failed to read installed Electron version: ${detail}`);
     }
   }
-  let pythonVersion = null;
-  const pythonBin =
-    process.env.LOOM_PYTHON_HOST_BIN || resolve(repoRoot, "apps/python-host/.venv/bin/python");
-  if (existsSync(pythonBin)) {
-    try {
-      pythonVersion = execFileSync(pythonBin, ["--version"], { encoding: "utf8" }).trim();
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      console.warn(`Failed to query Python version from ${pythonBin}: ${detail}`);
-      pythonVersion = null;
-    }
-  }
   let osProductVersion = os.release();
   if (process.platform === "darwin") {
     try {
@@ -128,7 +116,6 @@ function readEnvironmentMetadata(launcherName) {
       totalMemoryGiB: Math.round((os.totalmem() / 1024 ** 3) * 100) / 100,
       nodeVersion: process.version,
       electronVersion,
-      pythonVersion,
     },
   };
 }
@@ -359,20 +346,23 @@ async function runInstallerBuildIfRequested(buildInstaller, appVersion) {
   }
 
   const bundleDirName = process.platform === "darwin" ? "dist-bundle-mac" : "dist-bundle-linux";
-  const hostBundlePath = join(repoRoot, "apps/python-host", bundleDirName);
+  const hostBundlePath = join(repoRoot, "apps/node-host", bundleDirName);
   const hostBundleBytes = await directorySizeBytes(hostBundlePath);
 
   return {
     builtInRun: buildInstaller,
-    pythonHostBundle: hostBundleBytes === null
+    localHostBundle: hostBundleBytes === null
       ? null
-      : { path: `apps/python-host/${bundleDirName}`, bytes: hostBundleBytes, mib: bytesToMiB(hostBundleBytes) },
+      : { path: `apps/node-host/${bundleDirName}`, bytes: hostBundleBytes, mib: bytesToMiB(hostBundleBytes) },
     artifacts: artifacts.sort((left, right) => left.name.localeCompare(right.name)),
   };
 }
 
 const args = parseBenchArgs(process.argv.slice(2));
-const launcher = resolveHostLauncher(args.launcher);
+if (args.launcher && args.launcher !== "node") {
+  throw new Error("Only the Node Host launcher is supported: " + args.launcher);
+}
+const launcher = resolveNodeHostLauncher();
 const { environment, appVersion } = readEnvironmentMetadata(launcher.name);
 const coldReadinessMs = await measureColdReadiness(launcher, args.coldRuns);
 const workload = await measureWorkloadAndMemory(launcher, args);

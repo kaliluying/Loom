@@ -48,9 +48,9 @@ const [
   readStoreModule("slices/events-slice.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),
   read("../electron/main/builtin-commands.ts"),
-  read("../electron/main/python-host-client.ts"),
+  read("../electron/main/local-host-client.ts"),
   readHostSourceSync(),
-  read("../electron/main/python-host-agent.ts"),
+  read("../electron/main/local-host-agent.ts"),
   readHostSourceSync(),
   readTranscriptSource(),
   read("../src/components/ContextUsageInspector.tsx"),
@@ -136,7 +136,7 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
     runtime,
     /messages: \[\s*\.\.\.context\.messages,\s*\{\s*role: "system",\s*content: "",\s*sections: \{ \[CONTEXT_BUDGET_SECTION\]: reminder \}/,
   );
-  assert.match(hostPermissions, /def append_compaction\(/);
+  assert.match(hostPermissions, /appendHistoryCompaction\(/);
 });
 
 test("a delegate gets the session's turn-boundary budget protection (ADR 0299)", () => {
@@ -188,8 +188,8 @@ test("every checkpoint is durable, not just the newest one", () => {
   // One transcript row per compaction needs the whole chain to survive a
   // restart, a rewrite, and a fork.
   assert.match(types, /compactions\?: ContextCompactionRecord\[\]/);
-  assert.match(hostTranscripts, /def append_compaction\(/);
-  assert.match(hostTranscripts, /def list_compactions\(/);
+  assert.match(hostTranscripts, /registerHistoryCompactionModule/);
+  assert.match(hostTranscripts, /session_compactions/);
   assert.match(hostTranscripts, /CREATE TABLE IF NOT EXISTS session_compactions/);
   assert.match(hostSessions, /compactions\?: ContextCompactionRecord\[\]/);
   assert.match(hostSessions, /compaction: compactions\.at\(-1\)/);

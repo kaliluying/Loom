@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,8 +15,6 @@ const definition = protoLoader.loadSync(protoPath, {
   keepCase: false, longs: Number, enums: String, defaults: true, oneofs: true,
 });
 const HostControl = grpc.loadPackageDefinition(definition).agent_host.v1.HostControl;
-const pythonBin = join(repoRoot, "apps/python-host/.venv/bin/python");
-const pythonHostDir = join(repoRoot, "apps/python-host");
 const rpc = (client, method, request, metadata) => new Promise((resolveCall, rejectCall) => {
   client[method](request, metadata, { deadline: new Date(Date.now() + 5_000) }, (error, result) => {
     if (error) rejectCall(error);
@@ -25,8 +22,8 @@ const rpc = (client, method, request, metadata) => new Promise((resolveCall, rej
   });
 });
 
-test("Python Host matches the Node Plan/Goal contract and restart fence", async () => {
-  const root = mkdtempSync(join(tmpdir(), "python-plan-contract-"));
+test("Node Host preserves the Plan/Goal contract and restart fence", async () => {
+  const root = mkdtempSync(join(tmpdir(), "node-plan-contract-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { mode: 0o700 });
   const token = randomBytes(32).toString("hex");
@@ -34,23 +31,15 @@ test("Python Host matches the Node Plan/Goal contract and restart fence", async 
   metadata.add("x-pi-host-token", token);
   const socketPath = join(root, "host.sock");
   const dbPath = join(root, "host.sqlite");
-  let child;
+  let host;
   let client;
-  let closed;
   const start = async () => {
-    child = spawn(pythonBin, ["-m", "pi_host.server", "--socket", socketPath, "--db", dbPath], {
-      cwd: pythonHostDir, stdio: ["pipe", "ignore", "ignore"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8" },
-    });
-    closed = new Promise((resolveClose) => child.once("close", resolveClose));
-    child.stdin.end(token + "\n");
+    host = await startNodeHostServer({ socketPath, dbPath, authToken: token, protoPath });
     client = new HostControl("unix://" + socketPath, grpc.credentials.createInsecure());
-    await new Promise((resolveReady, rejectReady) => client.waitForReady(Date.now() + 5_000, (error) => error ? rejectReady(error) : resolveReady()));
   };
   const restart = async () => {
     client.close();
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-    await closed;
+    await host.stop();
     await start();
   };
   const begin = (sessionId) => rpc(client, "BeginTurn", { sessionId, runtimeGeneration: 1, owner: "electron-main" }, metadata);
@@ -61,7 +50,7 @@ test("Python Host matches the Node Plan/Goal contract and restart fence", async 
   }, metadata);
   try {
     await start();
-    const session = await rpc(client, "CreateSession", { projectRoot: workspace, title: "Python Goal parity" }, metadata);
+    const session = await rpc(client, "CreateSession", { projectRoot: workspace, title: "Node Goal contract" }, metadata);
     const enterTurn = await begin(session.id);
     await rpc(client, "EnterPlan", {
       sessionId: session.id, turnId: enterTurn.turnId, toolCallId: "goal-entry", kind: "goal",
@@ -94,8 +83,7 @@ test("Python Host matches the Node Plan/Goal contract and restart fence", async 
     assert.equal((await rpc(client, "GetPendingPlans", { sessionId: session.id }, metadata)).state, "inactive");
   } finally {
     client?.close();
-    if (child?.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-    if (closed && child?.exitCode === null && child.signalCode === null) await closed;
+    await host?.stop();
     rmSync(root, { recursive: true, force: true });
   }
 });

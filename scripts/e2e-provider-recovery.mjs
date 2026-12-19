@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
-import { resolvePythonHostExecutable } from "./e2e/host.mjs";
+import { resolveLocalHostExecutable } from "./e2e/host.mjs";
 import { verifyProviderRecovery } from "./e2e/provider-recovery-assertions.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -135,7 +135,6 @@ const { appDir, electronBinary } = resolveElectronBinary(root);
 const env = {
   ...process.env,
   LOOM_DATA_DIR: join(artifacts, "data"),
-  LOOM_PYTHON_HOST_BIN: resolvePythonHostExecutable(),
   ELECTRON_RENDERER_URL: "",
   LOOM_START_MAXIMIZED: "0",
 };

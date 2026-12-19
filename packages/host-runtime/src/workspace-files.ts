@@ -4,7 +4,7 @@ import type { FsEntry, FsImageDataUrlResult, FsReadResult } from "@loom/shared";
 
 /**
  * Read-only workspace file access for the work panel files tab
- * (ADR 0019). User-initiated UI browsing bypasses Python Host tool
+ * (ADR 0019). User-initiated UI browsing bypasses Local Host tool
  * permissions on purpose, but stays inside the workspace root and honors
  * the default ignore subset of 15-workspace-ignore-rules.
  */

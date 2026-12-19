@@ -6,7 +6,7 @@
 			"asAny": 0,
 			"reason": "one host instance answers as ProjectGroupHost too; the interfaces overlap only in the members this channel uses."
 		},
-		"apps/desktop/electron/main/python-host-client.ts": {
+		"apps/desktop/electron/main/local-host-client.ts": {
 			"asUnknownAs": 2,
 			"asAny": 0,
 			"reason": "grpc.loadPackageDefinition returns a namespace keyed at runtime by the .proto; the HostStub shape is asserted against that file, not declared by @grpc/grpc-js."
@@ -14,7 +14,7 @@
 		"apps/desktop/electron/main/runtime/host.ts": {
 			"asUnknownAs": 2,
 			"asAny": 0,
-			"reason": "the Python host bridge implements HostProcess structurally and is wired at startup; the two cannot share a nominal type without the bridge importing main-process internals."
+			"reason": "the Local Host bridge implements HostProcess structurally and is wired at startup; the two cannot share a nominal type without the bridge importing main-process internals."
 		},
 		"apps/desktop/electron/main/services/desktop-services.ts": {
 			"asUnknownAs": 1,
@@ -278,11 +278,6 @@
 		},
 		"scripts/e2e/composer-paste.tsx": {
 			"asUnknownAs": 2,
-			"asAny": 0,
-			"reason": "E2E harness drives the real renderer code with a partial app or session state built by the script."
-		},
-		"scripts/e2e/python-read-turn.tsx": {
-			"asUnknownAs": 1,
 			"asAny": 0,
 			"reason": "E2E harness drives the real renderer code with a partial app or session state built by the script."
 		}

@@ -35,7 +35,8 @@ const pageSrc = readPluginsSourceSync();
 const protocolSrc = readFileSync(join(repoRoot, "packages/shared/src/protocol.ts"), "utf8");
 const marketIpcSrc = readMainModuleSync("ipc/market-ipc.ts");
 const catalogSliceSrc = readStoreModuleSync("slices/catalog-slice.ts");
-const hostPluginSrc = readFileSync(join(repoRoot, "apps/python-host/pi_host/plugins.py"), "utf8");
+const hostPluginSrc = readFileSync(join(repoRoot, "apps/node-host/src/plugin-market.ts"), "utf8");
+const hostManifestSrc = readFileSync(join(repoRoot, "apps/node-host/src/plugin-manifest.ts"), "utf8");
 
 test("plugin runtime exposes gated high-risk host APIs", () => {
   for (const token of [
@@ -109,7 +110,7 @@ test("the plugins page shows the file scope behind a file permission", () => {
   assert.match(pageSrc, /t\("plugins\.legacyFsDowngraded"\)/);
   // The scope reaches the renderer from the registry, not from a second read
   // of the manifest, so an old record simply has no scope to show.
-  assert.match(hostPluginSrc, /"fs": manifest\.get\("fs"\)/);
+  assert.match(hostManifestSrc, /fs: manifest\.fs \?\? null/);
   for (const catalog of Object.values(catalogs)) {
     assert.equal(typeof catalog.plugins.legacyFsDowngraded, "string");
     assert.equal(typeof catalog.plugins.fsMode.delete, "string");
@@ -199,7 +200,7 @@ test("marketplace blocks install for a version with no published package", () =>
   assert.match(pageSrc, /t\("plugins\.packagePending"\)/);
   assert.match(pageSrc, /t\("plugins\.packagePendingHint", \{/);
 
-  assert.match(hostPluginSrc, /installable = bool\([\s\S]*?_package_url_allowed\(url, self\._catalog_url\(\)\)/);
+  assert.match(hostPluginSrc, /installable = Boolean\([\s\S]*?allowed\(new URL\(latest\.url\), this\.source\(\)\)/);
   for (const catalog of Object.values(catalogs)) {
     assert.equal(typeof catalog.plugins.packagePending, "string");
     assert.equal(typeof catalog.plugins.packagePendingHint, "string");
@@ -211,20 +212,19 @@ test("marketplace blocks install for a version with no published package", () =>
 // download boundary is what keeps a catalog entry from aiming a request
 // anywhere it likes.
 test("marketplace package downloads stay inside the host allowlist", () => {
-  assert.match(hostPluginSrc, /PACKAGE_HOST_ALLOWLIST = \("github\.com", "githubusercontent\.com", "cnb\.cool"\)/);
-  assert.match(hostPluginSrc, /def _package_url_allowed\(url: str, catalog_url: str\)/);
-  assert.match(hostPluginSrc, /class _PackageRedirect/);
-  assert.match(hostPluginSrc, /if not _package_url_allowed\(resolved, self\.catalog_url\)/);
-  assert.match(hostPluginSrc, /if not _package_url_allowed\(url, catalog_url\)/);
-  assert.match(hostPluginSrc, /parsed\.username or parsed\.password/);
+  assert.match(hostPluginSrc, /const PACKAGE_HOST_ALLOWLIST = \["github\.com", "githubusercontent\.com", "cnb\.cool"\]/);
+  assert.match(hostPluginSrc, /function allowed\(url: URL, catalog: URL\)/);
+  assert.match(hostPluginSrc, /if \(url\.username || url\.password\) return false/);
+  assert.match(hostPluginSrc, /if \(!allowed\(url, catalog\)\) throw/);
+  assert.match(hostPluginSrc, /if \(!allowed\(url, catalog\)\) throw new PluginStoreError/);
 });
 
 // A withdrawn version is a distribution signal, not permission to disable
 // software somebody is relying on.
 test("a withdrawn version is never offered and never silently disabled", () => {
-  assert.match(hostPluginSrc, /not version\.get\("yanked"\)/);
+  assert.match(hostPluginSrc, /filter\(\(v\) => !v\.yanked\)/);
   assert.match(hostPluginSrc, /PLUGIN_MARKET_YANKED/);
-  assert.match(hostPluginSrc, /"yanked": bool\(entry\.get\("versions"\)\) and not versions/);
+  assert.match(hostPluginSrc, /yanked: Boolean\(entry\.versions\?\.length && !versions\.length\)/);
 
   assert.match(pageSrc, /function versionWithdrawn\(/);
   assert.match(pageSrc, /const detailWithdrawn = versionWithdrawn\(activeVersion\)/);
@@ -239,8 +239,8 @@ test("a withdrawn version is never offered and never silently disabled", () => {
 // The verified shield is a claim about a publisher, so it must come from the
 // center rather than from text a publisher can write.
 test("verified trust is not something a catalog entry can grant itself", () => {
-  assert.match(hostPluginSrc, /def _resolved_trust\(entry: dict\[str, Any\], catalog_url: str\)/);
-  assert.match(hostPluginSrc, /return "verified" if catalog_url == OFFICIAL_CATALOG_URL else "community"/);
+  assert.match(hostPluginSrc, /const verified = declaredTrust === "verified" && this\.source\(\)\.href === "https:\/\/plugins\.aiuo\.net\/catalog\.json"/);
+  assert.match(hostPluginSrc, /trust: verified \? "verified" : declaredTrust === "community" \? "community" : "unknown"/);
 
   assert.match(pageSrc, /function showsVerifiedBadge\(/);
   assert.match(pageSrc, /\{showsVerifiedBadge\(item\) \?/);

@@ -160,7 +160,7 @@ function decryptGcmBlob(key: Buffer, blob: Buffer): string {
   return UTF8_DECODER.decode(Buffer.concat([decipher.update(ciphertext), decipher.final()]));
 }
 
-/** Encrypted file-based secret store byte-for-byte compatible with Python Host's `SecretStore`. */
+/** Encrypted file-based secret store byte-for-byte compatible with legacy Host's `SecretStore`. */
 export class NodeSecretStore {
   readonly dir: string;
   private readonly keyPath: string;
