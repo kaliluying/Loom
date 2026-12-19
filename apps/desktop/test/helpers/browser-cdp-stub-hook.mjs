@@ -11,7 +11,7 @@ import { resolve as resolveTypeScriptSibling } from "./ts-import-hooks.mjs";
 const stub = new URL("./browser-cdp-stub.mjs", import.meta.url).href;
 
 export async function resolve(specifier, context, next) {
-  if (specifier === "./browser-cdp") {
+  if (specifier === "./browser-cdp" || specifier === "./browser-cdp.ts") {
     return next(stub, { ...context, parentURL: undefined });
   }
   return resolveTypeScriptSibling(specifier, context, next);

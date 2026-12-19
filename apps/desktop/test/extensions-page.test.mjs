@@ -200,7 +200,8 @@ test("MCP management reuses the modal and validates its locked id and transport 
 
 test("project records shadow global records before disabled records are filtered", () => {
   assert.match(hostCapabilitySources, /merged\[record\["name"\]\.lower\(\)\] = record/);
-  assert.match(hostCapabilitySources, /item for item in merged\.values\(\) if item\["enabled"\]/);
+  assert.match(hostCapabilitySources, /item for item in merged\.values\(\) if _is_active_in_project\(item, project\)/);
+  assert.match(hostCapabilitySources, /def _is_active_in_project[\s\S]*?if not item\.get\("enabled"\):\s+return False/);
 });
 
 test("subagents are global-only and use the agents root", () => {

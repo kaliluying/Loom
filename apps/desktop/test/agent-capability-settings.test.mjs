@@ -327,7 +327,7 @@ test("capability state stays outside capability files and active merge shadows d
   assert.match(host, /Path\.home\(\) \/ "\.agents"/);
   assert.match(host, /_capability_root\(level, project, "skills"\)/);
   assert.match(host, /merged\[record\["name"\]\.lower\(\)\] = record/);
-  assert.match(host, /if record\["enabled"\]/);
+  assert.match(host, /if not item\.get\("enabled"\)/);
 });
 
 test("all capability paths are agents roots, not legacy capability directories", () => {
@@ -398,7 +398,8 @@ test("a capability can be moved between the global and a project level", () => {
   assert.match(host, /if method == "mcp\.transfer":/);
   assert.match(host, /if method == "skills\.transfer":/);
   assert.match(host, /UPDATE mcp_servers SET id = \?, label = \?, level = \?, project_path = \?/);
-  assert.match(host, /shutil\.move\(str\(old\.parent if old\.name\.lower\(\) == "skill\.md"/);
+  assert.match(host, /source = old\.parent if old\.name\.lower\(\) == "skill\.md"/);
+  assert.match(host, /shutil\.move\(str\(source\), destination\)/);
 });
 
 test("the move action offers a level only when there is a destination", () => {
