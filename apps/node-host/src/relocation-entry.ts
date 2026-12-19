@@ -6,7 +6,10 @@ if (!source || !destination || extra !== undefined) {
   process.exit(2);
 }
 
-relocateStorage(source, destination).catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
-});
+void relocateStorage(source, destination).then(
+  () => process.exit(0),
+  (error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  },
+);

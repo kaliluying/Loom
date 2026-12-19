@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -12,6 +12,8 @@ import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
 const root = repositoryRoot();
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
 const scratch = await realpath(await mkdtemp(join(tmpdir(), "pi-storage-bootstrap-")));
+await copyFile(join(root, "apps/desktop/out/main/node-host-relocation.js"), join(scratch, "node-host-relocation.js"));
+await cp(join(root, "apps/desktop/out/main/chunks"), join(scratch, "chunks"), { recursive: true });
 const anchor = join(scratch, "old-browser");
 const data = join(scratch, "old-data");
 const target = join(scratch, "destination");
