@@ -89,7 +89,7 @@
 
 > ADR 0347 退役了冻结基线中的 Rust Host 实现。当前支持的 macOS/Linux 桌面版
 > 默认由 Python Host 担任本地 Host 与 SQLite 所有者；ADR 0349 则引入可选启用的
-> Node.js Local Host（`apps/node-host`，`PI_LOCAL_HOST=node`，运行于独立
+> Node.js Local Host（`apps/node-host`，`LOOM_HOST_LAUNCHER=node`，运行于独立
 > Electron `utilityProcess`），复用同一 gRPC v1 与 SQLite v21 契约。ADR 0348
 > 已停止 Rust Host 数据导入：当前程序忽略数据根目录下的 `pi.sqlite` 和旧转录，
 > 只打开 `python-host/host.sqlite`，并把已有 Python schema 原地升级到 v21。旧

@@ -75,6 +75,19 @@ export function currentNetworkProxy(): NetworkProxySettings {
   return applied;
 }
 
+export async function resolveNetworkProxyForHost(): Promise<{
+  settings: NetworkProxySettings;
+  systemProxyRelayUrl?: string;
+}> {
+  const settings = currentNetworkProxy();
+  return {
+    settings,
+    ...(settings.mode === "system"
+      ? { systemProxyRelayUrl: await ensureSystemProxyRelay() }
+      : {}),
+  };
+}
+
 export async function applyNetworkProxy(
   settings: unknown,
 ): Promise<NetworkProxySettings> {

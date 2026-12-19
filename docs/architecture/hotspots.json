@@ -17,7 +17,7 @@
     "apps/desktop/src/components/workpanel/WorkPanel.tsx": 1183,
     "apps/desktop/src/features/app/useAppShellRuntime.tsx": 1126,
     "apps/desktop/src/lib/api.ts": 1807,
-    "apps/python-host/pi_host/server.py": 2495,
+    "apps/python-host/pi_host/server.py": 2494,
     "packages/agent-host/src/agent-host.ts": 1547,
     "packages/agent-runtime/src/extensions/runner.ts": 1014,
     "packages/agent-runtime/src/native-pi-session.ts": 1508,

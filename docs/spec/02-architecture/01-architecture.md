@@ -4,7 +4,7 @@
 
 The following diagram describes normal desktop startup. Python Host is the
 default local privileged Host implementation shipped by the desktop, with an
-opt-in Node Local Host (`apps/node-host`, `PI_LOCAL_HOST=node`) running in a
+opt-in Node Local Host (`apps/node-host`, `LOOM_HOST_LAUNCHER=node`) running in a
 dedicated Electron `utilityProcess` over the same gRPC v1 and SQLite v21
 boundary (ADR 0349).
 

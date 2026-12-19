@@ -10,12 +10,11 @@
       "ticket": "14"
     },
     "AdmitBrowserAction": {
-      "status": "gap",
-      "targetTicket": "20",
-      "reason": "Browser action admission parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-browser.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "AdmitMcpTool": {
       "status": "covered",
@@ -25,12 +24,11 @@
       "ticket": "21"
     },
     "AdmitPluginTool": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "Plugin tool admission parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "AppendCompaction": {
       "status": "covered",
@@ -40,20 +38,18 @@
       "ticket": "12"
     },
     "AppendMessage": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "Incremental message append parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-continue-context.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "ArchiveSession": {
-      "status": "gap",
-      "targetTicket": "04",
-      "reason": "Session archive lifecycle parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-session-organization.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "BeginTask": {
       "status": "covered",
@@ -72,12 +68,11 @@
       "ticket": "01"
     },
     "CacheProviderModels": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider model cache write parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "CancelTurn": {
       "status": "covered",
@@ -95,9 +90,11 @@
       "ticket": "14"
     },
     "ClearNotifications": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Notification clear parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "CommitTaskResult": {
       "status": "covered",
@@ -122,12 +119,11 @@
       "ticket": "01"
     },
     "CreateProvider": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider creation parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "CreateScheduledTask": {
       "status": "covered",
@@ -147,9 +143,11 @@
       "ticket": "01"
     },
     "DeleteCredential": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted credential deletion parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "DeleteMcpServer": {
       "status": "covered",
@@ -159,12 +157,11 @@
       "ticket": "21"
     },
     "DeleteProvider": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider deletion parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "DeleteScheduledTask": {
       "status": "covered",
@@ -174,22 +171,25 @@
       "ticket": "15"
     },
     "DeleteSecret": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted secret delete parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "DeleteSession": {
-      "status": "gap",
-      "targetTicket": "04",
-      "reason": "Session deletion scope parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-session-organization.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "DeleteState": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Namespaced key/value state delete parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "EnqueueTurn": {
       "status": "covered",
@@ -215,12 +215,11 @@
       "notes": "Covers explicit UNIMPLEMENTED rejection on unsupported desktop methods; per-method behavior is tracked in desktopRpcMethods."
     },
     "ExecuteNetworkRequest": {
-      "status": "gap",
-      "targetTicket": "20",
-      "reason": "Host-mediated network request & SSRF/header policy parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-network-credentials.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "ExecuteTool": {
       "status": "covered",
@@ -247,9 +246,11 @@
       "ticket": "15"
     },
     "GetCredential": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted credential read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "GetDueScheduledTasks": {
       "status": "covered",
@@ -273,12 +274,11 @@
       "ticket": "14"
     },
     "GetProjectGroupContext": {
-      "status": "gap",
-      "targetTicket": "05",
-      "reason": "ProjectGroupContext resolution parity not yet exercised against live Host",
-      "existingPriorArt": [
-        "apps/desktop/test/python-project-group-wire.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "GetProjectGroupInstructions": {
       "status": "covered",
@@ -295,17 +295,18 @@
       "ticket": "01"
     },
     "GetProvider": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider lookup parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "GetSecret": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted secret retrieval parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "GetSession": {
       "status": "covered",
@@ -318,9 +319,11 @@
       "ticket": "01"
     },
     "GetSettings": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Settings read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "GetSnapshot": {
       "status": "covered",
@@ -332,9 +335,11 @@
       "ticket": "01"
     },
     "GetState": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Namespaced key/value state read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "GetTask": {
       "status": "covered",
@@ -368,9 +373,11 @@
       "ticket": "01"
     },
     "HasSecret": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted secret existence check parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "Health": {
       "status": "covered",
@@ -381,9 +388,11 @@
       "ticket": "01"
     },
     "ListCredentials": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted credential list parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "ListMcpServers": {
       "status": "covered",
@@ -393,9 +402,11 @@
       "ticket": "21"
     },
     "ListNotifications": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Notification list parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "ListProjectGroups": {
       "status": "covered",
@@ -405,20 +416,18 @@
       "ticket": "01"
     },
     "ListProviderModels": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Cached provider models read parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "ListProviders": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider listing parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "ListQueuedPlanExecutions": {
       "status": "covered",
@@ -450,22 +459,25 @@
       "ticket": "01"
     },
     "MarkAllNotificationsRead": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Notification mark-all-read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "MarkNotificationRead": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Notification mark-read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "MoveSessionProject": {
-      "status": "gap",
-      "targetTicket": "04",
-      "reason": "Session project move parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-session-organization.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "QueueList": {
       "status": "covered",
@@ -524,22 +536,25 @@
       "ticket": "16"
     },
     "RecordUsage": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "Usage deduplication RPC parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "RecoverInflightMessages": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "Startup inflight message recovery RPC parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "RenameProjectGroup": {
-      "status": "gap",
-      "targetTicket": "05",
-      "reason": "Explicit RenameProjectGroup RPC parity not yet exercised against live Host",
-      "existingPriorArt": [
-        "apps/desktop/test/python-project-group-wire.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "RenameSession": {
       "status": "covered",
@@ -563,9 +578,11 @@
       "ticket": "10"
     },
     "ReorderProviders": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider display reordering parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "ReplaceProjectGroupSessionRoots": {
       "status": "covered",
@@ -575,13 +592,11 @@
       "ticket": "01"
     },
     "ResolveCredential": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Scoped credential resolution parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-mcp.test.mjs",
-        "apps/desktop/test/python-host-plugin.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "ResolvePlan": {
       "status": "covered",
@@ -591,20 +606,18 @@
       "ticket": "14"
     },
     "ResolveProviderSecret": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider secret resolution parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "RestoreSession": {
-      "status": "gap",
-      "targetTicket": "04",
-      "reason": "Session restore lifecycle parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-session-organization.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "RevokeCapability": {
       "status": "covered",
@@ -621,25 +634,25 @@
       "ticket": "15"
     },
     "SaveInflightMessage": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "Inflight message staging RPC parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "SearchSessions": {
-      "status": "gap",
-      "targetTicket": "04",
-      "reason": "Session content search parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-session-organization.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23"
     },
     "SetCredential": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted credential write parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-network-credentials.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "SetMcpServer": {
       "status": "covered",
@@ -663,22 +676,25 @@
       "ticket": "01"
     },
     "SetProviderSecret": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider secret storage parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "SetSecret": {
-      "status": "gap",
-      "targetTicket": "07",
-      "reason": "Encrypted secret write parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "SetSettings": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Settings write parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "StartNextTurn": {
       "status": "covered",
@@ -704,17 +720,19 @@
       "ticket": "01"
     },
     "SubscribeNotifications": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Live notification stream parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.mts"
+      ],
+      "ticket": "23",
+      "notes": "Opens the authenticated live stream and verifies cancellation; no public RPC emits transport notifications."
     },
     "SyncPluginProviders": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Plugin-contributed provider sync parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "UpdateProjectGroup": {
       "status": "covered",
@@ -724,12 +742,11 @@
       "ticket": "01"
     },
     "UpdateProvider": {
-      "status": "gap",
-      "targetTicket": "08",
-      "reason": "Provider update parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-provider-secret.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "UpdateScheduledTask": {
       "status": "covered",
@@ -739,166 +756,174 @@
       "ticket": "15"
     },
     "UpdateState": {
-      "status": "gap",
-      "targetTicket": "06",
-      "reason": "Namespaced key/value state update parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "scripts/e2e/host-control-parity.test.mjs"
+      ],
+      "ticket": "23"
     }
   },
   "desktopRpcMethods": {
     "agents.active": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.active parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.create": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.create parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.disabledBuiltins": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.disabledBuiltins parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.list": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.list parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.read": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.remove": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.remove parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.setBuiltinEnabled": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.setBuiltinEnabled parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.setEnabled": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.setEnabled parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.setScope": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.setScope parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "agents.update": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "agents.update parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "backgroundTasks.list": {
-      "status": "gap",
-      "targetTicket": "18",
-      "reason": "backgroundTasks.list background shell task parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/desktop-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "backgroundTasks.output": {
-      "status": "gap",
-      "targetTicket": "18",
-      "reason": "backgroundTasks.output background shell task parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/desktop-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "backgroundTasks.stop": {
-      "status": "gap",
-      "targetTicket": "18",
-      "reason": "backgroundTasks.stop background shell task parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/desktop-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "market.applyUpdates": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.applyUpdates parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.cancelInstall": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.cancelInstall parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.checkUpdates": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.checkUpdates parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.getDetail": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.getDetail parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.install": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.install parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.refresh": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.refresh parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.reviewSummaries": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.reviewSummaries parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.reviewTickers": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.reviewTickers parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.reviews": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.reviews parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "market.search": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "market.search parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-market.test.mjs"
+      ],
+      "ticket": "22"
     },
     "mcp.transfer": {
       "status": "covered",
@@ -917,114 +942,96 @@
       "reason": "Reachable through PythonHostBridge.call but intentionally unimplemented in Python Host (returns UNIMPLEMENTED)."
     },
     "permissions.resolve": {
-      "status": "gap",
-      "targetTicket": "16",
-      "reason": "Legacy desktop permission resolution RPC parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/desktop-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "plugins.disable": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.disable parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.enable": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.enable parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.installFromPackage": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.installFromPackage parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.installFromPath": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.installFromPath parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.list": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.list parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.loadDev": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.loadDev parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.setAutoUpdate": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.setAutoUpdate parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.setLocale": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.setLocale parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.setScope": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.setScope parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "plugins.uninstall": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "plugins.uninstall parity not yet in HostControl baseline scenarios",
-      "existingPriorArt": [
-        "apps/desktop/test/python-host-plugin.test.mjs",
-        "apps/desktop/test/python-host-plugin-lifecycle.test.mjs"
-      ]
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/plugin-store.test.mjs"
+      ],
+      "ticket": "22"
     },
     "project.memory.get": {
-      "status": "gap",
-      "targetTicket": "05",
-      "reason": "project.memory.get parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "project.memory.set": {
-      "status": "gap",
-      "targetTicket": "05",
-      "reason": "project.memory.set parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "projects.remove": {
-      "status": "gap",
-      "targetTicket": "05",
-      "reason": "projects.remove parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "review.rollback": {
       "status": "covered",
@@ -1034,9 +1041,9 @@
       "ticket": "19"
     },
     "scheduled.import": {
-      "status": "gap",
-      "targetTicket": "15",
-      "reason": "Legacy scheduled task import parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "search.context": {
       "status": "covered",
@@ -1053,29 +1060,29 @@
       "ticket": "12"
     },
     "session.beginTurn": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "session.beginTurn parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.collaboration.bind": {
-      "status": "gap",
-      "targetTicket": "13",
-      "reason": "No direct dual-Host scenario for this collaboration method"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.collaboration.cancel": {
-      "status": "gap",
-      "targetTicket": "13",
-      "reason": "No direct dual-Host scenario for this collaboration method"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.collaboration.fail": {
-      "status": "gap",
-      "targetTicket": "13",
-      "reason": "No direct dual-Host scenario for this collaboration method"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.collaboration.list": {
-      "status": "gap",
-      "targetTicket": "13",
-      "reason": "No direct dual-Host scenario for this collaboration method"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.collaboration.message": {
       "status": "covered",
@@ -1120,14 +1127,14 @@
       "ticket": "13"
     },
     "session.collaboration.status": {
-      "status": "gap",
-      "targetTicket": "13",
-      "reason": "No direct dual-Host scenario for this collaboration method"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.configure": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "session.configure parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.deleteMessage": {
       "status": "covered",
@@ -1137,14 +1144,14 @@
       "ticket": "12"
     },
     "session.deriveTitle": {
-      "status": "gap",
-      "targetTicket": "12",
-      "reason": "session.deriveTitle transcript/revision/search parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.endTurn": {
-      "status": "gap",
-      "targetTicket": "09",
-      "reason": "session.endTurn parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.fork": {
       "status": "covered",
@@ -1175,14 +1182,14 @@
       "ticket": "12"
     },
     "session.retractPendingPrompt": {
-      "status": "gap",
-      "targetTicket": "11",
-      "reason": "session.retractPendingPrompt pending prompt retraction parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.saveActiveRevision": {
-      "status": "gap",
-      "targetTicket": "12",
-      "reason": "session.saveActiveRevision transcript/revision/search parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "session.saveRevision": {
       "status": "covered",
@@ -1199,64 +1206,88 @@
       "ticket": "12"
     },
     "skills.active": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.active parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.create": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.create parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.disabledBuiltins": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.disabledBuiltins parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.import": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.import parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.list": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.list parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.read": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.read parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.remove": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.remove parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.setBuiltinEnabled": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.setBuiltinEnabled parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.setEnabled": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.setEnabled parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.setScope": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.setScope parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.transfer": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.transfer parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "skills.update": {
-      "status": "gap",
-      "targetTicket": "22",
-      "reason": "skills.update parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/capability-documents.test.mjs"
+      ],
+      "ticket": "22"
     },
     "stats.getTokenUsageHistory": {
       "status": "covered",
@@ -1266,69 +1297,73 @@
       "ticket": "12"
     },
     "todos.get": {
-      "status": "gap",
-      "targetTicket": "14",
-      "reason": "todos.get artifact/todo state parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/desktop-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "visualizations.readFragment": {
-      "status": "gap",
-      "targetTicket": "14",
-      "reason": "visualizations.readFragment artifact/todo state parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": [
+        "apps/node-host/test/desktop-parity.test.mjs"
+      ],
+      "ticket": "23"
     },
     "worktree.behind": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.behind parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.behindAll": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.behindAll parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.location": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.location parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.merge": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.merge parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.pendingWork": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.pendingWork parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.preview": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.preview parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.probe": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.probe parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.setupCommand.get": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.setupCommand.get parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.setupCommand.set": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.setupCommand.set parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.setupLog": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.setupLog parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     },
     "worktree.sync": {
-      "status": "gap",
-      "targetTicket": "19",
-      "reason": "worktree.sync parity not yet in HostControl baseline scenarios"
+      "status": "covered",
+      "scenarios": ["scripts/e2e/host-control-parity.mts"],
+      "ticket": "23"
     }
   }
 }

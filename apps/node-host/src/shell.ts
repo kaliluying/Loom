@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
+import { startBackgroundTask } from "./background-tasks.js";
 import { InvalidArgumentError, PermissionDeniedError } from "./errors.js";
 import { parseStrictJson, type JsonRecord } from "./json.js";
 import type { HostControlModule, UnaryRpcContext } from "./rpc-registry.js";
@@ -14,7 +15,7 @@ const MAX_TIMEOUT_MS = 6 * 60 * 60 * 1_000;
 const MAX_OUTPUT_BYTES = 96 * 1024;
 const MAX_COMMAND_BYTES = 256 * 1024;
 const TERMINATION_GRACE_MS = 1_000;
-type ShellArgs = { command: string; commandShellId: string; timeoutMs: number };
+type ShellArgs = { command: string; commandShellId: string; timeoutMs: number; runInBackground: boolean };
 type ToolContent = { kind: string; text: string; json: string };
 
 function hash(value: string): string { return createHash("sha256").update(value, "utf8").digest("hex"); }
@@ -31,7 +32,12 @@ function parseArgs(raw: string): ShellArgs {
   if (commandShellId !== "bash") throw new InvalidArgumentError("unknown command shell id '" + commandShellId + "'");
   const rawTimeout = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (typeof rawTimeout !== "number" || !Number.isInteger(rawTimeout) || rawTimeout < MIN_TIMEOUT_MS || rawTimeout > MAX_TIMEOUT_MS) throw new InvalidArgumentError("timeoutMs is outside the supported range");
-  return { command, commandShellId, timeoutMs: rawTimeout };
+  return {
+    command,
+    commandShellId,
+    timeoutMs: rawTimeout,
+    runInBackground: args.runInBackground === true || args.run_in_background === true,
+  };
 }
 
 function sessionRoot(store: NodeHostStore, sessionId: string): string {
@@ -134,6 +140,35 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
   });
   if ("leaseError" in reservation) throw reservation.leaseError;
   if (reservation.__cached === true || reservation.status !== "unknown_outcome") return reservation;
+  if (args.runInBackground) {
+    const started = startBackgroundTask(store, sessionId, args.command, args.commandShellId);
+    const resultHash = hash(JSON.stringify(started));
+    return store.withImmediateTransaction(() => {
+      const revision = store.appendEvent("tool.succeeded", sessionId, {
+        toolCallId,
+        toolName,
+        status: "succeeded",
+        resultHash,
+        backgroundTaskId: started.backgroundTaskId,
+      });
+      const result = {
+        status: "succeeded",
+        content: [{ kind: "text", text: "Background command started.", json: "" }],
+        truncated: false,
+        eventRevision: revision,
+        resultHash,
+        errorCode: "",
+        ...started,
+        exitCode: null,
+        stdout: "",
+        stderr: "",
+      };
+      store.db
+        .prepare("UPDATE idempotency SET result_json = ? WHERE session_id = ? AND idempotency_key = ?")
+        .run(JSON.stringify(result), sessionId, idempotencyKey);
+      return result;
+    });
+  }
   const outcome = await executeProcess(root, args, context?.signal);
   if (context?.signal?.aborted) return reservation;
   const resultHash = hash(JSON.stringify(outcome));

@@ -18,6 +18,10 @@
       "types": "./dist/socks5.d.ts",
       "import": "./dist/socks5.js"
     },
+    "./node-proxy": {
+      "types": "./dist/node-proxy.d.ts",
+      "import": "./dist/node-proxy.js"
+    },
     "./system-proxy-relay": {
       "types": "./dist/system-proxy-relay.d.ts",
       "import": "./dist/system-proxy-relay.js"

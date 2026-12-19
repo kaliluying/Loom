@@ -759,7 +759,7 @@ test("review.rollback handles unstaged, staged, untracked, deleted, stale select
   }
 });
 
-test("Worktree orphan recovery, unmanaged cleanup containment, failed delete preservation, and setup stop on close", () => {
+test("Worktree orphan recovery, unmanaged cleanup containment, failed delete preservation, and setup stop on close", async () => {
   const dir = makeTempDir("nh-wt-unit-");
   try {
     // 1. Unmanaged path refusal
@@ -814,13 +814,13 @@ test("Worktree orphan recovery, unmanaged cleanup containment, failed delete pre
       store2.appendEvent = () => {
         throw new Error("simulated event failure");
       };
-      assert.throws(() => deleteSession(store2, { sessionId: sess.id, mode: "permanent" }), /simulated/);
+      await assert.rejects(deleteSession(store2, { sessionId: sess.id, mode: "permanent" }), /simulated/);
       store2.appendEvent = origAppend;
       assert.equal(existsSync(wtPath), true);
 
       const movedRepo = join(dir, "repo-moved");
       renameSync(repo, movedRepo);
-      assert.equal(deleteSession(store2, { sessionId: sess.id, mode: "permanent" }).ok, true);
+      assert.equal((await deleteSession(store2, { sessionId: sess.id, mode: "permanent" })).ok, true);
       assert.equal(existsSync(wtPath), false);
       const deferred = store2.queryOne("SELECT COUNT(*) AS c, MAX(port_base) AS p FROM worktrees");
       assert.equal(deferred.c, 1);

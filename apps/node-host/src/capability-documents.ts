@@ -1,16 +1,26 @@
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { InvalidArgumentError } from "./errors.js";
 import { canonicalJsonStringify } from "./json.js";
+import { isActiveInProject, resolveScope, type ActivationScope } from "@loom/shared";
+import { expandTilde } from "./migrations.js";
+import {
+  disabledBuiltins as disabledBuiltinsFile,
+  readCapabilityScopes,
+  readCapabilityState as readCapabilityStateFile,
+  restoreFile as restoreFileSnapshot,
+  rollbackOrThrow,
+  snapshotFile,
+  writeCapabilityScope,
+} from "./capability-state.js";
 import { ensureParentDirsWithinRoot, isWithinDir, readRegularFileNoFollow, writeFileAtomicNoFollow } from "./path-safety.js";
 import { isPlainRecord, readOwnField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
-import { expandTilde } from "./migrations.js";
 
-const MAX_SKILL_BYTES = 128 * 1024;
-const MAX_SUBAGENT_BYTES = 32 * 1024;
+export const MAX_SKILL_BYTES = 128 * 1024;
+export const MAX_SUBAGENT_BYTES = 32 * 1024;
 const MAX_NAME_CHARS = 120;
 const MAX_DESCRIPTION_CHARS = 400;
 const CAPABILITY_TOOLS = ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Edit", "Write"];
@@ -31,11 +41,10 @@ type SkillRecord = {
   updatedAt: string;
 };
 
-function globalAgentsRoot(): string {
+export function globalAgentsRoot(): string {
   const configured = process.env.LOOM_AGENTS_DIR?.trim();
   return resolve(expandTilde(configured || join(homedir(), ".agents")));
 }
-
 function capabilityRoot(level: string, projectPath: string, leaf: string): string {
   if (level === "global") return join(globalAgentsRoot(), leaf);
   if (level !== "project" || !projectPath.trim()) {
@@ -63,7 +72,6 @@ function capabilityRoot(level: string, projectPath: string, leaf: string): strin
   }
   return root;
 }
-
 function canonicalPath(path: string): string {
   let cursor = resolve(expandTilde(path));
   const missing: string[] = [];
@@ -72,14 +80,14 @@ function canonicalPath(path: string): string {
       const canonical = realpathSync(cursor);
       return resolve(canonical, ...missing.reverse());
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
       missing.push(basename(cursor));
       cursor = dirname(cursor);
     }
   }
 }
 
-function stringField(value: unknown, field: string, fallback = ""): string {
+export function stringField(value: unknown, field: string, fallback = ""): string {
   if (value === undefined || value === null) return fallback;
   if (typeof value !== "string") throw new InvalidArgumentError(`${field} must be a string`);
   return value;
@@ -89,7 +97,7 @@ function clip(value: string, limit: number): string {
   return value.trim().slice(0, limit);
 }
 
-function slug(value: string, limit = 64): string {
+export function slug(value: string, limit = 64): string {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, (match, offset: number) => offset ? "-" : "").replace(/-+$/, "").slice(0, limit).replace(/-+$/, "");
 }
 
@@ -124,7 +132,7 @@ function ensureSafeDirectory(directory: string): string {
   return realpathSync(target);
 }
 
-function safeTarget(root: string, target: string, createParents: boolean): string {
+export function safeTarget(root: string, target: string, createParents: boolean): string {
   const canonicalRoot = ensureSafeDirectory(root);
   const lexicalRoot = resolve(root);
   const lexicalTarget = resolve(target);
@@ -136,11 +144,6 @@ function safeTarget(root: string, target: string, createParents: boolean): strin
     throw new InvalidArgumentError("capability path escapes its scope or contains a symbolic link");
   }
   return resolvedTarget;
-}
-
-function writeDocument(root: string, target: string, document: string): void {
-  const safePath = safeTarget(root, target, true);
-  writeFileAtomicNoFollow(safePath, document);
 }
 
 function skillDocument(name: string, description: string, body: string): string {
@@ -161,7 +164,7 @@ function parseCapabilityList(value: unknown, field: string): string[] {
   return value as string[];
 }
 
-function parseDocument(raw: string): { front: Map<string, string>; body: string } {
+export function parseDocument(raw: string): { front: Map<string, string>; body: string } {
   const text = raw.replace(/^\uFEFF/, "");
   const lines = text.split(/(?<=\n)/);
   if (!lines.length || lines[0].trim() !== "---") return { front: new Map(), body: text };
@@ -193,22 +196,47 @@ function isoTimestamp(path: string): string {
 }
 
 function capabilityEnabled(kind: string, level: string, id: string, projectPath: string | null): boolean {
-  const statePath = join(dirname(globalAgentsRoot()), "agent-capabilities", `${kind}.json`);
-  let values: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(readRegularFileNoFollow(statePath, 1024 * 1024)?.toString("utf8") ?? "");
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const rawValues = (parsed as { values?: unknown }).values;
-      if (rawValues && typeof rawValues === "object" && !Array.isArray(rawValues)) values = rawValues as Record<string, unknown>;
-    }
-  } catch {
-    return true;
-  }
+  const values = readCapabilityState(kind);
   const key = (owner: string | null) => canonicalJsonStringify({ id, kind, level, project_path: owner });
   if (level === "global" && projectPath && typeof values[key(projectPath)] === "boolean") {
     return values[key(projectPath)] === true;
   }
   return values[key(level === "global" ? null : projectPath)] !== false;
+}
+
+function capabilityScope(kind: string, level: string, id: string, projectPath: string | null): ActivationScope {
+  const key = canonicalJsonStringify({ id, kind, level, project_path: projectPath });
+  const scope = readCapabilityScopes(capabilityStatePath(kind))[key];
+  return resolveScope(isPlainRecord(scope) ? scope as ActivationScope : undefined);
+}
+
+export function setCapabilityScope(kind: string, level: string, id: string, scope: ActivationScope, projectPath: string | null): void {
+  const key = canonicalJsonStringify({ id, kind, level, project_path: projectPath });
+  const statePath = capabilityStatePath(kind);
+  writeCapabilityScope(safeTarget(dirname(statePath), statePath, true), key, resolveScope(scope));
+}
+
+export function validatedScope(value: unknown): ActivationScope {
+  if (!isPlainRecord(value) || (value.mode !== "global" && value.mode !== "projects") || !Array.isArray(value.projects) || value.projects.some((project) => typeof project !== "string")) {
+    throw new InvalidArgumentError("CAPABILITY_INVALID: invalid scope");
+  }
+  return resolveScope(value as ActivationScope);
+}
+
+function capabilityStatePath(kind: string): string {
+  return join(dirname(globalAgentsRoot()), "agent-capabilities", `${kind}.json`);
+}
+
+function readCapabilityState(kind: string): Record<string, unknown> {
+  return readCapabilityStateFile(capabilityStatePath(kind));
+}
+
+export function disabledBuiltins(kind: string): string[] {
+  return disabledBuiltinsFile(capabilityStatePath(kind), kind);
+}
+
+function restoreFile(path: string, snapshot: Buffer | null): void {
+  restoreFileSnapshot(path, snapshot, snapshot === null ? path : safeTarget(dirname(path), path, true));
 }
 
 function listSkillFiles(root: string): string[] {
@@ -241,7 +269,7 @@ function listSkillFiles(root: string): string[] {
   return files.sort();
 }
 
-function listSkills(level: string, projectPath: string): SkillRecord[] {
+export function listSkills(level: string, projectPath: string): SkillRecord[] {
   const root = capabilityRoot(level, projectPath, "skills");
   const owner = level === "project" ? resolve(expandTilde(projectPath.trim())) : null;
   const records: SkillRecord[] = [];
@@ -254,13 +282,13 @@ function listSkills(level: string, projectPath: string): SkillRecord[] {
     const directorySkill = basename(path).toLowerCase() === "skill.md";
     const name = (front.get("name") || (directorySkill ? basename(dirname(path)) : basename(path, ".md"))).trim().slice(0, MAX_NAME_CHARS);
     if (!name) continue;
-    const id = capabilityId(name, path);
+    const id = capabilityId(directorySkill ? basename(dirname(path)) : basename(path, ".md"), path);
     const updatedAt = isoTimestamp(path);
     records.push({
       id, name, level, projectPath: owner,
       description: front.get("description")?.trim().slice(0, MAX_DESCRIPTION_CHARS) || null,
       enabled: capabilityEnabled("skills", level, id, level === "global" && projectPath ? resolve(expandTilde(projectPath.trim())) : owner),
-      scope: level === "global" ? { mode: "global", projects: [] } : { mode: "projects", projects: owner ? [owner] : [] },
+      scope: capabilityScope("skills", level, id, level === "global" ? null : owner),
       source: "imported", path, sizeBytes: bytes.length, createdAt: updatedAt, updatedAt,
     });
   }
@@ -271,10 +299,10 @@ function listSkills(level: string, projectPath: string): SkillRecord[] {
   });
 }
 
-function findSkill(id: string, level: string | undefined, projectPath: string): SkillRecord | null {
+export function findSkill(id: string, level: string | undefined, projectPath: string): SkillRecord | null {
   const levels = level ? [level] : projectPath ? ["project", "global"] : ["global"];
   for (const selected of levels) {
-    const record = listSkills(selected, selected === "project" ? projectPath : "").find((item) => item.id === id);
+    const record = listSkills(selected, projectPath).find((item) => item.id === id);
     if (record) return record;
   }
   return null;
@@ -288,7 +316,7 @@ function parseList(value: string | undefined): string[] {
   return contents.split(",").map((item) => item.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
 }
 
-function listAgents(): Record<string, unknown>[] {
+export function listAgents(): Record<string, unknown>[] {
   const root = join(globalAgentsRoot(), "subagents");
   let entries: string[];
   try {
@@ -313,7 +341,7 @@ function listAgents(): Record<string, unknown>[] {
     records.push({
       id, name: id, level: "global", description,
       enabled: capabilityEnabled("subagents", "global", id, null),
-      scope: { mode: "global", projects: [] }, tools,
+      scope: capabilityScope("subagents", "global", id, null), tools,
       model: front.get("model") || null, fallbackModels: parseList(front.get("fallbackmodels")),
       thinkingLevel: front.get("thinkinglevel")?.toLowerCase() || null,
       maxTokens: /^\d+$/.test(front.get("maxtokens") || "") && Number(front.get("maxtokens")) > 0 ? Number(front.get("maxtokens")) : null,
@@ -323,15 +351,9 @@ function listAgents(): Record<string, unknown>[] {
   return records.sort((a, b) => String(a.name) < String(b.name) ? -1 : String(a.name) > String(b.name) ? 1 : 0);
 }
 
-function setCapabilityEnabled(kind: string, level: string, id: string, enabled: boolean, projectPath: string | null): void {
-  const statePath = join(dirname(globalAgentsRoot()), "agent-capabilities", `${kind}.json`);
-  let values: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(readRegularFileNoFollow(statePath, 1024 * 1024)?.toString("utf8") ?? "");
-    if (isPlainRecord(parsed) && isPlainRecord(parsed.values)) values = parsed.values;
-  } catch {
-    values = {};
-  }
+export function setCapabilityEnabled(kind: string, level: string, id: string, enabled: boolean, projectPath: string | null): void {
+  const statePath = capabilityStatePath(kind);
+  const values = readCapabilityState(kind);
   const key = canonicalJsonStringify({ id, kind, level, project_path: projectPath });
   if (enabled) delete values[key];
   else values[key] = false;
@@ -341,7 +363,245 @@ function setCapabilityEnabled(kind: string, level: string, id: string, enabled: 
   writeFileAtomicNoFollow(safePath, JSON.stringify({ values: orderedValues }));
 }
 
-function createOrUpdateSkill(method: string, params: unknown): { skill: SkillRecord | null } {
+function renameCapabilityState(kind: string, level: string, oldId: string, newId: string, enabled: boolean | undefined, projectPath: string | null): void {
+  const statePath = capabilityStatePath(kind);
+  const values = readCapabilityState(kind);
+  for (const key of Object.keys(values)) {
+    try {
+      const parsed: unknown = JSON.parse(key);
+      if (isPlainRecord(parsed) && parsed.kind === kind && parsed.level === level && parsed.id === oldId) {
+        const next = { ...parsed, id: newId };
+        values[canonicalJsonStringify(next)] = values[key];
+        delete values[key];
+      }
+    } catch {
+      // Ignore unrelated malformed keys; the state file remains forward-compatible.
+    }
+  }
+  if (enabled !== undefined) {
+    const owner = level === "project" ? projectPath : null;
+    const key = canonicalJsonStringify({ id: newId, kind, level, project_path: owner });
+    if (enabled) delete values[key];
+    else values[key] = false;
+  }
+  const stateRoot = dirname(statePath);
+  const safePath = safeTarget(stateRoot, statePath, true);
+  writeFileAtomicNoFollow(safePath, JSON.stringify({ values: Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right))) }));
+}
+
+function moveCapabilityState(kind: string, oldLevel: string, oldId: string, newLevel: string, newId: string, enabled: boolean, projectPath: string | null): void {
+  const statePath = capabilityStatePath(kind);
+  const values = readCapabilityState(kind);
+  for (const key of Object.keys(values)) {
+    try {
+      const parsed: unknown = JSON.parse(key);
+      if (isPlainRecord(parsed) && parsed.kind === kind && parsed.level === oldLevel && parsed.id === oldId) delete values[key];
+    } catch {
+      // Ignore unrelated malformed keys.
+    }
+  }
+  const destinationKey = canonicalJsonStringify({
+    id: newId,
+    kind,
+    level: newLevel,
+    project_path: newLevel === "project" ? projectPath : null,
+  });
+  if (enabled) delete values[destinationKey];
+  else values[destinationKey] = false;
+  const stateRoot = dirname(statePath);
+  const safePath = safeTarget(stateRoot, statePath, true);
+  writeFileAtomicNoFollow(safePath, JSON.stringify({ values: Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right))) }));
+}
+
+export function setBuiltinEnabled(kind: string, id: string, enabled: boolean): { id: string; enabled: boolean } {
+  const identifier = id.trim();
+  if (!identifier) throw new InvalidArgumentError(`${kind === "skill-builtins" ? "SKILL" : "SUBAGENT"}_INVALID: invalid builtin id`);
+  setCapabilityEnabled(kind, "global", identifier, enabled, null);
+  return { id: identifier, enabled };
+}
+
+function copyCapabilityTree(source: string, destination: string, budget = { entries: 0, bytes: 0 }, depth = 0): void {
+  if (++budget.entries > 4096 || depth > 32) throw new InvalidArgumentError("SKILL_INVALID: import contains too many entries or levels");
+  const info = lstatSync(source);
+  if (info.isSymbolicLink()) throw new InvalidArgumentError("CAPABILITY_INVALID: import source contains a symbolic link");
+  if (info.isDirectory()) {
+    mkdirSync(destination, { mode: 0o700 });
+    for (const entry of readdirSync(source).sort()) copyCapabilityTree(join(source, entry), join(destination, entry), budget, depth + 1);
+    return;
+  }
+  if (!info.isFile()) throw new InvalidArgumentError("CAPABILITY_INVALID: import source must contain regular files");
+  const bytes = readRegularFileNoFollow(source, 16 * 1024 * 1024);
+  if (!bytes) throw new InvalidArgumentError("SKILL_INVALID: import file is not a safe regular file or exceeds size limit");
+  budget.bytes += bytes.length;
+  if (budget.bytes > 50 * 1024 * 1024) throw new InvalidArgumentError("SKILL_INVALID: import exceeds size limit");
+  writeFileAtomicNoFollow(destination, bytes);
+}
+
+export function importSkill(params: unknown): { skill: SkillRecord | null } {
+  const payload = plainPayload(params, "skill");
+  if (payload.enabled !== undefined && typeof payload.enabled !== "boolean") throw new InvalidArgumentError("skill.enabled must be a boolean");
+  const mode = stringField(payload.mode, "skill.mode", "copy");
+  if (mode !== "copy") throw new InvalidArgumentError("SKILL_INVALID: import mode must be copy; symbolic links are not supported");
+  const sourcePath = stringField(readOwnField(params, "path"), "path").trim();
+  if (!sourcePath) throw new InvalidArgumentError("SKILL_INVALID: import source does not exist");
+  let source: string;
+  source = resolve(expandTilde(sourcePath));
+  try {
+    if (lstatSync(source).isSymbolicLink()) throw new InvalidArgumentError("SKILL_INVALID: import source must not be a symbolic link");
+    source = realpathSync(source);
+  } catch (error) {
+    if (error instanceof InvalidArgumentError) throw error;
+    throw new InvalidArgumentError("SKILL_INVALID: import source does not exist");
+  }
+  const sourceInfo = lstatSync(source);
+  if (!sourceInfo.isFile() && !sourceInfo.isDirectory()) throw new InvalidArgumentError("SKILL_INVALID: import source must be a file or directory");
+  const sourceFile = sourceInfo.isDirectory() ? join(source, "SKILL.md") : source;
+  const raw = readRegularFileNoFollow(sourceFile, MAX_SKILL_BYTES)?.toString("utf8");
+  if (raw === undefined) throw new InvalidArgumentError("SKILL_INVALID: import source document is not readable");
+  const { front, body } = parseDocument(raw);
+  if (!body.trim()) throw new InvalidArgumentError("SKILL_INVALID: document is empty");
+  const name = clip(front.get("name") || (sourceInfo.isDirectory() ? basename(source) : basename(source, extname(source))), MAX_NAME_CHARS);
+  const id = stringField(payload.id, "skill.id", capabilityId(name, sourceFile)).trim();
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) throw new InvalidArgumentError("SKILL_INVALID: invalid id");
+  if (id !== capabilityId(name, sourceFile)) throw new InvalidArgumentError("SKILL_INVALID: id must match the imported document name");
+  const level = stringField(payload.level, "skill.level", "global") || "global";
+  const projectPath = stringField(payload.projectPath, "skill.projectPath");
+  const root = capabilityRoot(level, projectPath, "skills");
+  const target = sourceInfo.isDirectory() ? join(root, id) : join(root, `${id}.md`);
+  const safePath = safeTarget(root, target, true);
+  if (sourceInfo.isDirectory() && isWithinDir(source, safePath)) throw new InvalidArgumentError("SKILL_INVALID: destination is inside import source");
+  if (lstatOrMissing(safePath)) throw new InvalidArgumentError("SKILL_INVALID: destination already exists");
+  const statePath = capabilityStatePath("skills");
+  const stateSnapshot = snapshotFile(statePath);
+  try {
+    if (sourceInfo.isDirectory()) copyCapabilityTree(source, safePath);
+    else writeFileAtomicNoFollow(safePath, raw);
+  } catch (error) {
+    if (lstatOrMissing(safePath)) rmSync(safePath, { recursive: true });
+    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { return rollbackOrThrow(error, [rollbackError], "Skill import failed and rollback was incomplete"); }
+    throw error;
+  }
+  if (payload.enabled === false) {
+    try { setCapabilityEnabled("skills", level, id, false, level === "project" ? projectPath : projectPath || null); }
+    catch (error) {
+      const rollbackErrors: unknown[] = [];
+      try { rmSync(safePath, { recursive: true, force: true }); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+      try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+      return rollbackOrThrow(error, rollbackErrors, "Skill import failed and rollback was incomplete");
+    }
+  }
+  const skill = findSkill(id, level, projectPath);
+  if (!skill) {
+    const rollbackErrors: unknown[] = [];
+    try { rmSync(safePath, { recursive: true, force: true }); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    return rollbackOrThrow(new InvalidArgumentError("SKILL_INVALID: imported skill was not found"), rollbackErrors, "Skill import failed and rollback was incomplete");
+  }
+  return { skill };
+}
+
+export function removeSkill(params: unknown): { ok: boolean } {
+  const id = stringField(readOwnField(params, "id"), "skill.id");
+  const levelValue = readOwnField(params, "level");
+  const projectPath = stringField(readOwnField(params, "projectPath"), "skill.projectPath");
+  const record = findSkill(id, typeof levelValue === "string" ? levelValue : undefined, projectPath);
+  if (!record) return { ok: false };
+  const root = capabilityRoot(record.level, record.projectPath ?? "", "skills");
+  const safePath = safeTarget(root, record.path, false);
+  if (basename(safePath).toLowerCase() === "skill.md" && basename(dirname(safePath)) !== "skills") {
+    rmSync(dirname(safePath), { recursive: true, force: false });
+  } else unlinkSync(safePath);
+  return { ok: true };
+}
+
+export function transferSkill(params: unknown): { skill: SkillRecord | null } {
+  const id = stringField(readOwnField(params, "id"), "skill.id");
+  const from = readOwnField(params, "from");
+  const to = readOwnField(params, "to");
+  if (!isPlainRecord(from) || !isPlainRecord(to)) throw new InvalidArgumentError("skill transfer scopes must be objects");
+  const sourceLevel = stringField(from.level, "from.level");
+  const sourceProject = stringField(from.projectPath, "from.projectPath");
+  const record = findSkill(id, sourceLevel || undefined, sourceProject);
+  if (!record) throw new InvalidArgumentError("SKILL_INVALID: unknown skill");
+  const level = stringField(to.level, "to.level", "global") || "global";
+  const projectPath = stringField(to.projectPath, "to.projectPath");
+  const sameProject = sourceLevel === level && (sourceLevel !== "project" || canonicalPath(sourceProject) === canonicalPath(projectPath));
+  if (sameProject) return { skill: record };
+  const sourceRoot = capabilityRoot(record.level, record.projectPath ?? "", "skills");
+  const targetRoot = capabilityRoot(level, projectPath, "skills");
+  const documentPath = safeTarget(sourceRoot, record.path, false);
+  const sourcePath = basename(documentPath).toLowerCase() === "skill.md" && dirname(documentPath) !== realpathSync(sourceRoot) ? dirname(documentPath) : documentPath;
+  const directorySkill = sourcePath !== documentPath;
+  let name = record.name;
+  let targetId = id;
+  let suffix = 1;
+  while (listSkills(level, projectPath).some((item) => item.id === targetId || item.name.toLowerCase() === name.toLowerCase())) {
+    suffix += 1;
+    name = `${record.name} (${suffix})`;
+    targetId = slug(name);
+  }
+  const targetLeaf = directorySkill ? targetId : `${targetId}.md`;
+  const target = safeTarget(targetRoot, join(targetRoot, targetLeaf), true);
+  if (lstatOrMissing(target)) throw new InvalidArgumentError("SKILL_INVALID: destination already exists");
+  mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+  const destinationDocument = directorySkill ? join(target, "SKILL.md") : target;
+  const oldBytes = readRegularFileNoFollow(documentPath, MAX_SKILL_BYTES);
+  if (!oldBytes) throw new InvalidArgumentError("SKILL_INVALID: source document is not readable");
+  let renamedDocument: string | null = null;
+  if (name !== record.name) {
+    const original = readRegularFileNoFollow(documentPath, MAX_SKILL_BYTES)?.toString("utf8");
+    if (original === undefined) throw new InvalidArgumentError("SKILL_INVALID: source document is not readable");
+    const { front } = parseDocument(original);
+    const firstEnd = original.indexOf("\n");
+    if (!original.startsWith("---\n") || firstEnd < 0) throw new InvalidArgumentError("SKILL_INVALID: source document has invalid front matter");
+    const endMatch = /^---\s*$/m.exec(original.slice(firstEnd + 1));
+    if (!endMatch || endMatch.index === undefined) throw new InvalidArgumentError("SKILL_INVALID: source document has invalid front matter");
+    const end = firstEnd + 1 + endMatch.index;
+    const frontMatter = original.slice(0, end);
+    const updatedFront = front.has("name")
+      ? frontMatter.replace(/^name\s*:.+$/mi, `name: ${name}`)
+      : frontMatter.replace(/\n$/, `\nname: ${name}\n`);
+    renamedDocument = updatedFront + original.slice(end);
+  }
+  const statePath = capabilityStatePath("skills");
+  const stateSnapshot = snapshotFile(statePath);
+  let copiedAcrossDevices = false;
+  let moved = false;
+  try {
+    try { renameSync(sourcePath, target); moved = true; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+      try { copyCapabilityTree(sourcePath, target); }
+      catch (copyError) {
+        if (lstatOrMissing(target)) rmSync(target, { recursive: true });
+        throw copyError;
+      }
+      copiedAcrossDevices = true;
+    }
+    if (renamedDocument !== null) {
+      writeFileAtomicNoFollow(destinationDocument, renamedDocument);
+    }
+    moveCapabilityState("skills", record.level, id, level, targetId, record.enabled, projectPath);
+    const skill = findSkill(targetId, level, projectPath);
+    if (!skill) throw new InvalidArgumentError("SKILL_INVALID: transferred skill was not found");
+    if (copiedAcrossDevices) rmSync(sourcePath, { recursive: true });
+    return { skill };
+  } catch (error) {
+    const rollbackErrors: unknown[] = [];
+    try {
+      if (copiedAcrossDevices) {
+        if (lstatOrMissing(target)) rmSync(target, { recursive: true, force: true });
+      } else if (moved && lstatOrMissing(target)) {
+        renameSync(target, sourcePath);
+        writeFileAtomicNoFollow(documentPath, oldBytes);
+      }
+    } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    return rollbackOrThrow(error, rollbackErrors, "Skill transfer failed and rollback was incomplete");
+  }
+}
+
+export function createOrUpdateSkill(method: string, params: unknown): { skill: SkillRecord | null } {
   const payload = plainPayload(params, "skill");
   const level = stringField(payload.level, "skill.level", "global") || "global";
   const projectPath = stringField(payload.projectPath, "skill.projectPath");
@@ -378,15 +638,54 @@ function createOrUpdateSkill(method: string, params: unknown): { skill: SkillRec
     }
     const targetPath = safeTarget(root, target, true);
     if (lstatOrMissing(targetPath)) throw new InvalidArgumentError("SKILL_INVALID: destination already exists");
-    writeFileAtomicNoFollow(targetPath, document);
-  } else {
-    writeDocument(root, target, document);
+    const statePath = capabilityStatePath("skills");
+    const stateSnapshot = snapshotFile(statePath);
+    let written = false;
+    try {
+      writeFileAtomicNoFollow(targetPath, document);
+      written = true;
+      if (typeof payload.enabled === "boolean") {
+        const owner = effectiveLevel === "project" ? effectiveProjectPath : projectPath || null;
+        setCapabilityEnabled("skills", effectiveLevel, id, payload.enabled, owner);
+      }
+      if (Object.hasOwn(payload, "scope")) setCapabilityScope("skills", effectiveLevel, id, validatedScope(payload.scope), effectiveLevel === "project" ? effectiveProjectPath : null);
+      const skill = findSkill(id, effectiveLevel, effectiveProjectPath);
+      if (!skill) throw new InvalidArgumentError("SKILL_INVALID: created skill was not found");
+      return { skill };
+    } catch (error) {
+      const rollbackErrors: unknown[] = [];
+      if (written) { try { rmSync(targetPath, { recursive: true, force: true }); } catch (rollbackError) { rollbackErrors.push(rollbackError); } }
+      try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+      return rollbackOrThrow(error, rollbackErrors, "Skill create failed and rollback was incomplete");
+    }
   }
-  if (typeof payload.enabled === "boolean") {
-    const owner = effectiveLevel === "project" ? effectiveProjectPath : method === "skills.create" ? projectPath || null : null;
-    setCapabilityEnabled("skills", effectiveLevel, method === "skills.update" ? existing!.id : id, payload.enabled, owner);
+
+  const sourceRoot = capabilityRoot(existing!.level, existing!.projectPath ?? "", "skills");
+  const sourceDocument = safeTarget(sourceRoot, existing!.path, false);
+  if (listSkills(effectiveLevel, effectiveProjectPath).some((item) => item.id !== existing!.id && item.name.toLowerCase() === effectiveName.toLowerCase())) {
+      throw new InvalidArgumentError("SKILL_INVALID: a skill with this name already exists at this level");
   }
-  return { skill: findSkill(method === "skills.update" ? existing!.id : id, effectiveLevel, effectiveProjectPath) };
+  const statePath = capabilityStatePath("skills");
+  const stateSnapshot = snapshotFile(statePath);
+  const oldBytes = readRegularFileNoFollow(sourceDocument, MAX_SKILL_BYTES);
+  if (!oldBytes) throw new InvalidArgumentError("SKILL_INVALID: existing skill is not a safe regular file");
+  try {
+    writeFileAtomicNoFollow(sourceDocument, document);
+    if (typeof payload.enabled === "boolean") {
+      setCapabilityEnabled("skills", effectiveLevel, existing!.id, payload.enabled, effectiveLevel === "project" ? effectiveProjectPath : null);
+    }
+    if (Object.hasOwn(payload, "scope")) setCapabilityScope("skills", effectiveLevel, existing!.id, validatedScope(payload.scope), effectiveLevel === "project" ? effectiveProjectPath : null);
+    const skill = findSkill(existing!.id, effectiveLevel, effectiveProjectPath);
+    if (!skill) throw new InvalidArgumentError("SKILL_INVALID: updated skill was not found");
+    return { skill };
+  } catch (error) {
+    const rollbackErrors: unknown[] = [];
+    try {
+      writeFileAtomicNoFollow(sourceDocument, oldBytes);
+    } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    return rollbackOrThrow(error, rollbackErrors, "Skill update failed and rollback was incomplete");
+  }
 }
 
 function lstatOrMissing(path: string): boolean {
@@ -399,14 +698,19 @@ function lstatOrMissing(path: string): boolean {
   }
 }
 
-function createOrUpdateAgent(method: string, params: unknown): { subagent: Record<string, unknown> | null } {
+export function createOrUpdateAgent(method: string, params: unknown): { subagent: Record<string, unknown> | null } {
   const payload = plainPayload(params, "subagent");
-  const rawId = stringField(readOwnField(params, "id") ?? payload.id ?? payload.name, "subagent.name");
-  const id = slug(rawId, 40);
-  if (!id) throw new InvalidArgumentError("SUBAGENT_INVALID: name and description are required");
-  const current = listAgents().find((item) => item.id === id) ?? null;
+  const lookupId = slug(stringField(readOwnField(params, "id") ?? payload.id ?? payload.name, "subagent.name"), 40);
+  if (!lookupId) throw new InvalidArgumentError("SUBAGENT_INVALID: name and description are required");
+  const current = listAgents().find((item) => item.id === lookupId) ?? null;
   if (method === "agents.create" && current) throw new InvalidArgumentError("SUBAGENT_INVALID: a subagent with this name already exists");
   if (method === "agents.update" && !current) return { subagent: null };
+  const nextName = clip(stringField(payload.name, "subagent.name", String(current?.name ?? lookupId)), MAX_NAME_CHARS);
+  const id = slug(nextName, 40);
+  if (!id) throw new InvalidArgumentError("SUBAGENT_INVALID: name and description are required");
+  if (method === "agents.update" && id !== lookupId && listAgents().some((item) => item.id === id)) {
+    throw new InvalidArgumentError("SUBAGENT_INVALID: a subagent with this name already exists");
+  }
   const description = clip(stringField(payload.description, "subagent.description", String(current?.description ?? "")), MAX_DESCRIPTION_CHARS);
   if (payload.enabled !== undefined && typeof payload.enabled !== "boolean") throw new InvalidArgumentError("subagent.enabled must be a boolean");
   if (!description) throw new InvalidArgumentError("SUBAGENT_INVALID: name and description are required");
@@ -445,33 +749,37 @@ function createOrUpdateAgent(method: string, params: unknown): { subagent: Recor
   const root = join(globalAgentsRoot(), "subagents");
   const target = join(root, `${id}.md`);
   const targetPath = safeTarget(root, target, true);
-  if (!current && lstatOrMissing(targetPath)) throw new InvalidArgumentError("SUBAGENT_INVALID: a subagent with this name already exists");
-  writeFileAtomicNoFollow(targetPath, document);
-  if (current) {
-    const oldPath = safeTarget(root, String(current.path), false);
-    if (oldPath !== targetPath) {
-      const oldBytes = readRegularFileNoFollow(oldPath, MAX_SUBAGENT_BYTES);
-      if (!oldBytes) throw new InvalidArgumentError("SUBAGENT_INVALID: existing subagent is not a safe regular file");
+  if ((!current || id !== lookupId) && lstatOrMissing(targetPath)) throw new InvalidArgumentError("SUBAGENT_INVALID: a subagent with this name already exists");
+  const oldPath = current ? safeTarget(root, String(current.path), false) : null;
+  const oldBytes = oldPath ? readRegularFileNoFollow(oldPath, MAX_SUBAGENT_BYTES) : null;
+  if (current && !oldBytes) throw new InvalidArgumentError("SUBAGENT_INVALID: existing subagent is not a safe regular file");
+  const statePath = capabilityStatePath("subagents");
+  const stateSnapshot = snapshotFile(statePath);
+  let written = false;
+  try {
+    writeFileAtomicNoFollow(targetPath, document);
+    written = true;
+    if (current && oldPath && oldPath !== targetPath) {
+      if (typeof payload.enabled === "boolean") {
+        renameCapabilityState("subagents", "global", lookupId, id, payload.enabled, null);
+      } else {
+        renameCapabilityState("subagents", "global", lookupId, id, undefined, null);
+      }
       unlinkSync(oldPath);
+    } else if (typeof payload.enabled === "boolean") {
+      setCapabilityEnabled("subagents", "global", id, payload.enabled, null);
     }
+    if (Object.hasOwn(payload, "scope")) setCapabilityScope("subagents", "global", id, validatedScope(payload.scope), null);
+    const subagent = listAgents().find((item) => item.id === id) ?? null;
+    if (!subagent) throw new InvalidArgumentError("SUBAGENT_INVALID: saved subagent was not found");
+    return { subagent };
+  } catch (error) {
+    const rollbackErrors: unknown[] = [];
+    try {
+      if (written) rmSync(targetPath, { force: true });
+      if (current && oldPath && oldBytes) writeFileAtomicNoFollow(oldPath, oldBytes);
+    } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+    return rollbackOrThrow(error, rollbackErrors, "Subagent mutation failed and rollback was incomplete");
   }
-  if (typeof payload.enabled === "boolean") setCapabilityEnabled("subagents", "global", id, payload.enabled, null);
-  return { subagent: listAgents().find((item) => item.id === id) ?? null };
 }
-
-export const registerCapabilityDocumentsModule: HostControlModule = (registry) => {
-  registry.registerDesktopMethod("skills.list", (params) => ({
-    skills: listSkills(String(readOwnField(params, "level") || "global"), String(readOwnField(params, "projectPath") || "")),
-  }));
-  registry.registerDesktopMethod("skills.read", (params) => {
-    const requestedLevel = readOwnField(params, "level");
-    const record = findSkill(String(readOwnField(params, "id") || ""), typeof requestedLevel === "string" ? requestedLevel : undefined, String(readOwnField(params, "projectPath") || ""));
-    const body = record ? readRegularFileNoFollow(record.path, MAX_SKILL_BYTES)?.toString("utf8") : null;
-    return { skill: record, body: body === null || body === undefined ? null : parseDocument(body).body };
-  });
-  registry.registerDesktopMethod("agents.list", () => ({ subagents: listAgents() }));
-  registry.registerDesktopMethod("skills.create", (params) => createOrUpdateSkill("skills.create", params));
-  registry.registerDesktopMethod("skills.update", (params) => createOrUpdateSkill("skills.update", params));
-  registry.registerDesktopMethod("agents.create", (params) => createOrUpdateAgent("agents.create", params));
-  registry.registerDesktopMethod("agents.update", (params) => createOrUpdateAgent("agents.update", params));
-};

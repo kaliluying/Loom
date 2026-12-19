@@ -6,6 +6,8 @@ import ipaddress
 import json
 import os
 import shutil
+import secrets
+import subprocess
 import tempfile
 import threading
 import urllib.error
@@ -25,6 +27,12 @@ OFFICIAL_CATALOG_URL = "https://plugins.aiuo.net/catalog.json"
 
 class PluginStoreError(ValueError):
     pass
+
+
+class MarketplaceHttpError(PluginStoreError):
+    def __init__(self, status: int) -> None:
+        super().__init__(f"PLUGIN_NETWORK: marketplace answered {status}")
+        self.status = status
 
 
 def _write_json_atomically(path: Path, value: Any) -> None:
@@ -210,6 +218,7 @@ class PluginStore:
         self._market_refresh_sequence = 0
         self._published_market_refresh: tuple[int, dict[str, Any]] | None = None
         self._install_cancel: threading.Event | None = None
+        self._device_id: str | None = None
         for relative in ("plugins/installed", "plugins/disabled", "plugins/data", "plugins/logs", "plugins/cache/download", "plugins/cache/backup", "plugins/market"):
             (self.data_dir / relative).mkdir(parents=True, exist_ok=True)
         self._rows = self._read_registry()
@@ -491,7 +500,47 @@ class PluginStore:
             shutil.rmtree(stage, ignore_errors=True)
 
     def _catalog_url(self) -> str:
-        return os.environ.get("LOOM_PLUGIN_MARKET_URL", "").strip() or OFFICIAL_CATALOG_URL
+        return os.environ.get("PI_DESKTOP_PLUGIN_MARKET_URL", "").strip() or os.environ.get("LOOM_PLUGIN_MARKET_URL", "").strip() or OFFICIAL_CATALOG_URL
+
+    def _device_id_value(self) -> str:
+        if self._device_id is not None:
+            return self._device_id
+        device_path = self.data_dir / "plugins" / "market" / "device.json"
+        try:
+            value = json.loads(device_path.read_text())
+            if isinstance(value, dict) and isinstance(value.get("deviceId"), str) and len(value["deviceId"]) == 64:
+                int(value["deviceId"], 16)
+                self._device_id = value["deviceId"]
+                return self._device_id
+        except (OSError, ValueError, TypeError):
+            pass
+        identity: str | None = None
+        if os.name == "nt":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography") as key:
+                    identity = str(winreg.QueryValueEx(key, "MachineGuid")[0]).strip() or None
+            except (OSError, ImportError):
+                identity = None
+        if os.name == "posix" and __import__("sys").platform == "darwin":
+            try:
+                output = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=1, check=True).stdout
+                marker = '"IOPlatformUUID" = "'
+                if marker in output:
+                    identity = output.split(marker, 1)[1].split('\"', 1)[0]
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if identity is None:
+            for candidate in ("/etc/machine-id", "/var/lib/dbus/machine-id", "/sys/class/dmi/id/product_uuid"):
+                try:
+                    identity = Path(candidate).read_text().strip()
+                except OSError:
+                    continue
+                if identity:
+                    break
+        self._device_id = hashlib.sha256(f"pi-desktop.device.v1:{identity}".encode()).hexdigest() if identity else secrets.token_hex(32)
+        _write_json_atomically(device_path, {"deviceId": self._device_id})
+        return self._device_id
 
     def _request(
         self,
@@ -511,12 +560,15 @@ class PluginStore:
             return 200, body
         if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or not parsed.hostname:
             raise PluginStoreError("PLUGIN_NETWORK: marketplace URL is not allowed")
-        request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json", "User-Agent": "loom-python-host"})
+        headers = {"Accept": "application/json", "User-Agent": "loom-python-host"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             redirect_handler = _PackageRedirect(package_catalog_url) if package_catalog_url else _NoRedirect()
             with urllib.request.build_opener(redirect_handler).open(request, timeout=5) as response:
                 if response.status < 200 or response.status >= 300:
-                    raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {response.status}")
+                    raise MarketplaceHttpError(response.status)
                 body = response.read(limit + 1)
                 if len(body) > limit:
                     raise PluginStoreError("PLUGIN_MARKET_INVALID: marketplace response exceeds size limit")
@@ -524,9 +576,64 @@ class PluginStore:
         except urllib.error.HTTPError as error:
             if 300 <= error.code < 400:
                 raise PluginStoreError("PLUGIN_NETWORK: marketplace redirects are not followed") from error
-            raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {error.code}") from error
+            raise MarketplaceHttpError(error.code) from error
         except OSError as error:
             raise PluginStoreError(f"PLUGIN_NETWORK: marketplace request failed: {error}") from error
+
+    def _resolve_download(
+        self,
+        plugin_id: str,
+        version: str | None,
+        catalog_url: str,
+        *,
+        official: bool,
+    ) -> list[dict[str, Any]] | None:
+        parsed = urllib.parse.urlparse(catalog_url)
+        if not official or parsed.scheme not in {"http", "https"}:
+            return None
+        endpoint = f"{parsed.scheme}://{parsed.netloc}/api/v1/download/resolve"
+        body = json.dumps({"deviceId": self._device_id_value(), "pluginId": plugin_id, **({"version": version} if version else {})}).encode()
+        request = urllib.request.Request(endpoint, data=body, method="POST", headers={"Accept": "application/json", "Content-Type": "application/json", "User-Agent": "loom-python-host"})
+        try:
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=3) as response:
+                if response.status < 200 or response.status >= 300:
+                    if response.status in {429, 503}:
+                        return None
+                    if response.status in {403, 404}:
+                        raise PluginStoreError(f"PLUGIN_MARKET_NOT_PUBLISHED: marketplace answered {response.status}")
+                    raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {response.status}")
+                raw = response.read(MAX_MARKET_BYTES + 1)
+        except urllib.error.HTTPError as error:
+            if error.code in {429, 503}:
+                return None
+            if error.code in {403, 404}:
+                raise PluginStoreError(f"PLUGIN_MARKET_NOT_PUBLISHED: marketplace answered {error.code}") from error
+            raise PluginStoreError(f"PLUGIN_NETWORK: marketplace answered {error.code}") from error
+        except (OSError, urllib.error.URLError):
+            return None
+        try:
+            payload = json.loads(raw)
+        except (ValueError, json.JSONDecodeError) as error:
+            raise PluginStoreError("PLUGIN_MARKET_INVALID: resolve response is not JSON") from error
+        downloads = payload.get("downloads") if isinstance(payload, dict) else None
+        if not isinstance(downloads, list) or not downloads:
+            raise PluginStoreError("PLUGIN_MARKET_INVALID: resolve response has no downloads")
+        result: list[dict[str, Any]] = []
+        rejected_mirror = False
+        for item in downloads:
+            if not isinstance(item, dict) or not isinstance(item.get("url"), str) or not isinstance(item.get("sha256"), str) or len(item["sha256"]) != 64 or not isinstance(item.get("sizeBytes"), int) or item["sizeBytes"] < 0:
+                raise PluginStoreError("PLUGIN_MARKET_INVALID: resolve response has invalid download metadata")
+            try:
+                int(item["sha256"], 16)
+            except ValueError as error:
+                raise PluginStoreError("PLUGIN_MARKET_INVALID: resolve response has invalid download metadata") from error
+            if not _package_url_allowed(item["url"], catalog_url):
+                rejected_mirror = True
+                continue
+            result.append({"url": item["url"], "sha256": item["sha256"].lower(), "sizeBytes": item["sizeBytes"]})
+        if not result and rejected_mirror:
+            raise PluginStoreError("PLUGIN_MARKET_UNTRUSTED_HOST: resolve targets are not allowed")
+        return result
 
     def refresh_market(self, force: bool = True) -> dict[str, Any]:
         source = self._catalog_url()
@@ -688,12 +795,49 @@ class PluginStore:
         catalog_url = self._catalog_url()
         if not _package_url_allowed(url, catalog_url):
             raise PluginStoreError("PLUGIN_MARKET_UNTRUSTED_HOST: package URL is not allowed")
+        if not isinstance(params.get("grantedPermissions"), list):
+            raise PluginStoreError("PLUGIN_PERMISSION_DENIED: explicit permission grants are required for marketplace installation")
         cancel = threading.Event()
         self._install_cancel = cancel
         package: Path | None = None
         try:
-            package = self._download_market(url, shasum, cancel, catalog_url)
-            return self.install_from_path(str(package), enable=bool(params.get("enable", True)), source="marketplace", expected_shasum=shasum, auto_update=bool(params.get("autoUpdate", False)), granted_permissions=params.get("grantedPermissions") if isinstance(params.get("grantedPermissions"), list) else None, marketplace={"providerId": catalog.get("providerId", "official"), "shasum": shasum, "publisherId": entry.get("publisherId"), "trust": _resolved_trust(entry, catalog_url), "provenance": version.get("provenance")})
+            official = catalog.get("providerId") == "official" or catalog_url == OFFICIAL_CATALOG_URL
+            resolved = self._resolve_download(plugin_id, requested or None, catalog_url, official=official)
+            candidates = resolved or [{"url": url, "sha256": shasum.lower(), "sizeBytes": version.get("sizeBytes", -1)}]
+            integrity_error: PluginStoreError | None = None
+            last_error: PluginStoreError | None = None
+            all_transport_failures = True
+            used_hash = shasum.lower()
+            for candidate in candidates:
+                try:
+                    package = self._download_market(candidate["url"], candidate["sha256"], cancel, catalog_url)
+                    size = candidate.get("sizeBytes", -1)
+                    if isinstance(size, int) and size >= 0 and package.stat().st_size != size:
+                        package.unlink(missing_ok=True)
+                        raise PluginStoreError("PLUGIN_INTEGRITY: package size mismatch")
+                    used_hash = candidate["sha256"]
+                    break
+                except PluginStoreError as error:
+                    last_error = error
+                    if error.args and str(error).startswith("PLUGIN_MARKET_CANCELLED:"):
+                        raise
+                    if str(error).startswith("PLUGIN_INTEGRITY:"):
+                        integrity_error = error
+                    if not str(error).startswith("PLUGIN_NETWORK: marketplace request failed"):
+                        all_transport_failures = False
+                    package = None
+            if package is None and integrity_error is not None:
+                raise integrity_error
+            if package is None and resolved is not None and all_transport_failures:
+                package = self._download_market(url, shasum, cancel, catalog_url)
+                if isinstance(version.get("sizeBytes"), int) and version["sizeBytes"] >= 0 and package.stat().st_size != version["sizeBytes"]:
+                    package.unlink(missing_ok=True)
+                    raise PluginStoreError("PLUGIN_INTEGRITY: package size mismatch")
+            if package is None and last_error is not None:
+                raise last_error
+            if package is None:
+                raise PluginStoreError("PLUGIN_NETWORK: all marketplace download sources failed")
+            return self.install_from_path(str(package), enable=bool(params.get("enable", True)), source="marketplace", expected_shasum=used_hash, auto_update=bool(params.get("autoUpdate", False)), granted_permissions=params["grantedPermissions"], marketplace={"providerId": catalog.get("providerId", "official"), "shasum": used_hash, "publisherId": entry.get("publisherId"), "trust": _resolved_trust(entry, catalog_url), "provenance": version.get("provenance")})
         finally:
             if package is not None:
                 package.unlink(missing_ok=True)

@@ -80,7 +80,7 @@ Python Host 服务（默认 Local Host）：
 
 ### `apps/node-host`
 可选 Node.js Local Host（`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`，ADR 0349）：
-- 通过 `PI_LOCAL_HOST=node` 启用，渐进迁移期间默认仍为 Python Host
+- 通过 `LOOM_HOST_LAUNCHER=node` 启用，渐进迁移期间默认仍为 Python Host
 - 启用时共享 `packages/host-protocol` gRPC v1 与 SQLite v21 所有权
 
 ### `packages/agent-runtime`

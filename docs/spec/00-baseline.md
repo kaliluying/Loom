@@ -111,7 +111,7 @@
 > ADR 0347 retires the frozen Rust Host implementation. Supported macOS/Linux
 > Desktop builds keep Python Host as the default local Host and SQLite owner,
 > while ADR 0349 introduces an opt-in Node.js Local Host (`apps/node-host`) in
-> a dedicated Electron `utilityProcess` behind `PI_LOCAL_HOST=node` over the
+> a dedicated Electron `utilityProcess` behind `LOOM_HOST_LAUNCHER=node` over the
 > same gRPC v1 and SQLite v21 contract. ADR 0348 stops Rust Host data import:
 > the current application ignores a data-root `pi.sqlite` and legacy
 > transcripts, opens only `python-host/host.sqlite`, and upgrades existing

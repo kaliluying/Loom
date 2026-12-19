@@ -54,7 +54,8 @@ type ReadRequest = {
 type ReadResult = JsonRecord & {
   status: string; content: Array<{ kind: string; text: string; json?: string }>;
   truncated: boolean; eventRevision: number; sha256: string; size: number; artifact?: ArtifactMetadata;
-  errorCode?: string;
+  errorCode?: string; backgroundTaskId?: string; command?: string; commandShellId?: string;
+  exitCode?: number | null; stdout?: string; stderr?: string;
 };
 type ReadTarget = { path: string; device: number; inode: number };
 
@@ -417,7 +418,17 @@ async function serializeSessionOperation<T>(sessionId: string, operation: () => 
 
 function toolResult(result: ReadResult): Record<string, unknown> {
   return { status: result.status, content: result.content, truncated: result.truncated,
-    eventRevision: result.eventRevision, resultHash: result.sha256, errorCode: result.errorCode ?? "", ...(result.artifact ? { artifact: result.artifact } : {}) };
+    eventRevision: result.eventRevision, resultHash: result.sha256, errorCode: result.errorCode ?? "",
+    ...(result.artifact ? { artifact: result.artifact } : {}),
+    ...(result.backgroundTaskId ? {
+      backgroundTaskId: result.backgroundTaskId,
+      command: result.command,
+      commandShellId: result.commandShellId,
+      exitCode: result.exitCode,
+      stdout: result.stdout ?? "",
+      stderr: result.stderr ?? "",
+    } : {}),
+  };
 }
 
 function bytesFrom(request: unknown): Buffer {

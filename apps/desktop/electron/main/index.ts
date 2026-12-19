@@ -8,9 +8,8 @@ import {
 import { join } from "node:path";
 import {
   applyNetworkProxyFromAppSettings,
-  currentNetworkProxy,
-  disposeSystemProxyRelay,
-  ensureSystemProxyRelay,
+  currentNetworkProxy, disposeSystemProxyRelay,
+  ensureSystemProxyRelay, resolveNetworkProxyForHost,
   testNetworkProxy,
 } from "./network-proxy";
 import { installInsecureEndpointNotice } from "./network-notice";
@@ -195,8 +194,8 @@ const logger = new Logger(
   isDevelopmentBuild ? "debug" : "info",
   { mirrorConsole: isDevelopmentBuild },
 );
-const pythonHostProcess = createLocalHostProcess({
-  dataDir,
+const pythonHostProcess = createLocalHostProcess({ dataDir,
+  resolveNetworkProxy: resolveNetworkProxyForHost,
   onStderr: (text) => logger.child("host", `[python-host] ${text}`),
   onExit: (code, signal) => {
     const hadProjectGroups = knownProjectGroups() !== null;
@@ -887,6 +886,7 @@ function registerIpc() {
     testNetworkProxy,
     applyNetworkProxyFromAppSettings,
     currentNetworkProxy,
+    ensureSystemProxyRelay,
     applyApplicationMenuSettings,
     applyDeveloperMode,
     applyPreventScreenSleep,

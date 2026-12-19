@@ -82,7 +82,7 @@ export async function startNodeHostServer(
 
       if (store) {
         try {
-          store.close();
+          await store.closeAsync();
         } catch (error) {
           errors.push(error);
         }

@@ -352,6 +352,18 @@ importers:
       '@grpc/proto-loader':
         specifier: ^0.8.0
         version: 0.8.1
+      '@loom/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
+      '@loom/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@loom/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      unzipper:
+        specifier: ^0.12.5
+        version: 0.12.5
     devDependencies:
       '@types/node':
         specifier: ^24.13.3

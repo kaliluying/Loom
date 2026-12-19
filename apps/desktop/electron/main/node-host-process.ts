@@ -348,6 +348,7 @@ export class NodeHostProcess implements LocalHostProcess {
     const dbPath = join(runtimeDir, "host.sqlite");
 
     const authToken = randomBytes(32).toString("hex");
+    const networkProxy = await this.options.resolveNetworkProxy?.();
     const forkProcess = this.options.forkProcess ?? defaultForkUtilityProcess;
     const child = await forkProcess(
       entryPath,
@@ -410,7 +411,18 @@ export class NodeHostProcess implements LocalHostProcess {
       );
       readyPromise.catch(() => {});
 
-      child.postMessage({ type: "bootstrap", authToken });
+      child.postMessage({
+        type: "bootstrap",
+        authToken,
+        ...(networkProxy
+          ? {
+              networkProxy: networkProxy.settings,
+              ...(networkProxy.systemProxyRelayUrl
+                ? { systemProxyRelayUrl: networkProxy.systemProxyRelayUrl }
+                : {}),
+            }
+          : {}),
+      });
 
       client = new PythonHostClient({
         socketPath,
@@ -472,14 +484,17 @@ export class NodeHostProcess implements LocalHostProcess {
     } catch {
       // Child may already be closing.
     }
-    child.kill();
-
     await waitForChildExit(() => this.exited, (listener) => child.onExit(listener), 2_000);
     if (!this.exited && pid) {
       try {
         process.kill(pid, "SIGKILL");
       } catch {
         // Process already exited.
+      }
+      try {
+        child.kill();
+      } catch {
+        // Child may already have exited.
       }
       await waitForChildExit(() => this.exited, (listener) => child.onExit(listener), 500);
     }

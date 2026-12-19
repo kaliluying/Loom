@@ -43,7 +43,7 @@
 Python Host remains the default local privileged Host on supported macOS/Linux
 builds, owning SQLite, workspace capabilities, permissions, plugins, and host
 RPC. ADR 0349 adds an opt-in Node.js Local Host (`apps/node-host`, selected via
-`PI_LOCAL_HOST=node`) running inside a dedicated Electron `utilityProcess` over
+`LOOM_HOST_LAUNCHER=node`) running inside a dedicated Electron `utilityProcess` over
 `node:sqlite` and `@grpc/grpc-js` on the same gRPC v1 and SQLite v21 contract.
 The Rust Host was retired by ADR 0347, and ADR 0348 stops importing its data.
 The current application opens only `python-host/host.sqlite`; a data-root

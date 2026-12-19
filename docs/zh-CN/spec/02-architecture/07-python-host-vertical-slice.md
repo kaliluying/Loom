@@ -2,7 +2,7 @@
 
 > [英文源规格](/spec/02-architecture/07-python-host-vertical-slice)：Python Host capability migration slice
 
-- 状态：macOS/Linux 桌面默认使用 Python Host 承载已迁移的本地能力，同时依据 ADR 0349 提供可选 Node Host（`PI_LOCAL_HOST=node`）共享同一契约。
+- 状态：macOS/Linux 桌面默认使用 Python Host 承载已迁移的本地能力，同时依据 ADR 0349 提供可选 Node Host（`LOOM_HOST_LAUNCHER=node`）共享同一契约。
 - 范围：本地协议、权限、持久化、恢复、会话能力和项目组能力。
 - 非目标：Windows 桌面支持，以及已经退役的远程 Host / 无头端产品链路。
 

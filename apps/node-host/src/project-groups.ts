@@ -375,12 +375,12 @@ export function setProjectMemoryByPath(
   return { memory };
 }
 
-export function removeProjectsByPath(store: NodeHostStore, rawPath: string): RemoveProjectsResult {
+export async function removeProjectsByPath(store: NodeHostStore, rawPath: string): Promise<RemoveProjectsResult> {
   const targetPath = rawPath.trim();
   if (!targetPath) throw new InvalidArgumentError("path is required");
   const sessions = store.queryAll("SELECT id FROM sessions WHERE project_root = ? AND status != 'soft_deleted'", targetPath);
   for (const row of sessions) {
-    deleteSession(store, { sessionId: readString(row, "id"), mode: "permanent" });
+    await deleteSession(store, { sessionId: readString(row, "id"), mode: "permanent" });
   }
   return { removed: sessions.length > 0, sessionsRemoved: sessions.length };
 }

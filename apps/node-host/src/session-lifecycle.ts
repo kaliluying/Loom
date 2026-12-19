@@ -17,6 +17,7 @@ import { type DbRow, type NodeHostStore, readNumber, readString } from "./store.
 import { readWorktreeRow } from "./worktree-git.js";
 import { cleanupDeletedSessionWorktree } from "./worktrees.js";
 import { clearWorkspaceEditRegisters } from "./workspace-mutations.js";
+import { withStoppedSessionBackgroundTasks } from "./background-tasks.js";
 
 const DEFAULT_SEARCH_LIMIT = 30;
 const MAX_SEARCH_LIMIT = 500;
@@ -195,10 +196,10 @@ export function restoreSession(
  * Soft-delete (`trash`) or permanently purge (`permanent`) a session when no turn is active.
  * Artifact files on disk are unlinked only after the SQLite transaction commits.
  */
-export function deleteSession(
+export async function deleteSession(
   store: NodeHostStore,
   input: { sessionId: string; mode?: string; idempotencyKey?: string },
-): DeleteSessionResult {
+): Promise<DeleteSessionResult> {
   const mode = input.mode || "trash";
   if (mode !== "trash" && mode !== "permanent") {
     throw new InvalidArgumentError(`Invalid deletion mode: ${mode}`);
@@ -210,6 +211,12 @@ export function deleteSession(
     mode,
   });
 
+  const previous = store.readIdempotentResult(idempotencyKey, requestHash, input.sessionId);
+  if (previous) return { ok: Boolean(previous.ok), sessionId: readString(previous, "sessionId"), mode: readString(previous, "mode") };
+  readSessionRow(store, input.sessionId, true);
+  assertNoActiveTurn(store, input.sessionId, "Cannot delete session with active turn");
+
+  return withStoppedSessionBackgroundTasks(store, input.sessionId, () => {
   const { artifactPaths, worktreeRow, projectRoot, outcome } = store.withImmediateTransaction(() => {
     const previous = store.readIdempotentResult(idempotencyKey, requestHash, input.sessionId);
     if (previous) {
@@ -276,6 +283,7 @@ export function deleteSession(
     }
   }
   return outcome;
+  });
 }
 
 /** Move an idle session to a canonicalized `projectRoot`, revoking active capability grants. */

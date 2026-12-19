@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { startNodeHostServer } from "../../node-host/dist/index.js";
-import { resolveLocalHostKind } from "../electron/main/local-host-process.ts";
+import { FallbackLocalHostProcess, resolveLocalHostKind } from "../electron/main/local-host-process.ts";
 import { NodeHostProcess } from "../electron/main/node-host-process.ts";
 
 const PROTO_PATH = resolve(import.meta.dirname, "../../../packages/host-protocol/proto/agent_host/v1/host.proto");
@@ -87,6 +87,63 @@ test("resolveLocalHostKind defaults to python, accepts node, and rejects unknown
   );
 });
 
+function fakeLocalHost({ failStart = false, name }) {
+  let available = false;
+  const exitHandlers = new Set();
+  const client = { name };
+  return {
+    isAvailable: () => available,
+    onExit(handler) {
+      exitHandlers.add(handler);
+      return () => exitHandlers.delete(handler);
+    },
+    getClient: () => (available ? client : null),
+    killForSupervisionProbe: () => false,
+    async start() {
+      if (failStart) throw new Error(name + " startup failed");
+      available = true;
+      return client;
+    },
+    async dispose() {
+      available = false;
+    },
+    crash(code = 17) {
+      available = false;
+      for (const handler of exitHandlers) handler({ code, signal: null, intentional: false });
+    },
+    setFailStart(value) {
+      failStart = value;
+    },
+  };
+}
+
+test("Node selection falls back to Python after startup failure and after a failed restart", async () => {
+  const primary = fakeLocalHost({ name: "node" });
+  const fallback = fakeLocalHost({ name: "python" });
+  const process = new FallbackLocalHostProcess(primary, fallback);
+  const exits = [];
+  process.onExit((info) => exits.push(info));
+
+  primary.setFailStart(true);
+  assert.equal((await process.start()).name, "python");
+  assert.equal(process.getClient().name, "python");
+
+  const stablePrimary = fakeLocalHost({ name: "node" });
+  const stableFallback = fakeLocalHost({ name: "python" });
+  const recovering = new FallbackLocalHostProcess(stablePrimary, stableFallback);
+  assert.equal((await recovering.start()).name, "node");
+  stablePrimary.setFailStart(true);
+  const recoveryExits = [];
+  recovering.onExit((info) => recoveryExits.push(info));
+  stablePrimary.crash(19);
+  assert.equal(recoveryExits.length, 1);
+  assert.equal((await recovering.start()).name, "python");
+  assert.equal(recovering.getClient().name, "python");
+  assert.equal(exits.length, 0);
+  await process.dispose();
+  await recovering.dispose();
+});
+
 test("NodeHostProcess delivers auth token privately via postMessage, preserves existing dir perms, and cleans up on exit", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nh-proc-"));
   const runtimeDir = join(dir, "python-host");
@@ -142,6 +199,10 @@ test("NodeHostProcess delivers auth token privately via postMessage, preserves e
     dataDir: dir,
     entryPath: entryFixture,
     protoPath: PROTO_PATH,
+    resolveNetworkProxy: async () => ({
+      settings: { mode: "system" },
+      systemProxyRelayUrl: "socks5://127.0.0.1:1080",
+    }),
     onExit: (code, signal) => {
       exitNotification = { code, signal };
     },
@@ -219,12 +280,14 @@ test("NodeHostProcess delivers auth token privately via postMessage, preserves e
     // Token sent via postMessage ONLY, absent from argv and child env
     const bootstrapMsg = fakeChild.postedMessages.find((item) => item?.type === "bootstrap");
     assert.match(bootstrapMsg.authToken, /^[0-9a-f]{64}$/);
+    assert.deepEqual(bootstrapMsg.networkProxy, { mode: "system" });
+    assert.equal(bootstrapMsg.systemProxyRelayUrl, "socks5://127.0.0.1:1080");
     assert.equal(capturedForkArgs.args.join(" ").includes(bootstrapMsg.authToken), false);
     assert.equal(JSON.stringify(capturedForkArgs.options.env).includes(bootstrapMsg.authToken), false);
 
     await procReady.dispose();
     assert.equal(procReady.isAvailable(), false);
-    assert.equal(fakeChild.killed, true);
+    assert.equal(fakeChild.killed, false);
     assert.ok(fakeChild.postedMessages.some((item) => item?.type === "shutdown"));
     assert.equal(exitNotification, null);
 

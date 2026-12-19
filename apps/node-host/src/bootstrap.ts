@@ -3,6 +3,10 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { startNodeHostServer } from "./runtime.js";
+import {
+  applyNodeHostNetworkProxy,
+  type NodeHostNetworkProxyConfig,
+} from "./network-proxy.js";
 
 const PROTO_RELATIVE_PATH = join("agent_host", "v1", "host.proto");
 const MODULE_DIR =
@@ -95,8 +99,13 @@ function resolveProtoPath(explicit?: string): string {
   return resolved;
 }
 
-function readBootstrapTokenFromParentPort(parentPort: ParentPortLike): Promise<string> {
-  return new Promise<string>((resolveToken, rejectToken) => {
+type BootstrapConfig = {
+  authToken: string;
+  networkProxy?: NodeHostNetworkProxyConfig;
+};
+
+function readBootstrapTokenFromParentPort(parentPort: ParentPortLike): Promise<BootstrapConfig> {
+  return new Promise<BootstrapConfig>((resolveToken, rejectToken) => {
     const timeout = setTimeout(() => {
       parentPort.off("message", onMessage);
       rejectToken(new Error("Timed out waiting for bootstrap token from Electron parentPort"));
@@ -114,7 +123,19 @@ function readBootstrapTokenFromParentPort(parentPort: ParentPortLike): Promise<s
         rejectToken(new Error("Bootstrap message missing authToken"));
         return;
       }
-      resolveToken(authToken);
+      const networkProxy = Reflect.get(payload, "networkProxy");
+      const systemProxyRelayUrl = Reflect.get(payload, "systemProxyRelayUrl");
+      resolveToken({
+        authToken,
+        ...(networkProxy && typeof networkProxy === "object"
+          ? {
+              networkProxy: {
+                settings: networkProxy as NodeHostNetworkProxyConfig["settings"],
+                ...(typeof systemProxyRelayUrl === "string" ? { systemProxyRelayUrl } : {}),
+              },
+            }
+          : {}),
+      });
     };
 
     parentPort.on("message", onMessage);
@@ -171,14 +192,18 @@ function readBootstrapTokenFromStdin(): Promise<string> {
 export async function runNodeHostCli(argv: string[]): Promise<void> {
   const { socketPath, dbPath, protoPath } = parseCliArgs(argv);
   const parentPort = readParentPort();
-  const authToken = parentPort
+  const bootstrap = parentPort
     ? await readBootstrapTokenFromParentPort(parentPort)
-    : await readBootstrapTokenFromStdin();
+    : { authToken: await readBootstrapTokenFromStdin() };
+
+  if (bootstrap.networkProxy) {
+    applyNodeHostNetworkProxy(bootstrap.networkProxy);
+  }
 
   const host = await startNodeHostServer({
     socketPath,
     dbPath,
-    authToken,
+    authToken: bootstrap.authToken,
     protoPath,
   });
 

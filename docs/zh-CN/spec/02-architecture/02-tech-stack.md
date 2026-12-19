@@ -44,7 +44,7 @@
 
 Python Host 是受支持 macOS/Linux 桌面版默认的本地特权 Host，负责 SQLite、
 工作区能力、权限、插件和 Host RPC；ADR 0349 则提供可选启用的 Node.js
-Local Host（`apps/node-host`，通过 `PI_LOCAL_HOST=node` 选择），运行在独立
+Local Host（`apps/node-host`，通过 `LOOM_HOST_LAUNCHER=node` 选择），运行在独立
 Electron `utilityProcess` 中并通过 `node:sqlite` 与 `@grpc/grpc-js` 复用同一
 gRPC v1 与 SQLite v21 契约。Rust Host 已由 ADR 0347 退役，ADR 0348 已停止其
 数据导入。当前程序只打开 `python-host/host.sqlite`；数据根目录下的

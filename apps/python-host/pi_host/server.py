@@ -1403,6 +1403,7 @@ class HostControlServicer(host_pb2_grpc.HostControlServicer):
 
     async def SubscribeNotifications(self, request, context):
         await self._authorize(context)
+        await context.send_initial_metadata(())
         queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue(maxsize=64)
         self._notification_queues.add(queue)
         try:
@@ -2320,8 +2321,6 @@ async def _handle_plan_error(context, error):
         await context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, err_str)
     else:
         await context.abort(grpc.StatusCode.FAILED_PRECONDITION, err_str)
-
-
 
 
 def _schedule_proto(s):

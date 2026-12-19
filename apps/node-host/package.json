@@ -19,12 +19,16 @@
   "scripts": {
     "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
     "typecheck": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.0",
-    "@grpc/proto-loader": "^0.8.0"
+    "@grpc/proto-loader": "^0.8.0",
+    "@loom/agent-runtime": "workspace:*",
+    "@loom/plugin-sdk": "workspace:*",
+    "@loom/shared": "workspace:*",
+    "unzipper": "^0.12.5"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

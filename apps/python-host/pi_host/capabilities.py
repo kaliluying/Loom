@@ -48,7 +48,7 @@ class CapabilityMixin:
             name = _clip(front.get("name") or (path.parent.name if path.name.lower() == "skill.md" else path.stem), MAX_CAPABILITY_NAME_CHARS)
             if not name:
                 continue
-            identifier = _capability_id(name, path)
+            identifier = _capability_id(path.parent.name if path.name.lower() == "skill.md" else path.stem, path)
             updated = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
             records.append({
                 "id": identifier,
@@ -57,7 +57,7 @@ class CapabilityMixin:
                 "projectPath": owner,
                 "description": _clip(front.get("description", ""), MAX_CAPABILITY_DESCRIPTION_CHARS) or None,
                 "enabled": _capability_enabled("skills", level, identifier, project_path if level == "global" else owner),
-                "scope": {"mode": "global", "projects": []} if level == "global" else {"mode": "projects", "projects": [owner]},
+                "scope": _capability_scope("skills", level, identifier, owner),
                 "source": "imported",
                 "path": str(path),
                 "sizeBytes": len(raw.encode()),
@@ -96,7 +96,7 @@ class CapabilityMixin:
             merged = {record["name"].lower(): record for record in global_records}
             for record in project_records:
                 merged[record["name"].lower()] = record
-            return {"skills": sorted((item for item in merged.values() if item["enabled"]), key=lambda item: item["name"].lower())}
+            return {"skills": sorted((item for item in merged.values() if _is_active_in_project(item, project)), key=lambda item: item["name"].lower())}
         if method == "skills.disabledBuiltins":
             values = _read_capability_state("skill-builtins")
             disabled = []
@@ -138,11 +138,18 @@ class CapabilityMixin:
             record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
             if record is None:
                 return {"skill": None}
-            _set_capability_enabled("skills", record["level"], record["id"], bool(params.get("enabled")), record.get("projectPath"))
+            requested_project = str(params.get("projectPath") or "")
+            _set_capability_enabled("skills", record["level"], record["id"], bool(params.get("enabled")), requested_project if record["level"] == "global" else record.get("projectPath"))
             record["enabled"] = bool(params.get("enabled"))
             return {"skill": record}
         if method == "skills.setScope":
-            return {"skill": self._find_skill(str(params.get("id") or ""))}
+            record = self._find_skill(str(params.get("id") or ""), params.get("level"), str(params.get("projectPath") or ""))
+            if record is None:
+                return {"skill": None}
+            scope = _validated_scope(params.get("scope"))
+            _set_capability_scope("skills", record["level"], record["id"], scope, record.get("projectPath"))
+            record["scope"] = scope
+            return {"skill": record}
         if method == "skills.create":
             level = str(payload.get("level") or "global")
             project = str(payload.get("projectPath") or "")
@@ -164,6 +171,8 @@ class CapabilityMixin:
             path = root / identifier / "SKILL.md" if str(payload.get("shape") or "") in {"dir", "directory"} else root / f"{identifier}.md"
             path.parent.mkdir(parents=True, exist_ok=True)
             _write_capability_document(root, path, document)
+            if "scope" in payload:
+                _set_capability_scope("skills", level, identifier, _validated_scope(payload.get("scope")), project or None)
             if payload.get("enabled") is False:
                 _set_capability_enabled("skills", level, identifier, False, project or None)
             created = self._find_skill(identifier, level, project)
@@ -171,7 +180,12 @@ class CapabilityMixin:
                 raise ValueError("SKILL_INVALID: created skill was not found")
             return {"skill": created}
         if method == "skills.import":
+            mode = str(payload.get("mode") or "copy")
+            if mode != "copy":
+                raise ValueError("SKILL_INVALID: import mode must be copy; symbolic links are not supported")
             source = Path(str(params.get("path") or "")).expanduser()
+            if source.is_symlink():
+                raise ValueError("SKILL_INVALID: import source must not be a symbolic link")
             if not source.is_file() and not source.is_dir():
                 raise ValueError("SKILL_INVALID: import source does not exist")
             level = str(payload.get("level") or "global")
@@ -194,18 +208,38 @@ class CapabilityMixin:
             target = root / identifier if source.is_dir() else root / f"{identifier}.md"
             if target.exists():
                 raise ValueError("SKILL_INVALID: destination already exists")
-            if str(payload.get("mode") or "copy") in {"link", "symlink"}:
-                os.symlink(source, target, target_is_directory=source.is_dir())
-            elif source.is_dir():
-                shutil.copytree(source, target)
-            else:
-                shutil.copy2(source, target)
-            imported = self._find_skill(identifier, level, project)
-            if imported is None:
-                raise ValueError("SKILL_INVALID: imported skill was not found")
-            if payload.get("enabled") is False:
-                _set_capability_enabled("skills", level, imported["id"], False, project or None)
-                imported["enabled"] = False
+            try:
+                if source.is_dir():
+                    entries = 0
+                    total_bytes = 0
+                    for current, directories, files in os.walk(source, followlinks=False):
+                        for name in directories + files:
+                            item = Path(current) / name
+                            info = item.lstat()
+                            entries += 1
+                            if entries > 4096 or len(item.relative_to(source).parts) > 32:
+                                raise ValueError("SKILL_INVALID: import contains too many entries or levels")
+                            if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                                raise ValueError("SKILL_INVALID: import source contains an unsafe file")
+                            if stat.S_ISREG(info.st_mode):
+                                total_bytes += info.st_size
+                                if info.st_size > 16 * 1024 * 1024 or total_bytes > 50 * 1024 * 1024:
+                                    raise ValueError("SKILL_INVALID: import exceeds size limit")
+                    shutil.copytree(source, target, symlinks=True)
+                else:
+                    shutil.copy2(source, target)
+                imported = self._find_skill(identifier, level, project)
+                if imported is None:
+                    raise ValueError("SKILL_INVALID: imported skill was not found")
+                if payload.get("enabled") is False:
+                    _set_capability_enabled("skills", level, imported["id"], False, project or None)
+                    imported["enabled"] = False
+            except Exception:
+                if target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
+                else:
+                    target.unlink(missing_ok=True)
+                raise
             return {"skill": imported}
         if method == "skills.update":
             identifier = str(params.get("id") or payload.get("id") or "")
@@ -226,6 +260,8 @@ class CapabilityMixin:
                 raise ValueError("SKILL_INVALID: document exceeds size limit")
             root = _capability_root(record["level"], str(record.get("projectPath") or ""), "skills")
             _write_capability_document(root, Path(record["path"]), document)
+            if "scope" in payload:
+                _set_capability_scope("skills", record["level"], record["id"], _validated_scope(payload.get("scope")), record.get("projectPath"))
             if "enabled" in payload:
                 _set_capability_enabled("skills", record["level"], record["id"], bool(payload["enabled"]), record.get("projectPath"))
             return {"skill": self._find_skill(identifier, record["level"], str(record.get("projectPath") or ""))}
@@ -239,11 +275,40 @@ class CapabilityMixin:
             destination_root = _capability_root(str(target.get("level") or "global"), str(target.get("projectPath") or ""), "skills")
             destination_root.mkdir(parents=True, exist_ok=True)
             old = Path(record["path"])
-            destination = destination_root / (old.parent.name if old.name.lower() == "skill.md" and old.parent.name != "skills" else old.name)
+            source = old.parent if old.name.lower() == "skill.md" and old.parent.name != "skills" else old
+            directory_skill = source != old
+            destination_records = self._skill_records(str(target.get("level") or "global"), str(target.get("projectPath") or ""))
+            name = record["name"]
+            new_identifier = identifier
+            suffix = 1
+            while any(item["id"] == new_identifier or item["name"].casefold() == name.casefold() for item in destination_records):
+                suffix += 1
+                name = f"{record['name']} ({suffix})"
+                new_identifier = _slug(name)
+            destination = destination_root / (new_identifier if directory_skill else f"{new_identifier}.md")
             if destination.exists():
                 raise ValueError("SKILL_INVALID: destination already exists")
-            shutil.move(str(old.parent if old.name.lower() == "skill.md" and old.parent.name != "skills" else old), destination)
-            moved = self._find_skill(identifier, target.get("level"), str(target.get("projectPath") or ""))
+            raw = _read_capability_document(old, MAX_SKILL_BYTES)
+            if raw is None:
+                raise ValueError("SKILL_INVALID: source document is not readable")
+            renamed = raw
+            if name != record["name"]:
+                front, _ = _parse_capability_document(raw)
+                if front.get("name"):
+                    renamed = re.sub(r"(?im)^name\s*:\s*.*$", f"name: {name}", raw, count=1)
+                elif raw.startswith("---\n"):
+                    renamed = raw.replace("---\n", f"---\nname: {name}\n", 1)
+                else:
+                    raise ValueError("SKILL_INVALID: source document has invalid front matter")
+            shutil.move(str(source), destination)
+            if renamed != raw:
+                target_document = destination / "SKILL.md" if directory_skill else destination
+                try:
+                    _write_capability_document(destination_root, target_document, renamed)
+                except Exception:
+                    shutil.move(str(destination), source)
+                    raise
+            moved = self._find_skill(new_identifier, target.get("level"), str(target.get("projectPath") or ""))
             return {"skill": moved}
         raise NotImplementedError(f"skills RPC is not implemented: {method}")
 
@@ -253,7 +318,8 @@ class CapabilityMixin:
         if method in {"agents.list", "agents.active"}:
             records = self._subagent_records()
             if method == "agents.active":
-                records = [record for record in records if record["enabled"]]
+                project = str(params.get("projectPath") or "")
+                records = [record for record in records if _is_active_in_project(record, project)]
             return {"subagents": records}
         if method == "agents.disabledBuiltins":
             values = _read_capability_state("subagent-builtins")
@@ -294,6 +360,11 @@ class CapabilityMixin:
             record["enabled"] = bool(params.get("enabled"))
             return {"subagent": record}
         if method == "agents.setScope":
+            if record is None:
+                return {"subagent": None}
+            scope = _validated_scope(params.get("scope"))
+            _set_capability_scope("subagents", "global", record["id"], scope, None)
+            record["scope"] = scope
             return {"subagent": record}
         if method in {"agents.create", "agents.update"}:
             if method == "agents.create" and record:
@@ -338,6 +409,8 @@ class CapabilityMixin:
             _write_capability_document(root, path, document)
             if record and record["id"] != name:
                 Path(record["path"]).unlink(missing_ok=True)
+            if "scope" in payload:
+                _set_capability_scope("subagents", "global", name, _validated_scope(payload.get("scope")), None)
             if payload.get("enabled") is False:
                 _set_capability_enabled("subagents", "global", name, False, None)
             created = next((item for item in self._subagent_records() if item["id"] == name), None)
@@ -438,11 +511,20 @@ def _read_capability_state(kind: str) -> dict[str, bool]:
         return {}
 
 
-def _write_capability_state(kind: str, values: dict[str, bool]) -> None:
+def _read_capability_scopes(kind: str) -> dict[str, dict[str, Any]]:
+    try:
+        raw = json.loads(_capability_state_path(kind).read_text())
+        scopes = raw.get("scopes", {}) if isinstance(raw, dict) else {}
+        return {key: value for key, value in scopes.items() if isinstance(key, str) and isinstance(value, dict)}
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def _write_capability_state(kind: str, values: dict[str, bool], scopes: dict[str, dict[str, Any]] | None = None) -> None:
     path = _capability_state_path(kind)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".json.tmp")
-    temp.write_text(json.dumps({"values": values}, sort_keys=True, separators=(",", ":")))
+    temp.write_text(json.dumps({"values": values, "scopes": scopes if scopes is not None else _read_capability_scopes(kind)}, sort_keys=True, separators=(",", ":")))
     os.replace(temp, path)
 
 
@@ -464,6 +546,63 @@ def _set_capability_enabled(kind: str, level: str, identifier: str, enabled: boo
     else:
         values[key] = False
     _write_capability_state(kind, values)
+
+
+def _normalize_scope_path(value: str) -> str:
+    normalized = _capability_path(value).replace("\\", "/") if value.strip() else ""
+    while len(normalized) > 1 and normalized.endswith("/"):
+        normalized = normalized[:-1]
+    return normalized
+
+
+def _validated_scope(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or value.get("mode") not in {"global", "projects"} or not isinstance(value.get("projects", []), list):
+        raise ValueError("CAPABILITY_INVALID: invalid scope")
+    projects: list[str] = []
+    seen: set[str] = set()
+    for item in value.get("projects", []):
+        if not isinstance(item, str):
+            raise ValueError("CAPABILITY_INVALID: invalid scope project")
+        path = _normalize_scope_path(item)
+        if path and path.casefold() not in seen:
+            seen.add(path.casefold())
+            projects.append(path)
+    return {"mode": value["mode"], "projects": projects}
+
+
+def _capability_scope(kind: str, level: str, identifier: str, project_path: str | None) -> dict[str, Any]:
+    key = _capability_key(kind, level, identifier, project_path)
+    stored = _read_capability_scopes(kind).get(key)
+    if isinstance(stored, dict):
+        try:
+            return _validated_scope(stored)
+        except ValueError:
+            pass
+    return {"mode": "global", "projects": []} if level == "global" else {"mode": "projects", "projects": [_normalize_scope_path(project_path or "")]}
+
+
+def _set_capability_scope(kind: str, level: str, identifier: str, scope: dict[str, Any], project_path: str | None) -> None:
+    scopes = _read_capability_scopes(kind)
+    scopes[_capability_key(kind, level, identifier, project_path)] = scope
+    _write_capability_state(kind, _read_capability_state(kind), scopes)
+
+
+def _is_active_in_project(item: dict[str, Any], project_path: str) -> bool:
+    if not item.get("enabled"):
+        return False
+    scope = _validated_scope(item.get("scope"))
+    if scope["mode"] == "global":
+        return True
+    target = _normalize_scope_path(project_path)
+    if not target:
+        return False
+    target_key = target.casefold()
+    for entry in scope["projects"]:
+        scoped = _normalize_scope_path(entry)
+        scoped_key = scoped.casefold()
+        if target_key == scoped_key or target_key.startswith(scoped_key + "/"):
+            return True
+    return False
 
 
 def _parse_capability_document(raw: str) -> tuple[dict[str, str], str]:

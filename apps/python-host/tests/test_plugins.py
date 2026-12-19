@@ -284,6 +284,61 @@ def test_market_package_follows_only_allowed_redirects(tmp_path, monkeypatch):
         server.server_close()
 
 
+def test_market_resolves_ordered_mirrors_and_persists_device_id(tmp_path, monkeypatch):
+    source = write_plugin(tmp_path / "source")
+    package = tmp_path / "demo.piplug"
+    digest = make_package(package, source)
+    payload = package.read_bytes()
+    resolved = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/catalog.json":
+                body = json.dumps({"providerId": "official", "plugins": [{"id": "demo.plugin", "name": "Demo", "versions": [{"version": "1.0.0", "url": f"http://127.0.0.1:{self.server.server_port}/fallback.piplug", "shasum": digest, "sizeBytes": len(payload), "permissions": ["ui.view"]}]}]}).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/missing.piplug":
+                self.send_response(503)
+                self.end_headers()
+                return
+            if self.path == "/mirror.piplug":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            assert self.path == "/api/v1/download/resolve"
+            resolved.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            body = json.dumps({"downloads": [{"url": f"http://127.0.0.1:{self.server.server_port}/missing.piplug", "sha256": digest, "sizeBytes": len(payload)}, {"url": f"http://127.0.0.1:{self.server.server_port}/mirror.piplug", "sha256": digest, "sizeBytes": len(payload)}]}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format, *_args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setenv("LOOM_PLUGIN_MARKET_URL", f"http://127.0.0.1:{server.server_port}/catalog.json")
+        store = PluginStore(tmp_path / "data")
+        result = store.market_install({"id": "demo.plugin", "grantedPermissions": ["ui.view"]})
+        assert result["result"]["plugin"]["id"] == "demo.plugin"
+        assert resolved["pluginId"] == "demo.plugin"
+        assert len(resolved["deviceId"]) == 64
+        assert store._device_id_value() == json.loads((tmp_path / "data" / "plugins" / "market" / "device.json").read_text())["deviceId"]
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()
+
+
 def test_sync_builtins_respects_enabled_by_default_false_and_preserves_user_enable(tmp_path):
     builtin_dir = Path(__file__).resolve().parents[2] / "desktop" / "resources" / "plugins"
     store = PluginStore(tmp_path, builtin_dir=builtin_dir)

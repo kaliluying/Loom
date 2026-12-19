@@ -146,6 +146,14 @@ export {
 } from "./schema.js";
 export { NodeHostStore } from "./store.js";
 export {
+  backgroundTaskOutput,
+  listBackgroundTasks,
+  startBackgroundTask,
+  stopAllBackgroundTasks,
+  stopBackgroundTask,
+  withStoppedSessionBackgroundTasks,
+} from "./background-tasks.js";
+export {
   createProjectGroup,
   getProjectGroupContext,
   getProjectGroupInstructions,
@@ -378,7 +386,7 @@ export {
   type ArtifactMetadata,
 } from "./artifacts.js";
 export { MAX_READ_BYTES, registerWorkspaceReadModule } from "./workspace-read.js";
-export { registerCapabilityDocumentsModule } from "./capability-documents.js";
+export { registerCapabilityDocumentsModule } from "./capability-registration.js";
 export { admitPluginTool, registerPluginAdmissionModule, type ProtoPluginToolAdmission } from "./plugin-admission.js";
 export { registerWorkspaceSearchModule } from "./workspace-search.js";
 export { clearWorkspaceEditRegisters, registerWorkspaceMutationModule } from "./workspace-mutations.js";

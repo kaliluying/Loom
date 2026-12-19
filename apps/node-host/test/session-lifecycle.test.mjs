@@ -643,13 +643,13 @@ test("Archive, restore, trash, and permanent delete preserve unrelated Sessions,
     `);
 
     // Invalid deletion mode
-    assert.throws(
-      () => deleteSession(store, { sessionId: disposable.id, mode: "invalid" }),
+    await assert.rejects(
+      deleteSession(store, { sessionId: disposable.id, mode: "invalid" }),
       InvalidArgumentError,
     );
 
     // Soft delete (trash) cancels queued turn, revokes grants, clears session_inflight, keeps transcript for restore
-    const trashed = deleteSession(store, { sessionId: disposable.id, mode: "trash" });
+    const trashed = await deleteSession(store, { sessionId: disposable.id, mode: "trash" });
     assert.deepEqual(trashed, { ok: true, sessionId: disposable.id, mode: "trash" });
     assert.equal(
       store.queryOne("SELECT status FROM turns WHERE id = 'turn_disp_queued'").status,
@@ -679,12 +679,12 @@ test("Archive, restore, trash, and permanent delete preserve unrelated Sessions,
       store.db
         .prepare("UPDATE turns SET status = ? WHERE id = 'turn_disp_done'")
         .run(activeStatus);
-      assert.throws(
-        () => deleteSession(store, { sessionId: disposable.id, mode: "trash" }),
+      await assert.rejects(
+        deleteSession(store, { sessionId: disposable.id, mode: "trash" }),
         FailedPreconditionError,
       );
-      assert.throws(
-        () => deleteSession(store, { sessionId: disposable.id, mode: "permanent" }),
+      await assert.rejects(
+        deleteSession(store, { sessionId: disposable.id, mode: "permanent" }),
         FailedPreconditionError,
       );
     }
@@ -695,8 +695,8 @@ test("Archive, restore, trash, and permanent delete preserve unrelated Sessions,
     store.appendEvent = () => {
       throw new Error("simulated event failure");
     };
-    assert.throws(
-      () => deleteSession(store, { sessionId: disposable.id, mode: "permanent" }),
+    await assert.rejects(
+      deleteSession(store, { sessionId: disposable.id, mode: "permanent" }),
       /simulated event failure/,
     );
     store.appendEvent = originalAppend;
@@ -708,22 +708,22 @@ test("Archive, restore, trash, and permanent delete preserve unrelated Sessions,
     );
 
     // Permanent delete removes disposable + artifacts + dependents, leaving keeper + project group intact
-    const purged = deleteSession(store, {
+    const purged = await deleteSession(store, {
       sessionId: disposable.id,
       mode: "permanent",
       idempotencyKey: "k-purge",
     });
     assert.deepEqual(purged, { ok: true, sessionId: disposable.id, mode: "permanent" });
     assert.deepEqual(
-      deleteSession(store, {
+      await deleteSession(store, {
         sessionId: disposable.id,
         mode: "permanent",
         idempotencyKey: "k-purge",
       }),
       purged,
     );
-    assert.throws(
-      () => deleteSession(store, { sessionId: disposable.id, mode: "trash", idempotencyKey: "k-purge" }),
+    await assert.rejects(
+      deleteSession(store, { sessionId: disposable.id, mode: "trash", idempotencyKey: "k-purge" }),
       AlreadyExistsError,
     );
 

@@ -94,7 +94,7 @@ Python Host services (default Local Host):
 
 ### `apps/node-host`
 Opt-in Node.js Local Host (`utilityProcess` + `node:sqlite` + `@grpc/grpc-js`, ADR 0349):
-- runs behind `PI_LOCAL_HOST=node` with Python remaining default during staged migration
+- runs behind `LOOM_HOST_LAUNCHER=node` with Python remaining default during staged migration
 - shares `packages/host-protocol` gRPC v1 and SQLite v21 ownership when selected
 
 ### `packages/agent-runtime`

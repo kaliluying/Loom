@@ -3,8 +3,12 @@ import { chmodSync, existsSync, lstatSync, readFileSync, symlinkSync } from "nod
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
-import { resolveLocalHostKind } from "./local-host-process.ts";
+import {
+  FallbackLocalHostProcess,
+  resolveLocalHostKind,
+} from "./local-host-process.ts";
 import { NodeHostProcess } from "./node-host-process.ts";
+import { PythonHostProcess } from "./python-host-process.ts";
 import { PythonHostBridge } from "./python-host-bridge.ts";
 import { PythonHostClient } from "./python-host-client.ts";
 
@@ -16,11 +20,62 @@ if (!profile) {
 app.setPath("userData", profile);
 app.setPath("sessionData", profile);
 
-function assertProcessGone(pid: number): void {
-  assert.throws(
-    () => process.kill(pid, 0),
-    (error: NodeJS.ErrnoException) => error.code === "ESRCH",
-  );
+async function waitForProcessGone(pid: number): Promise<void> {
+  await waitFor(() => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
+      throw error;
+    }
+  }, 5_000, `process ${pid} to exit`);
+}
+
+async function waitFor(condition: () => boolean, timeoutMs: number, description: string): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() >= deadline) throw new Error("Timed out waiting for " + description);
+    await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25));
+  }
+}
+
+async function verifyNodeFallbackToPython(parentProfile: string): Promise<void> {
+  const fallbackProfile = join(parentProfile, "f");
+  const workspaceDir = join(fallbackProfile, "w");
+  const failingEntry = join(parentProfile, "node-host-failing-entry.js");
+  await mkdir(fallbackProfile, { recursive: true, mode: 0o700 });
+  await mkdir(workspaceDir, { recursive: true, mode: 0o700 });
+  await writeFile(failingEntry, "process.exit(42);\n", "utf8");
+
+  const previousEntry = process.env.LOOM_NODE_HOST_ENTRY;
+  delete process.env.LOOM_NODE_HOST_ENTRY;
+  const primary = new NodeHostProcess({ dataDir: fallbackProfile });
+  const fallback = new PythonHostProcess({ dataDir: fallbackProfile });
+  const host = new FallbackLocalHostProcess(primary, fallback);
+  try {
+    const nodeClient = await host.start();
+    const nodePid = primary.getPid();
+    assert.ok(typeof nodePid === "number" && nodePid > 0, "fallback probe Node pid must be present");
+    const created = await nodeClient.createSession(workspaceDir, "fallback recovery", "fallback-key");
+
+    process.kill(nodePid, "SIGKILL");
+    await waitFor(() => !primary.isAvailable(), 5_000, "Node Host crash to be observed");
+    await waitForProcessGone(nodePid);
+    process.env.LOOM_NODE_HOST_ENTRY = failingEntry;
+
+    const pythonClient = await host.start();
+    assert.equal(pythonClient, fallback.getClient());
+    assert.equal((await pythonClient.health()).status, "SERVING");
+    assert.equal((await pythonClient.getSession(created.id)).title, "fallback recovery");
+
+    process.env.LOOM_NODE_HOST_ENTRY = failingEntry;
+    assert.equal(await host.start(), pythonClient);
+  } finally {
+    await host.dispose();
+    if (previousEntry === undefined) delete process.env.LOOM_NODE_HOST_ENTRY;
+    else process.env.LOOM_NODE_HOST_ENTRY = previousEntry;
+  }
 }
 
 async function verifyUnsafeEndpointsRejected(parentProfile: string): Promise<void> {
@@ -149,7 +204,7 @@ void app.whenReady().then(async () => {
     await bridge.dispose();
     await nodeHost.dispose();
     assert.equal(nodeHost.isAvailable(), false);
-    assertProcessGone(firstPid);
+    await waitForProcessGone(firstPid);
     assert.equal(existsSync(socketPath), false);
     assert.equal(existsSync(`${socketPath}.lock`), true);
 
@@ -218,16 +273,22 @@ void app.whenReady().then(async () => {
     assert.equal(await nextRenameEvent, "session.renamed");
     assert.equal((await restartedClient.getSession(created.id)).title, "electron utility renamed");
 
-    // 5. Final shutdown & cleanup verification.
+    // 5. A crashed Node Host falls back to Python and recovers the same profile.
+    await verifyNodeFallbackToPython(profile);
+
+    // 6. Final shutdown & cleanup verification.
     await restartedBridge.dispose();
     await nodeHost.dispose();
-    assertProcessGone(secondPid);
+    await waitForProcessGone(secondPid);
     assert.equal(existsSync(socketPath), false);
 
     console.log("node-host-electron-startup: PASS");
     app.exit(0);
   } catch (error) {
     console.error(error instanceof Error ? error.stack : String(error));
+    if (error instanceof AggregateError) {
+      console.error(error.errors.map((cause) => cause instanceof Error ? cause.stack : String(cause)).join("\n---\n"));
+    }
     await nodeHost.dispose().catch(() => {});
     app.exit(1);
   }

@@ -13,7 +13,7 @@ Windows desktop path is unsupported; the Python Host is shipped only for the
 supported macOS/Linux Desktop path.
 The active Local Host owns its SQLite database and opens only
 `python-host/host.sqlite` (Python Host by default; opt-in Node Host via
-`PI_LOCAL_HOST=node` per ADR 0349). Supported schemas upgrade in place to v21
+`LOOM_HOST_LAUNCHER=node` per ADR 0349). Supported schemas upgrade in place to v21
 (v20 added nullable `providers.owner_plugin_id` and its partial index so
 plugin-declared providers materialize as plugin-owned rows per ADR 0259; v19
 added and backfilled `turn_messages.search_text`, and v18 retired the old

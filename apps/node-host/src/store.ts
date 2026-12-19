@@ -79,7 +79,7 @@ export class NodeHostStore {
   readonly dbPath: string;
   readonly db: DatabaseSync;
   private readonly sessionListeners = new Map<string, Set<() => void>>();
-  private readonly closeHooks = new Set<() => void>();
+  private readonly closeHooks = new Set<() => void | Promise<void>>();
   private pendingNotifies: Set<string> | null = null;
   private closed = false;
 
@@ -378,11 +378,28 @@ export class NodeHostStore {
     return this.closed;
   }
 
-  registerCloseHook(hook: () => void): () => void {
+  registerCloseHook(hook: () => void | Promise<void>): () => void {
     this.closeHooks.add(hook);
     return () => {
       this.closeHooks.delete(hook);
     };
+  }
+
+  async closeAsync(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    const errors: unknown[] = [];
+    for (const hook of [...this.closeHooks]) {
+      try {
+        await hook();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    this.closeHooks.clear();
+    this.sessionListeners.clear();
+    this.db.close();
+    if (errors.length > 0) throw errors[0];
   }
 
   close(): void {
@@ -390,9 +407,9 @@ export class NodeHostStore {
     this.closed = true;
     for (const hook of [...this.closeHooks]) {
       try {
-        hook();
+        void hook();
       } catch {
-        // Ignore cleanup errors during store shutdown.
+        // Ignore cleanup errors during legacy synchronous shutdown.
       }
     }
     this.closeHooks.clear();

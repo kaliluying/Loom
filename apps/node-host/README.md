@@ -10,13 +10,14 @@ on isolated profiles.
 
 The migration branch consolidates the reviewed implementations for leases,
 queues, history, Tasks, Plans, scheduled runs, Artifacts, workspace tools,
-Shell, network/Browser admission, MCP, and extension documents. This is an
-opt-in development checkpoint, not release parity or a default-Host switch.
-`scripts/e2e/host-control-coverage.json` records remaining RPC coverage gaps.
-In particular, skill removal, enablement, transfer, and import are not yet
-implemented by Node Host; Desktop IPC forwarding tests do not establish
-those Host methods. Full packaged acceptance and rollback rehearsal remain
-required before changing the default or retiring Python Host.
+Shell, network/Browser admission, MCP, extension documents, plugin lifecycle,
+and the marketplace. Skills and custom Agent document mutations now run in
+the Node Host. These features have authenticated HostControl tests using
+disposable profiles and synthetic packages. This remains an opt-in development
+checkpoint, not release parity or a default-Host switch.
+`scripts/e2e/host-control-coverage.json` records the remaining RPC coverage
+gaps. Full packaged acceptance and rollback rehearsal remain required before
+changing the default or retiring Python Host.
 
 The consolidation retains the reviewed behavior from the following local
 worktrees. Shared registration and tests were reconciled in the integration
@@ -39,9 +40,18 @@ environment links and must not be treated as disposable solely from ancestry.
 | `22-plugins` | Plugin admission and extension documents |
 
 The extension draft's unused `provider.register` and `provider.oauth` grants
-are intentionally not registered. This checkpoint does not implement the
-remaining Skills mutations listed above. The original migration plan and
-ticket ledger remain in the separate `docs/node-host-migration` worktree.
+are intentionally not registered. The Node marketplace acceptance uses a
+loopback catalog and mocked official-host responses; it never contacts the
+public marketplace during tests.
+
+Marketplace install progress and cancellation notifications now use the shared
+Desktop notification contract, and Windows `MachineGuid` identification is
+implemented in both Hosts. Ticket 23's loopback parity, packaged startup, and
+disposable-profile rollback checks are covered by the local acceptance suite.
+The production default remains Python until the release packaging, migration
+rollback, and Python-backed storage relocation evidence is reviewed. Ticket 24
+still cannot remove Python Host or switch the default without that final
+approval.
 
 ## Responsibilities
 

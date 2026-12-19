@@ -16,6 +16,7 @@ export type SettingsIpcDependencies = {
   testNetworkProxy: (settings: unknown) => Promise<unknown>;
   applyNetworkProxyFromAppSettings: (settings: unknown) => Promise<unknown>;
   currentNetworkProxy: () => unknown;
+  ensureSystemProxyRelay: () => Promise<string>;
   applyApplicationMenuSettings: (settings?: {
     language?: unknown;
     theme?: unknown;
@@ -40,6 +41,7 @@ export function registerSettingsIpc({
   testNetworkProxy,
   applyNetworkProxyFromAppSettings,
   currentNetworkProxy,
+  ensureSystemProxyRelay,
   applyApplicationMenuSettings,
   applyDeveloperMode,
   applyPreventScreenSleep,
@@ -76,6 +78,18 @@ export function registerSettingsIpc({
       applyPreventScreenSleep(validatedSettings as { preventScreenSleep: boolean });
     }
     await applyNetworkProxyFromAppSettings(validatedSettings);
+    try {
+      const networkProxy = currentNetworkProxy() as { mode?: unknown };
+      await host.call("network.configureProxy", {
+        settings: networkProxy,
+        ...(networkProxy.mode === "system"
+          ? { systemProxyRelayUrl: await ensureSystemProxyRelay() }
+          : {}),
+      });
+    } catch (error) {
+        // Python Host does not expose this Node Host-only method.
+        if ((error as { code?: number }).code !== 12) throw error;
+    }
     if (sidecar) {
       try {
         await sidecar.call("sidecar.configure", {

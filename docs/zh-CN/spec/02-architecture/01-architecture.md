@@ -7,7 +7,7 @@
 
 以下架构图描述正常桌面启动流程：Python Host 仍为桌面默认本地特权 Host，
 同时依据 ADR 0349 在同一 gRPC v1 与 SQLite v21 边界上提供可选启用的 Node
-Local Host（`apps/node-host`，`PI_LOCAL_HOST=node`，独立 Electron `utilityProcess`）。
+Local Host（`apps/node-host`，`LOOM_HOST_LAUNCHER=node`，独立 Electron `utilityProcess`）。
 
 PI-Desktop 使用分层桌面架构：
 
