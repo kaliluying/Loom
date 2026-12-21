@@ -376,16 +376,23 @@ export function registerSessionIpc({
       });
     }
     if (hostAgentTurn) {
-      const res = await hostAgentTurn.deleteSession(id);
-      await persistenceOutbox.dropSession(id);
+      const res = await persistenceOutbox.deleteSession(
+        id,
+        () => host,
+        () => hostAgentTurn.deleteSession(id),
+      );
       forgetTranscriptRewriteHistory(id);
       sessionProjects.delete(id);
       logger.app("session", "info", "session deleted", { sessionId: id });
       return res;
     }
     if (!host) throw new Error("host unavailable");
-    const res = await host.call("session.delete", { id });
-    await persistenceOutbox.dropSession(id);
+    const currentHost = host;
+    const res = await persistenceOutbox.deleteSession(
+      id,
+      () => currentHost,
+      () => currentHost.call("session.delete", { id }),
+    );
     forgetTranscriptRewriteHistory(id);
     // Drop the session's pi-agent so a later session with the same id (or a
     // stale runtime) can't answer with this session's context.

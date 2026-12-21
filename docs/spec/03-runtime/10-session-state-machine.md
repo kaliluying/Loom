@@ -193,8 +193,9 @@ transcript-file line first, index transaction second.
   already contains every live row.
 - orphaned session restore: a live JSONL whose sessions row is gone is
   reinserted at host boot and on `session.appendMessage`; a queued outbox
-  drains after that restore, and `session.delete` drops that session's
-  outbox entries (D318)
+  drains after that restore. `session.delete` fences new appends while draining
+  and deleting the session, then durably drops that session's queued and
+  quarantined entries (D318)
 - unanswered smart Stop: mark the turn aborted through the existing lifecycle,
   then atomically rewrite the transcript to the prefix before its root user row;
   the structured composer snapshot remains renderer-memory-only

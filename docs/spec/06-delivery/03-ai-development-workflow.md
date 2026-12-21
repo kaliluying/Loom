@@ -300,7 +300,7 @@ Every change follows this sequence. Steps may be iterated if the implementation 
 | **8. Commit** | Git commit with conventional message (see §4). | One or more commits. |
 | **9. Milestones** | If the change completes a milestone deliverable, update the release/milestone specs or changelog as needed. | Updated milestone/changelog record. |
 | **10. Refresh + gate** | Refresh against latest `origin/main`, confirm it is an ancestor of HEAD (`pnpm check:pr-base`), then run task-candidate E2E in the worktree. When remote publishing is authorized, push the request branch and open a PR/MR targeting `main` only after that gate. | Verified candidate with the E2E gate result, or a recorded `NOT RUN` limitation; reviewable remote change or a local-only delivery route. |
-| **11. Remote merge + cleanup** | For authorized remote delivery, merge the PR/MR into remote `main` through the required gates (including the PR-base check) and synchronize local `main`; rerun the affected suites when the landed executable content differs from the commit the gate ran on. Verify the expected commits and remove the merged worktree and branch. | Requested integration complete, or an explicit blocker / narrower user-requested handoff. |
+| **11. Remote merge + cleanup** | For authorized remote delivery, merge the PR/MR into remote `main` through the required gates (including the PR-base check) and synchronize local `main`; rerun the affected suites when the landed executable content differs from the commit the gate ran on. Verify the expected commits; remove the merged worktree and branch only when cleanup is authorized. | Requested integration complete, or an explicit blocker / narrower user-requested handoff. |
 | **12. Launch** | When requested, build and start from the integrated `main` checkout and its development environment. | Running app includes the delivered change. |
 
 ### Local Validation and E2E Execution Policy
@@ -562,8 +562,8 @@ explicit branch-only or draft-only delivery scope:
    the PR/MR was reviewed and merged into remote `main`, local `main` includes
    the landed change, and the affected suites were rerun when the landed
    executable content differs from the commit the gate ran on.
-10. After integration, the expected commits were verified in `main`, the request
-    worktree was removed, and the merged request branch was deleted.
+10. After integration, the expected commits were verified in `main`; the request
+    worktree and merged branch were removed when cleanup was authorized.
 11. If a GitHub issue was linked: the claim was verified before implementation;
     the issue received a comment in its language; and the issue was closed when
     the outcome was conclusive.
