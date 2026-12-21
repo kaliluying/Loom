@@ -62,6 +62,7 @@ export class PersistenceOutbox {
   private deadLetters: QuarantinedAppend[] = [];
   private flushing: Promise<void> | null = null;
   private readonly mutationDrains = new Map<string, number>();
+  private readonly deletingSessions = new Set<string>();
   private persistChain = Promise.resolve();
   private headRetry: {
     entry: MessageAppend;
@@ -91,6 +92,9 @@ export class PersistenceOutbox {
     getHost: () => HostProcess | null,
   ): Promise<void> {
     await this.loaded;
+    if (this.deletingSessions.has(entry.sessionId)) {
+      throw new Error("Cannot enqueue an append while its session is being deleted");
+    }
     const existing = this.entries.findIndex((item) => item.key === entry.key);
     if (existing >= 0) this.entries[existing] = entry;
     else {
@@ -127,6 +131,26 @@ export class PersistenceOutbox {
    * host-side stub recreate cannot resurrect it (D318). Its quarantined
    * appends go with it: they belong to the same deleted conversation.
    */
+  async deleteSession<T>(
+    sessionId: string,
+    getHost: () => HostProcess | null,
+    remove: () => Promise<T>,
+  ): Promise<T> {
+    await this.loaded;
+    if (this.deletingSessions.has(sessionId)) {
+      throw new Error("Session deletion is already in progress");
+    }
+    this.deletingSessions.add(sessionId);
+    try {
+      await this.prepareSessionMutation(sessionId, getHost);
+      const result = await remove();
+      await this.dropSession(sessionId);
+      return result;
+    } finally {
+      this.deletingSessions.delete(sessionId);
+    }
+  }
+
   async dropSession(sessionId: string): Promise<void> {
     await this.loaded;
     const next = this.entries.filter((entry) => entry.sessionId !== sessionId);
@@ -134,10 +158,10 @@ export class PersistenceOutbox {
     const entriesChanged = next.length !== this.entries.length;
     const deadLettersChanged = nextDeadLetters.length !== this.deadLetters.length;
     if (!entriesChanged && !deadLettersChanged) return;
+    if (deadLettersChanged) await this.persistDeadLetters(nextDeadLetters);
+    if (entriesChanged) await this.persist(next);
     this.entries = next;
     this.deadLetters = nextDeadLetters;
-    if (entriesChanged) await this.persist();
-    if (deadLettersChanged) await this.persistDeadLetters();
   }
 
   /**
@@ -257,9 +281,17 @@ export class PersistenceOutbox {
       }
       // A newer snapshot may have replaced this key while the host wrote it.
       // Only remove the exact entry acknowledged by that write.
-      if (this.entries[0] === current) this.entries.shift();
+      const removed = this.entries[0] === current;
+      if (removed) this.entries.shift();
       this.headRetry = null;
-      await this.persist();
+      try {
+        await this.persist();
+      } catch (error) {
+        if (removed && !this.entries.some((entry) => entry.key === current.key)) {
+          this.entries.unshift(current);
+        }
+        throw error;
+      }
     }
   }
 
@@ -345,36 +377,29 @@ export class PersistenceOutbox {
     }
   }
 
-  private async persist(): Promise<void> {
+  private async persist(entries?: MessageAppend[]): Promise<void> {
     const write = this.persistChain.then(async () => {
       await mkdir(dirname(this.path), { recursive: true });
-      if (this.entries.length === 0) {
-        try {
-          await writeFile(this.path, "[]\n", "utf8");
-        } catch (error) {
-          this.logger("warn", "session persistence outbox clear failed", String(error));
-        }
-        return;
+      const snapshot = entries ?? this.entries;
+      if (snapshot.length === 0) {
+        await writeFile(this.tempPath, "[]\n", "utf8");
+      } else {
+        await writeFile(this.tempPath, `${JSON.stringify(snapshot.map(encodeBinaryStorage))}\n`, "utf8");
       }
-      await writeFile(this.tempPath, `${JSON.stringify(this.entries.map(encodeBinaryStorage))}\n`, "utf8");
       await rename(this.tempPath, this.path);
     });
     this.persistChain = write.catch(() => undefined);
     await write;
   }
 
-  private async persistDeadLetters(): Promise<void> {
+  private async persistDeadLetters(deadLetters = this.deadLetters): Promise<void> {
     const write = this.persistChain.then(async () => {
       await mkdir(dirname(this.deadLetterPath), { recursive: true });
-      if (this.deadLetters.length === 0) {
-        try {
-          await writeFile(this.deadLetterPath, "[]\n", "utf8");
-        } catch (error) {
-          this.logger("warn", "session persistence outbox dead letter clear failed", String(error));
-        }
-        return;
+      if (deadLetters.length === 0) {
+        await writeFile(this.tempDeadLetterPath, "[]\n", "utf8");
+      } else {
+        await writeFile(this.tempDeadLetterPath, `${JSON.stringify(deadLetters.map(encodeBinaryStorage))}\n`, "utf8");
       }
-      await writeFile(this.tempDeadLetterPath, `${JSON.stringify(this.deadLetters.map(encodeBinaryStorage))}\n`, "utf8");
       await rename(this.tempDeadLetterPath, this.deadLetterPath);
     });
     this.persistChain = write.catch(() => undefined);

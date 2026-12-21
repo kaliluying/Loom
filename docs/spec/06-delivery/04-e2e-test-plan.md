@@ -13885,7 +13885,10 @@ are withdrawn with ADR 0165.
   3) Replay an unindexed message with a stale turn id after writing its
   transcript line more than once, with a later indexed message behind it.
   4) Optional: delete the session and confirm its outbox entries are
-  dropped rather than resurrected.
+  dropped rather than resurrected. While the Host delete is pending, attempt
+  another append for the same session and confirm it is rejected. If clearing
+  the queued outbox file fails, confirm deletion is blocked until the queue
+  can be durably cleared.
 - **Expected**: Host boot reinserts the sessions row from JSONL and rebuilds
   its index. The stale turn link is omitted without losing the message; the
   outbox drains and later messages keep transcript order. Replayed copies are

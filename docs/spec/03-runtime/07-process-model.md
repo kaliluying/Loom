@@ -186,8 +186,10 @@ renderer-facing status):
 - Host persistence appends are buffered in an Electron-main-owned outbox while
   the host is unavailable and flushed sequentially after a new handshake. A
   missing sessions row is restored from the live transcript (or created as a
-  stub) before those appends apply; deleting a session drops its outbox
-  entries (D318).
+  stub) before those appends apply. Before deleting a session, Electron main
+  drains pending appends and fences new appends through the Host delete and
+  durable cleanup; failures block the delete so a stale outbox cannot recreate
+  the session. A successful delete also drops its quarantined appends (D318).
 - Before replacing or activating a session transcript, Electron main fences
   persistence callbacks for that session and drains appends already queued for
   the old transcript. If the rewrite succeeds, events from turns that existed

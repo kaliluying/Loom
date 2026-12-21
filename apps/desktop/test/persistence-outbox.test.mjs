@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,14 @@ const silent = () => undefined;
 
 test("session delete drops the outbox for that session (D318)", async () => {
   const main = await readMainSource();
-  assert.match(main, /await persistenceOutbox\.dropSession\(id\)/);
+  assert.match(
+    main,
+    /persistenceOutbox\.deleteSession\(\s*id,\s*\(\) => host,\s*\(\) => hostAgentTurn\.deleteSession\(id\),/,
+  );
+  assert.match(
+    main,
+    /persistenceOutbox\.deleteSession\([\s\S]*?currentHost\.call\("session\.delete"/,
+  );
 });
 
 test("handshake drains the outbox before the renderer can hydrate (D327)", async () => {
@@ -56,6 +63,104 @@ test("deleting a session drops its queued outbox entries (D318)", async () => {
     stored.map((entry) => entry.sessionId),
     ["keep"],
   );
+});
+
+test("session deletion fails and keeps its outbox entry when clearing the queue fails", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-outbox-delete-"));
+  const outbox = new PersistenceOutbox(dir, silent);
+  const host = mockHost(async () => undefined);
+  await outbox.enqueue(
+    { key: "message:gone:a", sessionId: "gone", message: { id: "a" } },
+    () => null,
+  );
+  const path = join(dir, "session-message-outbox.json");
+  await rm(path);
+  await mkdir(path);
+
+  let deleteCalls = 0;
+  await assert.rejects(
+    outbox.deleteSession("gone", () => host, async () => { deleteCalls += 1; }),
+    /EISDIR|ENOTDIR/i,
+  );
+  assert.equal(deleteCalls, 0);
+  assert.equal(outbox.size(), 1);
+});
+
+test("failed dead-letter cleanup after deletion cannot replay queued appends", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-outbox-delete-dead-letter-"));
+  const now = { value: 0 };
+  const outbox = new PersistenceOutbox(dir, silent, { now: () => now.value });
+  let appendCalls = 0;
+  const host = mockHost(async (method) => {
+    if (method === "session.appendMessage") {
+      appendCalls += 1;
+      throw new Error("host busy");
+    }
+  });
+  const getHost = () => host;
+  await outbox.enqueue(
+    { key: "message:gone:a", sessionId: "gone", message: { id: "a" } },
+    getHost,
+  );
+  await drain(outbox, host, now);
+  assert.equal(outbox.size(), 0);
+
+  let deleteCalls = 0;
+  const deadLetterPath = join(dir, DEAD_LETTER_FILE);
+  await assert.rejects(
+    outbox.deleteSession("gone", getHost, async () => {
+      deleteCalls += 1;
+      assert.equal(outbox.size(), 0);
+      assert.deepEqual(
+        JSON.parse(await readFile(join(dir, "session-message-outbox.json"), "utf8")),
+        [],
+      );
+      await rm(deadLetterPath);
+      await mkdir(deadLetterPath);
+      return { ok: true };
+    }),
+    /EISDIR|ENOTDIR/i,
+  );
+  assert.equal(deleteCalls, 1);
+  assert.equal(outbox.size(), 0);
+  assert.deepEqual(
+    JSON.parse(await readFile(join(dir, "session-message-outbox.json"), "utf8")),
+    [],
+  );
+  const callsBeforeRestart = appendCalls;
+  await rm(deadLetterPath, { recursive: true });
+  await writeFile(deadLetterPath, "[]\n");
+  const reopened = new PersistenceOutbox(dir, silent);
+  await reopened.flush(getHost);
+  assert.equal(appendCalls, callsBeforeRestart);
+});
+
+test("session deletion blocks appends until the host delete completes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-outbox-delete-race-"));
+  const outbox = new PersistenceOutbox(dir, silent);
+  const host = mockHost(async () => undefined);
+  await outbox.enqueue(
+    { key: "message:gone:a", sessionId: "gone", message: { id: "a" } },
+    () => null,
+  );
+  let finishDelete;
+  let markDeleteStarted;
+  const deleteStarted = new Promise((resolve) => { markDeleteStarted = resolve; });
+  const deleting = outbox.deleteSession("gone", () => host, () => new Promise((resolve) => {
+    finishDelete = resolve;
+    markDeleteStarted();
+  }));
+  await deleteStarted;
+  await assert.rejects(
+    outbox.enqueue(
+      { key: "message:gone:b", sessionId: "gone", message: { id: "b" } },
+      () => host,
+    ),
+    /session is being deleted/i,
+  );
+  finishDelete({ ok: true });
+  assert.deepEqual(await deleting, { ok: true });
+  assert.equal(outbox.size(), 0);
 });
 
 test("transcript replacement waits for an in-flight append before dropping the session queue", async () => {
