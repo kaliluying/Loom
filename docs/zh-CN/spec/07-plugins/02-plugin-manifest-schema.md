@@ -384,9 +384,8 @@ type PluginPermission =
 
 未知权限=验证失败。
 
-`fs.read.workspace`、`fs.write.workspace`、`fs.delete.workspace` 是文件范围机制
-之前的旧权限名。它们仍然能通过校验，主机会在加载时把它们改写成最小安全等价物
-（§5.2）；新的清单不得再使用。
+文件权限使用扁平的 `fs.read`、`fs.write`、`fs.delete` 名称。未知权限名会
+校验失败，每个声明的文件权限都必须有对应的 `manifest.fs` 规则。
 
 ## 5.2 fs —— 文件权限可以触碰哪些路径
 

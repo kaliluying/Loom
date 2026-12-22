@@ -2,12 +2,24 @@ import {
   API_STYLES,
   OPENCODE_GO_API_STYLE,
   matchNamedPreset,
+  normalizeApiStyle,
   type CatalogApiStyle,
   type ProviderPublic,
 } from "@loom/shared";
 
 export function isAccountOnlyApiStyle(style?: string): boolean {
   return style === "openai_codex_responses" || style === "pi_messages";
+}
+
+export function apiStyleForForm(value?: string | null): {
+  style: CatalogApiStyle;
+  unsupported?: string;
+} {
+  try {
+    return { style: normalizeApiStyle(value) };
+  } catch {
+    return { style: "chat_completions", unsupported: value ?? undefined };
+  }
 }
 
 /** The transport vocabulary also contains account-only and named-service APIs. */
@@ -30,7 +42,6 @@ export function needsCustomApiStyleChoice(
   style: CatalogApiStyle,
   savedStyle?: string,
 ): boolean {
-  // Editing may retain a legacy value; creation/copy must explicitly choose.
   return isAccountOnlyApiStyle(style) && style !== savedStyle;
 }
 

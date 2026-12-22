@@ -72,9 +72,7 @@ function imageCandidates(
 
 function chatModelOptions(providers: readonly ProviderPublic[], imageModels: readonly ImageGenerationBinding[]) {
   return providers.flatMap((provider) => {
-    const ids = provider.models?.length
-      ? provider.models.map((model) => model.id)
-      : [provider.defaultModelId ?? ""];
+    const ids = provider.models?.map((model) => model.id) ?? [];
     return ids.filter((id) => !!id.trim() && !isImageGenerationPickerCandidate(imageModels, provider.id, id))
       .map((modelId) => ({ provider, modelId }));
   });
@@ -463,13 +461,19 @@ export function ModelConfigPage() {
               }
               onTest={(provider) => void testProvider(provider)}
               onCopy={(provider) => {
-                setCopyDraft(
-                  copyProviderConfiguration(
-                    provider,
-                    t("settings.copyProviderName", { name: provider.name }),
-                  ),
-                );
-                setSetupFor("");
+                try {
+                  setCopyDraft(
+                    copyProviderConfiguration(
+                      provider,
+                      t("settings.copyProviderName", { name: provider.name }),
+                    ),
+                  );
+                  setSetupFor("");
+                } catch (error) {
+                  showToast(error instanceof Error ? error.message : String(error), {
+                    variant: "error",
+                  });
+                }
               }}
               onToggleEnabled={(provider) => void toggleEnabled(provider)}
               onRemove={(provider) =>

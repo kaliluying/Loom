@@ -10,7 +10,8 @@
 The provider studio previously stored one `defaultModelId` and kept context,
 output, and thinking capability decisions in runtime/catalog code. That made a
 provider unable to retain settings for more than one model and made custom
-models indistinguishable from an unconfigured default. The new provider dialog
+models indistinguishable from an unconfigured default. This decision removes
+that field from the provider record. The new provider dialog
 needs to select several models, retain independent limits for each one, and
 allow users to explicitly enable or disable thinking levels.
 
@@ -29,11 +30,11 @@ type ModelBinding = {
 }
 ```
 
-Rust host-core persists the array under `providers.config_json.models`, which
-keeps provider-specific settings additive and inside the existing storage
-owner. `default_model_id` remains a compatibility field and mirrors the first
-binding on new writes. Current conversations continue to resolve the first
-binding; a future conversation model picker may select another binding.
+The Local Host persists the array under `providers.config_json.models`, which
+keeps provider-specific settings inside the existing storage owner. Provider
+records no longer contain `default_model_id`; current conversations resolve the
+first configured binding. A future conversation model picker may select another
+binding.
 
 The built-in pi-ai catalog remains authoritative for known-model metadata.
 The settings UI uses its context window, max output, reasoning flag, and
@@ -42,14 +43,12 @@ Unknown custom models use 128,000 context, 8,192 max output, no thinking
 levels, and a null default. A model may be manually enabled for thinking after
 it is created.
 
-## Migration and compatibility
+## Migration
 
-When a stored provider has no `config_json.models` array, host-core materializes
-one binding from `default_model_id` with the custom fallback values. The
-materialized binding is returned by `providers.list` / `providers.get`; the next
-provider create/update writes the new array. Existing clients may continue to
-send or read `defaultModelId`, and Electron main falls back through
-`models[0]?.id` before the legacy field when resolving a runtime model.
+SQLite v22 removes the provider `default_model_id` column. Provider model
+bindings are read and written through `config_json.models`; callers must send
+`models` when configuring provider models. Electron main resolves runtime
+models from those bindings.
 
 ## Consequences
 

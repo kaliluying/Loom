@@ -108,9 +108,8 @@ a drop outside a selected row does not change the draft.
 
 Saving persists the new order through the existing provider update flow, and
 reopening either editor displays it again. Canceling the editor discards its
-unsaved order. The provider's compatibility `defaultModelId` still mirrors the
-first binding on save, so moving a model to the head changes that provider
-default. When the edited service or account is the app's default provider,
+unsaved order. The first binding is the provider's effective model for current
+conversations. When the edited service or account is the app's default provider,
 saving also synchronizes the app-level default model to that first binding,
 as the existing save flow does. The app default is unchanged when editing
 another provider, and an explicitly bound session keeps its stored model
@@ -425,8 +424,8 @@ continues to narrow the runtime budget.
 
 The conversation Composer is a configured-model picker, not a raw discovery
 catalog. For each enabled, runnable provider it renders only the model IDs in
-that provider's persisted `models` bindings (or the legacy
-`defaultModelId` fallback). Cached or freshly discovered records may enrich
+that provider's persisted `models` bindings. Cached or freshly discovered
+records may enrich
 those rows with display names and metadata, but a discovered model that is not
 configured is not shown in the conversation list. When discovery is missing,
 the configured IDs remain visible by themselves.
@@ -467,10 +466,9 @@ the preference. Sending in an older chat does update the recent usage order. Thi
 restart.
 
 Inheritance skips deleted, disabled, unauthenticated and image-generation
-bindings. With no usable history it uses a valid legacy app selection, otherwise
-the first available configured chat binding. Legacy settings and provider default
-fields remain readable for scheduled jobs and older consumers; no database or
-IPC migration is required. Settings has no fixed chat-default picker or service
+bindings. With no usable history it uses a valid app selection, otherwise the first
+available configured chat binding. App-level settings remain readable for
+scheduled jobs; no provider compatibility field is consulted. Settings has no fixed chat-default picker or service
 "Make default" action. Image-generation selection remains independent.
 
 The combined Composer model menu shows the three most recent available bindings
@@ -493,7 +491,7 @@ retain the existing session configuration and permission boundaries.
 
 Warnings are non-blocking unless execution is impossible.
 
-Composer context-window labels resolve the exact binding with `effectiveContextWindow`: explicit user limits override discovery, catalog-owned limits follow discovery, and legacy bindings preserve their saved limits. A binding with a valid saved limit still displays it when discovery is unavailable. This display resolution does not modify the discovered catalog or runtime safety budgets.
+Composer context-window labels resolve the exact binding with `effectiveContextWindow`: explicit user limits override discovery and catalog-owned limits follow discovery. A binding with a valid saved limit still displays it when discovery is unavailable. This display resolution does not modify the discovered catalog or runtime safety budgets.
 
 ### 11.1 Reasoning capability resolution
 

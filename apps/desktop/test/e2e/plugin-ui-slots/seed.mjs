@@ -25,7 +25,6 @@ export async function seed({ pythonExecutable, dataDir, runRoot, labDir, stubPor
       authKind: "api_key",
       secretValue: "sk-e2e",
       models: [{ id: "stub-1", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off"] }],
-      defaultModelId: "stub-1",
     });
     const providerId = created.provider?.id ?? created.id;
     await host.call("settings.set", { defaultProviderId: providerId, defaultModelId: "stub-1", defaultMode: "agent" });

@@ -530,8 +530,8 @@ wires `@pi-desktop/voice`. See the [Live Voice integration](../03-runtime/live-v
     stepper, or vendor-card grid. Saved named rows store the models.dev `vendorKey` and
     the preset `apiStyle` (Chat Completions, Responses, Anthropic, Gemini, or
     `opencode_go`).
-    A saved row carrying an unknown or legacy API style remains editable; the
-    form shows the Chat Completions fallback and can repair the value on save.
+    A saved row with no API style uses Chat Completions; an unknown API style is
+    rejected until the provider is corrected to a supported style.
   - helper copy stays out of the model cards; labels, status badges, and the
     empty/error state carry the necessary context without explanatory
     paragraphs

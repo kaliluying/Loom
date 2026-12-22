@@ -47,7 +47,6 @@ type RuntimeProvider = {
   baseUrl?: string;
   modelId?: string;
   models?: ModelBinding[];
-  defaultModelId?: string;
   apiKey?: string;
   authKind?: string;
   apiStyle?: string;
@@ -388,8 +387,8 @@ export function registerProviderIpc({
       */
       const profile = inferEndpointProfile({
         baseUrl,
-        // A persisted style this release does not know is read the way the rest
-        // of the row is read: as Chat Completions.
+        // Unsupported persisted styles must be corrected before discovery;
+        // normalization throws instead of silently changing the wire format.
         apiStyle: normalizeApiStyle(apiStyle),
         explicitApiStyle: true,
         providerKey: provider?.vendorKey,
@@ -619,13 +618,12 @@ export function registerProviderIpc({
             source: "cache" as const,
           };
         }
-        const fallbackModelId = provider.defaultModelId;
-        const fallback = fallbackModelId
-          ? [decorate({
-              modelId: fallbackModelId,
-              displayName: fallbackModelId,
+        const fallback = provider.models?.length
+          ? provider.models.map((model) => decorate({
+              modelId: model.id,
+              displayName: model.id,
               source: "user",
-            })]
+            }))
           : [];
         return { models: fallback, source: "fallback" as const };
       }
@@ -728,10 +726,9 @@ export function registerProviderIpc({
 
       // Last resort: the provider's configured model, so pickers stay usable
       // for gateways without a /models endpoint.
-      const fallbackModelId = provider?.models?.[0]?.id ?? provider?.defaultModelId;
-      const fallback = fallbackModelId
-        ? [decorate({ modelId: fallbackModelId, displayName: fallbackModelId })]
-        : [];
+      const fallback = provider?.models?.map((model) =>
+        decorate({ modelId: model.id, displayName: model.id }),
+      ) ?? [];
       return { models: withConfiguredBindings(fallback), source: "fallback", ...resolution, error: discoveryError };
     },
   );

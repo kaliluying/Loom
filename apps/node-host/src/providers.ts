@@ -91,7 +91,6 @@ export function createProvider(
     apiStyle?: string;
     authKind?: string;
     modelsJson?: string;
-    defaultModelId?: string;
     configJson?: string;
     secretValue?: string;
     enabled?: boolean;
@@ -111,7 +110,6 @@ export function createProvider(
   const apiStyle = input.apiStyle || "";
   const authKind = input.authKind || DEFAULT_AUTH_KIND;
   const modelsJson = input.modelsJson || "[]";
-  const defaultModelId = input.defaultModelId || "";
   const configJson = input.configJson || "{}";
   const secretValue = input.secretValue ?? "";
   const enabled = input.enabled ?? true;
@@ -135,9 +133,9 @@ export function createProvider(
         .prepare(
           `INSERT INTO providers (
              id, name, vendor_key, base_url, api_style, auth_kind,
-             secret_ref, models_json, default_model_id, config_json,
+             secret_ref, models_json, config_json,
              enabled, created_at_ms, updated_at_ms
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           providerId,
@@ -148,7 +146,6 @@ export function createProvider(
           authKind,
           secretRef,
           modelsJson,
-          defaultModelId,
           configJson,
           enabled ? 1 : 0,
           now,
@@ -176,7 +173,6 @@ export function updateProvider(
     apiStyle?: string;
     authKind?: string;
     modelsJson?: string;
-    defaultModelId?: string;
     configJson?: string;
     secretValue?: string;
     enabled?: boolean;
@@ -199,13 +195,11 @@ export function updateProvider(
     const currBaseUrl = readNullableString(curr, "base_url");
     const currApiStyle = readNullableString(curr, "api_style");
     const currModelsJson = readNullableString(curr, "models_json");
-    const currDefaultModelId = readNullableString(curr, "default_model_id");
     const newVendorKey = input.vendorKey ?? readString(curr, "vendor_key", "custom");
     const newBaseUrl = input.baseUrl ?? currBaseUrl;
     const newApiStyle = input.apiStyle ?? currApiStyle;
     const newAuthKind = input.authKind ?? readString(curr, "auth_kind", DEFAULT_AUTH_KIND);
     const newModelsJson = input.modelsJson ?? currModelsJson;
-    const newDefaultModelId = input.defaultModelId ?? currDefaultModelId;
     const newConfigJson = input.configJson ?? readString(curr, "config_json", "{}");
     const newEnabled = input.enabled ?? (readNumber(curr, "enabled", 1) !== 0);
 
@@ -230,7 +224,7 @@ export function updateProvider(
         .prepare(
           `UPDATE providers SET
              name = ?, vendor_key = ?, base_url = ?, api_style = ?,
-             auth_kind = ?, secret_ref = ?, models_json = ?, default_model_id = ?,
+             auth_kind = ?, secret_ref = ?, models_json = ?,
              config_json = ?, enabled = ?, updated_at_ms = ?
            WHERE id = ?`,
         )
@@ -242,7 +236,6 @@ export function updateProvider(
           newAuthKind,
           secretRef,
           newModelsJson,
-          newDefaultModelId,
           newConfigJson,
           newEnabled ? 1 : 0,
           now,
@@ -251,15 +244,8 @@ export function updateProvider(
 
       if (newBaseUrl !== currBaseUrl || newApiStyle !== currApiStyle) {
         deleteProviderModelCache(store, input.id);
-      } else if (newModelsJson !== currModelsJson || newDefaultModelId !== currDefaultModelId) {
-        pruneProviderModelCache(
-          store,
-          input.id,
-          currModelsJson,
-          currDefaultModelId,
-          newModelsJson,
-          newDefaultModelId,
-        );
+      } else if (newModelsJson !== currModelsJson) {
+        pruneProviderModelCache(store, input.id, currModelsJson, newModelsJson);
       }
 
       if (stagedRef) forgetProviderSecretCleanup(store, stagedRef);
@@ -379,7 +365,6 @@ export const registerProvidersModule: HostControlModule = (registry, context) =>
       apiStyle: readStringField(req, "apiStyle"),
       authKind: readStringField(req, "authKind"),
       modelsJson: readStringField(req, "modelsJson"),
-      defaultModelId: readStringField(req, "defaultModelId"),
       configJson: readStringField(req, "configJson"),
       secretValue: readStringField(req, "secretValue"),
       enabled: readOptionalBooleanField(req, "enabled") ?? true,
@@ -394,7 +379,6 @@ export const registerProvidersModule: HostControlModule = (registry, context) =>
       apiStyle: readNonEmptyStringField(req, "apiStyle"),
       authKind: readNonEmptyStringField(req, "authKind"),
       modelsJson: readNonEmptyStringField(req, "modelsJson"),
-      defaultModelId: readNonEmptyStringField(req, "defaultModelId"),
       configJson: readNonEmptyStringField(req, "configJson"),
       secretValue: readNonEmptyStringField(req, "secretValue"),
       enabled: readOptionalBooleanField(req, "enabled"),
@@ -446,7 +430,6 @@ export const registerProvidersModule: HostControlModule = (registry, context) =>
         apiStyle: readStringField(item, "apiStyle"),
         authKind: readStringField(item, "authKind"),
         modelsJson: readStringField(item, "modelsJson"),
-        defaultModelId: readStringField(item, "defaultModelId"),
         configJson: readStringField(item, "configJson"),
       });
     }

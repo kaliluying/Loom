@@ -34,7 +34,7 @@ describe("provider sync boundary", () => {
     { authKind: "oauth" }, { hasOauth: true }, { oauthAccountLabel: "account" }, { ownerPluginId: "plugin" },
     { enabled: false }, { hasSecret: false }, { authKind: "aws_sdk_default" }, { protocol: "claude-cli" },
     { vendorKey: "openai-codex" }, { vendorKey: "github-copilot" }, { vendorKey: "ollama" },
-    { apiStyle: "openai_codex_responses" }, { baseUrl: "http://localhost:1234/v1" },
+    { apiStyle: "auto" }, { apiStyle: "openai_codex_responses" }, { baseUrl: "http://localhost:1234/v1" },
     { baseUrl: "http://127.1/v1" }, { baseUrl: "http://[::1]/v1" }, { baseUrl: "http://0.0.0.0/v1" },
     { baseUrl: "http://[::ffff:127.0.0.1]/v1" }, { baseUrl: "file:///models" },
     { baseUrl: "https://user:fixture-key@models.example/v1" }, { baseUrl: "https://models.example?key=fixture-key" },
@@ -55,7 +55,6 @@ describe("provider sync boundary", () => {
     { models: [{ ...model, supportsDocuments: "yes" }] },
     { models: [{ ...model, supportsReasoningEffort: "true" }] },
     { models: [{ ...model, promptCacheTtl: "2h" }] },
-    { defaultModelId: "missing" },
   ])("rejects malformed inputs without echoing diagnostics: %j", (patch) => {
     const value = payload();
     Object.assign(value.providers[0]!.input, patch);

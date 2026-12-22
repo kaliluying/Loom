@@ -142,14 +142,17 @@ test("custom API format is a common-path choice, named services skip it", () => 
   assert.doesNotMatch(setupSource, /provider-setup-advanced-toggle/);
 });
 
-test("editing a provider with an unknown persisted API style stays renderable", () => {
-  assert.match(setupSource, /normalizeApiStyle\(provider\?\.apiStyle\)/);
-  const style = normalizeApiStyle("future_api_format");
-  assert.equal(style, "chat_completions");
-  assert.equal(
-    normalizeBaseUrlInput("https://relay.example/v1/chat/completions", style),
-    "https://relay.example/v1",
-  );
+test("editing a provider requires a supported persisted API style", () => {
+  assert.match(setupSource, /apiStyleForForm\(initialDraft\?\.apiStyle \?\? provider\?\.apiStyle\)/);
+  assert.match(setupSource, /!unsupportedApiStyle/);
+  assert.throws(() => normalizeApiStyle("future_api_format"), /Unsupported provider API style/);
+});
+
+test("editing a vendor account requires a supported persisted API style", () => {
+  assert.match(vendorDialogSource, /apiStyleForForm\(provider\.apiStyle\)/);
+  assert.match(vendorDialogSource, /!unsupportedApiStyle/);
+  assert.match(vendorDialogSource, /apiStyle=\{apiStyle\}/);
+  assert.match(vendorAccountsSource, /apiStyle: form\.apiStyle/);
 });
 
 test("both credential kinds share one live list and one binding shape", () => {
@@ -252,8 +255,8 @@ test("model ids are matched case-insensitively across picking and hand entry", (
   assert.match(pickerSource, /settings\.modelAlreadyAdded/);
 });
 
-test("provider edits retain legacy defaults for non-chat consumers", () => {
-  assert.match(pageSource, /defaultModelId: firstModelId \?\? ""/);
+test("provider edits preserve the app default while repairing an unbound chat model", () => {
+  assert.match(pageSource, /defaultModelId: replacementChatModelId/);
   assert.match(pageSource, /settings\.defaultProviderId === saved\.id && firstModelId/);
   assert.doesNotMatch(pageSource, /setDefaultModel|displayedChatModelId/);
 });

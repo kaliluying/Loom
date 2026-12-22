@@ -147,9 +147,9 @@ check("bad in error with load_error", ax("bad")?.state === "error" && ax("bad")?
 const tuiKinds = (ax("tui")?.diagnostics ?? []).map((d) => `${d.kind}:${d.member}`).sort();
 check("tui inert with diagnostics", ax("tui")?.state === "loaded" && tuiKinds.includes("stub_symbol:Text") && tuiKinds.includes("unsupported_api:registerShortcut") && tuiKinds.includes("unsupported_api:ui.setWidget"), tuiKinds.join(","));
 check("proj plugin is project scoped and registered its tool", byName.proj?.scope?.mode === "projects" && ax("proj")?.state === "loaded" && ax("proj")?.toolNames?.includes("proj_tool"), JSON.stringify([byName.proj?.scope, ax("proj")?.toolNames]));
-// A custom agent registered through registerAgent / registerProvider reaches the
-// plugin row, and a contributed provider becomes an owned native row (ADR 0259).
-check("agent plugin reports its custom agents on the row", (ax("agent")?.agentNames ?? []).sort().join(",") === "cc-alias,commandcode", JSON.stringify([ax("agent")?.agentNames, ax("agent")?.state]));
+// A custom agent registered through registerAgent reaches the plugin row, and a
+// contributed provider becomes an owned native row (ADR 0259).
+check("agent plugin reports its custom agent on the row", (ax("agent")?.agentNames ?? []).sort().join(",") === "commandcode", JSON.stringify([ax("agent")?.agentNames, ax("agent")?.state]));
 const providerList = await invoke("providers/list");
 const declaredRow = (providerList.providers ?? []).find((p) => p.id === "plugin:e2e.agent:declared");
 check("contributed provider is a row owned by its plugin", declaredRow?.ownerPluginId === "e2e.agent", JSON.stringify([declaredRow?.id, declaredRow?.ownerPluginId, declaredRow?.name]));
@@ -382,7 +382,7 @@ for (let i = 0; i < 60 && !queuedSeen; i++) {
 }
 check("queued user message ran as a turn with the extension tool", queuedSeen);
 
-// 9) plugin-owned model transport: registerAgent + registerProvider + setModel
+// 9) plugin-owned model transport: registerAgent + setModel
 //    (spec 07-plugins/16 §5, E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding)
 const agentHooks = () => readFileSync(join(root, "hooks.log"), "utf8").split("\n");
 const lastLine = (prefix) => [...agentHooks()].reverse().find((l) => l.startsWith(prefix)) ?? "";
@@ -391,8 +391,8 @@ const agentRun = await invoke("extensions/commands/run", { sessionId, name: "age
 check("agent_model command ran", agentRun?.ok === true, JSON.stringify(agentRun));
 const registryLine = agentHooks().find((l) => l.startsWith("agent_model registry=")) ?? "";
 check(
-  "modelRegistry exposes both plugin agents to the extension",
-  registryLine.includes("extension-agent:") && registryLine.includes("/cc-1") && registryLine.includes("/cc-alias-1"),
+  "modelRegistry exposes the configured provider and plugin agent to the extension",
+  registryLine.includes("custom/stub-1") && registryLine.includes("extension-agent:") && registryLine.includes("/cc-1"),
   registryLine,
 );
 // The registry is a redacted projection: models and auth availability only.
@@ -409,16 +409,6 @@ check("the session binding is persisted under the extension-agent id", boundProv
 const ownTransportPrompt = await tool("pi_agent_prompt", { sessionId, content: "say hi through your own transport" });
 const pluginAssistant = await waitForTurn(sessionId, ownTransportPrompt?.turnId, "say hi through your own transport");
 check("the plugin's own stream served the turn", /plugin-transport-ok/.test(pluginAssistant?.content ?? ""), pluginAssistant?.content);
-
-// registerProvider is the upstream compatibility alias: the same plugin-owned
-// shape, selectable and served by the plugin.
-const aliasRun = await invoke("extensions/commands/run", { sessionId, name: "agent_model", args: "cc-alias-1" });
-check("agent_model selects the alias provider's model", aliasRun?.ok === true, JSON.stringify(aliasRun));
-const aliasLine = lastLine("agent_model setModel=");
-check("the alias registers the same plugin-owned shape", /setModel=true model=cc-alias-1 provider=extension-agent:/.test(aliasLine), aliasLine);
-const aliasPrompt = await tool("pi_agent_prompt", { sessionId, content: "say hi through the alias" });
-const aliasAssistant = await waitForTurn(sessionId, aliasPrompt?.turnId, "say hi through the alias");
-check("the alias provider's transport served the turn", /alias-transport-ok/.test(aliasAssistant?.content ?? ""), aliasAssistant?.content);
 
 console.log("RESULTS " + JSON.stringify(results));
 console.log(`SUMMARY ${results.filter((r) => r.ok).length}/${results.length} passed`);

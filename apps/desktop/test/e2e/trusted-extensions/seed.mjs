@@ -89,7 +89,7 @@ write("proj.ts", `export default function (pi: any) {
 }
 `);
 
-// A plugin that owns its own model transport (registerAgent / registerProvider)
+// A plugin that owns its own model transport (registerAgent)
 // and also publishes an endpoint into the native provider list.
 write("agent.ts", `import { appendFileSync } from "node:fs";
 const log = (line: string) => appendFileSync(${JSON.stringify(hookLog)}, line + "\\n");
@@ -107,13 +107,6 @@ export default function (pi: any) {
     name: "Command Code",
     models: [{ id: "cc-1", name: "Command Code 1" }],
     complete: async (model: any) => reply(model, "plugin-transport-ok"),
-  });
-  // The upstream compatibility alias registers the same plugin-owned shape.
-  pi.registerProvider({
-    id: "cc-alias",
-    name: "CC Alias",
-    models: [{ id: "cc-alias-1" }],
-    complete: async (model: any) => reply(model, "alias-transport-ok"),
   });
   pi.registerCommand("agent_model", { description: "Selects the plugin agent model", async handler(args: string, ctx: any) {
     const models = await ctx.modelRegistry.getAvailable();
@@ -234,7 +227,6 @@ const created = await host.call("providers.create", {
   authKind: "api_key",
   secretValue: "sk-e2e",
   models: [{ id: "stub-1", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off"] }],
-  defaultModelId: "stub-1",
 });
 const providerId = created.provider?.id ?? created.id;
 await host.call("settings.set", { language: "en", defaultProviderId: providerId, defaultModelId: "stub-1", defaultMode: "agent" });

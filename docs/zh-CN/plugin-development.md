@@ -481,9 +481,9 @@ root 本身。`net.fetch` 接受 HTTP(S)，并且只能到达 `manifest.net.doma
 不需要声明任何 scope。句柄存在内存里，插件进程退出即消失，所以每个会话都要
 重新问一次。
 
-**旧权限名。** `fs.read.workspace`、`fs.write.workspace`、
-`fs.delete.workspace` 仍然能加载，但会被削减 —— 写入什么都到不了，删除只能
-到自己的产物 —— 直到清单声明 `fs`。插件页面会把这件事告诉用户。
+**文件权限。** 使用 `fs.read`、`fs.write`、`fs.delete`，并为每种权限声明
+对应的 `manifest.fs` 范围。未知权限名会被拒绝；没有声明范围的文件权限没有
+固定可达路径，访问时需要询问用户。
 
 ### 6.6 网络访问
 

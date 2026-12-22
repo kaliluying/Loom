@@ -192,7 +192,6 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
         modelsJson: JSON.stringify([
           { id: "alpha-chat", name: "Alpha Chat", capabilities: ["tools"], contextWindow: 128000 },
         ]),
-        defaultModelId: "alpha-chat",
         configJson: JSON.stringify({ headers: { "x-account": "alpha" }, supportsVision: true }),
         secretValue: "sk-alpha-111",
         enabled: true,
@@ -219,7 +218,6 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
         apiStyle: "responses",
         authKind: "api_key_and_base_url",
         modelsJson: JSON.stringify([{ id: "beta-reason", displayName: "Beta Reason" }]),
-        defaultModelId: "beta-reason",
         secretValue: "sk-beta-222",
       },
       token,
@@ -434,7 +432,6 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
             apiStyle: "responses",
             authKind: "oauth",
             modelsJson: JSON.stringify([{ id: "plug-model-1", name: "Plug Model 1", contextWindow: 64000 }]),
-            defaultModelId: "plug-model-1",
             configJson: JSON.stringify({ scope: "plugin" }),
           },
           {
@@ -506,7 +503,6 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
             apiStyle: "responses",
             authKind: "oauth",
             modelsJson: JSON.stringify([{ id: "plug-model-1", name: "Plug Model 1", contextWindow: 64000 }]),
-            defaultModelId: "plug-model-1",
             configJson: JSON.stringify({ scope: "plugin", v: 2 }),
           },
         ],
@@ -534,7 +530,6 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
     );
     const reloadedPlugin = reloadedList.providers.find((p) => p.id === "plugin:demo.plug:gw");
     assert.equal(reloadedPlugin.hasOauth, true);
-    assert.equal(reloadedPlugin.defaultModelId, "plug-model-1");
     assert.equal(reloadedPlugin.configJson, JSON.stringify({ scope: "plugin", v: 2 }));
 
     const allModelsAfterRestart = JSON.parse(
@@ -552,20 +547,7 @@ test("Provider CRUD, account isolation, reordering, model cache, plugin sync, an
       ],
     );
 
-    // Empty defaultModelId in UpdateProvider keeps existing defaultModelId, so alpha-chat stays bound;
-    // switching modelsJson to [{"id":"alpha-extra"}] unbinds alpha-chat and prunes only its unlisted cache entry.
-    await callRpc(client, "UpdateProvider", { id: "acct-alpha", modelsJson: "[]", defaultModelId: "" }, token);
-    const stillBoundByDefault = JSON.parse(
-      (await callRpc(client, "ListProviderModels", { providerId: "acct-alpha" }, token)).modelsJson,
-    );
-    assert.deepEqual(
-      stillBoundByDefault.map((m) => [m.modelId, m.source, m.discoveryState]),
-      [
-        ["alpha-chat", "discovered", "unlisted"],
-        ["alpha-extra", "discovered", "published"],
-      ],
-    );
-
+    // Replacing modelsJson unbinds alpha-chat and prunes only its unlisted cache entry.
     await callRpc(client, "UpdateProvider", { id: "acct-alpha", modelsJson: '[{"id":"alpha-extra"}]' }, token);
     const afterPrune = JSON.parse(
       (await callRpc(client, "ListProviderModels", { providerId: "acct-alpha" }, token)).modelsJson,
@@ -678,7 +660,6 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
         apiStyle: "chat_completions",
         authKind: "api_key_and_base_url",
         modelsJson: JSON.stringify([{ id: "api-model" }]),
-        defaultModelId: "api-model",
         secretValue: API_SECRET,
       },
       token,
@@ -709,7 +690,6 @@ test("Synthetic API key and OAuth credentials work with streaming HTTP provider,
             apiStyle: "chat_completions",
             authKind: "oauth",
             modelsJson: JSON.stringify([{ id: "oauth-model" }]),
-            defaultModelId: "oauth-model",
           },
         ],
         enabled: true,
@@ -947,7 +927,6 @@ test("Providers post-review gaps: real AgentRuntime api_key_and_base_url turn-le
         apiStyle: "openai-completions",
         authKind: "api_key_and_base_url",
         modelsJson: JSON.stringify([{ id: "live-auth-model", name: "Live Auth", enabled: true }]),
-        defaultModelId: "live-auth-model",
         secretValue: LIVE_SECRET,
       },
       token,

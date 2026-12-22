@@ -127,7 +127,7 @@ export {
 export {
   computeMessageSearchText,
   extractRawSearchText,
-  migrateDatabaseToV21,
+  migrateDatabaseToV22,
   resolvePathStrictFalse,
   sweepOrphanedArtifacts,
 } from "./migrations.js";
@@ -138,7 +138,7 @@ export {
   type RunningNodeHost,
 } from "./runtime.js";
 export {
-  ALLOWED_V21_TABLES,
+  ALLOWED_V22_TABLES,
   REQUIRED_POST_V2_TABLES,
   RETIRED_MIGRATION_TABLES,
   SCHEMA_VERSION,

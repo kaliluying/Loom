@@ -91,9 +91,14 @@ describe("apiBindingForStyle", () => {
     expect(radius.defaultBaseUrl).toBe("https://radius.pi.dev");
   });
 
-  it("keeps unknown styles on chat completions", () => {
-    expect(apiBindingForStyle("not-a-style").api).toBe("openai-completions");
+  it("uses Chat Completions only when the style is missing", () => {
     expect(apiBindingForStyle(undefined).api).toBe("openai-completions");
+    expect(apiBindingForStyle("").api).toBe("openai-completions");
+    expect(apiBindingForStyle("chat_completions").api).toBe("openai-completions");
+  });
+
+  it("rejects unknown styles", () => {
+    expect(() => apiBindingForStyle("not-a-style")).toThrow("Unsupported provider API style");
   });
 });
 

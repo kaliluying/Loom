@@ -42,7 +42,6 @@ export type RuntimeProvider = {
   baseUrl?: string;
   modelId?: string;
   models?: ModelBinding[];
-  defaultModelId?: string;
   apiKey?: string;
   authKind?: string;
   apiStyle?: string;
@@ -124,7 +123,6 @@ export function createProviderCatalogRuntime({
       selectedModelId ||
       provider.modelId ||
       provider.models?.[0]?.id ||
-      provider.defaultModelId ||
       "";
     modelsDevCatalog.configureAccount(provider);
     const catalogConfig = catalogModelConfigFor(modelsDevCatalog, {
@@ -380,8 +378,7 @@ export function createProviderCatalogRuntime({
     const modelId =
       pinnedModelId ||
       inheritedModelId ||
-      provider.models?.[0]?.id ||
-      provider.defaultModelId;
+      provider.models?.[0]?.id;
     if (!modelId) return null;
     return { provider, modelId };
   };

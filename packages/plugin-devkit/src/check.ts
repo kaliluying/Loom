@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 import {
   isExternalThemeAssetPath,
   isLocalNetDomain,
-  LEGACY_FS_PERMISSIONS,
   normalizeThemeAssetPath,
   PLUGIN_FS_MODES,
   PLUGIN_ID_PATTERN,
@@ -30,8 +29,6 @@ export const HIGH_RISK_PERMISSIONS = [
   "net.websocket",
   "fs.write",
   "fs.delete",
-  "fs.write.workspace",
-  "fs.delete.workspace",
   "agent.prompt.inject",
   "agent.tool.register",
   "agent.extension",
@@ -315,22 +312,6 @@ export async function check(dirInput: string): Promise<CheckResult> {
   const known = new Set<string>(PLUGIN_PERMISSIONS);
   for (const permission of permissions) {
     if (known.has(permission)) continue;
-    // The pre-scope names still install, so they are advice rather than a
-    // blocker — but they are downgraded, and an author who does not read that
-    // here reads it as a mysteriously refused call later.
-    if (permission in LEGACY_FS_PERMISSIONS) {
-      warnings.push({
-        code: "permission.legacy-fs",
-        message: `permission "${permission}" predates file scopes: the host rewrites it to "fs.${LEGACY_FS_PERMISSIONS[permission]}" and grants ${
-          permission === "fs.read.workspace"
-            ? "the whole workspace for reading"
-            : permission === "fs.delete.workspace"
-              ? "only the files this plugin wrote"
-              : "nothing until manifest.fs says where"
-        }`,
-      });
-      continue;
-    }
     errors.push({
       code: "permission.unknown",
       message: `permission "${permission}" is not a known loom permission`,

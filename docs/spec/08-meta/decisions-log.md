@@ -2177,11 +2177,11 @@ D193, and D194.
   asks the user to pick a directory, needs no manifest scope inside it, and the
   handle is memory-only. This is what keeps whole-disk plugins possible without
   a permanent grant.
-- The pre-scope names still install and are downgraded on load: `fs.read.workspace`
-  keeps the whole tree, `fs.write.workspace` can write nothing until the manifest
-  says where, `fs.delete.workspace` becomes `own: true`. Capability is reduced
-  rather than a hole left open; the marketplace preflight and `pi-plugin check`
-  both name the downgrade so an author sees it before a user does.
+- This pre-release removes the pre-scope names entirely. Plugins must declare
+  flat `fs.read`, `fs.write`, or `fs.delete` permissions with matching
+  `manifest.fs` rules; unknown permission names fail validation. There is no
+  load-time downgrade or compatibility marker, so existing manifests must be
+  updated before they can load.
 - Decision D229 continues ADR 0008 D009 and implements the confirmation policy
   `07-plugins/13-plugin-permissions-matrix.md` promised but never enforced. The
   manifest gains `fs`, and `pi.fs.remove` / `pi.fs.requestDirectory` join the
@@ -5485,11 +5485,10 @@ Validation contract: E2E-TRAY-bounded-session-navigation.
 
 ## 2026-09-15 — Trusted extension custom agents (D426)
 
-**Add the PI-Desktop `registerAgent` ExtensionAPI contract for trusted extensions. A plugin registers bounded model metadata and a `stream` or `complete` callback; the plugin owns endpoint and authentication. The sidecar exposes a redacted model registry, assigns `extension-agent:<encoded-agent-key>` ids, and routes idle `setModel` through Electron main to the existing host-owned `session.configure` binding. The host never receives or persists plugin transport credentials, and `registerProvider` is a compatibility alias for the same plugin-owned stream shape. See ADR 0258, `07-plugins/16-trusted-extensions.md`, and E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding.**
+**Add the PI-Desktop `registerAgent` ExtensionAPI contract for trusted extensions. A plugin registers bounded model metadata and a `stream` or `complete` callback; the plugin owns endpoint and authentication. The sidecar exposes a redacted model registry, assigns `extension-agent:<encoded-agent-key>` ids, and routes idle `setModel` through Electron main to the existing host-owned `session.configure` binding. The host never receives or persists plugin transport credentials. See ADR 0258, `07-plugins/16-trusted-extensions.md`, and E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding.**
 
-The pinned upstream pi-coding-agent package has `registerProvider` but no
-`registerAgent`; the PI-Desktop member is therefore an explicit adapter contract,
-not an unreviewed upstream registry passthrough.
+PI-Desktop exposes `registerAgent` as an explicit reviewed contract; it does not
+pass through an upstream provider registry.
 
 ## 2026-09-15 — Plugin-declared providers are Host-owned rows (D427)
 
@@ -6644,10 +6643,10 @@ that was sitting at the bottom — including after the turn had finished.
   E2E-012a / E2E-256.
 ## 2026-09-21 — A stored model binding array is read entry by entry (D610, issue #784)
 
-- `config_json.models` is the only place a provider's model list lives, and it has more than one writer: a settings save, a plugin declaration, and an external edit of the stored row. It was decoded as a single `Vec<ModelBinding>`, so one entry that no longer matched the schema discarded every sibling — after which the provider read back as the single legacy default model derived from `defaultModelId`, every other configured model gone, and nothing said about why. The report reproduced it by deleting one binding's `maxTokens`: 12 stored bindings read back as 1.
-- `contextWindow` and `maxTokens` are therefore optional on the wire, and each entry of the array is decoded on its own. An absent key, or an explicit `0`, reads as zero and is seeded with the generic default (128,000 / 8,192) by the normalisation that already existed for the explicit zero — the same value a record carrying only `defaultModelId` is materialized with, and the same value a plugin manifest that declares no limits already produces. The two paths now agree instead of one rejecting what the other accepts.
-- An entry that still fails to decode costs itself, not the array: the readable entries survive in their stored order, and the failure is reported on the host log with the provider id, the entry's index and the reason, so it is locatable rather than silent. An absent `models` key, an empty array, and an array whose every entry was unreadable all still read as the legacy binding, so a provider stays selectable whatever its stored shape; only the third is reported, because an empty array is a legal state and an absent one predates bindings.
-- Nothing is rewritten on disk and the write path remains explicit: `providers.update` still persists exactly the bindings the client sends. Before accepting an explicit model-array replacement, the host checks the stored value and rejects it with `MODEL_BINDINGS_DEGRADED` when the value is degraded, so a partial settings view cannot erase unreadable entries; unrelated provider fields remain updatable. See `03-runtime/12-provider-config-schema.md` §2.
+- `config_json.models` is the only place a provider's model list lives, and it has more than one writer: a settings save, a plugin declaration, and an external edit of the stored row. Each stored entry is read independently, so one malformed entry does not discard readable siblings. A provider with no readable entries has no configured model; there is no provider-level default field to synthesize one.
+- `contextWindow` and `maxTokens` are optional on the wire. An absent key, or an explicit `0`, reads as zero and is seeded with the generic default (128,000 / 8,192) by the normalisation that already existed for the explicit zero. A plugin manifest that declares no limits uses the same defaults.
+- An entry that fails to decode costs itself, not the array: readable entries survive in stored order, and the failure is reported on the host log with the provider id, entry index, and reason. Missing or empty `models` is a valid empty configuration; it is not materialized into a compatibility binding.
+- Nothing is rewritten on disk and the write path remains explicit: `providers.update` persists exactly the bindings the client sends. Before accepting an explicit model-array replacement, the host checks the stored value and rejects it with `MODEL_BINDINGS_DEGRADED` when the value is degraded, so a partial settings view cannot erase unreadable entries; unrelated provider fields remain updatable. See `03-runtime/12-provider-config-schema.md` §2.
 
 ## 2026-09-21 — A hand-typed custom model id is seeded from the model library (D611)
 

@@ -55,7 +55,7 @@ test("listReadyPluginModels omits providers without credentials", () => {
       hasSecret: true,
       models: [{ id: "m1", thinkingLevels: ["off", "high"] }],
     },
-    { id: "p2", name: "Locked", hasSecret: false, defaultModelId: "secret-model" },
+    { id: "p2", name: "Locked", hasSecret: false },
   ]);
   assert.deepEqual(
     models.map((row) => row.key),
@@ -76,7 +76,7 @@ test("the plugin model catalog projects aliases and explicit delegation opt-in",
         { id: "not-opted-in" },
       ],
     },
-    { id: "disabled", name: "Disabled", enabled: false, hasSecret: true, defaultModelId: "hidden" },
+    { id: "disabled", name: "Disabled", enabled: false, hasSecret: true },
     { id: "locked", name: "Locked", models: [{ id: "hidden", availableForSubagents: true }] },
   ]);
   assert.deepEqual(models.map(({ key, alias, availableForSubagents }) => ({ key, alias, availableForSubagents })), [
@@ -98,27 +98,27 @@ test("only the configured provider and model are marked as the default", () => {
 
 test("default fallback matches enabled ready provider order and the first binding", () => {
   const providers = [
-    { id: "disabled", name: "Disabled", enabled: false, hasSecret: true, defaultModelId: "unused" },
-    { id: "locked", name: "Locked", defaultModelId: "unused" },
-    { id: "ready", name: "Ready", authKind: "none", defaultModelId: "legacy", models: [{ id: "first" }, { id: "next" }] },
-    { id: "later", name: "Later", hasSecret: true, defaultModelId: "later" },
+    { id: "disabled", name: "Disabled", enabled: false, hasSecret: true },
+    { id: "locked", name: "Locked" },
+    { id: "ready", name: "Ready", authKind: "none", models: [{ id: "first" }, { id: "next" }] },
+    { id: "later", name: "Later", hasSecret: true, models: [{ id: "later" }] },
   ];
   for (const settings of [{}, { defaultProviderId: "deleted", defaultModelId: "unused" }]) {
     const models = listReadyPluginModels(providers, settings);
     assert.deepEqual(models.filter((model) => model.isDefault).map((model) => model.key), ["ready/first"]);
   }
-  const legacy = listReadyPluginModels([
-    { id: "legacy", name: "Legacy", hasSecret: true, defaultModelId: "old-model", supportedThinkingLevels: ["off", "high"] },
+  const ready = listReadyPluginModels([
+    { id: "ready", name: "Ready", hasSecret: true, models: [{ id: "old-model" }], supportedThinkingLevels: ["off", "high"] },
   ]);
-  assert.equal(legacy[0].key, "legacy/old-model");
-  assert.equal(legacy[0].isDefault, true);
-  assert.equal(legacy[0].availableForSubagents, false);
-  assert.equal(legacy[0].supportsReasoning, true);
+  assert.equal(ready[0].key, "ready/old-model");
+  assert.equal(ready[0].isDefault, true);
+  assert.equal(ready[0].availableForSubagents, false);
+  assert.equal(ready[0].supportsReasoning, true);
 });
 
 test("unavailable configured defaults do not silently label another model as default", () => {
   const providers = [
-    { id: "locked", name: "Locked", defaultModelId: "unavailable" },
+    { id: "locked", name: "Locked" },
     { id: "ready", name: "Ready", hasSecret: true, models: [{ id: "real-model" }] },
   ];
   for (const settings of [

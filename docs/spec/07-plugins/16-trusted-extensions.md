@@ -28,7 +28,7 @@ Provider declarations are a separate manifest surface rather than part of this
 contract: `contributes.providers` materializes Host-owned provider rows
 ([02-plugin-manifest-schema.md](02-plugin-manifest-schema.md) §5.4, ADR 0259),
 so it is neither an `ExtensionAPI` member nor a row in the §5 support matrix.
-`registerProvider` (§5) remains the session-scoped extension counterpart.
+Plugin-owned model transports use `registerAgent` (§5).
 
 | Term | Meaning |
 |---|---|
@@ -281,7 +281,7 @@ unsupported ones.
 
 | Class | Members |
 |---|---|
-| Supported | `registerTool`, `registerCommand`, `registerAgent`, `registerProvider` (plugin-owned compatibility alias; same shape as `registerAgent`), `unregisterAgent`, `unregisterProvider`, `on(...)` for every event in §6, `exec`, `getActiveTools`, `getAllTools`, `setActiveTools`, `getCommands`, `setModel` (configured models and plugin agents; idle-only; persists the current session binding), `getThinkingLevel`, `setThinkingLevel`, `setSessionName`, `getSessionName`, `sendUserMessage` (Host-owned queue, D386), `getFlag` |
+| Supported | `registerTool`, `registerCommand`, `registerAgent`, `unregisterAgent`, `on(...)` for every event in §6, `exec`, `getActiveTools`, `getAllTools`, `setActiveTools`, `getCommands`, `setModel` (configured models and plugin agents; idle-only; persists the current session binding), `getThinkingLevel`, `setThinkingLevel`, `setSessionName`, `getSessionName`, `sendUserMessage` (Host-owned queue, D386), `getFlag` |
 | Supported on context | `ui.notify`, `ui.confirm`, `ui.select`, `ui.input`, `ui.setStatus`, `ui.setWorkingMessage`, `cwd`, `modelRegistry`, `isIdle`, `abort`, `hasPendingMessages`, `getContextUsage`, `compact`, `getSystemPrompt`, `waitForIdle`, `newSession`, `fork` |
 | Deferred to v2 | `sendMessage`, `appendEntry`, `setLabel`, `sessionManager` read API, `switchSession`, `registerShortcut`, `registerMarkdownTransformer`, `ui.setEditorText`, `ui.getEditorText`, `ui.addAutocompleteProvider`, `registerFlag` value editing |
 | Unsupported | `ui.setWidget`, `ui.setFooter`, `ui.setHeader`, `ui.setTitle`, `ui.custom`, `ui.overlay`, `ui.onTerminalInput`, `ui.setWorkingVisible`, `ui.setWorkingIndicator`, `ui.setHiddenThinkingLabel`, `ui.pasteToEditor`, `ui.editor`, `registerMessageRenderer`, `registerEntryRenderer`, `navigateTree`, `shutdown` |
@@ -303,11 +303,8 @@ successful idle `setModel` persists that provider/model pair through
 `session.configure`; the next turn reloads the trusted extension and restores the
 agent implementation. `modelRegistry` exposes only models and auth availability;
 it never exposes Host API keys, secret refs, OAuth tokens, arbitrary Host headers,
-or Host provider internals. `registerProvider` and its unregister counterpart
-accept the same plugin-owned shape as a compatibility alias — a `stream` or
-`complete` implementation, in the upstream `(id, config)` form and in the object
-form; provider credentials in the upstream config are ignored by Host and are
-not persisted.
+or Host provider internals. `registerAgent` accepts a `stream` or `complete` implementation and the plugin
+owns its transport credentials.
 
 Neutral values: `getFlag` returns the declared default; `registerFlag` records
 the declaration so `getFlag` works but exposes no CLI or UI in v1;

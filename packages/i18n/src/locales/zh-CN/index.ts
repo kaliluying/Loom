@@ -1395,6 +1395,7 @@ sklm: {
     apiStyleCodexResponses: "OpenAI Codex (ChatGPT)",
     apiStyleLegacyAccount: "此已保存格式需要厂商账户。只有主动选择其他格式时才会更改。",
     apiStyleChooseCustom: "此格式需要厂商账户。请选择支持的接口格式后保存此服务。",
+    apiStyleUnsupported: "此服务使用了不支持的接口格式（{{format}}）。请选择支持的格式后再保存。",
     apiStylePiMessages: "Pi Messages (Radius)",
     close: "关闭",
     vendorAccounts: "厂商账户",
@@ -2194,7 +2195,6 @@ sklm: {
     fsRootPicked: "你选择的文件夹",
     fsOwnFiles: "自己创建的文件",
     fsAsksEachTime: "每次都会询问",
-    legacyFsDowngraded: "此插件声明的是旧版文件权限，实际范围已被收窄。更新插件可恢复完整功能。",
     permissions: {
       "ui.panel": "显示插件面板",
       "ui.microphone": "使用麦克风",
@@ -2204,11 +2204,6 @@ sklm: {
       "fs.read": "读取文件",
       "fs.write": "修改文件",
       "fs.delete": "删除文件",
-      // 保留给范围机制之前安装的插件：宿主会收窄它们的实际权限，
-      // 行内的 legacyFsDowngraded 负责把原因说清楚。
-      "fs.read.workspace": "读取项目文件（旧版）",
-      "fs.write.workspace": "修改项目文件（旧版）",
-      "fs.delete.workspace": "删除项目文件（旧版）",
       "agent.tool.register": "为智能体添加工具",
       "agent.prompt.inject": "调整智能体指令",
       "agent.complete": "用你的模型发起一次补全",
@@ -2251,9 +2246,6 @@ sklm: {
       "fs.write": "可创建或修改文件，且仅限插件声明的路径；其余路径每次都会先问你。",
       "fs.delete":
         "可删除声明范围内或自己写入的文件；删除进入系统回收站，其余路径每次都会先问你。",
-      "fs.read.workspace": "仅可读取当前项目内文件。",
-      "fs.write.workspace": "在文件范围机制之前声明，插件更新前已无法写入任何位置。",
-      "fs.delete.workspace": "在文件范围机制之前声明，现在只能删除自己写入的文件。",
       "agent.tool.register": "允许 AI 调用此插件提供的额外工具。",
       "agent.prompt.inject": "可能修改发送给智能体的指令。",
       "agent.complete": "会消耗你的模型额度发起一次补全。插件拿不到 API 密钥。",

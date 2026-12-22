@@ -107,12 +107,10 @@ test("the plugins page shows the file scope behind a file permission", () => {
   assert.match(pageSrc, /"background\.service": "medium"/);
   assert.match(pageSrc, /function FsScopeChips\(/);
   assert.match(pageSrc, /t\("plugins\.fsAsksEachTime"\)/);
-  assert.match(pageSrc, /t\("plugins\.legacyFsDowngraded"\)/);
   // The scope reaches the renderer from the registry, not from a second read
   // of the manifest, so an old record simply has no scope to show.
   assert.match(hostManifestSrc, /fs: manifest\.fs \?\? null/);
   for (const catalog of Object.values(catalogs)) {
-    assert.equal(typeof catalog.plugins.legacyFsDowngraded, "string");
     assert.equal(typeof catalog.plugins.fsMode.delete, "string");
     assert.equal(typeof catalog.plugins.permissions["fs.delete"], "string");
     assert.equal(typeof catalog.plugins.permissionHelp["fs.delete"], "string");

@@ -100,7 +100,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
     }
 
     const providerResponse = await activeHost.call<{
-      provider?: { id?: string; defaultModelId?: string } | null;
+      provider?: { id?: string } | null;
     }>("providers.create", {
       name: "Plan UI live provider",
       vendorKey: "custom",
@@ -108,7 +108,7 @@ export function createPlanUiProbe(deps: PlanUiProbeDeps) {
       protocol: "openai_compatible",
       baseUrl,
       authKind: "api_key_and_base_url",
-      defaultModelId: modelId,
+      models: [{ id: modelId }],
       secretValue: apiKey,
       apiStyle: "chat_completions",
     });

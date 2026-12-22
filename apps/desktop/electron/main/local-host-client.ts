@@ -405,7 +405,6 @@ export type HostProviderRecord = {
   secretRef: string;
   hasSecret: boolean;
   modelsJson: string;
-  defaultModelId: string;
   configJson: string;
   enabled: boolean;
   createdAtMs: number;
@@ -422,7 +421,6 @@ export type HostPluginProviderDeclaration = {
   apiStyle?: string;
   authKind?: string;
   modelsJson?: string;
-  defaultModelId?: string;
   configJson?: string;
 };
 
@@ -434,7 +432,6 @@ export type HostCreateProviderInput = {
   apiStyle?: string;
   authKind?: string;
   modelsJson?: string;
-  defaultModelId?: string;
   configJson?: string;
   secretValue?: string;
   enabled?: boolean;
@@ -448,7 +445,6 @@ export type HostUpdateProviderInput = {
   apiStyle?: string;
   authKind?: string;
   modelsJson?: string;
-  defaultModelId?: string;
   configJson?: string;
   secretValue?: string;
   enabled?: boolean;
@@ -1157,7 +1153,7 @@ export class LocalHostClient {
   }
 
   executeEdit(
-    sessionId: string, toolCallId: string, args: { path: string; tag?: string; ops?: string; old_string?: string; new_string?: string },
+    sessionId: string, toolCallId: string, args: { path: string; tag: string; ops: string },
     idempotencyKey: string,
     lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
   ): Promise<HostToolResult> {

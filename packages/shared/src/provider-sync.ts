@@ -21,10 +21,10 @@ export const PROVIDER_SYNC_SKIP_REASONS = ["import_incomplete", "remote_changed"
 
 const AUTH_KINDS = new Set(["api_key", "api_key_and_base_url", "bearer", "azure_api_key", "none"]);
 const PROTOCOLS = new Set(["openai", "anthropic", "google", "openai_compatible", "custom_http"]);
-const API_STYLES = new Set(["auto", "chat_completions", "responses", "anthropic_messages", "google_generative_ai", "opencode_go", "pi_messages"]);
+const API_STYLES = new Set(["chat_completions", "responses", "anthropic_messages", "google_generative_ai", "opencode_go", "pi_messages"]);
 const EXCLUDED_VENDORS = new Set(["claude-cli", "codex", "openai-codex", "github-copilot", "google-antigravity", "google-gemini-cli", "ollama", "lmstudio", "lm-studio", "local"]);
 const RESERVED_HEADERS = new Set(["authorization", "proxy-authorization", "x-api-key", "api-key", "x-goog-api-key", "cookie", "set-cookie", "host", "content-type", "content-length", "connection", "transfer-encoding", "te", "trailer", "upgrade", "keep-alive", "chatgpt-account-id", "x-opencode-session"]);
-const INPUT_FIELDS = ["name", "vendorKey", "type", "protocol", "baseUrl", "authKind", "models", "defaultModelId", "secretValue", "apiStyle", "headers", "supportsReasoning", "supportedThinkingLevels", "contextWindow", "maxOutputTokens", "temperature"];
+const INPUT_FIELDS = ["name", "vendorKey", "type", "protocol", "baseUrl", "authKind", "models", "secretValue", "apiStyle", "headers", "supportsReasoning", "supportedThinkingLevels", "contextWindow", "maxOutputTokens", "temperature"];
 const MODEL_FIELDS = ["id", "alias", "contextWindow", "contextWindowSource", "maxTokens", "maxTokensSource", "thinkingLevels", "defaultThinkingLevel", "thinkingProtocol", "supportsReasoningEffort", "supportsImages", "supportsDocuments", "availableForSubagents", "nativeWebSearch", "fastModeAllowed", "promptCacheTtl"];
 
 function invalid(): never {
@@ -107,7 +107,6 @@ function validateInput(value: unknown): ProviderCreateInput {
   if (!Array.isArray(value.models) || value.models.length < 1 || value.models.length > 512) invalid();
   const models = value.models.map(validateModel);
   if (new Set(models.map((model) => model.id)).size !== models.length) invalid();
-  if (value.defaultModelId !== undefined && !models.some((model) => model.id === value.defaultModelId)) invalid();
   if (value.headers !== undefined) {
     if (!isRecord(value.headers) || Object.keys(value.headers).length > 32) invalid();
     const seen = new Set<string>();

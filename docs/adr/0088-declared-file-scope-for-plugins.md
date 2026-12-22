@@ -137,18 +137,13 @@ This is where the capability comes back. "Organize my whole photo folder",
 "bulk import/export" plugins become possible with **zero standing power**,
 modelled on the browser's File System Access API.
 
-### 6. Migration is a breaking downgrade
+### 6. Migration is a breaking removal
 
-| Legacy permission | What it is worth now |
-|---|---|
-| `fs.read.workspace` | `fs.read`, `scope: ["**/*"]` — unchanged, because egress is closed |
-| `fs.write.workspace` | `fs.write` with an empty scope — every write asks the user |
-| `fs.delete.workspace` | `fs.delete` with `own: true` — only its own output goes without asking |
-
-Capability is reduced; no hole is left open. An explicit rule always beats the
-legacy default, so an author upgrades by adding `fs`, never by renaming
-anything. The Plugins page marks a downgraded plugin so the user knows why it
-stopped working and what the author has to do.
+The pre-release v22 schema and plugin runtime do not accept the workspace-wide
+permission names. Plugins must declare the flat `fs.read`, `fs.write`, or
+`fs.delete` permission and its matching `manifest.fs` rule. Unknown permission
+names fail validation; there is no load-time downgrade and no compatibility
+marker. Existing plugin manifests must be updated before they can load.
 
 ## Consequences
 

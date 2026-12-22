@@ -26,7 +26,7 @@ test("replacement and clearing recompute candidates without removing provider mo
   assert.equal(composerModelsForProvider(providers[0], undefined, replacement).length, 2);
   assert.equal(defaultModelOptions(providers, null).length, 3);
   assert.equal(providers[0].models.length, 2);
-  const legacy = { id: "images", models: [], defaultModelId: image.modelId };
+  const legacy = { id: "images", models: [] };
   assert.deepEqual(defaultModelOptions([legacy], image), []);
   assert.deepEqual(composerModelsForProvider(legacy, undefined, image), []);
 });

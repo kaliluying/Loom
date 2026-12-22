@@ -253,7 +253,6 @@ test("HostAgentTurn: executeScheduledTask executes through prompt pipeline and m
       authKind: "bearer",
       secretValue: "test-secret",
       enabled: true,
-      defaultModelId: "test-model",
       modelsJson: JSON.stringify([{ id: "test-model", name: "Test Model" }]),
     });
 

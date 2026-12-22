@@ -9,9 +9,9 @@ import {
 } from "./errors.js";
 import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
-import { expandTilde, migrateDatabaseToV21, sweepOrphanedArtifacts } from "./migrations.js";
+import { expandTilde, migrateDatabaseToV22, sweepOrphanedArtifacts } from "./migrations.js";
 import { recoverPlanApprovals } from "./plan-state.js";
-import { initializeFreshV21Schema, validateDatabaseSchema } from "./schema.js";
+import { initializeFreshV22Schema, validateDatabaseSchema } from "./schema.js";
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 const MAX_PENDING_EVENTS = 512;
@@ -73,7 +73,7 @@ export function readNullableNumber(row: DbRow, key: string): number | null {
 }
 
 /**
- * Owns SQLite v21 persistence, atomic transactions, idempotency records, and bounded event logs.
+ * Owns SQLite v22 persistence, atomic transactions, idempotency records, and bounded event logs.
  */
 export class NodeHostStore {
   readonly dbPath: string;
@@ -101,9 +101,9 @@ export class NodeHostStore {
         PRAGMA busy_timeout = 5000;
       `);
       if (check.needsInit) {
-        initializeFreshV21Schema(db);
+        initializeFreshV22Schema(db);
       } else if (check.needsMigration) {
-        migrateDatabaseToV21(db, check.version);
+        migrateDatabaseToV22(db, check.version);
       }
       sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;

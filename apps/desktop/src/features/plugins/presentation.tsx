@@ -14,7 +14,6 @@ import {
   CAPABILITY_ORDER,
   FS_MODES,
   INLINE_PERMISSION_LIMIT,
-  LEGACY_FS_PERMISSIONS,
   permissionLabel,
   permissionRisk,
   orderPermissions,
@@ -322,10 +321,6 @@ export function PluginRowDetails({
   const hasPermissions = (plugin.permissions?.length ?? 0) > 0;
   const hasAgentExtension = plugin.agentExtension !== undefined;
   const hasFsScope = FS_MODES.some((mode) => plugin.fs?.[mode]);
-  const legacyFs = (plugin.permissions ?? []).filter((permission) =>
-    LEGACY_FS_PERMISSIONS.includes(permission),
-  );
-
   if (!hasCapabilities && !hasServices && !hasPermissions && !hasAgentExtension) return null;
 
   return (
@@ -373,11 +368,6 @@ export function PluginRowDetails({
             <span className="plugins-row-detail-label">{t("plugins.fileAccessTitle")}</span>
             <FsScopeChips policy={plugin.fs} />
           </div>
-        ) : null}
-        {legacyFs.length ? (
-          // The plugin still loads, with less reach than its author expected.
-          // Saying so is the difference between "broken" and "needs an update".
-          <p className="plugins-row-detail-note">{t("plugins.legacyFsDowngraded")}</p>
         ) : null}
       </div>
     </details>

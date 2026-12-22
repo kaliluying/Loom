@@ -273,7 +273,6 @@ type ProviderConfig = {
     supportsReasoning?: boolean
     supportedThinkingLevels?: ThinkingLevel[]
   }
-  defaultModelId?: string
   models?: UserModelConfig[]    // optional user-defined models
   createdAt: string
   updatedAt: string
@@ -318,16 +317,13 @@ type ThinkingLevel =
   | "max"
 ```
 
-上面这些兼容性字段，是为老客户端保留的持久化模式兼容面。PI-Desktop 不再把
-它们当作运行时的模型覆盖来读取。`ModelInfo` 的推理支持与受支持的思考级别
-描述的是解析出的 Pi catalog 记录；有效的 provider/会话能力则来自那个确切的
-`ModelBinding`。未知的自由格式 id 以通用形态起步，不带任何推断出的推理能力；
-空的绑定等级数组是通用种子，非空的显式 binding 才会主动启用或禁用相应级别。
+提供商记录通过 `models` 保存已选模型；PI-Desktop 从确切的
+`ModelBinding` 解析 provider 和会话能力。`ModelInfo` 的推理支持与受支持的思考级别
+描述的是解析出的 Pi catalog 记录。未知的自由格式 id 以通用形态起步，不带任何推断出
+的推理能力；空的绑定等级数组是通用种子，非空的显式 binding 才会主动启用或禁用相应级别。
 
 提供商对话框会为每个选中的模型持久化一条 `ModelBinding`。第一条 binding 是
-当前对话以及旧版运行时消费方的有效模型。对话级别的模型切换与跨数组路由仍属
-后续工作。只有 `defaultModelId` 的旧版提供商，在主机读取时会被具体化为一条
-回退 binding，并在下一次提供商写入时升级为 `models`。
+当前对话的有效模型。对话级别的模型切换与跨数组路由仍属后续工作。
 
 `ModelBinding.fastModeAllowed`（布尔值，默认 false，ADR 0334）：允许会话的 `/fast`
 开关为该模型请求 OpenAI 优先服务档位（`service_tier: "priority"`）。模型设置只在
@@ -370,7 +366,7 @@ D237）。可选厂商由 `models.getProviders().filter(p => p.auth.oauth)` 派�
 
 Electron 主进程拥有登录会话与凭据；渲染层只看到事件与一个非敏感的账户
 标签。登录会按 `vendorKey` 幂等 upsert 一行 `authKind: "oauth"`，随后用
-账户自己的目录填入 `baseUrl`、`apiStyle` 与 `defaultModelId`。
+账户自己的目录填入 `baseUrl` 与 `apiStyle`；已选模型保存在该账户的 `models` 绑定中。
 
 请求认证**按请求**解析，而不是在启动时解析：
 

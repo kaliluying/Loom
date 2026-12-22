@@ -289,8 +289,11 @@ test("model configuration lists AI services and vendor accounts together", () =>
   assert.match(vendorAccountsHookSource, /api\.deleteOauthAccount\(provider\.id\)/);
   assert.match(vendorAccountsHookSource, /api\.updateProvider\(/);
   assert.match(vendorAccountsHookSource, /oauthAccountLabel: form\.name\.trim\(\)/);
-  assert.match(vendorAccountsHookSource, /defaultModelId: form\.modelId\.trim\(\)/);
-  assert.match(vendorAccountsHookSource, /models: form\.models/);
+  assert.match(
+    vendorAccountsHookSource,
+    /oauthAccountLabel: form\.name\.trim\(\),\s+models: form\.models,\s+apiStyle: form\.apiStyle,\s+headers: form\.headers,/,
+  );
+  assert.match(vendorAccountsHookSource, /providerIsReady/);
   assert.doesNotMatch(stylesSource, /\.vendor-card-list/);
   assert.doesNotMatch(stylesSource, /vendor-account-row/);
   // Both credential kinds now pick from the same live, service-provided list.

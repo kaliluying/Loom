@@ -13,7 +13,6 @@ import { useTranslation } from "react-i18next";
 import {
   NAMED_ENDPOINT_PRESETS,
   OPENCODE_GO_API_STYLE,
-  normalizeApiStyle,
   type PluginProviderCatalogMeta,
   type CatalogApiStyle,
   type ModelBinding,
@@ -40,6 +39,7 @@ import { useRecommendedModelSelection } from "./useRecommendedModelSelection";
 import type { ProviderCopyDraft } from "./provider-copy";
 import {
   API_STYLE_LABEL_KEYS,
+  apiStyleForForm,
   isAccountOnlyApiStyle,
   needsCustomApiStyleChoice,
   providerSetupPreset,
@@ -126,9 +126,9 @@ export function ProviderSetupDialog({
   const [baseUrl, setBaseUrl] = useState(() => initialDraft?.baseUrl ?? initialBaseUrl(provider));
   const [apiKey, setApiKey] = useState("");
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
-  const [apiStyle, setApiStyle] = useState<CatalogApiStyle>(() =>
-    initialDraft?.apiStyle ?? normalizeApiStyle(provider?.apiStyle),
-  );
+  const initialApiStyleState = apiStyleForForm(initialDraft?.apiStyle ?? provider?.apiStyle);
+  const [apiStyle, setApiStyle] = useState<CatalogApiStyle>(initialApiStyleState.style);
+  const [unsupportedApiStyle, setUnsupportedApiStyle] = useState(initialApiStyleState.unsupported);
   const [headerPairs, setHeaderPairs] = useState(() => recordToPairs(provider?.headers));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [models, setModels] = useState<ModelBinding[]>(initialDraft?.models ?? provider?.models ?? []);
@@ -204,6 +204,7 @@ export function ProviderSetupDialog({
     !pluginCatalogSetup &&
     Boolean(service) &&
     !requiresApiStyleChoice &&
+    !unsupportedApiStyle &&
     !baseUrlIssue &&
     (custom || Boolean(apiKey.trim()) || Boolean(provider));
   const headers = pairsToRecord(headerPairs);
@@ -276,6 +277,7 @@ export function ProviderSetupDialog({
     const previous = namedPreset;
     setService(next);
     setBaseUrlTouched(false);
+    setUnsupportedApiStyle(undefined);
     // A format picked for the previous service does not carry over: the new
     // service's own format, or the new address, decides again.
     setApiStyleTouched(false);
@@ -351,6 +353,7 @@ export function ProviderSetupDialog({
     const secretValue = custom ? apiKey.trim() : apiKey;
     if (
       requiresApiStyleChoice ||
+      unsupportedApiStyle ||
       !providerName ||
       !providerBaseUrl ||
       getBaseUrlIssue(providerBaseUrl) ||
@@ -381,7 +384,6 @@ export function ProviderSetupDialog({
           // no longer that preset, but its catalog identity is still its own.
           vendorKey: namedPreset?.vendorKey ?? provider?.vendorKey ?? "custom",
           baseUrl: providerBaseUrl,
-          defaultModelId: persisted[0]?.id,
           models: persisted,
           apiStyle: resolvedApiStyle,
           headers,
@@ -399,7 +401,6 @@ export function ProviderSetupDialog({
           protocol: "openai_compatible",
           baseUrl: providerBaseUrl,
           authKind: custom && noApiKeyRequired ? "none" : "api_key_and_base_url",
-          defaultModelId: persisted[0]?.id,
           models: persisted,
           ...(noApiKeyRequired ? {} : { secretValue: secretValue || undefined }),
           apiStyle: resolvedApiStyle,
@@ -429,6 +430,7 @@ export function ProviderSetupDialog({
   const canSave =
     !saving &&
     !requiresApiStyleChoice &&
+    !unsupportedApiStyle &&
     !!service &&
     !!resolvedName.trim() &&
     !!resolvedBaseUrl.trim() &&
@@ -490,11 +492,17 @@ export function ProviderSetupDialog({
             );
             setService(preset?.id ?? CUSTOM_SERVICE);
             setBaseUrl(suggestion.baseUrl);
+            setUnsupportedApiStyle(undefined);
             setApiStyle(suggestion.apiStyle);
           }}
         />
 
         <div className="provider-setup-credentials">
+          {unsupportedApiStyle ? (
+            <div className="provider-setup-field-error" role="alert">
+              {t("settings.apiStyleUnsupported", { format: unsupportedApiStyle })}
+            </div>
+          ) : null}
           <ProviderConnectionFields
             named={named}
             custom={custom}
@@ -526,6 +534,7 @@ export function ProviderSetupDialog({
               // A hand-picked format is the user's answer and outranks the
               // endpoint's own suggestion from here on.
               setApiStyleTouched(true);
+              setUnsupportedApiStyle(undefined);
               setApiStyle(value);
             }}
             apiStyleNote={endpointFormatNote}

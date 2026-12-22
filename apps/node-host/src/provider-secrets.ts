@@ -28,7 +28,6 @@ export type ProtoProviderRecord = {
   secretRef: string;
   hasSecret: boolean;
   modelsJson: string;
-  defaultModelId: string;
   configJson: string;
   enabled: boolean;
   createdAtMs: number;
@@ -189,7 +188,6 @@ export function rowToProtoProvider(
     secretRef,
     hasSecret,
     modelsJson: readNullableString(row, "models_json") || "[]",
-    defaultModelId: readNullableString(row, "default_model_id") ?? "",
     configJson: readNullableString(row, "config_json") || "{}",
     enabled: readNumber(row, "enabled", 1) !== 0,
     createdAtMs: readNumber(row, "created_at_ms", 0),

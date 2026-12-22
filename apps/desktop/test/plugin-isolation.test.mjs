@@ -297,7 +297,7 @@ test("plugin host process reports denied host APIs and failing tools as errors",
 
   const host = startHostProcess(dir, manifest, {
     "fs.writeText": () => {
-      throw Object.assign(new Error("missing permission: fs.write.workspace"), {
+      throw Object.assign(new Error("missing permission: fs.write"), {
         code: "PERMISSION_DENIED",
       });
     },

@@ -960,13 +960,8 @@ export class LocalHostAgent {
           const writeContent = (args as { content?: unknown }).content;
           const tag = (args as { tag?: unknown }).tag;
           const ops = (args as { ops?: unknown }).ops;
-          const oldString = (args as { old_string?: unknown }).old_string;
-          const newString = (args as { new_string?: unknown }).new_string;
-          const hasHashlineArgs = tag !== undefined || ops !== undefined;
-          const hasLegacyArgs = oldString !== undefined || newString !== undefined;
           const editArgsValid = toolName !== "Edit" ||
-            (hasHashlineArgs && !hasLegacyArgs && typeof tag === "string" && typeof ops === "string") ||
-            (!hasHashlineArgs && hasLegacyArgs && typeof oldString === "string" && typeof newString === "string");
+            (typeof tag === "string" && typeof ops === "string");
           if ((!searchTool && !isShell && (typeof path !== "string" || !path.trim())) ||
               (isShell && (typeof command !== "string" || !command.trim())) ||
               (toolName === "Write" && typeof writeContent !== "string") ||
@@ -1007,7 +1002,7 @@ export class LocalHostAgent {
                   toolCallId, active.admission)
                 : toolName === "Edit"
                   ? this.options.client.executeEdit(input.sessionId, toolCallId, args as {
-                    path: string; tag?: string; ops?: string; old_string?: string; new_string?: string;
+                    path: string; tag: string; ops: string;
                   }, toolCallId, active.admission)
                   : this.options.client.executeRead(
                 input.sessionId,

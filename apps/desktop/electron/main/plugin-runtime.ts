@@ -68,11 +68,6 @@ import {
   PluginShortcutError,
   type PluginShortcutEntry,
 } from "./plugin-shortcut-registry";
-import { repairImportedExtensionWrapper } from "./imported-plugin-wrapper";
-import {
-  migrateLegacyPromptEnhancementSettings,
-  PROMPT_ENHANCEMENT_PLUGIN_ID,
-} from "./plugin-prompt-enhancement-migration";
 import { PluginFsHost } from "./plugin-fs-host.js";
 import { PluginFsPolicyEngine } from "./plugin-fs-policy.js";
 import { dispatchPluginHostCall } from "./plugin-host-dispatch.js";
@@ -949,8 +944,6 @@ export class PluginRuntime {
     if (!existsSync(manifestPath)) {
       throw new Error("PLUGIN_INVALID: manifest.json missing");
     }
-    // Generated no-op `main.js` wrappers fail under package `"type":"module"`.
-    repairImportedExtensionWrapper(pluginPath);
     const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
     const validated = validateManifest(raw);
     if (!validated.ok || !validated.manifest) {
@@ -967,9 +960,6 @@ export class PluginRuntime {
       throw new Error("PLUGIN_LOAD_FAILED: main entry missing");
     }
 
-    // Legacy `fs.*.workspace` names resolve to the scoped form, so an install
-    // recorded before scopes existed keeps working -- with the reduced reach
-    // `resolveFsAccess` assigns it, not the whole workspace it used to get.
     const access = resolveFsAccess(manifest);
     const declared = new Set(access.permissions);
     // A grant list is the user's answer and it is final: re-adding everything
@@ -985,38 +975,6 @@ export class PluginRuntime {
             ),
           );
 
-    if (
-      manifest.id === PROMPT_ENHANCEMENT_PLUGIN_ID &&
-      granted.has("composer.transform") &&
-      (manifest.contributes?.composerTransforms?.length ?? 0) > 0 &&
-      this.services.getLegacyPromptEnhancementSettings
-    ) {
-      try {
-        const legacy = await this.services.getLegacyPromptEnhancementSettings();
-        const migration = migrateLegacyPromptEnhancementSettings(
-          this.pluginDataDir(manifest.id),
-          legacy,
-        );
-        if (migration.migrated.length > 0) {
-          this.services.audit?.({
-            pluginId: manifest.id,
-            api: "plugin.settings.migrate",
-            ok: true,
-            keys: migration.migrated,
-            ts: Date.now(),
-          });
-        }
-      } catch (error) {
-        this.services.audit?.({
-          pluginId: manifest.id,
-          api: "plugin.settings.migrate",
-          ok: false,
-          errorCode: (error as PluginApiError)?.code ?? "MIGRATION_FAILED",
-          ts: Date.now(),
-        });
-      }
-    }
-
     const entry =
       this.services.hostEntry ??
       join(getModuleDirectory(import.meta.url), "plugin-host-process.js");
@@ -1030,7 +988,6 @@ export class PluginRuntime {
       development: options.development ?? this.devPlugins.has(manifest.id),
       permissions: granted,
       fsPolicy: access.policy,
-      legacyFs: access.legacy,
       deletes: [],
       dropGrants: new Map(),
       child,

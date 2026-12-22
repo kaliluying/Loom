@@ -169,33 +169,6 @@ function applyOperations(text: string, operations: EditOp[], registers: Map<stri
   return { text: updated, remove: false, ...(move ? { move } : {}) };
 }
 
-function legacyOperations(text: string, oldValue: string, newValue: string): string {
-  const positions: number[] = [];
-  let offset = 0;
-  while (offset <= text.length) {
-    const found = text.indexOf(oldValue, offset);
-    if (found < 0) break;
-    positions.push(found);
-    offset = found + Math.max(oldValue.length, 1);
-  }
-  if (positions.length !== 1) throw new FailedPreconditionError("EDIT_LEGACY_MATCH_FAILED");
-  const replaced = text.slice(0, positions[0]) + newValue + text.slice(positions[0]! + oldValue.length);
-  const before = linesOf(text).lines;
-  const after = linesOf(replaced).lines;
-  let prefix = 0;
-  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix += 1;
-  let suffix = 0;
-  while (suffix < before.length - prefix && suffix < after.length - prefix && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix += 1;
-  const oldEnd = before.length - suffix;
-  const body = after.slice(prefix, after.length - suffix);
-  if (prefix === oldEnd) {
-    if (!body.length) throw new FailedPreconditionError("EDIT_NO_CHANGE");
-    return (prefix === 0 ? "PUT <1:" : "PUT >" + prefix + ":") + "\n" + body.map((line) => "+" + line).join("\n") + "\n";
-  }
-  if (!body.length) return "CUT " + (prefix + 1) + ".=" + oldEnd + "\n";
-  return "PUT " + (prefix + 1) + ".=" + oldEnd + ":\n" + body.map((line) => "+" + line).join("\n") + "\n";
-}
-
 function tagOf(data: Buffer): string {
   const { text } = decodeText(data);
   const normalized = text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t\r]+$/g, "")).join("\n");
@@ -343,9 +316,8 @@ function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" |
       seenLines = Array.from({ length: count }, (_, index) => index + 1);
       metadata = { tag, header: "[" + target.relativePath + "#" + tag + "]", path: target.relativePath, sha256: createHash("sha256").update(data).digest("hex"), size: data.length };
     } else {
-      const legacy = Object.hasOwn(input, "old_string") || Object.hasOwn(input, "new_string");
-      const allowed = legacy ? ["path", "old_string", "new_string"] : ["path", "tag", "ops"];
-      if (Object.keys(input).some((key) => !allowed.includes(key)) || legacy && (typeof input.old_string !== "string" || typeof input.new_string !== "string") || !legacy && (typeof input.tag !== "string" || !/^[0-9a-f]{4}$/i.test(input.tag) || typeof input.ops !== "string")) throw new InvalidArgumentError("Edit requires path and either old_string/new_string or a 4-hex tag with line-anchored ops");
+      const allowed = ["path", "tag", "ops"];
+      if (Object.keys(input).some((key) => !allowed.includes(key)) || typeof input.tag !== "string" || !/^[0-9a-f]{4}$/i.test(input.tag) || typeof input.ops !== "string") throw new InvalidArgumentError("Edit requires path, a 4-hex tag, and line-anchored ops");
       let recoveryNotice = "";
       const live = readRegularFileNoFollow(target.path, MAX_EDIT_BYTES);
       if (!live && typeof input.tag === "string") {
@@ -371,14 +343,14 @@ function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" |
       expectedLive = current;
       const text = decoded.text;
       const liveTag = tagOf(current);
-      const tag = legacy ? liveTag : String(input.tag).toUpperCase();
-      const ops = legacy ? legacyOperations(text, String(input.old_string), String(input.new_string)) : String(input.ops);
-      const liveTagMatches = legacy || tag === liveTag;
+      const tag = String(input.tag).toUpperCase();
+      const ops = String(input.ops);
+      const liveTagMatches = tag === liveTag;
       let parsed = parseOperations(ops, target.relativePath, tag);
       const positionStable = parsed.length > 0 && parsed.every((op) => op.kind === "put" && (op.locator.mode === "end" || op.locator.mode === "before" && op.locator.start === 1));
       let notice = recoveryNotice;
       const anchors = anchoredLines(parsed);
-      const snapshot = legacy ? null : store.queryOne("SELECT content, seen_lines_json FROM workspace_snapshots WHERE session_id = ? AND path = ? AND tag = ? ORDER BY created_at_ms DESC LIMIT 1", sessionId, target.path, tag);
+      const snapshot = store.queryOne("SELECT content, seen_lines_json FROM workspace_snapshots WHERE session_id = ? AND path = ? AND tag = ? ORDER BY created_at_ms DESC LIMIT 1", sessionId, target.path, tag);
       if (!liveTagMatches && !positionStable) {
         if (!snapshot) throw new FailedPreconditionError("EDIT_TAG_UNKNOWN");
         const snapshotBytes = Buffer.from(snapshot.content as Uint8Array);
@@ -391,7 +363,7 @@ function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" |
         });
         notice = "Edit recovered against an external file change.";
       } else if (!liveTagMatches && positionStable) notice = "Edit applied at a position-stable head or tail after file changes.";
-      if (liveTagMatches && !legacy && !snapshot) throw new FailedPreconditionError("EDIT_TAG_UNKNOWN");
+      if (liveTagMatches && !snapshot) throw new FailedPreconditionError("EDIT_TAG_UNKNOWN");
       if (liveTagMatches && snapshot) {
         if (decodeText(Buffer.from(snapshot.content as Uint8Array)).text !== text) throw new FailedPreconditionError("EDIT_TAG_MISMATCH");
         const seen = new Set<number>(JSON.parse(readString(snapshot, "seen_lines_json", "[]")) as number[]);

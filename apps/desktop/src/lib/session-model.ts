@@ -8,7 +8,6 @@ export type SessionModelRef = {
 
 export type SessionModelProvider = {
   id: string;
-  defaultModelId?: string;
   models?: Array<{ id: string }>;
   enabled?: boolean;
   hasSecret?: boolean;
@@ -34,7 +33,7 @@ export function availableRecentModels(
   ];
   return recentModels.filter(entry => {
     const provider = providers.find(item => item.id === entry.providerId);
-    const ids = provider?.models?.length ? provider.models.map(model => model.id) : [provider?.defaultModelId];
+    const ids = provider?.models?.map(model => model.id) ?? [];
     return provider && provider.enabled !== false &&
       (provider.authKind === undefined || provider.authKind === "none" || provider.hasSecret) &&
       ids.some(id => id?.toLowerCase() === entry.modelId.toLowerCase()) &&
@@ -61,14 +60,14 @@ export function inheritedSessionModelBinding({
     return { providerId: draft.providerId, modelId: draft.modelId };
   }
   const fallbackCandidates = providers.flatMap(provider =>
-    (provider.models?.length ? provider.models.map(model => model.id) : [provider.defaultModelId])
+    (provider.models?.map(model => model.id) ?? [])
       .filter((modelId): modelId is string => !!modelId)
       .map(modelId => ({ providerId: provider.id, modelId })),
   );
-  const legacy = settings?.defaultProviderId && settings.defaultModelId
+  const appDefault = settings?.defaultProviderId && settings.defaultModelId
     ? [{ providerId: settings.defaultProviderId, modelId: settings.defaultModelId }]
     : [];
-  const inherited = [...recentModels, ...legacy, ...fallbackCandidates].find(entry =>
+  const inherited = [...recentModels, ...appDefault, ...fallbackCandidates].find(entry =>
     availableRecentModels([entry], providers, settings).length > 0,
   );
   const providerId = draft?.providerId ?? inherited?.providerId;
@@ -76,7 +75,6 @@ export function inheritedSessionModelBinding({
   const modelId =
     draft?.modelId ??
     (providerId === inherited?.providerId ? inherited?.modelId : undefined) ??
-    provider?.defaultModelId ??
     provider?.models?.[0]?.id;
   return {
     ...(providerId ? { providerId } : {}),

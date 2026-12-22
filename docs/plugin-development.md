@@ -527,10 +527,9 @@ should be paced rather than run as a `glob` plus a loop.
 inside it with no scope to declare. The handle lives in memory and is gone when
 the plugin process exits, so ask again each session.
 
-**Legacy names.** `fs.read.workspace`, `fs.write.workspace` and
-`fs.delete.workspace` still load, but are cut back — write reaches nothing and
-delete reaches only your own output — until the manifest declares `fs`. The
-Plugins page tells the user this happened.
+**File permissions.** Declare `fs.read`, `fs.write` and `fs.delete` together with
+matching `manifest.fs` scopes. Unknown permission names are rejected; a file
+permission without a declared scope has no standing reach and asks the user.
 
 ### 6.6 Network access
 

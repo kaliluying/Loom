@@ -400,8 +400,7 @@ export function createSessionLaunchRuntime({
       (provider.id === settings.defaultProviderId
         ? settings.defaultModelId
         : undefined) ||
-      provider.models?.[0]?.id ||
-      provider.defaultModelId;
+      provider.models?.[0]?.id;
     if (!modelId) {
       throw Object.assign(new Error("No model selected for provider"), {
         errorCode: ErrorCodes.MODEL_NOT_CONFIGURED,

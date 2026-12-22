@@ -156,7 +156,6 @@ async function handleImportModels(payload) {
       ...(draft.baseUrl ? { baseUrl: draft.baseUrl } : {}),
       apiStyle: draft.apiStyle,
       vendorKey: draft.vendorKey,
-      defaultModelId: draft.models[0]?.id,
       models: draft.models.map((m) => ({
         id: m.id,
         ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}),

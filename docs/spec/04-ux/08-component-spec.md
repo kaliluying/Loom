@@ -4228,14 +4228,12 @@ default nor provider configuration. OAuth accounts remain in their separate sect
   badge keep the real ID. Clearing the field restores the catalog's published
   display name.
 - Save creates or updates the provider with `models: ModelBinding[]`, stores
-  the secret, sets the first configured model as the legacy/default model for
-  older consumers, and refreshes the list
+  the secret, and refreshes the list
 - Test connection calls `providers.testConnection` and toasts success/failure
-- Edit account saves `oauthAccountLabel`, `defaultModelId`, and the full
-  `models: ModelBinding[]` with explicit thinking selections through
-  `providers.update`, exactly like the provider dialog; the account's default
-  model remains the head binding, and when the account is the global default,
-  its model selection updates with it
+- Edit account saves `oauthAccountLabel` and the full `models: ModelBinding[]`
+  with explicit thinking selections through `providers.update`, exactly like the
+  provider dialog; when the account is the global default, its app-level model
+  selection updates with the first binding
 - Test connection on an account resolves that account's OAuth authorization and toasts success/failure
 - Optional OAuth text prompts keep Continue enabled for an empty value and
   submit the trimmed value so vendor-defined defaults remain usable; secret and
@@ -4244,7 +4242,7 @@ default nor provider configuration. OAuth accounts remain in their separate sect
   through `providers.create` / `providers.update`; runtime callers continue to
   use the first configured model until multi-model conversation selection is
   implemented
-- Make default updates `defaultProviderId` / `defaultModelId` only
+- Make default updates the app-level `defaultProviderId` / `defaultModelId` only
 
 ### 19.5 Accessibility
 - Segmented controls expose `aria-pressed`

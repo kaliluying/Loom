@@ -41,8 +41,6 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "net.anyHost": "high",
   "fs.write": "high",
   "fs.delete": "high",
-  "fs.write.workspace": "high",
-  "fs.delete.workspace": "high",
   "agent.prompt.inject": "high",
   "agent.tool.register": "high",
   "agent.complete": "high",
@@ -63,7 +61,6 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   // Reading is a tier below writing because what makes a read dangerous is
   // where the data can go, and outbound requests are declared separately.
   "fs.read": "medium",
-  "fs.read.workspace": "medium",
   "models.list": "medium",
   "clipboard.read": "medium",
   "clipboard.write": "medium",
@@ -115,13 +112,6 @@ export const CAPABILITY_ORDER: PluginCapability[] = [
 
 /** File modes in escalating order, so a row reads read → write → delete. */
 export const FS_MODES = ["read", "write", "delete"] as const;
-
-/** Permission names that predate scopes; the host cuts these back on load. */
-export const LEGACY_FS_PERMISSIONS = [
-  "fs.read.workspace",
-  "fs.write.workspace",
-  "fs.delete.workspace",
-];
 
 export const RISK_TIERS: RiskTier[] = ["high", "medium", "low"];
 

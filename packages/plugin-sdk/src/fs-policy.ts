@@ -286,65 +286,17 @@ export function parseFsPolicy(raw: unknown): {
   return { ok: true, policy };
 }
 
-/**
- * Permission names that predate scopes, and the mode each becomes. The old
- * names granted the whole workspace; §"migration" below decides what they are
- * worth now.
- */
-export const LEGACY_FS_PERMISSIONS: Readonly<Record<string, PluginFsMode>> = {
-  "fs.read.workspace": "read",
-  "fs.write.workspace": "write",
-  "fs.delete.workspace": "delete",
-};
-
-/**
- * What a legacy permission is worth without a declared scope. Reading keeps
- * the whole workspace — egress is closed, so a broad read is no longer the
- * dangerous half. Writing and deleting are cut back to the plugin's own
- * output, which is the part no user would be surprised by; a plugin that
- * wants more has to say where in its manifest.
- */
-function legacyRule(mode: PluginFsMode): PluginFsRule {
-  if (mode === "read") return { root: "workspace", scope: ["**/*"] };
-  if (mode === "delete") return { root: "workspace", scope: [], own: true };
-  return { root: "workspace", scope: [] };
-}
-
 export type ResolvedFsAccess = {
-  /** Declared permissions with legacy fs names rewritten to their new form. */
   permissions: string[];
-  /** The scope actually enforced, after legacy names are accounted for. */
   policy: PluginFsPolicy;
-  /** Legacy names found, so the UI can tell the user the plugin was cut back. */
-  legacy: string[];
 };
 
-/**
- * Fold declared permissions and `manifest.fs` into the access the host
- * enforces. An explicit rule always wins over the legacy default, so a plugin
- * upgrades by adding scope rather than by renaming anything.
- */
 export function resolveFsAccess(input: {
   permissions?: readonly string[];
   fs?: unknown;
 }): ResolvedFsAccess {
   const parsed = parseFsPolicy(input.fs);
-  const declared = parsed.ok ? (parsed.policy ?? {}) : {};
-  const policy: PluginFsPolicy = { ...declared };
-  const permissions: string[] = [];
-  const legacy: string[] = [];
-
-  for (const name of input.permissions ?? []) {
-    const mode = LEGACY_FS_PERMISSIONS[name];
-    if (!mode) {
-      if (!permissions.includes(name)) permissions.push(name);
-      continue;
-    }
-    legacy.push(name);
-    const migrated = `fs.${mode}`;
-    if (!permissions.includes(migrated)) permissions.push(migrated);
-    if (!policy[mode]) policy[mode] = legacyRule(mode);
-  }
-
-  return { permissions, policy, legacy };
+  const policy = parsed.ok ? (parsed.policy ?? {}) : {};
+  const permissions = [...new Set(input.permissions ?? [])];
+  return { permissions, policy };
 }

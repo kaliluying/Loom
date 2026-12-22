@@ -23,20 +23,16 @@ export function defaultModelOptions(
     const modelIds = (provider.models ?? [])
       .map((binding) => binding.id.trim())
       .filter(Boolean);
-    const ids = modelIds.length > 0 ? modelIds : [defaultModelIdOf(provider)?.trim() ?? ""];
+    const ids = modelIds;
     return [...new Set(ids)].filter((modelId) => !!modelId &&
       !isImageGenerationModel(imageGeneration, provider.id, modelId),
     ).map((modelId) => ({ provider, modelId }));
   });
 }
 
-/** The provider's own default: the first non-empty binding, then legacy fallback. */
+/** The first non-empty model binding configured for the provider. */
 export function defaultModelIdOf(provider: ProviderPublic): string | undefined {
-  return (
-    provider.models?.find((binding) => binding.id.trim())?.id.trim() ||
-    provider.defaultModelId?.trim() ||
-    undefined
-  );
+  return provider.models?.find((binding) => binding.id.trim())?.id.trim();
 }
 
 /** True when the provider actually offers `modelId`. */
@@ -46,13 +42,7 @@ export function providerOffersModel(
 ): boolean {
   if (!modelId) return false;
   const bindings = provider.models ?? [];
-  if (bindings.some((binding) => sameComposerModelId(binding.id, modelId))) return true;
-  // A legacy/OAuth row may carry only `defaultModelId` with no bindings yet.
-  return (
-    bindings.length === 0 &&
-    !!provider.defaultModelId &&
-    sameComposerModelId(provider.defaultModelId, modelId)
-  );
+  return bindings.some((binding) => sameComposerModelId(binding.id, modelId));
 }
 
 /**

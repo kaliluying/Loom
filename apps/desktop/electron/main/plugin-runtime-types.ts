@@ -15,7 +15,6 @@ import type { PluginAppearance } from "../shared/plugin-panel-chrome";
 import type { McpControlController } from "./mcp-control";
 import type { PluginWebSocketRegistry } from "./plugin-websocket";
 import type { PluginShortcutRegistry } from "./plugin-shortcut-registry";
-import type { LegacyPromptEnhancementSettings } from "./plugin-prompt-enhancement-migration";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./services/composer-suggestion";
 
 export type RegisteredCommand = {
@@ -224,12 +223,6 @@ export type PluginHostServices = {
   }) => Promise<void>;
   getLocale?: () => string;
   getAppVersion?: () => string;
-  /** Legacy host-owned prompt enhancement settings, used only for one-time migration. */
-  getLegacyPromptEnhancementSettings?: () =>
-    | LegacyPromptEnhancementSettings
-    | null
-    | undefined
-    | Promise<LegacyPromptEnhancementSettings | null | undefined>;
   /**
    * The appearance the host is currently showing (palette, language, active
    * plugin theme). Panels and plugin processes read it through `app.getAppearance`;
@@ -473,10 +466,7 @@ export type LoadedPlugin = {
   path: string;
   development: boolean;
   permissions: Set<string>;
-  /** Effective file scope, after legacy permission names are folded in. */
   fsPolicy: PluginFsPolicy;
-  /** Legacy fs permission names this plugin still declares, for the UI notice. */
-  legacyFs: string[];
   /** Directory the user picked for this plugin's `userSelected` root, if any. */
   userRoot?: string;
   /** Timestamps of recent deletes, backing the rate brake. */

@@ -77,7 +77,6 @@
         }
       }
     },
-    "defaultModelId": { "type": "string" },
     "models": {
       "type": "array",
       "items": {
@@ -126,16 +125,15 @@
 并在超过 60 个 Unicode 字符时以 `MODEL_ALIAS_TOO_LONG` 拒绝。
 
 `models[].contextWindow` 与 `models[].maxTokens` 在线为可选。缺失的键、或显式的 `0`，
-都不是按模型的选择：host 把它读作 0 并补上通用默认值（128,000 / 8,192）——这与上面
-legacy 绑定被物化时用的是同一个值，也与未声明限额的插件 manifest 已经产生的值相同。
-存储数组与 manifest 由此对“没有限额的模型”取得一致（D610）。
+都不是按模型的选择：host 把它读作 0 并补上通用默认值（128,000 / 8,192）——这与未声明
+限额的插件 manifest 已经产生的值相同。存储数组与 manifest 由此对“没有限额的模型”取得一致（D610）。
 
 存储的 `models` 数组逐条解码。不再符合 schema 的条目会被跳过，并在宿主日志里带上
 提供商 id、条目下标与原因上报，而不是丢弃整个数组。读取仍可用，但会标记为降级：非法
 JSON、根节点非对象、`models` 非数组，或任一条目不可读，都会被上报。缺失的 `models`
-键和空数组仍是合法的 legacy 状态；所有条目都不可读的数组仍回退到 legacy 绑定并上报。
-为防止设置页的部分视图覆盖并丢失存储数据，当存储值降级时，`providers.update` 会以
-`MODEL_BINDINGS_DEGRADED` 拒绝显式替换模型数组；不涉及模型数组的提供商字段仍可更新。
+键和空数组表示没有已配置模型；可读条目仍会保留。为防止设置页的部分视图覆盖并丢失
+存储数据，当存储值降级时，`providers.update` 会以 `MODEL_BINDINGS_DEGRADED` 拒绝显式
+替换模型数组；不涉及模型数组的提供商字段仍可更新。
 
 `models[].contextWindowSource` 与 `models[].maxTokensSource` 分别记录各自限额的来源。
 `catalog` 表示 models.dev 快照，之后对应目录字段的修正可以替换它（查询未命中而回退到
@@ -265,8 +263,8 @@ MiniMax (OpenAI)（`chat_completions`，`https://api.minimaxi.com/v1`，别名
 
 这些行由登录创建（设置 → 模型配置 → 厂商账户），而不是由自定义提供商
 对话框创建。列表在运行时由 `models.getProviders().filter(p => p.auth.oauth)`
-派生，因此它跟随 pi-ai 而不是本表；`baseUrl`、`apiStyle` 与 `defaultModelId`
-在登录后由账户自己的目录填入。
+派生，因此它跟随 pi-ai 而不是本表；`baseUrl` 与 `apiStyle` 在登录后由账户自己的
+目录填入，已选模型保存在该账户的 `models` 绑定中。
 
 | vendorKey | 订阅 | 典型 apiStyle | 登录形态 |
 |---|---|---|---|
@@ -339,8 +337,8 @@ Copilot 的上下文相关请求标头；已保存的同名自定义 header 会�
 
 ```sql
 -- providers: id/name/vendor_key/type/protocol/api_style/auth_kind/base_url/
---            enabled/secret_ref/default_model_id + config_json (headers,
---            compatibility, future knobs), INTEGER ms timestamps
+--            enabled + config_json (headers, compatibility, future knobs),
+--            INTEGER ms timestamps
 -- models:    PK(provider_id, model_id), display_name, source
 --            (bundled|discovered|user), capabilities_json, context_window,
 --            max_output_tokens, deprecated — refresh upserts never overwrite

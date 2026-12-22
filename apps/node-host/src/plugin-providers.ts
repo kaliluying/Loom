@@ -25,7 +25,6 @@ export type PluginProviderDeclarationInput = {
   apiStyle?: string;
   authKind?: string;
   modelsJson?: string;
-  defaultModelId?: string;
   configJson?: string;
 };
 
@@ -36,7 +35,6 @@ type NormalizedPluginDeclaration = {
   apiStyle: string;
   authKind: string;
   modelsJson: string;
-  defaultModelId: string;
   configJson: string;
 };
 
@@ -80,7 +78,6 @@ function validatePluginDeclarations(
       apiStyle: readStringField(item, "apiStyle") || "",
       authKind: readStringField(item, "authKind") || DEFAULT_AUTH_KIND,
       modelsJson: rawModelsJson,
-      defaultModelId: readStringField(item, "defaultModelId") || "",
       configJson: readStringField(item, "configJson") || "{}",
     });
   }
@@ -131,14 +128,14 @@ export function syncPluginProviders(
         const insertStmt = store.db.prepare(
           `INSERT INTO providers (
              id, name, vendor_key, base_url, api_style, auth_kind,
-             secret_ref, models_json, default_model_id, config_json,
+             secret_ref, models_json, config_json,
              enabled, owner_plugin_id, created_at_ms, updated_at_ms
-           ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
         );
         const updateStmt = store.db.prepare(
           `UPDATE providers SET
              name = ?, vendor_key = ?, base_url = ?, api_style = ?,
-             auth_kind = ?, models_json = ?, default_model_id = ?,
+             auth_kind = ?, models_json = ?,
              config_json = ?, enabled = ?, updated_at_ms = ?
            WHERE id = ?`,
         );
@@ -154,7 +151,6 @@ export function syncPluginProviders(
               decl.apiStyle,
               decl.authKind,
               decl.modelsJson,
-              decl.defaultModelId,
               decl.configJson,
               enabledInt,
               pluginId,
@@ -170,7 +166,6 @@ export function syncPluginProviders(
             decl.apiStyle,
             decl.authKind,
             decl.modelsJson,
-            decl.defaultModelId,
             decl.configJson,
             enabledInt,
             now,
