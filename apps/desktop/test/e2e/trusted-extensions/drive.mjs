@@ -391,8 +391,8 @@ const agentRun = await invoke("extensions/commands/run", { sessionId, name: "age
 check("agent_model command ran", agentRun?.ok === true, JSON.stringify(agentRun));
 const registryLine = agentHooks().find((l) => l.startsWith("agent_model registry=")) ?? "";
 check(
-  "modelRegistry exposes both plugin agents to the extension",
-  registryLine.includes("extension-agent:") && registryLine.includes("/cc-1") && registryLine.includes("/cc-alias-1"),
+  "modelRegistry exposes the configured provider and plugin agent to the extension",
+  registryLine.includes("custom/stub-1") && registryLine.includes("extension-agent:") && registryLine.includes("/cc-1"),
   registryLine,
 );
 // The registry is a redacted projection: models and auth availability only.
