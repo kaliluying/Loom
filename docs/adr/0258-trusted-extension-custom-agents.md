@@ -12,10 +12,9 @@ providers that cannot be represented by a built-in pi-ai adapter. Issue #401 ask
 for model selection and custom agent/provider registration so a plugin can integrate
 services such as Command Code with its own endpoint and authentication flow.
 
-The pinned pi-coding-agent API has `registerProvider`, but no `registerAgent`, and
-its provider registry assumes coding-agent-owned credentials and model persistence.
-Passing that registry through would bypass PI-Desktop's session binding and secret
-ownership boundaries.
+The pinned pi-coding-agent API does not provide the plugin-owned agent contract
+needed by Loom. Passing its provider registry through would bypass PI-Desktop's
+session binding and secret ownership boundaries.
 
 ## Decision
 
@@ -32,10 +31,7 @@ ownership boundaries.
 4. Expose a read-only model registry projection to the extension context. It may
    list models and auth availability, but never returns host API keys, secret refs,
    OAuth tokens, arbitrary provider headers, or host provider internals.
-5. `registerProvider` accepts the same plugin-owned streaming shape as a compatibility
-   alias. Literal provider credentials are not consumed by the host and no provider
-   registration is written to the Host database or global defaults.
-6. Registration is session-scoped and is removed with the runtime. Custom agents are
+5. Registration is session-scoped and is removed with the runtime. Custom agents are
    available only to trusted extensions holding the existing high-risk
    `agent.extension` grant.
 

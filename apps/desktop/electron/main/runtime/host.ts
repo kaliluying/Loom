@@ -50,7 +50,6 @@ export type HostRuntimeDependencies = {
   activeTurns: Map<string, string>;
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
-  importLegacyScheduled: () => Promise<unknown>;
   superviseRestart: (kind: "host" | "sidecar") => Promise<void>;
   isQuitting: () => boolean;
   ensureSystemProxyRelay: () => Promise<string>;
@@ -82,7 +81,6 @@ export function createHostRuntime({
   activeTurns,
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
-  importLegacyScheduled,
   superviseRestart,
   isQuitting,
   ensureSystemProxyRelay,
@@ -449,7 +447,6 @@ export function createHostRuntime({
         },
       });
       logger.app("runtime", "info", "Local Host initialized as the only local host", { data: { generation: bridge.generation } });
-      void importLegacyScheduled();
       await startupProfiler.span("host.outboxFlush", () =>
         persistenceOutbox.flush(() => runtimeState.host),
       );

@@ -803,8 +803,8 @@ message ProviderRecord {
   string secret_ref = 7;
   bool has_secret = 8;
   string models_json = 9;
-  string default_model_id = 10;
   string config_json = 11;
+  reserved 10;
   bool enabled = 12;
   int64 created_at_ms = 13;
   int64 updated_at_ms = 14;
@@ -832,8 +832,8 @@ message CreateProviderRequest {
   string api_style = 5;
   string auth_kind = 6;
   string models_json = 7;
-  string default_model_id = 8;
   string config_json = 9;
+  reserved 8;
   string secret_value = 10;
   optional bool enabled = 11;
 }
@@ -846,8 +846,8 @@ message UpdateProviderRequest {
   string api_style = 5;
   string auth_kind = 6;
   string models_json = 7;
-  string default_model_id = 8;
   string config_json = 9;
+  reserved 8;
   string secret_value = 10;
   optional bool enabled = 11;
 }
@@ -907,8 +907,8 @@ message PluginProviderDeclaration {
   string api_style = 5;
   string auth_kind = 6;
   string models_json = 7;
-  string default_model_id = 8;
   string config_json = 9;
+  reserved 8;
 }
 
 message SyncPluginProvidersRequest {

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseStrictJson } from "./json.js";
-import { SCHEMA_VERSION, V21_INDEXES_SQL, V21_TABLES_SQL } from "./schema.js";
+import { SCHEMA_VERSION, V22_INDEXES_SQL, V22_TABLES_SQL } from "./schema.js";
 
 const DEFAULT_MEMORY_JSON = '{"content": "", "entries": [], "updatedAt": 0}';
 const ARTIFACT_ID_PATTERN = /^artifact_[0-9a-f]{32}$/;
@@ -211,13 +211,13 @@ function migrateV1ProjectGroups(db: DatabaseSync): void {
 }
 
 /**
- * Upgrade a validated pre-v21 database in place to SQLite v21 inside one transaction.
- * Mirrors `legacy store` lines 148-230 while dropping retired migration tables.
+ * Upgrade a validated pre-v22 database in place to SQLite v22 inside one transaction.
+ * Mirrors the prior Local Host schema while dropping retired migration tables.
  */
-export function migrateDatabaseToV21(db: DatabaseSync, fromVersion: number): void {
+export function migrateDatabaseToV22(db: DatabaseSync, fromVersion: number): void {
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.exec(V21_TABLES_SQL);
+    db.exec(V22_TABLES_SQL);
 
     ensureColumn(db, "turns", "task_id", "TEXT");
 
@@ -226,6 +226,9 @@ export function migrateDatabaseToV21(db: DatabaseSync, fromVersion: number): voi
     backfillTurnMessageMetadata(db, addedSearchText, addedMessageId);
 
     ensureColumn(db, "providers", "owner_plugin_id", "TEXT");
+    if (listTableColumns(db, "providers").has("default_model_id")) {
+      db.exec("ALTER TABLE providers DROP COLUMN default_model_id");
+    }
     ensureColumn(db, "turn_notifications", "read_at", "INTEGER");
 
     if (fromVersion === 1 || fromVersion === 2) {
@@ -237,7 +240,7 @@ export function migrateDatabaseToV21(db: DatabaseSync, fromVersion: number): voi
     ensureColumn(db, "sessions", "mode", "TEXT NOT NULL DEFAULT 'agent'");
     ensureColumn(db, "sessions", "permission_mode", "TEXT NOT NULL DEFAULT 'inherit'");
 
-    db.exec(V21_INDEXES_SQL);
+    db.exec(V22_INDEXES_SQL);
     db.exec("DROP TABLE IF EXISTS host_migrations");
     db.exec("DROP TABLE IF EXISTS migration_checkpoints");
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);

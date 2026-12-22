@@ -173,16 +173,6 @@ test("Composer preserves configured order even when discovery returns another or
   assert.deepEqual(models.map(({ modelId }) => modelId), configured);
 });
 
-test("legacy providers fall back to their default model binding", () => {
-  const models = composerModelsForProvider(
-    { id: "legacy", models: [], defaultModelId: "legacy-model" },
-    [model("legacy-model", "Legacy model")],
-  );
-
-  assert.deepEqual(models.map((item) => item.modelId), ["legacy-model"]);
-  assert.equal(models[0].displayName, "legacy-model");
-});
-
 test("a configured alias labels its row while displayName shows the wire id", () => {
   const provider = {
     id: "deepseek",
@@ -410,7 +400,7 @@ test("trusted matches retain published capabilities and explicit empty bindings"
 });
 
 test("unlisted configured models leave the menu without deleting bindings or changing the current default", () => {
-  const provider = { id: "relay", defaultModelId: "beta", models: [binding("alpha"), binding("beta"), binding("manual")] };
+  const provider = { id: "relay", models: [binding("alpha"), binding("beta"), binding("manual")] };
   const original = structuredClone(provider);
   const snapshot = [
     { ...model("alpha"), discoveryState: "published" },
@@ -421,7 +411,7 @@ test("unlisted configured models leave the menu without deleting bindings or cha
   assert.deepEqual(provider, original);
   snapshot[1].discoveryState = "published";
   assert.deepEqual(composerModelsForProvider(provider, snapshot).map(row => row.modelId), ["alpha", "beta", "manual"]);
-  assert.deepEqual(composerModelsForProvider({ id: "relay", defaultModelId: "beta" }, [
+  assert.deepEqual(composerModelsForProvider({ id: "relay", models: [binding("beta")] }, [
     { ...model("beta"), discoveryState: "unlisted" },
   ]), []);
 });

@@ -173,13 +173,10 @@ test("resolving requires a runnable provider row", () => {
     false,
     "a provider without a stored key cannot run the stored default",
   );
-  // A legacy OAuth-style row storing only `defaultModelId` used to count as
-  // resolving. It names a model without configuring one, and the runtime
-  // requires `provider.models` to contain it, so it must not keep the default.
-  const legacyOnly = { ...provider("x", []), defaultModelId: "img-x" };
-  assert.equal(imageGenerationBindingAvailable(legacyOnly, "img-x"), false);
+  const unconfigured = provider("x", []);
+  assert.equal(imageGenerationBindingAvailable(unconfigured, "img-x"), false);
   assert.equal(
-    resolvesImageGenerationDefault(binding("x", "img-x"), [legacyOnly]),
+    resolvesImageGenerationDefault(binding("x", "img-x"), [unconfigured]),
     false,
     "a row with no configured model cannot run anything",
   );

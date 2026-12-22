@@ -1241,7 +1241,6 @@ export type PluginMigrationProviderItem = {
   baseUrl?: string;
   apiStyle?: string;
   vendorKey?: string;
-  defaultModelId?: string;
   models?: Array<{
     id: string;
     name?: string;
@@ -2656,7 +2655,6 @@ export {
   resolveFsAccess,
   FS_DENY_DIR_SEGMENTS,
   FS_DENY_FILE_PATTERNS,
-  LEGACY_FS_PERMISSIONS,
   PLUGIN_FS_LIST_MAX_ENTRIES,
   PLUGIN_FS_MODES,
   type MatchFsGlobOptions,

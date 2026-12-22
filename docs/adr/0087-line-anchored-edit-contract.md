@@ -14,10 +14,12 @@
 
 ## Context
 
-`Edit` currently takes `old_string` / `new_string` and requires `old_string` to
-match exactly one location in the file
-(`crates/host-core/src/tools/mod.rs:1278`). `Read` deliberately returns
-line-number-free bytes so that text copied out of its `content` still matches
+The superseded `Edit` contract took `old_string` / `new_string` and required
+`old_string` to match exactly one location in the file
+(`crates/host-core/src/tools/mod.rs:1278`). The current contract takes
+`path`, `tag`, and line-anchored `ops`; calls using the old fields are invalid.
+The historical `Read` contract deliberately returned line-number-free bytes so
+that text copied out of its `content` still matched
 (`crates/host-core/src/tools/mod.rs:1225`). Three failure modes follow from that
 contract and none of them are fixable inside it:
 
@@ -126,7 +128,6 @@ instead of failing. A no-op apply is an error.
 - The model stops retyping existing code to edit it. The retyped surface shrinks
   to the lines it is actually writing, which removes the dominant `Edit` failure
   cause rather than prescribing a recovery for it.
-- Edits against content the session never displayed become impossible instead of
 - Edits against content the session never displayed become impossible instead of
   being undetectable. §4d's bounded loop guard stays, now allowing three counted
   failures per path before termination. It also stops counting the three

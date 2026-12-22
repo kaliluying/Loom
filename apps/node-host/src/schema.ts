@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
-export const ALLOWED_V21_TABLES = new Set([
+export const ALLOWED_V22_TABLES = new Set([
   "sessions",
   "capability_grants",
   "worktrees",
@@ -45,7 +45,7 @@ export const REQUIRED_POST_V2_TABLES = [
   "turn_notifications",
 ] as const;
 
-export const REQUIRED_V21_CORE_TABLES = [
+export const REQUIRED_V22_CORE_TABLES = [
   "sessions",
   "events",
   "idempotency",
@@ -57,7 +57,7 @@ export const RETIRED_MIGRATION_TABLES = new Set([
   "migration_checkpoints",
 ]);
 
-export const V21_TABLES_SQL = `
+export const V22_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     project_root TEXT NOT NULL,
@@ -232,7 +232,6 @@ CREATE TABLE IF NOT EXISTS providers (
     auth_kind TEXT NOT NULL DEFAULT 'api_key_and_base_url',
     secret_ref TEXT,
     models_json TEXT NOT NULL DEFAULT '[]',
-    default_model_id TEXT,
     config_json TEXT NOT NULL DEFAULT '{}',
     enabled INTEGER NOT NULL DEFAULT 1,
     owner_plugin_id TEXT,
@@ -455,7 +454,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id);
 `;
 
-export const V21_INDEXES_SQL = `
+export const V22_INDEXES_SQL = `
 CREATE INDEX IF NOT EXISTS idx_turns_session_created ON turns(session_id, created_at_ms);
 CREATE INDEX IF NOT EXISTS idx_turn_messages_turn_msg_id ON turn_messages(turn_id, message_id);
 CREATE INDEX IF NOT EXISTS idx_turn_messages_msg_id ON turn_messages(message_id);
@@ -517,8 +516,8 @@ export function validateDatabaseSchema(db: DatabaseSync): {
 
   const allowedTables =
     version < SCHEMA_VERSION
-      ? new Set([...ALLOWED_V21_TABLES, ...RETIRED_MIGRATION_TABLES])
-      : ALLOWED_V21_TABLES;
+      ? new Set([...ALLOWED_V22_TABLES, ...RETIRED_MIGRATION_TABLES])
+      : ALLOWED_V22_TABLES;
 
   for (const table of existing) {
     if (!allowedTables.has(table)) {
@@ -534,7 +533,7 @@ export function validateDatabaseSchema(db: DatabaseSync): {
       }
     }
     if (version === SCHEMA_VERSION) {
-      for (const required of REQUIRED_V21_CORE_TABLES) {
+      for (const required of REQUIRED_V22_CORE_TABLES) {
         if (!existingSet.has(required)) {
           throw new Error(`database is not a supported Local Host schema: missing ${required}`);
         }
@@ -550,12 +549,12 @@ export function validateDatabaseSchema(db: DatabaseSync): {
   };
 }
 
-/** Create the fresh SQLite v21 tables, indexes, and `user_version = 21` inside one transaction. */
-export function initializeFreshV21Schema(db: DatabaseSync): void {
+/** Create the fresh SQLite v22 tables, indexes, and `user_version = 22` inside one transaction. */
+export function initializeFreshV22Schema(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.exec(V21_TABLES_SQL);
-    db.exec(V21_INDEXES_SQL);
+    db.exec(V22_TABLES_SQL);
+    db.exec(V22_INDEXES_SQL);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec("COMMIT");
   } catch (error) {

@@ -331,7 +331,6 @@ type ProviderConfig = {
     supportsReasoning?: boolean
     supportedThinkingLevels?: ThinkingLevel[]
   }
-  defaultModelId?: string
   models: ModelBinding[]        // selected models and per-model settings
   createdAt: string
   updatedAt: string
@@ -378,20 +377,16 @@ type ThinkingLevel =
   | "max"
 ```
 
-The compatibility fields above are retained as a persisted-schema compatibility
-surface for older clients. PI-Desktop no longer reads them as runtime model
-overrides. `ModelInfo` reasoning support and supported thinking levels describe
-the resolved models.dev record; effective provider/session capability comes from
-the exact `ModelBinding`. Unknown free-form ids start with the generic shape and
-no inferred reasoning capability; an empty binding level array is the generic
-seed, while a non-empty explicit binding may opt into or disable levels.
+Provider records persist selected models in `models`; PI-Desktop resolves
+provider and session capability from the exact `ModelBinding`. `ModelInfo`
+reasoning support and supported thinking levels describe the resolved models.dev
+record. Unknown free-form ids start with the generic shape and no inferred
+reasoning capability; an empty binding level array is the generic seed, while a
+non-empty explicit binding may opt into or disable levels.
 
 The provider dialog persists one `ModelBinding` for every selected model. The
-first binding is the effective model for current conversations and legacy
-runtime consumers. Conversation-level model switching and routing across the
-array remain future work. A legacy provider with only `defaultModelId` is
-materialized as one fallback binding on host read and upgraded to `models` on
-the next provider write.
+first binding is the effective model for current conversations. Conversation-
+level model switching and routing across the array remain future work.
 
 `ModelBinding.fastModeAllowed` (boolean, default false, ADR 0334): lets the
 session `/fast` switch request OpenAI's priority service tier
@@ -446,8 +441,8 @@ only events and a non-secret account label. Every login creates a fresh provider
 row with `authKind: "oauth"`; the row id is the account identity even when
 several rows share the same `vendorKey`. Electron main creates one pi-ai model
 collection and one `CredentialStore` scope per row, mapping the vendor id to
-`secret:provider:<rowId>:oauth`. It then fills `baseUrl`, `apiStyle` and
-`defaultModelId` from that account's own catalog. A vendor catalog response
+`secret:provider:<rowId>:oauth`. It then fills `baseUrl` and `apiStyle` from that account's own catalog; the
+selected models are stored in its `models` bindings. A vendor catalog response
 contains every local row as an account, including disconnected/orphaned rows so
 the user can remove them explicitly.
 

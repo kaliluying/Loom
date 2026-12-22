@@ -61,7 +61,6 @@ import {
 } from "./runtime/provider-catalog";
 import { createSessionLaunchRuntime } from "./runtime/session-launch";
 import { createSessionCoordination } from "./runtime/session-coordination";
-import { createScheduledRuntime } from "./runtime/scheduled";
 import { createDesktopServices } from "./services/desktop-services";
 import { createPluginServices } from "./services/plugin-services";
 import type { ComposerSuggestionAnswer } from "./services/composer-suggestion";
@@ -225,12 +224,6 @@ const persistenceOutbox = new PersistenceOutbox(dataDir, (level, message, data) 
   logger.app("persistence", level, message, { data });
 });
 const steeringReplies = new Set<string>();
-const scheduledRuntime = createScheduledRuntime({
-  dataDir,
-  getHost,
-  logger,
-});
-const { importLegacyScheduled } = scheduledRuntime;
 // The reply currently streaming in each session, checkpointed to the Local Host so
 // a quit or crash mid-reply keeps the text the user already saw (D299). A
 // checkpoint is a best-effort write against a live host; the outbox is not
@@ -795,7 +788,6 @@ const { startHost } = createHostRuntime({
   activeTurns,
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
-  importLegacyScheduled,
   superviseRestart,
   isQuitting: () => mainState.quitting,
   ensureSystemProxyRelay,

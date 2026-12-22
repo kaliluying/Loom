@@ -57,19 +57,12 @@ export function configuredModels(modelsJson: string | null): Record<string, unkn
   return result;
 }
 
-/** Collect lowercased user-bound model IDs (falling back to `defaultModelId` when `modelsJson` has none). */
-export function boundModelIds(
-  modelsJson: string | null,
-  defaultModelId: string | null,
-): Set<string> {
+/** Collect lowercased user-bound model IDs. */
+export function boundModelIds(modelsJson: string | null): Set<string> {
   const ids = new Set<string>();
   for (const model of configuredModels(modelsJson)) {
     const id = rawFieldToString(readOwnField(model, "id")).trim().toLowerCase();
     if (id) ids.add(id);
-  }
-  const fallback = (defaultModelId || "").trim().toLowerCase();
-  if (ids.size === 0 && fallback) {
-    ids.add(fallback);
   }
   return ids;
 }
@@ -123,12 +116,10 @@ export function pruneProviderModelCache(
   store: NodeHostStore,
   providerId: string,
   oldModelsJson: string | null,
-  oldDefaultModelId: string | null,
   newModelsJson: string | null,
-  newDefaultModelId: string | null,
 ): void {
-  const oldIds = boundModelIds(oldModelsJson, oldDefaultModelId);
-  const newIds = boundModelIds(newModelsJson, newDefaultModelId);
+  const oldIds = boundModelIds(oldModelsJson);
+  const newIds = boundModelIds(newModelsJson);
   const removed = new Set<string>();
   for (const oldId of oldIds) {
     if (!newIds.has(oldId)) removed.add(oldId);
@@ -254,10 +245,7 @@ function mergeCachedModels(
   }
   if (complete && normalized.length > 0) {
     const publishedIds = new Set(normalized.map((model) => model.modelId.toLowerCase()));
-    const configuredIds = boundModelIds(
-      readNullableString(providerRow, "models_json"),
-      readNullableString(providerRow, "default_model_id"),
-    );
+    const configuredIds = boundModelIds(readNullableString(providerRow, "models_json"));
     for (const key of [...byId.keys()]) {
       if (publishedIds.has(key)) continue;
       const existing = byId.get(key);
@@ -295,7 +283,7 @@ export function cacheProviderModels(
 
   return store.withImmediateTransaction(() => {
     const row = store.queryOne(
-      "SELECT id, base_url, api_style, models_json, default_model_id FROM providers WHERE id = ?",
+      "SELECT id, base_url, api_style, models_json FROM providers WHERE id = ?",
       input.providerId,
     );
     if (!row) {

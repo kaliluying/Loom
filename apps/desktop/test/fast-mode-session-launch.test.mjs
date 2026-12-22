@@ -32,8 +32,7 @@ test("session launch sends Fast mode only for a model the user allowed it on (AD
       apiStyle: "responses",
       baseUrl: "http://127.0.0.1:11434/v1",
       enabled: true,
-      defaultModelId: "allowed-model",
-      models: [],
+      models: [{ id: "allowed-model" }],
     };
     const allowed = new Set(["allowed-model"]);
     const host = {

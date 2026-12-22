@@ -72,7 +72,6 @@ function toRuntimeProvider(p: HostProviderRecord, warn?: ProviderWarning) {
     apiStyle: p.apiStyle || undefined,
     authKind: p.authKind || undefined,
     hasSecret: Boolean(p.hasSecret),
-    defaultModelId: p.defaultModelId || undefined,
     models,
     enabled: p.enabled !== false,
     ownerPluginId: p.ownerPluginId || undefined,
@@ -231,7 +230,6 @@ export class LocalHostBridge {
             typeof params.models === "object"
               ? JSON.stringify(params.models)
               : params.modelsJson,
-          defaultModelId: params.defaultModelId,
           configJson:
             typeof params.config === "object"
               ? JSON.stringify(params.config)
@@ -254,7 +252,6 @@ export class LocalHostBridge {
             typeof params.models === "object"
               ? JSON.stringify(params.models)
               : params.modelsJson,
-          defaultModelId: params.defaultModelId,
           configJson:
             typeof params.config === "object"
               ? JSON.stringify(params.config)

@@ -416,18 +416,6 @@ test("ExecuteTool dispatches Glob and Grep beside Read and enforces lease and gr
     assert.match(JSON.parse(recoveredAnchor.content.at(-1).json).notice, /recovered/i);
     assert.equal(readFileSync(join(workspace, "stale-anchor.txt"), "utf8"), "external\nbefore\nANCHOR\nafter\n");
 
-    const legacySeed = await callRpc(client, "ExecuteTool", {
-      ...lease, toolName: "Write", toolCallId: "write-legacy-edit", idempotencyKey: "write-legacy-edit",
-      argsJson: JSON.stringify({ path: "legacy-edit.txt", content: "legacy original\n" }),
-    }, metadata);
-    const legacyEdit = await callRpc(client, "ExecuteTool", {
-      ...lease, toolName: "Edit", toolCallId: "edit-legacy", idempotencyKey: "edit-legacy",
-      argsJson: JSON.stringify({ path: "legacy-edit.txt", old_string: "original", new_string: "updated" }),
-    }, metadata);
-    assert.equal(legacyEdit.status, "succeeded");
-    assert.equal(readFileSync(join(workspace, "legacy-edit.txt"), "utf8"), "legacy updated\n");
-    assert.ok(legacySeed.status === "succeeded");
-
     await assert.rejects(callRpc(client, "ExecuteTool", {
       ...lease, toolName: "Edit", toolCallId: "edit-block-unsupported", idempotencyKey: "edit-block-unsupported",
       argsJson: JSON.stringify({ path: "hashline-fixture.txt", tag: JSON.parse(pasteResult.content.at(-1).json).tag, ops: "PUT 1*:\n+block\n" }),

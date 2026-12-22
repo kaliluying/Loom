@@ -199,11 +199,16 @@ describe("binding context-window provenance", () => {
   });
 });
 
-describe("provider API style compatibility", () => {
-  it("falls back to Chat Completions for missing or unknown persisted styles", () => {
+describe("provider API style validation", () => {
+  it("uses Chat Completions only when the style is missing", () => {
     expect(normalizeApiStyle(undefined)).toBe("chat_completions");
-    expect(normalizeApiStyle("auto")).toBe("chat_completions");
-    expect(normalizeApiStyle("legacy_style")).toBe("chat_completions");
+    expect(normalizeApiStyle(null)).toBe("chat_completions");
+    expect(normalizeApiStyle("")).toBe("chat_completions");
+  });
+
+  it("rejects unknown persisted styles", () => {
+    expect(() => normalizeApiStyle("auto")).toThrow("Unsupported provider API style");
+    expect(() => normalizeApiStyle("legacy_style")).toThrow("Unsupported provider API style");
   });
 
   it("preserves every current API style", () => {

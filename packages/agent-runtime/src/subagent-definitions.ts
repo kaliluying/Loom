@@ -375,7 +375,6 @@ export type SubagentProviderSource = {
   name: string;
   vendorKey?: string;
   baseUrl?: string;
-  defaultModelId?: string;
   authKind?: string;
   apiStyle?: string;
 };

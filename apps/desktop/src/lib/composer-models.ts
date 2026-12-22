@@ -10,7 +10,7 @@ import {
   type ProviderPublic,
 } from "@loom/shared";
 
-type ConfiguredProvider = Pick<ProviderPublic, "id" | "models" | "defaultModelId">;
+type ConfiguredProvider = Pick<ProviderPublic, "id" | "models">;
 
 /** UI identity is the complete wire id, not a catalog alias or a route suffix. */
 export function sameComposerModelId(left: string, right: string): boolean {
@@ -21,10 +21,7 @@ function configuredModelIds(provider: ConfiguredProvider): string[] {
   const ids = (provider.models ?? [])
     .map((binding) => binding.id.trim())
     .filter(Boolean);
-  if (ids.length > 0) return [...new Set(ids)];
-
-  const legacyId = provider.defaultModelId?.trim();
-  return legacyId ? [legacyId] : [];
+  return [...new Set(ids)];
 }
 
 /**

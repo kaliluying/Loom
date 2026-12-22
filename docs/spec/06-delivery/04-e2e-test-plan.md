@@ -1567,11 +1567,11 @@ identify the platform validation still needed.
 - **Milestone**: M2
 - **Status**: Documented; UI automation pending
 
-#### E2E-005A: Edit provider model bindings and migrate a legacy model
+#### E2E-005A: Edit provider model bindings and persist a configured model
 
-- **Preconditions**: One provider saved with two model bindings; one fixture provider row exists with only the legacy `default_model_id` and no `config_json.models`; one fixture row carries an unknown or legacy `apiStyle` string.
-- **Steps**: 1) Reopen the saved provider; confirm the single form opens with its cached model list painted immediately, and that the API key field explains an unchanged key is kept. 2) Confirm the live probe then refreshes that list without a retyped key, because the stored secret is reused. 3) Confirm both existing bindings are still chosen and check-marked, with their limits, thinking chips and defaults intact. 4) Enable a level the fixture catalog does not publish, edit one row's limits and save. 5) Reopen the fixture provider and confirm its legacy model appears as one chosen row with 128,000 context, 8,192 max output and all seven thinking choices available but unselected. 6) Reopen the unknown-style fixture and confirm the editor renders with Chat Completions selected instead of an error boundary; save it and confirm the repaired style is persisted. 7) Save the fixture provider without changing the model. 8) Select the second binding as the app default, reopen the provider and save unchanged; confirm the app default stays on that binding. Save another provider and confirm the app default is unchanged. Reopen the default provider, remove the selected binding, and save; confirm the app default falls back to the first remaining binding. 9) Take the service offline or revoke the key, reopen the provider, and confirm the cached rows stay visible with a compact classified discovery error rather than an empty list or a raw host dump.
-- **Expected**: Editing never drops an unmodified binding. An explicitly enabled level remains saved even when the catalog does not publish it, so the Composer reads the same binding rather than silently narrowing it; a binding whose model discovery is unavailable keeps its stored levels untouched. Legacy read materializes one binding without losing the old model ID; the subsequent write stores `config_json.models` and keeps `defaultModelId` equal to the first binding for older readers. An unknown or legacy `apiStyle` is treated as a compatibility input: the editor falls back to Chat Completions, remains usable, and repairs the stored value on save. Saving the default provider preserves `settings.defaultModelId` while the selected model remains configured; only removal of that model falls back to the first remaining binding. Editing another provider never changes the app default. A failed live probe degrades to the cached list, one classified toast sentence and a one-line pane label, never to a blank picker or a raw HTTP/JSON dump, and a catalog fallback is never written into the model cache. Deleting a configured model and saving forgets that model's cached parameters, so the pane no longer paints the deleted id from cache and a later re-add starts from what the service or the catalog says. A probe that no longer publishes a model drops its cached row the same way, unless the row is the user's own (a hand-typed id, a configured binding), and a save that moves the base URL or the API format drops the answer the previous endpoint produced.
+- **Preconditions**: One provider saved with two model bindings; one fixture provider row exists with an empty `models` array; all fixture rows use a supported or missing `apiStyle`.
+- **Steps**: 1) Reopen the saved provider; confirm the single form opens with its cached model list painted immediately, and that the API key field explains an unchanged key is kept. 2) Confirm the live probe then refreshes that list without a retyped key, because the stored secret is reused. 3) Confirm both existing bindings are still chosen and check-marked, with their limits, thinking chips and defaults intact. 4) Enable a level the fixture catalog does not publish, edit one row's limits and save. 5) Reopen the fixture provider and confirm no model is selected until a binding is configured. 6) Load a row with an unsupported API style and confirm validation rejects it with a correction prompt. 7) Save the fixture provider without changing the model. 8) Select the second binding as the app default, reopen the provider and save unchanged; confirm the app default stays on that binding. Save another provider and confirm the app default is unchanged. Reopen the default provider, remove the selected binding, and save; confirm the app default falls back to the first remaining binding. 9) Take the service offline or revoke the key, reopen the provider, and confirm the cached rows stay visible with a compact classified discovery error rather than an empty list or a raw host dump.
+- **Expected**: Editing never drops an unmodified binding. An explicitly enabled level remains saved even when the catalog does not publish it, so the Composer reads the same binding rather than silently narrowing it; a binding whose model discovery is unavailable keeps its stored levels untouched. An empty `models` array remains empty until the user selects a model. A missing `apiStyle` uses Chat Completions; an unsupported stored style is rejected and is never silently repaired. Saving the default provider preserves `settings.defaultModelId` while the selected model remains configured; only removal of that model falls back to the first remaining binding. Editing another provider never changes the app default. A failed live probe degrades to the cached list, one classified toast sentence and a one-line pane label, never to a blank picker or a raw HTTP/JSON dump, and a catalog fallback is never written into the model cache. Deleting a configured model and saving forgets that model's cached parameters, so the pane no longer paints the deleted id from cache and a later re-add starts from what the service or the catalog says. A probe that no longer publishes a model drops its cached row the same way, unless the row is the user's own (a hand-typed id, a configured binding), and a save that moves the base URL or the API format drops the answer the previous endpoint produced.
 - **Specs linked**: `03-runtime/11-provider-model-system.md`, `03-runtime/12-provider-config-schema.md`, `03-runtime/13-model-catalog-and-selection.md`, ADR 0114
 - **Acceptance**: F (provider persistence and migration)
 - **Milestone**: M2
@@ -10055,8 +10055,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   sidecar and renderer logs for token material.
 - **Expected**: Each successful login creates a distinct row with
   `authKind: "oauth"`, `hasSecret` and `hasOauth` both true, a non-secret
-  account label, and `baseUrl`/`apiStyle`/`defaultModelId` filled from that
-  account's own catalog. Each row has its own
+  account label, and `baseUrl`/`apiStyle` filled from that account's own
+  catalog. Each row has its own
   `secret:provider:<providerId>:oauth` ref and row-scoped pi-ai collection;
   resolving one account never returns the other account's token. The model list
   is the authenticated catalog (a Copilot account lists only what its
@@ -12538,37 +12538,23 @@ This test plan spec is accepted when:
 - **Milestone**: M5
 - **Status**: Documented
 
-#### E2E-EDIT-legacy-replacement-preserves-unmatched-text: A legacy Edit replaces only the matched text
+#### E2E-EDIT-line-anchored-replacement-preserves-unmatched-text: A line-anchored Edit preserves untouched content
 
 - **Preconditions**: A workspace with an LF file containing `let x = foo;`,
   `value = 1; // keep me`, and a two-line statement, plus a CRLF copy of the
   first line.
 - **Steps**:
-  1. Issue an `Edit` with only `path`, `old_string` `= foo;`, and `new_string`
-     `= bar;` (no `tag`, no `ops`).
-  2. Issue a legacy `Edit` whose `old_string` is `value = 1;`, then one whose
-     `old_string` starts mid-line and ends mid-line on the following line.
-  3. Issue a legacy `Edit` whose `old_string` is a whole line including its
-     newline and whose `new_string` is empty.
-  4. Repeat step 1 on the CRLF file, then issue one legacy `Edit` whose
-     `old_string` is not in the file.
-  5. Compare every file on disk to the intended content byte for byte.
-- **Expected**: Each replacement succeeds and returns a new `tag`, and only the
-  matched text changes: the line reads `let x = bar;`, the trailing comment
-  survives, the multi-line match keeps the text before its start and after its
-  end, the whole-line deletion removes that line without leaving a blank line or
-  touching its neighbours, and the CRLF file keeps CRLF endings. The missing
-  `old_string` fails with `EDIT_LEGACY_MATCH_FAILED` and leaves the file
-  unchanged. A replacement whose only effect would be toggling the terminal
-  newline fails with `EDIT_NO_CHANGE` and leaves the file unchanged.
+  1. Use Read to obtain the whole-file `tag`.
+  2. Issue an Edit with `path`, `tag`, and a `PUT` operation that changes the
+     target line to `let x = bar;`.
+  3. Repeat on the CRLF file and compare every file with the intended bytes.
+- **Expected**: Each edit succeeds and returns a new `tag`; untouched lines and
+  trailing comments remain unchanged, and CRLF line endings are preserved. An
+  edit with a missing or stale tag is rejected and leaves the file unchanged.
 - **Specs linked**: `03-runtime/18-line-anchored-edit-contract.md` §11
 - **Acceptance**: E (tools & permissions)
-- **Milestone**: M5+
-- **Status**: Automated (host-core unit tests:
-  `edit_legacy_replacement_preserves_unmatched_bytes`,
-  `edit_legacy_identical_replacement_leaves_file_unchanged`,
-  `edit_legacy_terminal_newline_only_change_reports_no_change`,
-  `edit_accepts_legacy_old_string_new_string_shape`)
+- **Milestone**: M5
+- **Status**: Documented
 
 #### E2E-142: Background delegation converges through TaskWait and honors permission scopes
 
@@ -15465,15 +15451,13 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   response and receives cancellation; the next turn reloads the extension and
   restores the same agent implementation; the registry exposes model metadata
   and auth availability but no Host key, secret ref, OAuth token or arbitrary
-  Host headers. `registerProvider` with the same plugin-owned stream shape has
-  equivalent behavior.
+  Host headers. The plugin-owned `registerAgent` stream has equivalent behavior.
 - **Specs linked**: `07-plugins/16-trusted-extensions.md` §5, §10; ADR 0258;
   D426
 - **Acceptance**: B (agent), C (conversation & stream), Security, Quality
 - **Milestone**: Post-MVP (R7 v1)
 - **Status**: Partially automated (`pnpm test:e2e:trusted-extensions`): the loaded
-  contract, both registration forms (`registerAgent` and the `registerProvider`
-  alias, in each call form), the custom-agent names on the plugin row, the
+  contract, the `registerAgent` form, the custom-agent names on the plugin row, the
   redacted registry, idle `setModel` persistence under the `extension-agent:` id,
   and the next turn restored through the plugin's own transport pass.
   Cancellation through `options.signal`, the `stream`-form callback's

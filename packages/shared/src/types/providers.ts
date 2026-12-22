@@ -26,8 +26,6 @@ export type ProviderPublic = {
   headers?: Record<string, string>;
   /** Per-model settings selected in the provider dialog. */
   models: ModelBinding[];
-  /** @deprecated Use `models[0]?.id`; retained for older runtime consumers. */
-  defaultModelId?: string;
   apiStyle?: string;
   /** Effective capability for the provider's current default model. */
   supportsReasoning: boolean;
@@ -59,8 +57,6 @@ export type ProviderCreateInput = {
   baseUrl?: string;
   authKind?: string;
   models?: ModelBinding[];
-  /** @deprecated Use `models[0]?.id`; retained for older callers. */
-  defaultModelId?: string;
   secretValue?: string;
   apiStyle?: string;
   /**

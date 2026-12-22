@@ -302,6 +302,8 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
       DROP INDEX IF EXISTS idx_turn_notifications_unread;
       DROP INDEX IF EXISTS idx_sessions_deleted;
       DROP INDEX IF EXISTS idx_providers_owner;
+      ALTER TABLE providers ADD COLUMN default_model_id TEXT;
+      UPDATE providers SET default_model_id = 'legacy-model' WHERE id = 'prov_1';
       ALTER TABLE turns DROP COLUMN task_id;
       ALTER TABLE turn_messages DROP COLUMN search_text;
       ALTER TABLE turn_messages DROP COLUMN message_id;
@@ -350,15 +352,40 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
         "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_providers_owner'",
       );
       assert.equal(idxRow.name, "idx_providers_owner");
+      const providerColumns = new Set(
+        upgraded17.queryAll("PRAGMA table_info(providers)").map((row) => row.name),
+      );
+      assert.equal(providerColumns.has("default_model_id"), false);
     } finally {
       upgraded17.close();
+    }
+
+    // Verify the provider column is removed on the direct v21 -> v22 upgrade.
+    const v21ProviderDb = join(dir, "v21-provider-default.sqlite");
+    const v21Seed = new NodeHostStore(v21ProviderDb);
+    v21Seed.close();
+    const rawV21Provider = new DatabaseSync(v21ProviderDb);
+    rawV21Provider.exec(`
+      ALTER TABLE providers ADD COLUMN default_model_id TEXT;
+      PRAGMA user_version = 21;
+    `);
+    rawV21Provider.close();
+    const upgradedV21Provider = new NodeHostStore(v21ProviderDb);
+    try {
+      const providerColumns = new Set(
+        upgradedV21Provider.queryAll("PRAGMA table_info(providers)").map((row) => row.name),
+      );
+      assert.equal(providerColumns.has("default_model_id"), false);
+      assert.equal(upgradedV21Provider.queryOne("PRAGMA user_version").user_version, SCHEMA_VERSION);
+    } finally {
+      upgradedV21Provider.close();
     }
 
     // 3. Preserve incompatible databases byte-for-byte unchanged without creating WAL/artifacts sidecars.
     const incompatibleCases = [
       {
-        name: "future-v22",
-        sql: "CREATE TABLE sessions (id TEXT PRIMARY KEY); PRAGMA user_version = 22;",
+        name: "future-v23",
+        sql: "CREATE TABLE sessions (id TEXT PRIMARY KEY); PRAGMA user_version = 23;",
         match: /newer/,
       },
       {

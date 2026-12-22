@@ -58,7 +58,6 @@ export async function runSessionListProbe({
     protocol: "openai_compatible",
     authKind: "none",
     baseUrl: "http://127.0.0.1:9/session-list-probe",
-    defaultModelId: modelIds[0],
     models: models.map((model) => ({
       id: model.modelId,
       contextWindow: model.contextWindow ?? CATALOG_DEFAULT_CONTEXT_WINDOW,

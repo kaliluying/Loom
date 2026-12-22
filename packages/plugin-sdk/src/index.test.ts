@@ -7,7 +7,6 @@ import {
   resolvePluginLocalizedString,
   validateContributions,
   validateManifest,
-  LEGACY_FS_PERMISSIONS,
   MAX_GLOBAL_SHORTCUTS_PER_PLUGIN,
   MAX_RENDERER_ACTIONS_PER_PLUGIN,
   MAX_RENDERER_CALL_METHODS_PER_PLUGIN,
@@ -685,11 +684,6 @@ describe("PLUGIN_PERMISSIONS", () => {
     expect(new Set(PLUGIN_PERMISSIONS).size).toBe(PLUGIN_PERMISSIONS.length);
   });
 
-  it("no longer advertises the unscoped workspace-wide fs names", () => {
-    for (const legacy of Object.keys(LEGACY_FS_PERMISSIONS)) {
-      expect(PLUGIN_PERMISSIONS).not.toContain(legacy);
-    }
-  });
 });
 
 describe("validateManifest net.domains", () => {
@@ -745,17 +739,6 @@ describe("validateManifest fs scope", () => {
     expect(result.error).toMatch(/needs the fs\.write permission/);
   });
 
-  it("accepts a legacy permission name as the scope's backing", () => {
-    // The old name still resolves to fs.read, so an author can add scope
-    // before renaming and neither step breaks on its own.
-    expect(
-      validateManifest({
-        ...base,
-        permissions: ["fs.read.workspace"],
-        fs: { read: { scope: ["docs/**"] } },
-      }).ok,
-    ).toBe(true);
-  });
 });
 
 describe("contributes.agentExtensions", () => {

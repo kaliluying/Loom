@@ -1411,6 +1411,7 @@ sklm: {
     apiStyleCodexResponses: "OpenAI Codex (ChatGPT)",
     apiStyleLegacyAccount: "This saved format requires a vendor account. It stays unchanged unless you choose another format.",
     apiStyleChooseCustom: "This format requires a vendor account. Choose a supported API format to save this service.",
+    apiStyleUnsupported: "This provider uses an unsupported API format ({{format}}). Choose a supported format before saving.",
     apiStylePiMessages: "Pi Messages (Radius)",
     close: "Close",
     vendorAccounts: "Vendor accounts",
@@ -2214,8 +2215,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     fsRootPicked: "a folder you choose",
     fsOwnFiles: "files it created",
     fsAsksEachTime: "asks you each time",
-    legacyFsDowngraded:
-      "This plugin declares file permissions from before scopes existed, so its reach has been reduced. Update it to restore full function.",
     permissions: {
       "ui.panel": "Show a plugin panel",
       "ui.microphone": "Use the microphone",
@@ -2225,11 +2224,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "fs.read": "Read files",
       "fs.write": "Edit files",
       "fs.delete": "Delete files",
-      // Kept for plugins installed before scopes existed; the host reduces what
-      // these are worth, and `legacyFsDowngraded` explains it in the row.
-      "fs.read.workspace": "Read project files (legacy)",
-      "fs.write.workspace": "Edit project files (legacy)",
-      "fs.delete.workspace": "Delete project files (legacy)",
       "agent.tool.register": "Add tools for the agent",
       "agent.prompt.inject": "Adjust agent instructions",
       "agent.complete": "Run a one-shot completion with your models",
@@ -2276,11 +2270,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
         "Can create or change files, limited to the paths the plugin declares. Anything else asks you first.",
       "fs.delete":
         "Can delete files it declares or wrote itself. Deletions go to the trash, and anything else asks you first.",
-      "fs.read.workspace": "Read-only access inside the current project.",
-      "fs.write.workspace":
-        "Declared before file scopes existed, so it can no longer write anywhere until the plugin is updated.",
-      "fs.delete.workspace":
-        "Declared before file scopes existed, so it can now only delete files it wrote itself.",
       "agent.tool.register": "Lets the AI call extra tools provided by this plugin.",
       "agent.prompt.inject": "Can change instructions sent to the AI agent.",
       "agent.complete":

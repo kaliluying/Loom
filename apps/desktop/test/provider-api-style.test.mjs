@@ -3,7 +3,7 @@ import { register } from "node:module";
 import test from "node:test";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { API_STYLES } = await import("@loom/shared");
-const { CUSTOM_PROVIDER_API_STYLES, needsCustomApiStyleChoice, providerSetupPreset } =
+const { CUSTOM_PROVIDER_API_STYLES, apiStyleForForm, needsCustomApiStyleChoice, providerSetupPreset } =
   await import("../src/components/settings/provider-api-style.ts");
 const { copyProviderConfiguration } = await import("../src/components/settings/provider-copy.ts");
 
@@ -12,6 +12,15 @@ const source = (apiStyle) => ({
   apiStyle, baseUrl: "https://api.openai.com/v1", hasSecret: true,
   models: [{ id: "fixture", contextWindow: 32000, maxTokens: 4000,
     thinkingLevels: ["off"], defaultThinkingLevel: "off" }],
+});
+
+test("the form exposes unsupported saved styles as a correction state", () => {
+  assert.deepEqual(apiStyleForForm(undefined), { style: "chat_completions" });
+  assert.deepEqual(apiStyleForForm("responses"), { style: "responses" });
+  assert.deepEqual(apiStyleForForm("legacy_style"), {
+    style: "chat_completions",
+    unsupported: "legacy_style",
+  });
 });
 
 test("custom creation offers general APIs without removing account or named transports", () => {

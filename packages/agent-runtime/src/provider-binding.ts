@@ -155,8 +155,7 @@ export function providerRequestFetch(
   return withoutNoAuthCredential(fetchFn ?? globalThis.fetch.bind(globalThis));
 }
 
-/** Map a stored provider apiStyle onto a pi-ai wire API. Unknown styles fall
- * back to OpenAI Chat Completions, the pre-apiStyle behavior. */
+/** Map a validated provider apiStyle onto its pi-ai wire API. */
 export function apiBindingForStyle(apiStyle?: string): ApiBinding {
   switch (apiStyle) {
     case OPENCODE_GO_API_STYLE:
@@ -197,12 +196,19 @@ export function apiBindingForStyle(apiStyle?: string): ApiBinding {
         adapter: googleGenerativeAIApi,
         defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
       };
-    default:
+    case undefined:
+    case "":
+    case "chat_completions":
+    case "openai-chat":
+    case "openai-completions":
+    case "openai_completions":
       return {
         api: "openai-completions",
         adapter: openAICompletionsApi,
         defaultBaseUrl: "https://api.openai.com/v1",
       };
+    default:
+      throw new Error(`Unsupported provider API style: ${apiStyle}`);
   }
 }
 

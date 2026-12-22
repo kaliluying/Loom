@@ -152,7 +152,6 @@ export type OAuthProviderRow = {
   apiStyle?: string;
   models?: ModelBinding[];
   enabled?: boolean;
-  defaultModelId?: string;
 };
 
 export type PluginOAuthProvider = {
@@ -1248,7 +1247,6 @@ export class VendorOAuth {
         ? {
             apiStyle,
             protocol: protocolForApiStyle(apiStyle),
-            defaultModelId: chosen?.modelId,
           }
         : {}),
     });

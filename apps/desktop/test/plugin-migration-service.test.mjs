@@ -131,7 +131,7 @@ test("importProviders keeps same-endpoint different-key profiles distinct withou
       }
       if (method === "providers.create") {
         created.push(params);
-        return { provider: { id: `new-${created.length}`, defaultModelId: params.defaultModelId } };
+        return { provider: { id: `new-${created.length}`, models: params.models } };
       }
       if (method === "settings.get") return {};
       if (method === "settings.set") {
@@ -153,7 +153,7 @@ test("importProviders keeps same-endpoint different-key profiles distinct withou
         baseUrl: "https://relay.example/v1",
         apiStyle: "anthropic_messages",
         vendorKey: "custom",
-        defaultModelId: "claude-sonnet",
+        models: [{ id: "claude-sonnet" }],
         secretValue: "sk-existing",
       },
       {
@@ -161,7 +161,7 @@ test("importProviders keeps same-endpoint different-key profiles distinct withou
         baseUrl: "https://relay.example/v1",
         apiStyle: "anthropic_messages",
         vendorKey: "custom",
-        defaultModelId: "claude-haiku",
+        models: [{ id: "claude-haiku" }],
         secretValue: "sk-different",
       },
     ],

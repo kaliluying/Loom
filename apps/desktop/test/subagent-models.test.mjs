@@ -78,7 +78,7 @@ test("missing providers and bindings preserve unresolved pins instead of inventi
   assert.equal(subagentModelDisplay("deleted/claude-haiku-4-5", [provider()]), null);
   assert.equal(subagentModelDisplay("p1/deleted-model", [provider()]), null);
   assert.equal(subagentModelDisplay("not-a-pin", [provider()]), null);
-  const legacy = provider({ models: [], defaultModelId: "legacy-model", enabled: false });
+  const legacy = provider({ models: [{ id: "legacy-model" }], enabled: false });
   assert.equal(subagentModelDisplay("p1/legacy-model", [legacy]).status, "disabled");
 });
 

@@ -1,9 +1,10 @@
 /** Host-owned API-key setup for a provider selected from a plugin catalog. */
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { bindingFromModelInfo, normalizeApiStyle, type ProviderPublic } from "@loom/shared";
+import { bindingFromModelInfo, type ProviderPublic } from "@loom/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
+import { apiStyleForForm } from "./provider-api-style";
 import { Button } from "../ui";
 import { ProviderConnectionFields } from "./ProviderConnectionFields";
 
@@ -21,6 +22,7 @@ export function PluginProviderKeySetupForm({
   onSaved,
 }: PluginProviderKeySetupFormProps) {
   const { t } = useTranslation();
+  const apiStyleState = apiStyleForForm(provider.apiStyle);
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const showToast = useAppStore((state) => state.showToast);
@@ -28,7 +30,7 @@ export function PluginProviderKeySetupForm({
   const nameRef = useRef<HTMLInputElement>(null);
 
   const save = async () => {
-    if (!apiKey.trim() || saving) return;
+    if (!apiKey.trim() || saving || apiStyleState.unsupported) return;
     setSaving(true);
     try {
       const result = await api.setProviderSecret({ id: provider.id, secretValue: apiKey });
@@ -80,7 +82,7 @@ export function PluginProviderKeySetupForm({
           <Button
             variant="primary"
             size="sm"
-            disabled={saving || !apiKey.trim()}
+            disabled={saving || !apiKey.trim() || Boolean(apiStyleState.unsupported)}
             onClick={() => void save()}
           >
             {saving ? t("settings.saving") : t("settings.saveProvider")}
@@ -89,6 +91,11 @@ export function PluginProviderKeySetupForm({
       </div>
 
       <div className="provider-setup-body">
+        {apiStyleState.unsupported ? (
+          <div className="provider-setup-field-error" role="alert">
+            {t("settings.apiStyleUnsupported", { format: apiStyleState.unsupported })}
+          </div>
+        ) : null}
         <div className="text-sm text-text-secondary">
           {t("settings.pluginProviderBy", { plugin: pluginName })}
         </div>
@@ -111,7 +118,7 @@ export function PluginProviderKeySetupForm({
           baseUrl={provider.baseUrl ?? ""}
           onBaseUrlChange={() => {}}
           commitBaseUrl={() => {}}
-          apiStyle={normalizeApiStyle(provider.apiStyle)}
+          apiStyle={apiStyleState.style}
           onApiStyleChange={() => {}}
           accountOnlyApiStyle={false}
           requiresApiStyleChoice={false}

@@ -46,22 +46,6 @@ test("a provider's own default is the head of its binding list", () => {
   assert.equal(defaultModelIdOf(p), "gpt-5");
 });
 
-test("a provider with no bindings falls back to its stored default id", () => {
-  const p = provider({ models: [], defaultModelId: "claude-opus-4.6" });
-  assert.equal(defaultModelIdOf(p), "claude-opus-4.6");
-  // An OAuth row often looks exactly like this.
-  assert.equal(providerOffersModel(p, "claude-opus-4.6"), true);
-});
-
-test("configured bindings outrank and constrain a stale legacy default", () => {
-  const p = provider({
-    models: [binding("gpt-5"), binding("")],
-    defaultModelId: "claude-opus-4.6",
-  });
-  assert.equal(defaultModelIdOf(p), "gpt-5");
-  assert.equal(providerOffersModel(p, "claude-opus-4.6"), false);
-});
-
 test("a global default belonging to another provider is not displayed", () => {
   // This was the bug: the row showed "Provider One · claude-opus-4.6" even
   // though Provider One only serves GPT models.
@@ -95,7 +79,7 @@ test("an empty or missing global default falls back to the provider", () => {
 
 test("a provider with nothing configured resolves to undefined", () => {
   // The caller renders settings.noModel rather than an empty gap.
-  const p = provider({ models: [], defaultModelId: undefined });
+  const p = provider({ models: [] });
   assert.equal(defaultModelIdOf(p), undefined);
   assert.equal(displayedDefaultModelId(p, "gpt-5"), undefined);
 });
@@ -111,9 +95,9 @@ test("a default that still resolves is kept when another provider is added", () 
 });
 
 test("the default provider's own models count as a configured default", () => {
-  // `defaultModelId` can be empty while the default provider already serves
-  // models: the summary line shows that pairing, so a second provider must not
-  // replace what the user is running.
+  // The app-level default can be empty while the default provider already
+  // serves models: the summary line shows that pairing, so a second provider
+  // must not replace what the user is running.
   const p = provider({ models: [binding("gpt-5")] });
   assert.equal(hasResolvedDefaultModel([p], "p1", ""), true);
   assert.equal(hasResolvedDefaultModel([p], "p1", undefined), true);
@@ -127,7 +111,7 @@ test("a default whose provider is gone does not block a newly added one", () => 
 });
 
 test("an empty default resolves to nothing, so the new provider claims it", () => {
-  const empty = provider({ models: [], defaultModelId: undefined });
+  const empty = provider({ models: [] });
   assert.equal(hasResolvedDefaultModel([empty], "p1", ""), false);
   // A stored id the default provider does not serve is not a default either:
   // the row renders the empty state, so the next provider may fill it.
@@ -199,7 +183,7 @@ test("a disabled default provider lets the new provider take over", () => {
 test("a default provider with nothing left to run lets the new provider take over", () => {
   // Either no chat model at all, or only the image model the default picker
   // excludes: both leave the default provider unable to run anything.
-  const bare = provider({ models: [], defaultModelId: undefined });
+  const bare = provider({ models: [] });
   const imageOnly = provider({ models: [binding("gpt-image-1")] });
   const added = provider({ id: "p2", name: "Provider Two", models: [binding("llama-4")] });
   assert.equal(providerServesChatModels(bare), false);
@@ -299,7 +283,7 @@ test("an account that cannot run a chat model claims nothing", () => {
   assert.equal(loginDefaultModel([account({ hasOauth: false })], "acct", {}), null);
   assert.equal(loginDefaultModel([account({ enabled: false })], "acct", {}), null);
   assert.equal(
-    loginDefaultModel([account({ models: [], defaultModelId: undefined })], "acct", {}),
+    loginDefaultModel([account({ models: [] })], "acct", {}),
     null,
   );
   assert.equal(loginDefaultModel([account()], "missing", {}), null);

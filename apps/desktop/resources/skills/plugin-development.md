@@ -231,8 +231,9 @@ broadly but leak nothing". `manifest.fs` says which paths each file mode may tou
   Panel plugins may call `pluginBridge.getDroppedFilePath(file)` and then
   `fs.registerDropped` to obtain a one-file, session-only read grant for a real drop.
 
-The pre-scope names (`fs.read.workspace` and friends) still load, but the host downgrades
-them — `fs.write.workspace` ends up able to write nothing until the manifest says where.
+Use the flat `fs.read`, `fs.write`, and `fs.delete` permissions with matching
+`manifest.fs` rules. Unknown permission names are rejected, and a permission
+without a declared scope has no standing reach.
 
 `pi.ui.notify` shows an in-app Toast. A plugin may call
 `pi.ui.getNotificationPermission()`, then

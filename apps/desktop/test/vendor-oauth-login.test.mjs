@@ -271,7 +271,6 @@ test("a completed login stores the credential and configures the row", async () 
   assert.equal(row.vendorKey, "anthropic");
   assert.equal(row.apiStyle, "anthropic_messages");
   assert.equal(row.protocol, "anthropic");
-  assert.equal(row.defaultModelId, "claude-opus-5");
   assert.equal(row.oauthAccountLabel, "Anthropic (Claude Pro/Max)");
   assert.deepEqual(row.models, [
     {

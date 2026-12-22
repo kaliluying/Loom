@@ -42,8 +42,7 @@ test("an isolated session launches in its worktree with its project's configurat
       apiStyle: "openai-completions",
       baseUrl: "http://127.0.0.1:11434/v1",
       enabled: true,
-      defaultModelId: "fixture-model",
-      models: [],
+      models: [{ id: "fixture-model" }],
     };
     const groupContextPaths = [];
     let locationAvailable = true;
@@ -95,11 +94,11 @@ test("an isolated session launches in its worktree with its project's configurat
       effectiveSubagentModelConfig: () => ({ modelConfig: undefined, capabilities: {} }),
       normalizeThinkingLevel: () => "off",
     });
-    const settings = { defaultProviderId: provider.id, defaultModelId: provider.defaultModelId };
+    const settings = { defaultProviderId: provider.id, defaultModelId: provider.models[0].id };
     const launch = (session) =>
       launchRuntime.resolveAgentRuntimeLaunch(
         "session-fixture",
-        { providerId: provider.id, modelId: provider.defaultModelId, projectPath: project, ...session },
+        { providerId: provider.id, modelId: provider.models[0].id, projectPath: project, ...session },
         settings,
       );
     const text = (instructions) => JSON.stringify(instructions?.entries ?? []);

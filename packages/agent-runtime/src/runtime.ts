@@ -108,7 +108,6 @@ import {
 } from "./tool-call-shaping.js";
 import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
-import { withPiFileOpToolNames } from "./pi-file-ops.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import {
@@ -2462,30 +2461,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       Edit: {
         path: pathParam("File to edit; workspace-relative."),
         file_path: aliasParam("path"),
-        tag: Type.Optional(
-          Type.String({
-            description:
-              "4 uppercase hex from the latest Read, Grep, Write, or Edit for this path. Required unless legacy old_string/new_string is used.",
-          }),
-        ),
-        ops: Type.Optional(
-          Type.String({
-            description:
-              "One or more operation headers with + body rows, newline separated. A PUT with body rows must end its header with `:` (for example, `PUT 48.=48:`); `PUT 48.=48` followed by + rows is invalid. A colonless PUT is only for a register paste such as `PUT <1 @name`. Required unless legacy old_string/new_string is used.",
-          }),
-        ),
-        old_string: Type.Optional(
-          Type.String({
-            description:
-              "Legacy text replacement: exact text to be replaced (must match exactly once in the target file).",
-          }),
-        ),
-        new_string: Type.Optional(
-          Type.String({
-            description:
-              "Legacy text replacement: new text to replace old_string with.",
-          }),
-        ),
+        tag: Type.String({
+          description: "4 uppercase hex from the latest Read, Grep, Write, or Edit for this path.",
+        }),
+        ops: Type.String({
+          description:
+            "One or more operation headers with + body rows, newline separated. A PUT with body rows must end its header with `:` (for example, `PUT 48.=48:`); `PUT 48.=48` followed by + rows is invalid. A colonless PUT is only for a register paste such as `PUT <1 @name`.",
+        }),
       },
       Bash: {
         command: Type.String(),
@@ -4641,7 +4623,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     retainedUserTokens = this.retainedUserMessageBudget(budget),
     retentionMode: CompactionRetentionMode = "completed_turn",
   ) {
-    const prepared = prepareCompaction(withPiFileOpToolNames(entries), {
+    const prepared = prepareCompaction(entries, {
       enabled: this.compactionEnabled,
       reserveTokens: budget.requestHeadroom,
       keepRecentTokens: budget.keepRecentTokens,

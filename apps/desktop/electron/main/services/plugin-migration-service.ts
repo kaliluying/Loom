@@ -203,10 +203,6 @@ function normalizeProviderItem(raw: unknown): NormalizedProviderItem {
   }
   const apiStyle =
     typeof rec.apiStyle === "string" && rec.apiStyle.trim() ? rec.apiStyle.trim() : undefined;
-  const defaultModelId =
-    typeof rec.defaultModelId === "string" && rec.defaultModelId.trim()
-      ? rec.defaultModelId.trim()
-      : undefined;
   const models = normalizeProviderModels(rec.models);
   const headers = normalizeStringRecord(rec.headers, "provider.headers", 32);
   const secretValue = sanitizeSecret(rec.secretValue);
@@ -217,7 +213,6 @@ function normalizeProviderItem(raw: unknown): NormalizedProviderItem {
     ...(baseUrl ? { baseUrl } : {}),
     ...(vendorKey ? { vendorKey } : {}),
     ...(apiStyle ? { apiStyle } : {}),
-    ...(defaultModelId ? { defaultModelId } : {}),
     ...(models ? { models } : {}),
     ...(headers ? { headers } : {}),
     ...(secretValue ? { secretValue } : {}),
@@ -458,7 +453,7 @@ export function createPluginMigrationService(deps: PluginMigrationServiceDeps) {
       let failed = 0;
       const results: PluginMigrationImportOutcome["results"] = [];
       let firstImported:
-        | { id: string; defaultModelId?: string; models?: Array<{ id: string }> }
+        | { id: string; models?: Array<{ id: string }> }
         | undefined;
 
       for (const [index, item] of items.entries()) {
@@ -487,7 +482,6 @@ export function createPluginMigrationService(deps: PluginMigrationServiceDeps) {
           baseUrl: item.baseUrl,
           authKind: "api_key_and_base_url",
           models: item.models,
-          defaultModelId: item.defaultModelId ?? item.models?.[0]?.id,
           secretValue: item.secretValue,
           headers: item.headers,
           apiStyle: (item.apiStyle as ProviderCreateInput["apiStyle"]) ?? "chat_completions",
@@ -495,7 +489,7 @@ export function createPluginMigrationService(deps: PluginMigrationServiceDeps) {
         };
         try {
           const created = await deps.callHost<{
-            provider: { id: string; defaultModelId?: string; models?: Array<{ id: string }> };
+            provider: { id: string; models?: Array<{ id: string }> };
           }>("providers.create", createInput as unknown as Record<string, unknown>);
           imported += 1;
           known.push({
@@ -528,8 +522,7 @@ export function createPluginMigrationService(deps: PluginMigrationServiceDeps) {
           if (!settings?.defaultProviderId) {
             await deps.callHost("settings.set", {
               defaultProviderId: firstImported.id,
-              defaultModelId:
-                firstImported.models?.[0]?.id ?? firstImported.defaultModelId,
+              defaultModelId: firstImported.models?.[0]?.id,
             });
           }
         } catch (error) {

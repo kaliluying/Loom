@@ -388,8 +388,8 @@ their permission is checked at validation time as well as at runtime — see
 The three file permissions carry a range as well as a switch: `manifest.fs` says
 which paths each mode may touch, and `manifest.net.domains` does the same for
 egress. A file permission with no declared scope has no standing reach — every
-access asks the user. The pre-scope names (`fs.read.workspace` and friends) still
-load and are downgraded to the minimum safe equivalent (ADR 0088).
+access asks the user. Unknown permission names fail validation; manifests must
+use the flat file permissions with their matching `manifest.fs` rules.
 
 ### Authorization timing
 1. Show the declared permission list at install or upgrade review time

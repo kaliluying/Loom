@@ -2784,7 +2784,7 @@ Host 写入后仍保持禁用。
 - 保存创建提供商，存储秘密，成功后将其设置为默认值，并刷新列表
 - 测试连接调用 `providers.testConnection` 并祝酒 success/failure
 - 思考预设更新通过具有 D102 语义的 `providers.update` 持续存在
-- 仅对 `defaultProviderId` / `defaultModelId` 进行默认更新
+- 仅更新应用级 `defaultProviderId` / `defaultModelId`
 
 ### 19.5 辅助功能
 - 分段控件公开 `aria-pressed`

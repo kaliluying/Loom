@@ -203,7 +203,7 @@ test("unmatched models expose selectable thinking in providers, sessions and sub
   const full = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
   const binding = { id: modelId, contextWindow: 128_000, maxTokens: 8_192, thinkingLevels: [] };
   for (const models of [[], [binding], [{ ...binding, thinkingLevels: ["off"] }]]) {
-    const provider = { id: "custom", name: "Custom", models, defaultModelId: modelId };
+    const provider = { id: "custom", name: "Custom", models };
     const expected = models[0]?.thinkingLevels.length ? ["off"] : full;
     const session = { providerId: provider.id, modelId, thinkingLevel: "off" };
     assert.deepEqual(runtime.enrichProvider(provider).supportedThinkingLevels, expected);

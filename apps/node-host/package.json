@@ -2,7 +2,7 @@
   "name": "@loom/node-host",
   "version": "0.1.0",
   "private": true,
-  "description": "Local Host process implemented in TypeScript/Node.js for gRPC v1 and SQLite v21",
+  "description": "Local Host process implemented in TypeScript/Node.js for gRPC v1 and SQLite v22",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

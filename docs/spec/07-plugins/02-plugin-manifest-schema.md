@@ -419,9 +419,9 @@ type PluginPermission =
 
 Unknown permission = validation failure.
 
-`fs.read.workspace`, `fs.write.workspace` and `fs.delete.workspace` are the
-pre-scope names. They still validate, and the host rewrites them on load to the
-minimum safe equivalent (§5.2); new manifests must not use them.
+File permissions use the flat `fs.read`, `fs.write`, and `fs.delete` names.
+Unknown permission names fail validation, and each declared file permission
+requires its matching `manifest.fs` rule.
 
 ## 5.2 fs — which paths a file permission may touch
 

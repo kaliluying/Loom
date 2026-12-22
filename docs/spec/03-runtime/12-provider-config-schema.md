@@ -80,7 +80,6 @@ Tables (canonical DDL in [04-data-storage](04-data-storage.md) §4.3–4.4, §4.
         }
       }
     },
-    "defaultModelId": { "type": "string" },
     "models": {
       "type": "array",
       "items": {
@@ -207,18 +206,12 @@ uninstalled, or removes the declaration.
 context/output limits and explicit thinking configuration. Published catalog
 levels seed a newly selected known model, but the binding may enable any
 canonical level so a proxy or newly released endpoint is configurable before
-the catalog is updated. `defaultModelId` remains a
-read compatibility field and is kept equal to the first binding when a new
-provider is saved. When an older record has only `defaultModelId`, the host
-materializes one binding on read with a 128,000 context window, 8,192 max
-output, no enabled thinking levels, and a null default. The settings editor
-still renders all canonical choices for that legacy binding, and the next write
-stores the explicit binding array in `config_json.models`.
+the catalog is updated. The first binding is the effective model for current
+conversations; provider records do not carry a separate default model field.
 
 `models[].contextWindow` and `models[].maxTokens` are optional on the wire. An
 absent key, or an explicit `0`, is not a per-model choice: the host reads it as
-zero and seeds the generic default (128,000 / 8,192) — the same value the
-legacy binding above is materialized with, and the same value a plugin
+zero and seeds the generic default (128,000 / 8,192) — the same value a plugin
 manifest that declares no limits already produces. The stored array and the
 manifest therefore agree on what a model without limits means (D610).
 
@@ -232,15 +225,15 @@ longer matches the schema is skipped and reported on the host log with the
 provider id, its index and the reason, instead of discarding the whole array.
 The read remains usable, but it is marked degraded: invalid JSON, a non-object
 config, a non-array `models` value, or any unreadable entry is reported. An
-absent `models` key and an empty array remain legal legacy states; an array
-whose entries are all unreadable still falls back to the legacy binding and is
-reported. To prevent a partial settings view from erasing stored data,
+absent `models` key and an empty array produce no configured model; unreadable
+entries are reported and the readable entries remain available. To prevent a
+partial settings view from erasing stored data,
 `providers.update` rejects an explicit model-array replacement with
 `MODEL_BINDINGS_DEGRADED` while the stored value is degraded. Updates to
 unrelated provider fields remain allowed.
 
-For context resolution, that 128,000 value is a backward-compatible generic
-seed, not a reason to hide a published long-context limit. If models.dev now
+For context resolution, that 128,000 value is a generic seed, not a reason to
+hide a published long-context limit. If models.dev now
 publishes a positive `limit.context`, the effective runtime and inspector window
 follow it; a non-default value entered in the model's Advanced controls remains
 an explicit per-model override. Unknown IDs continue to use 128,000.
@@ -477,8 +470,8 @@ These rows are created by signing in (Settings -> Model configuration ->
 Vendor accounts), not by the custom-provider dialog. The list is derived at
 runtime from `models.getProviders().filter(p => p.auth.oauth)`, so it tracks
 pi-ai rather than this table; every login creates a separate row, and
-`baseUrl`, `apiStyle`, and `defaultModelId` are filled in from that account's
-own catalog after login. Matching models.dev records provide the binding
+`baseUrl` and `apiStyle` are filled in from that account's own catalog after
+login; selected models are stored in the provider's `models` bindings. Matching models.dev records provide the binding
 metadata; an account model absent from the snapshot remains generic.
 
 | vendorKey | subscription | typical apiStyle | login shape |
@@ -550,9 +543,8 @@ schema change for the raw snapshot.
 - schema version via `PRAGMA user_version` (04-data-storage §7)
 - provider records additive-evolved; per-provider extension fields land in `config_json`
 - unknown future protocol values should not crash older app versions (ignore/disable with warning)
-- an unknown or legacy `apiStyle` remains editable: the provider editor uses
-  `chat_completions` as its safe UI fallback, and a subsequent save repairs the
-  stored style instead of crashing while normalizing the base URL
+- a missing `apiStyle` uses `chat_completions`; an unknown stored value is invalid
+  and must be rejected instead of silently repaired
 
 ## 8. Legacy SQL (Rust-owned SQLite)
 
@@ -563,8 +555,8 @@ The canonical DDL lives in [04-data-storage](04-data-storage.md) (D086). Summary
 
 ```sql
 -- providers: id/name/vendor_key/type/protocol/api_style/auth_kind/base_url/
---            enabled/secret_ref/default_model_id + config_json (headers,
---            compatibility, future knobs), INTEGER ms timestamps
+--            enabled + config_json (headers, compatibility, future knobs),
+--            INTEGER ms timestamps
 -- models:    PK(provider_id, model_id), display_name, source
 --            (bundled|discovered|user), capabilities_json, context_window,
 --            max_output_tokens, deprecated — refresh upserts never overwrite

@@ -10,12 +10,10 @@ import {
 const providers = [
   {
     id: "openai",
-    defaultModelId: "gpt-4.1",
     models: [{ id: "gpt-4.1" }, { id: "gpt-4.1-mini" }],
   },
   {
     id: "anthropic",
-    defaultModelId: "claude-sonnet",
     models: [{ id: "claude-sonnet" }],
   },
 ];

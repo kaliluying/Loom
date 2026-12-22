@@ -42,15 +42,11 @@ export type CatalogApiStyle = (typeof API_STYLES)[number];
  */
 export type DiscoveryStyle = "openai_models" | "anthropic_models" | "google_models";
 
-/**
- * Keep persisted provider rows editable when an older or newer client stored
- * an API style this renderer does not know yet. Runtime transport resolution
- * uses the same Chat Completions fallback for unknown styles.
- */
+/** Resolve an optional stored API style; unknown values are invalid. */
 export function normalizeApiStyle(value?: string | null): CatalogApiStyle {
-  return API_STYLES.some((style) => style === value)
-    ? (value as CatalogApiStyle)
-    : "chat_completions";
+  if (value === undefined || value === null || value === "") return "chat_completions";
+  if (API_STYLES.some((style) => style === value)) return value as CatalogApiStyle;
+  throw new Error(`Unsupported provider API style: ${value}`);
 }
 
 const API_STYLE_ALIASES: Record<string, CatalogApiStyle> = {

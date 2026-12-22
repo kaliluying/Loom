@@ -39,7 +39,6 @@ type ListedProvider = {
   authKind?: string;
   supportsReasoning?: boolean;
   supportedThinkingLevels?: ThinkingLevel[];
-  defaultModelId?: string;
   models?: Array<{
     id: string;
     alias?: string;
@@ -61,17 +60,11 @@ export function listReadyPluginModels(
     ?? enabled.find(isReady)
     ?? enabled[0];
   const defaultModelId = (defaultProvider?.id === settings.defaultProviderId ? settings.defaultModelId : undefined)
-    || defaultProvider?.models?.[0]?.id
-    || defaultProvider?.defaultModelId;
+    || defaultProvider?.models?.[0]?.id;
   let defaultAssigned = false;
   for (const provider of enabled) {
     if (!isReady(provider)) continue;
-    const bindings: NonNullable<ListedProvider["models"]> =
-      provider.models?.length
-        ? provider.models
-        : provider.defaultModelId
-          ? [{ id: provider.defaultModelId }]
-          : [];
+    const bindings: NonNullable<ListedProvider["models"]> = provider.models ?? [];
     for (const binding of bindings) {
       const modelId = String(binding.id ?? "").trim();
       if (!modelId) continue;

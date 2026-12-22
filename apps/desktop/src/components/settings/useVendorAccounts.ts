@@ -39,7 +39,7 @@ function providerIsReady(provider: ProviderPublic, excludedId?: string): boolean
   return (
     provider.id !== excludedId &&
     provider.enabled &&
-    !!provider.defaultModelId &&
+    (provider.models?.length ?? 0) > 0 &&
     (provider.hasSecret || provider.hasOauth || provider.authKind === "none")
   );
 }
@@ -183,7 +183,7 @@ export function useVendorAccounts() {
         const nextSettings = {
           ...settings,
           defaultProviderId: next?.id ?? "",
-          defaultModelId: next?.defaultModelId ?? "",
+          defaultModelId: next?.models?.[0]?.id ?? "",
         };
         await api.setSettings(nextSettings);
         useAppStore.setState({ settings: nextSettings });
@@ -217,8 +217,8 @@ export function useVendorAccounts() {
       await api.updateProvider({
         id: provider.id,
         oauthAccountLabel: form.name.trim(),
-        defaultModelId: form.modelId.trim(),
         models: form.models,
+        apiStyle: form.apiStyle,
         headers: form.headers,
       });
       if (settings?.defaultProviderId === provider.id) {

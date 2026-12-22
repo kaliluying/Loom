@@ -88,7 +88,7 @@ test("Local Host rejects discovery for a previous saved endpoint or API style", 
     const previous = { expectedBaseUrl: "https://old.example.test/v1", expectedApiStyle: "chat_completions" };
     const current = { expectedBaseUrl: "https://new.example.test/v1", expectedApiStyle: "responses" };
     await host.client.createProvider({
-      id, name: "Cache fixture", authKind: "none", defaultModelId: "bound",
+      id, name: "Cache fixture", authKind: "none", models: [{ id: "bound" }],
       baseUrl: previous.expectedBaseUrl, apiStyle: previous.expectedApiStyle,
     });
     assert.equal((await host.client.cacheProviderModels(id, [{ id: "old" }], true, previous)).cached, 1);

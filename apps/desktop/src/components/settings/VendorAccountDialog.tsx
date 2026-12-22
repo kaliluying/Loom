@@ -11,7 +11,9 @@
  */
 import { useEffect, useState } from "react";
 import {
+  API_STYLES,
   bindingForCustomModel,
+  type CatalogApiStyle,
   type ModelBinding,
   type ProviderPublic,
 } from "@loom/shared";
@@ -22,12 +24,15 @@ import { ProviderHeadersEditor } from "./ProviderHeadersEditor";
 import { useProviderModels } from "./useProviderModels";
 import { useProbeFeedback } from "./useProbeFeedback";
 import { ModelSelectionPanes, useModelSelection } from "./ModelSelectionPanes";
+import { API_STYLE_LABEL_KEYS, apiStyleForForm } from "./provider-api-style";
+import { SettingsMenuSelect } from "./SettingsMenuSelect";
 
 export type VendorAccountForm = {
   name: string;
   /** The account's default model; always `models[0]`. */
   modelId: string;
   models: ModelBinding[];
+  apiStyle: CatalogApiStyle;
   headers: Record<string, string>;
 };
 
@@ -48,22 +53,19 @@ export function VendorAccountDialog({
   const [name, setName] = useState(initialName);
   const [headerPairs, setHeaderPairs] = useState(() => recordToPairs(provider.headers));
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [models, setModels] = useState<ModelBinding[]>(
-    provider.models.length > 0
-      ? provider.models
-      : provider.defaultModelId
-        ? [bindingForCustomModel(provider.defaultModelId)]
-        : [],
-  );
+  const initialApiStyleState = apiStyleForForm(provider.apiStyle);
+  const [apiStyle, setApiStyle] = useState<CatalogApiStyle>(initialApiStyleState.style);
+  const [unsupportedApiStyle, setUnsupportedApiStyle] = useState(initialApiStyleState.unsupported);
+  const [models, setModels] = useState<ModelBinding[]>(provider.models);
 
   // A vendor account has no typed key: the host resolves the stored login.
   const headers = pairsToRecord(headerPairs);
   const discovery = useProviderModels(
-    true,
+    !unsupportedApiStyle,
     {
       baseUrl: provider.baseUrl ?? "",
       apiKey: "",
-      apiStyle: provider.apiStyle ?? "",
+      apiStyle,
       headers,
     },
     provider,
@@ -85,7 +87,7 @@ export function VendorAccountDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [advancedOpen, onClose, saving]);
 
-  const canSave = !saving && !!name.trim() && models.length > 0;
+  const canSave = !saving && !unsupportedApiStyle && !!name.trim() && models.length > 0;
 
   const submit = () => {
     if (!canSave) return;
@@ -98,6 +100,7 @@ export function VendorAccountDialog({
       name: name.trim(),
       modelId: persisted[0].id,
       models: persisted,
+      apiStyle,
       headers,
     });
   };
@@ -128,6 +131,26 @@ export function VendorAccountDialog({
         </div>
 
         <div className="vendor-account-body">
+          {unsupportedApiStyle ? (
+            <Field label={t("settings.apiStyle")}>
+              <div className="provider-setup-field-error" role="alert">
+                {t("settings.apiStyleUnsupported", { format: unsupportedApiStyle })}
+              </div>
+              <SettingsMenuSelect
+                fullWidth
+                label={t("settings.apiStyle")}
+                value={apiStyle}
+                onChange={(id) => {
+                  setApiStyle(id as CatalogApiStyle);
+                  setUnsupportedApiStyle(undefined);
+                }}
+                options={API_STYLES.map((style) => ({
+                  id: style,
+                  label: t(API_STYLE_LABEL_KEYS[style]),
+                }))}
+              />
+            </Field>
+          ) : null}
           <Field label={t("settings.name")}>
             <Input
               value={name}
@@ -147,7 +170,7 @@ export function VendorAccountDialog({
               vendorKey: provider.vendorKey,
               providerId: provider.id,
             }}
-            apiStyle={provider.apiStyle ?? ""}
+            apiStyle={apiStyle}
           />
         </div>
 
