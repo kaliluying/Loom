@@ -32,12 +32,12 @@ import {
   type SessionHeader,
   type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
-import {
-  type SessionDetail,
-  type SessionSearchPage,
-  type SessionSummary,
-  type ThinkingLevel,
-  type UiMessage,
+import type {
+  SessionDetail,
+  SessionSearchPage,
+  SessionSummary,
+  ThinkingLevel,
+  UiMessage,
 } from "@loom/shared";
 import {
   NativePiSessionLease,
