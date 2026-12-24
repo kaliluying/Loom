@@ -29,21 +29,15 @@ import {
   hasTrustRequiringProjectResources,
   parseSessionEntries,
   type AgentSession,
-  type AgentSessionEvent,
   type SessionHeader,
   type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
-import {
-  cumulativeDelta,
-  streamingMessageIdentity,
-  type AgentEvent,
-  type AgentEventEnvelope,
-  type SessionDetail,
-  type SessionSearchPage,
-  type SessionSummary,
-  type ThinkingLevel,
-  type UiMessage,
+import type {
+  SessionDetail,
+  SessionSearchPage,
+  SessionSummary,
+  ThinkingLevel,
+  UiMessage,
 } from "@loom/shared";
 import {
   NativePiSessionLease,
@@ -54,8 +48,9 @@ import {
   type NativePiSnapshot,
 } from "./native-pi-session-lease.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
-import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
-import { extractProviderReasoningDrops } from "./turn-diagnostics.js";
+import { NativePiRuntime, textContent, uiMessage, type NativePiRuntimeNotifier, type SessionMessageView } from "./native-pi-runtime.js";
+
+export type { NativePiRuntimeNotifier } from "./native-pi-runtime.js";
 
 export { NATIVE_PI_SESSION_PREFIX };
 
@@ -210,78 +205,6 @@ function sessionHeaderOf(
   );
 }
 
-function textContent(content: unknown): { text: string; thinking?: string } {
-  if (typeof content === "string") return { text: content };
-  if (!Array.isArray(content)) return { text: "" };
-  const text: string[] = [];
-  const thinking: string[] = [];
-  for (const block of content) {
-    if (!block || typeof block !== "object") continue;
-    if (Reflect.get(block, "type") === "text" && typeof Reflect.get(block, "text") === "string") {
-      text.push(Reflect.get(block, "text"));
-    }
-    if (Reflect.get(block, "type") === "thinking" && typeof Reflect.get(block, "thinking") === "string") {
-      thinking.push(Reflect.get(block, "thinking"));
-    }
-  }
-  return { text: text.join("\n"), ...(thinking.length ? { thinking: thinking.join("\n") } : {}) };
-}
-
-/**
- * A projected message entry, read field by field. `AgentMessage` is the SDK's
- * whole message union; a transcript row only reads these members, and each read
- * is guarded at the point of use.
- */
-type SessionMessageView = {
-  role?: unknown;
-  content?: unknown;
-  stopReason?: unknown;
-  diagnostics?: Pick<AssistantMessage, "diagnostics">["diagnostics"];
-  model?: unknown;
-  provider?: unknown;
-  toolCallId?: unknown;
-  toolName?: unknown;
-  details?: unknown;
-  isError?: unknown;
-};
-
-function uiMessage(entry: SessionMessageEntry): UiMessage | undefined {
-  const message = entry.message as SessionMessageView;
-  const content = textContent(message.content);
-  if (message.role === "user") {
-    return { id: entry.id, role: "user", content: content.text, createdAt: entry.timestamp, status: "complete" };
-  }
-  if (message.role === "assistant") {
-    const diagnostics = extractProviderReasoningDrops(message);
-    return {
-      id: entry.id,
-      role: "assistant",
-      content: content.text,
-      ...(content.thinking ? { thinking: content.thinking } : {}),
-      createdAt: entry.timestamp,
-      status: message.stopReason === "error" ? "error" : message.stopReason === "aborted" ? "aborted" : "complete",
-      ...(typeof message.model === "string" ? { modelId: message.model } : {}),
-      ...(typeof message.provider === "string" ? { providerId: message.provider } : {}),
-      ...(diagnostics.length > 0 ? { diagnostics } : {}),
-    };
-  }
-  if (message.role === "toolResult") {
-    return {
-      id: entry.id,
-      role: "tool",
-      content: content.text,
-      createdAt: entry.timestamp,
-      status: "complete",
-      toolCallId: typeof message.toolCallId === "string" ? message.toolCallId : undefined,
-      toolName: typeof message.toolName === "string" ? message.toolName : undefined,
-      toolResult: message.details ?? message.content,
-      toolStatus: message.isError ? "error" : "success",
-      isError: message.isError === true,
-    };
-  }
-  return undefined;
-}
-
 function visibleMessages(manager: SessionManager): UiMessage[] {
   const messages: UiMessage[] = [];
   for (const entry of manager.getBranch()) {
@@ -340,8 +263,6 @@ async function walkJsonl(root: string): Promise<string[]> {
   }
   return files;
 }
-
-export type NativePiRuntimeNotifier = (envelope: AgentEventEnvelope) => void;
 
 /**
  * A file this operation actually created. Cleanup proves ownership from the
@@ -464,173 +385,16 @@ export function nativePiService(options: { agentDir?: string; sessionRoot?: stri
   return service;
 }
 
-class NativePiRuntime {
-  private unsubscribe?: () => void;
-  private turnId?: string;
-  private userMessageId?: string;
-  private currentAssistant?: UiMessage;
-  private readonly streamSink: StreamCoalescer;
-
-  constructor(
-    readonly id: string,
-    private readonly session: AgentSession,
-    private readonly lease: NativePiSessionLease,
-    private readonly notify: NativePiRuntimeNotifier,
-  ) {
-    this.streamSink = createStreamCoalescer(notify);
-    this.unsubscribe = session.subscribe((event) => this.onEvent(event));
-  }
-
-  get isRunning(): boolean {
-    return this.turnId !== undefined;
-  }
-
-  get currentTurnId(): string | undefined {
-    return this.turnId;
-  }
-
-  async prompt(content: string, turnId: string, userMessageId?: string): Promise<void> {
-    if (this.isRunning) {
-      throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
-    }
-    this.lease.assertUnchanged();
-    this.turnId = turnId;
-    this.userMessageId = userMessageId;
-    try {
-      await this.session.prompt(content);
-    } catch (error) {
-      // A rejected run persists nothing; close the provisional stream row so
-      // the panel never keeps a bubble for a reply that never happened.
-      if (this.currentAssistant) {
-        this.emit({ type: "message_end", message: { ...this.currentAssistant, status: "error" } });
-        this.currentAssistant = undefined;
-      }
-      this.turnId = undefined;
-      this.userMessageId = undefined;
-      throw error;
-    }
-    // SDK prompt resolves after agent_settled hooks and final persistence,
-    // including retries/compaction. A rejected run emits only the error path.
-    // Extension commands may also resolve without starting an agent run.
-    if (this.turnId === turnId) this.settle();
-  }
-
-  assertUnchanged(): void {
-    this.lease.assertUnchanged();
-  }
-
-  private settle(): void {
-    if (!this.turnId) return;
-    const turnId = this.turnId;
-    this.turnId = undefined;
-    this.userMessageId = undefined;
-    this.emit({ type: "agent_end", messageIds: [] }, turnId);
-  }
-
-  async abort(expectedTurnId?: string): Promise<boolean> {
-    if (!this.turnId || (expectedTurnId !== undefined && this.turnId !== expectedTurnId)) return false;
-    await this.session.abort();
-    return true;
-  }
-
-  dispose(): void {
-    this.unsubscribe?.();
-    this.streamSink.dispose();
-    this.session.dispose();
-    this.lease.release();
-  }
-
-  private emit(event: AgentEvent, turnId = this.turnId): void {
-    this.streamSink.push({ sessionId: this.id, turnId, ts: Date.now(), event });
-  }
-
-  private onEvent(event: AgentSessionEvent): void {
-    if (event.type === "agent_start" || event.type === "turn_start") {
-      this.emit({ type: event.type });
-    } else if (event.type === "message_start") {
-      // The durable entry id is minted when the SDK appends the finished
-      // message, so the live row carries a provisional id that the renderer
-      // replaces on `message_end`.
-      if (event.message.role === "assistant") {
-        const content = textContent((event.message as { content?: unknown }).content);
-        this.currentAssistant = {
-          id: randomUUID(),
-          role: "assistant",
-          content: content.text,
-          ...(content.thinking ? { thinking: content.thinking } : {}),
-          createdAt: new Date().toISOString(),
-          status: "streaming",
-        };
-        this.emit({ type: "message_start", message: this.currentAssistant });
-      }
-    } else if (event.type === "message_update") {
-      if (this.currentAssistant && event.message.role === "assistant") {
-        const content = textContent((event.message as { content?: unknown }).content);
-        const textDiff = cumulativeDelta(this.currentAssistant.content ?? "", content.text);
-        const thinkingDiff = cumulativeDelta(
-          this.currentAssistant.thinking ?? "",
-          content.thinking ?? "",
-        );
-        const identity = streamingMessageIdentity(this.currentAssistant);
-        this.currentAssistant = {
-          ...this.currentAssistant,
-          content: content.text,
-          thinking: content.thinking,
-          status: "streaming",
-        };
-        if (textDiff.delta || textDiff.reset || thinkingDiff.delta || thinkingDiff.reset) {
-          this.emit({
-            type: "message_update",
-            stream: "delta",
-            message: identity,
-            ...(textDiff.delta ? { deltaText: textDiff.delta } : {}),
-            ...(textDiff.reset ? { resetText: true } : {}),
-            ...(thinkingDiff.delta ? { deltaThinking: thinkingDiff.delta } : {}),
-            ...(thinkingDiff.reset ? { resetThinking: true } : {}),
-          });
-        } else {
-          this.emit({ type: "message_update", message: this.currentAssistant });
-        }
-      }
-    } else if (event.type === "turn_end") {
-      this.emit({ type: "turn_end" });
-    } else if (event.type === "tool_execution_start") {
-      this.emit({ type: "tool_start", toolCallId: event.toolCallId, toolName: event.toolName, args: event.args });
-    } else if (event.type === "tool_execution_update") {
-      this.emit({ type: "tool_update", toolCallId: event.toolCallId, partialResult: event.partialResult });
-    } else if (event.type === "tool_execution_end") {
-      this.emit({ type: "tool_end", toolCallId: event.toolCallId, result: event.result, isError: event.isError });
-    }
-  }
-
-  rememberMessage(id: string): void {
-    const entry = this.session.sessionManager.getEntry(id);
-    if (entry?.type !== "message") return;
-    const projected = uiMessage(entry);
-    if (!projected) return;
-    if (projected.role === "user" && this.userMessageId) {
-      this.emit({ type: "user_message_persisted", optimisticMessageId: this.userMessageId, message: projected });
-      this.userMessageId = undefined;
-    } else if (projected.role === "assistant" && this.currentAssistant) {
-      // The durable SDK entry replaces the live provisional row; the renderer
-      // re-keys exactly that message id instead of guessing by role/status.
-      const replacesMessageId = this.currentAssistant.id;
-      this.currentAssistant = undefined;
-      this.emit({ type: "message_end", message: projected, replacesMessageId });
-    } else {
-      if (projected.role === "assistant") this.currentAssistant = undefined;
-      this.emit({ type: "message_end", message: projected });
-    }
-  }
-}
-
 export class NativePiSessionService {
   private readonly root: string;
   private readonly agentDir: string;
   private readonly records = new Map<string, NativeSessionRecord>();
   private readonly runtimes = new Map<string, NativePiRuntime>();
-  private readonly opening = new Set<string>();
+  private readonly openingTasks = new Map<string, Promise<NativePiRuntime>>();
+  private readonly closingTasks = new Map<string, Promise<void>>();
+  private readonly catalogTasks = new Set<Promise<ModelRuntime | undefined>>();
   private modelRuntime?: ModelRuntime;
+  private disposal?: Promise<void>;
   private readonly modelRuntimeFactory: () => Promise<ModelRuntime>;
   /** Real directories that already admitted a file. Open and fork keep them after a later empty project list. */
   private readonly admittedRoots: string[] = [];
@@ -724,8 +488,7 @@ export class NativePiSessionService {
       seenCandidates.add(candidate);
       return true;
     });
-    const modelRuntime = await this.modelRuntimeFactory().catch(() => undefined);
-    this.modelRuntime = modelRuntime;
+    const modelRuntime = await this.loadModelSnapshot();
     const trustStore = new ProjectTrustStore(this.agentDir);
     const observed = new Set<string>();
     const summaries = await Promise.all(
@@ -990,7 +753,7 @@ export class NativePiSessionService {
 
   private forkInternal(input: { id: string; title?: string; throughMessageId?: string }): SessionDetail {
     const record = this.record(input.id);
-    if (this.opening.has(record.id) || this.runtimes.get(record.id)?.isRunning) {
+    if (this.openingTasks.has(record.id) || this.runtimes.get(record.id)?.isRunning) {
       throw Object.assign(new Error("Native Pi session has an active turn"), { errorCode: "AGENT_BUSY" });
     }
     const before = nativePiSnapshot(record.path);
@@ -1088,7 +851,7 @@ export class NativePiSessionService {
       // Re-check the source right before publication: byte drift, a replaced
       // canonical path/root, or a turn that started while this child was being
       // built fails the fork closed.
-      if (this.opening.has(record.id) || this.runtimes.get(record.id)?.isRunning) {
+      if (this.openingTasks.has(record.id) || this.runtimes.get(record.id)?.isRunning) {
         throw Object.assign(new Error("Native Pi session has an active turn"), { errorCode: "AGENT_BUSY" });
       }
       if (ownedRuntime) ownedRuntime.assertUnchanged();
@@ -1233,17 +996,21 @@ export class NativePiSessionService {
   }
 
   async prompt(id: string, content: string, notify: NativePiRuntimeNotifier, userMessageId?: string): Promise<{ accepted: true; turnId: string }> {
+    this.assertOpen();
     let runtime = this.runtimes.get(id);
-    if (runtime?.isRunning || this.opening.has(id)) {
+    if (runtime?.isRunning || this.openingTasks.has(id) || this.closingTasks.has(id)) {
       throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
     }
     if (!runtime) {
-      this.opening.add(id);
-      try { runtime = await this.openRuntime(id, notify); }
-      finally { this.opening.delete(id); }
+      const opening = this.openRuntime(id, notify);
+      this.openingTasks.set(id, opening);
+      try { runtime = await opening; }
+      finally { this.openingTasks.delete(id); }
+      this.assertOpen();
     }
     const turnId = randomUUID();
-    void runtime.prompt(content, turnId, userMessageId).catch((error) => {
+    const activeRuntime = runtime;
+    void activeRuntime.prompt(content, turnId, userMessageId).catch(async (error) => {
       notify({
         sessionId: id,
         turnId,
@@ -1253,9 +1020,8 @@ export class NativePiSessionService {
           error: { code: (error as { errorCode?: string } | null)?.errorCode ?? "NATIVE_PI_RUNTIME_ERROR", message: error instanceof Error ? error.message : String(error), retriable: false },
         },
       });
-      runtime?.dispose();
-      this.runtimes.delete(id);
-    });
+      if (this.runtimes.get(id) === activeRuntime) await this.closeRuntime(id);
+    }).catch(() => undefined);
     return { accepted: true, turnId };
   }
 
@@ -1277,14 +1043,37 @@ export class NativePiSessionService {
     return { ok: await runtime.abort(expectedTurnId) };
   }
 
-  dispose(id: string): void {
-    this.runtimes.get(id)?.dispose();
-    this.runtimes.delete(id);
+  async dispose(id: string): Promise<void> {
+    const opening = this.openingTasks.get(id);
+    if (opening) await opening.catch(() => undefined);
+    await this.closeRuntime(id);
   }
 
-  disposeAll(): void {
-    for (const runtime of this.runtimes.values()) runtime.dispose();
-    this.runtimes.clear();
+  private async closeRuntime(id: string): Promise<void> {
+    const runtime = this.runtimes.get(id);
+    if (!runtime) return this.closingTasks.get(id);
+    this.runtimes.delete(id);
+    const closing = runtime.dispose();
+    this.closingTasks.set(id, closing);
+    try { await closing; }
+    finally { this.closingTasks.delete(id); }
+  }
+
+  disposeAll(): Promise<void> {
+    return this.disposal ??= Promise.resolve().then(async () => {
+      const [closings] = await Promise.all([
+        Promise.allSettled([
+          ...this.closingTasks.values(),
+          ...[...this.runtimes.keys()].map((id) => this.closeRuntime(id)),
+          ...this.catalogTasks,
+        ]),
+        Promise.allSettled(this.openingTasks.values()),
+      ]);
+      this.modelRuntime = undefined;
+      if (closings.some((result) => result.status === "rejected")) {
+        throw new Error("Native Pi runtime disposal failed");
+      }
+    });
   }
 
   private ownershipReadOnlyReason(id: string, path: string, snap?: NativePiSnapshot): NativePiReadOnlyReason | undefined {
@@ -1294,7 +1083,7 @@ export class NativePiSessionService {
       catch { return "changed-externally"; }
       return runtime.isRunning ? "busy" : undefined;
     }
-    if (this.opening.has(id)) return "busy";
+    if (this.openingTasks.has(id) || this.closingTasks.has(id)) return "busy";
     // A missing lock file already proves the lease is acquirable, so the list
     // path no longer has to read and hash every session file for its rows.
     // Only a present lock needs the snapshot, for the append-only reclaim
@@ -1412,6 +1201,26 @@ export class NativePiSessionService {
     return projection;
   }
 
+  private async loadModelSnapshot(): Promise<ModelRuntime | undefined> {
+    if (this.disposal) return undefined;
+    const loading = this.modelRuntimeFactory().catch(() => undefined).then(async (runtime) => {
+      await runtime?.dispose();
+      return runtime;
+    });
+    this.catalogTasks.add(loading);
+    try {
+      const runtime = await loading;
+      if (!this.disposal) this.modelRuntime = runtime;
+      return runtime;
+    } finally {
+      this.catalogTasks.delete(loading);
+    }
+  }
+
+  private assertOpen(): void {
+    if (this.disposal) throw new Error("Native Pi session service is disposed");
+  }
+
   private async openRuntime(id: string, notify: NativePiRuntimeNotifier): Promise<NativePiRuntime> {
     const record = this.record(id);
     const snap = nativePiSnapshot(record.path);
@@ -1431,21 +1240,23 @@ export class NativePiSessionService {
       throw Object.assign(new Error("Native Pi session has no saved provider/model"), { errorCode: "NATIVE_PI_PROVIDER_UNAVAILABLE" });
     }
     const modelRuntime = await this.modelRuntimeFactory();
-    const model = modelRuntime.getModel(context.model.provider, context.model.modelId);
-    if (!model || !modelRuntime.hasConfiguredAuth(context.model.provider)) {
-      throw Object.assign(new Error(`Native Pi provider is unavailable: ${context.model.provider}/${context.model.modelId}`), { errorCode: "NATIVE_PI_PROVIDER_UNAVAILABLE" });
-    }
-
-    const lease = NativePiSessionLease.acquire(record.path, snap);
+    let lease: NativePiSessionLease | undefined;
     let session: AgentSession | undefined;
     let runtime: NativePiRuntime | undefined;
     try {
+      this.assertOpen();
+      const model = modelRuntime.getModel(context.model.provider, context.model.modelId);
+      if (!model || !modelRuntime.hasConfiguredAuth(context.model.provider)) {
+        throw Object.assign(new Error(`Native Pi provider is unavailable: ${context.model.provider}/${context.model.modelId}`), { errorCode: "NATIVE_PI_PROVIDER_UNAVAILABLE" });
+      }
+      lease = NativePiSessionLease.acquire(record.path, snap);
       lease.assertUnchanged();
       const manager = SessionManager.open(record.path);
       this.guardManagerWrites(manager, lease, (_message, entryId) => runtime?.rememberMessage(entryId));
       const settingsManager = SettingsManager.create(record.cwd, this.agentDir, { projectTrusted: true });
       const resourceLoader = new DefaultResourceLoader({ cwd: record.cwd, agentDir: this.agentDir, settingsManager });
       await resourceLoader.reload();
+      this.assertOpen();
       const created = await createAgentSession({
         cwd: record.cwd,
         agentDir: this.agentDir,
@@ -1460,7 +1271,8 @@ export class NativePiSessionService {
       // The persistent manager has already parsed the complete native branch;
       // AgentSession owns all later appends to that same file.
       session = created.session;
-      runtime = new NativePiRuntime(id, session, lease, notify);
+      runtime = new NativePiRuntime(id, session, modelRuntime, lease, notify);
+      this.assertOpen();
       const unsupported = async (): Promise<never> => {
         throw Object.assign(new Error("Native Pi session control is unsupported"), { errorCode: "NATIVE_PI_UNSUPPORTED" });
       };
@@ -1488,11 +1300,18 @@ export class NativePiSessionService {
       });
       binding = false;
       if (startupErrors.length) throw new Error(`Native Pi extension startup failed: ${startupErrors.join("; ")}`);
+      this.assertOpen();
       this.runtimes.set(id, runtime);
       return runtime;
     } catch (error) {
-      if (runtime) runtime.dispose();
-      else { session?.dispose(); lease.release(); }
+      if (runtime) await runtime.dispose();
+      else {
+        try { session?.dispose(); }
+        finally {
+          try { lease?.release(); }
+          finally { await modelRuntime.dispose(); }
+        }
+      }
       this.runtimes.delete(id);
       throw error;
     }

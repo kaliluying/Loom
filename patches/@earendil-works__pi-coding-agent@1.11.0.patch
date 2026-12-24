@@ -1,5 +1,5 @@
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 0be74a1..f204e33 100644
+index 71fa089..10d902b 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -79,10 +79,10 @@ function withoutDeletedHeaders(headers) {
@@ -15,7 +15,7 @@ index 0be74a1..f204e33 100644
      }
      return tokens;
  }
-@@ -490,7 +490,7 @@ export class AgentSession {
+@@ -520,7 +520,7 @@ export class AgentSession {
      _exceedsCompactionThreshold(model, projection) {
          if (model.contextWindow <= 0)
              return false;
@@ -24,7 +24,7 @@ index 0be74a1..f204e33 100644
      }
      async _compactBeforeNextAssistantResponse(context) {
          const projection = this.sessionManager.buildSessionProjection();
-@@ -662,7 +662,7 @@ export class AgentSession {
+@@ -692,7 +692,7 @@ export class AgentSession {
                      entryId = manager.appendContextEdit(draft.targetId, draft.replacement);
                      break;
                  case "compaction": {
@@ -33,7 +33,7 @@ index 0be74a1..f204e33 100644
                      entryId = manager.appendCompaction(draft.summary, draft.firstKeptEntryId, tokensBefore, draft.details, true, draft.usage);
                      break;
                  }
-@@ -2376,7 +2376,7 @@ export class AgentSession {
+@@ -2430,7 +2430,7 @@ export class AgentSession {
              }
              const settings = this.settingsManager.getCompactionSettings(model);
              const pathEntries = this.sessionManager.getBranch();
@@ -42,7 +42,7 @@ index 0be74a1..f204e33 100644
              if (!preparation) {
                  // Check why we can't compact
                  const lastEntry = pathEntries[pathEntries.length - 1];
-@@ -2433,7 +2433,7 @@ export class AgentSession {
+@@ -2487,7 +2487,7 @@ export class AgentSession {
              this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
              const newEntries = this.sessionManager.getEntries();
              this._refreshFinalizedContext();
@@ -51,7 +51,7 @@ index 0be74a1..f204e33 100644
              // Get the saved compaction entry for the extension event
              const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary);
              if (this._extensionRunner && savedCompactionEntry) {
-@@ -2616,11 +2616,11 @@ export class AgentSession {
+@@ -2670,11 +2670,11 @@ export class AgentSession {
          const hasContextEdits = projection.entries.some((entry) => entry.sourceEntry.type === "context_edit");
          const directContextTokens = assistantMessage.usage ? calculateContextTokens(assistantMessage.usage) : 0;
          if (hasContextEdits) {
@@ -65,7 +65,7 @@ index 0be74a1..f204e33 100644
              // Without provider usage, estimate.tokens is the pure message-size estimate.
              // Only usage-backed estimates need the stale pre-compaction check.
              if (estimate.lastUsageIndex !== null) {
-@@ -2666,7 +2666,7 @@ export class AgentSession {
+@@ -2720,7 +2720,7 @@ export class AgentSession {
                  return false;
              }
              const pathEntries = this.sessionManager.getBranch();
@@ -74,7 +74,7 @@ index 0be74a1..f204e33 100644
              if (!preparation) {
                  return false;
              }
-@@ -2722,7 +2722,7 @@ export class AgentSession {
+@@ -2776,7 +2776,7 @@ export class AgentSession {
              this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
              const newEntries = this.sessionManager.getEntries();
              this._refreshFinalizedContext();
@@ -83,7 +83,7 @@ index 0be74a1..f204e33 100644
              // Get the saved compaction entry for the extension event
              const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary);
              if (this._extensionRunner && savedCompactionEntry) {
-@@ -3660,7 +3660,7 @@ export class AgentSession {
+@@ -3714,7 +3714,7 @@ export class AgentSession {
              if (!hasPostCompactionUsage)
                  return { tokens: null, contextWindow, percent: null };
          }

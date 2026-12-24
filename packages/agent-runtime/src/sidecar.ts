@@ -60,13 +60,10 @@ import type {
 type RuntimeMap = Map<string, DesktopAgentRuntime>;
 
 type NativePiServiceFactory = typeof import("./native-pi-session.js")["nativePiService"];
-let nativePiServiceFactory: NativePiServiceFactory | undefined;
+let nativePiServicePromise: Promise<ReturnType<NativePiServiceFactory>> | undefined;
 
-async function getNativePiService() {
-  if (!nativePiServiceFactory) {
-    nativePiServiceFactory = (await import("./native-pi-session.js")).nativePiService;
-  }
-  return nativePiServiceFactory();
+function getNativePiService() {
+  return nativePiServicePromise ??= import("./native-pi-session.js").then(({ nativePiService }) => nativePiService());
 }
 
 function nativeProjectPaths(params: { projectPaths?: unknown } | undefined): string[] {
@@ -97,6 +94,7 @@ function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T>
   return next;
 }
 let currentCacheRetention: PromptCacheRetention = DEFAULT_PROMPT_CACHE_RETENTION;
+let shutdownPromise: Promise<void> | undefined;
 const hostProxy = new ParentHostProxy();
 const testRuntimeIds = new WeakMap<DesktopAgentRuntime, string>();
 function testRuntimeIdentity(sessionId: string) {
@@ -174,8 +172,28 @@ type RuntimeParams = {
   attachments?: RuntimePromptAttachment[];
 };
 
+let stdoutBroken = false;
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EPIPE") {
+    stdoutBroken = true;
+    shutdown();
+  } else process.stderr.write(`[agent-sidecar] stdout failed: ${error.message}\n`);
+});
+process.stdout.on("close", () => {
+  stdoutBroken = true;
+  shutdown();
+});
+
 function write(msg: unknown) {
-  process.stdout.write(JSON.stringify(msg) + "\n");
+  if (stdoutBroken) return;
+  try {
+    process.stdout.write(JSON.stringify(msg) + "\n");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EPIPE") {
+      stdoutBroken = true;
+      shutdown();
+    } else throw error;
+  }
 }
 
 /**
@@ -471,7 +489,7 @@ async function handle(method: string, params: any): Promise<unknown> {
       return { ok: true, runtimes: runtimes.size };
     case "native.session.list": {
       const projectPaths = nativeProjectPaths(params);
-      if (!nativePiServiceFactory && !hasNativePiSessionCandidates(projectPaths)) {
+      if (!nativePiServicePromise && !hasNativePiSessionCandidates(projectPaths)) {
         return { sessions: [] };
       }
       const service = await getNativePiService();
@@ -479,7 +497,7 @@ async function handle(method: string, params: any): Promise<unknown> {
     }
     case "native.session.search": {
       const projectPaths = nativeProjectPaths(params);
-      if (!nativePiServiceFactory && !hasNativePiSessionCandidates(projectPaths)) {
+      if (!nativePiServicePromise && !hasNativePiSessionCandidates(projectPaths)) {
         return { hits: [], nextOffset: 0, hasMore: false };
       }
       const service = await getNativePiService();
@@ -690,7 +708,7 @@ async function handle(method: string, params: any): Promise<unknown> {
     case "agent.disposeSession": {
       const sessionId = String(params.sessionId);
       if (sessionId.startsWith(NATIVE_PI_SESSION_PREFIX)) {
-        (await getNativePiService()).dispose(sessionId);
+        await (await getNativePiService()).dispose(sessionId);
         return { ok: true };
       }
       await withSessionLock(sessionId, async () => {
@@ -709,8 +727,18 @@ async function handle(method: string, params: any): Promise<unknown> {
   }
 }
 
+function shutdown(): void {
+  if (shutdownPromise) return;
+  shutdownPromise = Promise.resolve(nativePiServicePromise)
+    .then((service) => service?.disposeAll())
+    .then(() => { process.exit(0); }, () => {
+      process.stderr.write("[agent-sidecar] Native Pi shutdown failed\n");
+      process.exit(1);
+    });
+}
+
 readNdjsonLines(process.stdin, async (line) => {
-  if (!line.trim()) return;
+  if (shutdownPromise || !line.trim()) return;
   let msg: SidecarFrame;
   try {
     msg = JSON.parse(line) as SidecarFrame;
@@ -748,14 +776,14 @@ readNdjsonLines(process.stdin, async (line) => {
   }
 });
 
+process.stdin.once("end", shutdown);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+
 // A rejected promise nobody awaits (a stray async event handler, a background
 // host call) must not take every session's runtime down with it: Node's
 // default for `unhandledRejection` is to exit the process. Log and carry on;
 // the affected session surfaces its own error through the normal event path.
-process.on("exit", () => {
-  nativePiServiceFactory?.().disposeAll();
-});
-
 process.on("unhandledRejection", (reason) => {
   const detail =
     reason instanceof Error

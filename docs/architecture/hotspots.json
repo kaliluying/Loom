@@ -19,7 +19,7 @@
     "apps/desktop/src/lib/api.ts": 1807,
     "packages/agent-host/src/agent-host.ts": 1547,
     "packages/agent-runtime/src/extensions/runner.ts": 957,
-    "packages/agent-runtime/src/native-pi-session.ts": 1508,
+    "packages/agent-runtime/src/native-pi-session.ts": 1327,
     "packages/agent-runtime/src/runtime.ts": 7161,
     "packages/agent-runtime/src/subagent.ts": 1024,
     "packages/plugin-sdk/src/index.ts": 2735

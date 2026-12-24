@@ -6,6 +6,7 @@ import { AgentSession, ModelRuntime, SessionManager, SettingsManager } from "@ea
 import { createAssistantMessageEventStream, PI_ATTRIBUTION, type AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { NativePiSessionService } from "./native-pi-session.js";
+import { NativePiRuntime } from "./native-pi-runtime.js";
 import {
   acquireNativePiSessionLease,
   guardNativePiSessionManager,
@@ -304,7 +305,7 @@ describe("NativePiSessionService", () => {
     const sessions = await service.list();
     expect(sessions).toHaveLength(1);
     expect(sessions[0].id).toBe(summary.id);
-    service.disposeAll();
+    await service.disposeAll();
   });
 
   it("searches native metadata and active-branch message text without rewriting JSONL", async () => {
@@ -403,7 +404,7 @@ describe("NativePiSessionService", () => {
     expect(after.match(/fixture response/g)).toHaveLength(1);
     const reopened = SessionManager.open(f.file);
     expect(reopened.getLeafId()).not.toBe("future");
-    service.disposeAll();
+    await service.disposeAll();
   });
 
   it("reclaims a stale dead-owner lease only when the file stayed append-only", () => {
@@ -492,6 +493,7 @@ function fauxModelRuntime() {
   return {
     getModel: () => model,
     hasConfiguredAuth: () => true,
+    dispose: async () => {},
     streamSimple: () => {
       const stream = createAssistantMessageEventStream();
       queueMicrotask(() => {
@@ -521,11 +523,11 @@ describe("native continuation review regressions", () => {
       expect(identities).toHaveLength(1);
       expect(identities[0]).toMatchObject({
         userAgent: "detailed",
-        version: "1.9.0",
+        version: "1.11.0",
         attribution: PI_ATTRIBUTION,
       });
     } finally {
-      service.disposeAll();
+      await service.disposeAll();
     }
   });
 
@@ -586,7 +588,7 @@ describe("native continuation review regressions", () => {
       expect(requestTools).toEqual([[], [], []]);
       const foreign = new NativePiSessionService(f);
       expect((await foreign.list())[0].readOnlyReason).toBe("busy");
-    } finally { release(); service.disposeAll(); }
+    } finally { release(); await service.disposeAll(); }
     expect(existsSync(`${f.file}.loom.lock`)).toBe(false);
   });
 
@@ -603,7 +605,7 @@ describe("native continuation review regressions", () => {
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation(() => fauxStream());
     await service.prompt(summary.id, "reclaimed", () => {});
     await expect.poll(() => service.status(summary.id).status.isRunning).toBe(false);
-    service.disposeAll();
+    await service.disposeAll();
   });
 
   it("binds native startup/resources once before prompting with guarded original-file appends", async () => {
@@ -645,7 +647,7 @@ describe("native continuation review regressions", () => {
       expect(text.match(/"customType":"startup"/g)).toHaveLength(1);
       expect(text).toContain('"hasUI":false');
       expect(text).toContain('"restored":true');
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("disposes session and releases ownership on bind failure so opening can be retried", async () => {
@@ -680,7 +682,7 @@ describe("native continuation review regressions", () => {
       await service.abort(summary.id);
       expect(service.detail(summary.id)!.messages.filter((m) => m.content === "preserve on stop")).toHaveLength(1);
       expect(service.status(summary.id).status.isRunning).toBe(false);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 });
 
@@ -764,7 +766,7 @@ describe("native fork children", () => {
       expect(child).toMatchObject({ source: "pi-native", modelId: "test-model", thinkingLevel: "high" });
       expect(child.capabilities?.canPrompt).toBe(true);
       expect(service.detail(child.id)?.title).toBe("Fork: hello");
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("anchored forks keep the branch ancestry and exclude later and sibling entries", async () => {
@@ -781,7 +783,7 @@ describe("native fork children", () => {
       // high level is a different branch and must not leak into the child.
       expect(child.thinkingLevel).toBe("off");
       expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("makes a first-user fork durable immediately with the parent saved model and thinking", async () => {
@@ -801,7 +803,7 @@ describe("native fork children", () => {
       expect(opened.buildSessionContext().model).toEqual({ provider: "test-provider", modelId: "test-model" });
       expect(opened.buildSessionContext().thinkingLevel).toBe("high");
       expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("appends a reopened first-user child without rewriting either file", async () => {
@@ -829,7 +831,7 @@ describe("native fork children", () => {
       expect(new Set(visibleBranch.map((entry) => entry.id)).size).toBe(3);
       expect(reopened.getSessionId()).toBe(childId);
       expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
   it("leaves the catalog unchanged for wrong-branch, read-only and busy forks", async () => {
     const f = await configureModelFiles(forkFixture());
@@ -855,7 +857,7 @@ describe("native fork children", () => {
       expect(groupEntries(f.group)).toEqual(before);
       release();
       await expect.poll(() => service.status(summary.id).status.isRunning).toBe(false);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
 
 
     const readOnly = await configureModelFiles(fixture({ newline: false }));
@@ -864,7 +866,7 @@ describe("native fork children", () => {
       const [summary] = await readOnlyService.list();
       expect(errorCode(() => readOnlyService.fork({ id: summary.id }))).toBe("NATIVE_PI_MISSING_TRAILING_NEWLINE");
       expect(groupEntries(join(readOnly.sessionRoot, "--project--"))).toEqual(["fixture.jsonl"]);
-    } finally { readOnlyService.disposeAll(); }
+    } finally { await readOnlyService.disposeAll(); }
   });
 
   it("emits a provisional stream row replaced by the durable entry id", async () => {
@@ -899,7 +901,7 @@ describe("native fork children", () => {
       // renderer-side role/status heuristic is involved.
       expect((ended!.event as any).replacesMessageId).toBe(startedId);
       expect(events.filter((envelope) => envelope.event.type === "message_end" && (envelope.event as any).message.id === durableId)).toHaveLength(1);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("returns the whole child transcript and leaves general detail paging alone", async () => {
@@ -941,7 +943,7 @@ describe("native fork children", () => {
       const paged = service.detail(child.id);
       expect(paged?.messages).toHaveLength(100);
       expect(paged?.hasMoreBefore).toBe(true);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("normalizes the child cwd from the SDK header instead of the raw parent string", async () => {
@@ -972,7 +974,7 @@ describe("native fork children", () => {
       const childHeader = JSON.parse(readFileSync(childPath, "utf8").split("\n")[0]);
       expect(childHeader.cwd).toBe(project);
       expect((await service.list()).some((row) => row.id === child.id)).toBe(true);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("refuses a live foreign lease and reclaims only a dead-owner lease", async () => {
@@ -996,7 +998,7 @@ describe("native fork children", () => {
       expect(child.title).toBe("reclaimed");
       expect(existsSync(lockPath)).toBe(false);
       expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("refuses a changed owned runtime but still forks a provider-unavailable parent as data", async () => {
@@ -1013,7 +1015,7 @@ describe("native fork children", () => {
       expect(errorCode(() => changedService.fork({ id: summary.id, title: "stale" }))).toBe("NATIVE_PI_SESSION_CHANGED");
       expect(readFileSync(changed.file, "utf8")).toBe(after);
       expect(groupEntries(changed.group)).toEqual(["fork.jsonl"]);
-    } finally { changedService.disposeAll(); }
+    } finally { await changedService.disposeAll(); }
 
     const noauth = await configureModelFiles(forkFixture());
     rmSync(join(noauth.agentDir, "auth.json"));
@@ -1027,7 +1029,7 @@ describe("native fork children", () => {
       expect(child.messages.map((message) => message.content)).toEqual(["hello", "first answer", "compacted", "second answer"]);
       expect(readFileSync(noauth.file, "utf8")).toBe(parentBytes);
       await expect(noauthService.prompt(child.id, "needs auth", () => {})).rejects.toMatchObject({ errorCode: "NATIVE_PI_PROVIDER_UNAVAILABLE" });
-    } finally { noauthService.disposeAll(); }
+    } finally { await noauthService.disposeAll(); }
   });
 
   it("never deletes a foreign publication and classifies the failure path-free", async () => {
@@ -1060,7 +1062,7 @@ describe("native fork children", () => {
         expect(readFileSync(foreignPath, "utf8")).toContain("collision");
         expect(groupEntries(f.group).sort()).toEqual(before.concat([basename(foreignPath)]).sort());
         expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-      } finally { service.disposeAll(); }
+      } finally { await service.disposeAll(); }
     } finally {
       vi.doUnmock("node:fs");
       vi.resetModules();
@@ -1101,7 +1103,7 @@ describe("native fork children", () => {
         expect(failure?.errorCode).toBe("NATIVE_PI_FORK_IO_ERROR");
         expect(groupEntries(f.group)).toEqual(before);
         expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-      } finally { service.disposeAll(); }
+      } finally { await service.disposeAll(); }
     } finally {
       vi.doUnmock("node:fs");
       vi.resetModules();
@@ -1147,7 +1149,7 @@ describe("native fork children", () => {
         expect(existsSync(tempPath)).toBe(true);
         expect(readFileSync(tempPath).equals(Buffer.alloc(1, 0x78))).toBe(false);
         expect(groupEntries(f.group).filter((name) => name.endsWith(".jsonl"))).toEqual(before);
-      } finally { service.disposeAll(); }
+      } finally { await service.disposeAll(); }
     } finally {
       vi.doUnmock("node:fs");
       vi.resetModules();
@@ -1192,7 +1194,7 @@ describe("native fork children", () => {
         expect(groupEntries(f.group).some((name) => name.endsWith(".tmp"))).toBe(true);
         expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
         await expect(service.list()).resolves.toEqual(expect.any(Array));
-      } finally { service.disposeAll(); }
+      } finally { await service.disposeAll(); }
     } finally {
       vi.doUnmock("node:fs");
       vi.resetModules();
@@ -1231,7 +1233,7 @@ describe("native fork children", () => {
         expect(existsSync(childPath)).toBe(true);
         expect(readFileSync(childPath, "utf8")).toContain('"hello"');
         expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
-      } finally { service.disposeAll(); }
+      } finally { await service.disposeAll(); }
     } finally {
       vi.doUnmock("node:fs");
       vi.resetModules();
@@ -1269,7 +1271,7 @@ describe("native fork children", () => {
         const afterDrift = readFileSync(f.file, "utf8");
         expect(afterDrift.startsWith(beforeDrift)).toBe(true);
         expect(afterDrift).toContain('"drift"');
-      } finally { service.disposeAll(); }
+      } finally { await service.disposeAll(); }
     } finally {
       vi.doUnmock("node:fs");
       vi.resetModules();
@@ -1291,7 +1293,7 @@ describe("independent native ownership, identity and tool regressions", () => {
       await service.prompt(summary.id, "second", () => {});
       await expect.poll(() => service.status(summary.id).status.isRunning).toBe(false);
       expect(service.detail(summary.id)!.messages.filter((m) => m.content === "second")).toHaveLength(1);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("acknowledges persisted native user IDs before terminal completion without storing caller IDs", async () => {
@@ -1314,7 +1316,7 @@ describe("independent native ownership, identity and tool regressions", () => {
         expect(events.findIndex((e) => e.turnId === ack.turnId && e.event.type === "agent_end")).toBeGreaterThan(events.indexOf(ack));
       }
       expect(readFileSync(f.file, "utf8")).not.toContain("caller-");
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it.each([false, true])("sends zero native tools even with restored active tools: %s", async (restoreTools) => {
@@ -1333,7 +1335,7 @@ describe("independent native ownership, identity and tool regressions", () => {
       await service.prompt(summary.id, "no tools", () => {});
       await expect.poll(() => service.status(summary.id).status.isRunning).toBe(false);
       expect(requests).toEqual([[]]);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 
   it("cleans up a real failing startup hook and permits a repaired extension to bind", async () => {
@@ -1350,7 +1352,7 @@ describe("independent native ownership, identity and tool regressions", () => {
     try {
       await service.prompt(summary.id, "repaired", () => {});
       await expect.poll(() => service.status(summary.id).status.isRunning).toBe(false);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
   });
 });
 
@@ -1377,7 +1379,32 @@ describe("native settlement and reclaim boundaries", () => {
       expect(terminalBytes).toHaveLength(1);
       expect(terminalBytes[0]).toContain('"customType":"settled-persisted"');
       expect(service.detail(summary.id)?.capabilities?.canPrompt).toBe(true);
-    } finally { service.disposeAll(); }
+    } finally { await service.disposeAll(); }
+  });
+
+  it("holds the session lease until an in-flight prompt finishes during disposal", async () => {
+    const f = await configuredFixture();
+    const lease = acquireNativePiSessionLease(f.file);
+    let resolvePrompt!: () => void;
+    const promptFinished = new Promise<void>((resolve) => { resolvePrompt = resolve; });
+    const prompt = vi.fn(() => promptFinished);
+    const session = { subscribe: () => () => {}, prompt, abort: vi.fn(async () => {}), dispose: vi.fn(), sessionManager: { getEntry: vi.fn() } };
+    const modelRuntime = { dispose: vi.fn(async () => {}) };
+    const runtime = new NativePiRuntime("native:test", session, modelRuntime, lease, () => {});
+    try {
+      const running = runtime.prompt("fixture", "turn");
+      const disposing = runtime.dispose();
+      expect(existsSync(`${f.file}.loom.lock`)).toBe(true);
+      expect(modelRuntime.dispose).toHaveBeenCalledOnce();
+      resolvePrompt();
+      await Promise.all([running, disposing]);
+      expect(existsSync(`${f.file}.loom.lock`)).toBe(false);
+      expect(session.dispose).toHaveBeenCalledOnce();
+    } finally {
+      resolvePrompt();
+      await runtime.dispose();
+      rmSync(f.agentDir, { recursive: true, force: true });
+    }
   });
 
   it("permits only complete same-file append extensions for dead-local capability recovery", async () => {
@@ -1442,7 +1469,7 @@ describe("native session list projection cache", () => {
       expect(appended[0].updatedAt).toBe("2026-09-14T00:00:10.000Z");
     } finally {
       inMemory.mockRestore();
-      service.disposeAll();
+      await service.disposeAll();
     }
   });
 

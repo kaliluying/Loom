@@ -33,7 +33,7 @@
 
 终端 Agent 擅长执行命令，IDE Agent 被困在单一编辑器里。**loom** 给 Agent 一个自己的桌面工作空间：一个项目、一个重启后还在的会话、一块 diff 与预览面板，以及在一个上下文窗口不够用时可以并行的子任务。
 
-它是 [PI-Desktop](https://github.com/vastsa/PI-Desktop) 的下游 fork，构建在 [pi](https://github.com/badlogic/pi-mono) 之上，版本锁定在 `1.7.0`。
+它是 [PI-Desktop](https://github.com/vastsa/PI-Desktop) 的下游 fork，构建在 [pi](https://github.com/badlogic/pi-mono) 之上，版本锁定在 `1.11.0`。
 
 ## 它真正不同的地方
 
@@ -96,7 +96,7 @@ Renderer（React + Zustand）
    ↓ preload IPC
 Electron Main（薄编排层，插件 / MCP 代理）
    ├──→ Node Host（SQLite、工具执行、权限、审计、worktree）
-   └──→ Agent Runtime（pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0）
+   └──→ Agent Runtime（pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.11.0）
 ```
 
 ## 快速开始

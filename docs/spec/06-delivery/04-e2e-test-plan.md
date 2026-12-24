@@ -16759,6 +16759,19 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   asserts `readOnlyReason: project-untrusted` and `canPrompt: false`) and
   `apps/desktop/test/native-pi-sessions.test.mjs`; full Desktop journey Draft.
 
+### E2E-SESSION-native-pi-oauth-shutdown
+
+- **Preconditions:** Temporary Pi home and session, an expired synthetic OAuth
+  credential, and a loopback provider that holds the token response.
+- **Steps:** Prompt through the real sidecar to start the refresh. Close through
+  the Host transport or signal SIGTERM, then release the rotated response. In
+  the Host case keep the request in flight past the former two-second deadline.
+- **Expected:** The sidecar saves the rotated credential and releases both auth
+  and session locks before exit; no live provider or model is used.
+- **Specs:** Runtime §12; ADR 0254.
+- **Status:** Process integration covered by
+  `apps/node-host/test/native-pi-oauth-shutdown.test.mjs`; full Desktop journey Draft.
+
 ### E2E-SUBAGENT-ordered-model-fallback-preserves-work
 
 - **Preconditions**: A configured primary and at least three alternatives use

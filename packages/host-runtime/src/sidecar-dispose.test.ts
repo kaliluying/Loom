@@ -1,30 +1,26 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { AgentSidecar } from "./agent-sidecar.js";
 
-it("kills a sidecar that ignores SIGTERM", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "sidecar-dispose-"));
-  const note = join(dir, "signal.txt");
-  const source = `
-    const fs = require("node:fs");
-    fs.writeFileSync(${JSON.stringify(note)}, "started");
-    process.on("SIGTERM", () => { fs.writeFileSync(${JSON.stringify(note)}, "term"); });
-    setInterval(() => {}, 1000);
-  `;
+it("bounds shutdown of a child that stays alive after stdin EOF", async () => {
+  const ready = Promise.withResolvers<void>();
   const sidecar = new AgentSidecar({
-    launch: { command: process.execPath, args: ["-e", source] },
-    onStderr: () => {},
+    launch: { command: process.execPath, args: ["-e", String.raw`
+      process.stdin.resume();
+      process.stderr.write("ready\n");
+      setInterval(() => {}, 1000);
+    `] },
+    onStderr: () => ready.resolve(),
   });
-  const ready = Date.now() + 2_000;
-  while (!existsSync(note) && Date.now() < ready) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  await ready.promise;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const closing = sidecar.dispose();
+    expect(sidecar.dispose()).toBe(closing);
+    vi.advanceTimersByTime(20_000);
+    await closing;
+    const child = (sidecar as unknown as { child: { signalCode: string | null } }).child;
+    expect(child.signalCode).toBe("SIGKILL");
+  } finally {
+    vi.useRealTimers();
   }
-  await sidecar.dispose();
-  const child = (sidecar as unknown as {
-    child: { exitCode: number | null; signalCode: string | null; pid?: number };
-  }).child;
-  expect(child.signalCode, `exit=${child.exitCode} signal=${child.signalCode}`).toBe("SIGKILL");
-  expect(readFileSync(note, "utf8")).toBe("term");
 });
