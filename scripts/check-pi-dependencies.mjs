@@ -25,7 +25,7 @@ function parseArgs(argv) {
 }
 
 const root = parseArgs(process.argv.slice(2));
-const targetVersion = "1.9.0";
+const targetVersion = "1.11.0";
 
 function readJson(path) {
   return JSON.parse(readFileSync(join(root, path), "utf8"));
@@ -83,17 +83,17 @@ const actualReleaseAgeExclusions = [...releaseAgeExclusions.matchAll(/^[ \t]+-[ 
   .map((match) => match[1])
   .sort();
 const expectedReleaseAgeExclusions = [
-  "@earendil-works/pi-agent-core@1.9.0",
-  "@earendil-works/pi-ai@1.9.0",
-  "@earendil-works/pi-codemode@1.9.0",
-  "@earendil-works/pi-coding-agent@1.9.0",
-  "@earendil-works/pi-mcp@1.9.0",
-  "@earendil-works/pi-schema@1.9.0",
-  "@earendil-works/pi-telemetry@1.9.0",
-  "@earendil-works/pi-tui@1.9.0",
+  "@earendil-works/pi-agent-core@1.11.0",
+  "@earendil-works/pi-ai@1.11.0",
+  "@earendil-works/pi-codemode@1.11.0",
+  "@earendil-works/pi-coding-agent@1.11.0",
+  "@earendil-works/pi-mcp@1.11.0",
+  "@earendil-works/pi-schema@1.11.0",
+  "@earendil-works/pi-telemetry@1.11.0",
+  "@earendil-works/pi-tui@1.11.0",
 ].sort();
 if (JSON.stringify(actualReleaseAgeExclusions) !== JSON.stringify(expectedReleaseAgeExclusions)) {
-  throw new Error("Pi minimumReleaseAgeExclude entries must match only the exact 1.9.0 release packages");
+  throw new Error("Pi minimumReleaseAgeExclude entries must match only the exact 1.11.0 release packages");
 }
 
 process.stdout.write(`Pi direct pins and installed package instances are aligned at ${targetVersion}.\n`);

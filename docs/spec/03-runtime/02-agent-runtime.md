@@ -1883,6 +1883,14 @@ disposal, and publish exactly one terminal event after SDK prompt settlement
 and final persistence (including `agent_settled` hooks). An error rejection
 uses the error terminal path instead.
 
+Each native session owns its Pi ModelRuntime. Session disposal cancels new
+requests and awaits writes already in progress; a provider may already have
+rotated a single-use OAuth refresh token. Sidecar shutdown on stdin EOF,
+SIGTERM, or SIGINT drains these writes before exit. The Host allows up to
+20 seconds for graceful exit (Pi bounds an in-flight refresh request to
+15 seconds), then force-kills a stuck child. Forced termination, upstream
+failure, and filesystem failures still cannot guarantee credential persistence.
+
 The native dispatcher carries the optimistic `userMessageId`; a
 `user_message_persisted` event acknowledges the SDK-assigned durable entry ID
 after the guarded append. No caller ID is written into native JSONL. The

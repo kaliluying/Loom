@@ -263,7 +263,7 @@ describe("Pi client identity", () => {
 
     try {
       await runtime.prompt("Say ready.", "identity-user", "identity-turn");
-      expect(identities).toEqual([DESKTOP_AGENT_IDENTITY]);
+      expect(identities).toEqual([{ ...DESKTOP_AGENT_IDENTITY, client: "pi-agent-core" }]);
     } finally {
       await runtime.dispose();
     }

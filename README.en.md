@@ -33,7 +33,7 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Linux
 
 Terminal agents are good at commands. IDE agents are stuck inside one editor. **loom** gives an agent its own desktop workspace: a project, a session that survives restarts, a diff and preview panel, and parallel child runs when one context window is not enough.
 
-It is a downstream fork of [PI-Desktop](https://github.com/vastsa/PI-Desktop), built on the [pi](https://github.com/badlogic/pi-mono) agent stack pinned at `1.7.0`.
+It is a downstream fork of [PI-Desktop](https://github.com/vastsa/PI-Desktop), built on the [pi](https://github.com/badlogic/pi-mono) agent stack pinned at `1.11.0`.
 
 ## What it does differently
 
@@ -96,7 +96,7 @@ Renderer (React + Zustand)
    ↓ preload IPC
 Electron Main (thin orchestrator, plugin / MCP broker)
    ├──→ Node Host (SQLite, tool execution, permissions, audit, worktrees)
-   └──→ Agent Runtime (pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.7.0)
+   └──→ Agent Runtime (pi-agent-core · pi-ai · pi-codemode · pi-coding-agent 1.11.0)
 ```
 
 ## Getting Started

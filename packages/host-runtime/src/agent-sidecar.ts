@@ -15,8 +15,9 @@ export type StderrHandler = (text: string) => void;
 // process's last words instead of a bare "agent sidecar exited".
 const SIDECAR_STDERR_TAIL_LINES = 40;
 
-/** Upper bound on how long `dispose()` waits for the killed sidecar to exit. */
-const SIDECAR_DISPOSE_GRACE_MS = 2_000;
+// Pi allows 15 seconds for an OAuth rotation already sent to the provider.
+const SIDECAR_DISPOSE_GRACE_MS = 20_000;
+const SIDECAR_FORCE_EXIT_WAIT_MS = 2_000;
 
 export type SidecarNotificationHandler = (method: string, params: unknown) => void;
 
@@ -154,6 +155,7 @@ export class AgentSidecar {
   private handlers = new Set<SidecarNotificationHandler>();
   private exitHandlers = new Set<ProcessExitHandler>();
   private disposed = false;
+  private disposal?: Promise<void>;
   private closed = false;
   private exitNotified = false;
   private stderrTail: string[] = [];
@@ -663,7 +665,11 @@ export class AgentSidecar {
     });
   }
 
-  async dispose(): Promise<void> {
+  dispose(): Promise<void> {
+    return this.disposal ??= this.close();
+  }
+
+  private async close(): Promise<void> {
     this.disposed = true;
     this.projectInstructionRoots.clear();
     this.vendorAuthBindings.clear();
@@ -671,14 +677,14 @@ export class AgentSidecar {
     this.exitHandlers.clear();
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
     // closeTransport already dropped the exit listener. Wait on a fresh one,
-    // then SIGKILL if SIGTERM does not land before the grace period.
+    // then force exit if the child fails to drain after stdin closes.
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         if (this.child.exitCode === null && this.child.signalCode === null) {
           this.child.kill("SIGKILL");
         }
       }, SIDECAR_DISPOSE_GRACE_MS);
-      const giveUp = setTimeout(resolve, SIDECAR_DISPOSE_GRACE_MS * 2);
+      const giveUp = setTimeout(resolve, SIDECAR_DISPOSE_GRACE_MS + SIDECAR_FORCE_EXIT_WAIT_MS);
       timer.unref?.();
       giveUp.unref?.();
       this.child.once("exit", () => {
@@ -686,7 +692,8 @@ export class AgentSidecar {
         clearTimeout(giveUp);
         resolve();
       });
-      this.child.kill();
+      this.child.stdin.once("error", () => {});
+      this.child.stdin.end();
     });
   }
 }

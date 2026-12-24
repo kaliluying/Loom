@@ -7,7 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 
-describe("Pi 1.9 client identity", () => {
+describe("Pi 1.11 client identity", () => {
   it("clears agent-core attribution while retaining pi-ai's detailed User-Agent", () => {
     const identity = mergeClientIdentity(
       { attribution: PI_ATTRIBUTION },
@@ -15,14 +15,14 @@ describe("Pi 1.9 client identity", () => {
     );
 
     expect(identity?.attribution).toBeNull();
-    expect(formatUserAgent(identity)).toMatch(/^pi\/1\.9\.0 \(/);
+    expect(formatUserAgent(identity)).toMatch(/^pi\/1\.11\.0 \(/);
     for (const target of [
       { provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1" },
       { provider: "nvidia", baseUrl: "https://integrate.api.nvidia.com/v1" },
       { provider: "opencode", baseUrl: "https://opencode.ai/zen/v1" },
     ]) {
       expect(getIdentityHeaders(target, identity)).toEqual({
-        "User-Agent": formatUserAgent(identity),
+        "User-Agent": formatUserAgent({ ...identity, client: "" }),
       });
     }
   });

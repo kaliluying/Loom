@@ -1,15 +1,15 @@
 diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index e54a4db..a7d1a3b 100644
+index 0f5d987..02f559f 100644
 --- a/dist/api/anthropic-messages.js
 +++ b/dist/api/anthropic-messages.js
 @@ -1,3 +1,6 @@
 +import { hostedSearchReplayProjection, validateHostedSearchMessages } from "../utils/hosted-search.js";
 +import { asLocalRequestError, localRequestErrorDetails } from "../utils/local-request-error.js";
 +import { withLocalRequestErrors } from "../utils/local-request-stream.js";
- import Anthropic, {} from "@anthropic-ai/sdk";
+ import Anthropic from "@anthropic-ai/sdk";
  import { ANTHROPIC_FEDERATION_RULE_ID_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, ANTHROPIC_ORGANIZATION_ID_ENV, ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, ANTHROPIC_WORKSPACE_ID_ENV, } from "../env-api-keys.js";
  import { calculateCost } from "../models.js";
-@@ -462,8 +465,6 @@ async function* iterateAnthropicEvents(response, signal) {
+@@ -467,8 +470,6 @@ const SCHEMA_ENFORCEMENT_FAILED = "schema_enforcement_failed";
  export const stream = (model, context, options) => {
      const stream = new AssistantMessageEventStream();
      const compat = getAnthropicCompat(model);
@@ -18,7 +18,7 @@ index e54a4db..a7d1a3b 100644
      (async () => {
          const output = {
              role: "assistant",
-@@ -482,7 +483,11 @@ export const stream = (model, context, options) => {
+@@ -487,7 +488,11 @@ export const stream = (model, context, options) => {
              stopReason: "pending",
              timestamp: Date.now(),
          };
@@ -30,7 +30,7 @@ index e54a4db..a7d1a3b 100644
              let client;
              let isOAuth;
              let usageModel = model;
-@@ -531,6 +536,7 @@ export const stream = (model, context, options) => {
+@@ -538,6 +543,7 @@ export const stream = (model, context, options) => {
              // The thread request that produced the response; undefined when no `thread` was sent.
              let thread;
              for (;;) {
@@ -38,7 +38,7 @@ index e54a4db..a7d1a3b 100644
                  options?.signal?.throwIfAborted();
                  const built = buildParams(model, normalizedContext, isOAuth, options, {
                      disablePreferredStrictTools,
-@@ -546,6 +552,8 @@ export const stream = (model, context, options) => {
+@@ -554,6 +560,8 @@ export const stream = (model, context, options) => {
                  const prepared = threadSessionId !== undefined && options?.disableContinuation !== true
                      ? prepareThreadRequest(model, threadSessionId, params)
                      : undefined;
@@ -47,7 +47,7 @@ index e54a4db..a7d1a3b 100644
                  try {
                      const sent = prepared
                          ? await sendThreadRequest(prepared, params, send, output, options?.signal)
-@@ -655,38 +663,83 @@ export const stream = (model, context, options) => {
+@@ -665,38 +673,83 @@ export const stream = (model, context, options) => {
                          });
                          stream.push({ type: "toolcall_start", contentIndex: output.content.length - 1, partial: output });
                      }
@@ -137,7 +137,7 @@ index e54a4db..a7d1a3b 100644
                                  partial: output,
                              });
                          }
-@@ -694,7 +747,19 @@ export const stream = (model, context, options) => {
+@@ -704,7 +757,19 @@ export const stream = (model, context, options) => {
                      else if (event.delta.type === "signature_delta") {
                          if (open?.block.type === "thinking") {
                              open.block.thinkingSignature = open.block.thinkingSignature || "";
@@ -158,7 +158,7 @@ index e54a4db..a7d1a3b 100644
                          }
                      }
                  }
-@@ -728,6 +793,12 @@ export const stream = (model, context, options) => {
+@@ -738,6 +803,12 @@ export const stream = (model, context, options) => {
                                  partial: output,
                              });
                          }
@@ -171,7 +171,7 @@ index e54a4db..a7d1a3b 100644
                      }
                  }
                  else if (event.type === "message_delta") {
-@@ -807,8 +878,13 @@ export const stream = (model, context, options) => {
+@@ -828,8 +899,13 @@ export const stream = (model, context, options) => {
              stream.end();
          }
          catch (error) {
@@ -186,25 +186,25 @@ index e54a4db..a7d1a3b 100644
              stream.push({ type: "error", reason: output.stopReason, error: output });
              stream.end();
          }
-@@ -836,7 +912,7 @@ function mapThinkingLevelToEffort(model, level) {
-             return "high";
-     }
+@@ -865,7 +941,7 @@ export function anthropicMessagesStreams(settings) {
+         streamSimple: (model, context, options) => streamSimpleWith(model, context, settings, options),
+     };
  }
--export const streamSimple = (model, context, options) => {
-+export const streamSimple = (model, context, options) => withLocalRequestErrors(model, options, () => {
+-function streamSimpleWith(model, context, settings, options) {
++const streamSimpleWith = (model, context, settings, options) => withLocalRequestErrors(model, options, () => {
      if (!getAnthropicFederation(model, options?.apiKey, options?.headers, options?.env)) {
          assertRequestAuth(model.provider, options?.apiKey, options?.headers);
      }
-@@ -870,7 +946,7 @@ export const streamSimple = (model, context, options) => {
+@@ -900,7 +976,7 @@ function streamSimpleWith(model, context, settings, options) {
          thinkingEnabled: true,
          thinkingBudgetTokens: Math.min(adjusted.thinkingBudget, Math.max(0, maxTokens - 1024)),
      });
--};
+-}
 +});
  function isOAuthToken(apiKey) {
      return apiKey.includes("sk-ant-oat");
  }
-@@ -1069,6 +1145,15 @@ function buildParams(model, context, isOAuthToken, options, flags) {
+@@ -1100,6 +1176,15 @@ function buildParams(model, context, isOAuthToken, options, flags) {
              params.tools = convertToolDefinitions(tools, toolCacheControl);
          }
      }
@@ -220,7 +220,7 @@ index e54a4db..a7d1a3b 100644
      if (thinkingDisabled) {
          // No effort is sent, so the model default applies. Anthropic rejects `block_binding`
          // with disabled thinking.
-@@ -1274,6 +1359,15 @@ convertToolDefinitions) {
+@@ -1308,6 +1393,15 @@ convertToolDefinitions) {
                          input: block.arguments ?? {},
                      });
                  }
@@ -236,7 +236,7 @@ index e54a4db..a7d1a3b 100644
              }
              if (blocks.length === 0)
                  continue;
-@@ -1458,4 +1552,4 @@ function mapStopReason(reason, stopDetails) {
+@@ -1497,4 +1591,4 @@ function mapStopReason(reason, stopDetails) {
              throw new Error(`Unhandled stop reason: ${reason}`);
      }
  }
@@ -773,7 +773,7 @@ index a119bf9..0bed45d 100644
          onProviderStreamEvent: options?.onProviderStreamEvent,
          timeoutMs: options?.timeoutMs,
 diff --git a/dist/auth/oauth/anthropic.js b/dist/auth/oauth/anthropic.js
-index 0823512..338b157 100644
+index 6eb0739..27bee01 100644
 --- a/dist/auth/oauth/anthropic.js
 +++ b/dist/auth/oauth/anthropic.js
 @@ -4,6 +4,7 @@
@@ -930,7 +930,7 @@ index 0823512..338b157 100644
      return {
          type: "oauth",
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index fd27ce5..75deca0 100644
+index 961e6f7..306a6cc 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -36,5 +36,8 @@ export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./
@@ -957,7 +957,7 @@ index a45b616..1986749 100644
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/dist/providers/compat-schema.d.ts b/dist/providers/compat-schema.d.ts
-index f02f19a..7c26e99 100644
+index 87128ea..50e7adc 100644
 --- a/dist/providers/compat-schema.d.ts
 +++ b/dist/providers/compat-schema.d.ts
 @@ -74,6 +74,7 @@ export declare const OpenAICompletionsCompatSchema: import("@earendil-works/pi-s
@@ -968,7 +968,7 @@ index f02f19a..7c26e99 100644
      thinkingFormat?: "ant-ling" | "baseten" | "chat-template" | "deepseek" | "openai" | "openrouter" | "qwen" | "qwen-chat-template" | "string-thinking" | "together" | "zai" | undefined;
      chatTemplateKwargs?: Record<string, string | number | boolean | {
          $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
-@@ -212,6 +213,7 @@ export declare const CompatSchemasByApi: {
+@@ -214,6 +215,7 @@ export declare const CompatSchemasByApi: {
          requiresToolsWithToolHistory?: boolean | undefined;
          requiresThinkingAsText?: boolean | undefined;
          requiresReasoningContentOnAssistantMessages?: boolean | undefined;
@@ -976,7 +976,7 @@ index f02f19a..7c26e99 100644
          thinkingFormat?: "ant-ling" | "baseten" | "chat-template" | "deepseek" | "openai" | "openrouter" | "qwen" | "qwen-chat-template" | "string-thinking" | "together" | "zai" | undefined;
          chatTemplateKwargs?: Record<string, string | number | boolean | {
              $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
-@@ -383,6 +385,7 @@ export declare const ProviderCompatSchema: import("@earendil-works/pi-schema").S
+@@ -389,6 +391,7 @@ export declare const ProviderCompatSchema: import("@earendil-works/pi-schema").S
      requiresToolsWithToolHistory?: boolean | undefined;
      requiresThinkingAsText?: boolean | undefined;
      requiresReasoningContentOnAssistantMessages?: boolean | undefined;
@@ -985,7 +985,7 @@ index f02f19a..7c26e99 100644
      chatTemplateKwargs?: Record<string, string | number | boolean | {
          $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
 diff --git a/dist/providers/compat-schema.js b/dist/providers/compat-schema.js
-index 83a0c47..d609960 100644
+index 968e61f..aafa7f9 100644
 --- a/dist/providers/compat-schema.js
 +++ b/dist/providers/compat-schema.js
 @@ -150,6 +150,9 @@ const OpenAICompletionsCompatProperties = {
