@@ -8,6 +8,11 @@ import { extractProviderReasoningDrops } from "./turn-diagnostics.js";
 
 export type NativePiRuntimeNotifier = (envelope: AgentEventEnvelope) => void;
 
+type NativePiSession = Pick<AgentSession, "abort" | "dispose" | "prompt" | "subscribe"> & {
+  sessionManager: Pick<AgentSession["sessionManager"], "getEntry">;
+};
+type NativePiModelRuntime = Pick<ModelRuntime, "dispose">;
+
 export function textContent(content: unknown): { text: string; thinking?: string } {
   if (typeof content === "string") return { text: content };
   if (!Array.isArray(content)) return { text: "" };
@@ -91,8 +96,8 @@ export class NativePiRuntime {
 
   constructor(
     readonly id: string,
-    private readonly session: AgentSession,
-    private readonly modelRuntime: ModelRuntime,
+    private readonly session: NativePiSession,
+    private readonly modelRuntime: NativePiModelRuntime,
     private readonly lease: NativePiSessionLease,
     private readonly notify: NativePiRuntimeNotifier,
   ) {

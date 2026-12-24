@@ -1388,9 +1388,9 @@ describe("native settlement and reclaim boundaries", () => {
     let resolvePrompt!: () => void;
     const promptFinished = new Promise<void>((resolve) => { resolvePrompt = resolve; });
     const prompt = vi.fn(() => promptFinished);
-    const session = { subscribe: () => () => {}, prompt, dispose: vi.fn() };
+    const session = { subscribe: () => () => {}, prompt, abort: vi.fn(async () => {}), dispose: vi.fn(), sessionManager: { getEntry: vi.fn() } };
     const modelRuntime = { dispose: vi.fn(async () => {}) };
-    const runtime = new NativePiRuntime("native:test", session as unknown as AgentSession, modelRuntime as unknown as ModelRuntime, lease, () => {});
+    const runtime = new NativePiRuntime("native:test", session, modelRuntime, lease, () => {});
     try {
       const running = runtime.prompt("fixture", "turn");
       const disposing = runtime.dispose();
