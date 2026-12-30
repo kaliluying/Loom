@@ -571,7 +571,7 @@ test("HostControlRegistry modular dispatch seam validates duplicates/mismatches,
       { method: "custom.async", paramsJson: '{"flag":true}' },
       token,
     );
-    assert.equal(asyncRes.resultJson, '{"flag":true,"kind":"async"}');
+    assert.deepEqual(JSON.parse(asyncRes.resultJson), { kind: "async", flag: true });
 
     await assert.rejects(
       callRpc(client, "ExecuteDesktopRpc", { method: "custom.asyncFail", paramsJson: "{}" }, token),

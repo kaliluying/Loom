@@ -7,6 +7,11 @@ import {
   InvalidArgumentError,
   ResourceExhaustedError,
 } from "./errors.js";
+import {
+  HostEventBus,
+  type EventPushSubscription,
+  type EventSubscriptionOptions,
+} from "./event-ring.js";
 import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
 import { expandTilde, migrateDatabaseToV22, sweepOrphanedArtifacts } from "./migrations.js";
@@ -70,10 +75,10 @@ export function readNullableNumber(row: DbRow, key: string): number | null {
 export class NodeHostStore {
   readonly dbPath: string;
   readonly db: DatabaseSync;
-  private readonly sessionListeners = new Map<string, Set<() => void>>();
+  private readonly eventBus = new HostEventBus(MAX_PENDING_EVENTS);
   private readonly closeHooks = new Set<() => void | Promise<void>>();
   private readonly statementCache = new Map<string, StatementSync>();
-  private pendingNotifies: Set<string> | null = null;
+  private pendingEvents: StoredHostEvent[] | null = null;
   private pendingRevision: number | null = null;
   private latestRevision = 0;
   private lastDataVersion = 0;
@@ -142,34 +147,26 @@ export class NodeHostStore {
   }
 
   subscribeSessionEvents(sessionId: string, listener: () => void): () => void {
-    let listeners = this.sessionListeners.get(sessionId);
-    if (!listeners) {
-      listeners = new Set();
-      this.sessionListeners.set(sessionId, listeners);
-    }
-    listeners.add(listener);
-    return () => {
-      const current = this.sessionListeners.get(sessionId);
-      if (!current) return;
-      current.delete(listener);
-      if (current.size === 0) {
-        this.sessionListeners.delete(sessionId);
-      }
-    };
+    return this.eventBus.subscribeWake(sessionId, listener);
   }
 
-  private emitSessionNotifies(sessionIds: Iterable<string>): void {
-    for (const sessionId of sessionIds) {
-      const listeners = this.sessionListeners.get(sessionId);
-      if (!listeners) continue;
-      for (const listener of [...listeners]) {
-        listener();
-      }
-    }
+  openEventSubscription(
+    sessionId: string,
+    options: EventSubscriptionOptions = {},
+  ): EventPushSubscription {
+    return this.eventBus.openSubscription(sessionId, options);
+  }
+
+  eventListenerCount(sessionId?: string): number {
+    return this.eventBus.listenerCount(sessionId);
+  }
+
+  recentBufferedEvents(sessionId: string): StoredHostEvent[] {
+    return this.eventBus.recentEvents(sessionId);
   }
 
   withImmediateTransaction<T>(fn: () => T): T {
-    this.pendingNotifies = new Set<string>();
+    this.pendingEvents = [];
     this.pendingRevision = null;
     this.db.exec("BEGIN IMMEDIATE");
     let committed = false;
@@ -181,15 +178,17 @@ export class NodeHostStore {
         this.latestRevision = this.pendingRevision;
       }
       this.pendingRevision = null;
-      const toNotify = [...this.pendingNotifies];
-      this.pendingNotifies = null;
-      this.emitSessionNotifies(toNotify);
+      const committedEvents = this.pendingEvents;
+      this.pendingEvents = null;
+      if (committedEvents.length > 0) {
+        this.eventBus.publish(committedEvents);
+      }
       return result;
     } finally {
-      const orphanedNotifies = this.pendingNotifies;
-      this.pendingNotifies = null;
+      const orphanedEvents = this.pendingEvents;
+      this.pendingEvents = null;
       this.pendingRevision = null;
-      if (!committed && orphanedNotifies) {
+      if (!committed && orphanedEvents) {
         try {
           this.db.exec("ROLLBACK");
         } catch {
@@ -326,14 +325,23 @@ export class NodeHostStore {
   }
 
   appendEvent(eventType: string, sessionId: string, payload: Record<string, unknown>): number {
+    const eventId = this.generateId("evt");
     const payloadJson = eventPayloadJsonStringify(payload);
-    const terminal = isTerminalEventType(eventType) ? 1 : 0;
+    const terminal = isTerminalEventType(eventType);
     const outcome = this.prepareCached(
       "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
-    ).run(this.generateId("evt"), eventType, sessionId, payloadJson, terminal);
+    ).run(eventId, eventType, sessionId, payloadJson, terminal ? 1 : 0);
     const revision = Number(outcome.lastInsertRowid);
-    if (this.pendingNotifies) {
-      this.pendingNotifies.add(sessionId);
+    const storedEvent: StoredHostEvent = {
+      eventId,
+      revision,
+      type: eventType,
+      sessionId,
+      payloadJson,
+      terminal,
+    };
+    if (this.pendingEvents) {
+      this.pendingEvents.push(storedEvent);
       if (this.pendingRevision === null || revision > this.pendingRevision) {
         this.pendingRevision = revision;
       }
@@ -341,7 +349,7 @@ export class NodeHostStore {
       if (revision > this.latestRevision) {
         this.latestRevision = revision;
       }
-      this.emitSessionNotifies([sessionId]);
+      this.eventBus.publish([storedEvent]);
     }
     return revision;
   }
@@ -470,7 +478,7 @@ export class NodeHostStore {
       }
     }
     this.closeHooks.clear();
-    this.sessionListeners.clear();
+    this.eventBus.clear();
     this.clearStatementCache();
     this.db.close();
     if (errors.length > 0) throw errors[0];
@@ -487,7 +495,7 @@ export class NodeHostStore {
       }
     }
     this.closeHooks.clear();
-    this.sessionListeners.clear();
+    this.eventBus.clear();
     this.clearStatementCache();
     this.db.close();
   }

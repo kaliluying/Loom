@@ -19,6 +19,7 @@ import { readWorktreeRow } from "./worktree-git.js";
 import { cleanupDeletedSessionWorktree } from "./worktrees.js";
 import { clearWorkspaceEditRegisters } from "./workspace-mutations.js";
 import { withStoppedSessionBackgroundTasks } from "./background-tasks.js";
+import { disposeSessionShellWorkers } from "./shell-worker-pool.js";
 
 const DEFAULT_SEARCH_LIMIT = 30;
 const MAX_SEARCH_LIMIT = 500;
@@ -162,6 +163,9 @@ function transitionSessionStatus(
     store.writeIdempotentResult(idempotencyKey, requestHash, updated, input.sessionId);
     return updated;
   });
+  if (spec.operation === "ArchiveSession") {
+    void disposeSessionShellWorkers(store, input.sessionId);
+  }
   return rowToProtoSession(row);
 }
 
@@ -216,6 +220,7 @@ export async function deleteSession(
   if (previous) return { ok: Boolean(previous.ok), sessionId: readString(previous, "sessionId"), mode: readString(previous, "mode") };
   readSessionRow(store, input.sessionId, true);
   assertNoActiveTurn(store, input.sessionId, "Cannot delete session with active turn");
+  await disposeSessionShellWorkers(store, input.sessionId);
 
   return withStoppedSessionBackgroundTasks(store, input.sessionId, () => {
   const { artifactPaths, worktreeRow, projectRoot, outcome } = store.withImmediateTransaction(() => {
@@ -322,6 +327,7 @@ export function moveSessionProject(
     return updated;
   });
 
+  void disposeSessionShellWorkers(store, input.sessionId);
   return rowToProtoSession(row);
 }
 
