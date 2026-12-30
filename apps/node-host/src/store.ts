@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import {
   AlreadyExistsError,
   InvalidArgumentError,
@@ -16,6 +16,7 @@ import { initializeFreshV22Schema, validateDatabaseSchema } from "./schema.js";
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 const MAX_PENDING_EVENTS = 512;
 const EVENT_STREAM_BATCH = 128;
+const MAX_CACHED_STATEMENTS = 256;
 
 export type DbRow = Record<string, unknown>;
 
@@ -41,15 +42,6 @@ const TERMINAL_EVENT_TYPES = new Set([
 
 function isTerminalEventType(eventType: string): boolean {
   return TERMINAL_EVENT_TYPES.has(eventType) || eventType.endsWith("succeeded");
-}
-
-function toPlainRow(raw: unknown): DbRow {
-  if (!raw || typeof raw !== "object") return {};
-  const result: DbRow = {};
-  for (const key of Object.keys(raw)) {
-    result[key] = Object.getOwnPropertyDescriptor(raw, key)?.value;
-  }
-  return result;
 }
 
 export function readString(row: DbRow, key: string, fallback = ""): string {
@@ -80,7 +72,11 @@ export class NodeHostStore {
   readonly db: DatabaseSync;
   private readonly sessionListeners = new Map<string, Set<() => void>>();
   private readonly closeHooks = new Set<() => void | Promise<void>>();
+  private readonly statementCache = new Map<string, StatementSync>();
   private pendingNotifies: Set<string> | null = null;
+  private pendingRevision: number | null = null;
+  private latestRevision = 0;
+  private lastDataVersion = 0;
   private closed = false;
 
   constructor(dbPath: string) {
@@ -109,6 +105,8 @@ export class NodeHostStore {
       this.db = db;
       this.recoverRunningTurns();
       recoverPlanApprovals(this);
+      this.latestRevision = this.readMaxRevisionFromDb();
+      this.lastDataVersion = this.readDataVersion();
       initialized = true;
     } finally {
       if (!initialized) {
@@ -172,12 +170,17 @@ export class NodeHostStore {
 
   withImmediateTransaction<T>(fn: () => T): T {
     this.pendingNotifies = new Set<string>();
+    this.pendingRevision = null;
     this.db.exec("BEGIN IMMEDIATE");
     let committed = false;
     try {
       const result = fn();
       this.db.exec("COMMIT");
       committed = true;
+      if (this.pendingRevision !== null && this.pendingRevision > this.latestRevision) {
+        this.latestRevision = this.pendingRevision;
+      }
+      this.pendingRevision = null;
       const toNotify = [...this.pendingNotifies];
       this.pendingNotifies = null;
       this.emitSessionNotifies(toNotify);
@@ -185,6 +188,7 @@ export class NodeHostStore {
     } finally {
       const orphanedNotifies = this.pendingNotifies;
       this.pendingNotifies = null;
+      this.pendingRevision = null;
       if (!committed && orphanedNotifies) {
         try {
           this.db.exec("ROLLBACK");
@@ -211,13 +215,53 @@ export class NodeHostStore {
     }
   }
 
+  private closeStatement(statement: StatementSync): void {
+    const closable = statement as StatementSync & { close?: () => void };
+    if (typeof closable.close !== "function") return;
+    try {
+      closable.close();
+    } catch {
+      // Ignore already-finalized statements during eviction or shutdown.
+    }
+  }
+
+  private clearStatementCache(): void {
+    for (const statement of this.statementCache.values()) {
+      this.closeStatement(statement);
+    }
+    this.statementCache.clear();
+  }
+
+  /** Return a cached prepared statement using a bounded LRU cache. */
+  prepareCached(sql: string): StatementSync {
+    const cached = this.statementCache.get(sql);
+    if (cached) {
+      this.statementCache.delete(sql);
+      this.statementCache.set(sql, cached);
+      return cached;
+    }
+    const statement = this.db.prepare(sql);
+    if (this.statementCache.size >= MAX_CACHED_STATEMENTS) {
+      const oldestKey = this.statementCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const evicted = this.statementCache.get(oldestKey);
+        this.statementCache.delete(oldestKey);
+        if (evicted) {
+          this.closeStatement(evicted);
+        }
+      }
+    }
+    this.statementCache.set(sql, statement);
+    return statement;
+  }
+
   queryOne(sql: string, ...params: SQLInputValue[]): DbRow | null {
-    const row = this.db.prepare(sql).get(...params);
-    return row ? toPlainRow(row) : null;
+    const row = this.prepareCached(sql).get(...params);
+    return row ? (row as DbRow) : null;
   }
 
   queryAll(sql: string, ...params: SQLInputValue[]): DbRow[] {
-    return this.db.prepare(sql).all(...params).map((row) => toPlainRow(row));
+    return this.prepareCached(sql).all(...params) as DbRow[];
   }
 
   commandRequestHash(idempotencyKey: string, request: Record<string, unknown>): string {
@@ -246,7 +290,7 @@ export class NodeHostStore {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
-    return toPlainRow(parsed);
+    return parsed as DbRow;
   }
 
   writeIdempotentResult(
@@ -256,32 +300,54 @@ export class NodeHostStore {
     sessionId = "",
   ): void {
     if (!idempotencyKey) return;
-    this.db
-      .prepare(
-        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
-      )
-      .run(sessionId, idempotencyKey, requestHash, canonicalJsonStringify(result));
+    this.prepareCached(
+      "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+    ).run(sessionId, idempotencyKey, requestHash, JSON.stringify(result));
+  }
+
+  private readDataVersion(): number {
+    const row = this.prepareCached("PRAGMA data_version").get() as DbRow | undefined;
+    return row ? readNumber(row, "data_version", 0) : 0;
+  }
+
+  private readMaxRevisionFromDb(): number {
+    const row = this.queryOne("SELECT COALESCE(MAX(revision), 0) AS value FROM events");
+    return row ? readNumber(row, "value", 0) : 0;
+  }
+
+  /** Refresh the cached monotonic event revision from SQLite (used at snapshot/recovery boundaries). */
+  syncRevisionFromDb(): number {
+    const persisted = this.readMaxRevisionFromDb();
+    if (persisted > this.latestRevision) {
+      this.latestRevision = persisted;
+    }
+    this.lastDataVersion = this.readDataVersion();
+    return this.latestRevision;
   }
 
   appendEvent(eventType: string, sessionId: string, payload: Record<string, unknown>): number {
     const payloadJson = eventPayloadJsonStringify(payload);
     const terminal = isTerminalEventType(eventType) ? 1 : 0;
-    const outcome = this.db
-      .prepare(
-        "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(this.generateId("evt"), eventType, sessionId, payloadJson, terminal);
+    const outcome = this.prepareCached(
+      "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
+    ).run(this.generateId("evt"), eventType, sessionId, payloadJson, terminal);
+    const revision = Number(outcome.lastInsertRowid);
     if (this.pendingNotifies) {
       this.pendingNotifies.add(sessionId);
+      if (this.pendingRevision === null || revision > this.pendingRevision) {
+        this.pendingRevision = revision;
+      }
     } else {
+      if (revision > this.latestRevision) {
+        this.latestRevision = revision;
+      }
       this.emitSessionNotifies([sessionId]);
     }
-    return Number(outcome.lastInsertRowid);
+    return revision;
   }
 
   currentRevision(): number {
-    const row = this.queryOne("SELECT COALESCE(MAX(revision), 0) AS value FROM events");
-    return row ? readNumber(row, "value", 0) : 0;
+    return this.latestRevision;
   }
 
   readEventsAfter(
@@ -290,8 +356,15 @@ export class NodeHostStore {
     ensureSessionExists: (id: string) => void,
   ): StoredHostEvent[] {
     ensureSessionExists(sessionId);
-    const current = this.currentRevision();
-    if (!Number.isInteger(afterRevision) || afterRevision < 0 || afterRevision > current) {
+    if (!Number.isInteger(afterRevision) || afterRevision < 0) {
+      throw new InvalidArgumentError("event revision is outside the available history");
+    }
+    const dataVersion = this.readDataVersion();
+    if (dataVersion !== this.lastDataVersion) {
+      this.syncRevisionFromDb();
+    }
+    const current = this.latestRevision;
+    if (afterRevision > current) {
       throw new InvalidArgumentError("event revision is outside the available history");
     }
     if (afterRevision === current) {
@@ -398,6 +471,7 @@ export class NodeHostStore {
     }
     this.closeHooks.clear();
     this.sessionListeners.clear();
+    this.clearStatementCache();
     this.db.close();
     if (errors.length > 0) throw errors[0];
   }
@@ -414,6 +488,7 @@ export class NodeHostStore {
     }
     this.closeHooks.clear();
     this.sessionListeners.clear();
+    this.clearStatementCache();
     this.db.close();
   }
 }

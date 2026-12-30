@@ -1,5 +1,9 @@
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import {
+  HOST_CONTROL_DESCRIPTOR_JSON,
+  HOST_CONTROL_SERVICE_NAME,
+} from "@loom/host-protocol/descriptor";
 import { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
 import {
   FailedPreconditionError,
@@ -56,7 +60,7 @@ const HOST_CAPABILITIES = [
 export type HostControlServerOptions = {
   socketPath: string;
   authToken: string;
-  protoPath: string;
+  protoPath?: string;
   store: NodeHostStore;
   modules?: HostControlModule[];
 };
@@ -65,18 +69,25 @@ export type RunningGrpcServer = {
   stop: () => Promise<void>;
 };
 
-function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
-  const packageDefinition = protoLoader.loadSync(protoPath, {
-    keepCase: false,
-    longs: Number,
-    enums: String,
-    defaults: true,
-    oneofs: true,
-  });
-  const entry = packageDefinition["agent_host.v1.HostControl"];
+let cachedHostControlService: grpc.ServiceDefinition | null = null;
+
+function loadHostControlService(): grpc.ServiceDefinition {
+  if (cachedHostControlService) return cachedHostControlService;
+  const packageDefinition = protoLoader.fromJSON(
+    HOST_CONTROL_DESCRIPTOR_JSON,
+    {
+      keepCase: false,
+      longs: Number,
+      enums: String,
+      defaults: true,
+      oneofs: true,
+    },
+  );
+  const entry = packageDefinition[HOST_CONTROL_SERVICE_NAME];
   if (!entry || "format" in entry) {
-    throw new Error(`Could not load agent_host.v1.HostControl from ${protoPath}`);
+    throw new Error(`Could not load ${HOST_CONTROL_SERVICE_NAME} from precompiled descriptor`);
   }
+  cachedHostControlService = entry;
   return entry;
 }
 
@@ -86,7 +97,7 @@ function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
 export async function createHostControlGrpcServer(
   options: HostControlServerOptions,
 ): Promise<RunningGrpcServer> {
-  const service = loadHostControlService(options.protoPath);
+  const service = loadHostControlService();
   const server = new grpc.Server({
     "grpc.max_receive_message_length": MAX_RECEIVE_MESSAGE_LENGTH,
   });

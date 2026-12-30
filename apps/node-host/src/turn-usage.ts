@@ -1,7 +1,6 @@
 import { InvalidArgumentError } from "./errors.js";
 import {
   clonePlainRecord,
-  compactJsonStringify,
   type JsonRecord,
   parseStoredJsonObject,
 } from "./json.js";
@@ -252,14 +251,14 @@ export function recordUsage(
     const merged = mergeUsage(existingUsage, cleanUsage);
     store.db
       .prepare("UPDATE turns SET usage_json = ? WHERE id = ?")
-      .run(compactJsonStringify(merged), turnId);
+      .run(JSON.stringify(merged), turnId);
 
     const existingResult = parseStoredJsonObject(readNullableString(row, "result_json"));
     if (existingResult) {
       existingResult.usage = merged;
       store.db
         .prepare("UPDATE turns SET result_json = ? WHERE id = ?")
-        .run(compactJsonStringify(existingResult), turnId);
+        .run(JSON.stringify(existingResult), turnId);
     }
     return true;
   });
