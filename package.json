@@ -16,6 +16,7 @@
     "pi-plugin": "pi-plugin",
     "build": "pnpm -r --if-present build",
     "build:js": "pnpm -r --if-present build",
+    "build:computer-use": "bash native/computer-use/build.sh",
     "typecheck": "pnpm -r --if-present build && pnpm -r --if-present typecheck",
     "test": "pnpm build:js && pnpm -r --if-present test",
     "test:e2e": "pnpm test:e2e:node-host-electron",
