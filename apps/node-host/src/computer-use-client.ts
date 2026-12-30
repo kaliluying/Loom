@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
@@ -169,6 +169,7 @@ export class ComputerUseClient {
   private socket: Socket | null = null;
   private child: ChildProcess | null = null;
   private connectPromise: Promise<Socket> | null = null;
+  private restartPromise: Promise<boolean> | null = null;
   private lineBuffer = "";
   private readonly pending = new Map<string, PendingRequest>();
   private disposed = false;
@@ -207,6 +208,10 @@ export class ComputerUseClient {
     const helperPath = this.getHelperPath();
     if (!helperPath) return null;
     return deriveComputerUseSocketPath(this.hostDataDir, helperPath);
+  }
+
+  hasPendingRequests(): boolean {
+    return this.pending.size > 0;
   }
 
   private rejectAllPending(error: Error): void {
@@ -292,6 +297,9 @@ export class ComputerUseClient {
   }
 
   private async ensureConnected(signal?: AbortSignal): Promise<Socket> {
+    while (this.restartPromise) {
+      await this.restartPromise;
+    }
     if (this.disposed) {
       throw new ComputerUseClientError("helper_unavailable", "Computer Use client is disposed");
     }
@@ -371,6 +379,9 @@ export class ComputerUseClient {
     if (options?.signal?.aborted) {
       throw new ComputerUseClientError("internal", `Computer Use command ${cmd} cancelled`);
     }
+    while (this.restartPromise) {
+      await this.restartPromise;
+    }
     const socket = await this.ensureConnected(options?.signal);
     const id = randomUUID();
     const timeoutMs = options?.timeoutMs ?? this.requestTimeoutMs;
@@ -414,14 +425,24 @@ export class ComputerUseClient {
     });
   }
 
-  async restart(): Promise<void> {
-    if (this.disposed) return;
-    await this.stopConnection();
+  async restart(): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.restartPromise) return this.restartPromise;
+    if (this.pending.size > 0) return false;
+    this.restartPromise = this.stopConnection()
+      .then(() => true)
+      .finally(() => {
+        this.restartPromise = null;
+      });
+    return this.restartPromise;
   }
 
   async shutdown(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    while (this.restartPromise) {
+      await this.restartPromise;
+    }
     await this.stopConnection();
   }
 
@@ -449,9 +470,20 @@ export class ComputerUseClient {
       } catch {
         // Ignore shutdown write errors when closing.
       }
-      activeSocket.destroy();
+      if (!activeSocket.destroyed) {
+        await new Promise<void>((res) => {
+          const timer = setTimeout(res, 250);
+          activeSocket.once("close", () => {
+            clearTimeout(timer);
+            res();
+          });
+          activeSocket.destroy();
+        });
+      }
     }
-    this.socket = null;
+    if (this.socket === activeSocket) {
+      this.socket = null;
+    }
     this.rejectAllPending(new ComputerUseClientError("helper_unavailable", "Computer Use client shut down"));
 
     if (activeChild && activeChild.exitCode === null && !activeChild.killed) {
@@ -470,6 +502,8 @@ export class ComputerUseClient {
         });
       });
     }
-    this.child = null;
+    if (this.child === activeChild) {
+      this.child = null;
+    }
   }
 }

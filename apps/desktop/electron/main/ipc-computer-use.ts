@@ -1,7 +1,4 @@
-import { shell } from "electron";
 import {
-  DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES,
-  IPC,
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
   type ComputerUseActivity,
@@ -10,7 +7,10 @@ import {
   type ComputerUseRevokeResult,
   type ComputerUseSettingsPane,
   type ComputerUseStatus,
+  DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES,
+  IPC,
 } from "@loom/shared";
+import { shell } from "electron";
 import type { IpcRegistrar } from "./ipc/types";
 import type { LocalHostClient } from "./local-host-client.ts";
 

@@ -757,3 +757,120 @@ test("getComputerUseStatus({ refresh: true }) restarts helper daemon to clear st
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("getComputerUseStatus({ refresh: true }) skips helper restart while an action or pending RPC is in flight", async () => {
+  const dir = makeTempDir("loom-cu-tcc-inflight-");
+  const socketPath = join(dir, "inflight.sock");
+  const dbPath = join(dir, "host.sqlite");
+  let shutdownCount = 0;
+  let releaseDelayedClick;
+  const sockets = new Set();
+
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      let idx = buffer.indexOf("\n");
+      while (idx >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (line) {
+          const req = JSON.parse(line);
+          if (req.cmd === "permissions") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  supported: true,
+                  accessibility: false,
+                  screenRecording: false,
+                  helperPath: "/fake/LoomComputerUse",
+                },
+              }) + "\n",
+            );
+          } else if (req.cmd === "click") {
+            releaseDelayedClick = () => {
+              if (!socket.destroyed) {
+                socket.write(
+                  JSON.stringify({
+                    id: req.id,
+                    ok: true,
+                    data: {
+                      delivered: true,
+                      method: "ax",
+                      app: { name: "Notes", bundleId: "com.apple.notes", pid: 99 },
+                    },
+                  }) + "\n",
+                );
+              }
+            };
+          } else if (req.cmd === "shutdown") {
+            shutdownCount += 1;
+            socket.write(JSON.stringify({ id: req.id, ok: true, data: { stopping: true } }) + "\n");
+          }
+        }
+        idx = buffer.indexOf("\n");
+      }
+    });
+  });
+
+  await new Promise((resolveServer, rejectServer) => {
+    server.once("error", rejectServer);
+    server.listen(socketPath, () => {
+      chmodSync(socketPath, 0o600);
+      resolveServer();
+    });
+  });
+
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+  });
+
+  try {
+    const sessionId = createSession(store, "sess-cu-inflight");
+    service.grantBundleAccess({ sessionId, bundleId: "com.apple.notes", capability: "computer.act" });
+
+    // Start an in-flight computer.act call and wait until the daemon receives it.
+    const actionPromise = service.executeComputerUseAction({
+      sessionId,
+      turnId: "turn-inflight",
+      toolCallId: "tc-inflight-1",
+      toolName: "ComputerClick",
+      args: { bundleId: "com.apple.notes", x: 10, y: 10 },
+    });
+    const deadline = Date.now() + 2_000;
+    while (!releaseDelayedClick && Date.now() < deadline) {
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    assert.ok(releaseDelayedClick, "expected daemon to receive in-flight click");
+
+    // Refresh status while click is in flight: must NOT restart/kill the daemon.
+    const during = await service.getComputerUseStatus(sessionId, { refresh: true });
+    assert.equal(during.accessibility, false);
+    assert.equal(shutdownCount, 0);
+    assert.equal(await service.client.restart(), false);
+
+    // Release the in-flight click and verify it completes cleanly.
+    releaseDelayedClick();
+    const clickResult = await actionPromise;
+    assert.equal(clickResult.delivered, true);
+
+    // Once idle, explicit refresh is allowed to restart.
+    await service.getComputerUseStatus(sessionId, { refresh: true });
+    assert.equal(shutdownCount, 1);
+  } finally {
+    releaseDelayedClick?.();
+    await store.close();
+    await new Promise((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => res());
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

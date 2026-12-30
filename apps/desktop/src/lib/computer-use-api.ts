@@ -1,5 +1,4 @@
 import {
-  IPC,
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
   type ComputerUseActivity,
@@ -8,6 +7,7 @@ import {
   type ComputerUseRevokeResult,
   type ComputerUseStatus,
   type ComputerUseStatusInput,
+  IPC,
 } from "@loom/shared";
 
 /**

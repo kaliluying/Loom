@@ -2,8 +2,6 @@ import { dirname } from "node:path";
 import {
   COMPUTER_USE_TOOL_CAPABILITY,
   COMPUTER_USE_TOOL_TO_COMMAND,
-  isComputerUseActTool,
-  isComputerUseTool,
   type ComputerUseActivityEvent,
   type ComputerUseCapabilityClass,
   type ComputerUseGrantResult,
@@ -12,6 +10,8 @@ import {
   type ComputerUseStatus,
   type ComputerUseToolName,
   type ComputerUseWireCommand,
+  isComputerUseActTool,
+  isComputerUseTool,
 } from "@loom/shared";
 import { recordArtifact } from "./artifacts.js";
 import {
@@ -254,11 +254,18 @@ export class ComputerUseService {
         // On macOS, long-lived helpers cache TCC status (notably Screen Recording)
         // for the lifetime of the process. On explicit refresh, restart the helper
         // once so newly granted System Settings permissions take effect immediately.
-        if (options?.refresh === true && (!accessibility || !screenRecording)) {
-          await this.client.restart();
-          perms = await this.client.send("permissions", undefined, { timeoutMs: 3_000 });
-          accessibility = perms.accessibility === true;
-          screenRecording = perms.screenRecording === true;
+        if (
+          options?.refresh === true &&
+          (!accessibility || !screenRecording) &&
+          this.activeActions.size === 0 &&
+          !this.client.hasPendingRequests()
+        ) {
+          const restarted = await this.client.restart();
+          if (restarted) {
+            perms = await this.client.send("permissions", undefined, { timeoutMs: 3_000 });
+            accessibility = perms.accessibility === true;
+            screenRecording = perms.screenRecording === true;
+          }
         }
       } catch {
         // Report unavailable permissions without failing status queries.

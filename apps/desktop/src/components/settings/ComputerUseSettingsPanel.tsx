@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
 import type {
   ComputerUseForbiddenCategory,
   ComputerUseGrantEntry,
   ComputerUseStatus,
 } from "@loom/shared";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
-import { computerUseApi, type ComputerUseClient } from "../../lib/computer-use-api";
+import { type ComputerUseClient, computerUseApi } from "../../lib/computer-use-api";
 import { IconRefresh, IconShield } from "../icons";
 import { Badge, Button } from "../ui";
 
@@ -79,6 +79,7 @@ export function ComputerUseSettingsPanel({
           : await client.getStatus();
         setStatus(next);
       } catch (err) {
+        setNotice(null);
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
@@ -142,6 +143,7 @@ export function ComputerUseSettingsPanel({
         });
         await loadStatus(true);
       } catch (err) {
+        setNotice(null);
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setRevokingKey((current) => (current === key ? null : current));
