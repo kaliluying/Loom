@@ -4,7 +4,8 @@
 - Status: Accepted for implementation (definition roots amended by ADR 0112;
   timeout policy amended by ADR 0119; delegation presentation amended by D265;
   opt-in parent-tool inherit amended by ADR 0246; resumable delegations amended
-  by ADR 0279; report spillover amended by RFC #1196)
+  by ADR 0279; report spillover amended by RFC #1196; concurrency pool amended
+  by Ticket 11 / parallel-read-batches amendment on 2026-12-30)
 - Date: 2026-08-06
 - Deciders: PI-Desktop core
 - Related: D201, ADR 0041 (persistence outbox), ADR 0048 (lazy per-turn tool
@@ -85,10 +86,12 @@ must never silently spend the expensive one.
 
 ### 4. Delegation is one Agent-mode tool, and parallel by construction
 
-Proposed amendment: [parallel read batches](parallel-read-batches.md) allows
-Read/Glob/Grep candidates, isolates delegate path-instruction preparation, and
-keeps Task mixed with those reads behind the delegate completion boundary. The
-original only-Task batch policy below is historical.
+Amended by [ordered preparation and path-level RWLock DAG tool scheduling](parallel-read-batches.md):
+read-only `Task` delegates may now run concurrently with `Read`/`Glob`/`Grep`,
+disjoint `Edit`/`Write`, and statically classified read-only `Bash` commands.
+Writable `Task` delegates mixed with `Read`/`Glob`/`Grep` remain behind the
+delegate completion boundary, and delegate path-instruction preparation remains
+isolated. The original only-Task batch policy below is historical.
 
 The `Task` tool takes `agent`, `task` and an optional short `description`. The
 catalog of available delegates rides in the tool description rather than the
@@ -100,23 +103,32 @@ through one. [Contract-mode declaration compatibility](plan-tool-declarations-an
 retains configured Task-family schemas but rejects their execution before any
 delegate is created or controlled; a visible schema is not a permission grant.
 
-Concurrency is expressed through pi's execution modes: the session Agent runs
-with `toolExecution: "parallel"`, every catalog tool carries
-`executionMode: "sequential"`, and `Task` alone carries `"parallel"`. pi runs a
-batch sequentially as soon as it contains one sequential tool, so the only batch
-that fans out is a batch of nothing but `Task` calls. Existing tool ordering
-guarantees are untouched. Fan-out is capped at `MAX_SUBAGENT_CONCURRENCY` (4)
-by a semaphore. Delegate runtime bounds are the event-driven idle and
-total-duration watchdogs in ADR 0119; an explicit per-definition `maxTurns`
-remains an optional hard backstop with a maximum of 80.
+Concurrency is governed by the runtime's path-level RWLock DAG policy and an
+adaptive subagent concurrency pool (`AdaptiveSubagentPool` in
+`subagent-concurrency-pool.ts`):
+- `MAX_SUBAGENT_CONCURRENCY` (10) remains the backward-compatible default
+  session concurrency cap when no higher ceiling is configured.
+- When configured with a higher upper bound, the pool scales admission
+  dynamically using AIMD feedback from provider rate-limit (`429`) events
+  (multiplicative decrease + cooldown window honoring `retryAfterMs`, followed
+  by additive recovery on healthy completions) and host memory-pressure
+  watermarks (throttling toward `minConcurrency` when free memory is low).
+- Both safe lower (`>= 1`) and upper bounds are always enforced so admission
+  can never run unboundedly or deadlock at zero.
+
+Delegate runtime bounds are the event-driven idle and total-duration watchdogs
+in ADR 0119; an explicit per-definition `maxTurns` remains an optional hard
+backstop with a maximum of 80.
 
 Fan-out makes one same-process ordering problem real, and the sidecar owns it.
 host-core admits one mutation per session at a time, so concurrent writes cannot
 tear, but it defines no order between same-path mutations — and the sidecar's
 edit-recovery contract allows three counted failures per path before terminating
 the prompt, which only means "re-read and retry" if the attempts were ordered. A
-`PathMutex` in the sidecar serializes mutating calls per normalized path;
-different paths never wait on each other, which is the point.
+hierarchical RWLock `PathMutex` in the sidecar serializes conflicting calls
+(identical paths, symlink-canonicalized aliases, and parent-child overlaps)
+with shared-read / exclusive-write semantics; different paths never wait on
+each other, which is the point.
 Delegates also run under the same bounded provider retry policy as the parent
 (one retry, 8s delay cap), so a fan-out cannot turn one failing provider into a
 retry storm.

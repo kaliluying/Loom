@@ -236,6 +236,9 @@ importers:
       '@loom/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
+      '@loom/host-protocol':
+        specifier: workspace:*
+        version: link:../../packages/host-protocol
       '@loom/host-runtime':
         specifier: workspace:*
         version: link:../../packages/host-runtime
@@ -359,6 +362,9 @@ importers:
       '@loom/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
+      '@loom/host-protocol':
+        specifier: workspace:*
+        version: link:../../packages/host-protocol
       '@loom/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -437,7 +443,11 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@types/node@24.13.3)(vite@7.3.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.0))
 
-  packages/host-protocol: {}
+  packages/host-protocol:
+    devDependencies:
+      protobufjs:
+        specifier: ^7.6.5
+        version: 7.6.5
 
   packages/host-runtime:
     dependencies:

@@ -4,6 +4,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   AUTO_COMPACTION_TRIGGER_RATIO,
   automaticCompactionThresholdFor,
+  BACKGROUND_COMPACTION_TRIGGER_RATIO,
+  backgroundCompactionThresholdFor,
   COMPACTION_MAX_KEEP_RECENT_TOKENS,
   COMPACTION_MIN_KEEP_RECENT_TOKENS,
   COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS,
@@ -32,7 +34,13 @@ describe("contextBudgetFor", () => {
       contextWindow: 256_000,
       maxTokens: 32_000,
     });
+    const background = backgroundCompactionThresholdFor(limits);
     const trigger = automaticCompactionThresholdFor(limits);
+
+    expect(BACKGROUND_COMPACTION_TRIGGER_RATIO).toBe(0.7);
+    expect(background).toBe(156_800);
+    expect(background).toBeLessThan(trigger);
+    expect(backgroundCompactionThresholdFor({ hardLimit: 1 })).toBe(1);
 
     expect(AUTO_COMPACTION_TRIGGER_RATIO).toBe(0.9);
     expect(trigger).toBe(201_600);

@@ -18,10 +18,10 @@ const skillDoc = readFileSync(
   join(desktopRoot, "resources/skills/plugin-development.md"),
   "utf8",
 );
-const agentRuntimeSrc = readFileSync(
-  join(repoRoot, "packages/agent-runtime/src/runtime.ts"),
-  "utf8",
-);
+const agentRuntimeSrc = [
+  readFileSync(join(repoRoot, "packages/agent-runtime/src/runtime.ts"), "utf8"),
+  readFileSync(join(repoRoot, "packages/agent-runtime/src/runtime-tool-specs.ts"), "utf8"),
+].join("\n");
 const sidecarSrc = readFileSync(join(repoRoot, "packages/agent-runtime/src/sidecar.ts"), "utf8");
 const desktopSidecarSrc = readFileSync(
   join(desktopRoot, "electron/main/runtime/sidecar.ts"),
@@ -170,13 +170,19 @@ test("only PluginCheck is available outside agent mode", () => {
   const builderStart = agentRuntimeSrc.lastIndexOf("const tools =", builderEnd);
   assert.ok(builderStart >= 0 && builderEnd > builderStart);
   const builder = agentRuntimeSrc.slice(builderStart, builderEnd);
-  const agentBranchStart = builder.indexOf('if (this.mode === "agent")');
+  const agentBranchStart = builder.indexOf('host.mode === "agent"');
   assert.ok(agentBranchStart >= 0);
-  const nonAgentBranch = builder.slice(0, agentBranchStart);
-  assert.match(nonAgentBranch, /"PluginCheck"/);
-  assert.doesNotMatch(nonAgentBranch, /PluginScaffold|PluginPack/);
+  const branchSplit = builder.indexOf("if (host.mode === \"agent\")", agentBranchStart + 1);
+  assert.ok(branchSplit >= 0);
+  const modesSlice = builder.slice(agentBranchStart, branchSplit);
+  const colonIndex = modesSlice.indexOf("\n      : [");
+  assert.ok(colonIndex >= 0);
+  const agentModesBranch = modesSlice.slice(0, colonIndex);
+  const nonAgentBranch = modesSlice.slice(colonIndex);
+  assert.match(agentModesBranch, /"PluginCheck"/);
+  assert.doesNotMatch(nonAgentBranch, /PluginCheck|PluginScaffold|PluginPack/);
   assert.match(
-    builder.slice(agentBranchStart),
+    builder.slice(branchSplit),
     /tools\.push\("PluginScaffold", "PluginPack"/,
   );
 });

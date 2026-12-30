@@ -143,10 +143,10 @@ export function pythonJsonStringify(value: unknown): string {
 }
 
 /**
- * Serialize event payloads matching legacy Host's sorted-key JSON encoding and enforce the 4 KiB cap.
+ * Serialize event payloads with native JSON encoding and enforce the 4 KiB UTF-8 byte cap.
  */
 export function eventPayloadJsonStringify(value: unknown): string {
-  const encoded = JSON.stringify(sortJsonValue(value));
+  const encoded = JSON.stringify(value);
   if (Buffer.byteLength(encoded, "utf8") > MAX_EVENT_PAYLOAD_BYTES) {
     throw new InvalidArgumentError("event payload exceeds 4096 bytes");
   }

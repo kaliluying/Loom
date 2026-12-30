@@ -169,28 +169,85 @@ export function TranscriptEntryView({
   return <MessageRow message={entry.message} isRunning={isRunning} />;
 }
 
-function transcriptEntryKey(entry: TranscriptEntry): string {
+export function transcriptEntryKey(entry: TranscriptEntry): string {
   if (entry.kind === "compaction") return entry.mark.id;
   if (entry.kind === "assistant-turn") return entry.id;
   return entry.message.id;
 }
 
+type TranscriptVirtualWindowProp = {
+  startIndex: number;
+  endIndex: number;
+  topSpacerPx: number;
+  bottomSpacerPx: number;
+  measureRef: (key: string) => (el: HTMLElement | null) => void;
+};
+
 type TranscriptHistoryProps = {
   entries: TranscriptEntry[];
   isRunning: boolean;
   liveDelegations?: ReadonlyMap<string, true>;
+  virtualWindow?: TranscriptVirtualWindowProp;
 };
 
 /**
  * Keep the completed transcript out of the streaming reconciliation path.
  * The projection is still rebuilt for correctness, but React can now bail out
  * before walking every historical row when only the active tail changed.
+ * When `virtualWindow` is active, only entries in `[startIndex, endIndex)`
+ * are mounted, bounded by spacer elements whose heights come from the
+ * ResizeObserver cache.
  */
 export const TranscriptHistory = memo(function TranscriptHistory({
   entries,
   isRunning,
   liveDelegations,
+  virtualWindow,
 }: TranscriptHistoryProps) {
+  if (virtualWindow) {
+    const start = Math.max(0, Math.min(virtualWindow.startIndex, entries.length));
+    const end = Math.max(start, Math.min(virtualWindow.endIndex, entries.length));
+    const slice = entries.slice(start, end);
+    return (
+      <>
+        {virtualWindow.topSpacerPx > 0 ? (
+          <div
+            className="transcript-virtual-spacer"
+            data-virtual-spacer="top"
+            style={{ height: virtualWindow.topSpacerPx }}
+            aria-hidden
+          />
+        ) : null}
+        {slice.map((entry, offset) => {
+          const key = transcriptEntryKey(entry);
+          return (
+            <div
+              key={key}
+              ref={virtualWindow.measureRef(key)}
+              className="transcript-virtual-row"
+              data-virtual-index={start + offset}
+              data-virtual-key={key}
+            >
+              <TranscriptEntryView
+                entry={entry}
+                isRunning={isRunning}
+                isActive={false}
+                delegationsLive={entry.kind === "assistant-turn" && liveDelegations?.has(entry.id)}
+              />
+            </div>
+          );
+        })}
+        {virtualWindow.bottomSpacerPx > 0 ? (
+          <div
+            className="transcript-virtual-spacer"
+            data-virtual-spacer="bottom"
+            style={{ height: virtualWindow.bottomSpacerPx }}
+            aria-hidden
+          />
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
       {entries.map((entry) => (
@@ -211,6 +268,20 @@ export const TranscriptHistory = memo(function TranscriptHistory({
     previous.entries.length !== next.entries.length
   ) {
     return false;
+  }
+  const prevWin = previous.virtualWindow;
+  const nextWin = next.virtualWindow;
+  if (prevWin !== nextWin) {
+    if (
+      !prevWin ||
+      !nextWin ||
+      prevWin.startIndex !== nextWin.startIndex ||
+      prevWin.endIndex !== nextWin.endIndex ||
+      prevWin.topSpacerPx !== nextWin.topSpacerPx ||
+      prevWin.bottomSpacerPx !== nextWin.bottomSpacerPx
+    ) {
+      return false;
+    }
   }
   if (previous.entries === next.entries) return true;
   return previous.entries.every((entry, index) =>

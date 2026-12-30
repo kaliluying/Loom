@@ -1,3 +1,8 @@
+import {
+  externalizeMessageCas,
+  hydrateMessageCas,
+  syncTurnMessageFts,
+} from "./cas.js";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import { compactJsonStringify, type JsonRecord, parseStoredJsonObject, parseStrictJson } from "./json.js";
 import { computeMessageSearchText } from "./migrations.js";
@@ -15,7 +20,7 @@ export function historyMessages(store: NodeHostStore, sessionId: string): Array<
     sessionId,
   ).flatMap((row) => {
     const message = parseStoredJsonObject(readString(row, "message_json"));
-    return message ? [{ message, turnId: readString(row, "turn_id") }] : [];
+    return message ? [{ message: hydrateMessageCas(store, message), turnId: readString(row, "turn_id") }] : [];
   });
 }
 
@@ -67,9 +72,12 @@ export function rewriteHistoryLocked(store: NodeHostStore, sessionId: string, me
     lastTurnRank = rank;
     const sequence = nextSequence.get(turnId) ?? 0;
     nextSequence.set(turnId, sequence + 1);
-    store.db.prepare(
-      "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(turnId, sequence, compactJsonStringify(message), computeMessageSearchText(message), messageId);
+    const storedMessage = externalizeMessageCas(store, message);
+    const searchText = computeMessageSearchText(message);
+    const outcome = store.db.prepare(
+      "INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id, session_id, session_seq) VALUES (?, ?, ?, '', ?, ?, ?)",
+    ).run(turnId, sequence, compactJsonStringify(storedMessage), messageId, sessionId, index);
+    syncTurnMessageFts(store, outcome.lastInsertRowid, searchText);
   }
   invalidateHistoryCompactions(store, sessionId, previous.map(({ message }) => message), messages);
   store.db.prepare("UPDATE sessions SET updated_at_ms = ? WHERE id = ?").run(store.nowMs(), sessionId);

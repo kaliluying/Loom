@@ -3,5 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "description": "Protobuf contracts for the local Node Host",
-  "files": ["proto"]
+  "type": "module",
+  "exports": {
+    "./descriptor": {
+      "types": "./generated/host-control-descriptor.d.ts",
+      "import": "./generated/host-control-descriptor.mjs"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/generate-descriptor.mjs",
+    "check": "node scripts/generate-descriptor.mjs --check",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "protobufjs": "^7.6.5"
+  },
+  "files": ["proto", "generated"]
 }

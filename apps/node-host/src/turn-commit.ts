@@ -22,6 +22,7 @@ import {
 } from "./turn-leases.js";
 import {
   clearInflightIfMessage,
+  readTurnMessagesHydrated,
   upsertTurnMessage,
   validateTurnMessage,
 } from "./turn-messages.js";
@@ -143,6 +144,9 @@ export function commitTurnResult(
       if (row.proposalHash === proposalHash && row.resultJson) {
         const replay = parseStoredJsonObject(row.resultJson);
         if (replay) {
+          if (!Array.isArray(replay.messages)) {
+            replay.messages = readTurnMessagesHydrated(store, proposal.turnId);
+          }
           return { ok: true, value: formatTurnResultProto(replay) };
         }
       }
@@ -209,7 +213,7 @@ export function commitTurnResult(
           `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
            ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
         )
-        .run(proposal.turnId, compactJsonStringify(finalUsage));
+        .run(proposal.turnId, JSON.stringify(finalUsage));
     }
 
     const notification = normalized.notification ?? null;
@@ -219,7 +223,7 @@ export function commitTurnResult(
           `INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
            ON CONFLICT(turn_id) DO UPDATE SET notification_json = excluded.notification_json`,
         )
-        .run(proposal.turnId, compactJsonStringify(notification));
+        .run(proposal.turnId, JSON.stringify(notification));
     }
 
     const storedResult: JsonRecord = {
@@ -228,7 +232,6 @@ export function commitTurnResult(
       taskId: row.taskId,
       status: proposal.status,
       runtimeGeneration: proposal.runtimeGeneration,
-      messages: normalized.messages,
       usage: finalUsage,
       notification,
       errorCode: normalized.errorCode ?? null,
@@ -246,9 +249,9 @@ export function commitTurnResult(
       .run(
         proposal.status,
         proposalHash,
-        compactJsonStringify(storedResult),
-        finalUsage !== null ? compactJsonStringify(finalUsage) : null,
-        notification !== null ? compactJsonStringify(notification) : null,
+        JSON.stringify(storedResult),
+        finalUsage !== null ? JSON.stringify(finalUsage) : null,
+        notification !== null ? JSON.stringify(notification) : null,
         normalized.errorCode ?? null,
         now,
         proposal.turnId,
@@ -264,7 +267,7 @@ export function commitTurnResult(
     storedResult.eventRevision = eventRevision;
     store.db
       .prepare("UPDATE turns SET result_json = ? WHERE id = ?")
-      .run(compactJsonStringify(storedResult), proposal.turnId);
+      .run(JSON.stringify(storedResult), proposal.turnId);
 
     for (const msg of normalized.messages) {
       if (msg.role === "assistant" && msg.status !== "streaming" && typeof msg.id === "string") {
@@ -280,7 +283,10 @@ export function commitTurnResult(
       normalized.errorCode ?? null,
     );
 
-    return { ok: true, value: formatTurnResultProto(storedResult) };
+    return {
+      ok: true,
+      value: formatTurnResultProto({ ...storedResult, messages: normalized.messages }),
+    };
   });
 
   if (!outcome.ok) {
@@ -295,6 +301,9 @@ export function getTurn(store: NodeHostStore, turnId: string): ProtoTurnResult {
   if (row.resultJson) {
     const parsed = parseStoredJsonObject(row.resultJson);
     if (parsed) {
+      if (!Array.isArray(parsed.messages)) {
+        parsed.messages = readTurnMessagesHydrated(store, turnId);
+      }
       return formatTurnResultProto(parsed);
     }
   }

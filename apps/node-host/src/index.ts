@@ -128,6 +128,7 @@ export {
   computeMessageSearchText,
   extractRawSearchText,
   migrateDatabaseToV22,
+  migrateDatabaseToV23,
   resolvePathStrictFalse,
   sweepOrphanedArtifacts,
 } from "./migrations.js";
@@ -145,6 +146,14 @@ export {
   validateDatabaseSchema,
 } from "./schema.js";
 export { NodeHostStore } from "./store.js";
+export {
+  DEFAULT_RING_CAPACITY,
+  DEFAULT_SUBSCRIBER_QUEUE_CAPACITY,
+  EventPushSubscription,
+  HostEventBus,
+  isCriticalHostEvent,
+  type EventSubscriptionOptions,
+} from "./event-ring.js";
 export {
   backgroundTaskOutput,
   listBackgroundTasks,

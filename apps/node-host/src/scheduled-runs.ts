@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { AlreadyExistsError, FailedPreconditionError, InvalidArgumentError, NotFoundError } from "./errors.js";
-import { canonicalJsonStringify, parseStoredJsonObject } from "./json.js";
+import { parseStoredJsonObject } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
 import { canonicalDataDir } from "./path-safety.js";
 import { isPlainRecord, readBooleanField, readNumberField, readOptionalNumberField, readOptionalStringField, readOwnField, readStringField } from "./rpc-fields.js";
@@ -177,7 +177,7 @@ function readTask(store: NodeHostStore, taskId: string): DbRow {
 }
 
 function upsertConfig(store: NodeHostStore, taskId: string, config: Record<string, unknown>): void {
-  store.db.prepare("UPDATE scheduled_tasks SET config_json = ? WHERE id = ?").run(canonicalJsonStringify(config), taskId);
+  store.db.prepare("UPDATE scheduled_tasks SET config_json = ? WHERE id = ?").run(JSON.stringify(config), taskId);
 }
 
 function rescheduleLocked(store: NodeHostStore, taskId: string, row: DbRow, nowMs: number): void {
@@ -273,7 +273,7 @@ function createTask(store: NodeHostStore, raw: unknown): Record<string, unknown>
   const id = stringValue(field(raw, "id")) ?? store.generateId("scheduled");
   store.withImmediateTransaction(() => {
     store.db.prepare("INSERT INTO scheduled_tasks (id, title, prompt, cadence, enabled, config_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, input.title || input.prompt.slice(0, 80) || "Scheduled task", input.prompt, input.cadence, input.enabled === false ? 0 : 1, canonicalJsonStringify(input.config), input.now, input.now);
+      .run(id, input.title || input.prompt.slice(0, 80) || "Scheduled task", input.prompt, input.cadence, input.enabled === false ? 0 : 1, JSON.stringify(input.config), input.now, input.now);
   });
   return { task: taskProto(taskFromRow(readTask(store, id))) };
 }
@@ -296,7 +296,7 @@ function updateTask(store: NodeHostStore, raw: unknown): Record<string, unknown>
     const enabled = field(raw, "enabled");
     if (enabled !== undefined && typeof enabled !== "boolean") throw new InvalidArgumentError("enabled must be a boolean");
     store.db.prepare("UPDATE scheduled_tasks SET title = ?, prompt = ?, cadence = ?, enabled = ?, config_json = ?, updated_at = ? WHERE id = ?")
-      .run(title, prompt, cadence, enabled === undefined ? readNumber(row, "enabled") : enabled ? 1 : 0, canonicalJsonStringify(nextConfig), now, id);
+      .run(title, prompt, cadence, enabled === undefined ? readNumber(row, "enabled") : enabled ? 1 : 0, JSON.stringify(nextConfig), now, id);
     return { task: taskProto(taskFromRow(readTask(store, id))) };
   });
 }
@@ -358,7 +358,7 @@ function runTask(store: NodeHostStore, id: string, automatic: boolean, requested
       store.appendEvent("session.created", sessionId, { projectRoot, title, isolated: false });
       const meta: Record<string, unknown> = {};
       for (const key of ["providerId", "modelId", "thinkingLevel"] as const) if (typeof config[key] === "string") meta[key] = config[key];
-      if (Object.keys(meta).length) store.db.prepare("INSERT INTO kv(ns, key, value_json, updated_at) VALUES ('session_meta', ?, ?, ?)").run(sessionId, canonicalJsonStringify(meta), now);
+      if (Object.keys(meta).length) store.db.prepare("INSERT INTO kv(ns, key, value_json, updated_at) VALUES ('session_meta', ?, ?, ?)").run(sessionId, JSON.stringify(meta), now);
     }
     if (automatic) {
       config.nextRunAt = nextOccurrence(normalizeSchedule(config.schedule), readString(row, "cadence"), now);
@@ -491,7 +491,7 @@ function importTasks(store: NodeHostStore, raw: unknown): number {
       const mode = stringValue(task.mode) ?? stringValue(task.operatingMode);
       config.mode = mode && MODES.has(mode) ? mode : MODES.has(String(config.mode)) ? config.mode : "agent";
       const title = typeof task.title === "string" ? task.title : "Scheduled task";
-      const result = store.db.prepare("INSERT OR IGNORE INTO scheduled_tasks (id, title, prompt, cadence, enabled, config_json, last_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(task.id, title, task.prompt, normalizeCadence(task.cadence), task.enabled === false ? 0 : 1, canonicalJsonStringify(config), last, created, updated);
+      const result = store.db.prepare("INSERT OR IGNORE INTO scheduled_tasks (id, title, prompt, cadence, enabled, config_json, last_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(task.id, title, task.prompt, normalizeCadence(task.cadence), task.enabled === false ? 0 : 1, JSON.stringify(config), last, created, updated);
       imported += Number(result.changes);
     }
     return imported;

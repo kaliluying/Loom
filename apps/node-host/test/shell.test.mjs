@@ -234,3 +234,110 @@ test("cancelling Bash kills the process group and same-key retry does not rerun 
   await delay(180);
   assert.equal(readFileSync(marker, "utf8"), first);
 });
+
+test("Bash defaults to non-login bash -c and supports explicit loginShell opt-in", async (t) => {
+  if (process.platform === "win32") return;
+  const fixture = await startFixture(t);
+  await grantShell(fixture);
+
+  const nonLogin = await callRpc(fixture.client, "ExecuteTool", executeRequest(fixture, {
+    toolCallId: "non-login-call",
+    idempotencyKey: "non-login-key",
+    argsJson: JSON.stringify({ command: "if shopt -q login_shell; then printf login; else printf nonlogin; fi", timeoutMs: 5_000 }),
+  }), fixture.metadata);
+  assert.equal(nonLogin.status, "succeeded");
+  assert.equal(nonLogin.content.map((c) => c.text).join(""), "nonlogin");
+
+  const optInLogin = await callRpc(fixture.client, "ExecuteTool", executeRequest(fixture, {
+    toolCallId: "login-opt-in-call",
+    idempotencyKey: "login-opt-in-key",
+    argsJson: JSON.stringify({ command: "if shopt -q login_shell; then printf login; else printf nonlogin; fi", timeoutMs: 5_000, loginShell: true }),
+  }), fixture.metadata);
+  assert.equal(optInLogin.status, "succeeded");
+  assert.equal(optInLogin.content.map((c) => c.text).join(""), "login");
+});
+
+test("Bash spills large output to a Host-managed Artifact, keeps idempotency compact, replays identically, and rejects conflicts", async (t) => {
+  const fixture = await startFixture(t);
+  await grantShell(fixture);
+  const { DatabaseSync } = await import("node:sqlite");
+  const { createHash } = await import("node:crypto");
+
+  const largePayloadLen = 40 * 1024;
+  const request = executeRequest(fixture, {
+    toolCallId: "large-shell-call",
+    idempotencyKey: "large-shell-key",
+    argsJson: JSON.stringify({ command: `printf '%0${largePayloadLen}d' 0; printf 'err-tail' >&2`, timeoutMs: 5_000 }),
+  });
+
+  const first = await callRpc(fixture.client, "ExecuteTool", request, fixture.metadata);
+  assert.equal(first.status, "succeeded");
+  assert.equal(first.truncated, false);
+  assert.ok(first.artifact && first.artifact.id, "expected Artifact reference on large shell output");
+  assert.equal(first.artifact.sessionId, fixture.session.id);
+  assert.ok(first.artifact.size > largePayloadLen);
+  assert.match(first.artifact.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(first.content.filter((c) => c.kind === "stdout").map((c) => c.text).join("").length, largePayloadLen);
+  assert.ok(first.content.some((c) => c.kind === "stderr" && c.text === "err-tail"));
+
+  // Check idempotency row is compact (does not embed the 40 KiB raw output)
+  const db = new DatabaseSync(fixture.host.dbPath);
+  const idemRow = db
+    .prepare("SELECT result_json FROM idempotency WHERE session_id = ? AND idempotency_key = ?")
+    .get(fixture.session.id, "large-shell-key");
+  const artifactRow = db
+    .prepare("SELECT id, session_id, size, sha256, media_type FROM artifacts WHERE id = ?")
+    .get(first.artifact.id);
+  db.close();
+
+  assert.ok(idemRow && typeof idemRow.result_json === "string");
+  assert.ok(
+    Buffer.byteLength(idemRow.result_json, "utf8") < 12 * 1024,
+    `expected compact idempotency.result_json, got ${Buffer.byteLength(idemRow.result_json, "utf8")} bytes`,
+  );
+  const stored = JSON.parse(idemRow.result_json);
+  assert.equal(stored.outputSpilled, true);
+  assert.equal(stored.artifact.id, first.artifact.id);
+  assert.equal(stored.artifact.sha256, first.artifact.sha256);
+  assert.equal(stored.artifact.size, first.artifact.size);
+  assert.equal(stored.resultHash, first.resultHash);
+  assert.ok(artifactRow && artifactRow.id === first.artifact.id);
+
+  // Verify ReadArtifact returns bytes matching SHA-256 and size
+  const chunk = await callRpc(fixture.client, "ReadArtifact", {
+    sessionId: fixture.session.id,
+    artifactId: first.artifact.id,
+    offset: 0,
+    length: 65_536,
+  }, fixture.metadata);
+  assert.equal(chunk.eof, true);
+  assert.equal(chunk.data.length, first.artifact.size);
+  assert.equal(createHash("sha256").update(chunk.data).digest("hex"), first.artifact.sha256);
+
+  // Identical idempotent replay returns full compatible result and same Artifact ref
+  const replay = await callRpc(fixture.client, "ExecuteTool", request, fixture.metadata);
+  assert.deepEqual(replay, first);
+
+  // Conflicting payload under the same idempotency key is rejected per ADR 0343
+  await assert.rejects(
+    callRpc(fixture.client, "ExecuteTool", executeRequest(fixture, {
+      toolCallId: "large-shell-call",
+      idempotencyKey: "large-shell-key",
+      argsJson: JSON.stringify({ command: "printf different", timeoutMs: 5_000 }),
+    }), fixture.metadata),
+    (error) => error.code === grpc.status.ALREADY_EXISTS && /IDEMPOTENCY_CONFLICT/.test(error.details),
+  );
+});
+
+test("Bash keeps small outputs inline without creating an Artifact", async (t) => {
+  const fixture = await startFixture(t);
+  await grantShell(fixture);
+  const result = await callRpc(fixture.client, "ExecuteTool", executeRequest(fixture, {
+    toolCallId: "small-shell-call",
+    idempotencyKey: "small-shell-key",
+    argsJson: JSON.stringify({ command: "printf small-ok", timeoutMs: 5_000 }),
+  }), fixture.metadata);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.artifact, null);
+  assert.equal(result.content.map((c) => c.text).join(""), "small-ok");
+});

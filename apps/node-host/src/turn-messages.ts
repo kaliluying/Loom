@@ -1,7 +1,11 @@
+import {
+  externalizeMessageCas,
+  readHydratedMessageRow,
+  syncTurnMessageFts,
+} from "./cas.js";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import {
   clonePlainRecord,
-  compactJsonStringify,
   type JsonRecord,
   parseStoredJsonObject,
 } from "./json.js";
@@ -81,17 +85,28 @@ export function findSessionMessageRow(
   sessionId: string,
   messageId: string,
 ): { turnId: string; sequence: number; status: string | null } | null {
-  const row = store.queryOne(
-    `SELECT tm.turn_id AS turn_id, tm.sequence AS sequence, tm.message_json AS message_json
-     FROM turn_messages tm
-     JOIN turns t ON t.id = tm.turn_id
-     WHERE t.session_id = ?
-       AND (tm.message_id = ? OR (tm.message_id IS NULL AND json_extract(tm.message_json, '$.id') = ?))
-     LIMIT 1`,
-    sessionId,
-    messageId,
-    messageId,
-  );
+  const row =
+    store.queryOne(
+      `SELECT tm.turn_id AS turn_id, tm.sequence AS sequence, tm.message_json AS message_json
+       FROM turn_messages tm
+       JOIN turns t ON t.id = tm.turn_id
+       WHERE t.session_id = ?
+         AND tm.message_id = ?
+       LIMIT 1`,
+      sessionId,
+      messageId,
+    ) ??
+    store.queryOne(
+      `SELECT tm.turn_id AS turn_id, tm.sequence AS sequence, tm.message_json AS message_json
+       FROM turn_messages tm
+       JOIN turns t ON t.id = tm.turn_id
+       WHERE t.session_id = ?
+         AND tm.message_id IS NULL
+         AND json_extract(tm.message_json, '$.id') = ?
+       LIMIT 1`,
+      sessionId,
+      messageId,
+    );
   if (!row) return null;
   const parsed = parseStoredJsonObject(readString(row, "message_json"));
   const statusValue = parsed ? readOwnField(parsed, "status") : undefined;
@@ -122,6 +137,23 @@ export function clearInflightIfMessage(
   }
 }
 
+/** Read all canonical persisted messages for `turnId` with CAS fields hydrated. */
+export function readTurnMessagesHydrated(
+  store: NodeHostStore,
+  turnId: string,
+): JsonRecord[] {
+  const rows = store.queryAll(
+    "SELECT message_json FROM turn_messages WHERE turn_id = ? ORDER BY sequence ASC",
+    turnId,
+  );
+  const out: JsonRecord[] = [];
+  for (const row of rows) {
+    const hydrated = readHydratedMessageRow(store, row);
+    if (hydrated) out.push(hydrated);
+  }
+  return out;
+}
+
 /**
  * Insert or promote (`streaming` -> non-`streaming`) a turn message row.
  * Returns `true` if a new row was inserted, `false` if the message ID already existed.
@@ -132,29 +164,44 @@ export function upsertTurnMessage(
   message: JsonRecord,
 ): boolean {
   const messageId = typeof message.id === "string" ? message.id : "";
-  const messageJson = compactJsonStringify(message);
+  const storedMessage = externalizeMessageCas(store, message);
+  const messageJson = JSON.stringify(storedMessage);
   const searchText = computeMessageSearchText(message);
-  const existing = store.queryOne(
-    `SELECT sequence, message_json
-     FROM turn_messages
-     WHERE turn_id = ?
-       AND (message_id = ? OR (message_id IS NULL AND json_extract(message_json, '$.id') = ?))
-     LIMIT 1`,
-    turnId,
-    messageId,
-    messageId,
-  );
+  const existing =
+    store.queryOne(
+      `SELECT rowid, sequence, message_json
+       FROM turn_messages
+       WHERE turn_id = ?
+         AND message_id = ?
+       LIMIT 1`,
+      turnId,
+      messageId,
+    ) ??
+    store.queryOne(
+      `SELECT rowid, sequence, message_json
+       FROM turn_messages
+       WHERE turn_id = ?
+         AND message_id IS NULL
+         AND json_extract(message_json, '$.id') = ?
+       LIMIT 1`,
+      turnId,
+      messageId,
+    );
   if (existing) {
     const previous = parseStoredJsonObject(readString(existing, "message_json"));
     const prevStatus = previous ? readOwnField(previous, "status") : undefined;
     if (prevStatus === "streaming" && message.status !== "streaming") {
-      store.db
-        .prepare(
+      store
+        .prepareCached(
           `UPDATE turn_messages
-           SET message_json = ?, search_text = ?, message_id = ?
+           SET message_json = ?, search_text = '', message_id = ?
            WHERE turn_id = ? AND sequence = ?`,
         )
-        .run(messageJson, searchText, messageId, turnId, readNumber(existing, "sequence"));
+        .run(messageJson, messageId, turnId, readNumber(existing, "sequence"));
+      const existingRowid = existing.rowid;
+      if (typeof existingRowid === "number" || typeof existingRowid === "bigint") {
+        syncTurnMessageFts(store, existingRowid, searchText);
+      }
     }
     return false;
   }
@@ -164,12 +211,20 @@ export function upsertTurnMessage(
     turnId,
   );
   const nextSeq = nextSeqRow ? readNumber(nextSeqRow, "next_seq") : 0;
-  store.db
-    .prepare(
-      `INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id)
-       VALUES (?, ?, ?, ?, ?)`,
+  const turnRow = store.queryOne("SELECT session_id FROM turns WHERE id = ?", turnId);
+  const sessionId = turnRow ? readString(turnRow, "session_id") : "";
+  const nextSessionSeqRow = store.queryOne(
+    "SELECT COALESCE(MAX(session_seq), -1) + 1 AS next_seq FROM turn_messages WHERE session_id = ?",
+    sessionId,
+  );
+  const nextSessionSeq = nextSessionSeqRow ? readNumber(nextSessionSeqRow, "next_seq") : 0;
+  const outcome = store
+    .prepareCached(
+      `INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id, session_id, session_seq)
+       VALUES (?, ?, ?, '', ?, ?, ?)`,
     )
-    .run(turnId, nextSeq, messageJson, searchText, messageId);
+    .run(turnId, nextSeq, messageJson, messageId, sessionId, nextSessionSeq);
+  syncTurnMessageFts(store, outcome.lastInsertRowid, searchText);
   return true;
 }
 
@@ -264,13 +319,13 @@ export function saveInflightMessage(
     }
 
     const now = store.nowMs();
-    const checkpoint = compactJsonStringify({
+    const checkpoint = JSON.stringify({
       turnId: trimmedTurnId,
       message: validated,
       savedAt: now,
     });
-    store.db
-      .prepare(
+    store
+      .prepareCached(
         `INSERT INTO kv(ns, key, value_json, updated_at)
          VALUES ('session_inflight', ?, ?, ?)
          ON CONFLICT(ns, key) DO UPDATE SET

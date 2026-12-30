@@ -168,7 +168,7 @@ export function configureSession(
            value_json = excluded.value_json,
            updated_at = excluded.updated_at`,
       )
-      .run(sessionId, compactJsonStringify(meta), now);
+      .run(sessionId, JSON.stringify(meta), now);
 
     return {
       ...meta,
@@ -292,8 +292,8 @@ export function endTurnCompatLocked(
       )
       .run(
         status,
-        compactJsonStringify(result),
-        mergedUsage !== null ? compactJsonStringify(mergedUsage) : null,
+        JSON.stringify(result),
+        mergedUsage !== null ? JSON.stringify(mergedUsage) : null,
         errorCode,
         now,
         turnId,
@@ -305,7 +305,7 @@ export function endTurnCompatLocked(
           `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
            ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
         )
-        .run(turnId, compactJsonStringify(mergedUsage));
+        .run(turnId, JSON.stringify(mergedUsage));
     }
 
     if (status === "aborted") {
@@ -334,7 +334,7 @@ export function endTurnCompatLocked(
     result.eventRevision = eventRevision;
     store.db
       .prepare("UPDATE turns SET result_json = ? WHERE id = ?")
-      .run(compactJsonStringify(result), turnId);
+      .run(JSON.stringify(result), turnId);
 
     if (createNotification && (status === "completed" || status === "error")) {
       const storedNotification: JsonRecord = {
@@ -346,7 +346,7 @@ export function endTurnCompatLocked(
           `INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
            ON CONFLICT(turn_id) DO NOTHING`,
         )
-        .run(turnId, compactJsonStringify(storedNotification));
+        .run(turnId, JSON.stringify(storedNotification));
       if (Number(insertInfo.changes) > 0) {
         const sessionRow = store.queryOne(
           "SELECT title FROM sessions WHERE id = ?",

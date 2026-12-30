@@ -1,5 +1,9 @@
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import {
+  HOST_CONTROL_DESCRIPTOR_JSON,
+  HOST_CONTROL_SERVICE_NAME,
+} from "@loom/host-protocol/descriptor";
 import { DEFAULT_HOST_CONTROL_MODULES } from "./default-modules.js";
 import {
   FailedPreconditionError,
@@ -8,7 +12,8 @@ import {
   ResourceExhaustedError,
   toGrpcServiceError,
 } from "./errors.js";
-import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import { DEFAULT_SUBSCRIBER_QUEUE_CAPACITY } from "./event-ring.js";
+import { parseStrictJson } from "./json.js";
 import {
   isPlainRecord,
   readBooleanField,
@@ -39,11 +44,11 @@ export const HOST_VERSION = "node-host-0.1";
 
 const SERVER_PRINCIPAL = "node-host";
 const MAX_RECEIVE_MESSAGE_LENGTH = 16 * 1024 * 1024;
-const MAX_SUBSCRIPTIONS = 16;
-const MAX_SESSION_SUBSCRIPTIONS = 4;
+const EVENT_STREAM_BATCH = 128;
 const EVENT_WRITE_TIMEOUT_MS = 1_000;
-const FALLBACK_POLL_INTERVAL_MS = 1_000;
 const MAX_DESKTOP_METHOD_LENGTH = 128;
+export const DEFAULT_MAX_SUBSCRIPTIONS = 256;
+export const DEFAULT_MAX_SESSION_SUBSCRIPTIONS = 64;
 
 const HOST_CAPABILITIES = [
   "sessions",
@@ -56,28 +61,56 @@ const HOST_CAPABILITIES = [
 export type HostControlServerOptions = {
   socketPath: string;
   authToken: string;
-  protoPath: string;
+  protoPath?: string;
   store: NodeHostStore;
   modules?: HostControlModule[];
+  maxSubscriptions?: number;
+  maxSessionSubscriptions?: number;
 };
 
 export type RunningGrpcServer = {
   stop: () => Promise<void>;
 };
 
-function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
-  const packageDefinition = protoLoader.loadSync(protoPath, {
-    keepCase: false,
-    longs: Number,
-    enums: String,
-    defaults: true,
-    oneofs: true,
-  });
-  const entry = packageDefinition["agent_host.v1.HostControl"];
+let cachedHostControlService: grpc.ServiceDefinition | null = null;
+
+function loadHostControlService(): grpc.ServiceDefinition {
+  if (cachedHostControlService) return cachedHostControlService;
+  const packageDefinition = protoLoader.fromJSON(
+    HOST_CONTROL_DESCRIPTOR_JSON,
+    {
+      keepCase: false,
+      longs: Number,
+      enums: String,
+      defaults: true,
+      oneofs: true,
+    },
+  );
+  const entry = packageDefinition[HOST_CONTROL_SERVICE_NAME];
   if (!entry || "format" in entry) {
-    throw new Error(`Could not load agent_host.v1.HostControl from ${protoPath}`);
+    throw new Error(`Could not load ${HOST_CONTROL_SERVICE_NAME} from precompiled descriptor`);
   }
+  cachedHostControlService = entry;
   return entry;
+}
+
+function readInitialRevision(request: unknown, metadata: grpc.Metadata): number {
+  const requested = readOptionalNumberField(request, "afterRevision");
+  if (requested !== undefined && requested > 0) return requested;
+  const lastEventIdValues = metadata.get("last-event-id");
+  if (lastEventIdValues.length > 0 && typeof lastEventIdValues[0] === "string") {
+    const raw = lastEventIdValues[0].trim();
+    if (/^\d+$/.test(raw)) {
+      const parsed = Number(raw);
+      if (Number.isSafeInteger(parsed)) return parsed;
+    }
+    throw new InvalidArgumentError("event revision is outside the available history");
+  }
+  return requested ?? 0;
+}
+
+function encodeControlPlaneJson(value: unknown): string {
+  return value === undefined ? "null" : JSON.stringify(value);
 }
 
 /**
@@ -86,24 +119,42 @@ function loadHostControlService(protoPath: string): grpc.ServiceDefinition {
 export async function createHostControlGrpcServer(
   options: HostControlServerOptions,
 ): Promise<RunningGrpcServer> {
-  const service = loadHostControlService(options.protoPath);
+  const service = loadHostControlService();
   const server = new grpc.Server({
     "grpc.max_receive_message_length": MAX_RECEIVE_MESSAGE_LENGTH,
   });
 
   const activeStreamAborters = new Set<() => void>();
-  const subscriptionCounts = new Map<string, number>();
+  const maxSubscriptions = Math.max(
+    1,
+    Math.floor(options.maxSubscriptions ?? DEFAULT_MAX_SUBSCRIPTIONS),
+  );
+  const maxSessionSubscriptions = Math.max(
+    1,
+    Math.floor(options.maxSessionSubscriptions ?? DEFAULT_MAX_SESSION_SUBSCRIPTIONS),
+  );
   let totalSubscriptions = 0;
+  const sessionSubscriptionCounts = new Map<string, number>();
+
+  const releaseSubscriptionSlot = (sessionId: string) => {
+    totalSubscriptions = Math.max(0, totalSubscriptions - 1);
+    const current = sessionSubscriptionCounts.get(sessionId) ?? 0;
+    if (current <= 1) {
+      sessionSubscriptionCounts.delete(sessionId);
+    } else {
+      sessionSubscriptionCounts.set(sessionId, current - 1);
+    }
+  };
 
   const subscribeEventsHandler = (
     call: grpc.ServerWritableStream<unknown, unknown>,
   ): void => {
     void (async () => {
       const sessionId = readStringField(call.request, "sessionId");
-      let revision = readNumberField(call.request, "afterRevision", 0);
-
+      let revision: number;
       let initialEvents: StoredHostEvent[];
       try {
+        revision = readInitialRevision(call.request, call.metadata);
         initialEvents = options.store.readEventsAfter(sessionId, revision, (id) =>
           ensureActiveSession(options.store, id),
         );
@@ -112,35 +163,38 @@ export async function createHostControlGrpcServer(
         return;
       }
 
-      const sessionCount = subscriptionCounts.get(sessionId) ?? 0;
-      if (totalSubscriptions >= MAX_SUBSCRIPTIONS || sessionCount >= MAX_SESSION_SUBSCRIPTIONS) {
+      const currentSessionCount = sessionSubscriptionCounts.get(sessionId) ?? 0;
+      if (
+        totalSubscriptions >= maxSubscriptions ||
+        currentSessionCount >= maxSessionSubscriptions
+      ) {
         call.emit(
           "error",
-          toGrpcServiceError(new ResourceExhaustedError("subscription admission limit")),
+          toGrpcServiceError(
+            new ResourceExhaustedError(
+              "too many concurrent event subscriptions; retry after closing an existing stream",
+            ),
+          ),
         );
         return;
       }
-
       totalSubscriptions += 1;
-      subscriptionCounts.set(sessionId, sessionCount + 1);
+      sessionSubscriptionCounts.set(sessionId, currentSessionCount + 1);
+
+      // Register synchronously right after readEventsAfter so no commit can slip between catch-up and push.
+      const subscription = options.store.openEventSubscription(sessionId, {
+        maxQueueSize: DEFAULT_SUBSCRIBER_QUEUE_CAPACITY,
+      });
 
       let closed = false;
-      let wakeResolve: (() => void) | null = null;
       const writeAborters = new Set<() => void>();
-      const wakeUp = () => {
-        if (wakeResolve) {
-          const resolve = wakeResolve;
-          wakeResolve = null;
-          resolve();
-        }
-      };
-      const unsubscribeStore = options.store.subscribeSessionEvents(sessionId, wakeUp);
       const abortStream = () => {
+        if (closed) return;
         closed = true;
         for (const cancelWrite of [...writeAborters]) {
           cancelWrite();
         }
-        wakeUp();
+        subscription.close();
       };
       const registerWriteAbort = (abortFn: () => void) => {
         writeAborters.add(abortFn);
@@ -151,55 +205,61 @@ export async function createHostControlGrpcServer(
       call.once("close", abortStream);
       call.once("error", abortStream);
 
-      const waitNextSignal = (): Promise<void> =>
-        new Promise<void>((resolveWait) => {
-          if (closed || call.cancelled) {
-            resolveWait();
-            return;
-          }
-          const timer = setTimeout(() => {
-            if (wakeResolve === finish) wakeResolve = null;
-            resolveWait();
-          }, FALLBACK_POLL_INTERVAL_MS);
-          const finish = () => {
-            clearTimeout(timer);
-            resolveWait();
-          };
-          wakeResolve = finish;
-        });
+      const writeEvent = async (event: StoredHostEvent): Promise<void> => {
+        if (event.revision <= revision || closed || call.cancelled) return;
+        await writeStreamChunkWithTimeout(
+          call,
+          event,
+          EVENT_WRITE_TIMEOUT_MS,
+          registerWriteAbort,
+          "subscription write timed out; recover with GetSnapshot pagination",
+          "event stream cancelled",
+        );
+        revision = event.revision;
+      };
 
       try {
         const initialMeta = new grpc.Metadata();
         initialMeta.add("subscription-admitted", "1");
         call.sendMetadata(initialMeta);
 
-        let batch = initialEvents;
-        while (!closed && !call.cancelled) {
-          for (const event of batch) {
+        let catchup = initialEvents;
+        while (!closed && !call.cancelled && catchup.length > 0) {
+          for (const event of catchup) {
+            await writeEvent(event);
             if (closed || call.cancelled) break;
-            await writeStreamChunkWithTimeout(
-              call,
-              event,
-              EVENT_WRITE_TIMEOUT_MS,
-              registerWriteAbort,
-              "subscription write timed out; recover with GetSnapshot pagination",
-              "event stream cancelled",
-            );
-            revision = event.revision;
           }
-          if (closed || call.cancelled) break;
-
-          batch = options.store.readEventsAfter(sessionId, revision, (id) =>
+          if (closed || call.cancelled || catchup.length < EVENT_STREAM_BATCH) break;
+          catchup = options.store.readEventsAfter(sessionId, revision, (id) =>
             ensureActiveSession(options.store, id),
           );
-          if (batch.length > 0) continue;
+        }
 
-          await waitNextSignal();
-          if (closed || call.cancelled) break;
+        while (!closed && !call.cancelled) {
+          if (subscription.isOverflowed()) {
+            for (const event of subscription.drainCritical()) {
+              await writeEvent(event);
+              if (closed || call.cancelled) break;
+            }
+            if (!closed && !call.cancelled) {
+              throw new ResourceExhaustedError(
+                "subscription fell behind; recover with GetSnapshot pagination",
+              );
+            }
+            break;
+          }
 
-          batch = options.store.readEventsAfter(sessionId, revision, (id) =>
-            ensureActiveSession(options.store, id),
-          );
+          const pushed = subscription.drain();
+          if (pushed.length > 0) {
+            for (const event of pushed) {
+              await writeEvent(event);
+              if (closed || call.cancelled) break;
+            }
+            continue;
+          }
+
+          const available = await subscription.waitForEvent();
+          if (!available || closed || call.cancelled) break;
         }
         if (!call.cancelled && !call.destroyed) {
           call.end();
@@ -211,14 +271,11 @@ export async function createHostControlGrpcServer(
       } finally {
         closed = true;
         activeStreamAborters.delete(abortStream);
-        unsubscribeStore();
-        totalSubscriptions = Math.max(0, totalSubscriptions - 1);
-        const remaining = (subscriptionCounts.get(sessionId) ?? 1) - 1;
-        if (remaining > 0) {
-          subscriptionCounts.set(sessionId, remaining);
-        } else {
-          subscriptionCounts.delete(sessionId);
-        }
+        call.off("cancelled", abortStream);
+        call.off("close", abortStream);
+        call.off("error", abortStream);
+        subscription.close();
+        releaseSubscriptionSlot(sessionId);
       }
     })();
   };
@@ -334,11 +391,11 @@ export async function createHostControlGrpcServer(
     const outcome = registry.dispatchDesktopMethod(method, parsed, context);
     if (isPromiseLike(outcome)) {
       return Promise.resolve(outcome).then((resolved) => ({
-        resultJson: canonicalJsonStringify(resolved),
+        resultJson: encodeControlPlaneJson(resolved),
       }));
     }
     return {
-      resultJson: canonicalJsonStringify(outcome),
+      resultJson: encodeControlPlaneJson(outcome),
     };
   });
 

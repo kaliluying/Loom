@@ -1,21 +1,27 @@
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import {
   AlreadyExistsError,
   InvalidArgumentError,
   ResourceExhaustedError,
 } from "./errors.js";
+import {
+  HostEventBus,
+  type EventPushSubscription,
+  type EventSubscriptionOptions,
+} from "./event-ring.js";
 import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
-import { expandTilde, migrateDatabaseToV22, sweepOrphanedArtifacts } from "./migrations.js";
+import { expandTilde, migrateDatabaseToV23, sweepOrphanedArtifacts } from "./migrations.js";
 import { recoverPlanApprovals } from "./plan-state.js";
 import { initializeFreshV22Schema, validateDatabaseSchema } from "./schema.js";
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 const MAX_PENDING_EVENTS = 512;
 const EVENT_STREAM_BATCH = 128;
+const MAX_CACHED_STATEMENTS = 256;
 
 export type DbRow = Record<string, unknown>;
 
@@ -41,15 +47,6 @@ const TERMINAL_EVENT_TYPES = new Set([
 
 function isTerminalEventType(eventType: string): boolean {
   return TERMINAL_EVENT_TYPES.has(eventType) || eventType.endsWith("succeeded");
-}
-
-function toPlainRow(raw: unknown): DbRow {
-  if (!raw || typeof raw !== "object") return {};
-  const result: DbRow = {};
-  for (const key of Object.keys(raw)) {
-    result[key] = Object.getOwnPropertyDescriptor(raw, key)?.value;
-  }
-  return result;
 }
 
 export function readString(row: DbRow, key: string, fallback = ""): string {
@@ -78,9 +75,13 @@ export function readNullableNumber(row: DbRow, key: string): number | null {
 export class NodeHostStore {
   readonly dbPath: string;
   readonly db: DatabaseSync;
-  private readonly sessionListeners = new Map<string, Set<() => void>>();
+  private readonly eventBus = new HostEventBus(MAX_PENDING_EVENTS);
   private readonly closeHooks = new Set<() => void | Promise<void>>();
-  private pendingNotifies: Set<string> | null = null;
+  private readonly statementCache = new Map<string, StatementSync>();
+  private pendingEvents: StoredHostEvent[] | null = null;
+  private pendingRevision: number | null = null;
+  private latestRevision = 0;
+  private lastDataVersion = 0;
   private closed = false;
 
   constructor(dbPath: string) {
@@ -103,12 +104,14 @@ export class NodeHostStore {
       if (check.needsInit) {
         initializeFreshV22Schema(db);
       } else if (check.needsMigration) {
-        migrateDatabaseToV22(db, check.version);
+        migrateDatabaseToV23(db, check.version);
       }
       sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;
       this.recoverRunningTurns();
       recoverPlanApprovals(this);
+      this.latestRevision = this.readMaxRevisionFromDb();
+      this.lastDataVersion = this.readDataVersion();
       initialized = true;
     } finally {
       if (!initialized) {
@@ -144,48 +147,48 @@ export class NodeHostStore {
   }
 
   subscribeSessionEvents(sessionId: string, listener: () => void): () => void {
-    let listeners = this.sessionListeners.get(sessionId);
-    if (!listeners) {
-      listeners = new Set();
-      this.sessionListeners.set(sessionId, listeners);
-    }
-    listeners.add(listener);
-    return () => {
-      const current = this.sessionListeners.get(sessionId);
-      if (!current) return;
-      current.delete(listener);
-      if (current.size === 0) {
-        this.sessionListeners.delete(sessionId);
-      }
-    };
+    return this.eventBus.subscribeWake(sessionId, listener);
   }
 
-  private emitSessionNotifies(sessionIds: Iterable<string>): void {
-    for (const sessionId of sessionIds) {
-      const listeners = this.sessionListeners.get(sessionId);
-      if (!listeners) continue;
-      for (const listener of [...listeners]) {
-        listener();
-      }
-    }
+  openEventSubscription(
+    sessionId: string,
+    options: EventSubscriptionOptions = {},
+  ): EventPushSubscription {
+    return this.eventBus.openSubscription(sessionId, options);
+  }
+
+  eventListenerCount(sessionId?: string): number {
+    return this.eventBus.listenerCount(sessionId);
+  }
+
+  recentBufferedEvents(sessionId: string): StoredHostEvent[] {
+    return this.eventBus.recentEvents(sessionId);
   }
 
   withImmediateTransaction<T>(fn: () => T): T {
-    this.pendingNotifies = new Set<string>();
+    this.pendingEvents = [];
+    this.pendingRevision = null;
     this.db.exec("BEGIN IMMEDIATE");
     let committed = false;
     try {
       const result = fn();
       this.db.exec("COMMIT");
       committed = true;
-      const toNotify = [...this.pendingNotifies];
-      this.pendingNotifies = null;
-      this.emitSessionNotifies(toNotify);
+      if (this.pendingRevision !== null && this.pendingRevision > this.latestRevision) {
+        this.latestRevision = this.pendingRevision;
+      }
+      this.pendingRevision = null;
+      const committedEvents = this.pendingEvents;
+      this.pendingEvents = null;
+      if (committedEvents.length > 0) {
+        this.eventBus.publish(committedEvents);
+      }
       return result;
     } finally {
-      const orphanedNotifies = this.pendingNotifies;
-      this.pendingNotifies = null;
-      if (!committed && orphanedNotifies) {
+      const orphanedEvents = this.pendingEvents;
+      this.pendingEvents = null;
+      this.pendingRevision = null;
+      if (!committed && orphanedEvents) {
         try {
           this.db.exec("ROLLBACK");
         } catch {
@@ -211,13 +214,53 @@ export class NodeHostStore {
     }
   }
 
+  private closeStatement(statement: StatementSync): void {
+    const closable = statement as StatementSync & { close?: () => void };
+    if (typeof closable.close !== "function") return;
+    try {
+      closable.close();
+    } catch {
+      // Ignore already-finalized statements during eviction or shutdown.
+    }
+  }
+
+  private clearStatementCache(): void {
+    for (const statement of this.statementCache.values()) {
+      this.closeStatement(statement);
+    }
+    this.statementCache.clear();
+  }
+
+  /** Return a cached prepared statement using a bounded LRU cache. */
+  prepareCached(sql: string): StatementSync {
+    const cached = this.statementCache.get(sql);
+    if (cached) {
+      this.statementCache.delete(sql);
+      this.statementCache.set(sql, cached);
+      return cached;
+    }
+    const statement = this.db.prepare(sql);
+    if (this.statementCache.size >= MAX_CACHED_STATEMENTS) {
+      const oldestKey = this.statementCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const evicted = this.statementCache.get(oldestKey);
+        this.statementCache.delete(oldestKey);
+        if (evicted) {
+          this.closeStatement(evicted);
+        }
+      }
+    }
+    this.statementCache.set(sql, statement);
+    return statement;
+  }
+
   queryOne(sql: string, ...params: SQLInputValue[]): DbRow | null {
-    const row = this.db.prepare(sql).get(...params);
-    return row ? toPlainRow(row) : null;
+    const row = this.prepareCached(sql).get(...params);
+    return row ? (row as DbRow) : null;
   }
 
   queryAll(sql: string, ...params: SQLInputValue[]): DbRow[] {
-    return this.db.prepare(sql).all(...params).map((row) => toPlainRow(row));
+    return this.prepareCached(sql).all(...params) as DbRow[];
   }
 
   commandRequestHash(idempotencyKey: string, request: Record<string, unknown>): string {
@@ -246,7 +289,7 @@ export class NodeHostStore {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
-    return toPlainRow(parsed);
+    return parsed as DbRow;
   }
 
   writeIdempotentResult(
@@ -256,32 +299,63 @@ export class NodeHostStore {
     sessionId = "",
   ): void {
     if (!idempotencyKey) return;
-    this.db
-      .prepare(
-        "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
-      )
-      .run(sessionId, idempotencyKey, requestHash, canonicalJsonStringify(result));
+    this.prepareCached(
+      "INSERT INTO idempotency(session_id, idempotency_key, request_hash, result_json) VALUES (?, ?, ?, ?)",
+    ).run(sessionId, idempotencyKey, requestHash, JSON.stringify(result));
+  }
+
+  private readDataVersion(): number {
+    const row = this.prepareCached("PRAGMA data_version").get() as DbRow | undefined;
+    return row ? readNumber(row, "data_version", 0) : 0;
+  }
+
+  private readMaxRevisionFromDb(): number {
+    const row = this.queryOne("SELECT COALESCE(MAX(revision), 0) AS value FROM events");
+    return row ? readNumber(row, "value", 0) : 0;
+  }
+
+  /** Refresh the cached monotonic event revision from SQLite (used at snapshot/recovery boundaries). */
+  syncRevisionFromDb(): number {
+    const persisted = this.readMaxRevisionFromDb();
+    if (persisted > this.latestRevision) {
+      this.latestRevision = persisted;
+    }
+    this.lastDataVersion = this.readDataVersion();
+    return this.latestRevision;
   }
 
   appendEvent(eventType: string, sessionId: string, payload: Record<string, unknown>): number {
+    const eventId = this.generateId("evt");
     const payloadJson = eventPayloadJsonStringify(payload);
-    const terminal = isTerminalEventType(eventType) ? 1 : 0;
-    const outcome = this.db
-      .prepare(
-        "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(this.generateId("evt"), eventType, sessionId, payloadJson, terminal);
-    if (this.pendingNotifies) {
-      this.pendingNotifies.add(sessionId);
+    const terminal = isTerminalEventType(eventType);
+    const outcome = this.prepareCached(
+      "INSERT INTO events(event_id, type, session_id, payload_json, terminal) VALUES (?, ?, ?, ?, ?)",
+    ).run(eventId, eventType, sessionId, payloadJson, terminal ? 1 : 0);
+    const revision = Number(outcome.lastInsertRowid);
+    const storedEvent: StoredHostEvent = {
+      eventId,
+      revision,
+      type: eventType,
+      sessionId,
+      payloadJson,
+      terminal,
+    };
+    if (this.pendingEvents) {
+      this.pendingEvents.push(storedEvent);
+      if (this.pendingRevision === null || revision > this.pendingRevision) {
+        this.pendingRevision = revision;
+      }
     } else {
-      this.emitSessionNotifies([sessionId]);
+      if (revision > this.latestRevision) {
+        this.latestRevision = revision;
+      }
+      this.eventBus.publish([storedEvent]);
     }
-    return Number(outcome.lastInsertRowid);
+    return revision;
   }
 
   currentRevision(): number {
-    const row = this.queryOne("SELECT COALESCE(MAX(revision), 0) AS value FROM events");
-    return row ? readNumber(row, "value", 0) : 0;
+    return this.latestRevision;
   }
 
   readEventsAfter(
@@ -290,8 +364,15 @@ export class NodeHostStore {
     ensureSessionExists: (id: string) => void,
   ): StoredHostEvent[] {
     ensureSessionExists(sessionId);
-    const current = this.currentRevision();
-    if (!Number.isInteger(afterRevision) || afterRevision < 0 || afterRevision > current) {
+    if (!Number.isInteger(afterRevision) || afterRevision < 0) {
+      throw new InvalidArgumentError("event revision is outside the available history");
+    }
+    const dataVersion = this.readDataVersion();
+    if (dataVersion !== this.lastDataVersion) {
+      this.syncRevisionFromDb();
+    }
+    const current = this.latestRevision;
+    if (afterRevision > current) {
       throw new InvalidArgumentError("event revision is outside the available history");
     }
     if (afterRevision === current) {
@@ -397,7 +478,8 @@ export class NodeHostStore {
       }
     }
     this.closeHooks.clear();
-    this.sessionListeners.clear();
+    this.eventBus.clear();
+    this.clearStatementCache();
     this.db.close();
     if (errors.length > 0) throw errors[0];
   }
@@ -413,7 +495,8 @@ export class NodeHostStore {
       }
     }
     this.closeHooks.clear();
-    this.sessionListeners.clear();
+    this.eventBus.clear();
+    this.clearStatementCache();
     this.db.close();
   }
 }

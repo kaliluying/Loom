@@ -19,10 +19,18 @@ const mainSource = await readMainSource();
 const plansSource = await readMainModule("runtime/plans.ts");
 const shutdownModuleSource = await readMainModule("bootstrap/shutdown.ts");
 const mainIndexSource = await readMainModule("index.ts");
-const runtimeSource = await readFile(
-  new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
-  "utf8",
-);
+const runtimeSource = (
+  await Promise.all([
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime-tool-executor.ts", import.meta.url),
+      "utf8",
+    ),
+  ])
+).join("\n");
 const toolShapingSource = await readFile(
   new URL("../../../packages/agent-runtime/src/tool-call-shaping.ts", import.meta.url),
   "utf8",

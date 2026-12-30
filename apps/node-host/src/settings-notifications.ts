@@ -107,7 +107,7 @@ function updateKeyedObject(
     const row = store.queryOne("SELECT value_json FROM kv WHERE ns = ? AND key = ?", namespace, key);
     const parsed = row ? tryParseJson(readString(row, "value_json")) : undefined;
     const current = isPlainRecord(parsed) ? parsed : {};
-    const serialized = canonicalJsonStringify(mergePlainObjects(current, patch));
+    const serialized = JSON.stringify(mergePlainObjects(current, patch));
     store.db
       .prepare("INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)")
       .run(namespace, key, serialized, store.nowMs());
@@ -124,7 +124,7 @@ export function getSettings(store: NodeHostStore): { settingsJson: string } {
   );
   if (!row) return { settingsJson: "{}" };
   const parsed = tryParseJson(readString(row, "value_json"));
-  return { settingsJson: isPlainRecord(parsed) ? canonicalJsonStringify(parsed) : "{}" };
+  return { settingsJson: isPlainRecord(parsed) ? JSON.stringify(parsed) : "{}" };
 }
 
 /** Atomically validate and shallow-merge settings JSON into `kv('app', 'app')`. */
@@ -145,7 +145,7 @@ export function getState(store: NodeHostStore, namespace: string, key: string): 
   if (!row) return { found: false, valueJson: "" };
   const parsed = tryParseJson(readString(row, "value_json"));
   if (parsed === undefined) return { found: false, valueJson: "" };
-  return { found: true, valueJson: canonicalJsonStringify(parsed) };
+  return { found: true, valueJson: JSON.stringify(parsed) };
 }
 
 /** Write or atomically merge a scoped JSON state entry in `kv`. */
@@ -164,7 +164,7 @@ export function updateState(
       valueJson: updateKeyedObject(store, input.namespace, input.key, parsed),
     };
   }
-  const serialized = canonicalJsonStringify(parsed);
+  const serialized = JSON.stringify(parsed);
   store.withImmediateTransaction(() => {
     store.db
       .prepare("INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)")
