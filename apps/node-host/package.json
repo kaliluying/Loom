@@ -14,6 +14,10 @@
     "./cli": {
       "types": "./dist/cli.d.ts",
       "import": "./dist/cli.js"
+    },
+    "./ripgrep": {
+      "types": "./dist/ripgrep.d.ts",
+      "import": "./dist/ripgrep.js"
     }
   },
   "scripts": {
@@ -29,6 +33,7 @@
     "@loom/host-protocol": "workspace:*",
     "@loom/plugin-sdk": "workspace:*",
     "@loom/shared": "workspace:*",
+    "@vscode/ripgrep": "^1.18.0",
     "unzipper": "^0.12.5"
   },
   "devDependencies": {

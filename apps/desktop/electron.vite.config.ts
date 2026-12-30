@@ -65,6 +65,7 @@ export default defineConfig({
         // (D387); Electron main never calls it, and its transpiled dist
         // breaks the main bundle's esbuild transform.
         external: [
+          "@vscode/ripgrep",
           "original-fs",
           "jiti",
           "jiti/static",

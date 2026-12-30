@@ -7,7 +7,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import { NodeHostStore, beginTurn, createSession, startNodeHostServer } from "../dist/index.js";
+import { NodeHostStore, beginTurn, createSession, resolveRipgrepBinary, startNodeHostServer } from "../dist/index.js";
 import {
   executeWorkspaceSearch,
   invalidateWorkspaceSearchIndex,
@@ -664,6 +664,37 @@ test("workspace search streams beyond 128 KiB and keeps rg/fallback security par
     assert.deepEqual(normalize(rgGrep), expected);
     assert.deepEqual(normalize(fallbackGrep), expected);
     assert.deepEqual(normalize(missingRgGrep), expected);
+
+    // Bundled @vscode/ripgrep works end-to-end even with PATH cleared.
+    const previousPath = process.env.PATH;
+    const previousRgEnv = process.env.LOOM_RG_PATH;
+    try {
+      process.env.PATH = "";
+      delete process.env.LOOM_RG_PATH;
+      const bundled = resolveRipgrepBinary();
+      assert.equal(bundled.source, "bundled");
+      assert.ok(bundled.path);
+      const bundledGrep = await executeWorkspaceSearch(store, {
+        ...baseReq,
+        toolName: "Grep",
+        argsJson: JSON.stringify({ pattern: "BEYOND_128K_NEEDLE" }),
+      });
+      assert.deepEqual(normalize(bundledGrep), expected);
+
+      // Explicit LOOM_RG_PATH disable sentinel falls back cleanly to async Node traversal.
+      process.env.LOOM_RG_PATH = "";
+      const disabledGrep = await executeWorkspaceSearch(store, {
+        ...baseReq,
+        toolName: "Grep",
+        argsJson: JSON.stringify({ pattern: "BEYOND_128K_NEEDLE" }),
+      });
+      assert.deepEqual(normalize(disabledGrep), expected);
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+      if (previousRgEnv === undefined) delete process.env.LOOM_RG_PATH;
+      else process.env.LOOM_RG_PATH = previousRgEnv;
+    }
 
     // Sensitive path and symlink escape policy parity.
     assert.equal(isSensitivePath(join(workspace, ".env.production")), true);
