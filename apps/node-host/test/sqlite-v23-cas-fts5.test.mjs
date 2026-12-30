@@ -17,6 +17,7 @@ import {
   upsertTurnMessage,
 } from "../dist/index.js";
 import { deleteHistoryMessage, historyMessages } from "../dist/session-history.js";
+import { hydrateMessageCas, readSnapshotBytes } from "../dist/cas.js";
 import { querySessionTranscriptWindow } from "../dist/session-window.js";
 
 function withTempDir(prefix, fn) {
@@ -770,6 +771,83 @@ test("mid-migration failure rolls back cleanly without corrupting user_version",
       assert.equal(historyMessages(recovered, "sess-legacy").length, 4);
     } finally {
       recovered.close();
+    }
+  });
+});
+
+test("hydrateMessageCas and readSnapshotBytes throw explicitly when referenced CAS blob is missing", () => {
+  withTempDir("loom-v23-cas-missing-", (dir) => {
+    const dbPath = join(dir, "host.sqlite");
+    const store = new NodeHostStore(dbPath);
+    try {
+      const missingHash = "0".repeat(64);
+      assert.throws(
+        () =>
+          hydrateMessageCas(store, {
+            role: "tool",
+            toolResult: {
+              __loomCasRef: missingHash,
+              kind: "tool_result",
+              size: 2048,
+              encoding: "string",
+            },
+          }),
+        /Missing CAS blob/,
+      );
+      assert.throws(
+        () =>
+          readSnapshotBytes(store, {
+            content: Buffer.alloc(0),
+            sha256: missingHash,
+          }),
+        /Missing CAS blob/,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+test("querySessionTranscriptWindow around handles gaps in session_seq after deletions", () => {
+  withTempDir("loom-v23-around-gaps-", (dir) => {
+    const workspace = join(dir, "project");
+    mkdirSync(workspace);
+    const dbPath = join(dir, "host.sqlite");
+    const store = new NodeHostStore(dbPath);
+    try {
+      const sess = createSession(store, {
+        projectRoot: workspace,
+        title: "gaps",
+        idempotencyKey: "s-gaps",
+      });
+      const turn = beginTurn(store, {
+        sessionId: sess.id,
+        runtimeGeneration: 1,
+        owner: "agent-runtime",
+      });
+      for (let i = 0; i < 6; i += 1) {
+        appendMessage(
+          store,
+          sess.id,
+          { id: `m-${i}`, role: "user", content: `msg-${i}`, status: "complete" },
+          turn.turnId,
+        );
+      }
+      // Delete rows 1 and 2 to introduce a gap in session_seq (remaining: 0, 3, 4, 5).
+      deleteHistoryMessage(store, { sessionId: sess.id, messageId: "m-1" });
+      deleteHistoryMessage(store, { sessionId: sess.id, messageId: "m-2" });
+
+      const win = querySessionTranscriptWindow(store, sess.id, undefined, "m-4", 3);
+      assert.ok(win);
+      assert.equal(win.count, 4);
+      assert.equal(win.pivot, 2, "dense 0-based position of m-4 among [m-0, m-3, m-4, m-5]");
+      assert.equal(win.leftRows.length, 1);
+      assert.equal(win.rightRows.length, 1);
+      assert.equal(JSON.parse(win.leftRows[0].message_json).id, "m-3");
+      assert.equal(JSON.parse(win.focus.id ? JSON.stringify(win.focus) : "{}").id, "m-4");
+      assert.equal(JSON.parse(win.rightRows[0].message_json).id, "m-5");
+    } finally {
+      store.close();
     }
   });
 });

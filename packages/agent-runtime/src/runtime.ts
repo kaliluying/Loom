@@ -617,10 +617,12 @@ import {
   claimContextBudgetReminder as claimCompactionBudgetReminder,
   compactManually as runManualCompaction,
   contextBudget as computeContextBudget,
+  disposeSpeculativeCompaction,
   emitCompactionDiagnostic as sendCompactionDiagnostic,
   emitCompactionFailure as sendCompactionFailure,
   emitCompactionFailureDiagnostic as sendCompactionFailureDiagnostic,
   installCheckpoint as installCompactionCheckpoint,
+  invalidateSpeculativeCompaction,
   performCompaction as executeCompaction,
   prepareNextTurn as prepareNextCompactionTurn,
   rebuiltAgentContext as buildRebuiltAgentContext,
@@ -2469,9 +2471,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.activeToolProgressCleanups.clear();
   }
 
+  private cachedCompactionHost?: RuntimeCompactionHost;
   private get compactionHost(): RuntimeCompactionHost {
+    if (this.cachedCompactionHost) return this.cachedCompactionHost;
     const runtime = this;
-    return {
+    this.cachedCompactionHost = {
       get sessionId() { return runtime.sessionId; },
       get turnId() { return runtime.turnId; },
       get host() { return runtime.host; },
@@ -2489,36 +2493,21 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       get reasoningDropTracker() { return runtime.reasoningDropTracker; },
       get extensionRunner() { return runtime.extensionRunner; },
       get onDiagnostic() { return runtime.onDiagnostic; },
-      get disposed() { return runtime.disposed; },
-      set disposed(v) { runtime.disposed = v; },
-      get runCancelled() { return runtime.runCancelled; },
-      set runCancelled(v) { runtime.runCancelled = v; },
-      get activeCompaction() { return runtime.activeCompaction; },
-      set activeCompaction(v) { runtime.activeCompaction = v; },
-      get compactionEnabled() { return runtime.compactionEnabled; },
-      set compactionEnabled(v) { runtime.compactionEnabled = v; },
-      get compactionAbort() { return runtime.compactionAbort; },
-      set compactionAbort(v) { runtime.compactionAbort = v; },
-      get compactionInProgress() { return runtime.compactionInProgress; },
-      set compactionInProgress(v) { runtime.compactionInProgress = v; },
-      get compactionAborted() { return runtime.compactionAborted; },
-      set compactionAborted(v) { runtime.compactionAborted = v; },
-      get pendingModelCompaction() { return runtime.pendingModelCompaction; },
-      set pendingModelCompaction(v) { runtime.pendingModelCompaction = v; },
-      get contextReminderClaimed() { return runtime.contextReminderClaimed; },
-      set contextReminderClaimed(v) { runtime.contextReminderClaimed = v; },
-      get contextFallbackReminderClaimed() { return runtime.contextFallbackReminderClaimed; },
-      set contextFallbackReminderClaimed(v) { runtime.contextFallbackReminderClaimed = v; },
-      get inFlightContextEstimate() { return runtime.inFlightContextEstimate; },
-      set inFlightContextEstimate(v) { runtime.inFlightContextEstimate = v; },
-      get compactionRequestShape() { return runtime.compactionRequestShape; },
-      set compactionRequestShape(v) { runtime.compactionRequestShape = v; },
-      get compactionShapeLogged() { return runtime.compactionShapeLogged; },
-      set compactionShapeLogged(v) { runtime.compactionShapeLogged = v; },
-      get compactionDiagnosticBudget() { return runtime.compactionDiagnosticBudget; },
-      set compactionDiagnosticBudget(v) { runtime.compactionDiagnosticBudget = v; },
-      get cacheContextRevision() { return runtime.cacheContextRevision; },
-      set cacheContextRevision(v) { runtime.cacheContextRevision = v; },
+      get disposed() { return runtime.disposed; }, set disposed(v) { runtime.disposed = v; },
+      get runCancelled() { return runtime.runCancelled; }, set runCancelled(v) { runtime.runCancelled = v; },
+      get activeCompaction() { return runtime.activeCompaction; }, set activeCompaction(v) { runtime.activeCompaction = v; },
+      get compactionEnabled() { return runtime.compactionEnabled; }, set compactionEnabled(v) { runtime.compactionEnabled = v; },
+      get compactionAbort() { return runtime.compactionAbort; }, set compactionAbort(v) { runtime.compactionAbort = v; },
+      get compactionInProgress() { return runtime.compactionInProgress; }, set compactionInProgress(v) { runtime.compactionInProgress = v; },
+      get compactionAborted() { return runtime.compactionAborted; }, set compactionAborted(v) { runtime.compactionAborted = v; },
+      get pendingModelCompaction() { return runtime.pendingModelCompaction; }, set pendingModelCompaction(v) { runtime.pendingModelCompaction = v; },
+      get contextReminderClaimed() { return runtime.contextReminderClaimed; }, set contextReminderClaimed(v) { runtime.contextReminderClaimed = v; },
+      get contextFallbackReminderClaimed() { return runtime.contextFallbackReminderClaimed; }, set contextFallbackReminderClaimed(v) { runtime.contextFallbackReminderClaimed = v; },
+      get inFlightContextEstimate() { return runtime.inFlightContextEstimate; }, set inFlightContextEstimate(v) { runtime.inFlightContextEstimate = v; },
+      get compactionRequestShape() { return runtime.compactionRequestShape; }, set compactionRequestShape(v) { runtime.compactionRequestShape = v; },
+      get compactionShapeLogged() { return runtime.compactionShapeLogged; }, set compactionShapeLogged(v) { runtime.compactionShapeLogged = v; },
+      get compactionDiagnosticBudget() { return runtime.compactionDiagnosticBudget; }, set compactionDiagnosticBudget(v) { runtime.compactionDiagnosticBudget = v; },
+      get cacheContextRevision() { return runtime.cacheContextRevision; }, set cacheContextRevision(v) { runtime.cacheContextRevision = v; },
       get pendingTransformReasoningDrops() { return runtime.pendingTransformReasoningDrops; },
       set pendingTransformReasoningDrops(v) { runtime.pendingTransformReasoningDrops = v; },
       get agentActivity() { return runtime.agentActivity; },
@@ -2588,6 +2577,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       performCompaction: (reason, willRetry, retentionMode) =>
         runtime.performCompaction(reason, willRetry, retentionMode),
     };
+    return this.cachedCompactionHost;
   }
 
   setCompactionSettings(settings?: ContextCompactionSettings): void {
@@ -2943,6 +2933,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.pathInstructionClaims.clear();
     this.cacheContextRevision += 1;
     this.cacheWarmer.cancel("new turn started");
+    invalidateSpeculativeCompaction(this.compactionHost, "new_turn");
     this.turnId = durableTurnId;
     this.acceptingSteering = true;
     this.pendingUserMessageId = undefined;
@@ -3063,6 +3054,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.retainPendingSteering();
     this.cacheContextRevision += 1;
     this.cacheWarmer.cancel("new turn started");
+    invalidateSpeculativeCompaction(this.compactionHost, "new_turn");
     const nextTurnId = durableTurnId;
     this.turnId = nextTurnId;
     this.acceptingSteering = true;
@@ -3286,6 +3278,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.runCancelled = true;
     this.cacheContextRevision += 1;
     this.cacheWarmer.cancel("aborted");
+    invalidateSpeculativeCompaction(this.compactionHost, "aborted");
     this.steeringWaitAbort?.abort();
     this.extensionRunner?.cancelPending();
     this.resolvePendingAskTools();
@@ -3387,6 +3380,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const closingExtensions = runner?.dispose();
     this.cacheContextRevision += 1;
     this.cacheWarmer.cancel("disposed");
+    disposeSpeculativeCompaction(this.compactionHost);
     this.acceptingSteering = false;
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();

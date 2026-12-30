@@ -15,5 +15,8 @@
     "check": "node scripts/generate-descriptor.mjs --check",
     "test": "node --test test/*.test.mjs"
   },
+  "devDependencies": {
+    "protobufjs": "^7.6.5"
+  },
   "files": ["proto", "generated"]
 }

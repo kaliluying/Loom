@@ -492,12 +492,15 @@ export function searchSessions(
 
 /** Register session archive, restore, delete, move, and search RPCs on `HostControlRegistry`. */
 export const registerSessionLifecycleModule: HostControlModule = (registry, context) => {
-  registry.registerUnary("ArchiveSession", (request) =>
-    archiveSession(context.store, {
-      sessionId: readStringField(request, "sessionId"),
+  registry.registerUnary("ArchiveSession", async (request) => {
+    const sessionId = readStringField(request, "sessionId");
+    const result = archiveSession(context.store, {
+      sessionId,
       idempotencyKey: readStringField(request, "idempotencyKey"),
-    }),
-  );
+    });
+    await disposeSessionShellWorkers(context.store, sessionId);
+    return result;
+  });
 
   registry.registerUnary("RestoreSession", (request) =>
     restoreSession(context.store, {
@@ -514,13 +517,16 @@ export const registerSessionLifecycleModule: HostControlModule = (registry, cont
     }),
   );
 
-  registry.registerUnary("MoveSessionProject", (request) =>
-    moveSessionProject(context.store, {
-      sessionId: readStringField(request, "sessionId"),
+  registry.registerUnary("MoveSessionProject", async (request) => {
+    const sessionId = readStringField(request, "sessionId");
+    const result = moveSessionProject(context.store, {
+      sessionId,
       projectRoot: readStringField(request, "projectRoot"),
       idempotencyKey: readStringField(request, "idempotencyKey"),
-    }),
-  );
+    });
+    await disposeSessionShellWorkers(context.store, sessionId);
+    return result;
+  });
 
   registry.registerUnary("SearchSessions", (request) =>
     searchSessions(context.store, {

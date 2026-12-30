@@ -70,12 +70,10 @@ export function getCasBlob(store: NodeHostStore, sha256: string): Buffer | null 
   return null;
 }
 
-function maybeExternalizeFieldDb(
-  db: DatabaseSync,
+function maybeExternalizeField(
   value: unknown,
   kind: CasBlobKind,
   minBytes: number,
-  createdAtMs: number,
   putFn: (content: string, blobKind: CasBlobKind) => { sha256: string; size: number },
 ): { changed: boolean; next: unknown } {
   if (value === undefined || value === null || isCasRef(value)) {
@@ -87,7 +85,6 @@ function maybeExternalizeFieldDb(
   if (size < minBytes) {
     return { changed: false, next: value };
   }
-  void db;
   const ref = putFn(encoded, kind);
   return {
     changed: true,
@@ -100,27 +97,20 @@ function maybeExternalizeFieldDb(
   };
 }
 
-/** Externalize repeated `modelSystem` and large `toolResult` fields in a message using `db`. */
-export function externalizeMessageCasDb(
-  db: DatabaseSync,
+function externalizeMessageFields(
   message: JsonRecord,
-  createdAtMs = Date.now(),
+  putFn: (content: string, kind: CasBlobKind) => { sha256: string; size: number },
 ): { changed: boolean; message: JsonRecord } {
-  const putFn = (content: string, kind: CasBlobKind) => putCasBlobDb(db, content, kind, createdAtMs);
-  const modelSys = maybeExternalizeFieldDb(
-    db,
+  const modelSys = maybeExternalizeField(
     message.modelSystem,
     "model_system",
     CAS_MODEL_SYSTEM_MIN_BYTES,
-    createdAtMs,
     putFn,
   );
-  const toolRes = maybeExternalizeFieldDb(
-    db,
+  const toolRes = maybeExternalizeField(
     message.toolResult,
     "tool_result",
     CAS_TOOL_RESULT_MIN_BYTES,
-    createdAtMs,
     putFn,
   );
   if (!modelSys.changed && !toolRes.changed) {
@@ -132,32 +122,22 @@ export function externalizeMessageCasDb(
   return { changed: true, message: next };
 }
 
+/** Externalize repeated `modelSystem` and large `toolResult` fields in a message using `db`. */
+export function externalizeMessageCasDb(
+  db: DatabaseSync,
+  message: JsonRecord,
+  createdAtMs = Date.now(),
+): { changed: boolean; message: JsonRecord } {
+  return externalizeMessageFields(message, (content, kind) =>
+    putCasBlobDb(db, content, kind, createdAtMs),
+  );
+}
+
 /** Externalize repeated `modelSystem` and large `toolResult` fields in a message using `store`. */
 export function externalizeMessageCas(store: NodeHostStore, message: JsonRecord): JsonRecord {
-  const putFn = (content: string, kind: CasBlobKind) => putCasBlob(store, content, kind);
-  const modelSys = maybeExternalizeFieldDb(
-    store.db,
-    message.modelSystem,
-    "model_system",
-    CAS_MODEL_SYSTEM_MIN_BYTES,
-    store.nowMs(),
-    putFn,
-  );
-  const toolRes = maybeExternalizeFieldDb(
-    store.db,
-    message.toolResult,
-    "tool_result",
-    CAS_TOOL_RESULT_MIN_BYTES,
-    store.nowMs(),
-    putFn,
-  );
-  if (!modelSys.changed && !toolRes.changed) {
-    return message;
-  }
-  const next: JsonRecord = { ...message };
-  if (modelSys.changed) next.modelSystem = modelSys.next;
-  if (toolRes.changed) next.toolResult = toolRes.next;
-  return next;
+  return externalizeMessageFields(message, (content, kind) =>
+    putCasBlob(store, content, kind),
+  ).message;
 }
 
 /** Hydrate any CAS reference markers (`modelSystem`, `toolResult`) back to their original values. */
@@ -167,7 +147,9 @@ export function hydrateMessageCas(store: NodeHostStore, message: JsonRecord): Js
     const val = message[key];
     if (!isCasRef(val)) continue;
     const blob = getCasBlob(store, val.__loomCasRef);
-    if (!blob) continue;
+    if (!blob) {
+      throw new Error(`Missing CAS blob for message field "${key}": ${val.__loomCasRef}`);
+    }
     const rawText = blob.toString("utf8");
     const restored = val.encoding === "json" ? parseStrictJson(rawText) : rawText;
     if (!next) next = { ...message };
@@ -185,7 +167,10 @@ export function readSnapshotBytes(store: NodeHostStore, row: DbRow): Buffer {
   const sha = readNullableString(row, "sha256");
   if (sha) {
     const blob = getCasBlob(store, sha);
-    if (blob) return blob;
+    if (!blob) {
+      throw new Error(`Missing CAS blob for workspace snapshot: ${sha}`);
+    }
+    return blob;
   }
   return Buffer.alloc(0);
 }

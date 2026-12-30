@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { JsonObject } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 
 /**
  * Tiered observation aging for long coding sessions (ADR 0352).
@@ -14,6 +15,14 @@ import type { JsonObject } from "@earendil-works/pi-ai";
 export const OBSERVATION_AGING_DEFAULT_TURN_THRESHOLD = 4;
 export const OBSERVATION_AGING_DEFAULT_MIN_CHARS = 2_000;
 export const OBSERVATION_AGING_DEFAULT_SUMMARY_CHARS = 240;
+export const READ_AGED_OBSERVATION_TOOL_NAME = "ReadAgedObservation";
+
+const CAS_REF_PATTERN = /^cas:sha256:[a-f0-9]{64}$/;
+
+/** Validate that an observation reread handle uses the strict CAS reference format. */
+export function isValidAgedObservationRef(artifactRef: string): boolean {
+  return CAS_REF_PATTERN.test(artifactRef);
+}
 
 export interface AgedObservationHandle {
   /** Content-addressed reference (CAS hash or Host-managed artifact ID). */
@@ -284,5 +293,141 @@ export async function ageStaleToolOutputs(
     agedCount,
     savedChars,
     handles,
+  };
+}
+
+/**
+ * Fast synchronous check so hot turns with no stale large tool outputs avoid
+ * paying an extra microtask await before compaction or provider dispatch.
+ */
+export function hasAgeableToolOutputs(
+  messages: readonly AgentMessage[],
+  ageAfterTurns = OBSERVATION_AGING_DEFAULT_TURN_THRESHOLD,
+  minChars = OBSERVATION_AGING_DEFAULT_MIN_CHARS,
+): boolean {
+  const minTurnAge = Math.max(1, Math.floor(ageAfterTurns));
+  const minLen = Math.max(1, Math.floor(minChars));
+  let latestTurn = 0;
+  for (const message of messages) {
+    if (message?.role === "user") latestTurn += 1;
+  }
+  if (latestTurn < minTurnAge) return false;
+  let currentTurn = 0;
+  for (const message of messages) {
+    if (message?.role === "user") {
+      currentTurn += 1;
+      continue;
+    }
+    if (latestTurn - currentTurn < minTurnAge) break;
+    if (!message || message.role !== "toolResult") continue;
+    if (isAgedObservationMessage(message)) continue;
+    let totalLen = 0;
+    let textCount = 0;
+    for (const block of message.content) {
+      if (block.type === "text") {
+        totalLen += block.text.length + (textCount > 0 ? 1 : 0);
+        textCount += 1;
+        if (totalLen >= minLen) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const hostObservationStores = new WeakMap<
+  object,
+  { store: ObservationAgingStore; hasAged: boolean }
+>();
+
+function observationEntryForHost(host: object): {
+  store: ObservationAgingStore;
+  hasAged: boolean;
+} {
+  let entry = hostObservationStores.get(host);
+  if (!entry) {
+    entry = { store: createMemoryObservationStore(), hasAged: false };
+    hostObservationStores.set(host, entry);
+  }
+  return entry;
+}
+
+/** Return the per-host observation store backing aged tool output handles. */
+export function observationStoreFor(host: object): ObservationAgingStore {
+  return observationEntryForHost(host).store;
+}
+
+/** True once at least one tool output has been folded for `host`. */
+export function hostHasAgedObservations(host: object): boolean {
+  return hostObservationStores.get(host)?.hasAged === true;
+}
+
+/** Release the per-host observation store on runtime shutdown. */
+export function disposeHostObservationStore(host: object): void {
+  hostObservationStores.delete(host);
+}
+
+/** Fold stale large tool outputs into compact handles backed by `host`'s store. */
+export async function applyObservationAging(
+  host: object,
+  messages: readonly AgentMessage[],
+  options: Omit<ObservationAgingOptions, "store"> = {},
+): Promise<ObservationAgingResult> {
+  const entry = observationEntryForHost(host);
+  const result = await ageStaleToolOutputs(messages, {
+    ...options,
+    store: entry.store,
+  });
+  if (result.agedCount > 0) {
+    entry.hasAged = true;
+  }
+  return result;
+}
+
+/** Losslessly retrieve a previously aged tool output by strict CAS reference. */
+export async function readAgedObservation(
+  host: object,
+  artifactRef: string,
+): Promise<string | undefined> {
+  if (!isValidAgedObservationRef(artifactRef)) {
+    return undefined;
+  }
+  return retrieveAgedObservation(artifactRef, observationEntryForHost(host).store);
+}
+
+/** Build the model-callable tool that retrieves full payloads for aged observation handles. */
+export function buildReadAgedObservationTool(host: object): AgentTool {
+  return {
+    name: READ_AGED_OBSERVATION_TOOL_NAME,
+    label: "Read Aged Observation",
+    description:
+      "Retrieve the full original content of a folded/aged tool output handle using its `reread` reference (cas:sha256:<hex>).",
+    parameters: Type.Object({
+      artifactRef: Type.String({
+        description: "The exact cas:sha256:<hex> reference printed in an aged tool output handle.",
+      }),
+    }),
+    execute: async (_toolCallId, params) => {
+      const ref =
+        params && typeof params === "object" && "artifactRef" in params && typeof params.artifactRef === "string"
+          ? params.artifactRef.trim()
+          : "";
+      if (!isValidAgedObservationRef(ref)) {
+        return {
+          content: [{ type: "text", text: "Invalid aged observation reference. Expected cas:sha256:<64-hex>." }],
+          details: { error: "invalid_ref" },
+        };
+      }
+      const content = await readAgedObservation(host, ref);
+      if (content === undefined) {
+        return {
+          content: [{ type: "text", text: `Aged observation not found for reference: ${ref}` }],
+          details: { error: "not_found", artifactRef: ref },
+        };
+      }
+      return {
+        content: [{ type: "text", text: content }],
+        details: { artifactRef: ref, restoredChars: content.length },
+      };
+    },
   };
 }
