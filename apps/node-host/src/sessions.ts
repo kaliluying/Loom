@@ -1,3 +1,4 @@
+import { hydrateMessageCas } from "./cas.js";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import { parseStrictJson } from "./json.js";
 import { projectSessionWindow, querySessionTranscriptWindow } from "./session-window.js";
@@ -252,7 +253,11 @@ function readSessionTranscriptJson(
     ) {
       continue;
     }
-    messagesJson.push(JSON.stringify(parsed));
+    const hydrated =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? hydrateMessageCas(store, parsed as Record<string, unknown>)
+        : parsed;
+    messagesJson.push(JSON.stringify(hydrated));
   }
   return messagesJson;
 }

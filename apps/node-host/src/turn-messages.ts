@@ -1,3 +1,8 @@
+import {
+  externalizeMessageCas,
+  readHydratedMessageRow,
+  syncTurnMessageFts,
+} from "./cas.js";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import {
   clonePlainRecord,
@@ -132,6 +137,23 @@ export function clearInflightIfMessage(
   }
 }
 
+/** Read all canonical persisted messages for `turnId` with CAS fields hydrated. */
+export function readTurnMessagesHydrated(
+  store: NodeHostStore,
+  turnId: string,
+): JsonRecord[] {
+  const rows = store.queryAll(
+    "SELECT message_json FROM turn_messages WHERE turn_id = ? ORDER BY sequence ASC",
+    turnId,
+  );
+  const out: JsonRecord[] = [];
+  for (const row of rows) {
+    const hydrated = readHydratedMessageRow(store, row);
+    if (hydrated) out.push(hydrated);
+  }
+  return out;
+}
+
 /**
  * Insert or promote (`streaming` -> non-`streaming`) a turn message row.
  * Returns `true` if a new row was inserted, `false` if the message ID already existed.
@@ -142,11 +164,12 @@ export function upsertTurnMessage(
   message: JsonRecord,
 ): boolean {
   const messageId = typeof message.id === "string" ? message.id : "";
-  const messageJson = JSON.stringify(message);
+  const storedMessage = externalizeMessageCas(store, message);
+  const messageJson = JSON.stringify(storedMessage);
   const searchText = computeMessageSearchText(message);
   const existing =
     store.queryOne(
-      `SELECT sequence, message_json
+      `SELECT rowid, sequence, message_json
        FROM turn_messages
        WHERE turn_id = ?
          AND message_id = ?
@@ -155,7 +178,7 @@ export function upsertTurnMessage(
       messageId,
     ) ??
     store.queryOne(
-      `SELECT sequence, message_json
+      `SELECT rowid, sequence, message_json
        FROM turn_messages
        WHERE turn_id = ?
          AND message_id IS NULL
@@ -171,10 +194,14 @@ export function upsertTurnMessage(
       store
         .prepareCached(
           `UPDATE turn_messages
-           SET message_json = ?, search_text = ?, message_id = ?
+           SET message_json = ?, search_text = '', message_id = ?
            WHERE turn_id = ? AND sequence = ?`,
         )
-        .run(messageJson, searchText, messageId, turnId, readNumber(existing, "sequence"));
+        .run(messageJson, messageId, turnId, readNumber(existing, "sequence"));
+      const existingRowid = existing.rowid;
+      if (typeof existingRowid === "number" || typeof existingRowid === "bigint") {
+        syncTurnMessageFts(store, existingRowid, searchText);
+      }
     }
     return false;
   }
@@ -184,12 +211,20 @@ export function upsertTurnMessage(
     turnId,
   );
   const nextSeq = nextSeqRow ? readNumber(nextSeqRow, "next_seq") : 0;
-  store
+  const turnRow = store.queryOne("SELECT session_id FROM turns WHERE id = ?", turnId);
+  const sessionId = turnRow ? readString(turnRow, "session_id") : "";
+  const nextSessionSeqRow = store.queryOne(
+    "SELECT COALESCE(MAX(session_seq), -1) + 1 AS next_seq FROM turn_messages WHERE session_id = ?",
+    sessionId,
+  );
+  const nextSessionSeq = nextSessionSeqRow ? readNumber(nextSessionSeqRow, "next_seq") : 0;
+  const outcome = store
     .prepareCached(
-      `INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id, session_id, session_seq)
+       VALUES (?, ?, ?, '', ?, ?, ?)`,
     )
-    .run(turnId, nextSeq, messageJson, searchText, messageId);
+    .run(turnId, nextSeq, messageJson, messageId, sessionId, nextSessionSeq);
+  syncTurnMessageFts(store, outcome.lastInsertRowid, searchText);
   return true;
 }
 
