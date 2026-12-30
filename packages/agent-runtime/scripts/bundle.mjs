@@ -83,10 +83,9 @@ export async function bundleAgentRuntime(outputDir = join(packageRoot, "dist-bun
       platform: "node",
       format: "esm",
       minify: true,
-      splitting: true,
+      splitting: false,
       outdir: stagingDir,
       entryNames: "sidecar",
-      chunkNames: "chunks/[name]-[hash]",
       define: { PI_BUNDLED_NODE: "true" },
       banner: { js: banner },
     });

@@ -290,9 +290,9 @@ test("Session lifecycle, symlink canonicalization, idempotency, Snapshot paging,
       (err) => err.code === grpc.status.ALREADY_EXISTS,
     );
 
-    // Per-session subscription limit (MAX_SESSION_SUBSCRIPTIONS = 4)
+    // Multiple subscriptions per session are admitted without the legacy MAX_SESSION_SUBSCRIPTIONS = 4 cap
     const heldStreams = [];
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 8; index += 1) {
       const held = client.SubscribeEvents({ sessionId: created.id, afterRevision: 0 }, meta);
       held.on("error", () => {});
       await new Promise((resolveAdmit, rejectAdmit) => {
@@ -301,13 +301,6 @@ test("Session lifecycle, symlink canonicalization, idempotency, Snapshot paging,
       });
       heldStreams.push(held);
     }
-    const fifth = client.SubscribeEvents({ sessionId: created.id, afterRevision: 0 }, meta);
-    await assert.rejects(
-      new Promise((_, rejectFifth) => {
-        fifth.once("error", rejectFifth);
-      }),
-      (err) => err.code === grpc.status.RESOURCE_EXHAUSTED,
-    );
     for (const s of heldStreams) s.cancel();
 
     // Seed > 512 events directly to verify GetSnapshot 256-paging and >512 lag overflow
@@ -891,9 +884,10 @@ test("GetSession window projection, compactions formatting, global 16-stream cap
       (err) => err.code === grpc.status.RESOURCE_EXHAUSTED,
     );
 
-    // 6. Global MAX_SUBSCRIPTIONS = 16 across 5 sessions + immediate abort on host.stop().
+    // 6. More than 16 concurrent subscriptions are admitted without the legacy global cap,
+    // and all active streams abort immediately on host.stop().
     const activeStreams = [];
-    for (const sid of ["sess_1", "sess_2", "sess_3", "sess_4"]) {
+    for (const sid of ["sess_1", "sess_2", "sess_3", "sess_4", "sess_win"]) {
       for (let i = 0; i < 4; i += 1) {
         const s = client.SubscribeEvents({ sessionId: sid, afterRevision: 0 }, meta);
         s.on("error", () => {});
@@ -904,32 +898,11 @@ test("GetSession window projection, compactions formatting, global 16-stream cap
         activeStreams.push(s);
       }
     }
-    const seventeenth = client.SubscribeEvents({ sessionId: "sess_win", afterRevision: 0 }, meta);
-    await assert.rejects(
-      new Promise((_, rejectSeventeenth) => {
-        seventeenth.once("error", rejectSeventeenth);
-      }),
-      (err) => err.code === grpc.status.RESOURCE_EXHAUSTED,
-    );
-
-    activeStreams[0].cancel();
-    let admittedOnWin = null;
-    for (let attempt = 0; attempt < 25; attempt += 1) {
-      const candidate = client.SubscribeEvents({ sessionId: "sess_win", afterRevision: 0 }, meta);
-      const outcome = await new Promise((resolveAttempt) => {
-        candidate.once("metadata", () => resolveAttempt({ ok: true }));
-        candidate.once("error", (err) => resolveAttempt({ ok: false, err }));
-      });
-      if (outcome.ok) {
-        admittedOnWin = candidate;
-        break;
-      }
-      if (outcome.err?.code !== grpc.status.RESOURCE_EXHAUSTED) {
-        throw outcome.err;
-      }
-      await new Promise((r) => setTimeout(r, 20));
+    assert.equal(activeStreams.length, 20);
+    const admittedOnWin = activeStreams[activeStreams.length - 1];
+    for (let i = 0; i < activeStreams.length - 1; i += 1) {
+      activeStreams[i].cancel();
     }
-    assert.ok(admittedOnWin, "cancelling 1 of 16 streams frees a global subscription slot");
 
     let streamEnded = false;
     const endedPromise = new Promise((resolveEnd) => {
