@@ -326,14 +326,15 @@ export class ComputerUseService {
       for (const entry of rawApps) {
         if (!entry || typeof entry !== "object") continue;
         const record = entry as Record<string, unknown>;
-        const bundleId = normalizeBundleId(record.bundleId);
+        const rawBundleId = typeof record.bundleId === "string" ? record.bundleId.trim() : "";
+        const normalizedBundleId = normalizeBundleId(rawBundleId);
         const pid = typeof record.pid === "number" && Number.isInteger(record.pid) && record.pid > 0
           ? record.pid
           : 0;
-        if (!bundleId || pid <= 0 || isForbiddenComputerTarget(bundleId)) continue;
+        if (!normalizedBundleId || pid <= 0 || isForbiddenComputerTarget(normalizedBundleId)) continue;
         apps.push({
-          name: typeof record.name === "string" && record.name.trim() ? record.name.trim() : bundleId,
-          bundleId,
+          name: typeof record.name === "string" && record.name.trim() ? record.name.trim() : rawBundleId,
+          bundleId: rawBundleId,
           pid,
           ...(typeof record.hidden === "boolean" ? { hidden: record.hidden } : {}),
           ...(typeof record.windowCount === "number" ? { windowCount: record.windowCount } : {}),

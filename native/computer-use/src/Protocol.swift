@@ -152,7 +152,9 @@ struct AnyCodable: Codable {
 
     var intValue: Int? {
         if let v = value as? Int { return v }
+        if let v = value as? Int32 { return Int(v) }
         if let v = value as? Int64 { return Int(exactly: v) }
+        if let v = value as? UInt32 { return Int(v) }
         if let v = value as? Double, v.isFinite, v.rounded() == v { return Int(exactly: v) }
         return nil
     }
@@ -160,7 +162,9 @@ struct AnyCodable: Codable {
     var doubleValue: Double? {
         if let v = value as? Double { return v.isFinite ? v : nil }
         if let v = value as? Int { return Double(v) }
+        if let v = value as? Int32 { return Double(v) }
         if let v = value as? Int64 { return Double(v) }
+        if let v = value as? UInt32 { return Double(v) }
         return nil
     }
 }

@@ -20,7 +20,7 @@ enum AXBridge {
     }
 
     static func listApps() -> [[String: AnyCodable]] {
-        let windowCounts = countOnScreenWindowsByPid()
+        let windowCounts = countWindowsByPid()
         return NSWorkspace.shared.runningApplications.compactMap { app in
             guard let name = app.localizedName, !name.isEmpty else { return nil }
             let pid = app.processIdentifier
@@ -39,10 +39,12 @@ enum AXBridge {
         guard !trimmed.isEmpty else {
             throw CUError(.invalidArg, "bundleId is required.")
         }
+        let lowercased = trimmed.lowercased()
         // Hard security blocklist check before any workspace lookup or launch.
         try ForbiddenTargets.check(bundleId: trimmed)
 
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: trimmed).first {
+        if let running = findRunningApp(matchingBundleId: lowercased) {
+            try ForbiddenTargets.check(bundleId: running.bundleIdentifier)
             // Strictly NEVER activate an already running application.
             return [
                 "pid": AnyCodable(running.processIdentifier),
@@ -52,7 +54,9 @@ enum AXBridge {
             ]
         }
 
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: trimmed) else {
+        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: trimmed)
+            ?? findApplicationURL(matchingBundleId: lowercased)
+        guard let appURL = appURL else {
             throw CUError(.appNotFound, "Application '\(trimmed)' could not be found.")
         }
 
@@ -117,7 +121,7 @@ enum AXBridge {
             throw CUError(.appNotFound, "No running application found with pid \(pid).")
         }
         if let expectedBundle = normalizedBundleId, !expectedBundle.isEmpty {
-            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: expectedBundle).first {
+            if let app = findRunningApp(matchingBundleId: expectedBundle) {
                 try ForbiddenTargets.check(bundleId: app.bundleIdentifier)
                 return app
             }
@@ -494,15 +498,52 @@ enum AXBridge {
         }
     }
 
-    private static func countOnScreenWindowsByPid() -> [pid_t: Int] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    private static func findRunningApp(matchingBundleId lowercasedBundleId: String) -> NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first {
+            $0.bundleIdentifier?.lowercased() == lowercasedBundleId
+        }
+    }
+
+    private static func findApplicationURL(matchingBundleId lowercasedBundleId: String) -> URL? {
+        let fm = FileManager.default
+        let searchRoots = [
+            "/Applications",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Applications"),
+        ]
+        for root in searchRoots {
+            let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+            guard let items = try? fm.contentsOfDirectory(
+                at: rootURL,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else {
+                continue
+            }
+            for item in items where item.pathExtension.lowercased() == "app" {
+                if let bundle = Bundle(url: item),
+                   bundle.bundleIdentifier?.lowercased() == lowercasedBundleId {
+                    return item
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func countWindowsByPid() -> [pid_t: Int] {
+        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return [:]
         }
         var counts: [pid_t: Int] = [:]
         for info in list {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
                   let ownerPid = info[kCGWindowOwnerPID as String] as? Int else { continue }
-            counts[pid_t(ownerPid), default: 0] += 1
+            if let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+               let bounds = CGRect(dictionaryRepresentation: boundsDict),
+               bounds.width > 0, bounds.height > 0 {
+                counts[pid_t(ownerPid), default: 0] += 1
+            }
         }
         return counts
     }
