@@ -77,9 +77,8 @@ here without a Python rewrite. Treat them as behavior specifications.
 5. **Phase 4 — XL items.** User modes and Computer Use; both need a new host
    capability model and an ADR before code.
 
-Already present at the baseline and needing no port: the radial context menu
-(`RadialMenu.tsx` is byte-identical to upstream), scheduled runs, worktree and
-project groups.
+Already present at the baseline and needing no port: scheduled runs, worktree
+and project groups. (The radial context menu was later removed.)
 
 ## Verified against
 

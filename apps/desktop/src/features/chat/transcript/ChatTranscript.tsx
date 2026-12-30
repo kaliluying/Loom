@@ -1,22 +1,12 @@
-import { memo, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { PlanningState, RadialMenuAction, UiMessage } from "@loom/shared";
+import type { PlanningState, UiMessage } from "@loom/shared";
 import { proposalKindForMode } from "@loom/shared";
 import { ConversationMinimap } from "../../../components/ConversationMinimap";
-import { RadialMenu, type RadialMenuSlot } from "../../../components/RadialMenu";
 import { PermissionCard } from "../../../components/PermissionCard";
 import { TooltipButton } from "../../../components/ui";
 import { TurnOutcomeCard } from "../../../components/TurnOutcomeCard";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconBrowser,
-  IconChat,
-  IconCopy,
-  IconFolder,
-  IconPanel,
-  IconTextSelect,
-} from "../../../components/icons";
+import { IconArrowDown } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import type { PendingPermission } from "../../../lib/pending-permissions";
 import { TRANSCRIPT_SKELETON_ROWS } from "../../../lib/transcript-settle";
@@ -45,12 +35,6 @@ import {
 } from "./TranscriptMenu";
 import { TranscriptImageLightboxProvider } from "./TranscriptImageLightbox";
 import { conversationMenuItems, hasConversationToCopy } from "./menu-items";
-import { browserPluginTab } from "../../../lib/work-panel-tabs";
-import {
-  RADIAL_MENU_ACTION_LABEL_KEYS,
-  RADIAL_MENU_DIRECTIONS,
-  resolveRadialMenu,
-} from "../../../lib/radial-menu";
 import { SlotSessionProvider } from "../../../plugins/renderer-slots/use-slots";
 
 type ChatTranscriptProps = {
@@ -122,26 +106,6 @@ function TranscriptBody({
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
   const showToast = useAppStore((state) => state.showToast);
-  const radialMenu = resolveRadialMenu(
-    useAppStore((state) => state.settings),
-  );
-  const sessionSummary = useAppStore((state) =>
-    sessionId
-      ? state.sessions.find((session) => session.id === sessionId)
-      : undefined,
-  );
-  const openWorkPanelTab = useAppStore((state) => state.openWorkPanelTab);
-  const openWorkPanel = useAppStore((state) => state.openWorkPanel);
-  const collapseWorkPanel = useAppStore((state) => state.collapseWorkPanel);
-  const workPanelOpen = useAppStore((state) => state.workPanelOpen);
-  /*
-    The ring is a second presentation of the background menu, not a second
-    menu: it opens at the pointer and keeps the same conversation-level actions.
-  */
-  const [radialPoint, setRadialPoint] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
   const transcriptRunning = isRunning && liveTail;
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
@@ -299,10 +263,8 @@ function TranscriptBody({
   };
 
   /*
-    Both copy predicates are read only where a menu is built: the background
-    menu on right-click and the ring when it opens. Computing them on every
-    transcript update would read every historical body for a disabled or
-    unopened menu.
+    Read only when the background menu opens on right-click. Computing it on
+    every transcript update would read every historical body unnecessarily.
   */
   const canCopyConversation = () => hasConversationToCopy({
     sessionId,
@@ -311,126 +273,7 @@ function TranscriptBody({
     messages,
   });
 
-  /*
-    The newest settled answer, for the ring's optional copy slot. Read lazily:
-    the ring builds its items only when it opens, so an unopened or disabled
-    ring must not scan historical message bodies on every transcript update.
-  */
-  const findLastAnswer = (): string => {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message?.role === "assistant" && message.content.trim()) {
-        return message.content;
-      }
-    }
-    return "";
-  };
-
-  /*
-    One slot per direction, in ring order. An action the conversation cannot
-    fill (no answer yet, or the `none` placeholder) keeps its sector disabled
-    so the geometry does not depend on message state.
-  */
-  const buildRadialMenuItems = (): RadialMenuSlot[] => {
-    const copyable = canCopyConversation();
-    return RADIAL_MENU_DIRECTIONS.map((direction) => {
-      const action: RadialMenuAction = radialMenu.slots[direction];
-      const id = `${direction}:${action}`;
-      const label = t(RADIAL_MENU_ACTION_LABEL_KEYS[action]);
-      switch (action) {
-        case "copy-conversation":
-          return {
-            id,
-            label,
-            icon: <IconCopy size={16} />,
-            disabled: !copyable,
-            onSelect: () => void copyConversation(),
-          };
-        case "select-conversation":
-          return {
-            id,
-            label,
-            icon: <IconTextSelect size={16} />,
-            onSelect: () => selectText(contentRef.current),
-          };
-        case "copy-last-answer": {
-          const lastAnswer = findLastAnswer();
-          return {
-            id,
-            label,
-            icon: <IconChat size={16} />,
-            disabled: !lastAnswer,
-            onSelect: () => void copyText(lastAnswer),
-          };
-        }
-        case "scroll-top":
-          return {
-            id,
-            label,
-            icon: <IconArrowUp size={16} />,
-            onSelect: () => scrollRef.current?.scrollTo({ top: 0 }),
-          };
-        case "scroll-bottom":
-          return {
-            id,
-            label,
-            icon: <IconArrowDown size={16} />,
-            onSelect: () => {
-              onReturnToLatest?.();
-              jumpToLatest();
-            },
-          };
-        case "open-browser":
-          return {
-            id,
-            label,
-            icon: <IconBrowser size={16} />,
-            disabled: !sessionId,
-            onSelect: () => openWorkPanelTab(browserPluginTab()),
-          };
-        case "open-work-panel":
-          // One direction, two directions of travel: an open panel offers the
-          // way back instead of a second no-op Open.
-          return {
-            id,
-            label: workPanelOpen
-              ? t("chat.radialMenuCloseWorkPanel")
-              : label,
-            icon: <IconPanel size={16} />,
-            disabled: !sessionId,
-            onSelect: () => (workPanelOpen ? collapseWorkPanel() : openWorkPanel()),
-          };
-        case "open-project-folder": {
-          const path = sessionSummary?.projectPath;
-          return {
-            id,
-            label,
-            icon: <IconFolder size={16} />,
-            disabled: !path,
-            onSelect: () => {
-              if (!path) return;
-              void api.openProjectFolder(path).catch((error: unknown) => {
-                showToast(
-                  error instanceof Error ? error.message : String(error),
-                  { variant: "error" },
-                );
-              });
-            },
-          };
-        }
-        default:
-          return { id, label, icon: <IconChat size={16} />, disabled: true, onSelect: () => {} };
-      }
-    });
-  };
-
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (radialMenu.enabled) {
-      event.preventDefault();
-      event.stopPropagation();
-      setRadialPoint({ x: event.clientX, y: event.clientY });
-      return;
-    }
     openTranscriptMenu(event, {
       label: t("chat.conversationMenu"),
       items: conversationMenuItems({
@@ -589,14 +432,6 @@ function TranscriptBody({
         </TooltipButton>
       ) : null}
     </div>
-    {radialPoint ? (
-      <RadialMenu
-        point={radialPoint}
-        items={buildRadialMenuItems()}
-        label={t("chat.conversationMenu")}
-        onClose={() => setRadialPoint(null)}
-      />
-    ) : null}
     </SlotSessionProvider>
     </DisclosureAnchorContext.Provider>
     </TranscriptSearchContext.Provider>
