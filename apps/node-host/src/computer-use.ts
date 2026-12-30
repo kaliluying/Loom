@@ -8,6 +8,7 @@ import {
   type ComputerUseGrantSummary,
   type ComputerUseRunningApp,
   type ComputerUseScreenshotArtifact,
+  type ComputerUseScreenshotError,
   type ComputerUseStatus,
   type ComputerUseToolName,
   type ComputerUseWireCommand,
@@ -28,7 +29,13 @@ import {
   assertAllowedComputerTarget,
   getForbiddenTargetSummary,
 } from "./computer-use-forbidden.js";
-import { InvalidArgumentError, PermissionDeniedError } from "./errors.js";
+import {
+  FailedPreconditionError,
+  InvalidArgumentError,
+  NotFoundError,
+  PermissionDeniedError,
+  UnavailableError,
+} from "./errors.js";
 import { readOwnField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { emitHostNotification } from "./settings-notifications.js";
@@ -75,6 +82,15 @@ function scopeForBundle(bundleId: string): string {
 
 function bundleFromScope(scope: string): string | null {
   return scope.startsWith(BUNDLE_SCOPE_PREFIX) ? scope.slice(BUNDLE_SCOPE_PREFIX.length) : null;
+}
+
+function parseScreenshotError(value: unknown): ComputerUseScreenshotError | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const code = typeof record.code === "string" ? record.code.trim() : "";
+  const message = typeof record.message === "string" ? record.message.trim() : "";
+  if (!code || !message) return undefined;
+  return { code, message };
 }
 
 function isScreenshotPayload(value: unknown): value is ScreenshotPayload {
@@ -218,6 +234,30 @@ function hasBundleGrant(
   return row !== null;
 }
 
+function mapClientErrorToHostError(error: ComputerUseClientError): Error {
+  const withCode = (hostError: Error): Error =>
+    Object.assign(hostError, { errorCode: error.code });
+  switch (error.code) {
+    case "forbidden_target":
+      return withCode(new PermissionDeniedError(`forbidden_target: ${error.message}`));
+    case "ax_not_granted":
+    case "sc_not_granted":
+      return withCode(new PermissionDeniedError(`${error.code}: ${error.message}`));
+    case "invalid_arg":
+      return withCode(new InvalidArgumentError(error.message));
+    case "app_not_found":
+    case "element_not_found":
+      return withCode(new NotFoundError(error.message));
+    case "unsupported_platform":
+    case "screen_locked":
+      return withCode(new FailedPreconditionError(error.message));
+    case "capture_busy":
+      return withCode(new UnavailableError(error.message));
+    default:
+      return error;
+  }
+}
+
 export class ComputerUseService {
   readonly store: NodeHostStore;
   readonly client: ComputerUseClient;
@@ -313,6 +353,40 @@ export class ComputerUseService {
       });
     });
     return { id, bundleId, ...(appName ? { appName } : {}), capability, grantedAt: now };
+  }
+
+  async resolveTargetBundle(pid: number): Promise<{
+    bundleId: string | null;
+    name?: string;
+    forbidden: boolean;
+  }> {
+    if (!Number.isInteger(pid) || pid <= 0) {
+      return { bundleId: null, forbidden: false };
+    }
+    const supported = this.client.isSupported();
+    const helperAvailable = this.client.getHelperPath() !== null || this.client.getSocketPath() !== null;
+    if (!supported || !helperAvailable) return { bundleId: null, forbidden: false };
+    try {
+      const listed = await this.client.send("list_apps", undefined, { timeoutMs: 3_000 });
+      const rawApps = Array.isArray(listed.apps) ? listed.apps : [];
+      const matched = rawApps.find(
+        (entry) =>
+          entry &&
+          typeof entry === "object" &&
+          (entry as Record<string, unknown>).pid === pid,
+      ) as Record<string, unknown> | undefined;
+      if (!matched) return { bundleId: null, forbidden: false };
+      const normalized = normalizeBundleId(matched.bundleId);
+      if (!normalized) return { bundleId: null, forbidden: false };
+      const name = typeof matched.name === "string" && matched.name.trim() ? matched.name.trim() : undefined;
+      return {
+        bundleId: normalized,
+        ...(name ? { name } : {}),
+        forbidden: isForbiddenComputerTarget(normalized),
+      };
+    } catch {
+      return { bundleId: null, forbidden: false };
+    }
   }
 
   async listRunningApps(): Promise<{ apps: ComputerUseRunningApp[] }> {
@@ -659,19 +733,22 @@ export class ComputerUseService {
     try {
       response = await this.client.send(cmd, effectiveArgs, { signal: combinedSignal });
     } catch (error) {
-      if (error instanceof ComputerUseClientError && error.code === "forbidden_target") {
-        writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
-          principal,
-          sessionId,
-          turnId,
-          toolCallId,
-          toolName,
-          capability,
-          bundleId: targetBundleId || undefined,
-          reason: "forbidden_target",
-          source: "helper",
-          decision: "denied",
-        });
+      if (error instanceof ComputerUseClientError) {
+        if (error.code === "forbidden_target") {
+          writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
+            principal,
+            sessionId,
+            turnId,
+            toolCallId,
+            toolName,
+            capability,
+            bundleId: targetBundleId || undefined,
+            reason: "forbidden_target",
+            source: "helper",
+            decision: "denied",
+          });
+        }
+        throw mapClientErrorToHostError(error);
       }
       throw error;
     } finally {
@@ -694,7 +771,13 @@ export class ComputerUseService {
     // 3. Persist screenshot into Host-managed Artifact store (single source of truth).
     let screenshotArtifact: ComputerUseScreenshotArtifact | undefined;
     const rawScreenshot = response.screenshot;
+    const rawScreenshotError = response.screenshotError;
     const outputData: Record<string, unknown> = { ...response };
+    delete outputData.screenshotError;
+    const normalizedScreenshotError = parseScreenshotError(rawScreenshotError);
+    if (normalizedScreenshotError) {
+      outputData.screenshotError = normalizedScreenshotError;
+    }
     if (isScreenshotPayload(rawScreenshot)) {
       const bytes = Buffer.from(rawScreenshot.base64, "base64");
       if (bytes.length > 0 && readActiveSession(this.store, sessionId)) {
@@ -769,6 +852,10 @@ export const registerComputerUseModule: HostControlModule = (registry, context) 
     );
   });
   registry.registerDesktopMethod("computerUse.listApps", () => service.listRunningApps());
+  registry.registerDesktopMethod("computerUse.resolveTargetBundle", (params) => {
+    const pid = readOwnField(params, "pid");
+    return service.resolveTargetBundle(typeof pid === "number" ? pid : 0);
+  });
   registry.registerDesktopMethod("computerUse.grantBundle", (params) => {
     const sessionId = readOwnField(params, "sessionId");
     const bundleId = String(readOwnField(params, "bundleId") ?? "");

@@ -194,6 +194,10 @@ test("full UDS contract roundtrip for all 12 tools, grants, audits, and Artifact
     assert.equal(status.accessibility, true);
     assert.equal(status.screenRecording, true);
     assert.equal(status.forbiddenCategories.length, 4);
+    assert.deepEqual(
+      status.forbiddenCategories.map((entry) => entry.category),
+      ["privacy", "auth", "passwordManagers", "osChrome"],
+    );
 
     // Hard blocklist denies at Host without hitting daemon and writes audit.computer.denied.
     await assert.rejects(
@@ -220,7 +224,7 @@ test("full UDS contract roundtrip for all 12 tools, grants, audits, and Artifact
           toolName: "ComputerClick",
           args: { bundleId: "com.example.helper-blocked", x: 10, y: 10 },
         }),
-      (err) => err instanceof ComputerUseClientError && err.code === "forbidden_target",
+      (err) => err?.code === 7 && err?.errorCode === "forbidden_target",
     );
     const deniedAfterHelper = store.queryAll("SELECT * FROM events WHERE type = 'audit.computer.denied'");
     assert.equal(deniedAfterHelper.length, 2);
@@ -641,6 +645,10 @@ test("missing helper binary degrades getComputerUseStatus and requestComputerUse
     assert.equal(status.screenRecording, false);
     assert.deepEqual(status.grants, []);
     assert.equal(status.forbiddenCategories.length, 4);
+    assert.deepEqual(
+      status.forbiddenCategories.map((entry) => entry.category),
+      ["privacy", "auth", "passwordManagers", "osChrome"],
+    );
 
     const grant = await service.requestComputerUseGrant();
     assert.equal(grant.prompted, false);
@@ -1101,6 +1109,233 @@ test("ComputerClick returns post-action screenshotArtifact readable via readArti
   } finally {
     await store.close();
     await fake.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveTargetBundle returns forbidden apps and helper errors map to proper gRPC codes (BUG-4, BUG-10)", async () => {
+  const dir = makeTempDir("loom-cu-errors-");
+  const socketPath = join(dir, "cu.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const { createServer } = await import("node:net");
+  const sockets = new Set();
+  const server = createServer((sock) => {
+    sockets.add(sock);
+    sock.setEncoding("utf8");
+    let buf = "";
+    sock.on("data", (chunk) => {
+      buf += chunk;
+      let nl = buf.indexOf("\n");
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf("\n");
+        if (!line) continue;
+        const req = JSON.parse(line);
+        if (req.cmd === "list_apps") {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: true,
+            data: {
+              apps: [
+                { name: "Dock", bundleId: "com.apple.dock", pid: 426, hidden: false, windowCount: 1 },
+                { name: "Calculator", bundleId: "com.apple.calculator", pid: 555, hidden: false, windowCount: 1 },
+              ],
+            },
+          })}\n`);
+        } else if (req.cmd === "get_app_state" && req.args?.pid === 999) {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: false,
+            error: {
+              code: "invalid_arg",
+              message: "pid 999 belongs to 'com.apple.finder', which does not match bundleId 'com.apple.calculator'.",
+            },
+          })}\n`);
+        } else if (req.cmd === "get_app_state" && req.args?.pid === 426) {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: false,
+            error: {
+              code: "forbidden_target",
+              message: "Target application 'com.apple.dock' is on the hard security blocklist.",
+            },
+          })}\n`);
+        } else {
+          sock.write(`${JSON.stringify({ id: req.id, ok: true, data: {} })}\n`);
+        }
+      }
+    });
+    sock.on("close", () => sockets.delete(sock));
+  });
+  await new Promise((res) => server.listen(socketPath, res));
+
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    platform: "darwin",
+    socketPathOverride: socketPath,
+  });
+  try {
+    const sessionId = createSession(store, "sess-cu-errors");
+
+    // BUG-4: resolveTargetBundle exposes forbidden bundle for fail-closed policy checks.
+    const dock = await service.resolveTargetBundle(426);
+    assert.deepEqual(dock, { bundleId: "com.apple.dock", name: "Dock", forbidden: true });
+    const calc = await service.resolveTargetBundle(555);
+    assert.deepEqual(calc, { bundleId: "com.apple.calculator", name: "Calculator", forbidden: false });
+    const missing = await service.resolveTargetBundle(777);
+    assert.deepEqual(missing, { bundleId: null, forbidden: false });
+
+    // BUG-10: helper invalid_arg -> gRPC INVALID_ARGUMENT (3), forbidden_target -> PERMISSION_DENIED (7).
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-mismatch",
+          toolName: "ComputerAppState",
+          args: { bundleId: "com.apple.calculator", pid: 999 },
+        }),
+      (err) => err?.code === 3 && err?.errorCode === "invalid_arg",
+    );
+
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-forbidden-helper",
+          toolName: "ComputerAppState",
+          args: { bundleId: "com.apple.calculator", pid: 426 },
+        }),
+      (err) => err?.code === 7 && err?.errorCode === "forbidden_target",
+    );
+  } finally {
+    await store.close();
+    await new Promise((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => res());
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("screenshotError is normalized strictly and screen_locked maps to gRPC FAILED_PRECONDITION (9)", async () => {
+  const dir = makeTempDir("loom-cu-shoterr-");
+  const socketPath = join(dir, "shoterr.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const { createServer } = await import("node:net");
+  const sockets = new Set();
+  const server = createServer((sock) => {
+    sockets.add(sock);
+    sock.setEncoding("utf8");
+    let buf = "";
+    sock.on("data", (chunk) => {
+      buf += chunk;
+      let nl = buf.indexOf("\n");
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf("\n");
+        if (!line) continue;
+        const req = JSON.parse(line);
+        if (req.cmd === "get_app_state" && req.args?.pid === 101) {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: true,
+            data: {
+              app: { name: "Calculator", bundleId: "com.apple.calculator", pid: 101 },
+              elements: [],
+              screenshotError: {
+                code: "screen_locked",
+                message: "macOS screen is locked; unlock the display to capture windows.",
+                extraField: "should-be-stripped",
+              },
+            },
+          })}\n`);
+        } else if (req.cmd === "get_app_state" && req.args?.pid === 102) {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: true,
+            data: {
+              app: { name: "Calculator", bundleId: "com.apple.calculator", pid: 102 },
+              elements: [],
+              screenshotError: { code: "   ", message: 123 },
+            },
+          })}\n`);
+        } else if (req.cmd === "get_app_state" && req.args?.pid === 103) {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: false,
+            error: {
+              code: "screen_locked",
+              message: "macOS screen is locked; unlock the display to capture windows.",
+            },
+          })}\n`);
+        } else if (req.cmd === "list_apps") {
+          sock.write(`${JSON.stringify({
+            id: req.id,
+            ok: true,
+            data: {
+              apps: [
+                { name: "Calculator", bundleId: "com.apple.calculator", pid: 101, hidden: false, windowCount: 1 },
+                { name: "Calculator", bundleId: "com.apple.calculator", pid: 102, hidden: false, windowCount: 1 },
+                { name: "Calculator", bundleId: "com.apple.calculator", pid: 103, hidden: false, windowCount: 1 },
+              ],
+            },
+          })}\n`);
+        } else {
+          sock.write(`${JSON.stringify({ id: req.id, ok: true, data: {} })}\n`);
+        }
+      }
+    });
+    sock.on("close", () => sockets.delete(sock));
+  });
+  await new Promise((res) => server.listen(socketPath, res));
+
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    platform: "darwin",
+    socketPathOverride: socketPath,
+  });
+  try {
+    const sessionId = createSession(store, "sess-cu-shoterr");
+
+    const lockedState = await service.executeComputerUseAction({
+      sessionId,
+      toolCallId: "tc-shoterr-locked",
+      toolName: "ComputerAppState",
+      args: { bundleId: "com.apple.calculator", pid: 101 },
+    });
+    assert.deepEqual(lockedState.screenshotError, {
+      code: "screen_locked",
+      message: "macOS screen is locked; unlock the display to capture windows.",
+    });
+
+    const malformedState = await service.executeComputerUseAction({
+      sessionId,
+      toolCallId: "tc-shoterr-malformed",
+      toolName: "ComputerAppState",
+      args: { bundleId: "com.apple.calculator", pid: 102 },
+    });
+    assert.equal("screenshotError" in malformedState, false);
+
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-err-locked",
+          toolName: "ComputerAppState",
+          args: { bundleId: "com.apple.calculator", pid: 103 },
+        }),
+      (err) => err?.code === 9 && err?.errorCode === "screen_locked",
+    );
+  } finally {
+    await store.close();
+    await new Promise((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => res());
+    });
     rmSync(dir, { recursive: true, force: true });
   }
 });

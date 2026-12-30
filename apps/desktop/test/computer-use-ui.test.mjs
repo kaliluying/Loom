@@ -471,6 +471,18 @@ test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks fo
       getSettings: async () => ({ defaultPermissionMode: "auto" }),
       executeDesktopRpc: async (method, params) => {
         rpcCalls.push({ method, params });
+        if (method === "computerUse.resolveTargetBundle") {
+          if (params.pid === 1234) {
+            return { bundleId: "com.liguangming.shadowrocket", name: "Shadowrocket", forbidden: false };
+          }
+          if (params.pid === 426) {
+            return { bundleId: "com.apple.dock", name: "Dock", forbidden: true };
+          }
+          if (params.pid === 432) {
+            return { bundleId: "com.apple.finder", name: "Finder", forbidden: false };
+          }
+          return { bundleId: null, forbidden: false };
+        }
         if (method === "computerUse.listApps") {
           return {
             apps: [{ name: "Shadowrocket", bundleId: "com.Liguangming.Shadowrocket", pid: 1234 }],
@@ -498,7 +510,7 @@ test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks fo
   });
   assert.equal(typeof release, "function");
   assert.equal(emitted.length, 0, "auto mode must not emit permission prompt for non-forbidden app");
-  assert.deepEqual(rpcCalls[0], { method: "computerUse.listApps", params: {} });
+  assert.deepEqual(rpcCalls[0], { method: "computerUse.resolveTargetBundle", params: { pid: 1234 } });
   assert.deepEqual(rpcCalls[1], {
     method: "computerUse.grantBundle",
     params: {
@@ -537,6 +549,65 @@ test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks fo
   assert.equal(emitted.length, 0);
   assert.equal(rpcCalls.length, 0);
 
+  // 2b. BUG-4: dockPidOnly fails closed in HostAgentTurn.confirmTool() in both auto and ask modes.
+  for (const mode of ["auto", "ask"]) {
+    rpcCalls.length = 0;
+    emitted.length = 0;
+    await assert.rejects(
+      () =>
+        turn.confirmTool({
+          toolName: "ComputerAppState",
+          sessionId: "s-1",
+          turnId: "t-dock",
+          toolCallId: `tc-dock-${mode}`,
+          args: { pid: 426 },
+          signal: new AbortController().signal,
+          permissionScope: mode,
+        }),
+      (err) => err?.code === 7 && (err?.errorCode === "unresolved_target" || err?.errorCode === "forbidden_target"),
+    );
+    assert.equal(emitted.length, 0, `${mode} mode must reject unknown/forbidden pid before prompting`);
+  }
+
+  // 2c. BUG-4: spoofed (bundleId, pid) pairs are rejected BEFORE prompting/granting in both auto and ask modes.
+  for (const mode of ["auto", "ask"]) {
+    rpcCalls.length = 0;
+    emitted.length = 0;
+    await assert.rejects(
+      () =>
+        turn.confirmTool({
+          toolName: "ComputerClick",
+          sessionId: "s-1",
+          turnId: "t-spoof-finder",
+          toolCallId: `tc-spoof-finder-${mode}`,
+          args: { bundleId: "com.apple.calculator", pid: 432, x: 1, y: 1 },
+          signal: new AbortController().signal,
+          permissionScope: mode,
+        }),
+      (err) => err?.code === 3 && err?.errorCode === "invalid_arg",
+    );
+    assert.equal(emitted.length, 0, `${mode} mode must reject spoofed Finder pid before prompting`);
+    assert.deepEqual(rpcCalls, [{ method: "computerUse.resolveTargetBundle", params: { pid: 432 } }]);
+
+    rpcCalls.length = 0;
+    emitted.length = 0;
+    await assert.rejects(
+      () =>
+        turn.confirmTool({
+          toolName: "ComputerClick",
+          sessionId: "s-1",
+          turnId: "t-spoof-dock",
+          toolCallId: `tc-spoof-dock-${mode}`,
+          args: { bundleId: "com.apple.calculator", pid: 426, x: 1, y: 1 },
+          signal: new AbortController().signal,
+          permissionScope: mode,
+        }),
+      (err) => err?.code === 7 && err?.errorCode === "forbidden_target",
+    );
+    assert.equal(emitted.length, 0, `${mode} mode must reject spoofed Dock pid before prompting`);
+    assert.deepEqual(rpcCalls, [{ method: "computerUse.resolveTargetBundle", params: { pid: 426 } }]);
+  }
+
   // 3. ask mode + pid-only emits prompt enriched with resolved bundleId & appName, allow-session persists grant.
   rpcCalls.length = 0;
   emitted.length = 0;
@@ -566,11 +637,54 @@ test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks fo
       capability: "computer.act",
     },
   });
+
+  // 4. BUG-6: allow-session on ComputerClick/ComputerTypeText for the same bundleId covers other act tools,
+  // but cross-app still prompts and ComputerGrant is not covered.
+  emitted.length = 0;
+  const sameAppDifferentTool = await turn.confirmTool({
+    toolName: "ComputerPressKey",
+    sessionId: "s-1",
+    turnId: "t-3",
+    toolCallId: "tc-4",
+    args: { bundleId: "com.liguangming.shadowrocket", key: "return" },
+    signal: new AbortController().signal,
+    permissionScope: "ask",
+  });
+  assert.equal(sameAppDifferentTool, undefined);
+  assert.equal(emitted.length, 0, "allow-session on same bundleId should cover other computer.act tools");
+
+  const crossAppPromise = turn.confirmTool({
+    toolName: "ComputerClick",
+    sessionId: "s-1",
+    turnId: "t-4",
+    toolCallId: "tc-5",
+    args: { bundleId: "com.apple.calculator", x: 1, y: 1 },
+    signal: new AbortController().signal,
+    permissionScope: "ask",
+  });
+  await new Promise((res) => setTimeout(res, 10));
+  assert.equal(emitted.length, 1, "cross-app call must still prompt");
+  turn.pending.get("req-1").settle("deny");
+  await assert.rejects(() => crossAppPromise, /permission denied/);
 });
 
-test("settings panel includes manual app grant form and i18n keys", () => {
+test("settings panel includes manual app grant form, clears stale runningApps, keeps input on failure, and ships CSS rules", async () => {
+  const grantForm = await readFile(
+    new URL("../src/components/settings/ComputerUseGrantForm.tsx", import.meta.url),
+    "utf8",
+  );
+  const overlaysCss = await readFile(
+    new URL("../src/styles/overlays.css", import.meta.url),
+    "utf8",
+  );
   assert.match(settingsPanel, /ComputerUseGrantForm/);
   assert.match(settingsPanel, /client\.grantBundle/);
+  assert.match(settingsPanel, /setRunningApps\(\[\]\)/);
+  assert.match(settingsPanel, /return false;/);
+  assert.match(settingsPanel, /return true;/);
+  assert.match(grantForm, /if \(ok !== false\)/);
+  assert.match(overlaysCss, /\.cu-settings-grant-form\s*\{/);
+  assert.match(overlaysCss, /\.cu-settings-select,\s*\.cu-settings-input\s*\{/);
   assert.match(apiClient, /IPC\.invoke\.computerUseGrantBundle/);
   assert.match(apiClient, /IPC\.invoke\.computerUseListApps/);
   for (const catalog of [i18nEn, i18nZh]) {

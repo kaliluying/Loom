@@ -5,6 +5,33 @@ import Foundation
 
 typealias AXUIElementGetWindowFunc = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
 
+struct AXElementKey: Hashable {
+    let element: AXUIElement
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(CFHash(element))
+    }
+
+    static func == (lhs: AXElementKey, rhs: AXElementKey) -> Bool {
+        CFEqual(lhs.element, rhs.element)
+    }
+}
+
+private struct CGWindowEntry {
+    let windowId: CGWindowID
+    let title: String?
+    let frame: CGRect?
+    let isOnScreen: Bool
+
+    var area: CGFloat {
+        guard let frame = frame else { return 0 }
+        return max(0, frame.width) * max(0, frame.height)
+    }
+}
+
+private let minUsableWindowDimension: CGFloat = 80
+private let skippedFallbackRoles: Set<String> = ["AXMenuBar", "AXMenuBarItem", "AXMenu"]
+
 enum AXBridge {
     private static let axGetWindowFn: AXUIElementGetWindowFunc? = {
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else {
@@ -145,32 +172,89 @@ enum AXBridge {
         unminimizeIfNeeded shouldUnminimize: Bool = false
     ) -> (element: AXUIElement?, windowId: CGWindowID?, title: String?, frame: CGRect?) {
         let appElement = AXUIElementCreateApplication(pid)
-        var targetWindow: AXUIElement?
+        let cgEntries = cgWindows(for: pid)
+        let cgById = Dictionary(uniqueKeysWithValues: cgEntries.map { ($0.windowId, $0) })
+
+        var rawCandidates: [AXUIElement] = []
+        var seen = Set<AXElementKey>()
+        let appendUnique: (AXUIElement) -> Void = { elem in
+            if seen.insert(AXElementKey(element: elem)).inserted {
+                rawCandidates.append(elem)
+            }
+        }
 
         if let focused = copyElementAttribute(appElement, kAXFocusedWindowAttribute as CFString) {
-            targetWindow = focused
-        } else if let windows = copyElementArrayAttribute(appElement, kAXWindowsAttribute as CFString), let first = windows.first {
-            targetWindow = first
+            appendUnique(focused)
         }
-
-        guard let window = targetWindow else {
-            // Fallback to CGWindowList when AX cannot see a window
-            if let cgInfo = firstCGWindow(for: pid) {
-                return (nil, cgInfo.windowId, cgInfo.title, cgInfo.frame)
+        if let main = copyElementAttribute(appElement, kAXMainWindowAttribute as CFString) {
+            appendUnique(main)
+        }
+        if let windows = copyElementArrayAttribute(appElement, kAXWindowsAttribute as CFString) {
+            for win in windows {
+                appendUnique(win)
             }
-            return (nil, nil, nil, nil)
         }
 
-        if shouldUnminimize {
-            unminimizeIfNeeded(window)
+        struct AXWindowCandidate {
+            let element: AXUIElement
+            let windowId: CGWindowID?
+            let title: String?
+            let frame: CGRect
+            let isStandard: Bool
+            let isOnScreen: Bool
+            let area: CGFloat
         }
-        let title = copyStringAttribute(window, kAXTitleAttribute as CFString)
-        let frame = copyFrame(window)
-        var windowId = getWindowId(for: window)
-        if windowId == nil || windowId == 0 {
-            windowId = firstCGWindow(for: pid)?.windowId
+
+        var usableCandidates: [AXWindowCandidate] = []
+        for elem in rawCandidates {
+            let role = copyStringAttribute(elem, kAXRoleAttribute as CFString)
+            guard role == kAXWindowRole as String else { continue }
+            guard let frame = copyFrame(elem),
+                  isUsableWindowFrame(frame) else {
+                continue
+            }
+            let subrole = copyStringAttribute(elem, kAXSubroleAttribute as CFString)
+            let title = copyStringAttribute(elem, kAXTitleAttribute as CFString)
+            let directWid = getWindowId(for: elem)
+            let matchedCG: CGWindowEntry? = {
+                if let directWid = directWid, let entry = cgById[directWid] {
+                    return entry
+                }
+                return matchCGWindow(forFrame: frame, title: title, in: cgEntries)
+            }()
+            let resolvedWid = directWid ?? matchedCG?.windowId
+            // If we have a layer-0 CG match map and directWid wasn't in it, verify we didn't grab a menu bar strip.
+            let isOnScreen = matchedCG?.isOnScreen ?? false
+            let isStandard = subrole == (kAXStandardWindowSubrole as String)
+            usableCandidates.append(
+                AXWindowCandidate(
+                    element: elem,
+                    windowId: resolvedWid,
+                    title: title ?? matchedCG?.title,
+                    frame: frame,
+                    isStandard: isStandard,
+                    isOnScreen: isOnScreen,
+                    area: frame.width * frame.height
+                )
+            )
         }
-        return (window, windowId, title, frame)
+
+        if let best = usableCandidates.max(by: { lhs, rhs in
+            if lhs.isOnScreen != rhs.isOnScreen { return !lhs.isOnScreen && rhs.isOnScreen }
+            if lhs.isStandard != rhs.isStandard { return !lhs.isStandard && rhs.isStandard }
+            return lhs.area < rhs.area
+        }) {
+            if shouldUnminimize {
+                unminimizeIfNeeded(best.element)
+            }
+            return (best.element, best.windowId, best.title, best.frame)
+        }
+
+        // Fallback to best usable layer-0 CGWindow when AX cannot see a valid window.
+        if let bestCG = bestCGWindow(in: cgEntries) {
+            return (nil, bestCG.windowId, bestCG.title, bestCG.frame)
+        }
+        return (nil, nil, nil, nil)
     }
 
     static func getWindowId(for element: AXUIElement) -> CGWindowID? {
@@ -187,11 +271,44 @@ enum AXBridge {
         maxDepth: Int = 12,
         maxNodes: Int = 250
     ) -> [[String: AnyCodable]] {
-        let root: AXUIElement = window ?? AXUIElementCreateApplication(appPid)
+        let appElement = AXUIElementCreateApplication(appPid)
         store.resetElements(for: appPid)
 
         var output: [[String: AnyCodable]] = []
-        var queue: [(element: AXUIElement, depth: Int, parentRoles: [String])] = [(root, 0, [])]
+        var queue: [(element: AXUIElement, depth: Int, parentRoles: [String])] = []
+        var visited = Set<AXElementKey>()
+        let enqueue: (AXUIElement, Int, [String]) -> Void = { elem, depth, parents in
+            let key = AXElementKey(element: elem)
+            if visited.insert(key).inserted {
+                queue.append((elem, depth, parents))
+            }
+        }
+
+        if let window = window {
+            enqueue(window, 0, [])
+        } else {
+            // Prefer window subtrees over AXApplication so menu bars cannot exhaust maxNodes.
+            let appWindows = copyElementArrayAttribute(appElement, kAXWindowsAttribute as CFString) ?? []
+            let usableWindows = appWindows.filter { elem in
+                guard copyStringAttribute(elem, kAXRoleAttribute as CFString) == kAXWindowRole as String else {
+                    return false
+                }
+                return isUsableWindowFrame(copyFrame(elem))
+            }
+            if !usableWindows.isEmpty {
+                for win in usableWindows {
+                    enqueue(win, 0, [])
+                }
+            } else if !appWindows.isEmpty {
+                for win in appWindows {
+                    enqueue(win, 0, [])
+                }
+            } else {
+                enqueue(appElement, 0, [])
+            }
+        }
+
+        let startedFromWindow = window != nil
         var visitedCount = 0
 
         while !queue.isEmpty && visitedCount < maxNodes {
@@ -199,6 +316,9 @@ enum AXBridge {
             visitedCount += 1
 
             let role = copyStringAttribute(elem, kAXRoleAttribute as CFString) ?? "AXUnknown"
+            if !startedFromWindow && skippedFallbackRoles.contains(role) {
+                continue
+            }
             let subrole = copyStringAttribute(elem, kAXSubroleAttribute as CFString)
             let title = copyStringAttribute(elem, kAXTitleAttribute as CFString)
             let desc = copyStringAttribute(elem, kAXDescriptionAttribute as CFString)
@@ -249,7 +369,11 @@ enum AXBridge {
                 if let children = copyElementArrayAttribute(elem, kAXChildrenAttribute as CFString) {
                     let nextParents = Array((parentRoles + [role]).suffix(4))
                     for child in children {
-                        queue.append((child, depth + 1, nextParents))
+                        if !startedFromWindow {
+                            let childRole = copyStringAttribute(child, kAXRoleAttribute as CFString) ?? ""
+                            if skippedFallbackRoles.contains(childRole) { continue }
+                        }
+                        enqueue(child, depth + 1, nextParents)
                     }
                 }
             }
@@ -259,14 +383,25 @@ enum AXBridge {
 
     static func collectRebindCandidates(for pid: pid_t, maxDepth: Int = 12, maxNodes: Int = 250) -> [(AXUIElement, ElementDescriptor)] {
         let win = primaryWindow(for: pid)
+        let startedFromWindow = win.element != nil
         let root = win.element ?? AXUIElementCreateApplication(pid)
         var candidates: [(AXUIElement, ElementDescriptor)] = []
-        var queue: [(AXUIElement, Int, [String])] = [(root, 0, [])]
-        var visited = 0
-        while !queue.isEmpty && visited < maxNodes {
+        var queue: [(AXUIElement, Int, [String])] = []
+        var visited = Set<AXElementKey>()
+        let enqueue: (AXUIElement, Int, [String]) -> Void = { elem, depth, parents in
+            if visited.insert(AXElementKey(element: elem)).inserted {
+                queue.append((elem, depth, parents))
+            }
+        }
+        enqueue(root, 0, [])
+        var visitedCount = 0
+        while !queue.isEmpty && visitedCount < maxNodes {
             let (elem, depth, parents) = queue.removeFirst()
-            visited += 1
+            visitedCount += 1
             let role = copyStringAttribute(elem, kAXRoleAttribute as CFString) ?? "AXUnknown"
+            if !startedFromWindow && skippedFallbackRoles.contains(role) {
+                continue
+            }
             let subrole = copyStringAttribute(elem, kAXSubroleAttribute as CFString)
             let title = copyStringAttribute(elem, kAXTitleAttribute as CFString)
             let label = copyStringAttribute(elem, kAXDescriptionAttribute as CFString) ?? title
@@ -287,7 +422,11 @@ enum AXBridge {
             if depth < maxDepth, let children = copyElementArrayAttribute(elem, kAXChildrenAttribute as CFString) {
                 let nextParents = Array((parents + [role]).suffix(4))
                 for child in children {
-                    queue.append((child, depth + 1, nextParents))
+                    if !startedFromWindow {
+                        let childRole = copyStringAttribute(child, kAXRoleAttribute as CFString) ?? ""
+                        if skippedFallbackRoles.contains(childRole) { continue }
+                    }
+                    enqueue(child, depth + 1, nextParents)
                 }
             }
         }
@@ -548,22 +687,57 @@ enum AXBridge {
         return counts
     }
 
-    private static func firstCGWindow(for pid: pid_t) -> (windowId: CGWindowID, title: String?, frame: CGRect?)? {
+    private static func isUsableWindowFrame(_ frame: CGRect?) -> Bool {
+        guard let frame = frame else { return false }
+        return frame.width >= minUsableWindowDimension && frame.height >= minUsableWindowDimension
+    }
+
+    private static func cgWindows(for pid: pid_t) -> [CGWindowEntry] {
         guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return nil
+            return []
         }
+        var entries: [CGWindowEntry] = []
         for info in list {
             guard let ownerPid = info[kCGWindowOwnerPID as String] as? Int, pid_t(ownerPid) == pid,
                   let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
                   let wid = info[kCGWindowNumber as String] as? UInt32 else { continue }
-            let title = info[kCGWindowName as String] as? String
             var frame: CGRect?
             if let boundsDict = info[kCGWindowBounds as String] as? NSDictionary {
                 frame = CGRect(dictionaryRepresentation: boundsDict)
             }
-            return (CGWindowID(wid), title, frame)
+            guard isUsableWindowFrame(frame) else { continue }
+            let title = info[kCGWindowName as String] as? String
+            let isOnScreen = (info[kCGWindowIsOnscreen as String] as? Bool) ?? false
+            entries.append(CGWindowEntry(windowId: CGWindowID(wid), title: title, frame: frame, isOnScreen: isOnScreen))
         }
-        return nil
+        return entries
+    }
+
+    private static func matchCGWindow(forFrame frame: CGRect, title: String?, in entries: [CGWindowEntry]) -> CGWindowEntry? {
+        if entries.isEmpty { return nil }
+        let normalizedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return entries.min(by: { lhs, rhs in
+            let lFrame = lhs.frame ?? .zero
+            let rFrame = rhs.frame ?? .zero
+            let lDelta = abs(lFrame.origin.x - frame.origin.x)
+                + abs(lFrame.origin.y - frame.origin.y)
+                + abs(lFrame.width - frame.width)
+                + abs(lFrame.height - frame.height)
+            let rDelta = abs(rFrame.origin.x - frame.origin.x)
+                + abs(rFrame.origin.y - frame.origin.y)
+                + abs(rFrame.width - frame.width)
+                + abs(rFrame.height - frame.height)
+            let lTitleBonus = (!normalizedTitle.isEmpty && lhs.title == normalizedTitle) ? -50.0 : 0.0
+            let rTitleBonus = (!normalizedTitle.isEmpty && rhs.title == normalizedTitle) ? -50.0 : 0.0
+            return (lDelta + lTitleBonus) < (rDelta + rTitleBonus)
+        })
+    }
+
+    private static func bestCGWindow(in entries: [CGWindowEntry]) -> CGWindowEntry? {
+        entries.max(by: { lhs, rhs in
+            if lhs.isOnScreen != rhs.isOnScreen { return !lhs.isOnScreen && rhs.isOnScreen }
+            return lhs.area < rhs.area
+        })
     }
 
     private static func lookupKeyCode(_ name: String) -> (CGKeyCode, String?) {

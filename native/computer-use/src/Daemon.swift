@@ -399,7 +399,8 @@ final class Daemon {
 
         let wantsCapture = (includeScreenshot || includeOcr || elements.count <= 2)
         if wantsCapture, CaptureService.isScreenRecordingGranted(), let wid = win.windowId {
-            if let capture = try? captureService.captureWindow(pid: pid, windowId: wid, windowFrame: win.frame) {
+            do {
+                let capture = try captureService.captureWindow(pid: pid, windowId: wid, windowFrame: win.frame)
                 if includeScreenshot {
                     response["screenshot"] = AnyCodable(capture.payload)
                 }
@@ -412,10 +413,21 @@ final class Daemon {
                     )
                     response["visualRefs"] = AnyCodable(visualRefs)
                 }
+            } catch let err as CUError {
+                response["screenshotError"] = AnyCodable(screenshotErrorDict(code: err.code.rawValue, message: err.message))
+            } catch {
+                response["screenshotError"] = AnyCodable(screenshotErrorDict(code: CUErrorCode.internal.rawValue, message: error.localizedDescription))
             }
         }
 
         return response
+    }
+
+    private func screenshotErrorDict(code: String, message: String) -> [String: AnyCodable] {
+        [
+            "code": AnyCodable(code),
+            "message": AnyCodable(message),
+        ]
     }
 
     private func attachBestEffortScreenshot(
@@ -432,8 +444,13 @@ final class Daemon {
         let pid = pid_t(pidVal)
         let win = AXBridge.primaryWindow(for: pid)
         guard let wid = win.windowId else { return }
-        if let capture = try? captureService.captureWindow(pid: pid, windowId: wid, windowFrame: win.frame) {
+        do {
+            let capture = try captureService.captureWindow(pid: pid, windowId: wid, windowFrame: win.frame)
             result["screenshot"] = AnyCodable(capture.payload)
+        } catch let err as CUError {
+            result["screenshotError"] = AnyCodable(screenshotErrorDict(code: err.code.rawValue, message: err.message))
+        } catch {
+            result["screenshotError"] = AnyCodable(screenshotErrorDict(code: CUErrorCode.internal.rawValue, message: error.localizedDescription))
         }
     }
 
