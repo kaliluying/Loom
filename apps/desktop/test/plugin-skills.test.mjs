@@ -183,7 +183,7 @@ test("only PluginCheck is available outside agent mode", () => {
   assert.doesNotMatch(nonAgentBranch, /PluginCheck|PluginScaffold|PluginPack/);
   assert.match(
     builder.slice(branchSplit),
-    /tools\.push\("PluginScaffold", "PluginPack"/,
+    /tools\.push\(\s*"PluginScaffold",\s*"PluginPack"/,
   );
 });
 
