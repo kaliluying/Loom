@@ -14,6 +14,7 @@ import { parseStrictJson, type JsonRecord } from "./json.js";
 import type { HostControlModule, UnaryRpcContext } from "./rpc-registry.js";
 import { ensureActiveSession } from "./sessions.js";
 import { buildShellEnv, resolveLoginPath, resolveShellInvocationArgs } from "./shell-env.js";
+import { getStoreShellWorkerPool } from "./shell-worker-pool.js";
 import { readString, type NodeHostStore } from "./store.js";
 import { checkTaskLeaseLocked } from "./task-leases.js";
 import { verifyTurnLeaseLocked } from "./turn-leases.js";
@@ -296,7 +297,18 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
       return result;
     });
   }
-  const outcome = await executeProcess(root, args, context?.signal);
+  const poolOutcome = await getStoreShellWorkerPool(store).execute(
+    sessionId,
+    root,
+    {
+      command: args.command,
+      timeoutMs: args.timeoutMs,
+      loginShell: args.loginShell,
+      maxOutputBytes: MAX_OUTPUT_BYTES,
+    },
+    context?.signal,
+  );
+  const outcome = poolOutcome ?? (await executeProcess(root, args, context?.signal));
   if (context?.signal?.aborted) return reservation;
   const resultHash = hash(JSON.stringify(outcome));
   const totalOutputBytes = outcome.content.reduce((sum, item) => sum + Buffer.byteLength(item.text, "utf8"), 0);
