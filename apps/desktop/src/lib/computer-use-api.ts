@@ -2,7 +2,10 @@ import {
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
   type ComputerUseActivity,
+  type ComputerUseGrantBundleInput,
   type ComputerUseGrantResult,
+  type ComputerUseGrantSummary,
+  type ComputerUseListAppsResult,
   type ComputerUseRevokeInput,
   type ComputerUseRevokeResult,
   type ComputerUseStatus,
@@ -34,6 +37,8 @@ async function invokeComputerUse<T>(channel: string, ...args: unknown[]): Promis
 export type ComputerUseClient = {
   getStatus: (input?: ComputerUseStatusInput) => Promise<ComputerUseStatus>;
   requestGrant: () => Promise<ComputerUseGrantResult>;
+  listApps: () => Promise<ComputerUseListAppsResult>;
+  grantBundle: (input: ComputerUseGrantBundleInput) => Promise<ComputerUseGrantSummary>;
   revokeGrant: (input: ComputerUseRevokeInput) => Promise<ComputerUseRevokeResult>;
   abortActive: (input?: ComputerUseAbortInput) => Promise<ComputerUseAbortResult>;
   onActivity: (listener: (activity: ComputerUseActivity) => void) => () => void;
@@ -46,6 +51,10 @@ export const computerUseApi: ComputerUseClient = {
       : invokeComputerUse<ComputerUseStatus>(IPC.invoke.computerUseGetStatus),
   requestGrant: () =>
     invokeComputerUse<ComputerUseGrantResult>(IPC.invoke.computerUseRequestGrant),
+  listApps: () =>
+    invokeComputerUse<ComputerUseListAppsResult>(IPC.invoke.computerUseListApps),
+  grantBundle: (input) =>
+    invokeComputerUse<ComputerUseGrantSummary>(IPC.invoke.computerUseGrantBundle, input),
   revokeGrant: (input) =>
     invokeComputerUse<ComputerUseRevokeResult>(IPC.invoke.computerUseRevokeGrant, input),
   abortActive: (input) =>

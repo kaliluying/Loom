@@ -2,13 +2,17 @@ import {
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
   type ComputerUseActivity,
+  type ComputerUseGrantBundleInput,
   type ComputerUseGrantResult,
+  type ComputerUseGrantSummary,
+  type ComputerUseListAppsResult,
   type ComputerUseRevokeInput,
   type ComputerUseRevokeResult,
   type ComputerUseSettingsPane,
   type ComputerUseStatus,
   DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES,
   IPC,
+  normalizeComputerUseBundleId,
 } from "@loom/shared";
 import { shell } from "electron";
 import type { IpcRegistrar } from "./ipc/types";
@@ -65,6 +69,37 @@ function resolveMissingSettingsPane(
     return { pane: "screenRecording", url: PRIVACY_SCREEN_CAPTURE_URL };
   }
   return null;
+}
+
+function parseGrantBundleInput(payload: unknown): ComputerUseGrantBundleInput {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("bundleId is required");
+  }
+  const record = payload as {
+    bundleId?: unknown;
+    appName?: unknown;
+    capability?: unknown;
+    sessionId?: unknown;
+  };
+  const bundleId = normalizeComputerUseBundleId(record.bundleId);
+  if (!bundleId) {
+    throw new Error("bundleId is required");
+  }
+  const input: ComputerUseGrantBundleInput = { bundleId };
+  if (typeof record.appName === "string" && record.appName.trim().length > 0) {
+    input.appName = record.appName.trim();
+  }
+  if (
+    record.capability === "computer.observe" ||
+    record.capability === "computer.act" ||
+    record.capability === "computer.system"
+  ) {
+    input.capability = record.capability;
+  }
+  if (typeof record.sessionId === "string" && record.sessionId.trim().length > 0) {
+    input.sessionId = record.sessionId.trim();
+  }
+  return input;
 }
 
 function parseRevokeInput(payload: unknown): ComputerUseRevokeInput {
@@ -161,6 +196,26 @@ export function registerComputerUseIpc({
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  });
+
+  registrar.handle(IPC.invoke.computerUseListApps, async () => {
+    return requireClient(getClient).executeDesktopRpc<ComputerUseListAppsResult>(
+      "computerUse.listApps",
+      {},
+    );
+  });
+
+  registrar.handle(IPC.invoke.computerUseGrantBundle, async (payload: unknown) => {
+    const input = parseGrantBundleInput(payload);
+    return requireClient(getClient).executeDesktopRpc<ComputerUseGrantSummary>(
+      "computerUse.grantBundle",
+      {
+        bundleId: input.bundleId,
+        capability: input.capability ?? "computer.act",
+        ...(input.appName ? { appName: input.appName } : {}),
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      },
+    );
   });
 
   registrar.handle(IPC.invoke.computerUseRevokeGrant, async (payload: unknown) => {

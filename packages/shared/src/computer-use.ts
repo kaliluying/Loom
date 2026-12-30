@@ -118,10 +118,129 @@ export function isComputerUseSystemTool(name: string): name is ComputerUseSystem
 export const COMPUTER_USE_IPC = {
   getStatus: "computerUse:getStatus",
   requestGrant: "computerUse:requestGrant",
+  grantBundle: "computerUse:grantBundle",
+  listApps: "computerUse:listApps",
   revokeGrant: "computerUse:revokeGrant",
   abortActive: "computerUse:abortActive",
   activity: "computerUse:activity",
 } as const;
+
+export type ComputerUseRunningApp = {
+  name: string;
+  bundleId: string;
+  pid: number;
+  hidden?: boolean;
+  windowCount?: number;
+};
+
+export type ComputerUseListAppsResult = {
+  apps: ComputerUseRunningApp[];
+};
+
+export type ComputerUseGrantBundleInput = {
+  bundleId: string;
+  appName?: string;
+  capability?: ComputerUseCapabilityClass;
+  sessionId?: string;
+};
+
+/**
+ * Normalize a Computer Use bundleId to lowercase trimmed form.
+ */
+export function normalizeComputerUseBundleId(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+}
+
+/**
+ * Extract normalized target bundleId from tool arguments, supporting both
+ * `bundleId` and legacy `bundle` alias fields.
+ */
+export function readComputerUseBundleId(args?: Record<string, unknown> | null): string {
+  if (!args || typeof args !== "object") return "";
+  return normalizeComputerUseBundleId(args.bundleId) || normalizeComputerUseBundleId(args.bundle);
+}
+
+/**
+ * Extract a positive integer target pid from tool arguments, if present.
+ */
+export function readComputerUsePid(args?: Record<string, unknown> | null): number | null {
+  if (!args || typeof args !== "object") return null;
+  const raw = args.pid;
+  return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : null;
+}
+
+export const COMPUTER_USE_FORBIDDEN_GROUPS: ReadonlyArray<{
+  category: string;
+  bundles: readonly string[];
+}> = [
+  {
+    category: "Privacy/Settings/TCC",
+    bundles: [
+      "com.apple.systempreferences",
+      "com.apple.security.pluginkit",
+      "com.apple.security-notification",
+      "com.apple.preference.general",
+      "com.apple.tccd",
+      "com.apple.tcc.authorizationpromptservice",
+      "com.apple.accessibility.universalaccessauthwarn",
+      "com.apple.universalaccessauthwarn",
+      "com.apple.security.keychain-circle-notification",
+    ],
+  },
+  {
+    category: "Login/Auth",
+    bundles: [
+      "com.apple.loginwindow",
+      "com.apple.securityagent",
+      "com.apple.passphraseagent",
+      "com.apple.passwordbreachagent",
+    ],
+  },
+  {
+    category: "Password Managers",
+    bundles: [
+      "com.apple.passwords",
+      "com.apple.keychainaccess",
+      "com.1password.1password",
+      "com.agilebits.onepassword7",
+      "com.agilebits.onepassword-osx",
+      "com.bitwarden.desktop",
+      "com.lastpass.lastpass",
+      "com.dashlane.dashlanephonefinal",
+      "com.dashlane.dashlane",
+      "org.keepassxc.keepassxc",
+      "me.proton.pass.electron",
+      "in.sinew.enpass-desktop",
+    ],
+  },
+  {
+    category: "OS Chrome/Screensaver",
+    bundles: [
+      "com.apple.windowserver",
+      "com.apple.dock",
+      "com.apple.launchpad",
+      "com.apple.notificationcenterui",
+      "com.apple.controlcenter",
+      "com.apple.spotlight",
+      "com.apple.screensaver.engine",
+      "com.apple.screensaverengine",
+    ],
+  },
+];
+
+/**
+ * Case-insensitive exact-match hard blocklist of sensitive macOS targets.
+ * Models and runtime settings can never bypass this set.
+ */
+export const FORBIDDEN_COMPUTER_USE_BUNDLES: ReadonlySet<string> = new Set(
+  COMPUTER_USE_FORBIDDEN_GROUPS.flatMap((group) => group.bundles.map((id) => id.toLowerCase())),
+);
+
+export function isForbiddenComputerTarget(bundleId: string | null | undefined): boolean {
+  const normalized = normalizeComputerUseBundleId(bundleId);
+  if (!normalized) return false;
+  return FORBIDDEN_COMPUTER_USE_BUNDLES.has(normalized);
+}
 
 export type ComputerUseGrantSummary = {
   id: string;
