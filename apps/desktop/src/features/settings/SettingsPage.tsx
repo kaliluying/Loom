@@ -41,7 +41,6 @@ import { KeyboardShortcutsSection } from "../../components/settings/KeyboardShor
 import { FontFamilyRow } from "../../components/settings/FontFamilyRow";
 import { ShowThinkingRow } from "../../components/settings/ShowThinkingRow";
 import { TranscriptDisplayModeRow } from "../../components/settings/TranscriptDisplayModeRow";
-import { RadialMenuSettings } from "../../components/settings/RadialMenuSettings";
 import { FontSizeRow } from "../../components/settings/FontSizeRow";
 import { LanguageRow } from "../../components/settings/LanguageRow";
 import { SettingsMenuSelect } from "../../components/settings/SettingsMenuSelect";
@@ -461,11 +460,6 @@ export function SettingsPage() {
                   />
                 </SettingsRow>
               </SettingsCard>
-
-              <RadialMenuSettings
-                settings={settings}
-                saveSettings={saveSettings}
-              />
 
               <NetworkProxySection settings={settings} saveSettings={saveSettings} />
 
