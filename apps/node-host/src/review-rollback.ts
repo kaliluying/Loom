@@ -2,6 +2,7 @@ import { realpathSync, statSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import { compactJsonStringify, parseStrictJson, sortJsonValue } from "./json.js";
+import { externalizeMessageCas, hydrateMessageCas, syncTurnMessageFts } from "./cas.js";
 import { computeMessageSearchText, resolvePathStrictFalse } from "./migrations.js";
 import {
   canonicalDataDir,
@@ -131,7 +132,7 @@ export function markReviewRolledBack(
   store.withImmediateTransaction(() => {
     const before = historyMessages(store, sessionId).map(({ message }) => message);
     const rows = store.queryAll(
-      `SELECT tm.turn_id, tm.sequence, tm.message_json
+      `SELECT tm.rowid AS rowid, tm.turn_id, tm.sequence, tm.message_json
        FROM turn_messages tm
        JOIN turns t ON t.id = tm.turn_id
        WHERE t.session_id = ? AND (tm.message_id = ? OR tm.message_id IS NULL)`,
@@ -139,7 +140,7 @@ export function markReviewRolledBack(
       messageId,
     );
     const updateStmt = store.db.prepare(
-      "UPDATE turn_messages SET message_json = ?, search_text = ?, message_id = ? WHERE turn_id = ? AND sequence = ?",
+      "UPDATE turn_messages SET message_json = ?, search_text = '', message_id = ? WHERE turn_id = ? AND sequence = ?",
     );
     for (const row of rows) {
       let parsed: unknown;
@@ -149,7 +150,8 @@ export function markReviewRolledBack(
         continue;
       }
       if (!isPlainRecord(parsed) || readOwnField(parsed, "id") !== messageId) continue;
-      const toolResult = readOwnField(parsed, "toolResult");
+      const hydrated = hydrateMessageCas(store, parsed);
+      const toolResult = readOwnField(hydrated, "toolResult");
       const details = isPlainRecord(toolResult) ? readOwnField(toolResult, "details") : undefined;
       const review = isPlainRecord(details) ? readOwnField(details, "review") : undefined;
       if (!isPlainRecord(review)) continue;
@@ -159,13 +161,17 @@ export function markReviewRolledBack(
         configurable: true,
         writable: true,
       });
+      const stored = externalizeMessageCas(store, hydrated);
       updateStmt.run(
-        compactJsonStringify(parsed),
-        computeMessageSearchText(parsed),
+        compactJsonStringify(stored),
         messageId,
         readString(row, "turn_id"),
         readNumber(row, "sequence"),
       );
+      const rowid = row.rowid;
+      if (typeof rowid === "number" || typeof rowid === "bigint") {
+        syncTurnMessageFts(store, rowid, computeMessageSearchText(hydrated));
+      }
     }
     invalidateHistoryCompactions(store, sessionId, before, historyMessages(store, sessionId).map(({ message }) => message));
   });

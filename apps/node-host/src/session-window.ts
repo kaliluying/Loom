@@ -1,3 +1,4 @@
+import { hydrateMessageCas } from "./cas.js";
 import { ResourceExhaustedError } from "./errors.js";
 import { parseStrictJson } from "./json.js";
 import { readString, type DbRow, type NodeHostStore } from "./store.js";
@@ -168,11 +169,10 @@ export function querySessionTranscriptWindow(
   around: string,
   limit: number,
 ): SessionWindowQueryResult | null {
-  const source = "FROM turn_messages m JOIN turns t ON t.id = m.turn_id WHERE t.session_id = ?";
-  const order = "t.created_at_ms, t.rowid, m.sequence";
-  const reverse = "t.created_at_ms DESC, t.rowid DESC, m.sequence DESC";
-
-  const countRow = store.queryOne(`SELECT COUNT(*) AS count ${source}`, sessionId);
+  const countRow = store.queryOne(
+    "SELECT COUNT(*) AS count FROM turn_messages WHERE session_id = ?",
+    sessionId,
+  );
   const count = countRow && typeof countRow.count === "number" ? countRow.count : 0;
 
   let focus: Record<string, unknown> | null = null;
@@ -182,21 +182,20 @@ export function querySessionTranscriptWindow(
 
   if (around) {
     const target = store.queryOne(
-      `SELECT position, message_json FROM (
-         SELECT ROW_NUMBER() OVER (ORDER BY ${order}) - 1 AS position, m.message_json, m.message_id
-         ${source}
-       ) WHERE message_id = ? OR (message_id IS NULL AND json_extract(message_json, '$.id') = ?)
-       ORDER BY position DESC LIMIT 1`,
+      `SELECT session_seq, message_json
+       FROM turn_messages
+       WHERE session_id = ? AND message_id = ?
+       ORDER BY session_seq DESC
+       LIMIT 1`,
       sessionId,
-      around,
       around,
     );
     if (!target) {
       return null;
     }
-    pivot = typeof target.position === "number" ? target.position : 0;
+    pivot = typeof target.session_seq === "number" ? target.session_seq : 0;
     const parsedFocus = parseStrictJson(readString(target, "message_json"));
-    focus = isPlainRecord(parsedFocus) ? parsedFocus : {};
+    focus = isPlainRecord(parsedFocus) ? hydrateMessageCas(store, parsedFocus) : {};
     start = Math.max(0, pivot - Math.floor(limit / 2));
     end = Math.min(count, start + limit);
   } else {
@@ -206,19 +205,27 @@ export function querySessionTranscriptWindow(
   }
 
   const leftRows = store.queryAll(
-    `SELECT m.message_json ${source} ORDER BY ${reverse} LIMIT ? OFFSET ?`,
+    `SELECT message_json
+     FROM turn_messages
+     WHERE session_id = ? AND session_seq < ?
+     ORDER BY session_seq DESC
+     LIMIT ?`,
     sessionId,
-    pivot - start,
-    count - pivot,
+    pivot,
+    Math.max(0, pivot - start),
   );
 
   const rightRows =
     focus !== null
       ? store.queryAll(
-          `SELECT m.message_json ${source} ORDER BY ${order} LIMIT ? OFFSET ?`,
+          `SELECT message_json
+           FROM turn_messages
+           WHERE session_id = ? AND session_seq > ?
+           ORDER BY session_seq ASC
+           LIMIT ?`,
           sessionId,
+          pivot,
           Math.max(0, end - pivot - 1),
-          pivot + 1,
         )
       : [];
 
@@ -226,20 +233,38 @@ export function querySessionTranscriptWindow(
   const parentToolCallId = focus?.parentToolCallId;
   if (typeof parentToolCallId === "string" && parentToolCallId) {
     const parentRow = store.queryOne(
-      `SELECT m.message_json ${source}
-       AND json_extract(m.message_json, '$.toolCallId') = ?
-       AND json_extract(m.message_json, '$.role') = 'tool'
-       ORDER BY ${reverse} LIMIT 1`,
+      `SELECT message_json
+       FROM turn_messages
+       WHERE session_id = ?
+         AND session_seq IS NOT NULL
+         AND json_extract(message_json, '$.toolCallId') = ?
+         AND json_extract(message_json, '$.role') = 'tool'
+       ORDER BY session_seq DESC
+       LIMIT 1`,
       sessionId,
       parentToolCallId,
     );
     if (parentRow) {
       const parsedParent = parseStrictJson(readString(parentRow, "message_json"));
-      if (isPlainRecord(parsedParent)) parent = parsedParent;
+      if (isPlainRecord(parsedParent)) parent = hydrateMessageCas(store, parsedParent);
     }
   }
 
-  return { count, pivot, focus, leftRows, rightRows, parent };
+  const hydrateRow = (row: DbRow): DbRow => {
+    const parsed = parseStrictJson(readString(row, "message_json"));
+    if (!isPlainRecord(parsed)) return row;
+    const hydrated = hydrateMessageCas(store, parsed);
+    return hydrated === parsed ? row : { ...row, message_json: JSON.stringify(hydrated) };
+  };
+
+  return {
+    count,
+    pivot,
+    focus,
+    leftRows: leftRows.map(hydrateRow),
+    rightRows: rightRows.map(hydrateRow),
+    parent,
+  };
 }
 
 export function projectSessionWindow(

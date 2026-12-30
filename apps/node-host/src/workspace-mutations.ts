@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { TextDecoder } from "node:util";
 import { closeSync, fchmodSync, fsyncSync, lstatSync, linkSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readSnapshotBytes, writeWorkspaceSnapshotCas } from "./cas.js";
 import { FailedPreconditionError, InvalidArgumentError, PermissionDeniedError } from "./errors.js";
 import { canonicalJsonStringify } from "./json.js";
 import { canonicalDataDir, ensureParentDirsWithinRoot, isWithinDir, readRegularFileNoFollow, writeFileAtomicNoFollow } from "./path-safety.js";
@@ -265,8 +266,15 @@ function result(text: string): Record<string, unknown> {
 }
 
 function saveSnapshot(store: NodeHostStore, sessionId: string, path: string, data: Buffer, seenLines: number[]): void {
-  store.db.prepare("INSERT OR REPLACE INTO workspace_snapshots(session_id,path,tag,content,sha256,seen_lines_json,created_at_ms) VALUES(?,?,?,?,?,?,?)")
-    .run(sessionId, path, tagOf(data), data, createHash("sha256").update(data).digest("hex"), JSON.stringify(seenLines), store.nowMs());
+  writeWorkspaceSnapshotCas(
+    store,
+    sessionId,
+    path,
+    tagOf(data),
+    data,
+    JSON.stringify(seenLines),
+    store.nowMs(),
+  );
 }
 
 function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" | "Edit"): Record<string, unknown> {
@@ -321,12 +329,12 @@ function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" |
       let recoveryNotice = "";
       const live = readRegularFileNoFollow(target.path, MAX_EDIT_BYTES);
       if (!live && typeof input.tag === "string") {
-        const rows = store.queryAll("SELECT DISTINCT path, content FROM workspace_snapshots WHERE session_id = ? AND tag = ?", sessionId, String(input.tag).toUpperCase())
-          .filter((row) => String(row.path).split(sep).at(-1) === target.relativePath.split("/").at(-1) && tagOf(Buffer.from(row.content as Uint8Array)) === String(input.tag).toUpperCase())
+        const rows = store.queryAll("SELECT DISTINCT path, content, sha256 FROM workspace_snapshots WHERE session_id = ? AND tag = ?", sessionId, String(input.tag).toUpperCase())
+          .filter((row) => String(row.path).split(sep).at(-1) === target.relativePath.split("/").at(-1) && tagOf(readSnapshotBytes(store, row)) === String(input.tag).toUpperCase())
           .filter((row) => {
             const snapshotPath = String(row.path);
             const current = readRegularFileNoFollow(snapshotPath, MAX_EDIT_BYTES);
-            return current !== null && current.equals(Buffer.from(row.content as Uint8Array));
+            return current !== null && current.equals(readSnapshotBytes(store, row));
           });
         const distinctPaths = [...new Set(rows.map((row) => String(row.path)))];
         if (distinctPaths.length === 1) {
@@ -350,10 +358,10 @@ function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" |
       const positionStable = parsed.length > 0 && parsed.every((op) => op.kind === "put" && (op.locator.mode === "end" || op.locator.mode === "before" && op.locator.start === 1));
       let notice = recoveryNotice;
       const anchors = anchoredLines(parsed);
-      const snapshot = store.queryOne("SELECT content, seen_lines_json FROM workspace_snapshots WHERE session_id = ? AND path = ? AND tag = ? ORDER BY created_at_ms DESC LIMIT 1", sessionId, target.path, tag);
+      const snapshot = store.queryOne("SELECT content, sha256, seen_lines_json FROM workspace_snapshots WHERE session_id = ? AND path = ? AND tag = ? ORDER BY created_at_ms DESC LIMIT 1", sessionId, target.path, tag);
       if (!liveTagMatches && !positionStable) {
         if (!snapshot) throw new FailedPreconditionError("EDIT_TAG_UNKNOWN");
-        const snapshotBytes = Buffer.from(snapshot.content as Uint8Array);
+        const snapshotBytes = readSnapshotBytes(store, snapshot);
         const snapshotText = decodeText(snapshotBytes).text;
         const offset = recoverLineOffset(snapshotText, text, anchors);
         if (offset === null) throw new FailedPreconditionError("EDIT_TAG_MISMATCH");
@@ -365,7 +373,7 @@ function executeMutation(store: NodeHostStore, request: unknown, tool: "Write" |
       } else if (!liveTagMatches && positionStable) notice = "Edit applied at a position-stable head or tail after file changes.";
       if (liveTagMatches && !snapshot) throw new FailedPreconditionError("EDIT_TAG_UNKNOWN");
       if (liveTagMatches && snapshot) {
-        if (decodeText(Buffer.from(snapshot.content as Uint8Array)).text !== text) throw new FailedPreconditionError("EDIT_TAG_MISMATCH");
+        if (decodeText(readSnapshotBytes(store, snapshot)).text !== text) throw new FailedPreconditionError("EDIT_TAG_MISMATCH");
         const seen = new Set<number>(JSON.parse(readString(snapshot, "seen_lines_json", "[]")) as number[]);
         if (anchors.some((line) => !seen.has(line))) throw new PermissionDeniedError("EDIT_LINES_UNSEEN");
       }

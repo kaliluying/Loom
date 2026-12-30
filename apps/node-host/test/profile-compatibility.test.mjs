@@ -267,6 +267,7 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
     rawV20.exec(`
       DROP INDEX IF EXISTS idx_turn_messages_turn_msg_id;
       DROP INDEX IF EXISTS idx_turn_messages_msg_id;
+      DROP INDEX IF EXISTS idx_turn_messages_session_msg_id;
       ALTER TABLE turn_messages DROP COLUMN message_id;
       PRAGMA user_version = 20;
     `);
@@ -299,6 +300,10 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
     raw17.exec(`
       DROP INDEX IF EXISTS idx_turn_messages_turn_msg_id;
       DROP INDEX IF EXISTS idx_turn_messages_msg_id;
+      DROP INDEX IF EXISTS idx_turn_messages_session_msg_id;
+      DROP TRIGGER IF EXISTS trg_turn_messages_ai_fts;
+      DROP TRIGGER IF EXISTS trg_turn_messages_ai_seq;
+      DROP TRIGGER IF EXISTS trg_turn_messages_ad;
       DROP INDEX IF EXISTS idx_turn_notifications_unread;
       DROP INDEX IF EXISTS idx_sessions_deleted;
       DROP INDEX IF EXISTS idx_providers_owner;
@@ -384,8 +389,8 @@ test("in-place upgrade of v1 and v17..v20 profiles, orphan sweep, incompatible D
     // 3. Preserve incompatible databases byte-for-byte unchanged without creating WAL/artifacts sidecars.
     const incompatibleCases = [
       {
-        name: "future-v23",
-        sql: "CREATE TABLE sessions (id TEXT PRIMARY KEY); PRAGMA user_version = 23;",
+        name: `future-v${SCHEMA_VERSION + 1}`,
+        sql: `CREATE TABLE sessions (id TEXT PRIMARY KEY); PRAGMA user_version = ${SCHEMA_VERSION + 1};`,
         match: /newer/,
       },
       {

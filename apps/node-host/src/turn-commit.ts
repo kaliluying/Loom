@@ -22,6 +22,7 @@ import {
 } from "./turn-leases.js";
 import {
   clearInflightIfMessage,
+  readTurnMessagesHydrated,
   upsertTurnMessage,
   validateTurnMessage,
 } from "./turn-messages.js";
@@ -143,6 +144,9 @@ export function commitTurnResult(
       if (row.proposalHash === proposalHash && row.resultJson) {
         const replay = parseStoredJsonObject(row.resultJson);
         if (replay) {
+          if (!Array.isArray(replay.messages)) {
+            replay.messages = readTurnMessagesHydrated(store, proposal.turnId);
+          }
           return { ok: true, value: formatTurnResultProto(replay) };
         }
       }
@@ -228,7 +232,6 @@ export function commitTurnResult(
       taskId: row.taskId,
       status: proposal.status,
       runtimeGeneration: proposal.runtimeGeneration,
-      messages: normalized.messages,
       usage: finalUsage,
       notification,
       errorCode: normalized.errorCode ?? null,
@@ -280,7 +283,10 @@ export function commitTurnResult(
       normalized.errorCode ?? null,
     );
 
-    return { ok: true, value: formatTurnResultProto(storedResult) };
+    return {
+      ok: true,
+      value: formatTurnResultProto({ ...storedResult, messages: normalized.messages }),
+    };
   });
 
   if (!outcome.ok) {
@@ -295,6 +301,9 @@ export function getTurn(store: NodeHostStore, turnId: string): ProtoTurnResult {
   if (row.resultJson) {
     const parsed = parseStoredJsonObject(row.resultJson);
     if (parsed) {
+      if (!Array.isArray(parsed.messages)) {
+        parsed.messages = readTurnMessagesHydrated(store, turnId);
+      }
       return formatTurnResultProto(parsed);
     }
   }

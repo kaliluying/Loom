@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 22;
+export const SCHEMA_VERSION = 23;
 
 export const ALLOWED_V22_TABLES = new Set([
   "sessions",
@@ -33,6 +33,12 @@ export const ALLOWED_V22_TABLES = new Set([
   "scheduled_tasks",
   "task_runs",
   "artifacts",
+  "cas_blobs",
+  "turn_messages_fts",
+  "turn_messages_fts_data",
+  "turn_messages_fts_idx",
+  "turn_messages_fts_docsize",
+  "turn_messages_fts_config",
 ]);
 
 export const REQUIRED_POST_V2_TABLES = [
@@ -50,6 +56,8 @@ export const REQUIRED_V22_CORE_TABLES = [
   "events",
   "idempotency",
   "artifacts",
+  "cas_blobs",
+  "turn_messages_fts",
 ] as const;
 
 export const RETIRED_MIGRATION_TABLES = new Set([
@@ -198,7 +206,17 @@ CREATE TABLE IF NOT EXISTS turn_messages (
     message_json TEXT NOT NULL,
     search_text TEXT,
     message_id TEXT,
+    session_id TEXT NOT NULL DEFAULT '',
+    session_seq INTEGER,
     PRIMARY KEY (turn_id, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS cas_blobs (
+    sha256 TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    created_at_ms INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS turn_usage (
@@ -458,6 +476,41 @@ export const V22_INDEXES_SQL = `
 CREATE INDEX IF NOT EXISTS idx_turns_session_created ON turns(session_id, created_at_ms);
 CREATE INDEX IF NOT EXISTS idx_turn_messages_turn_msg_id ON turn_messages(turn_id, message_id);
 CREATE INDEX IF NOT EXISTS idx_turn_messages_msg_id ON turn_messages(message_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_messages_session_seq
+    ON turn_messages(session_id, session_seq)
+    WHERE session_seq IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_turn_messages_session_msg_id
+    ON turn_messages(session_id, message_id, session_seq DESC)
+    WHERE message_id IS NOT NULL;
+CREATE VIRTUAL TABLE IF NOT EXISTS turn_messages_fts USING fts5(
+    body,
+    content='',
+    contentless_delete=1,
+    tokenize='trigram'
+);
+CREATE TRIGGER IF NOT EXISTS trg_turn_messages_ai_seq AFTER INSERT ON turn_messages
+WHEN NEW.session_id = '' OR NEW.session_seq IS NULL
+BEGIN
+    UPDATE turn_messages
+    SET session_id = COALESCE((SELECT session_id FROM turns WHERE id = NEW.turn_id), ''),
+        session_seq = (
+            SELECT COALESCE(MAX(session_seq), -1) + 1
+            FROM turn_messages
+            WHERE session_id = COALESCE((SELECT session_id FROM turns WHERE id = NEW.turn_id), '')
+              AND rowid != NEW.rowid
+        )
+    WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_turn_messages_ai_fts AFTER INSERT ON turn_messages
+WHEN NEW.search_text IS NOT NULL AND NEW.search_text != ''
+BEGIN
+    DELETE FROM turn_messages_fts WHERE rowid = NEW.rowid;
+    INSERT INTO turn_messages_fts(rowid, body) VALUES (NEW.rowid, NEW.search_text);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_turn_messages_ad AFTER DELETE ON turn_messages
+BEGIN
+    DELETE FROM turn_messages_fts WHERE rowid = OLD.rowid;
+END;
 CREATE INDEX IF NOT EXISTS idx_events_session_rev ON events(session_id, revision);
 CREATE INDEX IF NOT EXISTS idx_capability_grants_session ON capability_grants(session_id, capability, capability_class, revoked);
 CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id);

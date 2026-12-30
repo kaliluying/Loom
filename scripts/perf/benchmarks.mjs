@@ -235,24 +235,34 @@ export function benchSqliteAndQueryPlans({ messageCount = 200, iterations = 40 }
         ),
         around: explainPlan(
           store,
-          `SELECT position, message_json FROM (
-             SELECT ROW_NUMBER() OVER (ORDER BY t.created_at_ms, t.rowid, m.sequence) - 1 AS position,
-                    m.message_json, m.message_id
-             FROM turn_messages m JOIN turns t ON t.id = m.turn_id WHERE t.session_id = ?
-           ) WHERE message_id = ? OR (message_id IS NULL AND json_extract(message_json, '$.id') = ?)
-           ORDER BY position DESC LIMIT 1`,
+          `SELECT session_seq, message_json
+           FROM turn_messages
+           WHERE session_id = ? AND message_id = ?
+           ORDER BY session_seq DESC
+           LIMIT 1`,
           session.id,
           targetId,
-          targetId,
+        ),
+        aroundRangeLeft: explainPlan(
+          store,
+          `SELECT message_json
+           FROM turn_messages
+           WHERE session_id = ? AND session_seq < ?
+           ORDER BY session_seq DESC
+           LIMIT 20`,
+          session.id,
+          Math.floor(messageCount / 2),
         ),
         parentToolLookup: explainPlan(
           store,
-          `SELECT m.message_json
-           FROM turn_messages m JOIN turns t ON t.id = m.turn_id
-           WHERE t.session_id = ?
-             AND json_extract(m.message_json, '$.toolCallId') = ?
-             AND json_extract(m.message_json, '$.role') = 'tool'
-           ORDER BY t.created_at_ms DESC, t.rowid DESC, m.sequence DESC LIMIT 1`,
+          `SELECT message_json
+           FROM turn_messages
+           WHERE session_id = ?
+             AND session_seq IS NOT NULL
+             AND json_extract(message_json, '$.toolCallId') = ?
+             AND json_extract(message_json, '$.role') = 'tool'
+           ORDER BY session_seq DESC
+           LIMIT 1`,
           session.id,
           "tc-0",
         ),

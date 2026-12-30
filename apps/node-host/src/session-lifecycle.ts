@@ -1,5 +1,6 @@
 import { lstatSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { buildFtsTrigramQuery, hydrateMessageCas } from "./cas.js";
 import { FailedPreconditionError, InvalidArgumentError } from "./errors.js";
 import { extractRawSearchText } from "./migrations.js";
 import { isRegularNonSymlinkDir } from "./path-safety.js";
@@ -339,27 +340,50 @@ function collectSearchMatches(
 ): { matchCounts: Map<string, number>; matchSnippets: Map<string, SessionMessageMatch[]> } {
   const matchCounts = new Map<string, number>();
   const matchSnippets = new Map<string, SessionMessageMatch[]>();
-  const matchRows = store.queryAll(
-    `SELECT session_id, total, message_json FROM (
-       SELECT t.session_id AS session_id,
-              COUNT(*) OVER (PARTITION BY t.session_id) AS total,
-              tm.message_json AS message_json,
-              ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC) AS rank
-       FROM turn_messages tm
-       JOIN turns t ON t.id = tm.turn_id
-       JOIN sessions s ON s.id = t.session_id
-       WHERE ${sessionFilter}
-         AND (
-           (tm.search_text IS NOT NULL AND instr(tm.search_text, ?) > 0)
-           OR (tm.search_text IS NULL AND instr(lower(tm.message_json), ?) > 0)
-         )
-     ) WHERE rank <= ?
-     ORDER BY session_id ASC, rank ASC`,
-    ...filterParams,
-    qLower,
-    qLower,
-    MAX_SEARCH_MATCHES_PER_SESSION,
-  );
+  const ftsQuery = buildFtsTrigramQuery(qLower);
+  const matchRows = ftsQuery !== null
+    ? store.queryAll(
+        `SELECT session_id, total, message_json FROM (
+           SELECT t.session_id AS session_id,
+                  COUNT(*) OVER (PARTITION BY t.session_id) AS total,
+                  tm.message_json AS message_json,
+                  ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC) AS rank
+           FROM turn_messages tm
+           JOIN turns t ON t.id = tm.turn_id
+           JOIN sessions s ON s.id = t.session_id
+           WHERE ${sessionFilter}
+             AND (
+               tm.rowid IN (SELECT rowid FROM turn_messages_fts WHERE turn_messages_fts MATCH ?)
+               OR (tm.search_text IS NULL AND instr(lower(tm.message_json), ?) > 0)
+             )
+         ) WHERE rank <= ?
+         ORDER BY session_id ASC, rank ASC`,
+        ...filterParams,
+        ftsQuery,
+        qLower,
+        MAX_SEARCH_MATCHES_PER_SESSION,
+      )
+    : store.queryAll(
+        `SELECT session_id, total, message_json FROM (
+           SELECT t.session_id AS session_id,
+                  COUNT(*) OVER (PARTITION BY t.session_id) AS total,
+                  tm.message_json AS message_json,
+                  ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.created_at_ms ASC, t.rowid ASC, tm.sequence ASC) AS rank
+           FROM turn_messages tm
+           JOIN turns t ON t.id = tm.turn_id
+           JOIN sessions s ON s.id = t.session_id
+           WHERE ${sessionFilter}
+             AND (
+               (tm.search_text IS NOT NULL AND tm.search_text != '' AND instr(tm.search_text, ?) > 0)
+               OR (instr(lower(tm.message_json), ?) > 0)
+             )
+         ) WHERE rank <= ?
+         ORDER BY session_id ASC, rank ASC`,
+        ...filterParams,
+        qLower,
+        qLower,
+        MAX_SEARCH_MATCHES_PER_SESSION,
+      );
 
   for (const row of matchRows) {
     const sid = readString(row, "session_id");
@@ -371,7 +395,7 @@ function collectSearchMatches(
       continue;
     }
     if (!isPlainRecord(parsed)) continue;
-    const match = buildSearchMatch(parsed, query, qLower);
+    const match = buildSearchMatch(hydrateMessageCas(store, parsed), query, qLower);
     if (!match) continue;
     const list = matchSnippets.get(sid);
     if (list) list.push(match);

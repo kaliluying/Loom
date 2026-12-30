@@ -3,6 +3,7 @@ import { constants, mkdirSync, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
+import { writeWorkspaceSnapshotCas } from "./cas.js";
 import {
   AlreadyExistsError,
   CancelledError,
@@ -168,8 +169,15 @@ function tagOfText(text: string): string {
 function recordSnapshot(store: NodeHostStore, sessionId: string, path: string, data: Buffer, text: string): void {
   const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const lines = normalized === "" ? [] : normalized.split("\n");
-  store.db.prepare("INSERT OR REPLACE INTO workspace_snapshots(session_id,path,tag,content,sha256,seen_lines_json,created_at_ms) VALUES(?,?,?,?,?,?,?)")
-    .run(sessionId, path, tagOfText(text), data, createHash("sha256").update(data).digest("hex"), JSON.stringify(lines.map((_line, i) => i + 1)), store.nowMs());
+  writeWorkspaceSnapshotCas(
+    store,
+    sessionId,
+    path,
+    tagOfText(text),
+    data,
+    JSON.stringify(lines.map((_line, i) => i + 1)),
+    store.nowMs(),
+  );
 }
 
 function audit(store: NodeHostStore, session: DbRow, fields: Record<string, unknown>, eventType = "audit.read"): void {
