@@ -1,30 +1,45 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError, PermissionDeniedError } from "./errors.js";
 import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import { isWithinDir, readRegularFileNoFollow } from "./path-safety.js";
 import { readNumberField, readStringField } from "./rpc-fields.js";
-import { readRegularFileNoFollow } from "./path-safety.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { readString, type NodeHostStore } from "./store.js";
 import { verifyTurnLeaseLocked } from "./turn-leases.js";
+import {
+  IGNORED_DIRS,
+  disposeWorkspaceSearchIndex,
+  getIndexedWorkspaceEntries,
+  invalidateWorkspaceSearchIndex,
+  isDefaultIgnoredRelPath,
+  isSensitivePath,
+} from "./workspace-search-index.js";
 
-const IGNORED = new Set(["node_modules", "dist", "build", ".target", "target", ".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", "coverage", ".turbo", ".next", ".cache"]);
-const SENSITIVE_NAMES = new Set([".npmrc", "credentials.json", "id_rsa", "id_ed25519"]);
-const ENV_TEMPLATES = new Set([".env.example", ".env.sample", ".env.template"]);
-const DEFAULT_IGNORED_FILES = new Set([".ds_store"]);
+export { disposeWorkspaceSearchIndex, invalidateWorkspaceSearchIndex, isSensitivePath };
 
-export function isSensitivePath(path: string): boolean {
-  const parts = path.split(sep).map((part) => part.toLowerCase());
-  const name = parts.at(-1) || "";
-  return (
-    name === ".env" ||
-    (name.startsWith(".env.") && !ENV_TEMPLATES.has(name)) ||
-    SENSITIVE_NAMES.has(name) ||
-    [".pem", ".key", ".p12", ".pfx"].some((suffix) => name.endsWith(suffix) && name.length > suffix.length) ||
-    parts.some((part, index) => part === ".git" && parts[index + 1] === "objects")
-  );
-}
+const SEARCH_TIMEOUT_MS = 10_000;
+const GLOB_DEFAULT_LIMIT = 100;
+const GLOB_MAX_LIMIT = 1_000;
+const GREP_MAX_MATCHES = 4_000;
+const GREP_MAX_LINE_LENGTH = 16_384;
+const GREP_MAX_SCANNED_BYTES = 16 * 1024 * 1024;
+const GREP_MAX_FILE_BYTES = 4 * 1024 * 1024;
+const GREP_MAX_SCANNED_LINES = 200_000;
+
+type GrepMatch = { path: string; line: number; text: string };
+type GlobMatcher = { expression: RegExp; matchesBasename: boolean };
+
+export type WorkspaceSearchOptions = {
+  /** Override the ripgrep executable name/path (useful for fallback testing). */
+  rgBinary?: string;
+  /** Force skipping the ripgrep fast path and use async indexed traversal. */
+  disableRipgrep?: boolean;
+  signal?: AbortSignal;
+};
 
 function matcher(pattern: string): RegExp {
   if (pattern.length > 4096) throw new InvalidArgumentError("pattern exceeds 4096 characters");
@@ -34,8 +49,7 @@ function matcher(pattern: string): RegExp {
     if (c === "*" && pattern[i + 1] === "*") {
       source += pattern[i + 2] === "/" ? "(?:.*/)?" : ".*";
       i += pattern[i + 2] === "/" ? 2 : 1;
-    }
-    else if (c === "*") source += "[^/]*";
+    } else if (c === "*") source += "[^/]*";
     else if (c === "?") source += "[^/]";
     else source += /[|\{}()[\]^$+?.]/.test(c) ? "\\" + c : c;
   }
@@ -77,12 +91,12 @@ function alternatives(pattern: string): string[] {
     if (pending.length + expanded.length + choices.length > 256) {
       throw new InvalidArgumentError("glob alternation exceeds 256 patterns");
     }
-    pending.push(...choices.map((choice) => candidate.slice(0, opening) + choice + candidate.slice(closing + 1)));
+    pending.push(
+      ...choices.map((choice) => candidate.slice(0, opening) + choice + candidate.slice(closing + 1)),
+    );
   }
   return expanded;
 }
-
-type GlobMatcher = { expression: RegExp; matchesBasename: boolean };
 
 function compileGlob(pattern: string): GlobMatcher[] {
   return alternatives(pattern).map((alternative) => ({
@@ -93,109 +107,466 @@ function compileGlob(pattern: string): GlobMatcher[] {
 
 function globMatches(patterns: GlobMatcher[], path: string): boolean {
   const basename = path.split("/").at(-1) || path;
-  return patterns.some(({ expression, matchesBasename }) =>
-    expression.test(path) || (matchesBasename && expression.test(basename))
+  return patterns.some(
+    ({ expression, matchesBasename }) =>
+      expression.test(path) || (matchesBasename && expression.test(basename)),
   );
-}
-
-function files(root: string, directory: string, output: string[], deadline: number, ignoreDefaults: boolean): void {
-  if (Date.now() > deadline) throw new FailedPreconditionError("SEARCH_TIMEOUT");
-  let entries;
-  try { entries = readdirSync(directory, { withFileTypes: true }); } catch { return; }
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue;
-    const full = resolve(directory, entry.name);
-    if (isSensitivePath(full)) continue;
-    if (entry.isDirectory()) {
-      if (!ignoreDefaults || !IGNORED.has(entry.name)) files(root, full, output, deadline, ignoreDefaults);
-    } else if (entry.isFile()) {
-      if (ignoreDefaults && (DEFAULT_IGNORED_FILES.has(entry.name.toLowerCase()) || entry.name.toLowerCase().endsWith(".log"))) continue;
-      output.push(relative(root, full).split(sep).join("/"));
-      if (output.length >= 20000) return;
-    }
-  }
 }
 
 function authorize(store: NodeHostStore, request: unknown): string {
   const sessionId = readStringField(request, "sessionId");
-  const session = store.queryOne("SELECT project_root, mode FROM sessions WHERE id = ? AND status = 'active'", sessionId);
+  const session = store.queryOne(
+    "SELECT project_root, mode FROM sessions WHERE id = ? AND status = 'active'",
+    sessionId,
+  );
   if (!session) throw new FailedPreconditionError("SESSION_NOT_ACTIVE");
-  if ((readStringField(request, "principal") || "agent-runtime") !== "agent-runtime" || readString(session, "mode") !== "agent") throw new PermissionDeniedError("invalid tool principal");
+  if (
+    (readStringField(request, "principal") || "agent-runtime") !== "agent-runtime" ||
+    readString(session, "mode") !== "agent"
+  ) {
+    throw new PermissionDeniedError("invalid tool principal");
+  }
   store.withImmediateTransaction(() => {
-    const lease = verifyTurnLeaseLocked(store, { sessionId, turnId: readStringField(request, "turnId"), runtimeGeneration: readNumberField(request, "runtimeGeneration"), owner: readStringField(request, "owner"), leaseToken: readStringField(request, "leaseToken"), forbidTaskTurn: true });
+    const lease = verifyTurnLeaseLocked(store, {
+      sessionId,
+      turnId: readStringField(request, "turnId"),
+      runtimeGeneration: readNumberField(request, "runtimeGeneration"),
+      owner: readStringField(request, "owner"),
+      leaseToken: readStringField(request, "leaseToken"),
+      forbidTaskTurn: true,
+    });
     if (!lease.ok) throw lease.error;
-    if (!store.queryOne("SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = 'read' AND capability_class = 'workspace.read' AND revoked = 0 LIMIT 1", sessionId)) throw new PermissionDeniedError("workspace.read capability is not granted");
+    if (
+      !store.queryOne(
+        "SELECT 1 FROM capability_grants WHERE session_id = ? AND capability = 'read' AND capability_class = 'workspace.read' AND revoked = 0 LIMIT 1",
+        sessionId,
+      )
+    ) {
+      throw new PermissionDeniedError("workspace.read capability is not granted");
+    }
   });
   return readString(session, "project_root");
 }
 
-function execute(store: NodeHostStore, request: unknown): Record<string, unknown> {
+function stripTrailingNewline(value: string): string {
+  if (value.endsWith("\r\n")) return value.slice(0, -2);
+  if (value.endsWith("\n") || value.endsWith("\r")) return value.slice(0, -1);
+  return value;
+}
+
+type RgJsonEvent = {
+  type?: string;
+  data?: {
+    path?: { text?: string };
+    line_number?: number;
+    lines?: { text?: string };
+  };
+};
+
+async function tryRipgrepSearch(params: {
+  canonicalRoot: string;
+  canonicalStart: string;
+  pattern: string;
+  caseInsensitive: boolean;
+  ignoreDefaults: boolean;
+  include: GlobMatcher[] | null;
+  deadline: number;
+  rgBinary: string;
+  signal?: AbortSignal;
+}): Promise<{ matches: GrepMatch[]; truncated: boolean } | null> {
+  if (Date.now() > params.deadline || params.signal?.aborted) return null;
+
+  const args = [
+    "--json",
+    "--no-follow",
+    "--no-messages",
+    "--hidden",
+    "--max-columns",
+    String(GREP_MAX_LINE_LENGTH),
+    "--max-columns-preview",
+  ];
+  if (params.caseInsensitive) args.push("-i");
+  if (params.ignoreDefaults) {
+    for (const ignoredDir of IGNORED_DIRS) {
+      args.push("--glob", `!${ignoredDir}/**`);
+    }
+    args.push("--glob", "!*.log");
+  } else {
+    args.push("--no-ignore");
+  }
+  args.push("-e", params.pattern, "--", params.canonicalStart);
+
+  return new Promise((resolvePromise) => {
+    let child;
+    try {
+      child = spawn(params.rgBinary, args, {
+        cwd: params.canonicalStart,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      resolvePromise(null);
+      return;
+    }
+
+    const matches: GrepMatch[] = [];
+    const verifiedRegularFiles = new Map<string, boolean>();
+    let truncated = false;
+    let failed = false;
+    let settled = false;
+    let remainder = "";
+    let pendingChecks: Promise<void> = Promise.resolve();
+    let killedForLimit = false;
+
+    const finish = (result: { matches: GrepMatch[]; truncated: boolean } | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      params.signal?.removeEventListener("abort", onAbort);
+      resolvePromise(result);
+    };
+
+    const killChild = () => {
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+    };
+
+    const remainingMs = Math.max(1, params.deadline - Date.now());
+    const timer = setTimeout(() => {
+      failed = true;
+      killChild();
+      finish(null);
+    }, remainingMs);
+    timer.unref?.();
+
+    const onAbort = () => {
+      failed = true;
+      killChild();
+      finish(null);
+    };
+    params.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const processLine = async (rawLine: string): Promise<void> => {
+      if (!rawLine || failed || killedForLimit) return;
+      let event: RgJsonEvent;
+      try {
+        event = JSON.parse(rawLine) as RgJsonEvent;
+      } catch {
+        failed = true;
+        killChild();
+        return;
+      }
+      if (event.type !== "match") return;
+      const rawPath = event.data?.path?.text;
+      const lineNumber = event.data?.line_number;
+      const rawText = event.data?.lines?.text;
+      if (typeof rawPath !== "string" || typeof lineNumber !== "number" || typeof rawText !== "string") {
+        return;
+      }
+      const absPath = resolve(params.canonicalStart, rawPath);
+      if (!isWithinDir(params.canonicalRoot, absPath)) return;
+      if (isSensitivePath(absPath)) return;
+      const relToRoot = relative(params.canonicalRoot, absPath).split(sep).join("/");
+      if (params.ignoreDefaults && isDefaultIgnoredRelPath(relToRoot)) return;
+      if (params.include) {
+        const relToStart = relative(params.canonicalStart, absPath).split(sep).join("/");
+        if (!globMatches(params.include, relToStart)) return;
+      }
+
+      let isRegular = verifiedRegularFiles.get(absPath);
+      if (isRegular === undefined) {
+        try {
+          const info = await lstat(absPath);
+          isRegular = !info.isSymbolicLink() && info.isFile();
+        } catch {
+          isRegular = false;
+        }
+        verifiedRegularFiles.set(absPath, isRegular);
+      }
+      if (!isRegular) return;
+
+      if (matches.length >= GREP_MAX_MATCHES) {
+        truncated = true;
+        killedForLimit = true;
+        killChild();
+        return;
+      }
+      matches.push({
+        path: relToRoot,
+        line: lineNumber,
+        text: stripTrailingNewline(rawText).slice(0, GREP_MAX_LINE_LENGTH),
+      });
+    };
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      if (failed || killedForLimit) return;
+      const combined = remainder + chunk;
+      const lines = combined.split("\n");
+      remainder = lines.pop() ?? "";
+      for (const line of lines) {
+        pendingChecks = pendingChecks.then(() => processLine(line));
+      }
+    });
+
+    child.on("error", () => finish(null));
+    child.on("close", (code) => {
+      if (remainder && !failed && !killedForLimit) {
+        const tail = remainder;
+        remainder = "";
+        pendingChecks = pendingChecks.then(() => processLine(tail));
+      }
+      void pendingChecks.then(() => {
+        if (failed) {
+          finish(null);
+          return;
+        }
+        if (killedForLimit || code === 0 || code === 1) {
+          finish({ matches, truncated });
+          return;
+        }
+        // Exit code >= 2 (e.g., regex syntax difference or I/O error): fall back cleanly.
+        finish(null);
+      });
+    });
+  });
+}
+
+function scanFileBuffer(
+  fileRel: string,
+  bytes: Buffer,
+  expression: RegExp,
+  matches: GrepMatch[],
+  scannedLinesRef: { count: number },
+): boolean {
+  if (bytes.includes(0)) return false;
+  let truncated = false;
+  for (const [index, line] of bytes.toString("utf8").split(/\r?\n/).entries()) {
+    if (scannedLinesRef.count >= GREP_MAX_SCANNED_LINES) {
+      truncated = true;
+      break;
+    }
+    scannedLinesRef.count += 1;
+    expression.lastIndex = 0;
+    if (expression.test(line)) {
+      if (matches.length < GREP_MAX_MATCHES) {
+        matches.push({ path: fileRel, line: index + 1, text: line.slice(0, GREP_MAX_LINE_LENGTH) });
+      } else {
+        truncated = true;
+        break;
+      }
+    }
+  }
+  return truncated;
+}
+
+async function grepWithAsyncIndex(params: {
+  canonicalRoot: string;
+  canonicalStart: string;
+  ignoreDefaults: boolean;
+  include: GlobMatcher[] | null;
+  expression: RegExp;
+  deadline: number;
+  signal?: AbortSignal;
+}): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
+  const entries = await getIndexedWorkspaceEntries({
+    canonicalRoot: params.canonicalRoot,
+    scanRoot: params.canonicalStart,
+    ignoreDefaults: params.ignoreDefaults,
+    deadline: params.deadline,
+    signal: params.signal,
+  });
+
+  const matches: GrepMatch[] = [];
+  const scannedLinesRef = { count: 0 };
+  let scannedBytes = 0;
+  let truncated = false;
+
+  for (const entry of entries) {
+    if (params.signal?.aborted) throw new FailedPreconditionError("SEARCH_CANCELLED");
+    if (Date.now() > params.deadline) throw new FailedPreconditionError("SEARCH_TIMEOUT");
+    if (params.include) {
+      const relToStart = relative(params.canonicalStart, entry.full).split(sep).join("/");
+      if (!globMatches(params.include, relToStart)) continue;
+    }
+    if (scannedBytes >= GREP_MAX_SCANNED_BYTES) {
+      truncated = true;
+      break;
+    }
+    const maxBytes = Math.min(GREP_MAX_FILE_BYTES, GREP_MAX_SCANNED_BYTES - scannedBytes);
+    try {
+      const bytes = readRegularFileNoFollow(entry.full, maxBytes);
+      if (!bytes) continue;
+      scannedBytes += bytes.length;
+      if (scanFileBuffer(entry.rel, bytes, params.expression, matches, scannedLinesRef)) {
+        truncated = true;
+        break;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return { matches, truncated };
+}
+
+export async function executeWorkspaceSearch(
+  store: NodeHostStore,
+  request: unknown,
+  options: WorkspaceSearchOptions = {},
+): Promise<Record<string, unknown>> {
   const root = resolve(authorize(store, request));
   const tool = readStringField(request, "toolName");
   const args = parseStrictJson(readStringField(request, "argsJson"));
-  if (!args || typeof args !== "object" || Array.isArray(args)) throw new InvalidArgumentError("tool arguments must be an object");
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new InvalidArgumentError("tool arguments must be an object");
+  }
   const input = args as Record<string, unknown>;
-  if (input.path !== undefined && (typeof input.path !== "string" || !input.path || input.path.includes("\0"))) throw new InvalidArgumentError("path must be a non-empty string");
+  if (input.path !== undefined && (typeof input.path !== "string" || !input.path || input.path.includes("\0"))) {
+    throw new InvalidArgumentError("path must be a non-empty string");
+  }
   const requestedStart = resolve(root, typeof input.path === "string" ? input.path : ".");
   const contained = relative(root, requestedStart);
-  if (isAbsolute(contained) || contained === ".." || contained.startsWith(".." + sep)) throw new PermissionDeniedError("search path escapes workspace");
+  if (isAbsolute(contained) || contained === ".." || contained.startsWith(".." + sep)) {
+    throw new PermissionDeniedError("search path escapes workspace");
+  }
   const canonicalRoot = realpathSync(root);
   const canonicalStart = realpathSync(requestedStart);
   const canonicalRelative = relative(canonicalRoot, canonicalStart);
-  if (isAbsolute(canonicalRelative) || canonicalRelative === ".." || canonicalRelative.startsWith(".." + sep)) throw new PermissionDeniedError("search path escapes workspace");
-  const start = canonicalStart;
-  const stat = lstatSync(start);
-  if (!stat.isDirectory() && !(tool === "Grep" && stat.isFile())) throw new InvalidArgumentError("path must be a directory or file");
-  if (isSensitivePath(start)) throw new PermissionDeniedError("path is blocked by workspace policy");
-  const candidates = stat.isFile() ? [relative(root, start).split(sep).join("/")] : [];
-  if (stat.isDirectory()) files(root, start, candidates, Date.now() + 10000, input.path === undefined);
-  candidates.sort((a, b) => lstatSync(resolve(root, b)).mtimeMs - lstatSync(resolve(root, a)).mtimeMs || a.localeCompare(b));
+  if (isAbsolute(canonicalRelative) || canonicalRelative === ".." || canonicalRelative.startsWith(".." + sep)) {
+    throw new PermissionDeniedError("search path escapes workspace");
+  }
+  const startStat = await lstat(canonicalStart);
+  if (!startStat.isDirectory() && !(tool === "Grep" && startStat.isFile())) {
+    throw new InvalidArgumentError("path must be a directory or file");
+  }
+  if (isSensitivePath(canonicalStart)) {
+    throw new PermissionDeniedError("path is blocked by workspace policy");
+  }
+
+  const deadline = Date.now() + SEARCH_TIMEOUT_MS;
+  const ignoreDefaults = input.path === undefined;
+
   if (tool === "Glob") {
     const pattern = typeof input.pattern === "string" && input.pattern ? input.pattern : "**/*";
     const patterns = compileGlob(pattern);
-    const found = candidates.filter((file) => globMatches(patterns, relative(start, resolve(root, file)).split(sep).join("/")));
-    const limit = Number.isInteger(input.limit) && Number(input.limit) > 0 ? Math.min(1000, Number(input.limit)) : 100;
+    const entries = await getIndexedWorkspaceEntries({
+      canonicalRoot,
+      scanRoot: canonicalStart,
+      ignoreDefaults,
+      deadline,
+      signal: options.signal,
+    });
+    const found: string[] = [];
+    for (const entry of entries) {
+      const relToStart = relative(canonicalStart, entry.full).split(sep).join("/");
+      if (globMatches(patterns, relToStart)) found.push(entry.rel);
+    }
+    const limit =
+      Number.isInteger(input.limit) && Number(input.limit) > 0
+        ? Math.min(GLOB_MAX_LIMIT, Number(input.limit))
+        : GLOB_DEFAULT_LIMIT;
     const matches = found.slice(0, limit);
-    return { status: "succeeded", matches, count: matches.length, truncated: found.length > matches.length, content: [{ kind: "text", text: matches.join("\n") }] };
+    return {
+      status: "succeeded",
+      matches,
+      count: matches.length,
+      truncated: found.length > matches.length,
+      content: [{ kind: "text", text: matches.join("\n") }],
+    };
   }
+
   if (tool !== "Grep") throw new FailedPreconditionError("unsupported workspace tool");
   const pattern = typeof input.pattern === "string" ? input.pattern : "";
   if (!pattern) throw new InvalidArgumentError("pattern required");
   const include = typeof input.include === "string" && input.include ? compileGlob(input.include) : null;
+  const caseInsensitive = input.caseInsensitive === true;
   let expression: RegExp;
-  try { expression = new RegExp(pattern, input.caseInsensitive === true ? "i" : ""); } catch { throw new InvalidArgumentError("invalid regular expression"); }
-  const matches: Array<{ path: string; line: number; text: string }> = [];
-  let scannedBytes = 0;
-  let scannedLines = 0;
-  let truncated = false;
-  for (const file of candidates) {
-    if (include && !globMatches(include, relative(start, resolve(root, file)).split(sep).join("/"))) continue;
-    if (scannedBytes >= 131072) { truncated = true; break; }
-    try {
-      const bytes = readRegularFileNoFollow(resolve(root, file), 131072 - scannedBytes);
-      if (!bytes || bytes.includes(0)) continue;
-      scannedBytes += bytes.length;
-      for (const [index, line] of bytes.toString("utf8").split(/\r?\n/).entries()) {
-        if (scannedLines >= 4000) { truncated = true; break; }
-        scannedLines += 1;
-        expression.lastIndex = 0;
-        if (expression.test(line) && matches.length < 4000) matches.push({ path: file, line: index + 1, text: line.slice(0, 16384) });
-        else if (matches.length >= 4000) truncated = true;
-      }
-      if (truncated) break;
-    } catch { continue; }
+  try {
+    expression = new RegExp(pattern, caseInsensitive ? "i" : "");
+  } catch {
+    throw new InvalidArgumentError("invalid regular expression");
   }
-  return { status: "succeeded", matches, count: matches.length, truncated, content: [{ kind: "text", text: matches.map((item) => item.path + ":" + item.line + ":" + item.text).join("\n") }] };
+
+  if (startStat.isFile()) {
+    const fileRel = relative(canonicalRoot, canonicalStart).split(sep).join("/");
+    const matches: GrepMatch[] = [];
+    let truncated = false;
+    const bytes = readRegularFileNoFollow(canonicalStart, GREP_MAX_FILE_BYTES);
+    if (bytes) {
+      truncated = scanFileBuffer(fileRel, bytes, expression, matches, { count: 0 });
+    }
+    return {
+      status: "succeeded",
+      matches,
+      count: matches.length,
+      truncated,
+      content: [{ kind: "text", text: matches.map((item) => `${item.path}:${item.line}:${item.text}`).join("\n") }],
+    };
+  }
+
+  const rgResult = options.disableRipgrep
+    ? null
+    : await tryRipgrepSearch({
+        canonicalRoot,
+        canonicalStart,
+        pattern,
+        caseInsensitive,
+        ignoreDefaults,
+        include,
+        deadline,
+        rgBinary: options.rgBinary ?? "rg",
+        signal: options.signal,
+      });
+
+  const { matches, truncated } =
+    rgResult ??
+    (await grepWithAsyncIndex({
+      canonicalRoot,
+      canonicalStart,
+      ignoreDefaults,
+      include,
+      expression,
+      deadline,
+      signal: options.signal,
+    }));
+
+  return {
+    status: "succeeded",
+    matches,
+    count: matches.length,
+    truncated,
+    content: [{ kind: "text", text: matches.map((item) => `${item.path}:${item.line}:${item.text}`).join("\n") }],
+  };
 }
 
-export const registerWorkspaceSearchModule: HostControlModule = (registry, context) => {
+export const registerWorkspaceSearchModule: HostControlModule = (registry) => {
   registry.registerCapability("workspace.read");
-  for (const tool of ["Glob", "Grep"]) registry.registerTool(tool, (request, context) => {
-    const result = execute(context.store, request);
-    const sessionId = readStringField(request, "sessionId");
-    const tool = readStringField(request, "toolName");
-    const eventRevision = context.store.withImmediateTransaction(() => context.store.appendEvent("audit.read", sessionId, { toolName: tool, decision: "allowed", outcome: "succeeded", principal: readStringField(request, "principal"), toolCallId: readStringField(request, "toolCallId"), count: result.count }));
-    const content = result.content as Array<{ kind: string; text?: string }>;
-    return { status: result.status, content: content.map((item) => ({ kind: item.kind, text: item.text || "", json: "" })), truncated: result.truncated, eventRevision, resultHash: createHash("sha256").update(canonicalJsonStringify(result)).digest("hex"), errorCode: "" };
-  });
+  for (const tool of ["Glob", "Grep"]) {
+    registry.registerTool(tool, async (request, context, rpc) => {
+      const result = await executeWorkspaceSearch(context.store, request, { signal: rpc?.signal });
+      const sessionId = readStringField(request, "sessionId");
+      const toolName = readStringField(request, "toolName");
+      const eventRevision = context.store.withImmediateTransaction(() =>
+        context.store.appendEvent("audit.read", sessionId, {
+          toolName,
+          decision: "allowed",
+          outcome: "succeeded",
+          principal: readStringField(request, "principal"),
+          toolCallId: readStringField(request, "toolCallId"),
+          count: result.count,
+        }),
+      );
+      const content = result.content as Array<{ kind: string; text?: string }>;
+      return {
+        status: result.status,
+        content: content.map((item) => ({ kind: item.kind, text: item.text || "", json: "" })),
+        truncated: result.truncated,
+        eventRevision,
+        resultHash: createHash("sha256").update(canonicalJsonStringify(result)).digest("hex"),
+        errorCode: "",
+      };
+    });
+  }
 };

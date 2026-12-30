@@ -6,6 +6,7 @@ import { afterAll, expect, it } from "vitest";
 import {
   FS_INDEX_MAX_ENTRIES,
   getWorkspaceFileIndex,
+  invalidateWorkspaceFileIndex,
   searchWorkspaceFiles,
 } from "./fs-index.js";
 
@@ -84,4 +85,19 @@ it("returns directories and honors the result limit", async () => {
 
   const limited = await searchWorkspaceFiles(root, "asset_", 5);
   expect(limited.entries).toHaveLength(5);
+});
+
+it("refreshes cached index after explicit invalidation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-fs-invalidate-"));
+  temps.push(root);
+  await writeFile(join(root, "initial.ts"), "export const a = 1;\n");
+
+  const first = await getWorkspaceFileIndex(root);
+  expect(first.entries.map((entry) => entry.path)).toEqual(["initial.ts"]);
+
+  await writeFile(join(root, "added.ts"), "export const b = 2;\n");
+  invalidateWorkspaceFileIndex(root);
+
+  const refreshed = await getWorkspaceFileIndex(root);
+  expect(refreshed.entries.map((entry) => entry.path)).toEqual(["added.ts", "initial.ts"]);
 });

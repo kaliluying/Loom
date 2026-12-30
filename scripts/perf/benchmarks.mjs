@@ -101,7 +101,7 @@ function measureSyncLoop(fn, iterations) {
   return computeLatencyStats(samples);
 }
 
-function withStatCounter(fn) {
+async function withStatCounterAsync(fn) {
   const origLstat = fs.lstatSync;
   const origStat = fs.statSync;
   let lstatCount = 0;
@@ -116,7 +116,7 @@ function withStatCounter(fn) {
   };
   syncBuiltinESMExports();
   try {
-    const value = fn();
+    const value = await fn();
     return { value, lstatCount, statCount, totalStatCount: lstatCount + statCount };
   } finally {
     fs.lstatSync = origLstat;
@@ -290,8 +290,8 @@ function seedSearchWorkspace(workspace, outside, fileCount) {
   symlinkSync(outside, join(workspace, "escape-link"));
 }
 
-export function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
-  return withTempDir("loom-perf-search-", (dir) => {
+export async function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
+  return withTempDirAsync("loom-perf-search-", async (dir) => {
     const workspace = join(dir, "project");
     const outside = join(dir, "outside");
     seedSearchWorkspace(workspace, outside, fileCount);
@@ -335,7 +335,7 @@ export function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
         );
 
       const globColdStart = performance.now();
-      const globCold = withStatCounter(() =>
+      const globCold = await withStatCounterAsync(() =>
         invokeTool("Glob", { pattern: "**/*.ts", limit: 100 }, "glob-cold"),
       );
       const globColdMs = Math.round((performance.now() - globColdStart) * 1000) / 1000;
@@ -344,7 +344,7 @@ export function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
       let globWarmStatTotal = 0;
       for (let i = 0; i < warmRuns; i += 1) {
         const start = performance.now();
-        const run = withStatCounter(() =>
+        const run = await withStatCounterAsync(() =>
           invokeTool("Glob", { pattern: "**/*.ts", limit: 100 }, `glob-warm-${i}`),
         );
         globWarmSamples.push(performance.now() - start);
@@ -352,7 +352,7 @@ export function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
       }
 
       const grepColdStart = performance.now();
-      const grepCold = withStatCounter(() =>
+      const grepCold = await withStatCounterAsync(() =>
         invokeTool("Grep", { pattern: "NEEDLE_TOKEN" }, "grep-cold"),
       );
       const grepColdMs = Math.round((performance.now() - grepColdStart) * 1000) / 1000;
@@ -361,7 +361,7 @@ export function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
       let grepWarmStatTotal = 0;
       for (let i = 0; i < warmRuns; i += 1) {
         const start = performance.now();
-        const run = withStatCounter(() =>
+        const run = await withStatCounterAsync(() =>
           invokeTool("Grep", { pattern: "NEEDLE_TOKEN" }, `grep-warm-${i}`),
         );
         grepWarmSamples.push(performance.now() - start);
@@ -372,7 +372,7 @@ export function benchWorkspaceSearch({ fileCount = 200, warmRuns = 5 } = {}) {
       let escapeCode = "";
       let rejected = false;
       try {
-        invokeTool("Glob", { path: "escape-link", pattern: "**/*" }, "glob-escape");
+        await invokeTool("Glob", { path: "escape-link", pattern: "**/*" }, "glob-escape");
       } catch (err) {
         rejected = true;
         escapeCode = err && typeof err === "object" && "code" in err ? String(err.code) : "ERROR";

@@ -20,7 +20,7 @@ export type NodeHostServerOptions = {
   socketPath: string;
   dbPath: string;
   authToken: string;
-  protoPath: string;
+  protoPath?: string;
   modules?: HostControlModule[];
 };
 
