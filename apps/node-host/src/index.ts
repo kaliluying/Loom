@@ -397,5 +397,13 @@ export {
 export { MAX_READ_BYTES, registerWorkspaceReadModule } from "./workspace-read.js";
 export { registerCapabilityDocumentsModule } from "./capability-registration.js";
 export { admitPluginTool, registerPluginAdmissionModule, type ProtoPluginToolAdmission } from "./plugin-admission.js";
+export {
+  LOOM_RG_PATH_ENV,
+  resolveRipgrepBinary,
+  rewriteAsarPath,
+  type ResolveRipgrepOptions,
+  type RipgrepResolution,
+  type RipgrepSource,
+} from "./ripgrep.js";
 export { registerWorkspaceSearchModule } from "./workspace-search.js";
 export { clearWorkspaceEditRegisters, registerWorkspaceMutationModule } from "./workspace-mutations.js";

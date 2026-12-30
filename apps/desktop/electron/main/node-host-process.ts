@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { resolveRipgrepBinary } from "@loom/node-host/ripgrep";
 import type { LocalHostProcess, LocalHostProcessOptions } from "./local-host-process.ts";
 import { getModuleDirectory } from "./module-path.ts";
 import { LocalHostClient } from "./local-host-client.ts";
@@ -25,6 +26,7 @@ const SAFE_CHILD_ENV_KEYS = [
   "XDG_DATA_HOME",
   "LOOM_HOST_PROTO",
   "LOOM_AGENTS_DIR",
+  "LOOM_RG_PATH",
   "PI_DESKTOP_PLUGIN_MARKET_URL",
   "LOOM_PLUGIN_MARKET_URL",
 ] as const;
@@ -113,6 +115,14 @@ function buildMinimalChildEnv(dataDir: string): Record<string, string> {
     join(moduleDir, "../../../resources/plugins"),
   ].find((candidate) => candidate && existsSync(candidate));
   if (builtins) env.LOOM_BUILTIN_PLUGINS_DIR = builtins;
+  if (typeof process.env.LOOM_RG_PATH === "string") {
+    env.LOOM_RG_PATH = process.env.LOOM_RG_PATH;
+  } else {
+    const resolvedRg = resolveRipgrepBinary({ env: process.env });
+    if (resolvedRg.path && resolvedRg.source === "bundled") {
+      env.LOOM_RG_PATH = resolvedRg.path;
+    }
+  }
   return env;
 }
 

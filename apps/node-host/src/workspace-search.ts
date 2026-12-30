@@ -6,6 +6,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { FailedPreconditionError, InvalidArgumentError, PermissionDeniedError } from "./errors.js";
 import { canonicalJsonStringify, parseStrictJson } from "./json.js";
 import { isWithinDir, readRegularFileNoFollow } from "./path-safety.js";
+import { resolveRipgrepBinary } from "./ripgrep.js";
 import { readNumberField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { readString, type NodeHostStore } from "./store.js";
@@ -521,9 +522,13 @@ export async function executeWorkspaceSearch(
     };
   }
 
-  const rgResult = options.disableRipgrep
-    ? null
-    : await tryRipgrepSearch({
+  const rgResolution = resolveRipgrepBinary({
+    disableRipgrep: options.disableRipgrep,
+    explicitBinary: options.rgBinary,
+  });
+
+  const rgResult = rgResolution.path
+    ? await tryRipgrepSearch({
         canonicalRoot,
         canonicalStart,
         pattern,
@@ -531,9 +536,10 @@ export async function executeWorkspaceSearch(
         ignoreDefaults,
         include,
         deadline,
-        rgBinary: options.rgBinary ?? "rg",
+        rgBinary: rgResolution.path,
         signal: options.signal,
-      });
+      })
+    : null;
 
   const { matches, truncated } =
     rgResult ??

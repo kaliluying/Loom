@@ -29,13 +29,14 @@
     "dist:linux": "pnpm run build:deps && pnpm run bundle:runtime && electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {
+    "@vscode/ripgrep": "^1.18.0",
     "unzipper": "^0.12.5"
   },
   "devDependencies": {
-    "@grpc/grpc-js": "^1.14.0",
-    "@grpc/proto-loader": "^0.8.0",
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-mcp": "1.11.0",
+    "@grpc/grpc-js": "^1.14.0",
+    "@grpc/proto-loader": "^0.8.0",
     "@loom/agent-host": "workspace:*",
     "@loom/agent-runtime": "workspace:*",
     "@loom/host-protocol": "workspace:*",
@@ -146,8 +147,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "loom needs local network access so agents can reach OpenAI-compatible providers, Ollama, and other AI endpoints running on your LAN. / loom \u9700\u8981\u672c\u5730\u7f51\u7edc\u8bbf\u95ee\u6743\u9650\uff0c\u4ee5\u4fbf\u52a9\u624b\u8bf7\u6c42\u540c\u4e00\u5c40\u57df\u7f51\u4e2d\u7684 OpenAI \u517c\u5bb9\u670d\u52a1\u3001Ollama \u7b49\u672c\u5730 AI \u7aef\u70b9\u3002",
-        "NSMicrophoneUsageDescription": "loom uses the microphone for authorized plugin audio access. / loom \u4f7f\u7528\u9ea6\u514b\u98ce\u4f9b\u5df2\u6388\u6743\u7684\u63d2\u4ef6\u8bbf\u95ee\u97f3\u9891\u3002",
+        "NSLocalNetworkUsageDescription": "loom needs local network access so agents can reach OpenAI-compatible providers, Ollama, and other AI endpoints running on your LAN. / loom 需要本地网络访问权限，以便助手请求同一局域网中的 OpenAI 兼容服务、Ollama 等本地 AI 端点。",
+        "NSMicrophoneUsageDescription": "loom uses the microphone for authorized plugin audio access. / loom 使用麦克风供已授权的插件访问音频。",
         "NSBonjourServices": [
           "_http._tcp",
           "_https._tcp"
@@ -216,6 +217,10 @@
     },
     "asar": {
       "smartUnpack": false
-    }
+    },
+    "asarUnpack": [
+      "**/node_modules/@vscode/ripgrep/bin/**",
+      "**/node_modules/@vscode/ripgrep-*/bin/**"
+    ]
   }
 }
