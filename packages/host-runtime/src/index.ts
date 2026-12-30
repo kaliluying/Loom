@@ -6,6 +6,7 @@ export * from "./inflight-checkpoint.js";
 export * from "./plan-execution.js";
 export * from "./workspace-files.js";
 export * from "./workspace-diff.js";
+export * from "./workspace-file-index-engine.js";
 export * from "./fs-index.js";
 export * from "./chat-ref-resolve.js";
 export * from "./binary-storage.js";

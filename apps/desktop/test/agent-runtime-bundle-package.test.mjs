@@ -42,7 +42,7 @@ test("desktop packaging ships the whole agent-runtime dist-bundle directory", ()
   );
 });
 
-test("agent-runtime bundle uses a consolidated ESM sidecar entry and worker assets", () => {
+test("agent-runtime bundle uses a slim ESM sidecar entry with compact lazy chunks and worker assets", () => {
   assert.equal(bundleScript, "node scripts/bundle.mjs");
   assert.match(bundleSource, /splitting:\s*false/);
   assert.match(bundleSource, /outdir:\s*stagingDir/);
@@ -50,6 +50,7 @@ test("agent-runtime bundle uses a consolidated ESM sidecar entry and worker asse
   assert.match(bundleSource, /format:\s*"esm"/);
   assert.match(bundleSource, /createRequire as __piCreateRequire/);
   assert.match(bundleSource, /rename\(stagingDir, outputDir\)/);
+  assert.match(bundleSource, /bundleLazySidecarChunks\(stagingDir\)/);
   assert.match(bundleSource, /bundleImageResizeAssets\(stagingDir\)/);
   assert.match(bundleSource, /bundleCodemodeAssets\(stagingDir\)/);
 });
@@ -97,17 +98,24 @@ test(
         "replacing a bundle must not ship stale chunks from an earlier build",
       );
       const sidecarSource = await readFile(join(bundleDir, "sidecar.js"), "utf8");
+      const sidecarBytes = Buffer.byteLength(sidecarSource);
+      assert.ok(sidecarBytes > 0, "slim sidecar entry must be non-empty");
       assert.ok(
-        Buffer.byteLength(sidecarSource) > 0,
-        "consolidated sidecar entry must be non-empty",
+        sidecarBytes < 1024 * 1024,
+        `sidecar entry must stay under 1 MiB for fast cold start (got ${sidecarBytes} bytes)`,
       );
       const chunkFiles = (await readdir(join(bundleDir, "chunks"))).sort();
       const jsChunkFiles = chunkFiles.filter((name) => name.endsWith(".js"));
       const wasmChunkFiles = chunkFiles.filter((name) => name.endsWith(".wasm"));
       assert.deepEqual(
         jsChunkFiles,
-        ["codemode-worker.js", "image-resize-worker.js"],
-        "dist-bundle must consolidate into 3 JS bundles (sidecar + 2 workers)",
+        [
+          "codemode-worker.js",
+          "image-resize-worker.js",
+          "native-pi-session.js",
+          "runtime.js",
+        ],
+        "dist-bundle must consolidate into 5 JS bundles (sidecar + 2 lazy chunks + 2 workers)",
       );
       assert.deepEqual(
         wasmChunkFiles,

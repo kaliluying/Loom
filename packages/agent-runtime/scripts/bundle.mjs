@@ -70,6 +70,49 @@ export async function writeBundlePackageManifest(directory) {
   );
 }
 
+function createSidecarLazyChunkPlugin() {
+  const lazyTargets = new Map([
+    ["./runtime.js", "./chunks/runtime.js"],
+    ["./native-pi-session.js", "./chunks/native-pi-session.js"],
+  ]);
+  return {
+    name: "loom-sidecar-lazy-chunks",
+    setup(buildCtx) {
+      buildCtx.onResolve({ filter: /^\.\/(runtime|native-pi-session)\.js$/ }, (args) => {
+        if (!args.importer.endsWith("/sidecar.ts") && !args.importer.endsWith("\\sidecar.ts")) {
+          return null;
+        }
+        const rewritten = lazyTargets.get(args.path);
+        return rewritten ? { path: rewritten, external: true } : null;
+      });
+    },
+  };
+}
+
+async function bundleLazySidecarChunks(directory) {
+  const chunksDirectory = join(directory, "chunks");
+  await mkdir(chunksDirectory, { recursive: true });
+  const targets = [
+    { entry: "src/runtime.ts", outfile: "runtime.js" },
+    { entry: "src/native-pi-session.ts", outfile: "native-pi-session.js" },
+  ];
+  await Promise.all(
+    targets.map((target) =>
+      build({
+        entryPoints: [join(packageRoot, target.entry)],
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        minify: true,
+        splitting: false,
+        outfile: join(chunksDirectory, target.outfile),
+        define: { PI_BUNDLED_NODE: "true" },
+        banner: { js: banner },
+      }),
+    ),
+  );
+}
+
 export async function bundleAgentRuntime(outputDir = join(packageRoot, "dist-bundle")) {
   await mkdir(dirname(outputDir), { recursive: true });
   const stagingDir = await mkdtemp(join(dirname(outputDir), ".dist-bundle-stage-"));
@@ -88,8 +131,10 @@ export async function bundleAgentRuntime(outputDir = join(packageRoot, "dist-bun
       entryNames: "sidecar",
       define: { PI_BUNDLED_NODE: "true" },
       banner: { js: banner },
+      plugins: [createSidecarLazyChunkPlugin()],
     });
 
+    await bundleLazySidecarChunks(stagingDir);
     await bundleImageResizeAssets(stagingDir);
     await bundleCodemodeAssets(stagingDir);
     await writeBundlePackageManifest(stagingDir);
