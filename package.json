@@ -20,6 +20,7 @@
     "test": "pnpm build:js && pnpm -r --if-present test",
     "test:e2e": "pnpm test:e2e:node-host-electron",
     "bench:host-baseline": "node --experimental-strip-types scripts/bench-host-baseline.mjs",
+    "bench:perf-harness": "node --experimental-strip-types scripts/bench-perf-harness.mjs",
     "test:e2e:node-host-electron": "pnpm --filter @loom/node-host build && pnpm --filter @loom/desktop build && node scripts/e2e-node-host-electron.mjs",
     "test:e2e:storage": "node scripts/e2e-storage-settings.mjs && node scripts/e2e-storage-migration.mjs && node scripts/e2e-storage-bootstrap.mjs && node scripts/e2e-storage-directory.mjs && node scripts/e2e-storage-files.mjs && node scripts/e2e-storage-backup-lock.mjs",
     "test:e2e:asktool-card": "node scripts/e2e-asktool-card.mjs",
