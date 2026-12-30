@@ -45,9 +45,10 @@ export const COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS = 20_000;
 /** Context limits derived from the active model's window.
  *
  * `hardLimit` is the safety boundary: the next provider request must not be
- * issued while the context is at or above it. Automatic compaction starts at
- * 90% of that budget, inline at the next turn boundary; there is no
- * off-critical-path variant.
+ * issued while the context is at or above it. Speculative background
+ * pre-compaction starts at 70% of that budget (`backgroundCompactionThresholdFor`),
+ * and automatic compaction swaps atomically (or falls back inline) at 90%
+ * (`automaticCompactionThresholdFor`). See ADR 0352.
  */
 export type ContextBudget = {
   /** Estimated tokens in the reconstructed model context. */
@@ -60,8 +61,24 @@ export type ContextBudget = {
   keepRecentTokens: number;
 };
 
+/** Fraction of the safe request budget that starts speculative background pre-compaction. */
+export const BACKGROUND_COMPACTION_TRIGGER_RATIO = 0.7;
+
 /** Fraction of the safe request budget that starts automatic compaction. */
 export const AUTO_COMPACTION_TRIGGER_RATIO = 0.9;
+
+/**
+ * Start off-critical-path speculative pre-compaction at 70% of the safe budget
+ * so an immutable checkpoint candidate is ready for O(1) swap at 90%.
+ */
+export function backgroundCompactionThresholdFor(
+  budget: Pick<ContextBudget, "hardLimit">,
+): number {
+  return Math.max(
+    1,
+    Math.floor(budget.hardLimit * BACKGROUND_COMPACTION_TRIGGER_RATIO),
+  );
+}
 
 /**
  * Start compaction before the hard boundary so estimator drift and one-turn

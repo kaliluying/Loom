@@ -1,6 +1,6 @@
 # ADR 0064: Codex-parity context compaction
 
-- Status: Accepted (automatic trigger amended by D623 / issue #970)
+- Status: Accepted (automatic trigger amended by D623 / issue #970; inline-only clause amended by ADR 0352)
 - Date: 2026-08-06
 - Deciders: PI-Desktop core
 - Amends: ADR 0061 / ADR 0030 / D158 / D200; amended by ADR 0136
@@ -237,3 +237,14 @@ the preceding model/tool turn. A failed soft-trigger compaction may proceed only
 while the context remains below `hardLimit`; at or above the hard boundary the
 runtime still blocks the provider request. No settings, background work, host
 protocol, or storage semantics are added.
+
+## Amendment (2026-12-30, ADR 0352): Tiered observation aging and speculative pre-compaction
+
+Clause 1 ("Inline only") is deliberately revised by ADR 0352 to add tiered
+observation aging (folding stale large tool outputs into resumable CAS/Artifact
+handles), off-critical-path speculative background pre-compaction at 70% of
+`hardLimit` with O(1) atomic swap (<5 ms) at 90%, and cache-friendly stable
+prompt prefix ordering. `hardLimit` remains the non-negotiable request guard,
+compaction lifecycle visibility (`compaction_end` + durable `mark`) is
+preserved, and any stale, aborted, or failed background candidate falls back
+safely to the inline compaction path described above.

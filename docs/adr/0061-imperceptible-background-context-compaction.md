@@ -1,6 +1,6 @@
 # ADR 0061: Imperceptible background context compaction
 
-- Status: Accepted (clauses 2, 4, 6, 7, 8 amended by ADR 0064)
+- Status: Accepted (clauses 2, 4, 6, 7, 8 amended by ADR 0064; background pre-compaction restored and extended by ADR 0352)
 - Date: 2026-08-06
 - Deciders: PI-Desktop core
 - Amends: ADR 0030 / ADR 0049 / D158

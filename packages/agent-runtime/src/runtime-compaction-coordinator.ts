@@ -55,11 +55,14 @@ import {
 import { withCompactionRequestHeaders } from "./compaction-request.js";
 import {
   automaticCompactionThresholdFor,
+  backgroundCompactionThresholdFor,
   contextBudgetFor,
   contextBudgetLimitsFor,
   retainedUserMessageBudget as computeRetainedUserMessageBudget,
   type ContextBudget,
 } from "./context-budget.js";
+import { PROMPT_CACHE_BOUNDARY_MARKER } from "./prompt-prefix-layout.js";
+import { SpeculativeCompactionController } from "./speculative-compaction.js";
 import type { ContextCalibration, ContextEstimateCalibration } from "./context-calibration.js";
 import type { TrustedExtensionRunner } from "./extensions/runner.js";
 import type { RuntimeHost } from "./host-client.js";
@@ -92,12 +95,45 @@ import type {
 } from "./runtime-helpers.js";
 import type { RuntimeCompactionHost } from "./runtime-compaction-summary.js";
 
+const speculativeControllers = new WeakMap<
+  RuntimeCompactionHost,
+  SpeculativeCompactionController
+>();
+
+function speculativeControllerFor(
+  host: RuntimeCompactionHost,
+): SpeculativeCompactionController {
+  let controller = speculativeControllers.get(host);
+  if (!controller) {
+    controller = new SpeculativeCompactionController();
+    speculativeControllers.set(host, controller);
+  }
+  return controller;
+}
+
+/** Invalidate any pending speculative pre-compaction for this runtime host. */
+export function invalidateSpeculativeCompaction(
+  host: RuntimeCompactionHost,
+  reason: string,
+): void {
+  speculativeControllers.get(host)?.invalidate(reason);
+}
+
+/** Dispose speculative pre-compaction state on runtime shutdown. */
+export function disposeSpeculativeCompaction(
+  host: RuntimeCompactionHost,
+): void {
+  speculativeControllers.get(host)?.dispose();
+  speculativeControllers.delete(host);
+}
+
 export function setCompactionSettings(
   host: RuntimeCompactionHost,settings?: ContextCompactionSettings): void {
   const nextEnabled = compactionEnabled(settings);
   host.pendingModelCompaction = false;
   if (nextEnabled === host.compactionEnabled) return;
   host.compactionEnabled = nextEnabled;
+  if (!nextEnabled) invalidateSpeculativeCompaction(host, "disabled");
   host.rebuildToolCatalog();
   host.setAgentTools(host.activeTools());
 }
@@ -272,24 +308,61 @@ export async function prepareNextTurn(
 
   const automaticThresholdReached =
     budget.tokens >= automaticCompactionThresholdFor(budget);
-  // Compact deterministically before the request approaches the hard limit.
-  // `new_context` remains an optional earlier model request.
-  const modelRequested = host.pendingModelCompaction;
-  host.pendingModelCompaction = false;
-  if (!automaticThresholdReached && !modelRequested) {
-    return { context: host.withContextBudgetReminder(context, budget) };
-  }
-
+  const speculative = speculativeControllerFor(host);
   const retentionMode: CompactionRetentionMode =
     (turn.toolResults?.length ?? 0) > 0 ||
     turn.message?.stopReason === "toolUse"
       ? "active_turn"
       : "completed_turn";
-  const compacted = await host.runCompaction(
-    "threshold",
-    false,
-    retentionMode,
-  );
+  // Compact deterministically before the request approaches the hard limit.
+  // `new_context` remains an optional earlier model request.
+  const modelRequested = host.pendingModelCompaction;
+  host.pendingModelCompaction = false;
+  if (!automaticThresholdReached && !modelRequested) {
+    if (budget.tokens >= backgroundCompactionThresholdFor(budget)) {
+      speculative.schedule({
+        sessionId: host.sessionId,
+        revision: host.cacheContextRevision,
+        activeCheckpointId: host.activeCompaction?.id,
+        tokens: budget.tokens,
+        hardLimit: budget.hardLimit,
+        build: async (signal) => {
+          const result = await host.buildCheckpoint(signal, retentionMode);
+          return result.ok ? result.checkpoint : undefined;
+        },
+      });
+    }
+    return { context: host.withContextBudgetReminder(context, budget) };
+  }
+
+  let compacted = false;
+  if (!modelRequested) {
+    const entryIds = new Set(host.fullEntries.map((entry) => entry.id));
+    const swapped = speculative.tryConsumeCandidate({
+      sessionId: host.sessionId,
+      revision: host.cacheContextRevision,
+      activeCheckpointId: host.activeCompaction?.id,
+      entryIds,
+      hardLimit: budget.hardLimit,
+    });
+    if (swapped) {
+      const persisted = await host.persistCheckpoint(
+        swapped.checkpoint,
+        "threshold",
+        false,
+        hardLimitReached,
+      );
+      compacted = persisted === "persisted";
+    }
+  }
+  if (!compacted) {
+    speculative.invalidate("inline_compaction");
+    compacted = await host.runCompaction(
+      "threshold",
+      false,
+      retentionMode,
+    );
+  }
   if (!compacted) {
     if (!hardLimitReached) return { context };
     // A user Stop that lands during the checkpoint aborts the compaction;
@@ -327,7 +400,7 @@ export function withContextBudgetReminder(
   const legacyContext = context as AgentContext & { systemPrompt?: string };
   const systemPrompt =
     typeof legacyContext.systemPrompt === "string"
-      ? `${legacyContext.systemPrompt}\n\n${reminder}`
+      ? `${legacyContext.systemPrompt}${PROMPT_CACHE_BOUNDARY_MARKER}${reminder}`
       : undefined;
   return {
     ...context,
