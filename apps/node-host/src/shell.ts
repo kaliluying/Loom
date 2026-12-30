@@ -9,6 +9,7 @@ import {
   type ArtifactMetadata,
 } from "./artifacts.js";
 import { startBackgroundTask } from "./background-tasks.js";
+import { appendDistillerArtifactFooter, distillShellContent } from "./cli-output-distiller.js";
 import { InvalidArgumentError, PermissionDeniedError } from "./errors.js";
 import { parseStrictJson, type JsonRecord } from "./json.js";
 import type { HostControlModule, UnaryRpcContext } from "./rpc-registry.js";
@@ -34,6 +35,7 @@ type ShellArgs = {
   timeoutMs: number;
   runInBackground: boolean;
   loginShell: boolean;
+  rawOutput: boolean;
 };
 type ToolContent = { kind: string; text: string; json: string };
 
@@ -136,6 +138,7 @@ function parseArgs(raw: string): ShellArgs {
     timeoutMs: rawTimeout,
     runInBackground: args.runInBackground === true || args.run_in_background === true,
     loginShell: args.loginShell === true,
+    rawOutput: args.rawOutput === true || args.raw_output === true,
   };
 }
 
@@ -249,6 +252,38 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
   if ("leaseError" in reservation) throw reservation.leaseError;
   if (reservation.__cached === true || reservation.status !== "unknown_outcome") {
     const { __cached: _cached, ...publicResult } = reservation;
+    if (publicResult.outputDistilled === true && isArtifactMetadata(publicResult.artifact)) {
+      if (Array.isArray(publicResult.content) && publicResult.outputSpilled !== true) {
+        return {
+          status: publicResult.status,
+          content: publicResult.content,
+          truncated: publicResult.truncated,
+          eventRevision: publicResult.eventRevision,
+          resultHash: publicResult.resultHash,
+          errorCode: publicResult.errorCode,
+          artifact: publicResult.artifact,
+        };
+      }
+      const rawContent = await rehydrateSpilledContent(
+        store,
+        sessionId,
+        publicResult.artifact,
+        context?.signal ?? new AbortController().signal,
+      );
+      const reDistilled = distillShellContent(args.command, rawContent, { rawOutput: args.rawOutput });
+      const content = reDistilled.applied
+        ? appendDistillerArtifactFooter(reDistilled.content, reDistilled, publicResult.artifact)
+        : rawContent;
+      return {
+        status: publicResult.status,
+        content,
+        truncated: publicResult.truncated,
+        eventRevision: publicResult.eventRevision,
+        resultHash: publicResult.resultHash,
+        errorCode: publicResult.errorCode,
+        artifact: publicResult.artifact,
+      };
+    }
     if (publicResult.outputSpilled === true && isArtifactMetadata(publicResult.artifact)) {
       const content = await rehydrateSpilledContent(
         store,
@@ -312,8 +347,10 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
   if (context?.signal?.aborted) return reservation;
   const resultHash = hash(JSON.stringify(outcome));
   const totalOutputBytes = outcome.content.reduce((sum, item) => sum + Buffer.byteLength(item.text, "utf8"), 0);
+  const distilled = distillShellContent(args.command, outcome.content, { rawOutput: args.rawOutput });
+  const shouldPersistArtifact = distilled.applied || totalOutputBytes > SHELL_ARTIFACT_SPILL_THRESHOLD_BYTES;
   let spilledArtifact: (ArtifactMetadata & { path: string }) | undefined;
-  if (totalOutputBytes > SHELL_ARTIFACT_SPILL_THRESHOLD_BYTES) {
+  if (shouldPersistArtifact) {
     const payload = Buffer.from(JSON.stringify({ version: 1, content: outcome.content }), "utf8");
     if (payload.length <= MAX_ARTIFACT_BYTES) {
       spilledArtifact = await publishArtifact(
@@ -346,6 +383,37 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
             "INSERT INTO artifacts(id, session_id, principal, tool_call_id, size, sha256, media_type) VALUES (?, ?, 'electron-main', ?, ?, ?, ?)",
           )
           .run(artifact.id, sessionId, toolCallId, artifact.size, artifact.sha256, artifact.mediaType);
+        if (distilled.applied) {
+          const deliveredContent = appendDistillerArtifactFooter(distilled.content, distilled, artifact);
+          const deliveredBytes = deliveredContent.reduce((sum, item) => sum + Buffer.byteLength(item.text, "utf8"), 0);
+          const inlineDistilled = deliveredBytes <= SHELL_ARTIFACT_SPILL_THRESHOLD_BYTES;
+          const storedResult: JsonRecord = {
+            status: outcome.status,
+            content: inlineDistilled
+              ? deliveredContent
+              : buildInlinePreview(outcome.content, SHELL_INLINE_PREVIEW_BYTES),
+            truncated: outcome.truncated,
+            eventRevision: revision,
+            resultHash,
+            errorCode: outcome.errorCode,
+            outputDistilled: true,
+            outputSpilled: !inlineDistilled,
+            outputBytes: totalOutputBytes,
+            artifact,
+          };
+          store.db
+            .prepare("UPDATE idempotency SET result_json = ? WHERE session_id = ? AND idempotency_key = ?")
+            .run(JSON.stringify(storedResult), sessionId, idempotencyKey);
+          return {
+            status: outcome.status,
+            content: deliveredContent,
+            truncated: outcome.truncated,
+            eventRevision: revision,
+            resultHash,
+            errorCode: outcome.errorCode,
+            artifact,
+          };
+        }
         const storedResult: JsonRecord = {
           status: outcome.status,
           content: buildInlinePreview(outcome.content, SHELL_INLINE_PREVIEW_BYTES),
