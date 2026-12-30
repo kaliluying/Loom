@@ -38,6 +38,7 @@
     "@earendil-works/pi-mcp": "1.11.0",
     "@loom/agent-host": "workspace:*",
     "@loom/agent-runtime": "workspace:*",
+    "@loom/host-protocol": "workspace:*",
     "@loom/host-runtime": "workspace:*",
     "@loom/i18n": "workspace:*",
     "@loom/node-host": "workspace:*",
