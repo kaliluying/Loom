@@ -131,11 +131,15 @@ export type ComputerUseGrantSummary = {
   grantedAt: number;
 };
 
+export type ComputerUseGrantEntry = ComputerUseGrantSummary;
+
 export type ComputerUseForbiddenCategorySummary = {
   category: string;
   count: number;
   examples: string[];
 };
+
+export type ComputerUseForbiddenCategory = ComputerUseForbiddenCategorySummary;
 
 export type ComputerUseStatus = {
   supported: boolean;
@@ -154,6 +158,23 @@ export type ComputerUseGrantResult = {
   screenRecording: boolean;
 };
 
+export type ComputerUseRevokeInput = {
+  bundleId: string;
+  capability?: string;
+};
+
+export type ComputerUseRevokeResult = {
+  revoked: boolean;
+};
+
+export type ComputerUseAbortInput = {
+  sessionId?: string;
+};
+
+export type ComputerUseAbortResult = {
+  aborted: boolean;
+};
+
 export type ComputerUseActivityEvent = {
   active: boolean;
   sessionId: string;
@@ -164,6 +185,8 @@ export type ComputerUseActivityEvent = {
   startedAt?: number;
 };
 
+export type ComputerUseActivity = ComputerUseActivityEvent;
+
 export type ComputerUseScreenshotArtifact = {
   artifactId: string;
   mimeType: string;
@@ -173,3 +196,47 @@ export type ComputerUseScreenshotArtifact = {
   size: number;
   sha256: string;
 };
+
+/**
+ * Default read-only summary of hard-blocked macOS targets matching the shared
+ * Computer Use wire contract (§3). Used for transparent display in Settings
+ * whenever the host has not yet returned its own list.
+ */
+export const DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES: ComputerUseForbiddenCategory[] = [
+  {
+    category: "privacy",
+    count: 9,
+    examples: [
+      "com.apple.systempreferences",
+      "com.apple.tccd",
+      "com.apple.security.pluginkit",
+    ],
+  },
+  {
+    category: "auth",
+    count: 4,
+    examples: [
+      "com.apple.loginwindow",
+      "com.apple.securityagent",
+      "com.apple.passphraseagent",
+    ],
+  },
+  {
+    category: "passwordManagers",
+    count: 12,
+    examples: [
+      "com.apple.passwords",
+      "com.apple.keychainaccess",
+      "com.1password.1password",
+    ],
+  },
+  {
+    category: "osChrome",
+    count: 8,
+    examples: [
+      "com.apple.windowserver",
+      "com.apple.dock",
+      "com.apple.controlcenter",
+    ],
+  },
+];

@@ -1,14 +1,10 @@
 import {
-  COMPUTER_USE_IPC,
   isComputerUseActTool,
   isComputerUseObserveTool,
   isComputerUseSystemTool,
   isComputerUseTool,
   type ComputerUseActivityEvent,
-  type ComputerUseGrantResult,
-  type ComputerUseStatus,
 } from "@loom/shared";
-import type { IpcRegistrar } from "./ipc/types";
 import type { LocalHostClient } from "./local-host-client.ts";
 
 export { isComputerUseTool };
@@ -135,50 +131,4 @@ export async function executeComputerUseTool(
     }
     if (release) await release().catch(() => undefined);
   }
-}
-
-export type ComputerUseIpcDependencies = {
-  registrar: IpcRegistrar;
-  getClient: () => LocalHostClient | null;
-};
-
-export function registerComputerUseIpc(deps: ComputerUseIpcDependencies): void {
-  const { registrar, getClient } = deps;
-  const requireClient = (): LocalHostClient => {
-    const client = getClient();
-    if (!client) {
-      throw Object.assign(new Error("Local Host client unavailable"), {
-        errorCode: "helper_unavailable",
-      });
-    }
-    return client;
-  };
-
-  registrar.handle(COMPUTER_USE_IPC.getStatus, async (sessionId?: unknown) =>
-    requireClient().executeDesktopRpc<ComputerUseStatus>("computerUse.getStatus", {
-      ...(typeof sessionId === "string" && sessionId.trim() ? { sessionId: sessionId.trim() } : {}),
-    }),
-  );
-
-  registrar.handle(COMPUTER_USE_IPC.requestGrant, async () =>
-    requireClient().executeDesktopRpc<ComputerUseGrantResult>("computerUse.requestGrant", {}),
-  );
-
-  registrar.handle(COMPUTER_USE_IPC.revokeGrant, async (input: unknown) => {
-    const record = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
-    const bundleId = typeof record.bundleId === "string" ? record.bundleId.trim() : "";
-    const capability = typeof record.capability === "string" ? record.capability.trim() : undefined;
-    return requireClient().executeDesktopRpc<{ revoked: boolean }>("computerUse.revokeGrant", {
-      bundleId,
-      ...(capability ? { capability } : {}),
-    });
-  });
-
-  registrar.handle(COMPUTER_USE_IPC.abortActive, async (input: unknown) => {
-    const record = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
-    const sessionId = typeof record.sessionId === "string" ? record.sessionId.trim() : undefined;
-    return requireClient().executeDesktopRpc<{ aborted: boolean }>("computerUse.abortActive", {
-      ...(sessionId ? { sessionId } : {}),
-    });
-  });
 }

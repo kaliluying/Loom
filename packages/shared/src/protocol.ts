@@ -161,6 +161,10 @@ export const IPC = {
     backgroundTasksList: "loom/backgroundTasks/list",
     backgroundTasksOutput: "loom/backgroundTasks/output",
     backgroundTasksStop: "loom/backgroundTasks/stop",
+    computerUseGetStatus: "computerUse:getStatus",
+    computerUseRequestGrant: "computerUse:requestGrant",
+    computerUseRevokeGrant: "computerUse:revokeGrant",
+    computerUseAbortActive: "computerUse:abortActive",
     networkProxyTest: "loom/network/testProxy",
     commandShellList: "loom/commandShell/list",
     secretsSet: "loom/secrets/set",
@@ -382,6 +386,7 @@ export const IPC = {
     settingsChanged: "loom/app/event/settingsChanged",
     /** A chat-started background task started, exited, or was stopped. */
     backgroundTasksChanged: "loom/backgroundTasks/event/changed",
+    computerUseActivity: "computerUse:activity",
     extensionsUiPrompt: "loom/extensions/event/uiPrompt",
     extensionsStatus: "loom/extensions/event/status",
     pluginLauncherShown: "loom/pluginLauncher/event/shown",

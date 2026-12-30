@@ -9,8 +9,8 @@ import { readNpmPath, writeNpmPath } from "../npm-preferences";
 import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
 import { registerAppIpc, type AppIpcDependencies } from "./app-ipc";
 import { registerBackgroundTasksIpc, type BackgroundTasksIpcDependencies } from "./background-tasks-ipc";
+import { registerComputerUseIpc } from "../ipc-computer-use";
 import { registerDiagnosticsIpc, type DiagnosticsIpcDependencies } from "./diagnostics-ipc";
-import { registerComputerUseIpc } from "../computer-use-host";
 import { registerMarketIpc, type MarketIpcDependencies } from "./market-ipc";
 import { registerMcpIpc, type McpIpcDependencies } from "./mcp-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
@@ -341,6 +341,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getHost,
   });
+  registerComputerUseIpc({
+    registrar,
+    getClient: () => getHostAgentTurn()?.getClient() ?? null,
+    abortSessionTurn: async (sessionId) => {
+      const turn = getHostAgentTurn();
+      if (!turn) return { ok: false, aborted: false };
+      return turn.abort({ sessionId });
+    },
+  });
   registerProviderIpc({
     registrar,
     getHost,
@@ -550,12 +559,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     isDeveloperMode,
     getMainWindow,
   });
-
-  registerComputerUseIpc({
-    registrar,
-    getClient: () => getHostAgentTurn()?.getClient() ?? null,
-  });
-
 
   return async (channel: string, args: readonly unknown[] = []) => {
     const handler = ipcHandlers.get(channel);
