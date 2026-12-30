@@ -158,6 +158,10 @@
         {
           "from": "build/tray-icon-mac.png",
           "to": "tray-icon-mac.png"
+        },
+        {
+          "from": "../../native/computer-use/Loom Computer Use.app",
+          "to": "Loom Computer Use.app"
         }
       ]
     },

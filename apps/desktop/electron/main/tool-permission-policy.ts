@@ -6,7 +6,17 @@
  * project root) are unaffected: this only decides whether to ask the user.
  */
 export function autoAllowsTool(toolName: string, mode: string): boolean {
-  if (toolName === "Read" || toolName === "Glob" || toolName === "Grep" || toolName === "RepoMap" || toolName === "SymbolSearch") return true;
+  if (toolName === "ComputerGrant") return false;
+  if (
+    toolName === "Read" ||
+    toolName === "Glob" ||
+    toolName === "Grep" ||
+    toolName === "RepoMap" ||
+    toolName === "SymbolSearch" ||
+    toolName === "ComputerPermissions" ||
+    toolName === "ComputerListApps" ||
+    toolName === "ComputerAppState"
+  ) return true;
   if (mode === "auto") return true;
   return mode === "accept-edits" && (toolName === "Write" || toolName === "Edit");
 }

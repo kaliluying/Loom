@@ -21,6 +21,9 @@ export function toolExecutionMode(name: string): "parallel" | "sequential" {
     case "Grep":
     case "RepoMap":
     case "SymbolSearch":
+    case "ComputerPermissions":
+    case "ComputerListApps":
+    case "ComputerAppState":
     case "Task":
     case "Edit":
     case "Write":

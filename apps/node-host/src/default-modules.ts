@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { registerBackgroundTasksModule } from "./background-tasks.js";
 import { emitHostNotification } from "./settings-notifications.js";
 import { registerCapabilityDocumentsModule } from "./capability-registration.js";
+import { registerComputerUseModule } from "./computer-use.js";
 import { registerCredentialsModule } from "./credentials.js";
 import { registerHistoryCompactionModule } from "./history-compaction.js";
 import { registerHistoryModule } from "./history-module.js";
@@ -49,6 +50,7 @@ export const DEFAULT_HOST_CONTROL_MODULES: HostControlModule[] = [
   registerSettingsNotificationsModule,
   registerCredentialsModule,
   registerCapabilityDocumentsModule,
+  registerComputerUseModule,
   registerPluginAdmissionModule,
   registerPluginsModule,
   registerMcpModule,
