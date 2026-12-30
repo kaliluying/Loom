@@ -29,3 +29,8 @@ Status: done
   - `pnpm check:architecture`: passed (`runtime.ts` flat at `3418 LOC`, 42 new source files, none > 800 LOC).
   - `pnpm check:type-escapes`: passed (`as unknown as: 129`, `as any: 742`).
   - `pnpm lint:biome`: passed (1279 files, 0 issues).
+- **Code-review closure (`kaliluying/loom-review-fixes` `7b9925a` -> merge `3973abe`):**
+  - Wired `observation-aging` + strict CAS `ReadObservation` reread tool in production.
+  - Wired cache-friendly `prompt-prefix-layout` helper into system transcript assembly.
+  - Cached `compactionHost` identity and wired `disposeSpeculativeCompaction` / `invalidateSpeculativeCompaction` lifecycle cleanup.
+  - Added `packages/agent-runtime/src/ticket-10-wiring.test.ts`; full `@loom/agent-runtime` suite now 127 files / 1736 tests passed.
