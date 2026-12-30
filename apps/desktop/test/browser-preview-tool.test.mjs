@@ -17,10 +17,18 @@ const protocolSource = await readFile(
   new URL("../../../packages/shared/src/protocol.ts", import.meta.url),
   "utf8",
 );
-const runtimeSource = await readFile(
-  new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
-  "utf8",
-);
+const runtimeSource = (
+  await Promise.all([
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime-tool-specs.ts", import.meta.url),
+      "utf8",
+    ),
+  ])
+).join("\n");
 const pluginRuntimeSource = [
   await readFile(new URL("../electron/main/plugin-runtime.ts", import.meta.url), "utf8"),
   await readFile(new URL("../electron/main/plugin-fs-host.ts", import.meta.url), "utf8"),

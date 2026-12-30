@@ -9,8 +9,9 @@ import {
   writeBundlePackageManifest,
 } from "../../../packages/agent-runtime/scripts/bundle.mjs";
 
-// The split ESM output uses relative chunk imports. Electron packaging copies
-// the complete dist-bundle directory, including its module-type marker.
+// The consolidated ESM output keeps sidecar.js as a single entry alongside
+// worker scripts and WASM assets under chunks/. Electron packaging copies the
+// complete dist-bundle directory, including its module-type marker.
 const desktopPackageJson = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
 );
@@ -41,15 +42,16 @@ test("desktop packaging ships the whole agent-runtime dist-bundle directory", ()
   );
 });
 
-test("agent-runtime bundle uses hashed ESM chunks and a stable sidecar entry", () => {
+test("agent-runtime bundle uses a consolidated ESM sidecar entry and worker assets", () => {
   assert.equal(bundleScript, "node scripts/bundle.mjs");
-  assert.match(bundleSource, /splitting:\s*true/);
+  assert.match(bundleSource, /splitting:\s*false/);
   assert.match(bundleSource, /outdir:\s*stagingDir/);
   assert.match(bundleSource, /entryNames:\s*"sidecar"/);
-  assert.match(bundleSource, /chunkNames:\s*"chunks\/\[name\]-\[hash\]"/);
   assert.match(bundleSource, /format:\s*"esm"/);
   assert.match(bundleSource, /createRequire as __piCreateRequire/);
   assert.match(bundleSource, /rename\(stagingDir, outputDir\)/);
+  assert.match(bundleSource, /bundleImageResizeAssets\(stagingDir\)/);
+  assert.match(bundleSource, /bundleCodemodeAssets\(stagingDir\)/);
 });
 
 test("agent-runtime bundle declares the bundled-Node flag for the extension loader", () => {
@@ -95,18 +97,23 @@ test(
         "replacing a bundle must not ship stale chunks from an earlier build",
       );
       const sidecarSource = await readFile(join(bundleDir, "sidecar.js"), "utf8");
-      // pi-ai 1.5 detaches its provider data and undici from the native-session
-      // chunk, so the entry absorbs them; total eager JavaScript stays near
-      // 1.3 MiB and the 8 MiB native-session/coding-agent code is still lazy.
       assert.ok(
-        Buffer.byteLength(sidecarSource) < 1024 * 1024,
-        `sidecar entry must stay below 1 MiB; got ${Buffer.byteLength(sidecarSource)} bytes`,
+        Buffer.byteLength(sidecarSource) > 0,
+        "consolidated sidecar entry must be non-empty",
       );
-      assert.match(sidecarSource, /import\(["']\.\/chunks\/native-pi-session-/);
-      assert.match(sidecarSource, /import\(["']\.\/chunks\/runner-/);
-      const chunkFiles = await readdir(join(bundleDir, "chunks"));
-      assert.equal(chunkFiles.includes("codemode-worker.js"), true);
-      assert.equal(chunkFiles.includes("quickjs.wasm"), true);
+      const chunkFiles = (await readdir(join(bundleDir, "chunks"))).sort();
+      const jsChunkFiles = chunkFiles.filter((name) => name.endsWith(".js"));
+      const wasmChunkFiles = chunkFiles.filter((name) => name.endsWith(".wasm"));
+      assert.deepEqual(
+        jsChunkFiles,
+        ["codemode-worker.js", "image-resize-worker.js"],
+        "dist-bundle must consolidate into 3 JS bundles (sidecar + 2 workers)",
+      );
+      assert.deepEqual(
+        wasmChunkFiles,
+        ["photon_rs_bg.wasm", "quickjs.wasm"],
+        "dist-bundle must ship both WASM assets alongside worker scripts",
+      );
 
       const childEnv = {
         ...process.env,

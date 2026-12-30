@@ -13,14 +13,17 @@ const readRoot = (path) =>
 const readSessionTranscript = () => read("src/lib/session-transcript.ts");
 
 test("provider failures stay in the transcript as structured assistant messages", async () => {
-  const [runtime, store, sessionTranscript] = await Promise.all([
+  const [runtime, runtimeAgentEvents, runtimeSessionHistory, store, sessionTranscript] = await Promise.all([
     readRoot("packages/agent-runtime/src/runtime.ts"),
+    readRoot("packages/agent-runtime/src/runtime-agent-events.ts"),
+    readRoot("packages/agent-runtime/src/runtime-session-history.ts"),
     readStoreSource(),
     readSessionTranscript(),
   ]);
+  const runtimeSource = `${runtime}\n${runtimeAgentEvents}\n${runtimeSessionHistory}`;
 
-  assert.match(runtime, /error:\s*classifiedError,\s*isError:\s*true/);
-  assert.match(runtime, /m\.status === "error" \|\| m\.isError \|\| m\.error/);
+  assert.match(runtimeSource, /error:\s*classifiedError,\s*isError:\s*true/);
+  assert.match(runtimeSource, /m\.status === "error" \|\| m\.isError \|\| m\.error/);
   assert.match(sessionTranscript, /failed && empty && !event\.message\.error/);
   assert.match(store, /assistantErrorMessage\(event\.error\)/);
 });

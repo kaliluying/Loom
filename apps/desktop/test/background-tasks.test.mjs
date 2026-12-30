@@ -11,10 +11,22 @@ import { readHostSourceSync } from "./helpers/host-source.mjs";
  * process lifecycle).
  */
 
-const runtime = await readFile(
-  new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
-  "utf8",
-);
+const runtime = (
+  await Promise.all([
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime-tool-specs.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../../../packages/agent-runtime/src/runtime-tool-executor.ts", import.meta.url),
+      "utf8",
+    ),
+  ])
+).join("\n");
 const toolShaping = await readFile(
   new URL("../../../packages/agent-runtime/src/tool-call-shaping.ts", import.meta.url),
   "utf8",
