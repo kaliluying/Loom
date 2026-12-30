@@ -3077,10 +3077,11 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "codemode",
       "ToolSearch",
     ]);
-    expect((runtime as any).deferredToolNames.has("Glob")).toBe(false);
-    expect((runtime as any).deferredToolNames.has("Grep")).toBe(false);
-    expect((runtime as any).deferredToolNames.has("RepoMap")).toBe(false);
-    expect((runtime as any).deferredToolNames.has("SymbolSearch")).toBe(false);
+    const deferredToolNames = (runtime as any).deferredToolNames;
+    expect(deferredToolNames.has("Glob")).toBe(false);
+    expect(deferredToolNames.has("Grep")).toBe(false);
+    expect(deferredToolNames.has("RepoMap")).toBe(false);
+    expect(deferredToolNames.has("SymbolSearch")).toBe(false);
     expect(names).not.toContain("A2A");
     expect(names).not.toContain("Peer");
     expect(names).not.toContain("BrowserPreview");

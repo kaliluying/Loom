@@ -203,7 +203,7 @@
 		},
 		"packages/agent-runtime/src/runtime.test.ts": {
 			"asUnknownAs": 39,
-			"asAny": 688,
+			"asAny": 687,
 			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
 		},
 		"packages/agent-runtime/src/runtime.ts": {
