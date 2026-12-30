@@ -36,7 +36,7 @@ function msg(
 
 describe("toolExecutionMode", () => {
   it("allows DAG-eligible core tools to participate in parallel batches", () => {
-    for (const name of ["Read", "Glob", "Grep", "Task", "Edit", "Write", "Bash"]) {
+    for (const name of ["Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "Task", "Edit", "Write", "Bash"]) {
       expect(toolExecutionMode(name)).toBe("parallel");
     }
   });
@@ -53,9 +53,11 @@ describe("resolveBatchExecutionMode", () => {
     expect(resolveBatchExecutionMode(msg([{ name: "Task" }, { name: "Read" }]))).toBe("sequential");
     expect(resolveBatchExecutionMode(msg([{ name: "Task" }, { name: "Glob" }]))).toBe("sequential");
     expect(resolveBatchExecutionMode(msg([{ name: "Task" }, { name: "Grep" }]))).toBe("sequential");
+    expect(resolveBatchExecutionMode(msg([{ name: "Task" }, { name: "RepoMap" }]))).toBe("sequential");
+    expect(resolveBatchExecutionMode(msg([{ name: "Task" }, { name: "SymbolSearch" }]))).toBe("sequential");
   });
 
-  it("allows read-only Task delegates to run concurrently with Read/Glob/Grep", () => {
+  it("allows read-only Task delegates to run concurrently with Read/Glob/Grep/RepoMap/SymbolSearch", () => {
     const isTaskReadOnly = (agent: string) => agent === "reader";
     expect(
       resolveBatchExecutionMode(
@@ -63,6 +65,8 @@ describe("resolveBatchExecutionMode", () => {
           { name: "Task", arguments: { agent: "reader", task: "survey" } },
           { name: "Read", arguments: { path: "a.ts" } },
           { name: "Grep", arguments: { pattern: "foo" } },
+          { name: "RepoMap", arguments: { maxChars: 4000 } },
+          { name: "SymbolSearch", arguments: { query: "NodeHostStore" } },
         ]),
         { isTaskReadOnly },
       ),

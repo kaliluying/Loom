@@ -39,6 +39,8 @@ export type IndexedWorkspaceFile = {
   full: string;
   /** Precomputed modification time in milliseconds (Schwartzian sort key). */
   mtimeMs: number;
+  /** Precomputed file size in bytes (reused by incremental repo-map cache). */
+  size: number;
 };
 
 type IndexSlot = {
@@ -292,7 +294,7 @@ async function statAndSortCandidates(
       try {
         const info = await lstat(full);
         if (info.isSymbolicLink() || !info.isFile()) continue;
-        results.push({ rel, full, mtimeMs: info.mtimeMs });
+        results.push({ rel, full, mtimeMs: info.mtimeMs, size: info.size });
       } catch {
         // File removed or unreadable between listing and stat.
       }

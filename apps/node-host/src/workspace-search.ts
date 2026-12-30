@@ -19,8 +19,21 @@ import {
   isDefaultIgnoredRelPath,
   isSensitivePath,
 } from "./workspace-search-index.js";
+import {
+  buildRepoMap,
+  disposeRepoMapIndex,
+  getOrBuildRepoMapIndex,
+  invalidateRepoMapIndex,
+  searchSymbols,
+} from "./repo-map-index.js";
 
-export { disposeWorkspaceSearchIndex, invalidateWorkspaceSearchIndex, isSensitivePath };
+export {
+  disposeRepoMapIndex,
+  disposeWorkspaceSearchIndex,
+  invalidateRepoMapIndex,
+  invalidateWorkspaceSearchIndex,
+  isSensitivePath,
+};
 
 const SEARCH_TIMEOUT_MS = 10_000;
 const GLOB_DEFAULT_LIMIT = 100;
@@ -493,6 +506,61 @@ export async function executeWorkspaceSearch(
     };
   }
 
+  if (tool === "RepoMap") {
+    const index = await getOrBuildRepoMapIndex({
+      canonicalRoot,
+      ignoreDefaults: true,
+      deadline,
+      signal: options.signal,
+    });
+    const focusFiles = Array.isArray(input.focusFiles)
+      ? input.focusFiles.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : undefined;
+    const mapped = buildRepoMap(index, {
+      canonicalRoot,
+      canonicalStart,
+      maxChars: typeof input.maxChars === "number" ? input.maxChars : undefined,
+      maxTokens: typeof input.maxTokens === "number" ? input.maxTokens : undefined,
+      focusFiles,
+      query: typeof input.query === "string" ? input.query : undefined,
+    });
+    return {
+      status: "succeeded",
+      count: mapped.filesIncluded,
+      symbolsIncluded: mapped.symbolsIncluded,
+      totalIndexedFiles: mapped.totalIndexedFiles,
+      totalIndexedSymbols: mapped.totalIndexedSymbols,
+      truncated: mapped.truncated,
+      content: [{ kind: "text", text: mapped.text }],
+    };
+  }
+
+  if (tool === "SymbolSearch") {
+    const query = typeof input.query === "string" ? input.query.trim() : "";
+    if (!query) throw new InvalidArgumentError("query required");
+    const index = await getOrBuildRepoMapIndex({
+      canonicalRoot,
+      ignoreDefaults: true,
+      deadline,
+      signal: options.signal,
+    });
+    const result = searchSymbols(index, {
+      canonicalRoot,
+      canonicalStart,
+      query,
+      kind: typeof input.kind === "string" ? input.kind : undefined,
+      limit: typeof input.limit === "number" ? input.limit : undefined,
+    });
+    return {
+      status: "succeeded",
+      matches: result.matches,
+      count: result.matches.length,
+      totalMatches: result.totalMatches,
+      truncated: result.truncated,
+      content: [{ kind: "text", text: result.text }],
+    };
+  }
+
   if (tool !== "Grep") throw new FailedPreconditionError("unsupported workspace tool");
   const pattern = typeof input.pattern === "string" ? input.pattern : "";
   if (!pattern) throw new InvalidArgumentError("pattern required");
@@ -565,9 +633,10 @@ export async function executeWorkspaceSearch(
 export const registerWorkspaceSearchModule: HostControlModule = (registry, context) => {
   context.store.registerCloseHook(() => {
     disposeWorkspaceSearchIndex();
+    disposeRepoMapIndex();
   });
   registry.registerCapability("workspace.read");
-  for (const tool of ["Glob", "Grep"]) {
+  for (const tool of ["Glob", "Grep", "RepoMap", "SymbolSearch"]) {
     registry.registerTool(tool, async (request, context, rpc) => {
       const result = await executeWorkspaceSearch(context.store, request, { signal: rpc?.signal });
       const sessionId = readStringField(request, "sessionId");

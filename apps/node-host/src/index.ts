@@ -406,4 +406,12 @@ export {
   type RipgrepSource,
 } from "./ripgrep.js";
 export { registerWorkspaceSearchModule } from "./workspace-search.js";
+export {
+  buildRepoMap,
+  disposeRepoMapIndex,
+  getOrBuildRepoMapIndex,
+  invalidateRepoMapIndex,
+  searchSymbols,
+} from "./repo-map-index.js";
+export { detectLanguage, extractFileSymbols } from "./symbol-extractor.js";
 export { clearWorkspaceEditRegisters, registerWorkspaceMutationModule } from "./workspace-mutations.js";

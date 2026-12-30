@@ -23,7 +23,7 @@ export const MAX_SKILL_BYTES = 128 * 1024;
 export const MAX_SUBAGENT_BYTES = 32 * 1024;
 const MAX_NAME_CHARS = 120;
 const MAX_DESCRIPTION_CHARS = 400;
-const CAPABILITY_TOOLS = ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Edit", "Write"];
+const CAPABILITY_TOOLS = ["Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "BrowserPreview", "Bash", "Edit", "Write"];
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max", "omit"]);
 
 type SkillRecord = {

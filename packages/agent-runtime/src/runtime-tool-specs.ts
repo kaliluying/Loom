@@ -107,6 +107,20 @@ export function buildRuntimeToolDefinitions(host: RuntimeToolSpecsHost): AgentTo
           "`path` accepts portable relative paths." +
           `${scratchPathHint}${externalPathHint}`
         );
+      case "RepoMap":
+        return (
+          "Generate a compact repository structure and exported symbol map ranked by " +
+          "internal import centrality, focus files, and optional query terms. Use `path` " +
+          "to scope to a directory and `maxChars` or `maxTokens` to bound output size." +
+          `${scratchPathHint}${externalPathHint}`
+        );
+      case "SymbolSearch":
+        return (
+          "Search exact symbol definitions (functions, classes, interfaces, types, structs, " +
+          "traits, methods) across the workspace symbol index. Ranked by exact > prefix > " +
+          "substring match with exported status and compact signatures." +
+          `${scratchPathHint}${externalPathHint}`
+        );
       case "Write":
         return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
       case "Edit":
@@ -184,6 +198,37 @@ export function buildRuntimeToolDefinitions(host: RuntimeToolSpecsHost): AgentTo
         Type.Number({ minimum: 1, description: "Maximum matches or files; defaults to 200." }),
       ),
       caseInsensitive: Type.Optional(Type.Boolean()),
+    },
+    RepoMap: {
+      path: Type.Optional(
+        Type.String({ description: "Optional directory to scope the repo map." }),
+      ),
+      maxChars: Type.Optional(
+        Type.Number({ minimum: 400, maximum: 32_000, description: "Maximum output characters; defaults to 6000." }),
+      ),
+      maxTokens: Type.Optional(
+        Type.Number({ minimum: 100, maximum: 8_000, description: "Approximate token budget (4 chars/token)." }),
+      ),
+      focusFiles: Type.Optional(
+        Type.Array(Type.String(), { description: "Workspace-relative files to prioritize in the map." }),
+      ),
+      query: Type.Optional(
+        Type.String({ description: "Optional keywords to boost matching files and symbols." }),
+      ),
+    },
+    SymbolSearch: {
+      query: Type.String({ description: "Symbol name, prefix, or substring to locate." }),
+      kind: Type.Optional(
+        Type.String({
+          description: "Optional kind filter (function, class, interface, type, enum, method, struct, trait, impl, namespace, const).",
+        }),
+      ),
+      path: Type.Optional(
+        Type.String({ description: "Optional directory to scope the symbol search." }),
+      ),
+      limit: Type.Optional(
+        Type.Number({ minimum: 1, maximum: 200, description: "Maximum symbol matches; defaults to 40." }),
+      ),
     },
     Write: {
       path: pathParam("File to write; workspace-relative."),
@@ -294,11 +339,13 @@ export function buildRuntimeToolDefinitions(host: RuntimeToolSpecsHost): AgentTo
           "Write",
           "Glob",
           "Grep",
+          "RepoMap",
+          "SymbolSearch",
           "BrowserPreview",
           "PluginCheck",
           "TodoWrite",
         ]
-      : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
+      : ["Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "BrowserPreview", "Bash", "Write", "Edit"];
   if (host.mode === "agent") {
     tools.push("PluginScaffold", "PluginPack", "GenerateImages", ...Object.keys(scheduledToolParameters));
   }
