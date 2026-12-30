@@ -77,7 +77,7 @@ async function main() {
   const metrics = {
     jsonSerialization: benchJsonSerialization({ iterations: jsonIterations }),
     sqlite: benchSqliteAndQueryPlans({ messageCount: sqliteMessages, iterations: opts.quick ? 15 : 50 }),
-    workspaceSearch: benchWorkspaceSearch({ fileCount: searchFiles, warmRuns }),
+    workspaceSearch: await benchWorkspaceSearch({ fileCount: searchFiles, warmRuns }),
     shellSpawn: await benchShellSpawn({ runs: shellRuns }),
     longSessionAround: benchLongSessionAround({ messageCount: aroundMessages, samples: aroundSamples }),
     eventSubscriptions: await benchConcurrentEventSubscriptions({ attempted: 20 }),

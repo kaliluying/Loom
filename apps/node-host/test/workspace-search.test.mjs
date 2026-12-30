@@ -7,7 +7,12 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
-import { startNodeHostServer } from "../dist/index.js";
+import { NodeHostStore, beginTurn, createSession, startNodeHostServer } from "../dist/index.js";
+import {
+  executeWorkspaceSearch,
+  invalidateWorkspaceSearchIndex,
+  isSensitivePath,
+} from "../dist/workspace-search.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const PROTO_PATH = resolve(REPO_ROOT, "packages/host-protocol/proto/agent_host/v1/host.proto");
@@ -573,6 +578,137 @@ test("ExecuteTool dispatches Glob and Grep beside Read and enforces lease and gr
     lossyClient?.close();
     client?.close();
     await host?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace search streams beyond 128 KiB and keeps rg/fallback security parity", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nh-workspace-search-parity-"));
+  chmodSync(dir, 0o700);
+  const workspace = join(dir, "project");
+  const outside = join(dir, "outside");
+  mkdirSync(workspace);
+  mkdirSync(outside);
+
+  // Large file (> 256 KiB) with needle well past the legacy 128 KiB ceiling.
+  const padding = `${"a".repeat(127)}\n`.repeat(2200); // ~281.6 KiB
+  writeFileSync(join(workspace, "large.txt"), `${padding}BEYOND_128K_NEEDLE\n`);
+  writeFileSync(join(workspace, "notes.ts"), "ordinary line\nBEYOND_128K_NEEDLE in ts\n");
+  writeFileSync(join(workspace, ".env.production"), "BEYOND_128K_NEEDLE secret\n");
+  writeFileSync(join(workspace, ".env.example"), "BEYOND_128K_NEEDLE example\n");
+  writeFileSync(join(workspace, ".npmrc"), "BEYOND_128K_NEEDLE token\n");
+  writeFileSync(join(workspace, "server.pem"), "BEYOND_128K_NEEDLE key\n");
+  writeFileSync(join(outside, "leak.txt"), "BEYOND_128K_NEEDLE outside\n");
+  symlinkSync(join(outside, "leak.txt"), join(workspace, "leak-link.txt"));
+  symlinkSync(outside, join(workspace, "escape-dir"));
+
+  const store = new NodeHostStore(join(dir, "host.sqlite"));
+  try {
+    const session = createSession(store, {
+      projectRoot: workspace,
+      title: "Parity search",
+      idempotencyKey: "",
+      isolated: false,
+      configurationJson: "",
+    });
+    store.db
+      .prepare(
+        "INSERT INTO capability_grants(id, session_id, project_root, capability, capability_class, revoked, created_at_ms) VALUES (?, ?, ?, 'read', 'workspace.read', 0, ?)",
+      )
+      .run(store.generateId("cap"), session.id, session.projectRoot, store.nowMs());
+    const admission = beginTurn(store, {
+      sessionId: session.id,
+      runtimeGeneration: 1,
+      owner: "test-runtime",
+    });
+    const baseReq = {
+      sessionId: session.id,
+      turnId: admission.turnId,
+      runtimeGeneration: admission.runtimeGeneration,
+      owner: admission.owner,
+      leaseToken: admission.leaseToken,
+      principal: "agent-runtime",
+      toolCallId: "tc-parity",
+    };
+
+    const rgGrep = await executeWorkspaceSearch(store, {
+      ...baseReq,
+      toolName: "Grep",
+      argsJson: JSON.stringify({ pattern: "BEYOND_128K_NEEDLE" }),
+    });
+    const fallbackGrep = await executeWorkspaceSearch(
+      store,
+      {
+        ...baseReq,
+        toolName: "Grep",
+        argsJson: JSON.stringify({ pattern: "BEYOND_128K_NEEDLE" }),
+      },
+      { disableRipgrep: true },
+    );
+    const missingRgGrep = await executeWorkspaceSearch(
+      store,
+      {
+        ...baseReq,
+        toolName: "Grep",
+        argsJson: JSON.stringify({ pattern: "BEYOND_128K_NEEDLE" }),
+      },
+      { rgBinary: "definitely-missing-rg-binary-loom-test" },
+    );
+
+    const normalize = (res) => res.content[0].text.split("\n").filter(Boolean).sort();
+    const expected = [
+      ".env.example:1:BEYOND_128K_NEEDLE example",
+      "large.txt:2201:BEYOND_128K_NEEDLE",
+      "notes.ts:2:BEYOND_128K_NEEDLE in ts",
+    ];
+    assert.deepEqual(normalize(rgGrep), expected);
+    assert.deepEqual(normalize(fallbackGrep), expected);
+    assert.deepEqual(normalize(missingRgGrep), expected);
+
+    // Sensitive path and symlink escape policy parity.
+    assert.equal(isSensitivePath(join(workspace, ".env.production")), true);
+    assert.equal(isSensitivePath(join(workspace, ".env.example")), false);
+    assert.equal(isSensitivePath(join(workspace, ".npmrc")), true);
+    assert.equal(isSensitivePath(join(workspace, "server.pem")), true);
+
+    for (const toolName of ["Glob", "Grep"]) {
+      await assert.rejects(
+        () =>
+          executeWorkspaceSearch(store, {
+            ...baseReq,
+            toolName,
+            argsJson: JSON.stringify({ path: "escape-dir", pattern: ".*" }),
+          }),
+        (err) => err && err.code === grpc.status.PERMISSION_DENIED,
+      );
+      await assert.rejects(
+        () =>
+          executeWorkspaceSearch(store, {
+            ...baseReq,
+            toolName,
+            argsJson: JSON.stringify({ path: "leak-link.txt", pattern: "BEYOND" }),
+          }),
+        (err) => err && err.code === grpc.status.PERMISSION_DENIED,
+      );
+    }
+
+    // Explicit invalidation surfaces newly added files immediately.
+    const globBefore = await executeWorkspaceSearch(store, {
+      ...baseReq,
+      toolName: "Glob",
+      argsJson: JSON.stringify({ pattern: "*.txt" }),
+    });
+    assert.equal(globBefore.content[0].text, "large.txt");
+    writeFileSync(join(workspace, "fresh.txt"), "hello\n");
+    invalidateWorkspaceSearchIndex();
+    const globAfter = await executeWorkspaceSearch(store, {
+      ...baseReq,
+      toolName: "Glob",
+      argsJson: JSON.stringify({ pattern: "*.txt" }),
+    });
+    assert.deepEqual(globAfter.content[0].text.split("\n").sort(), ["fresh.txt", "large.txt"]);
+  } finally {
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
