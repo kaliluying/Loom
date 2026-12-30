@@ -1,10 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { getModuleDirectory } from "./module-path.ts";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import { HOST_CONTROL_DESCRIPTOR_JSON } from "@loom/host-protocol/descriptor";
 import { APP_NAME, APP_VERSION, ErrorCodes } from "@loom/shared";
 import type {
   ToolArtifactMetadata,
@@ -22,7 +19,6 @@ import type {
 } from "@loom/shared";
 
 const PROTOCOL_VERSION = 1;
-const PROTO_RELATIVE_PATH = "agent_host/v1/host.proto";
 
 export type LocalHostClientOptions = {
   socketPath: string;
@@ -627,24 +623,6 @@ type HostStub = grpc.Client & {
   subscribeNotifications(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostTransportNotification>;
 };
 
-function resolveProtoPath(explicit?: string): string {
-  const moduleDirectory = typeof import.meta.url === "string"
-    ? getModuleDirectory(import.meta.url)
-    : "";
-  const candidates = [
-    explicit,
-    process.env.LOOM_HOST_PROTO,
-    process.resourcesPath ? join(process.resourcesPath, "host-protocol", PROTO_RELATIVE_PATH) : undefined,
-    join(moduleDirectory, "../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
-    join(moduleDirectory, "../../../../../packages/host-protocol/proto", PROTO_RELATIVE_PATH),
-  ];
-  const path = candidates.find(
-    (candidate): candidate is string => typeof candidate === "string" && existsSync(candidate),
-  );
-  if (!path) throw new Error(`Local Host protocol file not found: ${PROTO_RELATIVE_PATH}`);
-  return path;
-}
-
 function targetFor(socketPath: string): string {
   if (process.platform === "win32") throw new Error("The local Local Host supports macOS and Linux only");
   return `unix://${socketPath}`;
@@ -654,25 +632,25 @@ function deadline(timeoutMs: number): Date {
   return new Date(Date.now() + timeoutMs);
 }
 
-const hostControlServiceCache = new Map<string, grpc.ServiceClientConstructor>();
+let cachedHostControlService: grpc.ServiceClientConstructor | null = null;
 
-function loadHostControlService(explicitProtoPath?: string): grpc.ServiceClientConstructor {
-  const protoPath = resolveProtoPath(explicitProtoPath);
-  const cached = hostControlServiceCache.get(protoPath);
-  if (cached) return cached;
-  const packageDefinition = protoLoader.loadSync(protoPath, {
-    keepCase: false,
-    longs: Number,
-    enums: String,
-    defaults: true,
-    oneofs: true,
-  });
+function loadHostControlService(): grpc.ServiceClientConstructor {
+  if (cachedHostControlService) return cachedHostControlService;
+  const packageDefinition = protoLoader.fromJSON(
+    HOST_CONTROL_DESCRIPTOR_JSON,
+    {
+      keepCase: false,
+      longs: Number,
+      enums: String,
+      defaults: true,
+      oneofs: true,
+    },
+  );
   const loaded = grpc.loadPackageDefinition(packageDefinition) as unknown as {
     agent_host: { v1: { HostControl: grpc.ServiceClientConstructor } };
   };
-  const service = loaded.agent_host.v1.HostControl;
-  hostControlServiceCache.set(protoPath, service);
-  return service;
+  cachedHostControlService = loaded.agent_host.v1.HostControl;
+  return cachedHostControlService;
 }
 
 export class LocalHostClient {
@@ -689,7 +667,7 @@ export class LocalHostClient {
       throw new Error("Local Host requires a per-process bootstrap token");
     }
     this.metadata.set("x-pi-host-token", options.authToken);
-    const HostControl = loadHostControlService(options.protoPath);
+    const HostControl = loadHostControlService();
     this.client = new HostControl(
       targetFor(options.socketPath),
       grpc.credentials.createInsecure(),

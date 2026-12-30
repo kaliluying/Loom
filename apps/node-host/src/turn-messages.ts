@@ -1,7 +1,6 @@
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
 import {
   clonePlainRecord,
-  compactJsonStringify,
   type JsonRecord,
   parseStoredJsonObject,
 } from "./json.js";
@@ -81,17 +80,28 @@ export function findSessionMessageRow(
   sessionId: string,
   messageId: string,
 ): { turnId: string; sequence: number; status: string | null } | null {
-  const row = store.queryOne(
-    `SELECT tm.turn_id AS turn_id, tm.sequence AS sequence, tm.message_json AS message_json
-     FROM turn_messages tm
-     JOIN turns t ON t.id = tm.turn_id
-     WHERE t.session_id = ?
-       AND (tm.message_id = ? OR (tm.message_id IS NULL AND json_extract(tm.message_json, '$.id') = ?))
-     LIMIT 1`,
-    sessionId,
-    messageId,
-    messageId,
-  );
+  const row =
+    store.queryOne(
+      `SELECT tm.turn_id AS turn_id, tm.sequence AS sequence, tm.message_json AS message_json
+       FROM turn_messages tm
+       JOIN turns t ON t.id = tm.turn_id
+       WHERE t.session_id = ?
+         AND tm.message_id = ?
+       LIMIT 1`,
+      sessionId,
+      messageId,
+    ) ??
+    store.queryOne(
+      `SELECT tm.turn_id AS turn_id, tm.sequence AS sequence, tm.message_json AS message_json
+       FROM turn_messages tm
+       JOIN turns t ON t.id = tm.turn_id
+       WHERE t.session_id = ?
+         AND tm.message_id IS NULL
+         AND json_extract(tm.message_json, '$.id') = ?
+       LIMIT 1`,
+      sessionId,
+      messageId,
+    );
   if (!row) return null;
   const parsed = parseStoredJsonObject(readString(row, "message_json"));
   const statusValue = parsed ? readOwnField(parsed, "status") : undefined;
@@ -132,24 +142,34 @@ export function upsertTurnMessage(
   message: JsonRecord,
 ): boolean {
   const messageId = typeof message.id === "string" ? message.id : "";
-  const messageJson = compactJsonStringify(message);
+  const messageJson = JSON.stringify(message);
   const searchText = computeMessageSearchText(message);
-  const existing = store.queryOne(
-    `SELECT sequence, message_json
-     FROM turn_messages
-     WHERE turn_id = ?
-       AND (message_id = ? OR (message_id IS NULL AND json_extract(message_json, '$.id') = ?))
-     LIMIT 1`,
-    turnId,
-    messageId,
-    messageId,
-  );
+  const existing =
+    store.queryOne(
+      `SELECT sequence, message_json
+       FROM turn_messages
+       WHERE turn_id = ?
+         AND message_id = ?
+       LIMIT 1`,
+      turnId,
+      messageId,
+    ) ??
+    store.queryOne(
+      `SELECT sequence, message_json
+       FROM turn_messages
+       WHERE turn_id = ?
+         AND message_id IS NULL
+         AND json_extract(message_json, '$.id') = ?
+       LIMIT 1`,
+      turnId,
+      messageId,
+    );
   if (existing) {
     const previous = parseStoredJsonObject(readString(existing, "message_json"));
     const prevStatus = previous ? readOwnField(previous, "status") : undefined;
     if (prevStatus === "streaming" && message.status !== "streaming") {
-      store.db
-        .prepare(
+      store
+        .prepareCached(
           `UPDATE turn_messages
            SET message_json = ?, search_text = ?, message_id = ?
            WHERE turn_id = ? AND sequence = ?`,
@@ -164,8 +184,8 @@ export function upsertTurnMessage(
     turnId,
   );
   const nextSeq = nextSeqRow ? readNumber(nextSeqRow, "next_seq") : 0;
-  store.db
-    .prepare(
+  store
+    .prepareCached(
       `INSERT INTO turn_messages(turn_id, sequence, message_json, search_text, message_id)
        VALUES (?, ?, ?, ?, ?)`,
     )
@@ -264,13 +284,13 @@ export function saveInflightMessage(
     }
 
     const now = store.nowMs();
-    const checkpoint = compactJsonStringify({
+    const checkpoint = JSON.stringify({
       turnId: trimmedTurnId,
       message: validated,
       savedAt: now,
     });
-    store.db
-      .prepare(
+    store
+      .prepareCached(
         `INSERT INTO kv(ns, key, value_json, updated_at)
          VALUES ('session_inflight', ?, ?, ?)
          ON CONFLICT(ns, key) DO UPDATE SET

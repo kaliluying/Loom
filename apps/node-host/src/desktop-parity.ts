@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, rea
 import { join, resolve } from "node:path";
 import { InvalidArgumentError } from "./errors.js";
 import { canonicalDataDir } from "./path-safety.js";
-import { parseStrictJson, canonicalJsonStringify } from "./json.js";
+import { parseStrictJson } from "./json.js";
 import { readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import { ensureActiveSession } from "./sessions.js";
@@ -94,7 +94,7 @@ function resolvePermission(store: NodeHostStore, requestId: string, decision: st
       .run(
         "permissions",
         requestId,
-        canonicalJsonStringify({ decision, resolvedAt: store.nowMs() }),
+        JSON.stringify({ decision, resolvedAt: store.nowMs() }),
         store.nowMs(),
       );
   });

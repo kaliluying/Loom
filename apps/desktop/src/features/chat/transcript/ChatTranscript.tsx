@@ -25,10 +25,11 @@ import {
   RunActivityIndicator,
   WorkingIndicator,
 } from "./ActivityGroup";
-import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
+import { TranscriptHistory, TranscriptTail, transcriptEntryKey } from "./AssistantTurn";
 import { collectLiveDelegationEntries } from "../../../lib/live-delegation-entries";
 import { reuseReadonlyMap } from "../../../lib/assistant-turns";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
+import { useTranscriptVirtualizer } from "./hooks/useTranscriptVirtualizer";
 import { useTranscriptContinuation } from "../../../hooks/use-transcript-continuation";
 import type { TranscriptSearchTarget } from "../../../lib/transcript-reading";
 import type { RestoreTranscriptReading } from "../../../hooks/use-transcript-reading-position";
@@ -205,6 +206,35 @@ function TranscriptBody({
   const continuationCursor = useAppStore((state) =>
     sessionId ? state.transcriptViews[sessionId]?.messageEnd : undefined,
   );
+  const historyKeys = useMemo(
+    () => historyEntries.map((entry) => transcriptEntryKey(entry)),
+    [historyEntries],
+  );
+  const searchTargetKey = useMemo(() => {
+    if (!searchTarget) return null;
+    for (const entry of historyEntries) {
+      if (entry.kind === "message" && entry.message.id === searchTarget.messageId) {
+        return transcriptEntryKey(entry);
+      }
+      if (
+        entry.kind === "assistant-turn" &&
+        entry.parts.some(
+          (part) =>
+            part.kind === "message" && part.message.id === searchTarget.messageId,
+        )
+      ) {
+        return transcriptEntryKey(entry);
+      }
+    }
+    return null;
+  }, [historyEntries, searchTarget]);
+  const virtualWindow = useTranscriptVirtualizer({
+    sessionId,
+    scrollRef,
+    keys: historyKeys,
+    paneVisible: paneVisible && !veilCovering,
+    searchTargetKey,
+  });
   const automaticContinuation = readingWindow && !searchTarget;
   useTranscriptContinuation({
     scrollRef, contentRef, messages, onLoadNewer,
@@ -469,7 +499,7 @@ function TranscriptBody({
             // view, which is exactly the jitter this avoids.
             <div className="transcript-hydration-spacer" aria-hidden />
           ) : null}
-          <TranscriptHistory entries={historyEntries} isRunning={isRunning} liveDelegations={liveDelegations} />
+          <TranscriptHistory entries={historyEntries} isRunning={isRunning} liveDelegations={liveDelegations} virtualWindow={virtualWindow} />
           {tailEntry ? (
             <TranscriptTail
               entry={tailEntry}

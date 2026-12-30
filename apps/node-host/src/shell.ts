@@ -1,10 +1,20 @@
 import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
+import {
+  discardArtifact,
+  MAX_ARTIFACT_BYTES,
+  MAX_ARTIFACT_CHUNK_BYTES,
+  publishArtifact,
+  readArtifactRange,
+  type ArtifactMetadata,
+} from "./artifacts.js";
 import { startBackgroundTask } from "./background-tasks.js";
 import { InvalidArgumentError, PermissionDeniedError } from "./errors.js";
 import { parseStrictJson, type JsonRecord } from "./json.js";
 import type { HostControlModule, UnaryRpcContext } from "./rpc-registry.js";
 import { ensureActiveSession } from "./sessions.js";
+import { buildShellEnv, resolveLoginPath, resolveShellInvocationArgs } from "./shell-env.js";
+import { getStoreShellWorkerPool } from "./shell-worker-pool.js";
 import { readString, type NodeHostStore } from "./store.js";
 import { checkTaskLeaseLocked } from "./task-leases.js";
 import { verifyTurnLeaseLocked } from "./turn-leases.js";
@@ -15,10 +25,98 @@ const MAX_TIMEOUT_MS = 6 * 60 * 60 * 1_000;
 const MAX_OUTPUT_BYTES = 96 * 1024;
 const MAX_COMMAND_BYTES = 256 * 1024;
 const TERMINATION_GRACE_MS = 1_000;
-type ShellArgs = { command: string; commandShellId: string; timeoutMs: number; runInBackground: boolean };
+export const SHELL_ARTIFACT_SPILL_THRESHOLD_BYTES = 16 * 1024;
+export const SHELL_INLINE_PREVIEW_BYTES = 4 * 1024;
+const SHELL_ARTIFACT_MEDIA_TYPE = "application/json; charset=utf-8";
+type ShellArgs = {
+  command: string;
+  commandShellId: string;
+  timeoutMs: number;
+  runInBackground: boolean;
+  loginShell: boolean;
+};
 type ToolContent = { kind: string; text: string; json: string };
 
 function hash(value: string): string { return createHash("sha256").update(value, "utf8").digest("hex"); }
+
+function isArtifactMetadata(value: unknown): value is ArtifactMetadata {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.sessionId === "string" &&
+    typeof candidate.size === "number" &&
+    typeof candidate.sha256 === "string" &&
+    typeof candidate.mediaType === "string"
+  );
+}
+
+function buildInlinePreview(chunks: ToolContent[], maxBytes: number): ToolContent[] {
+  const preview: ToolContent[] = [];
+  let remaining = maxBytes;
+  for (const chunk of chunks) {
+    if (remaining <= 0) break;
+    const raw = Buffer.from(chunk.text, "utf8");
+    if (raw.length <= remaining) {
+      preview.push({ kind: chunk.kind, text: chunk.text, json: chunk.json });
+      remaining -= raw.length;
+    } else {
+      // Avoid slicing in the middle of a multi-byte UTF-8 continuation sequence.
+      let end = remaining;
+      while (end > 0 && (raw[end]! & 0b1100_0000) === 0b1000_0000) {
+        end -= 1;
+      }
+      if (end > 0) {
+        preview.push({ kind: chunk.kind, text: raw.subarray(0, end).toString("utf8"), json: chunk.json });
+      }
+      remaining = 0;
+    }
+  }
+  return preview;
+}
+
+function parseSpilledContent(data: Buffer): ToolContent[] | null {
+  try {
+    const parsed = parseStrictJson(data.toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (!Array.isArray(record.content)) return null;
+    const result: ToolContent[] = [];
+    for (const item of record.content) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+      const entry = item as Record<string, unknown>;
+      if (typeof entry.kind !== "string" || typeof entry.text !== "string" || typeof entry.json !== "string") {
+        return null;
+      }
+      result.push({ kind: entry.kind, text: entry.text, json: entry.json });
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+async function rehydrateSpilledContent(
+  store: NodeHostStore,
+  sessionId: string,
+  artifact: ArtifactMetadata,
+  signal: AbortSignal,
+): Promise<ToolContent[]> {
+  const buffers: Buffer[] = [];
+  let offset = 0;
+  while (true) {
+    const chunk = await readArtifactRange(store, sessionId, artifact.id, offset, MAX_ARTIFACT_CHUNK_BYTES, signal);
+    buffers.push(chunk.data);
+    offset += chunk.data.length;
+    if (chunk.eof) break;
+    if (chunk.data.length === 0) break;
+  }
+  const content = parseSpilledContent(Buffer.concat(buffers));
+  if (!content) {
+    throw new InvalidArgumentError("Spilled shell Artifact payload is corrupted");
+  }
+  return content;
+}
 
 function parseArgs(raw: string): ShellArgs {
   const parsed = parseStrictJson(raw);
@@ -37,6 +135,7 @@ function parseArgs(raw: string): ShellArgs {
     commandShellId,
     timeoutMs: rawTimeout,
     runInBackground: args.runInBackground === true || args.run_in_background === true,
+    loginShell: args.loginShell === true,
   };
 }
 
@@ -55,8 +154,17 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 
 async function executeProcess(root: string, args: ShellArgs, signal: AbortSignal | undefined): Promise<{ status: string; errorCode: string; content: ToolContent[]; truncated: boolean }> {
   if (signal?.aborted) return { status: "cancelled", errorCode: "TOOL_ABORTED", content: [], truncated: false };
+  const loginPath = await resolveLoginPath();
+  if (signal?.aborted) return { status: "cancelled", errorCode: "TOOL_ABORTED", content: [], truncated: false };
+  const spawnArgs = resolveShellInvocationArgs(args.command, { loginShell: args.loginShell });
+  const env = buildShellEnv(loginPath);
   const chunks: Array<{ kind: "stdout" | "stderr"; data: Buffer }> = [];
-  const child = spawn("bash", ["-lc", args.command], { cwd: root, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn("bash", spawnArgs, {
+    cwd: root,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    ...(env ? { env } : {}),
+  });
   const outputBytes = { stdout: 0, stderr: 0 };
   let truncated = false;
   const collect = (kind: "stdout" | "stderr", data: Buffer) => {
@@ -139,7 +247,27 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
     return { ...result, __cached: false };
   });
   if ("leaseError" in reservation) throw reservation.leaseError;
-  if (reservation.__cached === true || reservation.status !== "unknown_outcome") return reservation;
+  if (reservation.__cached === true || reservation.status !== "unknown_outcome") {
+    const { __cached: _cached, ...publicResult } = reservation;
+    if (publicResult.outputSpilled === true && isArtifactMetadata(publicResult.artifact)) {
+      const content = await rehydrateSpilledContent(
+        store,
+        sessionId,
+        publicResult.artifact,
+        context?.signal ?? new AbortController().signal,
+      );
+      return {
+        status: publicResult.status,
+        content,
+        truncated: publicResult.truncated,
+        eventRevision: publicResult.eventRevision,
+        resultHash: publicResult.resultHash,
+        errorCode: publicResult.errorCode,
+        artifact: publicResult.artifact,
+      };
+    }
+    return publicResult;
+  }
   if (args.runInBackground) {
     const started = startBackgroundTask(store, sessionId, args.command, args.commandShellId);
     const resultHash = hash(JSON.stringify(started));
@@ -169,15 +297,98 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
       return result;
     });
   }
-  const outcome = await executeProcess(root, args, context?.signal);
+  const poolOutcome = await getStoreShellWorkerPool(store).execute(
+    sessionId,
+    root,
+    {
+      command: args.command,
+      timeoutMs: args.timeoutMs,
+      loginShell: args.loginShell,
+      maxOutputBytes: MAX_OUTPUT_BYTES,
+    },
+    context?.signal,
+  );
+  const outcome = poolOutcome ?? (await executeProcess(root, args, context?.signal));
   if (context?.signal?.aborted) return reservation;
   const resultHash = hash(JSON.stringify(outcome));
-  return store.withImmediateTransaction(() => {
-    const revision = store.appendEvent("tool." + outcome.status, sessionId, { toolCallId, toolName, status: outcome.status, errorCode: outcome.errorCode, resultHash });
-    const result = { status: outcome.status, content: outcome.content, truncated: outcome.truncated, eventRevision: revision, resultHash, errorCode: outcome.errorCode };
-    store.db.prepare("UPDATE idempotency SET result_json = ? WHERE session_id = ? AND idempotency_key = ?").run(JSON.stringify(result), sessionId, idempotencyKey);
-    return result;
-  });
+  const totalOutputBytes = outcome.content.reduce((sum, item) => sum + Buffer.byteLength(item.text, "utf8"), 0);
+  let spilledArtifact: (ArtifactMetadata & { path: string }) | undefined;
+  if (totalOutputBytes > SHELL_ARTIFACT_SPILL_THRESHOLD_BYTES) {
+    const payload = Buffer.from(JSON.stringify({ version: 1, content: outcome.content }), "utf8");
+    if (payload.length <= MAX_ARTIFACT_BYTES) {
+      spilledArtifact = await publishArtifact(
+        store,
+        sessionId,
+        toolCallId,
+        payload,
+        SHELL_ARTIFACT_MEDIA_TYPE,
+        new AbortController().signal,
+      );
+      if (context?.signal?.aborted) {
+        await discardArtifact(spilledArtifact.path);
+        return reservation;
+      }
+    }
+  }
+  try {
+    return store.withImmediateTransaction(() => {
+      const revision = store.appendEvent("tool." + outcome.status, sessionId, {
+        toolCallId,
+        toolName,
+        status: outcome.status,
+        errorCode: outcome.errorCode,
+        resultHash,
+      });
+      if (spilledArtifact) {
+        const { path: _path, ...artifact } = spilledArtifact;
+        store.db
+          .prepare(
+            "INSERT INTO artifacts(id, session_id, principal, tool_call_id, size, sha256, media_type) VALUES (?, ?, 'electron-main', ?, ?, ?, ?)",
+          )
+          .run(artifact.id, sessionId, toolCallId, artifact.size, artifact.sha256, artifact.mediaType);
+        const storedResult: JsonRecord = {
+          status: outcome.status,
+          content: buildInlinePreview(outcome.content, SHELL_INLINE_PREVIEW_BYTES),
+          truncated: outcome.truncated,
+          eventRevision: revision,
+          resultHash,
+          errorCode: outcome.errorCode,
+          outputSpilled: true,
+          outputBytes: totalOutputBytes,
+          artifact,
+        };
+        store.db
+          .prepare("UPDATE idempotency SET result_json = ? WHERE session_id = ? AND idempotency_key = ?")
+          .run(JSON.stringify(storedResult), sessionId, idempotencyKey);
+        return {
+          status: outcome.status,
+          content: outcome.content,
+          truncated: outcome.truncated,
+          eventRevision: revision,
+          resultHash,
+          errorCode: outcome.errorCode,
+          artifact,
+        };
+      }
+      const result: JsonRecord = {
+        status: outcome.status,
+        content: outcome.content,
+        truncated: outcome.truncated,
+        eventRevision: revision,
+        resultHash,
+        errorCode: outcome.errorCode,
+      };
+      store.db
+        .prepare("UPDATE idempotency SET result_json = ? WHERE session_id = ? AND idempotency_key = ?")
+        .run(JSON.stringify(result), sessionId, idempotencyKey);
+      return result;
+    });
+  } catch (error) {
+    if (spilledArtifact) {
+      await discardArtifact(spilledArtifact.path);
+    }
+    throw error;
+  }
 }
 
 export const registerShellModule: HostControlModule = (registry, context) => {

@@ -209,7 +209,7 @@ export function commitTurnResult(
           `INSERT INTO turn_usage(turn_id, usage_json) VALUES (?, ?)
            ON CONFLICT(turn_id) DO UPDATE SET usage_json = excluded.usage_json`,
         )
-        .run(proposal.turnId, compactJsonStringify(finalUsage));
+        .run(proposal.turnId, JSON.stringify(finalUsage));
     }
 
     const notification = normalized.notification ?? null;
@@ -219,7 +219,7 @@ export function commitTurnResult(
           `INSERT INTO turn_notifications(turn_id, notification_json) VALUES (?, ?)
            ON CONFLICT(turn_id) DO UPDATE SET notification_json = excluded.notification_json`,
         )
-        .run(proposal.turnId, compactJsonStringify(notification));
+        .run(proposal.turnId, JSON.stringify(notification));
     }
 
     const storedResult: JsonRecord = {
@@ -246,9 +246,9 @@ export function commitTurnResult(
       .run(
         proposal.status,
         proposalHash,
-        compactJsonStringify(storedResult),
-        finalUsage !== null ? compactJsonStringify(finalUsage) : null,
-        notification !== null ? compactJsonStringify(notification) : null,
+        JSON.stringify(storedResult),
+        finalUsage !== null ? JSON.stringify(finalUsage) : null,
+        notification !== null ? JSON.stringify(notification) : null,
         normalized.errorCode ?? null,
         now,
         proposal.turnId,
@@ -264,7 +264,7 @@ export function commitTurnResult(
     storedResult.eventRevision = eventRevision;
     store.db
       .prepare("UPDATE turns SET result_json = ? WHERE id = ?")
-      .run(compactJsonStringify(storedResult), proposal.turnId);
+      .run(JSON.stringify(storedResult), proposal.turnId);
 
     for (const msg of normalized.messages) {
       if (msg.role === "assistant" && msg.status !== "streaming" && typeof msg.id === "string") {

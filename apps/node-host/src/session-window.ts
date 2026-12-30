@@ -1,5 +1,5 @@
 import { ResourceExhaustedError } from "./errors.js";
-import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import { parseStrictJson } from "./json.js";
 import { readString, type DbRow, type NodeHostStore } from "./store.js";
 
 const MAX_SESSION_WINDOW_BYTES = 4 * 1024 * 1024;
@@ -56,7 +56,7 @@ export function encodeDisplayMessage(
   focused = false,
 ): string {
   if (limit === undefined) {
-    return canonicalJsonStringify(rawMessage);
+    return JSON.stringify(rawMessage);
   }
   const message: Record<string, unknown> = { ...rawMessage };
   const preserveText = focused && (message.role === "user" || message.role === "assistant");
@@ -89,7 +89,7 @@ export function encodeDisplayMessage(
     }
   }
 
-  return canonicalJsonStringify(message);
+  return JSON.stringify(message);
 }
 
 function varintSize(value: number): number {
@@ -310,7 +310,7 @@ export function projectSessionWindow(
       contentLimit !== undefined
         ? { ...record, summary: capText(String(record.summary ?? ""), contentLimit) }
         : record;
-    const encoded = canonicalJsonStringify(nextRecord);
+    const encoded = JSON.stringify(nextRecord);
     const size = stringWireSize(10, encoded);
     if (size > remaining) break;
     checkpoints.push(encoded);
