@@ -17,6 +17,7 @@ import {
   lstatOrNull,
 } from "./path-safety.js";
 import { readNullableString, readString, type DbRow, type NodeHostStore } from "./store.js";
+import { disposeWorktreeShellWorkers } from "./shell-worker-pool.js";
 import {
   copyWorktreeIncludes,
   probeWorktreeRepo,
@@ -310,6 +311,7 @@ export function removeWorktreeRecord(
   const branchName = readString(row, "branch");
   const sessionId = readNullableString(row, "session_id");
   stopWorktreeSetup(store, rowId);
+  void disposeWorktreeShellWorkers(store, rawRoot);
   assertManagedWorktreePath(store, rawRoot);
 
   let project = projectRootOverride ?? "";
