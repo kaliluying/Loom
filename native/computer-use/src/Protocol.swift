@@ -120,6 +120,13 @@ struct AnyCodable: Codable {
             } else {
                 try container.encodeNil()
             }
+        case let cgFloat as CGFloat:
+            let d = Double(cgFloat)
+            if d.isFinite {
+                try container.encode(d)
+            } else {
+                try container.encodeNil()
+            }
         case let float as Float:
             let d = Double(float)
             if d.isFinite {
@@ -155,12 +162,24 @@ struct AnyCodable: Codable {
         if let v = value as? Int32 { return Int(v) }
         if let v = value as? Int64 { return Int(exactly: v) }
         if let v = value as? UInt32 { return Int(v) }
+        if let v = value as? CGFloat {
+            let d = Double(v)
+            if d.isFinite, d.rounded() == d { return Int(exactly: d) }
+        }
         if let v = value as? Double, v.isFinite, v.rounded() == v { return Int(exactly: v) }
         return nil
     }
 
     var doubleValue: Double? {
         if let v = value as? Double { return v.isFinite ? v : nil }
+        if let v = value as? CGFloat {
+            let d = Double(v)
+            return d.isFinite ? d : nil
+        }
+        if let v = value as? Float {
+            let d = Double(v)
+            return d.isFinite ? d : nil
+        }
         if let v = value as? Int { return Double(v) }
         if let v = value as? Int32 { return Double(v) }
         if let v = value as? Int64 { return Double(v) }
@@ -215,9 +234,9 @@ enum JSONCodec {
 
 func rectDict(_ rect: CGRect) -> [String: AnyCodable] {
     [
-        "x": AnyCodable(rect.origin.x.rounded()),
-        "y": AnyCodable(rect.origin.y.rounded()),
-        "width": AnyCodable(rect.size.width.rounded()),
-        "height": AnyCodable(rect.size.height.rounded()),
+        "x": AnyCodable(Double(rect.origin.x.rounded())),
+        "y": AnyCodable(Double(rect.origin.y.rounded())),
+        "width": AnyCodable(Double(rect.size.width.rounded())),
+        "height": AnyCodable(Double(rect.size.height.rounded())),
     ]
 }

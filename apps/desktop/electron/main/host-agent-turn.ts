@@ -437,13 +437,35 @@ export class HostAgentTurn {
     if (cuRequiresTarget && !cuBundleId) {
       const pid = readComputerUsePid(input.args);
       if (pid !== null) {
-        const listed = await this.options.client
-          .executeDesktopRpc<{ apps?: ComputerUseRunningApp[] }>("computerUse.listApps", {})
-          .catch(() => ({ apps: [] }));
-        const matched = (Array.isArray(listed?.apps) ? listed.apps : []).find((app) => app.pid === pid);
-        if (matched) {
-          cuBundleId = readComputerUseBundleId({ bundleId: matched.bundleId });
-          if (typeof matched.name === "string" && matched.name.trim()) cuAppName = matched.name.trim();
+        let resolvedViaRpc = false;
+        const resolved = await this.options.client
+          .executeDesktopRpc<{ bundleId: string | null; name?: string; forbidden?: boolean }>(
+            "computerUse.resolveTargetBundle",
+            { pid },
+          )
+          .then((res) => {
+            resolvedViaRpc = true;
+            return res;
+          })
+          .catch(() => null);
+        if (resolvedViaRpc && resolved) {
+          cuBundleId = readComputerUseBundleId({ bundleId: resolved.bundleId });
+          if (typeof resolved.name === "string" && resolved.name.trim()) cuAppName = resolved.name.trim();
+        } else {
+          const listed = await this.options.client
+            .executeDesktopRpc<{ apps?: ComputerUseRunningApp[] }>("computerUse.listApps", {})
+            .catch(() => ({ apps: [] }));
+          const matched = (Array.isArray(listed?.apps) ? listed.apps : []).find((app) => app.pid === pid);
+          if (matched) {
+            cuBundleId = readComputerUseBundleId({ bundleId: matched.bundleId });
+            if (typeof matched.name === "string" && matched.name.trim()) cuAppName = matched.name.trim();
+          }
+        }
+        if (!cuBundleId) {
+          throw Object.assign(
+            new Error(`unresolved_target: Unable to verify bundleId for target pid ${pid}`),
+            { code: 7, details: "unresolved_target", errorCode: "unresolved_target" },
+          );
         }
       }
     }
@@ -453,9 +475,11 @@ export class HostAgentTurn {
         { code: 7, details: "forbidden_target", errorCode: "forbidden_target" },
       );
     }
-    const grantKey = cuBundleId
-      ? `${input.sessionId}:${input.toolName}:${cuBundleId}:${scope}`
-      : `${input.sessionId}:${input.toolName}:${scope}`;
+    const grantKey = isCuAct && cuBundleId
+      ? `${input.sessionId}:computer.act:${cuBundleId}:${scope}`
+      : cuBundleId
+        ? `${input.sessionId}:${input.toolName}:${cuBundleId}:${scope}`
+        : `${input.sessionId}:${input.toolName}:${scope}`;
     if (this.sessionGrants.has(grantKey)) return undefined;
     const isMcp = input.toolName.startsWith("mcp_");
     const isPlugin = input.toolName.startsWith("plugin_");

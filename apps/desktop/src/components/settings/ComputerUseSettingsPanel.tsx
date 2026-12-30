@@ -85,6 +85,8 @@ export function ComputerUseSettingsPanel({
         if (client.listApps && next.supported && next.helperAvailable) {
           const listed = await client.listApps().catch(() => ({ apps: [] }));
           setRunningApps(Array.isArray(listed?.apps) ? listed.apps : []);
+        } else {
+          setRunningApps([]);
         }
       } catch (err) {
         setNotice(null);
@@ -140,8 +142,8 @@ export function ComputerUseSettingsPanel({
   }, [client, loadStatus, t]);
 
   const handleGrantBundle = useCallback(
-    async (input: { bundleId: string; appName?: string }) => {
-      if (!client.grantBundle) return;
+    async (input: { bundleId: string; appName?: string }): Promise<boolean> => {
+      if (!client.grantBundle) return false;
       setError(null);
       try {
         await client.grantBundle({
@@ -156,9 +158,11 @@ export function ComputerUseSettingsPanel({
           }),
         });
         await loadStatus(true);
+        return true;
       } catch (err) {
         setNotice(null);
         setError(err instanceof Error ? err.message : String(err));
+        return false;
       }
     },
     [client, loadStatus, t],

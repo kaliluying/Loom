@@ -174,7 +174,7 @@ export const COMPUTER_USE_FORBIDDEN_GROUPS: ReadonlyArray<{
   bundles: readonly string[];
 }> = [
   {
-    category: "Privacy/Settings/TCC",
+    category: "privacy",
     bundles: [
       "com.apple.systempreferences",
       "com.apple.security.pluginkit",
@@ -188,7 +188,7 @@ export const COMPUTER_USE_FORBIDDEN_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    category: "Login/Auth",
+    category: "auth",
     bundles: [
       "com.apple.loginwindow",
       "com.apple.securityagent",
@@ -197,7 +197,7 @@ export const COMPUTER_USE_FORBIDDEN_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    category: "Password Managers",
+    category: "passwordManagers",
     bundles: [
       "com.apple.passwords",
       "com.apple.keychainaccess",
@@ -214,7 +214,7 @@ export const COMPUTER_USE_FORBIDDEN_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    category: "OS Chrome/Screensaver",
+    category: "osChrome",
     bundles: [
       "com.apple.windowserver",
       "com.apple.dock",
@@ -324,6 +324,11 @@ export type ComputerUseScreenshotArtifact = {
   scaleFactor: number;
   size: number;
   sha256: string;
+};
+
+export type ComputerUseScreenshotError = {
+  code: string;
+  message: string;
 };
 
 /**

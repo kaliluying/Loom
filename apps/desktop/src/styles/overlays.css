@@ -810,6 +810,39 @@
   gap: 8px;
 }
 
+.cu-settings-grant-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cu-settings-select,
+.cu-settings-input {
+  height: 30px;
+  min-width: 180px;
+  max-width: 260px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-surface);
+  color: var(--ds-text-primary);
+  padding: 0 10px;
+  font-size: var(--text-sm-plus);
+  outline: none;
+}
+
+.cu-settings-select:focus-visible,
+.cu-settings-input:focus-visible {
+  border-color: var(--ds-accent, var(--ds-text-secondary));
+}
+
+.cu-settings-select:disabled,
+.cu-settings-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .cu-settings-forbidden-note {
   display: flex;
   align-items: center;

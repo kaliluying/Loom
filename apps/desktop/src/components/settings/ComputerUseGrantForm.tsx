@@ -7,7 +7,7 @@ import { Button } from "../ui";
 export type ComputerUseGrantFormProps = {
   apps: ComputerUseRunningApp[];
   disabled?: boolean;
-  onGrant: (input: { bundleId: string; appName?: string }) => Promise<void>;
+  onGrant: (input: { bundleId: string; appName?: string }) => Promise<boolean | undefined> | Promise<void>;
 };
 
 /**
@@ -36,12 +36,16 @@ export function ComputerUseGrantForm({
     if (!effectiveBundleId || submitting || disabled) return;
     setSubmitting(true);
     try {
-      await onGrant({
+      const ok = await onGrant({
         bundleId: effectiveBundleId,
         ...(selectedApp?.name ? { appName: selectedApp.name } : {}),
       });
-      setManualBundleId("");
-      setSelectedBundleId("");
+      if (ok !== false) {
+        setManualBundleId("");
+        setSelectedBundleId("");
+      }
+    } catch {
+      // Keep user input when grant fails so they can correct or retry.
     } finally {
       setSubmitting(false);
     }

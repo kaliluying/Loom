@@ -220,6 +220,23 @@ test(
 				assert.equal(stateLower.data.app.pid, mixedCaseApp.pid);
 				assert.equal(stateLower.data.app.bundleId, mixedCaseApp.bundleId);
 
+				// BUG-3 regression: all returned frame coordinates must be numbers, never strings.
+				const assertNumericFrame = (frame, label) => {
+					if (!frame) return;
+					for (const key of ["x", "y", "width", "height"]) {
+						assert.equal(typeof frame[key], "number", `${label}.frame.${key} should be number, got ${typeof frame[key]}`);
+						assert.ok(Number.isFinite(frame[key]), `${label}.frame.${key} should be finite`);
+					}
+				};
+				assertNumericFrame(stateLower.data.app.frame, "app");
+				for (const elem of stateLower.data.elements ?? []) {
+					assertNumericFrame(elem.frame, `element(${elem.ref})`);
+				}
+
+				// BUG-9 regression: no repeated AXApplication nodes in BFS output.
+				const appRoleCount = (stateLower.data.elements ?? []).filter((e) => e.role === "AXApplication").length;
+				assert.ok(appRoleCount <= 1, `Expected at most 1 AXApplication node, got ${appRoleCount}`);
+
 				const launchUpper = await sendCommand(socketPath, "launch_app", {
 					bundleId: upperId,
 				});

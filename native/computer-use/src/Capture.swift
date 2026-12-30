@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -62,6 +63,58 @@ final class CaptureService {
         return mappingsByPid[pid]
     }
 
+    private static func isUsableSCWindow(_ window: SCWindow) -> Bool {
+        window.windowLayer == 0 && window.frame.width >= 80 && window.frame.height >= 80
+    }
+
+    private static func backingScaleFactor(for frame: CGRect) -> Double {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let cgConverted = CGRect(
+            x: frame.origin.x,
+            y: primaryHeight > 0 ? primaryHeight - frame.origin.y - frame.height : frame.origin.y,
+            width: frame.width,
+            height: frame.height
+        )
+        if let screen = NSScreen.screens.first(where: { $0.frame.intersects(cgConverted) }) {
+            return max(1.0, min(2.0, Double(screen.backingScaleFactor)))
+        }
+        if let mainScale = NSScreen.main?.backingScaleFactor {
+            return max(1.0, min(2.0, Double(mainScale)))
+        }
+        return 1.0
+    }
+
+    private static func captureSCWindow(_ scWindow: SCWindow) async throws -> CGImage {
+        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        let config = SCStreamConfiguration()
+        let baseScale = backingScaleFactor(for: scWindow.frame)
+        let scale = scWindow.frame.width > 1600 ? 1.0 : baseScale
+        config.width = max(1, Int((scWindow.frame.width * scale).rounded()))
+        config.height = max(1, Int((scWindow.frame.height * scale).rounded()))
+        config.showsCursor = false
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    private static func bestFallbackSCWindow(
+        in windows: [SCWindow],
+        pid: pid_t,
+        excluding triedWindowId: CGWindowID?
+    ) -> SCWindow? {
+        let candidates = windows.filter { win in
+            win.owningApplication?.processID == pid
+                && isUsableSCWindow(win)
+                && win.windowID != triedWindowId
+        }
+        return candidates.max(by: { lhs, rhs in
+            if lhs.isOnScreen != rhs.isOnScreen {
+                return !lhs.isOnScreen && rhs.isOnScreen
+            }
+            let lArea = lhs.frame.width * lhs.frame.height
+            let rArea = rhs.frame.width * rhs.frame.height
+            return lArea < rArea
+        })
+    }
+
     func captureWindow(pid: pid_t, windowId: CGWindowID, windowFrame: CGRect?) throws -> CaptureResult {
         guard Self.isScreenRecordingGranted() else {
             throw CUError(
@@ -93,18 +146,23 @@ final class CaptureService {
                 }
                 do {
                     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-                    guard let scWindow = content.windows.first(where: { $0.windowID == windowId }) else {
+                    let primary = content.windows.first(where: { $0.windowID == windowId && Self.isUsableSCWindow($0) })
+                        ?? Self.bestFallbackSCWindow(in: content.windows, pid: pid, excluding: nil)
+                    guard let scWindow = primary else {
                         throw CUError(.elementNotFound, "Window id \(windowId) not found in ScreenCaptureKit shareable content.")
                     }
-                    resolvedFrame = scWindow.frame
-                    let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-                    let config = SCStreamConfiguration()
-                    let scale = max(1.0, min(2.0, Double(scWindow.frame.width > 1600 ? 1.0 : 2.0)))
-                    config.width = max(1, Int((scWindow.frame.width * scale).rounded()))
-                    config.height = max(1, Int((scWindow.frame.height * scale).rounded()))
-                    config.showsCursor = false
-
-                    capturedImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                    do {
+                        resolvedFrame = scWindow.frame
+                        capturedImage = try await Self.captureSCWindow(scWindow)
+                    } catch {
+                        // Retry once with the best alternative usable window for the same PID (e.g. when the requested window is off-screen / -3811).
+                        if let fallback = Self.bestFallbackSCWindow(in: content.windows, pid: pid, excluding: scWindow.windowID) {
+                            resolvedFrame = fallback.frame
+                            capturedImage = try await Self.captureSCWindow(fallback)
+                        } else {
+                            throw error
+                        }
+                    }
                 } catch {
                     captureError = error
                 }
