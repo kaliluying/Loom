@@ -88,7 +88,7 @@ export const WorkspaceToolExecuteSchema = Type.Object({
   sessionId: Type.String({ minLength: 1, maxLength: 256 }),
   turnId: Type.String({ minLength: 1, maxLength: 256 }),
   toolCallId: Type.String({ minLength: 1, maxLength: 256 }),
-  toolName: Type.Union([Type.Literal("Read"), Type.Literal("Glob"), Type.Literal("Grep"), Type.Literal("Write"), Type.Literal("Edit"), Type.Literal("Bash")]),
+  toolName: Type.Union([Type.Literal("Read"), Type.Literal("Glob"), Type.Literal("Grep"), Type.Literal("RepoMap"), Type.Literal("SymbolSearch"), Type.Literal("Write"), Type.Literal("Edit"), Type.Literal("Bash")]),
   args: Type.Record(Type.String(), Type.Unknown()),
   timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 21_600_000 })),
   expectedCommandShellId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),

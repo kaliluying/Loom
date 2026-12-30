@@ -18,9 +18,24 @@ import {
   invalidateWorkspaceSearchIndex,
   isDefaultIgnoredRelPath,
   isSensitivePath,
+  peekIndexedWorkspaceEntries,
+  type IndexedWorkspaceFile,
 } from "./workspace-search-index.js";
+import {
+  buildRepoMap,
+  disposeRepoMapIndex,
+  getOrBuildRepoMapIndex,
+  invalidateRepoMapIndex,
+  searchSymbols,
+} from "./repo-map-index.js";
 
-export { disposeWorkspaceSearchIndex, invalidateWorkspaceSearchIndex, isSensitivePath };
+export {
+  disposeRepoMapIndex,
+  disposeWorkspaceSearchIndex,
+  invalidateRepoMapIndex,
+  invalidateWorkspaceSearchIndex,
+  isSensitivePath,
+};
 
 const SEARCH_TIMEOUT_MS = 10_000;
 const GLOB_DEFAULT_LIMIT = 100;
@@ -30,6 +45,8 @@ const GREP_MAX_LINE_LENGTH = 16_384;
 const GREP_MAX_SCANNED_BYTES = 16 * 1024 * 1024;
 const GREP_MAX_FILE_BYTES = 4 * 1024 * 1024;
 const GREP_MAX_SCANNED_LINES = 200_000;
+export const SMALL_REPO_GREP_MAX_FILES = 150;
+export const SMALL_REPO_GREP_MAX_BYTES = 2 * 1024 * 1024;
 
 type GrepMatch = { path: string; line: number; text: string };
 type GlobMatcher = { expression: RegExp; matchesBasename: boolean };
@@ -350,6 +367,30 @@ async function tryRipgrepSearch(params: {
   });
 }
 
+function isSimpleCompatibleRegex(pattern: string): boolean {
+  // Reject syntax where JavaScript RegExp and ripgrep (Rust regex) diverge:
+  // backreferences (\1-\9), lookarounds, inline flags, and Unicode property escapes.
+  let escaped = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i]!;
+    if (escaped) {
+      if ((ch >= "1" && ch <= "9") || ch === "p" || ch === "P") return false;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === "(" && pattern[i + 1] === "?") {
+      const next = pattern[i + 2];
+      // Allow non-capturing groups (?:...) only; reject lookarounds and inline flags.
+      if (next !== ":") return false;
+    }
+  }
+  return true;
+}
+
 function scanFileBuffer(
   fileRel: string,
   bytes: Buffer,
@@ -359,7 +400,13 @@ function scanFileBuffer(
 ): boolean {
   if (bytes.includes(0)) return false;
   let truncated = false;
-  for (const [index, line] of bytes.toString("utf8").split(/\r?\n/).entries()) {
+  const text = bytes.toString("utf8");
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 0 && lines.at(-1) === "" && text.endsWith("\n")) {
+    lines.pop();
+  }
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
     if (scannedLinesRef.count >= GREP_MAX_SCANNED_LINES) {
       truncated = true;
       break;
@@ -378,31 +425,24 @@ function scanFileBuffer(
   return truncated;
 }
 
-async function grepWithAsyncIndex(params: {
+function grepFromIndexedEntries(params: {
   canonicalRoot: string;
   canonicalStart: string;
-  ignoreDefaults: boolean;
+  entries: IndexedWorkspaceFile[];
   include: GlobMatcher[] | null;
   expression: RegExp;
   deadline: number;
   signal?: AbortSignal;
-}): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
-  const entries = await getIndexedWorkspaceEntries({
-    canonicalRoot: params.canonicalRoot,
-    scanRoot: params.canonicalStart,
-    ignoreDefaults: params.ignoreDefaults,
-    deadline: params.deadline,
-    signal: params.signal,
-  });
-
+}): { matches: GrepMatch[]; truncated: boolean } {
   const matches: GrepMatch[] = [];
   const scannedLinesRef = { count: 0 };
   let scannedBytes = 0;
   let truncated = false;
 
-  for (const entry of entries) {
+  for (const entry of params.entries) {
     if (params.signal?.aborted) throw new FailedPreconditionError("SEARCH_CANCELLED");
     if (Date.now() > params.deadline) throw new FailedPreconditionError("SEARCH_TIMEOUT");
+    if (!isWithinDir(params.canonicalRoot, entry.full) || isSensitivePath(entry.full)) continue;
     if (params.include) {
       const relToStart = relative(params.canonicalStart, entry.full).split(sep).join("/");
       if (!globMatches(params.include, relToStart)) continue;
@@ -425,6 +465,75 @@ async function grepWithAsyncIndex(params: {
     }
   }
   return { matches, truncated };
+}
+
+function trySmallRepoIndexedGrep(params: {
+  canonicalRoot: string;
+  canonicalStart: string;
+  ignoreDefaults: boolean;
+  include: GlobMatcher[] | null;
+  pattern: string;
+  expression: RegExp;
+  deadline: number;
+  signal?: AbortSignal;
+}): { matches: GrepMatch[]; truncated: boolean } | null {
+  if (!isSimpleCompatibleRegex(params.pattern)) return null;
+  const cached = peekIndexedWorkspaceEntries({
+    canonicalRoot: params.canonicalRoot,
+    scanRoot: params.canonicalStart,
+    ignoreDefaults: params.ignoreDefaults,
+  });
+  if (!cached) return null;
+
+  const candidates = params.include
+    ? cached.filter((entry) =>
+        globMatches(params.include!, relative(params.canonicalStart, entry.full).split(sep).join("/")),
+      )
+    : cached;
+  if (candidates.length > SMALL_REPO_GREP_MAX_FILES) return null;
+
+  let estimatedBytes = 0;
+  for (const entry of candidates) {
+    estimatedBytes += entry.size;
+    if (estimatedBytes > SMALL_REPO_GREP_MAX_BYTES) return null;
+  }
+
+  return grepFromIndexedEntries({
+    canonicalRoot: params.canonicalRoot,
+    canonicalStart: params.canonicalStart,
+    entries: candidates,
+    include: null,
+    expression: params.expression,
+    deadline: params.deadline,
+    signal: params.signal,
+  });
+}
+
+async function grepWithAsyncIndex(params: {
+  canonicalRoot: string;
+  canonicalStart: string;
+  ignoreDefaults: boolean;
+  include: GlobMatcher[] | null;
+  expression: RegExp;
+  deadline: number;
+  signal?: AbortSignal;
+}): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
+  const entries = await getIndexedWorkspaceEntries({
+    canonicalRoot: params.canonicalRoot,
+    scanRoot: params.canonicalStart,
+    ignoreDefaults: params.ignoreDefaults,
+    deadline: params.deadline,
+    signal: params.signal,
+  });
+  return grepFromIndexedEntries({
+    canonicalRoot: params.canonicalRoot,
+    canonicalStart: params.canonicalStart,
+    entries,
+    include: params.include,
+    expression: params.expression,
+    deadline: params.deadline,
+    signal: params.signal,
+  });
 }
 
 export async function executeWorkspaceSearch(
@@ -493,6 +602,61 @@ export async function executeWorkspaceSearch(
     };
   }
 
+  if (tool === "RepoMap") {
+    const index = await getOrBuildRepoMapIndex({
+      canonicalRoot,
+      ignoreDefaults: true,
+      deadline,
+      signal: options.signal,
+    });
+    const focusFiles = Array.isArray(input.focusFiles)
+      ? input.focusFiles.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : undefined;
+    const mapped = buildRepoMap(index, {
+      canonicalRoot,
+      canonicalStart,
+      maxChars: typeof input.maxChars === "number" ? input.maxChars : undefined,
+      maxTokens: typeof input.maxTokens === "number" ? input.maxTokens : undefined,
+      focusFiles,
+      query: typeof input.query === "string" ? input.query : undefined,
+    });
+    return {
+      status: "succeeded",
+      count: mapped.filesIncluded,
+      symbolsIncluded: mapped.symbolsIncluded,
+      totalIndexedFiles: mapped.totalIndexedFiles,
+      totalIndexedSymbols: mapped.totalIndexedSymbols,
+      truncated: mapped.truncated,
+      content: [{ kind: "text", text: mapped.text }],
+    };
+  }
+
+  if (tool === "SymbolSearch") {
+    const query = typeof input.query === "string" ? input.query.trim() : "";
+    if (!query) throw new InvalidArgumentError("query required");
+    const index = await getOrBuildRepoMapIndex({
+      canonicalRoot,
+      ignoreDefaults: true,
+      deadline,
+      signal: options.signal,
+    });
+    const result = searchSymbols(index, {
+      canonicalRoot,
+      canonicalStart,
+      query,
+      kind: typeof input.kind === "string" ? input.kind : undefined,
+      limit: typeof input.limit === "number" ? input.limit : undefined,
+    });
+    return {
+      status: "succeeded",
+      matches: result.matches,
+      count: result.matches.length,
+      totalMatches: result.totalMatches,
+      truncated: result.truncated,
+      content: [{ kind: "text", text: result.text }],
+    };
+  }
+
   if (tool !== "Grep") throw new FailedPreconditionError("unsupported workspace tool");
   const pattern = typeof input.pattern === "string" ? input.pattern : "";
   if (!pattern) throw new InvalidArgumentError("pattern required");
@@ -513,6 +677,31 @@ export async function executeWorkspaceSearch(
     if (bytes) {
       truncated = scanFileBuffer(fileRel, bytes, expression, matches, { count: 0 });
     }
+    return {
+      status: "succeeded",
+      matches,
+      count: matches.length,
+      truncated,
+      content: [{ kind: "text", text: matches.map((item) => `${item.path}:${item.line}:${item.text}`).join("\n") }],
+    };
+  }
+
+  const smallRepoResult =
+    !options.rgBinary
+      ? trySmallRepoIndexedGrep({
+          canonicalRoot,
+          canonicalStart,
+          ignoreDefaults,
+          include,
+          pattern,
+          expression,
+          deadline,
+          signal: options.signal,
+        })
+      : null;
+
+  if (smallRepoResult) {
+    const { matches, truncated } = smallRepoResult;
     return {
       status: "succeeded",
       matches,
@@ -565,9 +754,10 @@ export async function executeWorkspaceSearch(
 export const registerWorkspaceSearchModule: HostControlModule = (registry, context) => {
   context.store.registerCloseHook(() => {
     disposeWorkspaceSearchIndex();
+    disposeRepoMapIndex();
   });
   registry.registerCapability("workspace.read");
-  for (const tool of ["Glob", "Grep"]) {
+  for (const tool of ["Glob", "Grep", "RepoMap", "SymbolSearch"]) {
     registry.registerTool(tool, async (request, context, rpc) => {
       const result = await executeWorkspaceSearch(context.store, request, { signal: rpc?.signal });
       const sessionId = readStringField(request, "sessionId");

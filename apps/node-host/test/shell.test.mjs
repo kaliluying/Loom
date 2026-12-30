@@ -341,3 +341,63 @@ test("Bash keeps small outputs inline without creating an Artifact", async (t) =
   assert.equal(result.artifact, null);
   assert.equal(result.content.map((c) => c.text).join(""), "small-ok");
 });
+
+test("Bash distills high-noise CLI output, preserves raw Artifact for lossless ReadArtifact, replays identically, and respects rawOutput opt-out", async (t) => {
+  if (process.platform === "win32") return;
+  const fixture = await startFixture(t);
+  await grantShell(fixture);
+  const { createHash } = await import("node:crypto");
+
+  // Create 120 files so `ls -la` exceeds 2 KB and compresses significantly
+  const setupCmd = "i=0; while [ $i -lt 120 ]; do : > file_$(printf '%03d' $i).ts; i=$((i+1)); done";
+  const setup = await callRpc(fixture.client, "ExecuteTool", executeRequest(fixture, {
+    toolCallId: "distill-setup-call",
+    idempotencyKey: "distill-setup-key",
+    argsJson: JSON.stringify({ command: setupCmd, timeoutMs: 10_000 }),
+  }), fixture.metadata);
+  assert.equal(setup.status, "succeeded");
+
+  const lsRequest = executeRequest(fixture, {
+    toolCallId: "distill-ls-call",
+    idempotencyKey: "distill-ls-key",
+    argsJson: JSON.stringify({ command: "ls -la", timeoutMs: 5_000 }),
+  });
+  const first = await callRpc(fixture.client, "ExecuteTool", lsRequest, fixture.metadata);
+  assert.equal(first.status, "succeeded");
+  assert.ok(first.artifact && first.artifact.id, "expected Host-managed raw Artifact for distilled output");
+  const text = first.content.map((c) => c.text).join("");
+  assert.match(text, /\[distilled: directory-listing \|/);
+  assert.ok(text.includes(first.artifact.id));
+  assert.ok(text.includes("ReadArtifact"));
+  assert.ok(text.includes("file_000.ts"));
+  assert.ok(text.includes("file_119.ts"));
+
+  // Losslessly recover full raw ls -la output from ReadArtifact
+  const rawChunk = await callRpc(fixture.client, "ReadArtifact", {
+    sessionId: fixture.session.id,
+    artifactId: first.artifact.id,
+    offset: 0,
+    length: 65_536,
+  }, fixture.metadata);
+  assert.equal(rawChunk.eof, true);
+  assert.equal(createHash("sha256").update(rawChunk.data).digest("hex"), first.artifact.sha256);
+  const parsed = JSON.parse(rawChunk.data.toString("utf8"));
+  const rawText = parsed.content.map((c) => c.text).join("");
+  assert.ok(rawText.length > text.length, "raw Artifact must be larger than distilled output");
+  assert.ok(rawText.includes("total "), "raw Artifact must contain unmodified ls -la output");
+
+  // Idempotent replay returns identical distilled result & artifact handle
+  const replay = await callRpc(fixture.client, "ExecuteTool", lsRequest, fixture.metadata);
+  assert.deepEqual(replay, first);
+
+  // Explicit rawOutput: true skips distillation
+  const rawOptOut = await callRpc(fixture.client, "ExecuteTool", executeRequest(fixture, {
+    toolCallId: "distill-optout-call",
+    idempotencyKey: "distill-optout-key",
+    argsJson: JSON.stringify({ command: "ls -la", timeoutMs: 5_000, rawOutput: true }),
+  }), fixture.metadata);
+  assert.equal(rawOptOut.status, "succeeded");
+  const optOutText = rawOptOut.content.map((c) => c.text).join("");
+  assert.ok(!optOutText.includes("[distilled:"));
+  assert.ok(optOutText.includes("total "));
+});

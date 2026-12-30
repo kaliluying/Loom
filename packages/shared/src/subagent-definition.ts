@@ -88,6 +88,8 @@ export const SUBAGENT_ASSIGNABLE_TOOLS = [
   "Read",
   "Glob",
   "Grep",
+  "RepoMap",
+  "SymbolSearch",
   "BrowserPreview",
   "Bash",
   "Edit",

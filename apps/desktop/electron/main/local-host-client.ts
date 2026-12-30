@@ -1141,26 +1141,19 @@ export class LocalHostClient {
     }, undefined, 0);
   }
 
-  executeGlob(
-    sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string,
+  executeSearchTool(
+    toolName: "Glob" | "Grep" | "RepoMap" | "SymbolSearch", sessionId: string, toolCallId: string,
+    args: Record<string, unknown>, idempotencyKey: string,
     lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
     signal?: AbortSignal,
   ): Promise<HostToolResult> {
-    return this.call("executeTool", {
-      sessionId, toolCallId, toolName: "Glob", argsJson: JSON.stringify(args),
-      idempotencyKey, ...lease, principal: "agent-runtime",
-    }, signal, 0);
+    return this.call("executeTool", { sessionId, toolCallId, toolName, argsJson: JSON.stringify(args), idempotencyKey, ...lease, principal: "agent-runtime" }, signal, 0);
   }
-
-  executeGrep(
-    sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string,
-    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
-    signal?: AbortSignal,
-  ): Promise<HostToolResult> {
-    return this.call("executeTool", {
-      sessionId, toolCallId, toolName: "Grep", argsJson: JSON.stringify(args),
-      idempotencyKey, ...lease, principal: "agent-runtime",
-    }, signal, 0);
+  executeGlob(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">, signal?: AbortSignal): Promise<HostToolResult> {
+    return this.executeSearchTool("Glob", sessionId, toolCallId, args, idempotencyKey, lease, signal);
+  }
+  executeGrep(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">, signal?: AbortSignal): Promise<HostToolResult> {
+    return this.executeSearchTool("Grep", sessionId, toolCallId, args, idempotencyKey, lease, signal);
   }
 
   executeBash(

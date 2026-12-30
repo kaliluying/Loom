@@ -419,7 +419,7 @@ export class HostAgentTurn {
     const request: ToolPermissionRequest = {
       requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
       toolName: input.toolName, argsPreview: input.args,
-      risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep"
+      risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch"
         ? "low"
         : isMcp || isPlugin
           ? "medium"
@@ -455,7 +455,7 @@ export class HostAgentTurn {
       throw Object.assign(new Error(`${input.toolName} permission denied`), { code: 7, details: `${input.toolName} permission denied` });
     }
     const session = await this.options.client.getSession(input.sessionId);
-    const capability = input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep"
+    const capability = input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch"
       ? "read"
       : input.toolName === "Write"
         ? "write"

@@ -394,7 +394,24 @@ export {
   recordArtifact,
   type ArtifactMetadata,
 } from "./artifacts.js";
-export { MAX_READ_BYTES, registerWorkspaceReadModule } from "./workspace-read.js";
+export {
+  DEFAULT_DISTILL_MIN_BYTES,
+  DEFAULT_DISTILL_MIN_SAVINGS_RATIO,
+  DISTILLER_DISABLE_ENV,
+  appendDistillerArtifactFooter,
+  detectCommandFamily,
+  distillCliOutput,
+  distillShellContent,
+  formatDistillerFooter,
+  isDistillerDisabledByEnv,
+  type DistillArtifactRef,
+  type DistillContentItem,
+  type DistillResult,
+  type DistillShellContentResult,
+  type DistillerFamily,
+  type DistillerOptions,
+} from "./cli-output-distiller.js";
+export { registerWorkspaceReadModule, MAX_READ_BYTES } from "./workspace-read.js";
 export { registerCapabilityDocumentsModule } from "./capability-registration.js";
 export { admitPluginTool, registerPluginAdmissionModule, type ProtoPluginToolAdmission } from "./plugin-admission.js";
 export {
@@ -406,4 +423,12 @@ export {
   type RipgrepSource,
 } from "./ripgrep.js";
 export { registerWorkspaceSearchModule } from "./workspace-search.js";
+export {
+  buildRepoMap,
+  disposeRepoMapIndex,
+  getOrBuildRepoMapIndex,
+  invalidateRepoMapIndex,
+  searchSymbols,
+} from "./repo-map-index.js";
+export { detectLanguage, extractFileSymbols } from "./symbol-extractor.js";
 export { clearWorkspaceEditRegisters, registerWorkspaceMutationModule } from "./workspace-mutations.js";

@@ -18,11 +18,13 @@ export const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
 /** Tools whose `path` argument is rewritten, and which therefore must not run
  * concurrently against the same file (see `PathMutex`). */
 export const PATH_MUTATING_TOOLS = new Set(["Write", "Edit"]);
-export const CHAT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", ASK_TOOL_NAME, CODEMODE_TOOL_NAME]);
+export const CHAT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", "RepoMap", "SymbolSearch", ASK_TOOL_NAME, CODEMODE_TOOL_NAME]);
 export const AGENT_CORE_TOOL_NAMES = new Set([
   "Read",
   "Glob",
   "Grep",
+  "RepoMap",
+  "SymbolSearch",
   "Write",
   "Edit",
   "Bash",

@@ -6,7 +6,7 @@
  * project root) are unaffected: this only decides whether to ask the user.
  */
 export function autoAllowsTool(toolName: string, mode: string): boolean {
-  if (toolName === "Read" || toolName === "Glob" || toolName === "Grep") return true;
+  if (toolName === "Read" || toolName === "Glob" || toolName === "Grep" || toolName === "RepoMap" || toolName === "SymbolSearch") return true;
   if (mode === "auto") return true;
   return mode === "accept-edits" && (toolName === "Write" || toolName === "Edit");
 }

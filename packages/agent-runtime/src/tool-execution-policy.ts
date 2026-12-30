@@ -19,6 +19,8 @@ export function toolExecutionMode(name: string): "parallel" | "sequential" {
     case "Read":
     case "Glob":
     case "Grep":
+    case "RepoMap":
+    case "SymbolSearch":
     case "Task":
     case "Edit":
     case "Write":
@@ -74,6 +76,8 @@ export function resolveBatchExecutionMode(
       name === "Read" ||
       name === "Glob" ||
       name === "Grep" ||
+      name === "RepoMap" ||
+      name === "SymbolSearch" ||
       name === "Edit" ||
       name === "Write",
   );
