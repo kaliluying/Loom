@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { watch, type FSWatcher } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -43,6 +44,47 @@ type CacheSlot = {
   deeper?: Promise<Listing>;
 };
 const cache = new Map<string, CacheSlot>();
+const watchers = new Map<string, FSWatcher>();
+
+function closeWatcher(root: string): void {
+  const watcher = watchers.get(root);
+  if (!watcher) return;
+  watchers.delete(root);
+  try {
+    watcher.close();
+  } catch {
+    // Ignore close errors during teardown.
+  }
+}
+
+function attachWatcher(root: string): void {
+  if (watchers.has(root)) return;
+  try {
+    const watcher = watch(root, { recursive: true }, () => {
+      cache.delete(root);
+      closeWatcher(root);
+    });
+    watcher.on("error", () => {
+      cache.delete(root);
+      closeWatcher(root);
+    });
+    watcher.unref?.();
+    watchers.set(root, watcher);
+  } catch {
+    // Platforms without recursive fs.watch rely on TTL expiry and explicit invalidation.
+  }
+}
+
+/** Drop cached index entries (and active watcher) for a root, or all roots when omitted. */
+export function invalidateWorkspaceFileIndex(root?: string): void {
+  if (root === undefined) {
+    cache.clear();
+    for (const key of [...watchers.keys()]) closeWatcher(key);
+    return;
+  }
+  cache.delete(root);
+  closeWatcher(root);
+}
 
 function hasIgnoredSegment(path: string): boolean {
   for (const segment of path.split("/")) {
@@ -199,9 +241,13 @@ function slotFor(root: string): Promise<CacheSlot> {
   const build = buildSlot(root)
     .then((slot) => {
       cache.set(root, slot);
+      attachWatcher(root);
       // A large tree's listing is held for the TTL only, not until the next build.
       setTimeout(() => {
-        if (cache.get(root) === slot) cache.delete(root);
+        if (cache.get(root) === slot) {
+          cache.delete(root);
+          closeWatcher(root);
+        }
       }, CACHE_TTL_MS).unref();
       return slot;
     })
