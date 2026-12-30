@@ -128,6 +128,7 @@ export {
   computeMessageSearchText,
   extractRawSearchText,
   migrateDatabaseToV22,
+  migrateDatabaseToV23,
   resolvePathStrictFalse,
   sweepOrphanedArtifacts,
 } from "./migrations.js";

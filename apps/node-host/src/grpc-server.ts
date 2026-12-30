@@ -47,6 +47,8 @@ const MAX_RECEIVE_MESSAGE_LENGTH = 16 * 1024 * 1024;
 const EVENT_STREAM_BATCH = 128;
 const EVENT_WRITE_TIMEOUT_MS = 1_000;
 const MAX_DESKTOP_METHOD_LENGTH = 128;
+export const DEFAULT_MAX_SUBSCRIPTIONS = 256;
+export const DEFAULT_MAX_SESSION_SUBSCRIPTIONS = 64;
 
 const HOST_CAPABILITIES = [
   "sessions",
@@ -62,6 +64,8 @@ export type HostControlServerOptions = {
   protoPath?: string;
   store: NodeHostStore;
   modules?: HostControlModule[];
+  maxSubscriptions?: number;
+  maxSessionSubscriptions?: number;
 };
 
 export type RunningGrpcServer = {
@@ -121,6 +125,26 @@ export async function createHostControlGrpcServer(
   });
 
   const activeStreamAborters = new Set<() => void>();
+  const maxSubscriptions = Math.max(
+    1,
+    Math.floor(options.maxSubscriptions ?? DEFAULT_MAX_SUBSCRIPTIONS),
+  );
+  const maxSessionSubscriptions = Math.max(
+    1,
+    Math.floor(options.maxSessionSubscriptions ?? DEFAULT_MAX_SESSION_SUBSCRIPTIONS),
+  );
+  let totalSubscriptions = 0;
+  const sessionSubscriptionCounts = new Map<string, number>();
+
+  const releaseSubscriptionSlot = (sessionId: string) => {
+    totalSubscriptions = Math.max(0, totalSubscriptions - 1);
+    const current = sessionSubscriptionCounts.get(sessionId) ?? 0;
+    if (current <= 1) {
+      sessionSubscriptionCounts.delete(sessionId);
+    } else {
+      sessionSubscriptionCounts.set(sessionId, current - 1);
+    }
+  };
 
   const subscribeEventsHandler = (
     call: grpc.ServerWritableStream<unknown, unknown>,
@@ -138,6 +162,24 @@ export async function createHostControlGrpcServer(
         call.emit("error", toGrpcServiceError(error));
         return;
       }
+
+      const currentSessionCount = sessionSubscriptionCounts.get(sessionId) ?? 0;
+      if (
+        totalSubscriptions >= maxSubscriptions ||
+        currentSessionCount >= maxSessionSubscriptions
+      ) {
+        call.emit(
+          "error",
+          toGrpcServiceError(
+            new ResourceExhaustedError(
+              "too many concurrent event subscriptions; retry after closing an existing stream",
+            ),
+          ),
+        );
+        return;
+      }
+      totalSubscriptions += 1;
+      sessionSubscriptionCounts.set(sessionId, currentSessionCount + 1);
 
       // Register synchronously right after readEventsAfter so no commit can slip between catch-up and push.
       const subscription = options.store.openEventSubscription(sessionId, {
@@ -233,6 +275,7 @@ export async function createHostControlGrpcServer(
         call.off("close", abortStream);
         call.off("error", abortStream);
         subscription.close();
+        releaseSubscriptionSlot(sessionId);
       }
     })();
   };

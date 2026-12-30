@@ -50,6 +50,18 @@ const indexCache = new Map<string, IndexSlot>();
 const pendingBuilds = new Map<string, Promise<IndexSlot>>();
 const watchers = new Map<string, FSWatcher>();
 const watchedRootsByKey = new Map<string, string>();
+const rootGenerations = new Map<string, number>();
+let globalGeneration = 0;
+
+const SHARED_BUILD_TIMEOUT_MS = 10_000;
+
+function currentGeneration(key: string): number {
+  return globalGeneration + (rootGenerations.get(key) ?? 0);
+}
+
+function bumpGeneration(key: string): void {
+  rootGenerations.set(key, (rootGenerations.get(key) ?? 0) + 1);
+}
 
 /** Return true when `path` matches the workspace sensitive-file exclusion policy. */
 export function isSensitivePath(path: string): boolean {
@@ -99,7 +111,9 @@ function closeWatcher(watchKey: string): void {
 function invalidateEntriesForRoot(watchRoot: string): void {
   for (const [key, root] of watchedRootsByKey.entries()) {
     if (root === watchRoot) {
+      bumpGeneration(key);
       indexCache.delete(key);
+      pendingBuilds.delete(key);
       watchedRootsByKey.delete(key);
     }
   }
@@ -126,15 +140,20 @@ function attachWatcher(watchRoot: string, key: string): void {
 /** Invalidate cached workspace search entries (and watchers) for a root, or all roots when omitted. */
 export function invalidateWorkspaceSearchIndex(root?: string): void {
   if (root === undefined) {
+    globalGeneration += 1;
     indexCache.clear();
+    pendingBuilds.clear();
     watchedRootsByKey.clear();
+    rootGenerations.clear();
     for (const key of [...watchers.keys()]) closeWatcher(key);
     return;
   }
-  for (const key of [...indexCache.keys()]) {
+  for (const key of [...indexCache.keys(), ...pendingBuilds.keys()]) {
     const [canonicalRoot, scanRoot] = key.split("\0");
     if (canonicalRoot === root || scanRoot === root) {
+      bumpGeneration(key);
       indexCache.delete(key);
+      pendingBuilds.delete(key);
       watchedRootsByKey.delete(key);
     }
   }
@@ -337,41 +356,103 @@ export type WorkspaceIndexRequest = {
   signal?: AbortSignal;
 };
 
+function raceCallerConstraints<T>(
+  promise: Promise<T>,
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new FailedPreconditionError("SEARCH_CANCELLED"));
+  }
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) {
+    return Promise.reject(new FailedPreconditionError("SEARCH_TIMEOUT"));
+  }
+  return new Promise<T>((resolvePromise, rejectPromise) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(new FailedPreconditionError("SEARCH_CANCELLED"));
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(new FailedPreconditionError("SEARCH_TIMEOUT"));
+    }, remainingMs);
+    timer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolvePromise(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        rejectPromise(error);
+      },
+    );
+  });
+}
+
 /** Return the cached or freshly built async workspace file index sorted by mtimeMs desc. */
 export async function getIndexedWorkspaceEntries(
   req: WorkspaceIndexRequest,
 ): Promise<IndexedWorkspaceFile[]> {
+  if (req.signal?.aborted) {
+    throw new FailedPreconditionError("SEARCH_CANCELLED");
+  }
+  if (Date.now() > req.deadline) {
+    throw new FailedPreconditionError("SEARCH_TIMEOUT");
+  }
   const key = cacheKey(req.canonicalRoot, req.scanRoot, req.ignoreDefaults);
   const cached = indexCache.get(key);
   if (cached && Date.now() - cached.at < INDEX_CACHE_TTL_MS) {
     return cached.entries;
   }
-  const inFlight = pendingBuilds.get(key);
-  if (inFlight) {
-    return (await inFlight).entries;
-  }
-  const promise = buildIndexSlot(
-    req.canonicalRoot,
-    req.scanRoot,
-    req.ignoreDefaults,
-    req.deadline,
-    req.signal,
-  )
-    .then((slot) => {
-      indexCache.set(key, slot);
-      attachWatcher(req.scanRoot, key);
-      const timer = setTimeout(() => {
-        if (indexCache.get(key) === slot) {
-          indexCache.delete(key);
-          watchedRootsByKey.delete(key);
+  let inFlight = pendingBuilds.get(key);
+  if (!inFlight) {
+    const startGeneration = currentGeneration(key);
+    // Decouple the shared build from any individual caller's signal/deadline so
+    // one caller aborting or timing out never fails concurrent callers.
+    const buildDeadline = Date.now() + SHARED_BUILD_TIMEOUT_MS;
+    const promise = buildIndexSlot(
+      req.canonicalRoot,
+      req.scanRoot,
+      req.ignoreDefaults,
+      buildDeadline,
+    )
+      .then((slot) => {
+        if (currentGeneration(key) === startGeneration) {
+          indexCache.set(key, slot);
+          attachWatcher(req.scanRoot, key);
+          const timer = setTimeout(() => {
+            if (indexCache.get(key) === slot) {
+              indexCache.delete(key);
+              watchedRootsByKey.delete(key);
+            }
+          }, INDEX_CACHE_TTL_MS);
+          timer.unref?.();
         }
-      }, INDEX_CACHE_TTL_MS);
-      timer.unref?.();
-      return slot;
-    })
-    .finally(() => {
-      pendingBuilds.delete(key);
-    });
-  pendingBuilds.set(key, promise);
-  return (await promise).entries;
+        return slot;
+      })
+      .finally(() => {
+        if (pendingBuilds.get(key) === promise) {
+          pendingBuilds.delete(key);
+        }
+      });
+    pendingBuilds.set(key, promise);
+    inFlight = promise;
+  }
+  return (await raceCallerConstraints(inFlight, req.deadline, req.signal)).entries;
 }

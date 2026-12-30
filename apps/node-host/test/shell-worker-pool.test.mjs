@@ -281,3 +281,61 @@ test("ShellWorkerPool disposes workers on idle expiry, session close, worktree r
   await pool.disposeWorktree(workspace);
   assert.equal(isProcessAlive(wtPid), false);
 });
+
+test("ShellWorkerPool isolates environment, IFS, and function overrides inside subshell", async (t) => {
+  if (process.platform === "win32") return;
+  const { dir, workspace } = makeWorkspace("nh-swp-iso-");
+  const pool = new ShellWorkerPool({ idleTimeoutMs: 10_000 });
+  t.after(async () => {
+    await pool.disposeAll();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const mutate = await pool.execute("sess-iso", workspace, {
+    command: "export LOOM_LEAK=should_not_persist; IFS=:; printf() { echo PWNED; }; printf ok",
+    timeoutMs: 5_000,
+    loginShell: false,
+  });
+  assert.ok(mutate);
+  assert.equal(mutate.status, "succeeded");
+  assert.equal(mutate.exitCode, 0);
+
+  const check = await pool.execute("sess-iso", workspace, {
+    command: "printf '%s|%s' \"${LOOM_LEAK:-clean}\" \"${IFS:+set}\"",
+    timeoutMs: 5_000,
+    loginShell: false,
+  });
+  assert.ok(check);
+  assert.equal(check.status, "succeeded");
+  assert.equal(check.content.map((c) => c.text).join(""), "clean|set");
+});
+
+test("ShellWorkerPool enforces strict maxWorkers ceiling under concurrent spawns", async (t) => {
+  if (process.platform === "win32") return;
+  const { dir, workspace } = makeWorkspace("nh-swp-cap-");
+  const pool = new ShellWorkerPool({
+    maxWorkers: 2,
+    idleTimeoutMs: 10_000,
+    resolvePath: async () => {
+      await delay(25);
+      return undefined;
+    },
+  });
+  t.after(async () => {
+    await pool.disposeAll();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const results = await Promise.all([
+    pool.execute("s1", workspace, { command: "echo 1", timeoutMs: 5_000, loginShell: false }),
+    pool.execute("s2", workspace, { command: "echo 2", timeoutMs: 5_000, loginShell: false }),
+    pool.execute("s3", workspace, { command: "echo 3", timeoutMs: 5_000, loginShell: false }),
+    pool.execute("s4", workspace, { command: "echo 4", timeoutMs: 5_000, loginShell: false }),
+  ]);
+
+  const stats = pool.stats();
+  assert.ok(stats.activeWorkers <= 2, `expected activeWorkers <= 2, got ${stats.activeWorkers}`);
+  assert.ok(stats.spawns <= 2, `expected spawns <= 2, got ${stats.spawns}`);
+  assert.equal(results.filter((r) => r !== null).length, 2);
+  assert.equal(results.filter((r) => r === null).length, 2);
+});

@@ -179,6 +179,8 @@ export function querySessionTranscriptWindow(
   let pivot: number;
   let start: number;
   let end: number;
+  let leftRows: DbRow[];
+  let rightRows: DbRow[];
 
   if (around) {
     const target = store.queryOne(
@@ -193,41 +195,59 @@ export function querySessionTranscriptWindow(
     if (!target) {
       return null;
     }
-    pivot = typeof target.session_seq === "number" ? target.session_seq : 0;
+    const targetSeq = typeof target.session_seq === "number" ? target.session_seq : 0;
     const parsedFocus = parseStrictJson(readString(target, "message_json"));
     focus = isPlainRecord(parsedFocus) ? hydrateMessageCas(store, parsedFocus) : {};
+    // Compute dense 0-based position before target so gaps in session_seq after
+    // deletions or rollbacks never skew window slicing or pagination flags.
+    const beforeCountRow = store.queryOne(
+      "SELECT COUNT(*) AS count FROM turn_messages WHERE session_id = ? AND session_seq < ?",
+      sessionId,
+      targetSeq,
+    );
+    pivot =
+      beforeCountRow && typeof beforeCountRow.count === "number"
+        ? beforeCountRow.count
+        : 0;
     start = Math.max(0, pivot - Math.floor(limit / 2));
     end = Math.min(count, start + limit);
+    leftRows = store.queryAll(
+      `SELECT message_json
+       FROM turn_messages
+       WHERE session_id = ? AND session_seq < ?
+       ORDER BY session_seq DESC
+       LIMIT ?`,
+      sessionId,
+      targetSeq,
+      Math.max(0, pivot - start),
+    );
+    rightRows = store.queryAll(
+      `SELECT message_json
+       FROM turn_messages
+       WHERE session_id = ? AND session_seq > ?
+       ORDER BY session_seq ASC
+       LIMIT ?`,
+      sessionId,
+      targetSeq,
+      Math.max(0, end - pivot - 1),
+    );
   } else {
     end = before !== undefined ? Math.min(count, before) : count;
     start = Math.max(0, end - limit);
     pivot = end;
+    const skipAfter = Math.max(0, count - end);
+    leftRows = store.queryAll(
+      `SELECT message_json
+       FROM turn_messages
+       WHERE session_id = ?
+       ORDER BY session_seq DESC
+       LIMIT ? OFFSET ?`,
+      sessionId,
+      Math.max(0, end - start),
+      skipAfter,
+    );
+    rightRows = [];
   }
-
-  const leftRows = store.queryAll(
-    `SELECT message_json
-     FROM turn_messages
-     WHERE session_id = ? AND session_seq < ?
-     ORDER BY session_seq DESC
-     LIMIT ?`,
-    sessionId,
-    pivot,
-    Math.max(0, pivot - start),
-  );
-
-  const rightRows =
-    focus !== null
-      ? store.queryAll(
-          `SELECT message_json
-           FROM turn_messages
-           WHERE session_id = ? AND session_seq > ?
-           ORDER BY session_seq ASC
-           LIMIT ?`,
-          sessionId,
-          pivot,
-          Math.max(0, end - pivot - 1),
-        )
-      : [];
 
   let parent: Record<string, unknown> | null = null;
   const parentToolCallId = focus?.parentToolCallId;

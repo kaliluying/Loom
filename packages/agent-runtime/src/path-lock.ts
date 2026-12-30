@@ -28,8 +28,8 @@ import { dirname, basename, join } from "node:path";
  *
  * Delegate keys are `${worktreeKey}\0${path}` (`pathLockKey`). Only the path
  * half is collapsed, so `..` cannot pop the worktree id out of the key.
- * Lexical only: the lock takes its key synchronously, and the file may not
- * exist yet.
+ * For symlink-aware keys use {@link resolveCanonicalLockPath}; this helper
+ * performs lexical normalization only so callers can also key non-existent paths.
  */
 export function normalizeLockPath(path: unknown): string {
   const raw = String(path ?? "").replaceAll("\\", "/");

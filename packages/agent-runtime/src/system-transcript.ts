@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-ai";
 
 import { SKILL_SECTION_PREFIX } from "./plugin-skills-prompt.js";
+import { orderSystemSectionNames } from "./prompt-prefix-layout.js";
 
 function systemMessages(messages: readonly AgentMessage[]): SystemMessage[] {
   return messages.filter((message): message is SystemMessage => message.role === "system");
@@ -36,9 +37,15 @@ function currentSystemMessage(messages: readonly AgentMessage[]): SystemMessage 
 export const CONTEXT_BUDGET_SECTION = "context_budget";
 
 function desktopSectionNames(sections: Record<string, unknown>): string[] {
-  return ["runtime", TOOL_ACTIVATION_SECTION, "skills", ...Object.keys(sections)
-    .filter((name) => name.startsWith(SKILL_SECTION_PREFIX))
-    .sort((a, b) => a.localeCompare(b)), "context"];
+  const known = Object.keys(sections).filter(
+    (name) =>
+      name === "runtime" ||
+      name === TOOL_ACTIVATION_SECTION ||
+      name === "skills" ||
+      name === "context" ||
+      name.startsWith(SKILL_SECTION_PREFIX),
+  );
+  return orderSystemSectionNames(known);
 }
 
 export function systemPromptContent(messages: readonly AgentMessage[]): string {

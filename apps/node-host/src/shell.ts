@@ -322,7 +322,7 @@ export async function executeShellTool(store: NodeHostStore, request: Record<str
         toolCallId,
         payload,
         SHELL_ARTIFACT_MEDIA_TYPE,
-        new AbortController().signal,
+        context?.signal ?? new AbortController().signal,
       );
       if (context?.signal?.aborted) {
         await discardArtifact(spilledArtifact.path);

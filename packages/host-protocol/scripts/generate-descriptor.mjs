@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(SCRIPT_DIR, "..");
-const REPO_ROOT = resolve(PKG_ROOT, "../..");
 const PROTO_PATH = join(PKG_ROOT, "proto/agent_host/v1/host.proto");
 const OUT_DIR = join(PKG_ROOT, "generated");
 const OUT_MJS = join(OUT_DIR, "host-control-descriptor.mjs");
@@ -22,8 +21,8 @@ const SERVICE_NAME = "agent_host.v1.HostControl";
 const checkOnly = process.argv.includes("--check");
 
 function loadProtobuf() {
-  const requireFromHost = createRequire(join(REPO_ROOT, "apps/node-host/package.json"));
-  return requireFromHost("protobufjs");
+  const requireFromPackage = createRequire(import.meta.url);
+  return requireFromPackage("protobufjs");
 }
 
 function buildArtifacts() {

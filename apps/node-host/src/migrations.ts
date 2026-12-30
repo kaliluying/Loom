@@ -335,7 +335,7 @@ function slimTurnResultsToV23(db: DatabaseSync): void {
  * Upgrade a validated pre-v23 database in place to SQLite v23 inside one transaction.
  * Mirrors the prior Local Host schema while dropping retired migration tables.
  */
-export function migrateDatabaseToV22(db: DatabaseSync, fromVersion: number): void {
+export function migrateDatabaseToV23(db: DatabaseSync, fromVersion: number): void {
   db.exec("BEGIN IMMEDIATE");
   try {
     db.exec(V22_TABLES_SQL);
@@ -380,6 +380,9 @@ export function migrateDatabaseToV22(db: DatabaseSync, fromVersion: number): voi
     throw error;
   }
 }
+
+/** Backwards-compatible alias for {@link migrateDatabaseToV23}. */
+export const migrateDatabaseToV22 = migrateDatabaseToV23;
 
 /**
  * Remove incomplete `.partial-*` and unreferenced `artifact_*` regular files left in

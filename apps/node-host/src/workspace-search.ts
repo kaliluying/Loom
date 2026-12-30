@@ -201,6 +201,7 @@ async function tryRipgrepSearch(params: {
     try {
       child = spawn(params.rgBinary, args, {
         cwd: params.canonicalStart,
+        detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "ignore"],
       });
     } catch {
@@ -227,7 +228,21 @@ async function tryRipgrepSearch(params: {
 
     const killChild = () => {
       try {
-        child.kill();
+        child.stdout.pause();
+        child.stdout.removeAllListeners("data");
+      } catch {
+        // ignore
+      }
+      if (child.pid && process.platform !== "win32") {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+          return;
+        } catch {
+          // fall through to direct kill
+        }
+      }
+      try {
+        child.kill("SIGTERM");
       } catch {
         // ignore
       }
@@ -252,7 +267,7 @@ async function tryRipgrepSearch(params: {
       if (!rawLine || failed || killedForLimit) return;
       let event: RgJsonEvent;
       try {
-        event = JSON.parse(rawLine) as RgJsonEvent;
+        event = parseStrictJson(rawLine) as RgJsonEvent;
       } catch {
         failed = true;
         killChild();
@@ -541,7 +556,10 @@ export async function executeWorkspaceSearch(
   };
 }
 
-export const registerWorkspaceSearchModule: HostControlModule = (registry) => {
+export const registerWorkspaceSearchModule: HostControlModule = (registry, context) => {
+  context.store.registerCloseHook(() => {
+    disposeWorkspaceSearchIndex();
+  });
   registry.registerCapability("workspace.read");
   for (const tool of ["Glob", "Grep"]) {
     registry.registerTool(tool, async (request, context, rpc) => {

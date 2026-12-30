@@ -61,7 +61,23 @@ import {
   retainedUserMessageBudget as computeRetainedUserMessageBudget,
   type ContextBudget,
 } from "./context-budget.js";
-import { PROMPT_CACHE_BOUNDARY_MARKER } from "./prompt-prefix-layout.js";
+import {
+  READ_AGED_OBSERVATION_TOOL_NAME,
+  applyObservationAging,
+  buildReadAgedObservationTool,
+  disposeHostObservationStore,
+  hasAgeableToolOutputs,
+  hostHasAgedObservations,
+  observationStoreFor,
+  readAgedObservation,
+} from "./observation-aging.js";
+export {
+  applyObservationAging,
+  buildReadAgedObservationTool,
+  observationStoreFor,
+  readAgedObservation,
+};
+import { buildCacheFriendlySystemPrompt } from "./prompt-prefix-layout.js";
 import { SpeculativeCompactionController } from "./speculative-compaction.js";
 import type { ContextCalibration, ContextEstimateCalibration } from "./context-calibration.js";
 import type { TrustedExtensionRunner } from "./extensions/runner.js";
@@ -119,12 +135,13 @@ export function invalidateSpeculativeCompaction(
   speculativeControllers.get(host)?.invalidate(reason);
 }
 
-/** Dispose speculative pre-compaction state on runtime shutdown. */
+/** Dispose speculative pre-compaction state and aged observation store on runtime shutdown. */
 export function disposeSpeculativeCompaction(
   host: RuntimeCompactionHost,
 ): void {
   speculativeControllers.get(host)?.dispose();
   speculativeControllers.delete(host);
+  disposeHostObservationStore(host);
 }
 
 export function setCompactionSettings(
@@ -294,6 +311,22 @@ export async function prepareNextTurn(
   _signal?: AbortSignal,
 ): Promise<AgentLoopTurnUpdate> {
   let context = host.rebuiltAgentContext();
+  const aging = hasAgeableToolOutputs(context.messages)
+    ? await applyObservationAging(host, context.messages)
+    : undefined;
+  if ((aging && aging.agedCount > 0) || hostHasAgedObservations(host)) {
+    const existingTools = context.tools ?? [];
+    const hasReadTool = existingTools.some(
+      (tool) => tool.name === READ_AGED_OBSERVATION_TOOL_NAME,
+    );
+    context = {
+      ...context,
+      ...(aging && aging.agedCount > 0 ? { messages: aging.messages } : {}),
+      ...(!hasReadTool
+        ? { tools: [...existingTools, buildReadAgedObservationTool(host)] }
+        : {}),
+    };
+  }
   const budget = host.contextBudget(context.messages);
   const hardLimitReached = budget.tokens >= budget.hardLimit;
   if (!host.compactionEnabled) {
@@ -400,7 +433,10 @@ export function withContextBudgetReminder(
   const legacyContext = context as AgentContext & { systemPrompt?: string };
   const systemPrompt =
     typeof legacyContext.systemPrompt === "string"
-      ? `${legacyContext.systemPrompt}${PROMPT_CACHE_BOUNDARY_MARKER}${reminder}`
+      ? buildCacheFriendlySystemPrompt({
+          stableInstructions: legacyContext.systemPrompt,
+          volatileMetadata: [reminder],
+        }).fullPrompt
       : undefined;
   return {
     ...context,

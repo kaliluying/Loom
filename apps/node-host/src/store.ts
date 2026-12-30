@@ -14,7 +14,7 @@ import {
 } from "./event-ring.js";
 import { canonicalJsonStringify, eventPayloadJsonStringify, parseStrictJson } from "./json.js";
 import { assertPrivateNonSymlinkDirectory } from "./locks.js";
-import { expandTilde, migrateDatabaseToV22, sweepOrphanedArtifacts } from "./migrations.js";
+import { expandTilde, migrateDatabaseToV23, sweepOrphanedArtifacts } from "./migrations.js";
 import { recoverPlanApprovals } from "./plan-state.js";
 import { initializeFreshV22Schema, validateDatabaseSchema } from "./schema.js";
 
@@ -104,7 +104,7 @@ export class NodeHostStore {
       if (check.needsInit) {
         initializeFreshV22Schema(db);
       } else if (check.needsMigration) {
-        migrateDatabaseToV22(db, check.version);
+        migrateDatabaseToV23(db, check.version);
       }
       sweepOrphanedArtifacts(db, artifactsDir);
       this.db = db;

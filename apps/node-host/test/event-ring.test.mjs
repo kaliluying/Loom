@@ -7,6 +7,8 @@ import test from "node:test";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import { HOST_CONTROL_DESCRIPTOR_JSON, HOST_CONTROL_SERVICE_NAME } from "@loom/host-protocol/descriptor";
+import { createHostControlGrpcServer } from "../dist/grpc-server.js";
+import { HostEventBus } from "../dist/event-ring.js";
 import { NodeHostStore, startNodeHostServer } from "../dist/index.js";
 
 function createRawHostClient(socketPath) {
@@ -290,6 +292,99 @@ test("gRPC SubscribeEvents admits 32 sessions and 64 concurrent push streams wit
     }
     client.close();
     await host.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HostEventBus evicts oldest idle rings past maxIdleRings while preserving subscribed rings", () => {
+  const bus = new HostEventBus(8, 2);
+  const activeSub = bus.openSubscription("s-active");
+  const makeEvent = (sessionId, revision) => ({
+    sessionId,
+    revision,
+    type: "session.renamed",
+    terminal: false,
+    ts: Date.now(),
+    payload: {},
+  });
+
+  bus.publish([
+    makeEvent("s-active", 1),
+    makeEvent("s-1", 2),
+    makeEvent("s-2", 3),
+    makeEvent("s-3", 4),
+  ]);
+
+  assert.equal(bus.recentEvents("s-1").length, 0, "oldest idle ring should be evicted");
+  assert.equal(bus.recentEvents("s-2").length, 1);
+  assert.equal(bus.recentEvents("s-3").length, 1);
+  assert.equal(bus.recentEvents("s-active").length, 1, "active ring must never be evicted");
+  activeSub.close();
+  bus.clear();
+});
+
+test("gRPC SubscribeEvents enforces bounded global and per-session subscription caps and releases slots on close", async () => {
+  const dir = makeTempDir("nh-ring-caps-");
+  const workspace = join(dir, "workspace");
+  mkdirSync(workspace, { mode: 0o700 });
+  const token = randomBytes(32).toString("hex");
+  const socketPath = join(dir, "host.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const store = new NodeHostStore(dbPath);
+  const server = await createHostControlGrpcServer({
+    socketPath,
+    authToken: token,
+    store,
+    maxSubscriptions: 3,
+    maxSessionSubscriptions: 2,
+  });
+  const client = createRawHostClient(socketPath);
+  const meta = authMeta(token);
+  const streams = [];
+  const admitStream = (sessionId) =>
+    new Promise((resolveAdmit, rejectAdmit) => {
+      const s = client.SubscribeEvents({ sessionId, afterRevision: 0 }, meta);
+      s.once("metadata", () => resolveAdmit(s));
+      s.once("error", rejectAdmit);
+      s.on("data", () => {});
+    });
+
+  try {
+    const sA = await callRpc(client, "CreateSession", { projectRoot: workspace, title: "A" }, meta);
+    const sB = await callRpc(client, "CreateSession", { projectRoot: workspace, title: "B" }, meta);
+
+    streams.push(await admitStream(sA.id));
+    streams.push(await admitStream(sA.id));
+
+    await assert.rejects(
+      () => admitStream(sA.id),
+      (err) => err && err.code === grpc.status.RESOURCE_EXHAUSTED,
+      "expected per-session cap rejection",
+    );
+
+    streams.push(await admitStream(sB.id));
+    await assert.rejects(
+      () => admitStream(sB.id),
+      (err) => err && err.code === grpc.status.RESOURCE_EXHAUSTED,
+      "expected global cap rejection",
+    );
+
+    const closed = streams.shift();
+    closed.cancel();
+    await new Promise((r) => setTimeout(r, 50));
+
+    streams.push(await admitStream(sA.id));
+  } finally {
+    for (const s of streams) {
+      try {
+        s.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    client.close();
+    await server.stop();
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

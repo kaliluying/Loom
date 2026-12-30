@@ -2,6 +2,7 @@ import type { StoredHostEvent } from "./store.js";
 
 export const DEFAULT_RING_CAPACITY = 512;
 export const DEFAULT_SUBSCRIBER_QUEUE_CAPACITY = 512;
+export const DEFAULT_MAX_IDLE_RINGS = 128;
 
 export function isCriticalHostEvent(event: Pick<StoredHostEvent, "type" | "terminal">): boolean {
   return (
@@ -191,10 +192,31 @@ class SessionEventRing {
  */
 export class HostEventBus {
   private readonly ringCapacity: number;
+  private readonly maxIdleRings: number;
   private readonly sessions = new Map<string, SessionEventRing>();
+  /** LRU order of sessionIds whose ring currently has zero subscribers/listeners. */
+  private readonly idleOrder = new Set<string>();
 
-  constructor(ringCapacity = DEFAULT_RING_CAPACITY) {
+  constructor(
+    ringCapacity = DEFAULT_RING_CAPACITY,
+    maxIdleRings = DEFAULT_MAX_IDLE_RINGS,
+  ) {
     this.ringCapacity = Math.max(1, Math.floor(ringCapacity));
+    this.maxIdleRings = Math.max(0, Math.floor(maxIdleRings));
+  }
+
+  private touchIdle(sessionId: string): void {
+    this.idleOrder.delete(sessionId);
+    this.idleOrder.add(sessionId);
+    while (this.idleOrder.size > this.maxIdleRings) {
+      const oldest = this.idleOrder.values().next().value;
+      if (oldest === undefined) break;
+      this.idleOrder.delete(oldest);
+      const ring = this.sessions.get(oldest);
+      if (ring?.isEmpty()) {
+        this.sessions.delete(oldest);
+      }
+    }
   }
 
   private getOrCreateRing(sessionId: string): SessionEventRing {
@@ -210,6 +232,9 @@ export class HostEventBus {
     for (const event of events) {
       const ring = this.getOrCreateRing(event.sessionId);
       ring.publish(event);
+      if (ring.isEmpty()) {
+        this.touchIdle(event.sessionId);
+      }
     }
   }
 
@@ -218,11 +243,13 @@ export class HostEventBus {
     options: EventSubscriptionOptions = {},
   ): EventPushSubscription {
     const ring = this.getOrCreateRing(sessionId);
+    this.idleOrder.delete(sessionId);
     const sub = new EventPushSubscription(
       options.maxQueueSize ?? DEFAULT_SUBSCRIBER_QUEUE_CAPACITY,
       () => {
         ring.removeSubscriber(sub);
         if (ring.isEmpty() && this.sessions.get(sessionId) === ring) {
+          this.idleOrder.delete(sessionId);
           this.sessions.delete(sessionId);
         }
       },
@@ -233,10 +260,12 @@ export class HostEventBus {
 
   subscribeWake(sessionId: string, listener: () => void): () => void {
     const ring = this.getOrCreateRing(sessionId);
+    this.idleOrder.delete(sessionId);
     ring.addListener(listener);
     return () => {
       ring.removeListener(listener);
       if (ring.isEmpty() && this.sessions.get(sessionId) === ring) {
+        this.idleOrder.delete(sessionId);
         this.sessions.delete(sessionId);
       }
     };
@@ -254,7 +283,12 @@ export class HostEventBus {
   }
 
   recentEvents(sessionId: string): StoredHostEvent[] {
-    return this.sessions.get(sessionId)?.recentEvents() ?? [];
+    const ring = this.sessions.get(sessionId);
+    if (!ring) return [];
+    if (ring.isEmpty()) {
+      this.touchIdle(sessionId);
+    }
+    return ring.recentEvents();
   }
 
   clear(): void {
@@ -262,5 +296,6 @@ export class HostEventBus {
       ring.closeAll();
     }
     this.sessions.clear();
+    this.idleOrder.clear();
   }
 }

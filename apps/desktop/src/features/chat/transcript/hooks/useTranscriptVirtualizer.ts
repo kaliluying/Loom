@@ -59,21 +59,18 @@ export function useTranscriptVirtualizer({
   const active = enabled && isVirtualizationActive(keys.length);
   const cacheRef = useRef<TranscriptHeightCache>(new TranscriptHeightCache());
   const sessionRef = useRef(sessionId);
-  if (sessionRef.current !== sessionId) {
-    sessionRef.current = sessionId;
-    cacheRef.current.clear();
-  }
 
   const keysRef = useRef(keys);
   keysRef.current = keys;
-  const keyIndexRef = useRef<Map<string, number>>(new Map());
-  useMemo(() => {
+  const keyIndexMap = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < keys.length; i += 1) {
       map.set(keys[i], i);
     }
-    keyIndexRef.current = map;
+    return map;
   }, [keys]);
+  const keyIndexRef = useRef<Map<string, number>>(keyIndexMap);
+  keyIndexRef.current = keyIndexMap;
 
   const observedElementsRef = useRef<Map<string, HTMLElement>>(new Map());
   const elementKeysRef = useRef<WeakMap<Element, string>>(new WeakMap());
@@ -90,6 +87,32 @@ export function useTranscriptVirtualizer({
     () => ({ scrollTop: 0, height: 800 }),
   );
   const [measureVersion, setMeasureVersion] = useState(0);
+
+  // Reset cached measurements, observers, pending anchor deltas, and rAFs on session switch.
+  useLayoutEffect(() => {
+    if (sessionRef.current === sessionId) return;
+    sessionRef.current = sessionId;
+    if (measureFrameRef.current !== 0) {
+      cancelAnimationFrame(measureFrameRef.current);
+      measureFrameRef.current = 0;
+    }
+    if (scrollFrameRef.current !== 0) {
+      cancelAnimationFrame(scrollFrameRef.current);
+      scrollFrameRef.current = 0;
+    }
+    pendingAnchorDeltaRef.current = 0;
+    cacheRef.current.clear();
+    const observer = observerRef.current;
+    if (observer) {
+      for (const el of observedElementsRef.current.values()) {
+        observer.unobserve(el);
+      }
+    }
+    observedElementsRef.current.clear();
+    refCallbacksRef.current.clear();
+    firstVisibleIndexRef.current = 0;
+    setMeasureVersion((v) => v + 1);
+  }, [sessionId]);
 
   const scheduleMeasureFlush = useCallback(() => {
     if (measureFrameRef.current !== 0) return;

@@ -162,6 +162,7 @@ export class ShellWorkerPool {
   private readonly platform: NodeJS.Platform;
   private readonly resolvePathFn: () => Promise<string | undefined>;
   private closed = false;
+  private pendingSpawns = 0;
   private hits = 0;
   private fallbacks = 0;
   private recycles = 0;
@@ -285,18 +286,35 @@ export class ShellWorkerPool {
     worker.idleTimer.unref?.();
   }
 
-  private async evictIfFull(): Promise<void> {
-    if (this.workers.size < this.maxWorkers) return;
-    let oldest: WorkerEntry | null = null;
-    for (const candidate of this.workers.values()) {
-      if (!candidate.busy && !candidate.disposed) {
-        if (!oldest || candidate.lastUsedAt < oldest.lastUsedAt) {
-          oldest = candidate;
+  private async evictIfFull(): Promise<boolean> {
+    while (this.workers.size + this.pendingSpawns >= this.maxWorkers) {
+      let oldest: WorkerEntry | null = null;
+      for (const candidate of this.workers.values()) {
+        if (!candidate.busy && !candidate.disposed) {
+          if (!oldest || candidate.lastUsedAt < oldest.lastUsedAt) {
+            oldest = candidate;
+          }
         }
       }
-    }
-    if (oldest) {
+      if (!oldest) {
+        return false;
+      }
       await this.disposeWorker(oldest);
+    }
+    return true;
+  }
+
+  private async reserveWorkerSlot(): Promise<boolean> {
+    for (;;) {
+      if (this.closed) return false;
+      if (this.workers.size + this.pendingSpawns < this.maxWorkers) {
+        // Reserve synchronously with no await between check and increment.
+        this.pendingSpawns += 1;
+        return true;
+      }
+      if (!(await this.evictIfFull())) {
+        return false;
+      }
     }
   }
 
@@ -305,78 +323,90 @@ export class ShellWorkerPool {
     root: string,
     key: string,
   ): Promise<WorkerEntry | null> {
-    const loginPath = await this.resolvePathFn();
-    if (this.closed) return null;
-    await this.evictIfFull();
-    if (this.closed) return null;
-    const env = buildShellEnv(loginPath);
-    let child: ChildProcessWithoutNullStreams;
-    try {
-      child = spawn("bash", ["--noprofile", "--norc", "-s"], {
-        cwd: root,
-        detached: true,
-        stdio: ["pipe", "pipe", "pipe"],
-        ...(env ? { env } : {}),
-      });
-    } catch {
+    if (!(await this.reserveWorkerSlot())) {
       return null;
     }
-    this.spawns += 1;
-    let exitResolved = false;
-    let resolveExit!: () => void;
-    const exitPromise = new Promise<void>((resolve) => {
-      resolveExit = () => {
-        if (exitResolved) return;
-        exitResolved = true;
-        resolve();
-      };
-    });
-
-    const worker: WorkerEntry = {
-      key,
-      sessionId,
-      root,
-      child,
-      busy: false,
-      disposed: false,
-      lastUsedAt: Date.now(),
-      idleTimer: null,
-      active: null,
-      exitPromise,
-      disposePromise: null,
+    let slotReserved = true;
+    const releaseSlot = () => {
+      if (!slotReserved) return;
+      slotReserved = false;
+      this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
     };
-
-    child.stdout.on("data", (data: Buffer) => {
-      worker.active?.onStdout(data);
-    });
-    child.stderr.on("data", (data: Buffer) => {
-      worker.active?.onStderr(data);
-    });
-    child.stdin.on("error", () => {
-      worker.active?.onExit("error");
-    });
-    child.once("error", () => {
-      worker.disposed = true;
-      this.clearIdleTimer(worker);
-      if (this.workers.get(key) === worker) {
-        this.workers.delete(key);
+    try {
+      const loginPath = await this.resolvePathFn();
+      if (this.closed) return null;
+      const env = buildShellEnv(loginPath);
+      let child: ChildProcessWithoutNullStreams;
+      try {
+        child = spawn("bash", ["--noprofile", "--norc", "-s"], {
+          cwd: root,
+          detached: true,
+          stdio: ["pipe", "pipe", "pipe"],
+          ...(env ? { env } : {}),
+        });
+      } catch {
+        return null;
       }
-      worker.active?.onExit("error");
-      resolveExit();
-    });
-    child.once("close", () => {
-      worker.disposed = true;
-      this.clearIdleTimer(worker);
-      if (this.workers.get(key) === worker) {
-        this.workers.delete(key);
-      }
-      worker.active?.onExit("exit");
-      resolveExit();
-    });
+      this.spawns += 1;
+      let exitResolved = false;
+      let resolveExit!: () => void;
+      const exitPromise = new Promise<void>((resolve) => {
+        resolveExit = () => {
+          if (exitResolved) return;
+          exitResolved = true;
+          resolve();
+        };
+      });
 
-    this.workers.set(key, worker);
-    this.scheduleIdleTimer(worker);
-    return worker;
+      const worker: WorkerEntry = {
+        key,
+        sessionId,
+        root,
+        child,
+        busy: false,
+        disposed: false,
+        lastUsedAt: Date.now(),
+        idleTimer: null,
+        active: null,
+        exitPromise,
+        disposePromise: null,
+      };
+
+      child.stdout.on("data", (data: Buffer) => {
+        worker.active?.onStdout(data);
+      });
+      child.stderr.on("data", (data: Buffer) => {
+        worker.active?.onStderr(data);
+      });
+      child.stdin.on("error", () => {
+        worker.active?.onExit("error");
+      });
+      child.once("error", () => {
+        worker.disposed = true;
+        this.clearIdleTimer(worker);
+        if (this.workers.get(key) === worker) {
+          this.workers.delete(key);
+        }
+        worker.active?.onExit("error");
+        resolveExit();
+      });
+      child.once("close", () => {
+        worker.disposed = true;
+        this.clearIdleTimer(worker);
+        if (this.workers.get(key) === worker) {
+          this.workers.delete(key);
+        }
+        worker.active?.onExit("exit");
+        resolveExit();
+      });
+
+      this.workers.set(key, worker);
+      releaseSlot();
+      this.scheduleIdleTimer(worker);
+      return worker;
+    } finally {
+      releaseSlot();
+    }
   }
 
   private async runOnWorker(
@@ -542,7 +572,7 @@ export class ShellWorkerPool {
       `  printf '__LOOM_STDOUT_END_${token}__1__%s__\\n' "$PWD"\n` +
       `  printf '__LOOM_STDERR_END_${token}__\\n' >&2\n` +
       `else\n` +
-      `  {\n${args.command}\n  }\n` +
+      `  (\n${args.command}\n  )\n` +
       `  __loom_rc=$?\n` +
       `  printf '__LOOM_STDOUT_END_${token}__%d__%s__\\n' "$__loom_rc" "$PWD"\n` +
       `  printf '__LOOM_STDERR_END_${token}__\\n' >&2\n` +
