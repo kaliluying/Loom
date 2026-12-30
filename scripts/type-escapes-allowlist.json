@@ -108,7 +108,7 @@
 		},
 		"packages/agent-runtime/src/extensions/runner.test.ts": {
 			"asUnknownAs": 0,
-			"asAny": 4,
+			"asAny": 3,
 			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
 		},
 		"packages/agent-runtime/src/extensions/runtime-lifecycle.test.ts": {
@@ -166,11 +166,6 @@
 			"asAny": 2,
 			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
 		},
-		"packages/agent-runtime/src/pi-file-ops.test.ts": {
-			"asUnknownAs": 4,
-			"asAny": 0,
-			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
-		},
 		"packages/agent-runtime/src/pi-runtime-estimates.ts": {
 			"asUnknownAs": 1,
 			"asAny": 0,
@@ -208,11 +203,11 @@
 		},
 		"packages/agent-runtime/src/runtime.test.ts": {
 			"asUnknownAs": 39,
-			"asAny": 689,
+			"asAny": 688,
 			"reason": "Test double: the case builds a partial fake or pokes private runtime internals, so a precise type would have to be exported only for the assertion."
 		},
 		"packages/agent-runtime/src/runtime.ts": {
-			"asUnknownAs": 4,
+			"asUnknownAs": 2,
 			"asAny": 0,
 			"reason": "agent.state is pi-agent-core's private surface: the runtime writes systemPrompt and reads tool names the SDK does not publish, and pi event payloads are re-serialized before they cross the host boundary."
 		},
