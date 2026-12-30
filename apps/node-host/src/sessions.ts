@@ -1,5 +1,5 @@
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
-import { canonicalJsonStringify, parseStrictJson } from "./json.js";
+import { parseStrictJson } from "./json.js";
 import { projectSessionWindow, querySessionTranscriptWindow } from "./session-window.js";
 import {
   readNullableNumber,
@@ -165,7 +165,7 @@ export function rowToProtoSession(
 ): ProtoSession {
   const worktreeBranch = readNullableString(row, "worktree_branch");
   const worktreeJson = worktreeBranch
-    ? canonicalJsonStringify({
+    ? JSON.stringify({
         branch: worktreeBranch,
         status: readNullableString(row, "worktree_status") ?? "active",
         setupStatus: readNullableString(row, "worktree_setup_status") ?? "none",
@@ -252,7 +252,7 @@ function readSessionTranscriptJson(
     ) {
       continue;
     }
-    messagesJson.push(canonicalJsonStringify(parsed));
+    messagesJson.push(JSON.stringify(parsed));
   }
   return messagesJson;
 }
@@ -297,7 +297,7 @@ function readSessionCompactionRecords(
 
 function readSessionCompactionsJson(store: NodeHostStore, sessionId: string): string[] {
   return readSessionCompactionRecords(store, sessionId, false).map((record) =>
-    canonicalJsonStringify(record),
+    JSON.stringify(record),
   );
 }
 
@@ -363,7 +363,7 @@ export function createSession(
     if (Object.keys(meta).length > 0) {
       store.db
         .prepare("INSERT INTO kv (ns, key, value_json, updated_at) VALUES ('session_meta', ?, ?, ?)")
-        .run(sessionId, canonicalJsonStringify(meta), now);
+        .run(sessionId, JSON.stringify(meta), now);
     }
 
     store.appendEvent("session.created", sessionId, {
@@ -572,7 +572,7 @@ export function getSnapshot(
     const row = readSessionRow(store, input.sessionId);
     const messagesJson = readSessionTranscriptJson(store, input.sessionId);
     const compactionsJson = readSessionCompactionsJson(store, input.sessionId);
-    const current = store.currentRevision();
+    const current = store.syncRevisionFromDb();
     const target = input.snapshotRevision || current;
     if (
       !Number.isInteger(input.lastSeenRevision) ||
