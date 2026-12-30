@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyMessageUpdate } from "@loom/shared";
+import { applyMessageUpdate, COMPUTER_USE_TOOL_CAPABILITY, isComputerUseObserveTool, isComputerUseTool, type ComputerUseActivityEvent } from "@loom/shared";
 import type {
   AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
   SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
@@ -78,6 +78,7 @@ export type HostAgentTurnOptions = {
   emit: (event: AgentEventEnvelope) => void;
   onTurnStarted?: (sessionId: string, turnId: string) => void;
   onTurnEnded?: (sessionId: string, turnId: string) => void;
+  onComputerUseActivity?: (event: ComputerUseActivityEvent) => void;
   onStderr?: (text: string) => void;
   browserHost?: LocalHostAgentOptions["browserHost"];
   userMcp?: LocalHostAgentOptions["userMcp"];
@@ -131,6 +132,7 @@ export class HostAgentTurn {
       pluginActiveInProject: options.pluginActiveInProject,
       extensionBridge: options.extensionBridge,
       vendorOAuth: options.vendorOAuth,
+      onComputerUseActivity: options.onComputerUseActivity,
       sessionLaunchParams: options.sessionLaunchParams,
       onEvent: (event) => this.onEvent(event),
       beforeTool: (input) => this.confirmTool(input),
@@ -165,6 +167,10 @@ export class HostAgentTurn {
   async listSessions(): Promise<{ sessions: SessionSummary[] }> {
     const { sessions } = await this.options.client.listSessions();
     return { sessions: sessions.map(sessionSummary) };
+  }
+
+  getClient(): LocalHostClient {
+    return this.options.client;
   }
 
   async readArtifact(input: { sessionId: string; artifactId: string; offset: number; length: number }) {
@@ -419,7 +425,7 @@ export class HostAgentTurn {
     const request: ToolPermissionRequest = {
       requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
       toolName: input.toolName, argsPreview: input.args,
-      risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch"
+      risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch" || isComputerUseObserveTool(input.toolName)
         ? "low"
         : isMcp || isPlugin
           ? "medium"
@@ -457,17 +463,19 @@ export class HostAgentTurn {
     const session = await this.options.client.getSession(input.sessionId);
     const capability = input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch"
       ? "read"
-      : input.toolName === "Write"
-        ? "write"
-        : input.toolName === "Edit"
-          ? "edit"
-          : input.toolName === "Bash"
-            ? "shell"
-            : isMcp
-              ? "mcp.call"
-              : isPlugin
-                ? "plugin.call"
-                : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
+      : isComputerUseTool(input.toolName)
+        ? COMPUTER_USE_TOOL_CAPABILITY[input.toolName]
+        : input.toolName === "Write"
+          ? "write"
+          : input.toolName === "Edit"
+            ? "edit"
+            : input.toolName === "Bash"
+              ? "shell"
+              : isMcp
+                ? "mcp.call"
+                : isPlugin
+                  ? "plugin.call"
+                  : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
     const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId,
       capability);
     if (input.signal.aborted) {

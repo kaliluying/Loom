@@ -83,7 +83,7 @@ notifications, and run scheduled prompts manually or on a remembered cadence.
   Node APIs
 - Mobile clients
 - Billing systems
-- Computer Use browser takeover
+- Unbounded desktop takeover (controlled, explicitly authorized macOS-native Computer Use with per-app grants, hard blocklists, and Host-managed screenshot Artifacts is supported per ADR 0353)
 
 ## 6. Operating modes
 

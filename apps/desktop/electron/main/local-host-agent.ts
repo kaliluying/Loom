@@ -6,6 +6,7 @@ import type { SidecarHostLink } from "@loom/host-runtime";
 import { oauthProviderIds, prepareLocalHostPrompt } from "./local-host-agent-prompt.ts";
 import { errorCode, grpcToolError } from "./local-host-agent-errors.ts";
 import { admittedBrowserTarget, type BrowserHost } from "./browser-host.ts";
+import { COMPUTER_USE_TOOL_SUMMARIES, executeComputerUseTool, isComputerUseTool } from "./computer-use-host.ts";
 import type { RegisteredAgentExtension, RegisteredPluginTool } from "./plugin-runtime-types.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
 import type {
@@ -74,6 +75,7 @@ export type LocalHostAgentOptions = {
    * token stays in main; the turn only ever sees the access token.
    */
   vendorOAuth?: { resolveAuth(providerId: string): Promise<unknown> };
+  onComputerUseActivity?: (event: import("@loom/shared").ComputerUseActivityEvent) => void;
   beforeTool?: (input: {
     toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string;
@@ -575,16 +577,9 @@ export class LocalHostAgent {
           const turnId = String(inputParams.turnId ?? "");
           const toolCallId = String(inputParams.toolCallId ?? "");
           const active = this.activeTurns.get(input.sessionId);
-          const isMcp = toolName.startsWith("mcp_");
-          const isPlugin = toolName.startsWith("plugin_");
-          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "RepoMap" && toolName !== "SymbolSearch" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp && !isPlugin) {
-            return {
-              ok: false,
-              denied: true,
-              isError: true,
-              errorCode: "TOOL_NOT_ALLOWED",
-              content: `Tool ${toolName || "(unknown)"} is unavailable in this Local Host slice.`,
-            } as T;
+          const isMcp = toolName.startsWith("mcp_"), isPlugin = toolName.startsWith("plugin_"), isComputerUse = isComputerUseTool(toolName);
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "RepoMap" && toolName !== "SymbolSearch" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp && !isPlugin && !isComputerUse) {
+            return { ok: false, denied: true, isError: true, errorCode: "TOOL_NOT_ALLOWED", content: `Tool ${toolName || "(unknown)"} is unavailable in this Local Host slice.` } as T;
           }
           if (!active || active.admission.turnId !== turnId || !toolCallId || inputParams.sessionId !== input.sessionId) {
             return {
@@ -616,15 +611,14 @@ export class LocalHostAgent {
           }
           const args = inputParams.args;
           if (!args || typeof args !== "object" || Array.isArray(args)) {
-            return {
-              ok: false,
-              denied: true,
-              isError: true,
-              errorCode: "INVALID_ARGUMENT",
-              content: `${toolName} arguments must be an object.`,
-            } as T;
+            return { ok: false, denied: true, isError: true, errorCode: "INVALID_ARGUMENT", content: `${toolName} arguments must be an object.` } as T;
           }
 
+          if (isComputerUse) {
+            const c = new AbortController(), k = toolScopeKey(task?.taskId, toolCallId);
+            active.toolAborts.set(k, c);
+            try { return (await executeComputerUseTool({ client: this.options.client, sessionId: input.sessionId, turnId, toolCallId, toolName, args: args as Record<string, unknown>, signal: AbortSignal.any([active.abort.signal, c.signal]), ...(permissionScope ? { permissionScope } : {}), beforeTool: this.options.beforeTool, onActivity: this.options.onComputerUseActivity })) as T; } finally { active.toolAborts.delete(k); }
+          }
           if (toolName === "Browser") {
             const action = String((args as { action?: unknown }).action ?? "").trim();
             if (!action) {
@@ -1074,6 +1068,7 @@ export class LocalHostAgent {
             { name: "Write", description: "Write one workspace file after explicit permission." },
             { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
             { name: "Bash", description: "Run a bounded shell command in the session workspace after explicit permission." },
+            ...COMPUTER_USE_TOOL_SUMMARIES,
           ];
           if (this.options.pluginRuntime) {
             for (const t of this.options.pluginRuntime.getTools().filter((tool) =>

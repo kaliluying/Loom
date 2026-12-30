@@ -5,6 +5,7 @@
 import type { ProjectInstructions } from "./project-instructions.js";
 import { SKILL_TOOL_NAME } from "./plugin-skills-prompt.js";
 import { CODEMODE_TOOL_NAME } from "./codemode-tool.js";
+import { COMPUTER_USE_OBSERVE_TOOLS } from "@loom/shared";
 
 export const ASK_TOOL_NAME = "asktool";
 /** Path-scoped rules are best-effort and must not stall a file tool turn. */
@@ -35,6 +36,7 @@ export const AGENT_CORE_TOOL_NAMES = new Set([
   // model has to go looking for is one it will not use. Registration keeps its
   // own gate: the tool only exists when the catalog is non-empty.
   SKILL_TOOL_NAME,
+  ...COMPUTER_USE_OBSERVE_TOOLS,
 ]);
 export const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
 export const MAX_TOOL_SEARCH_RESULT_NAMES = 24;

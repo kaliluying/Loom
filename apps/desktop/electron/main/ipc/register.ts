@@ -10,6 +10,7 @@ import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
 import { registerAppIpc, type AppIpcDependencies } from "./app-ipc";
 import { registerBackgroundTasksIpc, type BackgroundTasksIpcDependencies } from "./background-tasks-ipc";
 import { registerDiagnosticsIpc, type DiagnosticsIpcDependencies } from "./diagnostics-ipc";
+import { registerComputerUseIpc } from "../computer-use-host";
 import { registerMarketIpc, type MarketIpcDependencies } from "./market-ipc";
 import { registerMcpIpc, type McpIpcDependencies } from "./mcp-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
@@ -548,6 +549,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     isDeveloperMode,
     getMainWindow,
+  });
+
+  registerComputerUseIpc({
+    registrar,
+    getClient: () => getHostAgentTurn()?.getClient() ?? null,
   });
 
 

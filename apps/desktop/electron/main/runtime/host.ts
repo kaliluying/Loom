@@ -1,4 +1,4 @@
-import { ErrorCodes, IPC, type AgentEventEnvelope, type AppSettings, type PlanExecutionFinishStatus, type Risk } from "@loom/shared";
+import { COMPUTER_USE_IPC, ErrorCodes, IPC, type AgentEventEnvelope, type AppSettings, type PlanExecutionFinishStatus, type Risk } from "@loom/shared";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -108,6 +108,10 @@ export function createHostRuntime({
       // Fan-out only: the renderer re-lists on the event and renders the
       // running-tasks bar above the composer. No main-process decisions.
       sendToRenderer(IPC.event.backgroundTasksChanged, params);
+      return;
+    }
+    if (method === COMPUTER_USE_IPC.activity) {
+      sendToRenderer(COMPUTER_USE_IPC.activity, params);
       return;
     }
     if (method === "permissions.request") {
@@ -434,6 +438,7 @@ export function createHostRuntime({
         emit: emitAgentEvent,
         onTurnStarted: onLocalTurnStarted,
         onTurnEnded: onLocalTurnEnded,
+        onComputerUseActivity: (event) => sendToRenderer(COMPUTER_USE_IPC.activity, event),
         onStderr: (text) => logger.child("host", `[local-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};

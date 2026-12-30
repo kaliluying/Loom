@@ -11,7 +11,7 @@
 6. Mobile clients
 7. Multi-user auth systems
 8. Billing/subscription modules
-9. Computer Use browser takeover
+9. Unbounded desktop takeover without explicit authorization (controlled macOS-native Computer Use is bounded by ADR 0353)
 10. Unconfirmed full-disk high privilege mode
 11. Non-English as the primary source language
 12. A second planner Agent, planner service, planner model, or separate

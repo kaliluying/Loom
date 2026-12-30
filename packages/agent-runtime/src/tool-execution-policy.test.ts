@@ -46,6 +46,25 @@ describe("toolExecutionMode", () => {
       expect(toolExecutionMode(name)).toBe("sequential");
     }
   });
+
+  it("treats computer.observe tools as parallel and mutating/system Computer Use tools as sequential", () => {
+    for (const name of ["ComputerPermissions", "ComputerListApps", "ComputerAppState"]) {
+      expect(toolExecutionMode(name)).toBe("parallel");
+    }
+    for (const name of [
+      "ComputerLaunchApp",
+      "ComputerClick",
+      "ComputerSecondaryClick",
+      "ComputerTypeText",
+      "ComputerPressKey",
+      "ComputerSetValue",
+      "ComputerScroll",
+      "ComputerDrag",
+      "ComputerGrant",
+    ]) {
+      expect(toolExecutionMode(name)).toBe("sequential");
+    }
+  });
 });
 
 describe("resolveBatchExecutionMode", () => {

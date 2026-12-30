@@ -41,7 +41,16 @@ const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
   Grep: { query: "pattern" },
 };
 export const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
-export const READ_ONLY_CORE_TOOLS = new Set(["Read", "Glob", "Grep", "RepoMap", "SymbolSearch"]);
+export const READ_ONLY_CORE_TOOLS = new Set([
+  "Read",
+  "Glob",
+  "Grep",
+  "RepoMap",
+  "SymbolSearch",
+  "ComputerPermissions",
+  "ComputerListApps",
+  "ComputerAppState",
+]);
 /**
  * How long a stop request waits for a tool that the Node Host can actually
  * interrupt (`Bash`, `GenerateImages`) to hand back the output it collected

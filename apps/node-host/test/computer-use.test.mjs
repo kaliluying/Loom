@@ -1,0 +1,407 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  COMPUTER_USE_ALL_TOOLS,
+  COMPUTER_USE_TOOL_TO_COMMAND,
+} from "@loom/shared";
+import {
+  ComputerUseClientError,
+  ComputerUseService,
+  FORBIDDEN_COMPUTER_USE_BUNDLES,
+  NodeHostStore,
+  assertAllowedComputerTarget,
+  deriveComputerUseSocketPath,
+  getForbiddenTargetSummary,
+  readArtifactRange,
+} from "../dist/index.js";
+
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function makeTempDir(prefix = "loom-cu-test-") {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  chmodSync(dir, 0o700);
+  return dir;
+}
+
+function createFakeDaemon(socketPath, options = {}) {
+  const received = [];
+  const sockets = new Set();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      let idx = buffer.indexOf("\n");
+      while (idx >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (line) {
+          const req = JSON.parse(line);
+          received.push(req);
+          if (options.delayMs && req.cmd === options.delayCmd) {
+            setTimeout(() => {
+              if (!socket.destroyed) {
+                socket.write(JSON.stringify({ id: req.id, ok: true, data: { delayed: true } }) + "\n");
+              }
+            }, options.delayMs);
+          } else if (options.helperForbidBundle && req.args?.bundleId === options.helperForbidBundle) {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: false,
+                error: { code: "forbidden_target", message: "blocked by helper" },
+              }) + "\n",
+            );
+          } else if (req.cmd === "shutdown") {
+            socket.write(JSON.stringify({ id: req.id, ok: true, data: { stopping: true } }) + "\n");
+          } else if (req.cmd === "permissions") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  supported: true,
+                  accessibility: true,
+                  screenRecording: true,
+                  helperPath: "/fake/LoomComputerUse",
+                },
+              }) + "\n",
+            );
+          } else if (req.cmd === "grant") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: { prompted: true, accessibility: true, screenRecording: true },
+              }) + "\n",
+            );
+          } else if (req.cmd === "list_apps") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  apps: [{ name: "Finder", bundleId: "com.apple.finder", pid: 42, hidden: false, windowCount: 1 }],
+                },
+              }) + "\n",
+            );
+          } else {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  delivered: true,
+                  method: "ax",
+                  app: { name: "Notes", bundleId: req.args?.bundleId ?? "com.apple.notes", pid: 99 },
+                  screenshot: {
+                    base64: TINY_PNG.toString("base64"),
+                    mimeType: "image/png",
+                    width: 1,
+                    height: 1,
+                    scaleFactor: 1,
+                  },
+                },
+              }) + "\n",
+            );
+          }
+        }
+        idx = buffer.indexOf("\n");
+      }
+    });
+  });
+
+  return new Promise((resolveServer, rejectServer) => {
+    server.once("error", rejectServer);
+    server.listen(socketPath, () => {
+      chmodSync(socketPath, 0o600);
+      resolveServer({
+        received,
+        close: () =>
+          new Promise((res) => {
+            for (const s of sockets) s.destroy();
+            server.close(() => res());
+          }),
+      });
+    });
+  });
+}
+
+function createSession(store, id = "sess-cu-1") {
+  const now = store.nowMs();
+  store.db
+    .prepare(
+      "INSERT INTO sessions(id,title,project_root,status,mode,permission_mode,created_at_ms,updated_at_ms) VALUES(?,?,?,'active','agent','ask',?,?)",
+    )
+    .run(id, "CU Test", "/tmp/project", now, now);
+  return id;
+}
+
+test("forbidden target blocklist covers all required categories and blocks case-insensitively", () => {
+  const summary = getForbiddenTargetSummary();
+  assert.equal(summary.length, 4);
+  assert.ok(FORBIDDEN_COMPUTER_USE_BUNDLES.has("com.apple.systempreferences"));
+  assert.ok(FORBIDDEN_COMPUTER_USE_BUNDLES.has("com.1password.1password"));
+  assert.ok(FORBIDDEN_COMPUTER_USE_BUNDLES.has("com.apple.loginwindow"));
+  assert.ok(FORBIDDEN_COMPUTER_USE_BUNDLES.has("com.apple.dock"));
+
+  assert.throws(
+    () => assertAllowedComputerTarget("COM.APPLE.SystemPreferences"),
+    (err) => err?.errorCode === "forbidden_target",
+  );
+  assert.doesNotThrow(() => assertAllowedComputerTarget("com.apple.notes"));
+});
+
+test("socket path is isolated by SHA-1 hash of resolved binary path", () => {
+  const dir = "/tmp/host-data";
+  const a = deriveComputerUseSocketPath(dir, "/opt/a/LoomComputerUse");
+  const b = deriveComputerUseSocketPath(dir, "/opt/b/LoomComputerUse");
+  const expectedA = `computer-use-${createHash("sha1").update("/opt/a/LoomComputerUse").digest("hex").slice(0, 8)}.sock`;
+  assert.equal(a, join(dir, expectedA));
+  assert.notEqual(a, b);
+});
+
+test("full UDS contract roundtrip for all 12 tools, grants, audits, and Artifact screenshot storage", async () => {
+  const dir = makeTempDir();
+  const socketPath = join(dir, "cu.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const fake = await createFakeDaemon(socketPath, { helperForbidBundle: "com.example.helper-blocked" });
+  const store = new NodeHostStore(dbPath);
+  const activities = [];
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+    onActivity: (event) => activities.push(event),
+  });
+
+  try {
+    const sessionId = createSession(store);
+
+    // Status reflects permissions from daemon.
+    const status = await service.getComputerUseStatus(sessionId);
+    assert.equal(status.supported, true);
+    assert.equal(status.accessibility, true);
+    assert.equal(status.screenRecording, true);
+    assert.equal(status.forbiddenCategories.length, 4);
+
+    // Hard blocklist denies at Host without hitting daemon and writes audit.computer.denied.
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-deny-host",
+          toolName: "ComputerClick",
+          args: { bundleId: "COM.1PASSWORD.1PASSWORD", x: 10, y: 10 },
+        }),
+      (err) => err?.errorCode === "forbidden_target",
+    );
+    const deniedByHost = store.queryAll("SELECT * FROM events WHERE type = 'audit.computer.denied'");
+    assert.equal(deniedByHost.length, 1);
+    assert.equal(fake.received.some((r) => r.args?.bundleId === "COM.1PASSWORD.1PASSWORD"), false);
+
+    // Helper-side forbidden_target also writes audit.computer.denied.
+    service.grantBundleAccess({ sessionId, bundleId: "com.example.helper-blocked", capability: "computer.act" });
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-deny-helper",
+          toolName: "ComputerClick",
+          args: { bundleId: "com.example.helper-blocked", x: 10, y: 10 },
+        }),
+      (err) => err instanceof ComputerUseClientError && err.code === "forbidden_target",
+    );
+    const deniedAfterHelper = store.queryAll("SELECT * FROM events WHERE type = 'audit.computer.denied'");
+    assert.equal(deniedAfterHelper.length, 2);
+
+    // Missing bundle grant denies computer.act.
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-no-grant",
+          toolName: "ComputerLaunchApp",
+          args: { bundleId: "com.apple.notes" },
+        }),
+      /grant required/i,
+    );
+
+    // Grant bundle access and run all 12 tools.
+    const grant = service.grantBundleAccess({
+      sessionId,
+      bundleId: "com.apple.notes",
+      capability: "computer.act",
+    });
+    assert.equal(grant.bundleId, "com.apple.notes");
+
+    let lastArtifactId = null;
+    for (const [index, toolName] of COMPUTER_USE_ALL_TOOLS.entries()) {
+      const args = toolName === "ComputerPermissions" || toolName === "ComputerListApps" || toolName === "ComputerGrant"
+        ? {}
+        : {
+            bundleId: "com.apple.notes",
+            ref: "el_1",
+            value: "hello",
+            text: "hi",
+            key: "Return",
+            direction: "down",
+            fromX: 1,
+            fromY: 2,
+            toX: 3,
+            toY: 4,
+            includeScreenshot: true,
+          };
+      const result = await service.executeComputerUseAction({
+        sessionId,
+        turnId: "turn-1",
+        toolCallId: `tc-${index}`,
+        toolName,
+        args,
+      });
+      if (result.screenshotArtifact) {
+        assert.equal("screenshot" in result, false);
+        lastArtifactId = result.screenshotArtifact.artifactId;
+        assert.match(lastArtifactId, /^artifact_[0-9a-f]{32}$/);
+      }
+      assert.ok(
+        fake.received.some((req) => req.cmd === COMPUTER_USE_TOOL_TO_COMMAND[toolName]),
+        `expected command ${COMPUTER_USE_TOOL_TO_COMMAND[toolName]}`,
+      );
+    }
+
+    // Read screenshot Artifact back losslessly and verify bytes match TINY_PNG.
+    assert.ok(lastArtifactId);
+    const read = await readArtifactRange(
+      store,
+      sessionId,
+      lastArtifactId,
+      0,
+      TINY_PNG.length + 10,
+      new AbortController().signal,
+    );
+    assert.deepEqual(read.data, TINY_PNG);
+    assert.equal(read.eof, true);
+    assert.equal(read.artifact.mediaType, "image/png");
+
+    // Audit action rows recorded for all 12 calls.
+    const actionAudits = store.queryAll("SELECT * FROM events WHERE type = 'audit.computer.action'");
+    assert.equal(actionAudits.length, COMPUTER_USE_ALL_TOOLS.length);
+
+    // Activity events emitted start/end pairs for computer.act tools.
+    assert.ok(activities.some((e) => e.active === true && e.toolName === "ComputerClick"));
+    assert.ok(activities.some((e) => e.active === false && e.toolName === "ComputerClick"));
+
+    // Revoking bundle grant blocks subsequent computer.act calls.
+    const revoked = service.revokeComputerUseGrant({ bundleId: "com.apple.notes" });
+    assert.equal(revoked.revoked, true);
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId,
+          toolCallId: "tc-after-revoke",
+          toolName: "ComputerClick",
+          args: { bundleId: "com.apple.notes", x: 1, y: 1 },
+        }),
+      /grant required/i,
+    );
+    await store.closeAsync();
+    assert.ok(fake.received.some((req) => req.cmd === "shutdown"), "store.closeAsync should send shutdown");
+  } finally {
+    try {
+      await store.closeAsync();
+    } finally {
+      await fake.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("timeout and AbortSignal cancellation reject pending requests cleanly", async () => {
+  const dir = makeTempDir();
+  const socketPath = join(dir, "slow.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const fake = await createFakeDaemon(socketPath, { delayCmd: "list_apps", delayMs: 400 });
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+    requestTimeoutMs: 60,
+  });
+
+  try {
+    await assert.rejects(() => service.client.send("list_apps"), /timed out/i);
+
+    const controller = new AbortController();
+    const promise = service.client.send("list_apps", undefined, { timeoutMs: 5_000, signal: controller.signal });
+    setTimeout(() => controller.abort(), 30);
+    await assert.rejects(() => promise, /aborted/i);
+  } finally {
+    await store.close();
+    await fake.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("non-macOS without overrides returns structured unsupported_platform", async () => {
+  const dir = makeTempDir();
+  const dbPath = join(dir, "host.sqlite");
+  const store = new NodeHostStore(dbPath);
+  const prevSocket = process.env.LOOM_COMPUTER_USE_SOCKET;
+  const prevHelper = process.env.LOOM_COMPUTER_USE_HELPER;
+  delete process.env.LOOM_COMPUTER_USE_SOCKET;
+  delete process.env.LOOM_COMPUTER_USE_HELPER;
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    platform: "linux",
+    repoRoot: dir,
+  });
+
+  try {
+    await assert.rejects(
+      () => service.client.send("permissions"),
+      (err) => err instanceof ComputerUseClientError && err.code === "unsupported_platform",
+    );
+  } finally {
+    if (prevSocket !== undefined) process.env.LOOM_COMPUTER_USE_SOCKET = prevSocket;
+    if (prevHelper !== undefined) process.env.LOOM_COMPUTER_USE_HELPER = prevHelper;
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("missing helper binary on macOS returns structured helper_unavailable", async () => {
+  const dir = makeTempDir();
+  const dbPath = join(dir, "host.sqlite");
+  const store = new NodeHostStore(dbPath);
+  const prevSocket = process.env.LOOM_COMPUTER_USE_SOCKET;
+  const prevHelper = process.env.LOOM_COMPUTER_USE_HELPER;
+  delete process.env.LOOM_COMPUTER_USE_SOCKET;
+  delete process.env.LOOM_COMPUTER_USE_HELPER;
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    platform: "darwin",
+    repoRoot: dir,
+  });
+
+  try {
+    await assert.rejects(
+      () => service.client.send("permissions"),
+      (err) => err instanceof ComputerUseClientError && err.code === "helper_unavailable",
+    );
+  } finally {
+    if (prevSocket !== undefined) process.env.LOOM_COMPUTER_USE_SOCKET = prevSocket;
+    if (prevHelper !== undefined) process.env.LOOM_COMPUTER_USE_HELPER = prevHelper;
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
