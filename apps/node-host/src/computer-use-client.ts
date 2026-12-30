@@ -414,9 +414,18 @@ export class ComputerUseClient {
     });
   }
 
+  async restart(): Promise<void> {
+    if (this.disposed) return;
+    await this.stopConnection();
+  }
+
   async shutdown(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    await this.stopConnection();
+  }
+
+  private async stopConnection(): Promise<void> {
     const activeSocket = this.socket;
     const activeChild = this.child;
     if (activeSocket && !activeSocket.destroyed) {

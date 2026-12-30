@@ -237,7 +237,10 @@ export class ComputerUseService {
     return { id, bundleId, capability, grantedAt: now };
   }
 
-  async getComputerUseStatus(sessionId?: string): Promise<ComputerUseStatus> {
+  async getComputerUseStatus(
+    sessionId?: string,
+    options?: { refresh?: boolean },
+  ): Promise<ComputerUseStatus> {
     const supported = this.client.isSupported();
     const helperPath = this.client.getHelperPath();
     const helperAvailable = helperPath !== null || this.client.getSocketPath() !== null;
@@ -245,9 +248,18 @@ export class ComputerUseService {
     let screenRecording = false;
     if (supported && helperAvailable) {
       try {
-        const perms = await this.client.send("permissions", undefined, { timeoutMs: 3_000 });
+        let perms = await this.client.send("permissions", undefined, { timeoutMs: 3_000 });
         accessibility = perms.accessibility === true;
         screenRecording = perms.screenRecording === true;
+        // On macOS, long-lived helpers cache TCC status (notably Screen Recording)
+        // for the lifetime of the process. On explicit refresh, restart the helper
+        // once so newly granted System Settings permissions take effect immediately.
+        if (options?.refresh === true && (!accessibility || !screenRecording)) {
+          await this.client.restart();
+          perms = await this.client.send("permissions", undefined, { timeoutMs: 3_000 });
+          accessibility = perms.accessibility === true;
+          screenRecording = perms.screenRecording === true;
+        }
       } catch {
         // Report unavailable permissions without failing status queries.
       }
@@ -264,7 +276,7 @@ export class ComputerUseService {
     };
   }
 
-  async requestComputerUseGrant(): Promise<ComputerUseGrantResult> {
+  async requestComputerUseGrant(options?: { openSettings?: boolean }): Promise<ComputerUseGrantResult> {
     if (!this.client.isSupported()) {
       return {
         prompted: false,
@@ -284,11 +296,22 @@ export class ComputerUseService {
       };
     }
     try {
-      const result = await this.client.send("grant");
+      const result = await this.client.send(
+        "grant",
+        options?.openSettings !== undefined ? { openSettings: options.openSettings } : undefined,
+      );
+      const settingsPane =
+        result.settingsPane === "accessibility" || result.settingsPane === "screenRecording"
+          ? result.settingsPane
+          : undefined;
       return {
         prompted: result.prompted === true,
         accessibility: result.accessibility === true,
         screenRecording: result.screenRecording === true,
+        ...(typeof result.openedSettings === "boolean"
+          ? { openedSettings: result.openedSettings }
+          : {}),
+        ...(settingsPane ? { settingsPane } : {}),
       };
     } catch (error) {
       if (error instanceof ComputerUseClientError && error.code === "helper_unavailable") {
@@ -593,9 +616,18 @@ export const registerComputerUseModule: HostControlModule = (registry, context) 
   const service = getComputerUseService(context.store);
   registry.registerDesktopMethod("computerUse.getStatus", (params) => {
     const sessionId = readOwnField(params, "sessionId");
-    return service.getComputerUseStatus(typeof sessionId === "string" ? sessionId : undefined);
+    const refresh = readOwnField(params, "refresh");
+    return service.getComputerUseStatus(
+      typeof sessionId === "string" ? sessionId : undefined,
+      { refresh: refresh === true },
+    );
   });
-  registry.registerDesktopMethod("computerUse.requestGrant", () => service.requestComputerUseGrant());
+  registry.registerDesktopMethod("computerUse.requestGrant", (params) => {
+    const openSettings = readOwnField(params, "openSettings");
+    return service.requestComputerUseGrant(
+      typeof openSettings === "boolean" ? { openSettings } : undefined,
+    );
+  });
   registry.registerDesktopMethod("computerUse.grantBundle", (params) => {
     const sessionId = String(readOwnField(params, "sessionId") ?? "");
     const bundleId = String(readOwnField(params, "bundleId") ?? "");

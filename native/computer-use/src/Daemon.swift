@@ -269,11 +269,31 @@ final class Daemon {
         case "grant":
             let ax = AXBridge.isAccessibilityGranted(prompt: true)
             let sc = CaptureService.requestScreenRecording()
-            return [
+            let shouldOpenSettings = args.bool("openSettings") ?? false
+            var openedSettings = false
+            var settingsPane: String? = nil
+            if shouldOpenSettings && (!ax || !sc) {
+                let pane = !ax ? "accessibility" : "screenRecording"
+                let urlString = !ax
+                    ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                    : "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                if let url = URL(string: urlString) {
+                    openedSettings = NSWorkspace.shared.open(url)
+                    if openedSettings {
+                        settingsPane = pane
+                    }
+                }
+            }
+            var data: [String: AnyCodable] = [
                 "prompted": AnyCodable(true),
                 "accessibility": AnyCodable(ax),
                 "screenRecording": AnyCodable(sc),
+                "openedSettings": AnyCodable(openedSettings),
             ]
+            if let settingsPane = settingsPane {
+                data["settingsPane"] = AnyCodable(settingsPane)
+            }
+            return data
 
         case "list_apps":
             return ["apps": AnyCodable(AXBridge.listApps())]

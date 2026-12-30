@@ -177,17 +177,31 @@ test("settings panel uses shared primitives, covers diagnostics/grants/blocklist
   assert.match(settingsPanel, /<SettingsRow/);
   assert.match(settingsPanel, /<Badge/);
   assert.match(settingsPanel, /<Button/);
-  assert.match(settingsPanel, /client\.getStatus\(\)/);
+  assert.match(settingsPanel, /client\.getStatus\(/);
   assert.match(settingsPanel, /client\.requestGrant\(\)/);
   assert.match(settingsPanel, /client\.revokeGrant\(\{/);
   assert.match(settingsPanel, /role="alert"/);
+  assert.match(settingsPanel, /role="status"/);
   assert.match(settingsPanel, /computerUse\.settings\.unsupportedHint/);
   assert.match(settingsPanel, /computerUse\.settings\.accessibility/);
   assert.match(settingsPanel, /computerUse\.settings\.screenRecording/);
   assert.match(settingsPanel, /computerUse\.settings\.forbiddenNotice/);
+  assert.match(settingsPanel, /computerUse\.settings\.grantOpenedAccessibility/);
+  assert.match(settingsPanel, /computerUse\.settings\.grantReady/);
+  assert.match(settingsPanel, /computerUse\.settings\.helperIdentityHint/);
+  assert.match(settingsPanel, /refresh:\s*true/);
   assert.match(settingsPage, /computerUse:\s*<IconMonitor/);
   assert.match(settingsPage, /tab === "computerUse" && <ComputerUseSettingsPanel \/>/);
   assert.match(settingsSearch, /id:\s*"computerUse"/);
+});
+
+test("ipc-computer-use opens macOS System Settings privacy pane when grant permissions are still missing", () => {
+  assert.match(ipcModule, /Privacy_Accessibility/);
+  assert.match(ipcModule, /Privacy_ScreenCapture/);
+  assert.match(ipcModule, /openedSettings/);
+  assert.match(ipcModule, /settingsPane/);
+  assert.match(ipcModule, /shell\.openExternal/);
+  assert.match(ipcModule, /refresh/);
 });
 
 test("i18n catalogs define matching English and Chinese Computer Use strings", () => {

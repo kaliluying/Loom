@@ -770,6 +770,28 @@
   font-size: var(--text-sm-plus);
 }
 
+.cu-settings-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-surface);
+  color: var(--ds-text-primary);
+  padding: 10px 14px;
+  font-size: var(--text-sm-plus);
+}
+
+.cu-settings-notice--success {
+  border-color: var(--ds-success);
+  color: var(--ds-success);
+}
+
+.cu-settings-notice--warning {
+  border-color: var(--ds-warning);
+  color: var(--ds-warning);
+}
+
 .cu-settings-grant-meta {
   display: inline-flex;
   align-items: center;

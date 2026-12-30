@@ -654,3 +654,106 @@ test("missing helper binary degrades getComputerUseStatus and requestComputerUse
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("getComputerUseStatus({ refresh: true }) restarts helper daemon to clear stale macOS TCC cache", async () => {
+  const dir = makeTempDir("loom-cu-tcc-refresh-");
+  const socketPath = join(dir, "tcc.sock");
+  const dbPath = join(dir, "host.sqlite");
+  let permissionCallCount = 0;
+  let shutdownCount = 0;
+  const sockets = new Set();
+
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      let idx = buffer.indexOf("\n");
+      while (idx >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (line) {
+          const req = JSON.parse(line);
+          if (req.cmd === "permissions") {
+            permissionCallCount += 1;
+            const grantedAfterRestart = shutdownCount > 0;
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  supported: true,
+                  accessibility: grantedAfterRestart,
+                  screenRecording: grantedAfterRestart,
+                  helperPath: "/fake/LoomComputerUse",
+                },
+              }) + "\n",
+            );
+          } else if (req.cmd === "shutdown") {
+            shutdownCount += 1;
+            socket.write(JSON.stringify({ id: req.id, ok: true, data: { stopping: true } }) + "\n");
+          } else if (req.cmd === "grant") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  prompted: true,
+                  accessibility: false,
+                  screenRecording: true,
+                  openedSettings: req.args?.openSettings === true,
+                  ...(req.args?.openSettings === true ? { settingsPane: "accessibility" } : {}),
+                },
+              }) + "\n",
+            );
+          }
+        }
+        idx = buffer.indexOf("\n");
+      }
+    });
+  });
+
+  await new Promise((resolveServer, rejectServer) => {
+    server.once("error", rejectServer);
+    server.listen(socketPath, () => {
+      chmodSync(socketPath, 0o600);
+      resolveServer();
+    });
+  });
+
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+  });
+
+  try {
+    // Non-refresh read returns cached false without restarting daemon.
+    const initial = await service.getComputerUseStatus();
+    assert.equal(initial.accessibility, false);
+    assert.equal(initial.screenRecording, false);
+    assert.equal(shutdownCount, 0);
+
+    // Explicit refresh restarts helper and immediately sees newly granted TCC state.
+    const refreshed = await service.getComputerUseStatus(undefined, { refresh: true });
+    assert.equal(shutdownCount, 1);
+    assert.equal(permissionCallCount, 3);
+    assert.equal(refreshed.accessibility, true);
+    assert.equal(refreshed.screenRecording, true);
+
+    // Grant forwards openSettings flag and returns openedSettings/settingsPane metadata.
+    const grant = await service.requestComputerUseGrant({ openSettings: true });
+    assert.equal(grant.prompted, true);
+    assert.equal(grant.openedSettings, true);
+    assert.equal(grant.settingsPane, "accessibility");
+  } finally {
+    await store.close();
+    await new Promise((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => res());
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
