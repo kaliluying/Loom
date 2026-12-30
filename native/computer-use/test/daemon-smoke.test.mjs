@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const HELPER_BINARY = path.resolve(
+	__dirname,
+	"..",
+	"Loom Computer Use.app",
+	"Contents",
+	"MacOS",
+	"LoomComputerUse",
+);
+
+function waitForSocket(socketPath, timeoutMs = 5000) {
+	const deadline = Date.now() + timeoutMs;
+	return new Promise((resolve, reject) => {
+		const check = () => {
+			if (fs.existsSync(socketPath)) {
+				resolve();
+				return;
+			}
+			if (Date.now() > deadline) {
+				reject(new Error(`Timed out waiting for socket at ${socketPath}`));
+				return;
+			}
+			setTimeout(check, 50);
+		};
+		check();
+	});
+}
+
+function sendCommand(socketPath, cmd, args = undefined, id = `req-${Date.now()}-${Math.random()}`) {
+	return new Promise((resolve, reject) => {
+		const client = net.createConnection(socketPath);
+		let buffer = "";
+		let settled = false;
+
+		const finish = (err, res) => {
+			if (settled) return;
+			settled = true;
+			client.destroy();
+			if (err) reject(err);
+			else resolve(res);
+		};
+
+		client.setTimeout(5000, () => {
+			finish(new Error(`Timeout waiting for response to ${cmd}`));
+		});
+
+		client.on("error", (err) => finish(err));
+
+		client.on("connect", () => {
+			const payload = args === undefined ? { id, cmd } : { id, cmd, args };
+			client.write(`${JSON.stringify(payload)}\n`);
+		});
+
+		client.on("data", (chunk) => {
+			buffer += chunk.toString("utf8");
+			const nl = buffer.indexOf("\n");
+			if (nl !== -1) {
+				const line = buffer.slice(0, nl);
+				try {
+					const parsed = JSON.parse(line);
+					finish(null, parsed);
+				} catch (err) {
+					finish(new Error(`Invalid JSON response: ${line}`));
+				}
+			}
+		});
+	});
+}
+
+function waitForExit(child, timeoutMs = 5000) {
+	if (child.exitCode !== null) {
+		return Promise.resolve({ code: child.exitCode, signal: child.signalCode });
+	}
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => {
+			reject(new Error("Daemon did not exit in time"));
+		}, timeoutMs);
+		child.once("exit", (code, signal) => {
+			clearTimeout(timer);
+			resolve({ code, signal });
+		});
+	});
+}
+
+test(
+	"Swift helper daemon smoke test (wire contract, blocklist, lifecycle)",
+	{ skip: process.platform !== "darwin" },
+	async () => {
+		assert.ok(fs.existsSync(HELPER_BINARY), `Expected compiled binary at ${HELPER_BINARY}`);
+
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "loom-cu-smoke-"));
+		const socketPath = path.join(tmpDir, "cu.sock");
+
+		const child = spawn(HELPER_BINARY, ["--socket", socketPath, "--idle-timeout", "60"], {
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+
+		let stderr = "";
+		child.stderr.on("data", (d) => {
+			stderr += d.toString("utf8");
+		});
+
+		try {
+			await waitForSocket(socketPath);
+
+			// Verify socket file mode is 0600 (owner read/write only).
+			const mode = fs.statSync(socketPath).mode & 0o777;
+			assert.equal(mode, 0o600, `Expected socket mode 0600, got ${mode.toString(8)}`);
+
+			// 1. ping
+			const ping = await sendCommand(socketPath, "ping", undefined, "ping-1");
+			assert.equal(ping.id, "ping-1");
+			assert.equal(ping.ok, true);
+			assert.equal(typeof ping.data.version, "string");
+			assert.equal(ping.data.pid, child.pid);
+			assert.equal(typeof ping.data.uptimeSec, "number");
+			assert.equal(typeof ping.data.binaryPath, "string");
+			assert.ok(ping.data.binaryPath.endsWith("LoomComputerUse"));
+
+			// 2. permissions
+			const perms = await sendCommand(socketPath, "permissions", undefined, "perm-1");
+			assert.equal(perms.ok, true);
+			assert.equal(perms.data.supported, true);
+			assert.equal(typeof perms.data.accessibility, "boolean");
+			assert.equal(typeof perms.data.screenRecording, "boolean");
+			assert.ok(typeof perms.data.helperPath === "string" || perms.data.helperPath === null);
+
+			// 3. list_apps
+			const appsRes = await sendCommand(socketPath, "list_apps", undefined, "apps-1");
+			assert.equal(appsRes.ok, true);
+			assert.ok(Array.isArray(appsRes.data.apps));
+			assert.ok(appsRes.data.apps.length > 0, "Expected at least one running app on macOS");
+			for (const app of appsRes.data.apps.slice(0, 5)) {
+				assert.equal(typeof app.name, "string");
+				assert.equal(typeof app.pid, "number");
+				assert.equal(typeof app.hidden, "boolean");
+				assert.equal(typeof app.windowCount, "number");
+			}
+
+			// 4. ForbiddenTargets hard blocklist
+			const blockedBundles = [
+				"com.apple.systempreferences",
+				"com.1password.1password",
+				"com.apple.dock",
+			];
+			for (const bundleId of blockedBundles) {
+				const launchRes = await sendCommand(socketPath, "launch_app", { bundleId });
+				assert.equal(launchRes.ok, false, `launch_app should block ${bundleId}`);
+				assert.equal(launchRes.error.code, "forbidden_target");
+
+				const stateRes = await sendCommand(socketPath, "get_app_state", { bundleId });
+				assert.equal(stateRes.ok, false, `get_app_state should block ${bundleId}`);
+				assert.equal(stateRes.error.code, "forbidden_target");
+
+				const clickRes = await sendCommand(socketPath, "click", { bundleId, x: 10, y: 10 });
+				assert.equal(clickRes.ok, false, `click should block ${bundleId}`);
+				assert.equal(clickRes.error.code, "forbidden_target");
+			}
+
+			// Case-insensitive blocklist check
+			const upperRes = await sendCommand(socketPath, "launch_app", {
+				bundleId: "COM.APPLE.SYSTEMPREFERENCES",
+			});
+			assert.equal(upperRes.ok, false);
+			assert.equal(upperRes.error.code, "forbidden_target");
+
+			// 5. Invalid arguments & unknown commands
+			const missingArg = await sendCommand(socketPath, "launch_app", {});
+			assert.equal(missingArg.ok, false);
+			assert.equal(missingArg.error.code, "invalid_arg");
+
+			const unknownCmd = await sendCommand(socketPath, "nonexistent_cmd", {});
+			assert.equal(unknownCmd.ok, false);
+			assert.equal(unknownCmd.error.code, "invalid_arg");
+
+			// 6. shutdown & clean exit + socket cleanup
+			const shutdown = await sendCommand(socketPath, "shutdown", undefined, "shut-1");
+			assert.equal(shutdown.ok, true);
+			assert.equal(shutdown.data.stopping, true);
+
+			const exit = await waitForExit(child, 5000);
+			assert.equal(exit.code, 0, `Expected clean exit 0, got ${JSON.stringify(exit)}, stderr=${stderr}`);
+			assert.equal(fs.existsSync(socketPath), false, "Socket file should be removed on clean shutdown");
+		} finally {
+			if (child.exitCode === null) {
+				child.kill("SIGKILL");
+			}
+			fs.rmSync(tmpDir, { recursive: true, force: true });
+		}
+	},
+);

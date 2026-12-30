@@ -1,0 +1,4 @@
+*.app
+Loom Computer Use.app/
+.build/
+*.dSYM/
