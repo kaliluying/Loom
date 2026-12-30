@@ -1,9 +1,10 @@
 import {
+  type ComputerUseActivityEvent,
   isComputerUseActTool,
   isComputerUseObserveTool,
   isComputerUseSystemTool,
   isComputerUseTool,
-  type ComputerUseActivityEvent,
+  readComputerUseBundleId,
 } from "@loom/shared";
 import type { LocalHostClient } from "./local-host-client.ts";
 
@@ -60,9 +61,7 @@ export async function executeComputerUseTool(
 ): Promise<Record<string, unknown>> {
   const { client, sessionId, turnId, toolCallId, toolName, args, signal } = input;
   const isAct = isComputerUseActTool(toolName);
-  const bundleId = typeof args.bundleId === "string" && args.bundleId.trim()
-    ? args.bundleId.trim().toLowerCase()
-    : undefined;
+  const bundleId = readComputerUseBundleId(args) || undefined;
   const startedAt = Date.now();
   let release: (() => Promise<void>) | undefined;
   try {

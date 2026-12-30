@@ -163,6 +163,8 @@ export const IPC = {
     backgroundTasksStop: "loom/backgroundTasks/stop",
     computerUseGetStatus: "computerUse:getStatus",
     computerUseRequestGrant: "computerUse:requestGrant",
+    computerUseGrantBundle: "computerUse:grantBundle",
+    computerUseListApps: "computerUse:listApps",
     computerUseRevokeGrant: "computerUse:revokeGrant",
     computerUseAbortActive: "computerUse:abortActive",
     networkProxyTest: "loom/network/testProxy",

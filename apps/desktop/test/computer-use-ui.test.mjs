@@ -356,7 +356,226 @@ test("desktop runtime enforces per-bundle grants and never disables requireBundl
   );
   assert.match(hostModule, /requireBundleGrant:\s*true/);
   assert.doesNotMatch(hostModule, /requireBundleGrant:\s*false/);
+  assert.match(hostModule, /readComputerUseBundleId/);
+  assert.match(turnModule, /"computerUse\.listApps"/);
   assert.match(turnModule, /"computerUse\.grantBundle"/);
   assert.match(turnModule, /"computerUse\.revokeGrant"/);
+  assert.match(turnModule, /isForbiddenComputerTarget/);
+  assert.match(turnModule, /readComputerUseBundleId/);
   assert.match(turnModule, /grantId:\s*grant\.id/);
+});
+
+test("registerComputerUseIpc supports manual grantBundle and listApps with normalization", async () => {
+  const file = new URL("../electron/main/ipc-computer-use.ts", import.meta.url);
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: file.pathname,
+  });
+  const mod = { exports: {} };
+  const shared = await import("@loom/shared");
+  new Function("require", "exports", "module", outputText)(
+    (id) => {
+      if (id === "electron") return { shell: { openExternal: async () => {} } };
+      if (id === "@loom/shared") return shared;
+      throw new Error(`unexpected dependency: ${id}`);
+    },
+    mod.exports,
+    mod,
+  );
+  const { registerComputerUseIpc } = mod.exports;
+  const handlers = new Map();
+  const rpcCalls = [];
+  registerComputerUseIpc({
+    registrar: {
+      handle: (channel, fn) => handlers.set(channel, fn),
+      handleWithEvent: (channel, fn) => handlers.set(channel, fn),
+      assertMainWindowSender: () => {},
+    },
+    getClient: () => ({
+      executeDesktopRpc: async (method, params) => {
+        rpcCalls.push({ method, params });
+        if (method === "computerUse.listApps") {
+          return { apps: [{ name: "Shadowrocket", bundleId: "com.liguangming.shadowrocket", pid: 1234 }] };
+        }
+        if (method === "computerUse.grantBundle") {
+          return { id: "grant-1", bundleId: params.bundleId, capability: params.capability, grantedAt: 1 };
+        }
+        return {};
+      },
+    }),
+    platform: "darwin",
+    openExternal: async () => {},
+  });
+
+  const apps = await handlers.get(IPC.invoke.computerUseListApps)();
+  assert.equal(apps.apps.length, 1);
+  assert.equal(apps.apps[0].bundleId, "com.liguangming.shadowrocket");
+
+  const grant = await handlers.get(IPC.invoke.computerUseGrantBundle)({
+    bundleId: "  COM.Liguangming.Shadowrocket  ",
+    appName: "Shadowrocket",
+  });
+  assert.equal(grant.bundleId, "com.liguangming.shadowrocket");
+  assert.deepEqual(rpcCalls.at(-1), {
+    method: "computerUse.grantBundle",
+    params: {
+      bundleId: "com.liguangming.shadowrocket",
+      capability: "computer.act",
+      appName: "Shadowrocket",
+    },
+  });
+
+  await assert.rejects(
+    () => handlers.get(IPC.invoke.computerUseGrantBundle)({ bundleId: "   " }),
+    /bundleId is required/i,
+  );
+});
+
+test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks forbidden targets before prompting", async () => {
+  const file = new URL("../electron/main/host-agent-turn.ts", import.meta.url);
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: file.pathname,
+  });
+  const shared = await import("@loom/shared");
+  const policyFile = new URL("../electron/main/tool-permission-policy.ts", import.meta.url);
+  const policyOut = ts.transpileModule(readFileSync(policyFile, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: policyFile.pathname,
+  }).outputText;
+  const policyMod = { exports: {} };
+  new Function("require", "exports", "module", policyOut)(() => { throw new Error("unexpected"); }, policyMod.exports, policyMod);
+
+  const mod = { exports: {} };
+  new Function("require", "exports", "module", outputText)(
+    (id) => {
+      if (id === "node:crypto") return { randomUUID: () => "req-1" };
+      if (id === "@loom/shared") return shared;
+      if (id === "./local-host-agent.ts") return { LocalHostAgent: class {} };
+      if (id === "./tool-permission-policy.ts") return policyMod.exports;
+      if (id === "./coded-error.ts") return { errorCodeOf: () => "", errorDetailsOf: () => "" };
+      if (id === "./local-host-client.ts") return { readHostSessionConfiguration: () => ({}) };
+      throw new Error(`unexpected dependency: ${id}`);
+    },
+    mod.exports,
+    mod,
+  );
+  const { HostAgentTurn } = mod.exports;
+
+  const rpcCalls = [];
+  const emitted = [];
+  const turn = new HostAgentTurn({
+    client: {
+      getSession: async (id) => ({ id, projectRoot: "/tmp/p", permissionMode: "auto" }),
+      getState: async () => undefined,
+      getSettings: async () => ({ defaultPermissionMode: "auto" }),
+      executeDesktopRpc: async (method, params) => {
+        rpcCalls.push({ method, params });
+        if (method === "computerUse.listApps") {
+          return {
+            apps: [{ name: "Shadowrocket", bundleId: "com.Liguangming.Shadowrocket", pid: 1234 }],
+          };
+        }
+        if (method === "computerUse.grantBundle") {
+          return { id: "g-auto-1", bundleId: params.bundleId, capability: params.capability, grantedAt: 1 };
+        }
+        return { revoked: true };
+      },
+    },
+    agent: { dispose: async () => {} },
+    emit: (event) => emitted.push(event),
+  });
+
+  // 1. auto mode + pid-only resolves bundleId, grants, and returns allow-once revoker.
+  const release = await turn.confirmTool({
+    toolName: "ComputerClick",
+    sessionId: "s-1",
+    turnId: "t-1",
+    toolCallId: "tc-1",
+    args: { pid: 1234, ref: "e7" },
+    signal: new AbortController().signal,
+    permissionScope: "auto",
+  });
+  assert.equal(typeof release, "function");
+  assert.equal(emitted.length, 0, "auto mode must not emit permission prompt for non-forbidden app");
+  assert.deepEqual(rpcCalls[0], { method: "computerUse.listApps", params: {} });
+  assert.deepEqual(rpcCalls[1], {
+    method: "computerUse.grantBundle",
+    params: {
+      sessionId: "s-1",
+      bundleId: "com.liguangming.shadowrocket",
+      appName: "Shadowrocket",
+      capability: "computer.act",
+    },
+  });
+  await release();
+  assert.deepEqual(rpcCalls[2], {
+    method: "computerUse.revokeGrant",
+    params: {
+      bundleId: "com.liguangming.shadowrocket",
+      capability: "computer.act",
+      grantId: "g-auto-1",
+    },
+  });
+
+  // 2. Forbidden target is hard-blocked before any prompt or grant even in auto mode.
+  rpcCalls.length = 0;
+  emitted.length = 0;
+  await assert.rejects(
+    () =>
+      turn.confirmTool({
+        toolName: "ComputerClick",
+        sessionId: "s-1",
+        turnId: "t-1",
+        toolCallId: "tc-2",
+        args: { bundleId: "COM.APPLE.SystemPreferences", x: 1, y: 1 },
+        signal: new AbortController().signal,
+        permissionScope: "auto",
+      }),
+    (err) => err?.errorCode === "forbidden_target",
+  );
+  assert.equal(emitted.length, 0);
+  assert.equal(rpcCalls.length, 0);
+
+  // 3. ask mode + pid-only emits prompt enriched with resolved bundleId & appName, allow-session persists grant.
+  rpcCalls.length = 0;
+  emitted.length = 0;
+  const askPromise = turn.confirmTool({
+    toolName: "ComputerTypeText",
+    sessionId: "s-1",
+    turnId: "t-2",
+    toolCallId: "tc-3",
+    args: { pid: 1234, text: "hi" },
+    signal: new AbortController().signal,
+    permissionScope: "ask",
+  });
+  await new Promise((res) => setTimeout(res, 10));
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].event.type, "tool_permission_request");
+  assert.equal(emitted[0].event.request.argsPreview.bundleId, "com.liguangming.shadowrocket");
+  assert.equal(emitted[0].event.request.argsPreview.appName, "Shadowrocket");
+  turn.pending.get("req-1").settle("allow-session");
+  const askRelease = await askPromise;
+  assert.equal(askRelease, undefined, "allow-session grant must persist without auto-revoke");
+  assert.deepEqual(rpcCalls.at(-1), {
+    method: "computerUse.grantBundle",
+    params: {
+      sessionId: "s-1",
+      bundleId: "com.liguangming.shadowrocket",
+      appName: "Shadowrocket",
+      capability: "computer.act",
+    },
+  });
+});
+
+test("settings panel includes manual app grant form and i18n keys", () => {
+  assert.match(settingsPanel, /ComputerUseGrantForm/);
+  assert.match(settingsPanel, /client\.grantBundle/);
+  assert.match(apiClient, /IPC\.invoke\.computerUseGrantBundle/);
+  assert.match(apiClient, /IPC\.invoke\.computerUseListApps/);
+  for (const catalog of [i18nEn, i18nZh]) {
+    assert.match(catalog, /addGrantTitle:/);
+    assert.match(catalog, /addGrant:/);
+    assert.match(catalog, /grantAdded:/);
+  }
 });

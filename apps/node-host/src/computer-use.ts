@@ -6,12 +6,17 @@ import {
   type ComputerUseCapabilityClass,
   type ComputerUseGrantResult,
   type ComputerUseGrantSummary,
+  type ComputerUseRunningApp,
   type ComputerUseScreenshotArtifact,
   type ComputerUseStatus,
   type ComputerUseToolName,
   type ComputerUseWireCommand,
   isComputerUseActTool,
   isComputerUseTool,
+  isForbiddenComputerTarget,
+  normalizeComputerUseBundleId,
+  readComputerUseBundleId,
+  readComputerUsePid,
 } from "@loom/shared";
 import { recordArtifact } from "./artifacts.js";
 import {
@@ -30,6 +35,7 @@ import { emitHostNotification } from "./settings-notifications.js";
 import type { NodeHostStore } from "./store.js";
 
 const BUNDLE_SCOPE_PREFIX = "bundle:";
+const GLOBAL_GRANT_KV_NS = "computer_use_bundle_grants";
 const COMPUTER_CAPABILITY_CLASSES: readonly ComputerUseCapabilityClass[] = [
   "computer.observe",
   "computer.act",
@@ -60,11 +66,11 @@ export type ComputerUseServiceOptions = Omit<ComputerUseClientOptions, "hostData
 };
 
 function normalizeBundleId(raw: unknown): string {
-  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return normalizeComputerUseBundleId(raw);
 }
 
 function scopeForBundle(bundleId: string): string {
-  return `${BUNDLE_SCOPE_PREFIX}${bundleId.trim().toLowerCase()}`;
+  return `${BUNDLE_SCOPE_PREFIX}${normalizeBundleId(bundleId)}`;
 }
 
 function bundleFromScope(scope: string): string | null {
@@ -88,7 +94,7 @@ function readBundleFromArgsOrResponse(
   args: Record<string, unknown>,
   response?: Record<string, unknown>,
 ): string | null {
-  const fromArgs = normalizeBundleId(args.bundleId);
+  const fromArgs = readComputerUseBundleId(args);
   if (fromArgs) return fromArgs;
   const app = response?.app;
   if (app && typeof app === "object") {
@@ -126,19 +132,68 @@ function writeAuditEvent(
   });
 }
 
+function queryGlobalGrants(store: NodeHostStore): ComputerUseGrantSummary[] {
+  const rows = store.queryAll(
+    "SELECT key, value_json, updated_at FROM kv WHERE ns = ? ORDER BY updated_at DESC",
+    GLOBAL_GRANT_KV_NS,
+  );
+  const grants: ComputerUseGrantSummary[] = [];
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(String(row.value_json ?? "{}")) as Partial<ComputerUseGrantSummary>;
+      const bundleId = normalizeBundleId(parsed.bundleId ?? row.key);
+      if (!bundleId || isForbiddenComputerTarget(bundleId)) continue;
+      grants.push({
+        id: typeof parsed.id === "string" && parsed.id ? parsed.id : `global:${bundleId}`,
+        bundleId,
+        ...(typeof parsed.appName === "string" && parsed.appName.trim() ? { appName: parsed.appName.trim() } : {}),
+        capability: typeof parsed.capability === "string" && parsed.capability ? parsed.capability : "computer.act",
+        grantedAt: typeof parsed.grantedAt === "number" ? parsed.grantedAt : Number(row.updated_at ?? 0),
+      });
+    } catch {
+      // Ignore malformed kv entries.
+    }
+  }
+  return grants;
+}
+
+function hasGlobalBundleGrant(
+  store: NodeHostStore,
+  bundleId: string,
+  capability: ComputerUseCapabilityClass,
+): boolean {
+  const row = store.queryOne(
+    "SELECT value_json FROM kv WHERE ns = ? AND key = ? LIMIT 1",
+    GLOBAL_GRANT_KV_NS,
+    normalizeBundleId(bundleId),
+  );
+  if (!row) return false;
+  try {
+    const parsed = JSON.parse(String(row.value_json ?? "{}")) as Partial<ComputerUseGrantSummary>;
+    return (parsed.capability ?? "computer.act") === capability;
+  } catch {
+    return false;
+  }
+}
+
 function queryGrants(store: NodeHostStore, sessionId?: string): ComputerUseGrantSummary[] {
   const sql = sessionId
     ? "SELECT id, project_root, capability_class, created_at_ms FROM capability_grants WHERE session_id = ? AND capability_class IN ('computer.observe', 'computer.act', 'computer.system') AND revoked = 0 ORDER BY created_at_ms DESC"
     : "SELECT id, project_root, capability_class, created_at_ms FROM capability_grants WHERE capability_class IN ('computer.observe', 'computer.act', 'computer.system') AND revoked = 0 ORDER BY created_at_ms DESC";
   const rows = sessionId ? store.queryAll(sql, sessionId) : store.queryAll(sql);
-  const grants: ComputerUseGrantSummary[] = [];
+  const grants: ComputerUseGrantSummary[] = [...queryGlobalGrants(store)];
+  const seen = new Set(grants.map((g) => `${g.bundleId}:${g.capability}`));
   for (const row of rows) {
     const bundleId = bundleFromScope(String(row.project_root ?? ""));
     if (!bundleId) continue;
+    const capability = String(row.capability_class);
+    const key = `${bundleId}:${capability}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     grants.push({
       id: String(row.id),
       bundleId,
-      capability: String(row.capability_class),
+      capability,
       grantedAt: Number(row.created_at_ms),
     });
   }
@@ -151,10 +206,12 @@ function hasBundleGrant(
   bundleId: string,
   capability: ComputerUseCapabilityClass,
 ): boolean {
+  const normalized = normalizeBundleId(bundleId);
+  if (hasGlobalBundleGrant(store, normalized, capability)) return true;
   const row = store.queryOne(
     "SELECT 1 FROM capability_grants WHERE session_id = ? AND project_root = ? AND capability = ? AND capability_class = ? AND revoked = 0 LIMIT 1",
     sessionId,
-    scopeForBundle(bundleId),
+    scopeForBundle(normalized),
     capability,
     capability,
   );
@@ -188,35 +245,56 @@ export class ComputerUseService {
   }
 
   grantBundleAccess(input: {
-    sessionId: string;
+    sessionId?: string;
     bundleId: string;
+    appName?: string;
     capability?: ComputerUseCapabilityClass;
   }): ComputerUseGrantSummary {
-    const sessionId = input.sessionId.trim();
+    const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
     const bundleId = normalizeBundleId(input.bundleId);
+    const appName = typeof input.appName === "string" && input.appName.trim() ? input.appName.trim() : undefined;
     const capability = input.capability ?? "computer.act";
-    if (!sessionId || !readActiveSession(this.store, sessionId)) {
-      throw new InvalidArgumentError("Valid active sessionId is required for Computer Use grant");
-    }
     if (!bundleId) {
       throw new InvalidArgumentError("bundleId is required for Computer Use grant");
+    }
+    if (sessionId && !readActiveSession(this.store, sessionId)) {
+      throw new InvalidArgumentError("Valid active sessionId is required for Computer Use grant");
     }
     try {
       assertAllowedComputerTarget(bundleId);
     } catch (error) {
-      writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
-        principal: "electron-main",
-        sessionId,
-        capability,
-        bundleId,
-        reason: "forbidden_target",
-        decision: "denied",
-      });
+      if (sessionId) {
+        writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
+          principal: "electron-main",
+          sessionId,
+          capability,
+          bundleId,
+          reason: "forbidden_target",
+          decision: "denied",
+        });
+      }
       throw error;
     }
-    const scope = scopeForBundle(bundleId);
     const id = this.store.generateId("grant");
     const now = this.store.nowMs();
+    if (!sessionId) {
+      const entry: ComputerUseGrantSummary = {
+        id,
+        bundleId,
+        ...(appName ? { appName } : {}),
+        capability,
+        grantedAt: now,
+      };
+      this.store.withImmediateTransaction(() => {
+        this.store.db
+          .prepare(
+            "INSERT OR REPLACE INTO kv(ns,key,value_json,updated_at) VALUES(?,?,?,?)",
+          )
+          .run(GLOBAL_GRANT_KV_NS, bundleId, JSON.stringify(entry), now);
+      });
+      return entry;
+    }
+    const scope = scopeForBundle(bundleId);
     this.store.withImmediateTransaction(() => {
       this.store.db
         .prepare(
@@ -234,7 +312,37 @@ export class ComputerUseService {
         grantId: id,
       });
     });
-    return { id, bundleId, capability, grantedAt: now };
+    return { id, bundleId, ...(appName ? { appName } : {}), capability, grantedAt: now };
+  }
+
+  async listRunningApps(): Promise<{ apps: ComputerUseRunningApp[] }> {
+    const supported = this.client.isSupported();
+    const helperAvailable = this.client.getHelperPath() !== null || this.client.getSocketPath() !== null;
+    if (!supported || !helperAvailable) return { apps: [] };
+    try {
+      const listed = await this.client.send("list_apps", undefined, { timeoutMs: 3_000 });
+      const rawApps = Array.isArray(listed.apps) ? listed.apps : [];
+      const apps: ComputerUseRunningApp[] = [];
+      for (const entry of rawApps) {
+        if (!entry || typeof entry !== "object") continue;
+        const record = entry as Record<string, unknown>;
+        const bundleId = normalizeBundleId(record.bundleId);
+        const pid = typeof record.pid === "number" && Number.isInteger(record.pid) && record.pid > 0
+          ? record.pid
+          : 0;
+        if (!bundleId || pid <= 0 || isForbiddenComputerTarget(bundleId)) continue;
+        apps.push({
+          name: typeof record.name === "string" && record.name.trim() ? record.name.trim() : bundleId,
+          bundleId,
+          pid,
+          ...(typeof record.hidden === "boolean" ? { hidden: record.hidden } : {}),
+          ...(typeof record.windowCount === "number" ? { windowCount: record.windowCount } : {}),
+        });
+      }
+      return { apps };
+    } catch {
+      return { apps: [] };
+    }
   }
 
   async getComputerUseStatus(
@@ -363,6 +471,32 @@ export class ComputerUseService {
               )
               .run(scope);
       changes = Number(result.changes);
+      const kvRow = this.store.queryOne(
+        "SELECT value_json FROM kv WHERE ns = ? AND key = ? LIMIT 1",
+        GLOBAL_GRANT_KV_NS,
+        bundleId,
+      );
+      if (kvRow) {
+        let shouldDelete = false;
+        if (!grantId && !capability) {
+          shouldDelete = true;
+        } else {
+          try {
+            const parsed = JSON.parse(String(kvRow.value_json ?? "{}")) as Partial<ComputerUseGrantSummary>;
+            if (grantId ? parsed.id === grantId : (parsed.capability ?? "computer.act") === capability) {
+              shouldDelete = true;
+            }
+          } catch {
+            shouldDelete = !grantId;
+          }
+        }
+        if (shouldDelete) {
+          const kvRes = this.store.db
+            .prepare("DELETE FROM kv WHERE ns = ? AND key = ?")
+            .run(GLOBAL_GRANT_KV_NS, bundleId);
+          changes += Number(kvRes.changes);
+        }
+      }
     });
     return { revoked: changes > 0 };
   }
@@ -400,10 +534,8 @@ export class ComputerUseService {
     const capability: ComputerUseCapabilityClass = COMPUTER_USE_TOOL_CAPABILITY[toolName];
     const isAct = isComputerUseActTool(toolName);
     const requiresTargetBundle = isAct || toolName === "ComputerAppState";
-    let targetBundleId = normalizeBundleId(args.bundleId);
-    const numericPid = typeof args.pid === "number" && Number.isInteger(args.pid) && args.pid > 0
-      ? args.pid
-      : null;
+    let targetBundleId = readComputerUseBundleId(args);
+    const numericPid = readComputerUsePid(args);
 
     // 0. Resolve pid -> bundleId before policy checks; fail closed if unverified.
     if (requiresTargetBundle && !targetBundleId && numericPid !== null) {
@@ -635,13 +767,16 @@ export const registerComputerUseModule: HostControlModule = (registry, context) 
       typeof openSettings === "boolean" ? { openSettings } : undefined,
     );
   });
+  registry.registerDesktopMethod("computerUse.listApps", () => service.listRunningApps());
   registry.registerDesktopMethod("computerUse.grantBundle", (params) => {
-    const sessionId = String(readOwnField(params, "sessionId") ?? "");
+    const sessionId = readOwnField(params, "sessionId");
     const bundleId = String(readOwnField(params, "bundleId") ?? "");
+    const appName = readOwnField(params, "appName");
     const capability = readOwnField(params, "capability");
     return service.grantBundleAccess({
-      sessionId,
+      ...(typeof sessionId === "string" && sessionId.trim() ? { sessionId: sessionId.trim() } : {}),
       bundleId,
+      ...(typeof appName === "string" && appName.trim() ? { appName: appName.trim() } : {}),
       ...(capability === "computer.observe" || capability === "computer.act" || capability === "computer.system"
         ? { capability }
         : {}),

@@ -874,3 +874,174 @@ test("getComputerUseStatus({ refresh: true }) skips helper restart while an acti
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("bundle alias, mixed-case bundleId, global manual allowlist grants, and listRunningApps filtering", async () => {
+  const dir = makeTempDir("loom-cu-alias-global-");
+  const socketPath = join(dir, "alias.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const sockets = new Set();
+
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      let idx = buffer.indexOf("\n");
+      while (idx >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (line) {
+          const req = JSON.parse(line);
+          if (req.cmd === "list_apps") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  apps: [
+                    { name: "Shadowrocket", bundleId: "com.Liguangming.Shadowrocket", pid: 1234 },
+                    { name: "System Settings", bundleId: "com.apple.systempreferences", pid: 5678 },
+                  ],
+                },
+              }) + "\n",
+            );
+          } else if (req.cmd === "permissions") {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: { supported: true, accessibility: true, screenRecording: true },
+              }) + "\n",
+            );
+          } else {
+            socket.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                data: {
+                  delivered: true,
+                  method: "ax",
+                  app: { name: "Shadowrocket", bundleId: req.args?.bundleId ?? "", pid: 1234 },
+                },
+              }) + "\n",
+            );
+          }
+        }
+        idx = buffer.indexOf("\n");
+      }
+    });
+  });
+
+  await new Promise((resolveServer, rejectServer) => {
+    server.once("error", rejectServer);
+    server.listen(socketPath, () => {
+      chmodSync(socketPath, 0o600);
+      resolveServer();
+    });
+  });
+
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+  });
+
+  try {
+    const sessionA = createSession(store, "sess-cu-a");
+    const sessionB = createSession(store, "sess-cu-b");
+
+    // 1. listRunningApps filters out forbidden targets and normalizes bundleId.
+    const listed = await service.listRunningApps();
+    assert.deepEqual(listed.apps, [
+      { name: "Shadowrocket", bundleId: "com.liguangming.shadowrocket", pid: 1234 },
+    ]);
+
+    // 2. Global manual grant rejects forbidden targets even without sessionId.
+    assert.throws(
+      () => service.grantBundleAccess({ bundleId: "COM.APPLE.SystemPreferences", capability: "computer.act" }),
+      (err) => err?.errorCode === "forbidden_target",
+    );
+
+    // 3. Global manual grant with mixed case allows both sessions + bundle alias + pid-only.
+    const globalGrant = service.grantBundleAccess({
+      bundleId: "com.Liguangming.Shadowrocket",
+      appName: "Shadowrocket",
+      capability: "computer.act",
+    });
+    assert.equal(globalGrant.bundleId, "com.liguangming.shadowrocket");
+    assert.equal(globalGrant.appName, "Shadowrocket");
+
+    const status = await service.getComputerUseStatus(sessionB);
+    assert.ok(status.grants.some((g) => g.bundleId === "com.liguangming.shadowrocket"));
+
+    const aliasResult = await service.executeComputerUseAction({
+      sessionId: sessionA,
+      toolCallId: "tc-alias",
+      toolName: "ComputerClick",
+      args: { bundle: "COM.Liguangming.Shadowrocket", ref: "e7" },
+      requireBundleGrant: true,
+    });
+    assert.equal(aliasResult.delivered, true);
+
+    const pidResult = await service.executeComputerUseAction({
+      sessionId: sessionB,
+      toolCallId: "tc-pid",
+      toolName: "ComputerTypeText",
+      args: { pid: 1234, text: "hello" },
+      requireBundleGrant: true,
+    });
+    assert.equal(pidResult.delivered, true);
+
+    // 4. Revoking an unrelated ephemeral grantId preserves the global grant.
+    const tempGrant = service.grantBundleAccess({
+      sessionId: sessionA,
+      bundleId: "com.liguangming.shadowrocket",
+      capability: "computer.act",
+    });
+    assert.equal(
+      service.revokeComputerUseGrant({
+        bundleId: "com.liguangming.shadowrocket",
+        capability: "computer.act",
+        grantId: tempGrant.id,
+      }).revoked,
+      true,
+    );
+    const stillAllowed = await service.executeComputerUseAction({
+      sessionId: sessionB,
+      toolCallId: "tc-still-global",
+      toolName: "ComputerClick",
+      args: { pid: 1234, ref: "e7" },
+      requireBundleGrant: true,
+    });
+    assert.equal(stillAllowed.delivered, true);
+
+    // 5. Revoking by bundleId (Settings revoke) removes the global grant immediately.
+    assert.equal(
+      service.revokeComputerUseGrant({
+        bundleId: "COM.Liguangming.Shadowrocket",
+        capability: "computer.act",
+      }).revoked,
+      true,
+    );
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId: sessionB,
+          toolCallId: "tc-after-global-revoke",
+          toolName: "ComputerClick",
+          args: { pid: 1234, ref: "e7" },
+          requireBundleGrant: true,
+        }),
+      /grant required for bundle com\.liguangming\.shadowrocket/i,
+    );
+  } finally {
+    await store.close();
+    await new Promise((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => res());
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

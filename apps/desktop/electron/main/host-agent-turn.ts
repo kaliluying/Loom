@@ -1,19 +1,30 @@
 import { randomUUID } from "node:crypto";
-import { applyMessageUpdate, COMPUTER_USE_TOOL_CAPABILITY, isComputerUseObserveTool, isComputerUseTool, type ComputerUseActivityEvent } from "@loom/shared";
 import type {
-  AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
-  SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
-  SessionSearchPage, ContextCompactionRecord,
-  PlanExecution, PlanResolveRequest, PlanResolutionResult, PlansPendingResult,
-  PlanExecutionFinishStatus, Mode, GlobalPermissionMode,
+  AgentEventEnvelope, AgentPromptRequest, AgentStatus, ContextCompactionRecord,GlobalPermissionMode,Mode, PendingInteractiveRequests,PermissionMode,
+  PlanExecution, 
+  PlanExecutionFinishStatus, PlanResolutionResult, PlanResolveRequest, PlansPendingResult,
   ScheduledTask, ScheduledTaskRun,
-  SessionWorktreeSummary, SessionThinkingLevel, PermissionMode,
+  SessionDetail, 
+  SessionSearchPage, SessionSummary, SessionThinkingLevel, 
+  SessionWorktreeSummary, ToolPermissionRequest, UiMessage,
 } from "@loom/shared";
-import { LocalHostAgent, type LocalHostAgentOptions, type LocalHostTurnEvent } from "./local-host-agent.ts";
+import {
+  applyMessageUpdate,
+  COMPUTER_USE_TOOL_CAPABILITY,
+  type ComputerUseActivityEvent,
+  type ComputerUseRunningApp,
+  isComputerUseActTool,
+  isComputerUseObserveTool,
+  isComputerUseTool,
+  isForbiddenComputerTarget,
+  readComputerUseBundleId,
+  readComputerUsePid,
+} from "@loom/shared";
 import type { TrustedExtensionSidecarBridge } from "./agent-sidecar";
-import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
 import { errorCodeOf, errorDetailsOf } from "./coded-error.ts";
-import { type LocalHostClient, readHostSessionConfiguration, type HostSession, type HostSessionReadWindow } from "./local-host-client.ts";
+import { LocalHostAgent, type LocalHostAgentOptions, type LocalHostTurnEvent } from "./local-host-agent.ts";
+import { type HostSession, type HostSessionReadWindow, type LocalHostClient, readHostSessionConfiguration } from "./local-host-client.ts";
+import { autoAllowsTool, resolvePermissionMode } from "./tool-permission-policy.ts";
 
 function sessionSummary(session: HostSession): SessionSummary {
   let worktree: SessionWorktreeSummary | undefined;
@@ -419,18 +430,41 @@ export class HostAgentTurn {
   }): Promise<(() => Promise<void>) | undefined> {
     const scope = input.permissionScope ?? "inherit";
     const isCu = isComputerUseTool(input.toolName);
-    const cuBundleId = isCu && typeof input.args?.bundleId === "string"
-      ? input.args.bundleId.trim().toLowerCase()
-      : "";
+    const isCuAct = isCu && isComputerUseActTool(input.toolName);
+    const cuRequiresTarget = isCuAct || input.toolName === "ComputerAppState";
+    let cuBundleId = isCu ? readComputerUseBundleId(input.args) : "";
+    let cuAppName: string | undefined;
+    if (cuRequiresTarget && !cuBundleId) {
+      const pid = readComputerUsePid(input.args);
+      if (pid !== null) {
+        const listed = await this.options.client
+          .executeDesktopRpc<{ apps?: ComputerUseRunningApp[] }>("computerUse.listApps", {})
+          .catch(() => ({ apps: [] }));
+        const matched = (Array.isArray(listed?.apps) ? listed.apps : []).find((app) => app.pid === pid);
+        if (matched) {
+          cuBundleId = readComputerUseBundleId({ bundleId: matched.bundleId });
+          if (typeof matched.name === "string" && matched.name.trim()) cuAppName = matched.name.trim();
+        }
+      }
+    }
+    if (isCu && cuBundleId && isForbiddenComputerTarget(cuBundleId)) {
+      throw Object.assign(
+        new Error(`forbidden_target: Computer Use cannot target blocked bundle ${cuBundleId}`),
+        { code: 7, details: "forbidden_target", errorCode: "forbidden_target" },
+      );
+    }
     const grantKey = cuBundleId
       ? `${input.sessionId}:${input.toolName}:${cuBundleId}:${scope}`
       : `${input.sessionId}:${input.toolName}:${scope}`;
     if (this.sessionGrants.has(grantKey)) return undefined;
     const isMcp = input.toolName.startsWith("mcp_");
     const isPlugin = input.toolName.startsWith("plugin_");
+    const argsPreview = isCu && cuBundleId
+      ? { ...input.args, bundleId: cuBundleId, ...(cuAppName ? { appName: cuAppName } : {}) }
+      : input.args;
     const request: ToolPermissionRequest = {
       requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
-      toolName: input.toolName, argsPreview: input.args,
+      toolName: input.toolName, argsPreview,
       risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch" || isComputerUseObserveTool(input.toolName)
         ? "low"
         : isMcp || isPlugin
@@ -483,7 +517,7 @@ export class HostAgentTurn {
                   ? "plugin.call"
                   : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
     if (isCu) {
-      if (!cuBundleId) {
+      if (!cuBundleId || !isCuAct) {
         if (decision === "allow-session") this.sessionGrants.add(grantKey);
         return undefined;
       }
@@ -495,6 +529,7 @@ export class HostAgentTurn {
       }>("computerUse.grantBundle", {
         sessionId: input.sessionId,
         bundleId: cuBundleId,
+        ...(cuAppName ? { appName: cuAppName } : {}),
         capability,
       });
       if (input.signal.aborted) {

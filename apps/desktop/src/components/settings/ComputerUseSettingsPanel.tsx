@@ -1,6 +1,7 @@
 import type {
   ComputerUseForbiddenCategory,
   ComputerUseGrantEntry,
+  ComputerUseRunningApp,
   ComputerUseStatus,
 } from "@loom/shared";
 import { useCallback, useEffect, useState } from "react";
@@ -9,9 +10,11 @@ import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 import { type ComputerUseClient, computerUseApi } from "../../lib/computer-use-api";
 import { IconRefresh, IconShield } from "../icons";
 import { Badge, Button } from "../ui";
+import { ComputerUseGrantForm } from "./ComputerUseGrantForm";
 
 export type ComputerUseSettingsPanelProps = {
-  client?: Pick<ComputerUseClient, "getStatus" | "requestGrant" | "revokeGrant">;
+  client?: Pick<ComputerUseClient, "getStatus" | "requestGrant" | "revokeGrant"> &
+    Partial<Pick<ComputerUseClient, "listApps" | "grantBundle">>;
 };
 
 function formatGrantedAt(timestamp: number, locale: string): string {
@@ -58,6 +61,7 @@ export function ComputerUseSettingsPanel({
 }: ComputerUseSettingsPanelProps) {
   const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<ComputerUseStatus | null>(null);
+  const [runningApps, setRunningApps] = useState<ComputerUseRunningApp[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [granting, setGranting] = useState(false);
@@ -78,6 +82,10 @@ export function ComputerUseSettingsPanel({
           ? await client.getStatus({ refresh: true })
           : await client.getStatus();
         setStatus(next);
+        if (client.listApps && next.supported && next.helperAvailable) {
+          const listed = await client.listApps().catch(() => ({ apps: [] }));
+          setRunningApps(Array.isArray(listed?.apps) ? listed.apps : []);
+        }
       } catch (err) {
         setNotice(null);
         setError(err instanceof Error ? err.message : String(err));
@@ -130,6 +138,31 @@ export function ComputerUseSettingsPanel({
       setGranting(false);
     }
   }, [client, loadStatus, t]);
+
+  const handleGrantBundle = useCallback(
+    async (input: { bundleId: string; appName?: string }) => {
+      if (!client.grantBundle) return;
+      setError(null);
+      try {
+        await client.grantBundle({
+          bundleId: input.bundleId,
+          ...(input.appName ? { appName: input.appName } : {}),
+          capability: "computer.act",
+        });
+        setNotice({
+          tone: "success",
+          message: t("computerUse.settings.grantAdded", {
+            app: input.appName || input.bundleId,
+          }),
+        });
+        await loadStatus(true);
+      } catch (err) {
+        setNotice(null);
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, loadStatus, t],
+  );
 
   const handleRevokeGrant = useCallback(
     async (grant: ComputerUseGrantEntry) => {
@@ -287,6 +320,18 @@ export function ComputerUseSettingsPanel({
         title={t("computerUse.settings.grantsTitle")}
         description={t("computerUse.settings.grantsDesc")}
       >
+        {client.grantBundle ? (
+          <SettingsRow
+            title={t("computerUse.settings.addGrantTitle")}
+            description={t("computerUse.settings.addGrantDesc")}
+          >
+            <ComputerUseGrantForm
+              apps={runningApps}
+              disabled={!supported}
+              onGrant={handleGrantBundle}
+            />
+          </SettingsRow>
+        ) : null}
         {grants.length === 0 ? (
           <SettingsRow title={t("computerUse.settings.grantsEmpty")}>
             <span className="cu-settings-muted">—</span>
