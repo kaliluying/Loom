@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as grpc from "@grpc/grpc-js";
 import { FailedPreconditionError, HostServiceError, NotFoundError } from "./errors.js";
-import { canonicalJsonStringify, type JsonRecord, parseStoredJsonObject } from "./json.js";
+import { type JsonRecord, parseStoredJsonObject } from "./json.js";
 import { readOwnField } from "./rpc-fields.js";
 import {
   type DbRow,
@@ -380,7 +380,7 @@ export function renewTurnLease(
 export function formatTurnResultProto(result: JsonRecord): ProtoTurnResult {
   const rawMessages = readOwnField(result, "messages");
   const messagesJson = Array.isArray(rawMessages)
-    ? rawMessages.map((msg) => canonicalJsonStringify(msg))
+    ? rawMessages.map((msg) => JSON.stringify(msg))
     : [];
   const rawUsage = readOwnField(result, "usage");
   const rawNotification = readOwnField(result, "notification");
@@ -396,10 +396,10 @@ export function formatTurnResultProto(result: JsonRecord): ProtoTurnResult {
     status: String(readOwnField(result, "status") ?? ""),
     runtimeGeneration: Number(readOwnField(result, "runtimeGeneration") ?? 0),
     messagesJson,
-    usageJson: rawUsage !== undefined && rawUsage !== null ? canonicalJsonStringify(rawUsage) : "",
+    usageJson: rawUsage !== undefined && rawUsage !== null ? JSON.stringify(rawUsage) : "",
     notificationJson:
       rawNotification !== undefined && rawNotification !== null
-        ? canonicalJsonStringify(rawNotification)
+        ? JSON.stringify(rawNotification)
         : "",
     errorCode: typeof errorCode === "string" ? errorCode : "",
     resultHash: typeof resultHash === "string" ? resultHash : "",

@@ -1,5 +1,5 @@
 import { InvalidArgumentError, NotFoundError } from "./errors.js";
-import { canonicalJsonStringify, clonePlainRecord, parseStrictJson, tryParseJson } from "./json.js";
+import { clonePlainRecord, parseStrictJson, tryParseJson } from "./json.js";
 import { firstTruthyString, isPlainRecord, readOwnField } from "./rpc-fields.js";
 import { readNullableString, readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
 
@@ -39,7 +39,7 @@ function readKvJson(store: NodeHostStore, ns: string, key: string): unknown {
 function writeKvJson(store: NodeHostStore, ns: string, key: string, value: unknown): void {
   store.db
     .prepare("INSERT OR REPLACE INTO kv (ns, key, value_json, updated_at) VALUES (?, ?, ?, ?)")
-    .run(ns, key, canonicalJsonStringify(value), store.nowMs());
+    .run(ns, key, JSON.stringify(value), store.nowMs());
 }
 
 /** Parse configured model binding objects from `providers.models_json`, matching Python `_configured_models`. */
@@ -140,7 +140,7 @@ export function pruneProviderModelCache(
   }
   store.db
     .prepare("UPDATE kv SET value_json = ?, updated_at = ? WHERE ns = ? AND key = ?")
-    .run(canonicalJsonStringify(kept), store.nowMs(), PROVIDER_MODELS_NS, key);
+    .run(JSON.stringify(kept), store.nowMs(), PROVIDER_MODELS_NS, key);
 }
 
 function projectUserModel(providerId: string, model: Record<string, unknown>): ModelCatalogRecord {
@@ -193,7 +193,7 @@ export function listProviderModels(
   providerId = "",
 ): ProtoProviderModelsResponse {
   const models = store.withReadTransaction(() => listProviderModelsLocked(store, providerId));
-  return { modelsJson: canonicalJsonStringify(models), cached: 0 };
+  return { modelsJson: JSON.stringify(models), cached: 0 };
 }
 
 function normalizeDiscoveredModels(
@@ -305,7 +305,7 @@ export function cacheProviderModels(
 
     const models = listProviderModelsLocked(store, input.providerId);
     return {
-      modelsJson: canonicalJsonStringify(models),
+      modelsJson: JSON.stringify(models),
       cached: normalized.length,
     };
   });
