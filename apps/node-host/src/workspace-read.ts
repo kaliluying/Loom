@@ -452,6 +452,7 @@ export const registerWorkspaceReadModule: HostControlModule = (registry: HostCon
         sha256: typeof result.resultHash === "string" ? result.resultHash : "",
         size: 0,
         errorCode: typeof result.errorCode === "string" ? result.errorCode : "",
+        ...(result.artifact ? { artifact: result.artifact as ArtifactMetadata } : {}),
       })).then(toolResult));
   registry.registerTool("Read", (request, _context, rpc = { signal: new AbortController().signal }) =>
     executeRead(context.store, readRequest(request), rpc).then(toolResult));
