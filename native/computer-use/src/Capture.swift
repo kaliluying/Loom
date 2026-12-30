@@ -50,6 +50,12 @@ final class CaptureService {
         CGRequestScreenCaptureAccess()
     }
 
+    private func markCaptureFinished() {
+        lock.lock()
+        inFlight = false
+        lock.unlock()
+    }
+
     func latestMapping(for pid: pid_t) -> ScreenshotMapping? {
         lock.lock()
         defer { lock.unlock() }
@@ -74,12 +80,6 @@ final class CaptureService {
         inFlight = true
         lock.unlock()
 
-        defer {
-            lock.lock()
-            inFlight = false
-            lock.unlock()
-        }
-
         let semaphore = DispatchSemaphore(value: 0)
         var capturedImage: CGImage?
         var resolvedFrame = windowFrame ?? .zero
@@ -87,6 +87,10 @@ final class CaptureService {
 
         captureQueue.async {
             Task {
+                defer {
+                    self.markCaptureFinished()
+                    semaphore.signal()
+                }
                 do {
                     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                     guard let scWindow = content.windows.first(where: { $0.windowID == windowId }) else {
@@ -104,7 +108,6 @@ final class CaptureService {
                 } catch {
                     captureError = error
                 }
-                semaphore.signal()
             }
         }
 

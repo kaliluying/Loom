@@ -405,3 +405,149 @@ test("missing helper binary on macOS returns structured helper_unavailable", asy
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("B1/B2 security regression: pid-only, missing bundleId, and revoke-immediately fail closed", async () => {
+  const dir = makeTempDir();
+  const socketPath = join(dir, "security.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const fake = await createFakeDaemon(socketPath);
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+  });
+
+  try {
+    const session = { id: createSession(store, "sess-cu-sec") };
+
+    // 1. pid-only targeting an ungranted running app (pid 42 -> com.apple.finder) MUST be denied.
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId: session.id,
+          turnId: "t-sec",
+          toolCallId: "tc-pid-ungranted",
+          toolName: "ComputerClick",
+          args: { pid: 42, x: 10, y: 10 },
+          requireBundleGrant: true,
+        }),
+      /grant required for bundle com\.apple\.finder/i,
+    );
+
+    // 2. pid-only targeting an unresolvable pid MUST fail closed.
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId: session.id,
+          turnId: "t-sec",
+          toolCallId: "tc-pid-unknown",
+          toolName: "ComputerClick",
+          args: { pid: 999999, x: 10, y: 10 },
+          requireBundleGrant: true,
+        }),
+      /Unable to verify bundleId for target pid 999999/i,
+    );
+
+    // 3. missing bundleId/pid on computer.act and ComputerAppState MUST fail closed.
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId: session.id,
+          turnId: "t-sec",
+          toolCallId: "tc-missing-bundle",
+          toolName: "ComputerClick",
+          args: { ref: "e1" },
+          requireBundleGrant: true,
+        }),
+      /bundleId is required/i,
+    );
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId: session.id,
+          turnId: "t-sec",
+          toolCallId: "tc-state-missing-bundle",
+          toolName: "ComputerAppState",
+          args: { ref: "e1" },
+        }),
+      /bundleId is required/i,
+    );
+
+    // 4. Grant bundle:<bundleId> -> allow -> revokeGrant by grantId preserves session grant -> revoke all blocks immediately.
+    const sessionGrant = service.grantBundleAccess({
+      sessionId: session.id,
+      bundleId: "com.apple.finder",
+      capability: "computer.act",
+    });
+    const onceGrant = service.grantBundleAccess({
+      sessionId: session.id,
+      bundleId: "com.apple.finder",
+      capability: "computer.act",
+    });
+
+    // Verified pid-only call now succeeds AND forwards resolved bundleId to helper.
+    const allowed = await service.executeComputerUseAction({
+      sessionId: session.id,
+      turnId: "t-sec",
+      toolCallId: "tc-pid-granted",
+      toolName: "ComputerClick",
+      args: { pid: 42, x: 10, y: 10 },
+      requireBundleGrant: true,
+    });
+    assert.equal(allowed.delivered, true);
+    const clickReq = fake.received.find((req) => req.cmd === "click");
+    assert.equal(clickReq?.args?.bundleId, "com.apple.finder");
+
+    // Revoking the ephemeral allow-once grantId leaves sessionGrant intact.
+    assert.equal(
+      service.revokeComputerUseGrant({
+        bundleId: "com.apple.finder",
+        capability: "computer.act",
+        grantId: onceGrant.id,
+      }).revoked,
+      true,
+    );
+    const stillAllowed = await service.executeComputerUseAction({
+      sessionId: session.id,
+      turnId: "t-sec",
+      toolCallId: "tc-still-granted",
+      toolName: "ComputerClick",
+      args: { bundleId: "com.apple.finder", x: 10, y: 10 },
+      requireBundleGrant: true,
+    });
+    assert.equal(stillAllowed.delivered, true);
+    assert.ok(sessionGrant.id);
+
+    // Settings revokeGrant (without grantId) immediately revokes all grants for that bundleId.
+    assert.equal(
+      service.revokeComputerUseGrant({
+        bundleId: "com.apple.finder",
+        capability: "computer.act",
+      }).revoked,
+      true,
+    );
+    await assert.rejects(
+      () =>
+        service.executeComputerUseAction({
+          sessionId: session.id,
+          turnId: "t-sec",
+          toolCallId: "tc-after-revoke",
+          toolName: "ComputerClick",
+          args: { bundleId: "com.apple.finder", x: 10, y: 10 },
+          requireBundleGrant: true,
+        }),
+      /grant required for bundle com\.apple\.finder/i,
+    );
+
+    // Every denied attempt must have written an audit.computer.denied event.
+    const deniedCount = store.queryOne(
+      "SELECT COUNT(*) AS count FROM events WHERE type = 'audit.computer.denied' AND session_id = ?",
+      session.id,
+    );
+    assert.ok(Number(deniedCount?.count ?? 0) >= 5, `expected >= 5 denied audits, got ${deniedCount?.count}`);
+  } finally {
+    await store.close();
+    await fake.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

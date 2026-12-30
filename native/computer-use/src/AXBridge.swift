@@ -91,23 +91,37 @@ enum AXBridge {
     }
 
     static func resolveTargetApp(bundleId: String?, pid: pid_t?) throws -> NSRunningApplication {
-        if let bundleId = bundleId, !bundleId.isEmpty {
-            try ForbiddenTargets.check(bundleId: bundleId)
+        let normalizedBundleId = bundleId?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let hasBundleId = normalizedBundleId.map { !$0.isEmpty } ?? false
+
+        if let expectedBundle = normalizedBundleId, !expectedBundle.isEmpty {
+            try ForbiddenTargets.check(bundleId: expectedBundle)
         }
         if let pid = pid {
             try ForbiddenTargets.check(pid: pid)
             if let app = NSRunningApplication(processIdentifier: pid) {
                 try ForbiddenTargets.check(bundleId: app.bundleIdentifier)
+                if hasBundleId, let expectedBundle = normalizedBundleId {
+                    let actualBundle = app.bundleIdentifier?.lowercased() ?? ""
+                    if actualBundle != expectedBundle {
+                        throw CUError(
+                            .invalidArg,
+                            "pid \(pid) belongs to '\(actualBundle)', which does not match bundleId '\(expectedBundle)'."
+                        )
+                    }
+                }
                 return app
             }
             throw CUError(.appNotFound, "No running application found with pid \(pid).")
         }
-        if let bundleId = bundleId, !bundleId.isEmpty {
-            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first {
+        if let expectedBundle = normalizedBundleId, !expectedBundle.isEmpty {
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: expectedBundle).first {
                 try ForbiddenTargets.check(bundleId: app.bundleIdentifier)
                 return app
             }
-            throw CUError(.appNotFound, "No running application found with bundleId '\(bundleId)'.")
+            throw CUError(.appNotFound, "No running application found with bundleId '\(expectedBundle)'.")
         }
         throw CUError(.invalidArg, "Either bundleId or pid must be provided.")
     }
@@ -122,7 +136,10 @@ enum AXBridge {
         }
     }
 
-    static func primaryWindow(for pid: pid_t) -> (element: AXUIElement?, windowId: CGWindowID?, title: String?, frame: CGRect?) {
+    static func primaryWindow(
+        for pid: pid_t,
+        unminimizeIfNeeded shouldUnminimize: Bool = false
+    ) -> (element: AXUIElement?, windowId: CGWindowID?, title: String?, frame: CGRect?) {
         let appElement = AXUIElementCreateApplication(pid)
         var targetWindow: AXUIElement?
 
@@ -140,7 +157,9 @@ enum AXBridge {
             return (nil, nil, nil, nil)
         }
 
-        unminimizeIfNeeded(window)
+        if shouldUnminimize {
+            unminimizeIfNeeded(window)
+        }
         let title = copyStringAttribute(window, kAXTitleAttribute as CFString)
         let frame = copyFrame(window)
         var windowId = getWindowId(for: window)

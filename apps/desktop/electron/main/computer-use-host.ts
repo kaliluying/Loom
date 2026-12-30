@@ -94,7 +94,7 @@ export async function executeComputerUseTool(
       toolCallId,
       toolName,
       args,
-      requireBundleGrant: false,
+      requireBundleGrant: true,
     });
     return {
       ok: true,

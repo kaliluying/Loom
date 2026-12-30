@@ -205,3 +205,19 @@ test("i18n catalogs define matching English and Chinese Computer Use strings", (
   assert.match(i18nZh, /不抢占当前焦点/);
   assert.match(i18nZh, /电脑控制/);
 });
+
+test("desktop runtime enforces per-bundle grants and never disables requireBundleGrant", async () => {
+  const hostModule = await readFile(
+    new URL("../electron/main/computer-use-host.ts", import.meta.url),
+    "utf8",
+  );
+  const turnModule = await readFile(
+    new URL("../electron/main/host-agent-turn.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(hostModule, /requireBundleGrant:\s*true/);
+  assert.doesNotMatch(hostModule, /requireBundleGrant:\s*false/);
+  assert.match(turnModule, /"computerUse\.grantBundle"/);
+  assert.match(turnModule, /"computerUse\.revokeGrant"/);
+  assert.match(turnModule, /grantId:\s*grant\.id/);
+});

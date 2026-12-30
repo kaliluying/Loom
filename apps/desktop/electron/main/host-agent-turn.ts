@@ -418,7 +418,13 @@ export class HostAgentTurn {
     permissionScope?: "inherit" | "ask" | "accept-edits" | "auto";
   }): Promise<(() => Promise<void>) | undefined> {
     const scope = input.permissionScope ?? "inherit";
-    const grantKey = `${input.sessionId}:${input.toolName}:${scope}`;
+    const isCu = isComputerUseTool(input.toolName);
+    const cuBundleId = isCu && typeof input.args?.bundleId === "string"
+      ? input.args.bundleId.trim().toLowerCase()
+      : "";
+    const grantKey = cuBundleId
+      ? `${input.sessionId}:${input.toolName}:${cuBundleId}:${scope}`
+      : `${input.sessionId}:${input.toolName}:${scope}`;
     if (this.sessionGrants.has(grantKey)) return undefined;
     const isMcp = input.toolName.startsWith("mcp_");
     const isPlugin = input.toolName.startsWith("plugin_");
@@ -476,6 +482,38 @@ export class HostAgentTurn {
                 : isPlugin
                   ? "plugin.call"
                   : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
+    if (isCu) {
+      if (!cuBundleId) {
+        if (decision === "allow-session") this.sessionGrants.add(grantKey);
+        return undefined;
+      }
+      const grant = await this.options.client.executeDesktopRpc<{
+        id: string;
+        bundleId: string;
+        capability: string;
+        grantedAt: number;
+      }>("computerUse.grantBundle", {
+        sessionId: input.sessionId,
+        bundleId: cuBundleId,
+        capability,
+      });
+      if (input.signal.aborted) {
+        await this.options.client.executeDesktopRpc("computerUse.revokeGrant", {
+          bundleId: cuBundleId,
+          capability,
+          grantId: grant.id,
+        });
+        throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+      }
+      if (decision === "allow-session") this.sessionGrants.add(grantKey);
+      return decision === "allow-once" ? async () => {
+        await this.options.client.executeDesktopRpc("computerUse.revokeGrant", {
+          bundleId: cuBundleId,
+          capability,
+          grantId: grant.id,
+        });
+      } : undefined;
+    }
     const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId,
       capability);
     if (input.signal.aborted) {

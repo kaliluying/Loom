@@ -173,6 +173,23 @@ test(
 			assert.equal(upperRes.ok, false);
 			assert.equal(upperRes.error.code, "forbidden_target");
 
+			// 4b. Confused-deputy protection: mismatched (bundleId, pid) must be rejected.
+			const targetApp = appsRes.data.apps.find(
+				(app) =>
+					typeof app.bundleId === "string" &&
+					app.bundleId.length > 0 &&
+					app.pid > 0 &&
+					(app.bundleId.toLowerCase() === "com.apple.finder" ||
+						!app.bundleId.toLowerCase().startsWith("com.apple.")),
+			);
+			assert.ok(targetApp, "Expected at least one non-forbidden running app with bundleId and pid");
+			const mismatchedRes = await sendCommand(socketPath, "get_app_state", {
+				bundleId: "com.example.not-the-same-app",
+				pid: targetApp.pid,
+			});
+			assert.equal(mismatchedRes.ok, false, "Mismatched (bundleId, pid) must be rejected");
+			assert.equal(mismatchedRes.error.code, "invalid_arg");
+
 			// 5. Invalid arguments & unknown commands
 			const missingArg = await sendCommand(socketPath, "launch_app", {});
 			assert.equal(missingArg.ok, false);

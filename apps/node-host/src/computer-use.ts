@@ -279,26 +279,35 @@ export class ComputerUseService {
     };
   }
 
-  revokeComputerUseGrant(input: { bundleId: string; capability?: string }): { revoked: boolean } {
+  revokeComputerUseGrant(input: { bundleId: string; capability?: string; grantId?: string }): { revoked: boolean } {
     const bundleId = normalizeBundleId(input.bundleId);
     if (!bundleId) throw new InvalidArgumentError("bundleId is required");
     const scope = scopeForBundle(bundleId);
     const capability = typeof input.capability === "string" && input.capability.trim()
       ? input.capability.trim()
       : null;
+    const grantId = typeof input.grantId === "string" && input.grantId.trim()
+      ? input.grantId.trim()
+      : null;
     let changes = 0;
     this.store.withImmediateTransaction(() => {
-      const result = capability
+      const result = grantId
         ? this.store.db
             .prepare(
-              "UPDATE capability_grants SET revoked = 1 WHERE project_root = ? AND capability_class = ? AND revoked = 0",
+              "UPDATE capability_grants SET revoked = 1 WHERE id = ? AND project_root = ? AND revoked = 0",
             )
-            .run(scope, capability)
-        : this.store.db
-            .prepare(
-              "UPDATE capability_grants SET revoked = 1 WHERE project_root = ? AND capability_class IN ('computer.observe', 'computer.act', 'computer.system') AND revoked = 0",
-            )
-            .run(scope);
+            .run(grantId, scope)
+        : capability
+          ? this.store.db
+              .prepare(
+                "UPDATE capability_grants SET revoked = 1 WHERE project_root = ? AND capability_class = ? AND revoked = 0",
+              )
+              .run(scope, capability)
+          : this.store.db
+              .prepare(
+                "UPDATE capability_grants SET revoked = 1 WHERE project_root = ? AND capability_class IN ('computer.observe', 'computer.act', 'computer.system') AND revoked = 0",
+              )
+              .run(scope);
       changes = Number(result.changes);
     });
     return { revoked: changes > 0 };
@@ -336,7 +345,63 @@ export class ComputerUseService {
     const cmd: ComputerUseWireCommand = COMPUTER_USE_TOOL_TO_COMMAND[toolName];
     const capability: ComputerUseCapabilityClass = COMPUTER_USE_TOOL_CAPABILITY[toolName];
     const isAct = isComputerUseActTool(toolName);
-    const targetBundleId = normalizeBundleId(args.bundleId);
+    const requiresTargetBundle = isAct || toolName === "ComputerAppState";
+    let targetBundleId = normalizeBundleId(args.bundleId);
+    const numericPid = typeof args.pid === "number" && Number.isInteger(args.pid) && args.pid > 0
+      ? args.pid
+      : null;
+
+    // 0. Resolve pid -> bundleId before policy checks; fail closed if unverified.
+    if (requiresTargetBundle && !targetBundleId && numericPid !== null) {
+      try {
+        const listed = await this.client.send("list_apps", undefined, { timeoutMs: 3_000 });
+        const apps = Array.isArray(listed.apps) ? listed.apps : [];
+        const matched = apps.find(
+          (entry) =>
+            entry &&
+            typeof entry === "object" &&
+            (entry as Record<string, unknown>).pid === numericPid,
+        ) as Record<string, unknown> | undefined;
+        targetBundleId = normalizeBundleId(matched?.bundleId);
+      } catch {
+        targetBundleId = "";
+      }
+      if (!targetBundleId) {
+        writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
+          principal,
+          sessionId,
+          turnId,
+          toolCallId,
+          toolName,
+          capability,
+          pid: numericPid,
+          reason: "unresolved_bundle_id",
+          decision: "denied",
+        });
+        throw new PermissionDeniedError(
+          `Unable to verify bundleId for target pid ${numericPid}`,
+        );
+      }
+    }
+
+    if (requiresTargetBundle && !targetBundleId) {
+      writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
+        principal,
+        sessionId,
+        turnId,
+        toolCallId,
+        toolName,
+        capability,
+        reason: "missing_bundle_id",
+        decision: "denied",
+      });
+      throw new PermissionDeniedError(`bundleId is required for ${toolName}`);
+    }
+
+    const effectiveArgs: Record<string, unknown> =
+      requiresTargetBundle && targetBundleId
+        ? { ...args, bundleId: targetBundleId }
+        : args;
 
     // 1. Host-side hard blocklist (non-bypassable).
     if (targetBundleId) {
@@ -359,7 +424,7 @@ export class ComputerUseService {
     }
 
     // 2. Enforce per-bundleId capability grant for computer.act when required.
-    if (isAct && input.requireBundleGrant !== false && targetBundleId) {
+    if (isAct && input.requireBundleGrant !== false) {
       if (!hasBundleGrant(this.store, sessionId, targetBundleId, "computer.act")) {
         writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
           principal,
@@ -405,7 +470,7 @@ export class ComputerUseService {
 
     let response: Record<string, unknown>;
     try {
-      response = await this.client.send(cmd, args, { signal: combinedSignal });
+      response = await this.client.send(cmd, effectiveArgs, { signal: combinedSignal });
     } catch (error) {
       if (error instanceof ComputerUseClientError && error.code === "forbidden_target") {
         writeAuditEvent(this.store, "audit.computer.denied", sessionId, {
@@ -522,9 +587,11 @@ export const registerComputerUseModule: HostControlModule = (registry, context) 
   registry.registerDesktopMethod("computerUse.revokeGrant", (params) => {
     const bundleId = String(readOwnField(params, "bundleId") ?? "");
     const capability = readOwnField(params, "capability");
+    const grantId = readOwnField(params, "grantId");
     return service.revokeComputerUseGrant({
       bundleId,
       ...(typeof capability === "string" ? { capability } : {}),
+      ...(typeof grantId === "string" ? { grantId } : {}),
     });
   });
   registry.registerDesktopMethod("computerUse.abortActive", (params) => {
