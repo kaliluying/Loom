@@ -1,13 +1,17 @@
-import { spawn } from "node:child_process";
-import { watch, type FSWatcher } from "node:fs";
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 import {
   fuzzyMatchPath,
   selectBestMatches,
   type FsIndexEntry,
   type FsIndexResult,
 } from "@loom/shared";
+import {
+  DEFAULT_GIT_TIMEOUT_MS,
+  DEFAULT_INDEX_TTL_MS,
+  DEFAULT_MAX_GIT_BUFFER_BYTES,
+  createWorkspaceFileIndexCache,
+  gitListFiles,
+  walkWorkspaceEntriesAsync,
+} from "./workspace-file-index-engine.js";
 import { isIgnoredName } from "./workspace-files.js";
 
 /**
@@ -29,61 +33,24 @@ const FS_SEARCH_MAX_RESULTS = 50;
 /** `fuzzyMatchPath` lowercases the query once per entry. */
 const FS_SEARCH_MAX_QUERY = 256;
 const SEARCH_WALK_TIMEOUT_MS = 2000;
-const CACHE_TTL_MS = 15_000;
-const GIT_TIMEOUT_MS = 4000;
-const MAX_GIT_BUFFER = 32 * 1024 * 1024;
 
 /** Shallow-first entries; `complete` is false when a cap or timeout cut them short. */
 type Listing = { entries: FsIndexEntry[]; complete: boolean };
 type CacheSlot = {
-  at: number;
   index: FsIndexResult;
   listing: Listing;
   /** The listing came from the snapshot-sized walk, so a query may deepen it. */
   walked: boolean;
   deeper?: Promise<Listing>;
 };
-const cache = new Map<string, CacheSlot>();
-const watchers = new Map<string, FSWatcher>();
 
-function closeWatcher(root: string): void {
-  const watcher = watchers.get(root);
-  if (!watcher) return;
-  watchers.delete(root);
-  try {
-    watcher.close();
-  } catch {
-    // Ignore close errors during teardown.
-  }
-}
-
-function attachWatcher(root: string): void {
-  if (watchers.has(root)) return;
-  try {
-    const watcher = watch(root, { recursive: true }, () => {
-      cache.delete(root);
-      closeWatcher(root);
-    });
-    watcher.on("error", () => {
-      cache.delete(root);
-      closeWatcher(root);
-    });
-    watcher.unref?.();
-    watchers.set(root, watcher);
-  } catch {
-    // Platforms without recursive fs.watch rely on TTL expiry and explicit invalidation.
-  }
-}
+const indexCache = createWorkspaceFileIndexCache<CacheSlot>({
+  ttlMs: DEFAULT_INDEX_TTL_MS,
+});
 
 /** Drop cached index entries (and active watcher) for a root, or all roots when omitted. */
 export function invalidateWorkspaceFileIndex(root?: string): void {
-  if (root === undefined) {
-    cache.clear();
-    for (const key of [...watchers.keys()]) closeWatcher(key);
-    return;
-  }
-  cache.delete(root);
-  closeWatcher(root);
+  indexCache.invalidate(root);
 }
 
 function hasIgnoredSegment(path: string): boolean {
@@ -91,83 +58,6 @@ function hasIgnoredSegment(path: string): boolean {
     if (isIgnoredName(segment)) return true;
   }
   return false;
-}
-
-/** `git ls-files -co --exclude-standard -z`, null when git is unusable. */
-function gitListFiles(root: string): Promise<string[] | null> {
-  return new Promise((resolve) => {
-    const child = spawn(
-      "git",
-      ["ls-files", "-co", "--exclude-standard", "-z"],
-      { cwd: root, env: process.env },
-    );
-    let out = "";
-    let failed = false;
-    const timer = setTimeout(() => {
-      failed = true;
-      child.kill();
-    }, GIT_TIMEOUT_MS);
-    // A filename's UTF-8 bytes can straddle stdout chunks.
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-      if (out.length > MAX_GIT_BUFFER) {
-        failed = true;
-        child.kill();
-      }
-    });
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolve(null);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (failed || code !== 0) return resolve(null);
-      resolve(out.split("\0").filter((p) => p.length > 0));
-    });
-  });
-}
-
-/** Bounded recursive walk honoring the files-tab ignore set. */
-async function walkFiles(
-  root: string,
-  budget: number,
-  deadline = Number.POSITIVE_INFINITY,
-): Promise<{ files: string[]; dirs: string[]; exhausted: boolean }> {
-  const files: string[] = [];
-  const dirs: string[] = [];
-  let exhausted = false;
-  const queue: string[] = [""];
-  for (let next = 0; next < queue.length; next += 1) {
-    if (Date.now() > deadline) {
-      exhausted = true;
-      break;
-    }
-    const rel = queue[next]!;
-    let dirents;
-    try {
-      dirents = await readdir(join(root, rel), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const dirent of dirents) {
-      if (isIgnoredName(dirent.name)) continue;
-      const childRel = rel ? `${rel}/${dirent.name}` : dirent.name;
-      // Symlinks are skipped: the snapshot must never cycle or leave root.
-      if (dirent.isDirectory()) {
-        dirs.push(childRel);
-        queue.push(childRel);
-      } else if (dirent.isFile()) {
-        files.push(childRel);
-      }
-      if (files.length + dirs.length >= budget) {
-        exhausted = true;
-        queue.length = 0;
-        break;
-      }
-    }
-  }
-  return { files, dirs, exhausted };
 }
 
 function dirsFromFilePaths(files: string[]): string[] {
@@ -207,12 +97,21 @@ function toListing(files: string[], dirs: string[], complete: boolean): Listing 
 }
 
 async function walkListing(root: string, budget: number, deadline?: number): Promise<Listing> {
-  const walked = await walkFiles(root, budget, deadline);
+  const walked = await walkWorkspaceEntriesAsync({
+    root,
+    budget,
+    deadline,
+    onDirectory: (name) => !isIgnoredName(name),
+    onFile: (name) => !isIgnoredName(name),
+  });
   return toListing(walked.files, walked.dirs, !walked.exhausted);
 }
 
 async function buildSlot(root: string): Promise<CacheSlot> {
-  const viaGit = await gitListFiles(root);
+  const viaGit = await gitListFiles(root, {
+    timeoutMs: DEFAULT_GIT_TIMEOUT_MS,
+    maxBufferBytes: DEFAULT_MAX_GIT_BUFFER_BYTES,
+  });
   let listing: Listing;
   if (viaGit) {
     // -o lists untracked-but-not-ignored files; repos without a .gitignore
@@ -227,35 +126,11 @@ async function buildSlot(root: string): Promise<CacheSlot> {
     entries.length > FS_INDEX_MAX_ENTRIES
       ? { entries: entries.slice(0, FS_INDEX_MAX_ENTRIES), truncated: true }
       : { entries, truncated: !complete };
-  return { at: Date.now(), index, listing, walked: !viaGit };
+  return { index, listing, walked: !viaGit };
 }
 
-/** TTL-cached workspace listing; concurrent calls share one build. */
-const pending = new Map<string, Promise<CacheSlot>>();
-
 function slotFor(root: string): Promise<CacheSlot> {
-  const cached = cache.get(root);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return Promise.resolve(cached);
-  const inFlight = pending.get(root);
-  if (inFlight) return inFlight;
-  const build = buildSlot(root)
-    .then((slot) => {
-      cache.set(root, slot);
-      attachWatcher(root);
-      // A large tree's listing is held for the TTL only, not until the next build.
-      setTimeout(() => {
-        if (cache.get(root) === slot) {
-          cache.delete(root);
-          closeWatcher(root);
-        }
-      }, CACHE_TTL_MS).unref();
-      return slot;
-    })
-    .finally(() => {
-      pending.delete(root);
-    });
-  pending.set(root, build);
-  return build;
+  return indexCache.getOrBuild(root, root, () => buildSlot(root));
 }
 
 export async function getWorkspaceFileIndex(root: string): Promise<FsIndexResult> {

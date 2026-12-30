@@ -368,6 +368,9 @@ importers:
       '@loom/host-protocol':
         specifier: workspace:*
         version: link:../../packages/host-protocol
+      '@loom/host-runtime':
+        specifier: workspace:*
+        version: link:../../packages/host-runtime
       '@loom/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk

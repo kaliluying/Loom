@@ -11,10 +11,10 @@ import { visionFromModelConfig } from "./model-capabilities.js";
 import { hydrateAttachmentHistory } from "./attachment-history.js";
 import { classifyAgentError } from "./agent-errors.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
-import {
+import type {
   DesktopAgentRuntime,
-  type PluginToolDef,
-  type RuntimeProviderConfig,
+  PluginToolDef,
+  RuntimeProviderConfig,
 } from "./runtime.js";
 import type { ParentMessage } from "./parent-host-proxy.js";
 import type { RuntimePrompt, RuntimePromptAttachment } from "./runtime-prompt.js";
@@ -58,6 +58,13 @@ import type {
 } from "@loom/shared";
 
 type RuntimeMap = Map<string, DesktopAgentRuntime>;
+
+type RuntimeModule = typeof import("./runtime.js");
+let runtimeModulePromise: Promise<RuntimeModule> | undefined;
+
+function getRuntimeModule(): Promise<RuntimeModule> {
+  return (runtimeModulePromise ??= import("./runtime.js"));
+}
 
 type NativePiServiceFactory = typeof import("./native-pi-session.js")["nativePiService"];
 let nativePiServicePromise: Promise<ReturnType<NativePiServiceFactory>> | undefined;
@@ -355,7 +362,8 @@ async function runtimeFor(
       history = history.slice(0, -1);
     }
   }
-  const runtime = new DesktopAgentRuntime({
+  const { DesktopAgentRuntime: RuntimeClass } = await getRuntimeModule();
+  const runtime = new RuntimeClass({
     host: hostProxy,
     sessionId,
     mode,
