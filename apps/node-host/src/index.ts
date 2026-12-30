@@ -413,6 +413,27 @@ export {
 } from "./cli-output-distiller.js";
 export { registerWorkspaceReadModule, MAX_READ_BYTES } from "./workspace-read.js";
 export { registerCapabilityDocumentsModule } from "./capability-registration.js";
+export {
+  ComputerUseService,
+  getComputerUseService,
+  registerComputerUseModule,
+  type ComputerUseServiceOptions,
+} from "./computer-use.js";
+export {
+  ComputerUseClient,
+  ComputerUseClientError,
+  deriveComputerUseSocketPath,
+  resolveComputerUseHelperPath,
+  type ComputerUseClientOptions,
+  type ComputerUseWireError,
+  type ComputerUseWireResponse,
+} from "./computer-use-client.js";
+export {
+  FORBIDDEN_COMPUTER_USE_BUNDLES,
+  assertAllowedComputerTarget,
+  getForbiddenTargetSummary,
+  isForbiddenComputerTarget,
+} from "./computer-use-forbidden.js";
 export { admitPluginTool, registerPluginAdmissionModule, type ProtoPluginToolAdmission } from "./plugin-admission.js";
 export {
   LOOM_RG_PATH_ENV,

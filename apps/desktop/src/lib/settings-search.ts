@@ -15,6 +15,7 @@ export type SettingsTabId =
   | "mcp"
   | "subagents"
   | "projects"
+  | "computerUse"
   | "about";
 
 export type SettingsNavGroupId =
@@ -253,6 +254,19 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "project.archive",
       "project.restore",
       "project.delete",
+    ],
+  },
+  {
+    id: "computerUse",
+    labelKey: "settings.nav.computerUse",
+    titleKey: "settings.computerUse",
+    group: "system",
+    keywordKeys: [
+      "computerUse.settings.diagnosticsTitle",
+      "computerUse.settings.accessibility",
+      "computerUse.settings.screenRecording",
+      "computerUse.settings.grantsTitle",
+      "computerUse.settings.forbiddenTitle",
     ],
   },
   {

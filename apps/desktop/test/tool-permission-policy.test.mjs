@@ -43,3 +43,15 @@ test("the effective mode follows chip, column, global default, then ask", () => 
   assert.equal(resolvePermissionMode({ sessionMetaPermissionMode: "inherit", globalDefault: "auto" }), "auto");
   assert.equal(resolvePermissionMode({ sessionMetaPermissionMode: "", sessionPermissionMode: null }), "ask");
 });
+
+test("Computer Use observe tools are low-risk and ComputerGrant never auto-allows", () => {
+  for (const mode of ["ask", "accept-edits", "auto", "inherit", ""]) {
+    for (const tool of ["ComputerPermissions", "ComputerListApps", "ComputerAppState"]) {
+      assert.equal(autoAllowsTool(tool, mode), true, `${tool} under ${mode}`);
+    }
+    assert.equal(autoAllowsTool("ComputerGrant", mode), false, `ComputerGrant must prompt under ${mode}`);
+  }
+  assert.equal(autoAllowsTool("ComputerClick", "ask"), false);
+  assert.equal(autoAllowsTool("ComputerClick", "accept-edits"), false);
+  assert.equal(autoAllowsTool("ComputerClick", "auto"), true);
+});

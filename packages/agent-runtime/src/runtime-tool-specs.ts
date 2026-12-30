@@ -24,6 +24,7 @@ import {
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
 import { SKILL_TOOL_NAME } from "./plugin-skills-prompt.js";
 import { scheduledToolDescriptions, scheduledToolParameters } from "./scheduled-tools.js";
+import { computerUseToolDescriptions, computerUseToolParameters } from "./computer-use-tools.js";
 import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
 import {
   MAX_ACCEPTED_COMMAND_TIMEOUT,
@@ -77,6 +78,7 @@ export function buildRuntimeToolDefinitions(host: RuntimeToolSpecsHost): AgentTo
   const describe = (toolName: string): string => {
     if (toolName === "GenerateImages") return imageGenerationDescription;
     if (scheduledToolDescriptions[toolName]) return scheduledToolDescriptions[toolName];
+    if (computerUseToolDescriptions[toolName]) return computerUseToolDescriptions[toolName];
     switch (toolName) {
       case "BrowserPreview":
         return "Open an HTML file in loom's built-in browser panel. `path` may be relative to a project folder or this session's scratch directory, or an absolute path inside those roots. No project is required for scratch previews. The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
@@ -146,6 +148,7 @@ export function buildRuntimeToolDefinitions(host: RuntimeToolSpecsHost): AgentTo
   const parameters: Record<string, Parameters<typeof Type.Object>[0]> = {
     GenerateImages: imageGenerationParameters,
     TodoWrite: todoWriteParameters,
+    ...computerUseToolParameters,
     Read: {
       path: pathParam(
         "Existing regular file only, never a directory; workspace-relative or explicitly approved.",
@@ -347,7 +350,13 @@ export function buildRuntimeToolDefinitions(host: RuntimeToolSpecsHost): AgentTo
         ]
       : ["Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "BrowserPreview", "Bash", "Write", "Edit"];
   if (host.mode === "agent") {
-    tools.push("PluginScaffold", "PluginPack", "GenerateImages", ...Object.keys(scheduledToolParameters));
+    tools.push(
+      "PluginScaffold",
+      "PluginPack",
+      "GenerateImages",
+      ...Object.keys(scheduledToolParameters),
+      ...Object.keys(computerUseToolParameters),
+    );
   }
   const builtins = tools.map(exec);
   for (const tool of builtins) host.builtinTools.add(tool);

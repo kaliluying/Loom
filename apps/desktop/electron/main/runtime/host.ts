@@ -110,6 +110,10 @@ export function createHostRuntime({
       sendToRenderer(IPC.event.backgroundTasksChanged, params);
       return;
     }
+    if (method === IPC.event.computerUseActivity || method === "computerUse.activity") {
+      sendToRenderer(IPC.event.computerUseActivity, params);
+      return;
+    }
     if (method === "permissions.request") {
       const permission = params as {
         requestId: string;
@@ -434,6 +438,7 @@ export function createHostRuntime({
         emit: emitAgentEvent,
         onTurnStarted: onLocalTurnStarted,
         onTurnEnded: onLocalTurnEnded,
+        onComputerUseActivity: (event) => sendToRenderer(IPC.event.computerUseActivity, event),
         onStderr: (text) => logger.child("host", `[local-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};

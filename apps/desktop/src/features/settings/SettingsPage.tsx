@@ -27,6 +27,7 @@ import {
   IconFileText,
   IconInfo,
   IconKeyboard,
+  IconMonitor,
   IconPalette,
   IconSearch,
   IconServer,
@@ -51,6 +52,7 @@ import { ProjectsPage } from "../../pages/ProjectsPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
+import { ComputerUseSettingsPanel } from "../../components/settings/ComputerUseSettingsPanel";
 
 import {
   CommandShellRow,
@@ -240,6 +242,7 @@ export function SettingsPage() {
       mcp: <IconServer size={14} />,
       subagents: <IconBot size={14} />,
       projects: <IconArchive size={14} />,
+      computerUse: <IconMonitor size={14} />,
       about: <IconInfo size={14} />,
     };
     return navEntries.map((entry) => ({
@@ -668,6 +671,7 @@ export function SettingsPage() {
 
           {tab === "projects" && <ProjectsPage />}
 
+          {tab === "computerUse" && <ComputerUseSettingsPanel />}
 
           {tab === "about" && (
             <div className="settings-stack">

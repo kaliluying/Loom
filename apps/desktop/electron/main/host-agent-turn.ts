@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyMessageUpdate } from "@loom/shared";
+import { applyMessageUpdate, COMPUTER_USE_TOOL_CAPABILITY, isComputerUseObserveTool, isComputerUseTool, type ComputerUseActivityEvent } from "@loom/shared";
 import type {
   AgentEventEnvelope, AgentPromptRequest, AgentStatus, PendingInteractiveRequests,
   SessionDetail, SessionSummary, ToolPermissionRequest, UiMessage,
@@ -78,6 +78,7 @@ export type HostAgentTurnOptions = {
   emit: (event: AgentEventEnvelope) => void;
   onTurnStarted?: (sessionId: string, turnId: string) => void;
   onTurnEnded?: (sessionId: string, turnId: string) => void;
+  onComputerUseActivity?: (event: ComputerUseActivityEvent) => void;
   onStderr?: (text: string) => void;
   browserHost?: LocalHostAgentOptions["browserHost"];
   userMcp?: LocalHostAgentOptions["userMcp"];
@@ -131,6 +132,7 @@ export class HostAgentTurn {
       pluginActiveInProject: options.pluginActiveInProject,
       extensionBridge: options.extensionBridge,
       vendorOAuth: options.vendorOAuth,
+      onComputerUseActivity: options.onComputerUseActivity,
       sessionLaunchParams: options.sessionLaunchParams,
       onEvent: (event) => this.onEvent(event),
       beforeTool: (input) => this.confirmTool(input),
@@ -165,6 +167,10 @@ export class HostAgentTurn {
   async listSessions(): Promise<{ sessions: SessionSummary[] }> {
     const { sessions } = await this.options.client.listSessions();
     return { sessions: sessions.map(sessionSummary) };
+  }
+
+  getClient(): LocalHostClient {
+    return this.options.client;
   }
 
   async readArtifact(input: { sessionId: string; artifactId: string; offset: number; length: number }) {
@@ -412,14 +418,20 @@ export class HostAgentTurn {
     permissionScope?: "inherit" | "ask" | "accept-edits" | "auto";
   }): Promise<(() => Promise<void>) | undefined> {
     const scope = input.permissionScope ?? "inherit";
-    const grantKey = `${input.sessionId}:${input.toolName}:${scope}`;
+    const isCu = isComputerUseTool(input.toolName);
+    const cuBundleId = isCu && typeof input.args?.bundleId === "string"
+      ? input.args.bundleId.trim().toLowerCase()
+      : "";
+    const grantKey = cuBundleId
+      ? `${input.sessionId}:${input.toolName}:${cuBundleId}:${scope}`
+      : `${input.sessionId}:${input.toolName}:${scope}`;
     if (this.sessionGrants.has(grantKey)) return undefined;
     const isMcp = input.toolName.startsWith("mcp_");
     const isPlugin = input.toolName.startsWith("plugin_");
     const request: ToolPermissionRequest = {
       requestId: randomUUID(), sessionId: input.sessionId, toolCallId: input.toolCallId,
       toolName: input.toolName, argsPreview: input.args,
-      risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch"
+      risk: input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch" || isComputerUseObserveTool(input.toolName)
         ? "low"
         : isMcp || isPlugin
           ? "medium"
@@ -457,17 +469,51 @@ export class HostAgentTurn {
     const session = await this.options.client.getSession(input.sessionId);
     const capability = input.toolName === "Read" || input.toolName === "Glob" || input.toolName === "Grep" || input.toolName === "RepoMap" || input.toolName === "SymbolSearch"
       ? "read"
-      : input.toolName === "Write"
-        ? "write"
-        : input.toolName === "Edit"
-          ? "edit"
-          : input.toolName === "Bash"
-            ? "shell"
-            : isMcp
-              ? "mcp.call"
-              : isPlugin
-                ? "plugin.call"
-                : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
+      : isComputerUseTool(input.toolName)
+        ? COMPUTER_USE_TOOL_CAPABILITY[input.toolName]
+        : input.toolName === "Write"
+          ? "write"
+          : input.toolName === "Edit"
+            ? "edit"
+            : input.toolName === "Bash"
+              ? "shell"
+              : isMcp
+                ? "mcp.call"
+                : isPlugin
+                  ? "plugin.call"
+                  : (input.args?.action === "navigate" ? "browser.open" : "browser.inspect");
+    if (isCu) {
+      if (!cuBundleId) {
+        if (decision === "allow-session") this.sessionGrants.add(grantKey);
+        return undefined;
+      }
+      const grant = await this.options.client.executeDesktopRpc<{
+        id: string;
+        bundleId: string;
+        capability: string;
+        grantedAt: number;
+      }>("computerUse.grantBundle", {
+        sessionId: input.sessionId,
+        bundleId: cuBundleId,
+        capability,
+      });
+      if (input.signal.aborted) {
+        await this.options.client.executeDesktopRpc("computerUse.revokeGrant", {
+          bundleId: cuBundleId,
+          capability,
+          grantId: grant.id,
+        });
+        throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+      }
+      if (decision === "allow-session") this.sessionGrants.add(grantKey);
+      return decision === "allow-once" ? async () => {
+        await this.options.client.executeDesktopRpc("computerUse.revokeGrant", {
+          bundleId: cuBundleId,
+          capability,
+          grantId: grant.id,
+        });
+      } : undefined;
+    }
     const grant = await this.options.client.grantCapability(input.sessionId, session.projectRoot, request.requestId,
       capability);
     if (input.signal.aborted) {

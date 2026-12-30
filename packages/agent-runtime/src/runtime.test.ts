@@ -3069,6 +3069,9 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Grep",
       "RepoMap",
       "SymbolSearch",
+      "ComputerPermissions",
+      "ComputerListApps",
+      "ComputerAppState",
       "asktool",
       "Skill",
       "EnterPlanMode",
@@ -8920,7 +8923,7 @@ describe("DesktopAgentRuntime subagents", () => {
 
     expect(catalog.get("Task").executionMode).toBe("parallel");
     for (const [name, tool] of catalog) {
-      if (["Task", "Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "Edit", "Write", "Bash"].includes(name)) {
+      if (["Task", "Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "ComputerPermissions", "ComputerListApps", "ComputerAppState", "Edit", "Write", "Bash"].includes(name)) {
         expect(tool.executionMode).toBe("parallel");
         continue;
       }
