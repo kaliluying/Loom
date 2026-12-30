@@ -42,7 +42,7 @@ export type IndexedWorkspaceFile = {
   full: string;
   /** Precomputed modification time in milliseconds (Schwartzian sort key). */
   mtimeMs: number;
-  /** File byte size captured from the same lstat call (zero extra syscalls). */
+  /** File byte size captured from the same lstat call (zero extra syscalls; reused by repo-map cache). */
   size: number;
 };
 

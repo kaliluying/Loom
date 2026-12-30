@@ -3067,6 +3067,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Write",
       "Glob",
       "Grep",
+      "RepoMap",
+      "SymbolSearch",
       "asktool",
       "Skill",
       "EnterPlanMode",
@@ -3077,6 +3079,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     ]);
     expect((runtime as any).deferredToolNames.has("Glob")).toBe(false);
     expect((runtime as any).deferredToolNames.has("Grep")).toBe(false);
+    expect((runtime as any).deferredToolNames.has("RepoMap")).toBe(false);
+    expect((runtime as any).deferredToolNames.has("SymbolSearch")).toBe(false);
     expect(names).not.toContain("A2A");
     expect(names).not.toContain("Peer");
     expect(names).not.toContain("BrowserPreview");
@@ -8915,7 +8919,7 @@ describe("DesktopAgentRuntime subagents", () => {
 
     expect(catalog.get("Task").executionMode).toBe("parallel");
     for (const [name, tool] of catalog) {
-      if (["Task", "Read", "Glob", "Grep", "Edit", "Write", "Bash"].includes(name)) {
+      if (["Task", "Read", "Glob", "Grep", "RepoMap", "SymbolSearch", "Edit", "Write", "Bash"].includes(name)) {
         expect(tool.executionMode).toBe("parallel");
         continue;
       }

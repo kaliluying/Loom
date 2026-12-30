@@ -577,7 +577,7 @@ export class LocalHostAgent {
           const active = this.activeTurns.get(input.sessionId);
           const isMcp = toolName.startsWith("mcp_");
           const isPlugin = toolName.startsWith("plugin_");
-          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp && !isPlugin) {
+          if (toolName !== "Read" && toolName !== "Glob" && toolName !== "Grep" && toolName !== "RepoMap" && toolName !== "SymbolSearch" && toolName !== "Write" && toolName !== "Edit" && toolName !== "Bash" && toolName !== "Browser" && !isMcp && !isPlugin) {
             return {
               ok: false,
               denied: true,
@@ -953,7 +953,7 @@ export class LocalHostAgent {
           }
           const path = (args as { path?: unknown }).path;
           const filePath = typeof path === "string" ? path : "";
-          const searchTool = toolName === "Glob" || toolName === "Grep";
+          const searchTool = toolName === "Glob" || toolName === "Grep" || toolName === "RepoMap" || toolName === "SymbolSearch";
           const isShell = toolName === "Bash";
           const command = (args as { command?: unknown }).command;
           const maxBytes = (args as { maxBytes?: unknown }).maxBytes;
@@ -993,10 +993,8 @@ export class LocalHostAgent {
             if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
             const result = await active.withToolLease(task ?? active.admission, signal, () => toolName === "Bash"
               ? this.options.client.executeBash(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
-              : toolName === "Glob"
-                ? this.options.client.executeGlob(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
-                : toolName === "Grep"
-                  ? this.options.client.executeGrep(input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
+              : toolName === "Glob" || toolName === "Grep" || toolName === "RepoMap" || toolName === "SymbolSearch"
+                ? this.options.client.executeSearchTool(toolName, input.sessionId, toolCallId, args as Record<string, unknown>, toolCallId, task ?? active.admission, signal)
                   : toolName === "Write"
                 ? this.options.client.executeWrite(input.sessionId, toolCallId, filePath, writeContent as string,
                   toolCallId, active.admission)
@@ -1071,6 +1069,8 @@ export class LocalHostAgent {
             { name: "Read", description: "Read a bounded text file in the session workspace." },
             { name: "Glob", description: "Find workspace files using a bounded glob pattern." },
             { name: "Grep", description: "Search workspace text using a bounded regular expression." },
+            { name: "RepoMap", description: "Generate a bounded repository map with ranked exported symbols." },
+            { name: "SymbolSearch", description: "Search exact symbol definitions across the workspace index." },
             { name: "Write", description: "Write one workspace file after explicit permission." },
             { name: "Edit", description: "Apply a guarded line-anchored edit after explicit permission." },
             { name: "Bash", description: "Run a bounded shell command in the session workspace after explicit permission." },
