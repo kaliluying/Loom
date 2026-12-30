@@ -26,6 +26,7 @@
     "@grpc/grpc-js": "^1.14.0",
     "@grpc/proto-loader": "^0.8.0",
     "@loom/agent-runtime": "workspace:*",
+    "@loom/host-protocol": "workspace:*",
     "@loom/plugin-sdk": "workspace:*",
     "@loom/shared": "workspace:*",
     "unzipper": "^0.12.5"
