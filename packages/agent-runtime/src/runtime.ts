@@ -53,7 +53,6 @@ import {
   type DelegationModels,
 } from "./delegation-models.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
-import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
 import {
@@ -204,11 +203,11 @@ import {
   isAskToolQuestionWithinLimit,
   isToolsOutputParams,
   MAX_ASK_TOOL_QUESTION_CHARS,
-  MAX_SUBAGENT_CONCURRENCY,
   normalizeAskToolOption,
   normalizeSubagentName,
   proposalKindForMode,
   resolveSubagentToolNames,
+  subagentCanMutate,
   splitInlineContent,
   subagentModelKey,
   subagentToolsLabel,
@@ -790,7 +789,7 @@ export class DesktopAgentRuntime {
   /** Set by `abort` / `dispose` so a finishing delegate cannot restart the parent. */
   private runCancelled = false;
   /** Serializes same-path mutations across the parent and its delegates. */
-  private writeLocks = new PathMutex();
+  private writeLocks = new PathMutex({ canonicalize: true });
   /** Complete tool registry; only the active subset is sent to the provider. */
   private toolCatalog = new Map<string, AgentTool>();
   /** Tools intentionally omitted from the initial provider request. */
@@ -1901,6 +1900,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       get baseProjectInstructions() { return runtime.baseProjectInstructions; },
       get projectInstructions() { return runtime.projectInstructions; },
       set projectInstructions(v) { runtime.projectInstructions = v; },
+      isTaskReadOnly: (agentName) => { const def = runtime.subagents.find((s) => s.name === normalizeSubagentName(agentName)); return Boolean(def && !subagentCanMutate(def, resolveSubagentToolNames(def, [...runtime.toolCatalog.keys()]))); },
       get toolCatalog() { return runtime.toolCatalog; },
       set toolCatalog(v) { runtime.toolCatalog = v; },
       get deferredToolNames() { return runtime.deferredToolNames; },

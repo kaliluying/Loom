@@ -48,8 +48,24 @@ import {
   composeSubagentSystemPrompt,
   type SubagentRunResult,
 } from "./subagent.js";
+import { AdaptiveSubagentPool, isRateLimitSignal } from "./subagent-concurrency-pool.js";
 import { clampThinkingLevel } from "./thinking-level.js";
 import { PATH_MUTATING_TOOLS } from "./tool-catalog.js";
+
+const defaultPools = new WeakMap<DelegationRegistry, AdaptiveSubagentPool>();
+
+function poolForHost(host: DelegationToolsBuilderHost): AdaptiveSubagentPool {
+  if (host.subagentPool) return host.subagentPool;
+  let pool = defaultPools.get(host.delegations);
+  if (!pool) {
+    pool = new AdaptiveSubagentPool({
+      initialConcurrency: MAX_SUBAGENT_CONCURRENCY,
+      maxConcurrency: MAX_SUBAGENT_CONCURRENCY,
+    });
+    defaultPools.set(host.delegations, pool);
+  }
+  return pool;
+}
 
 /**
  * `Task`: delegate one bounded piece of work to a subagent (ADR 0062).
@@ -252,11 +268,20 @@ export function buildSubagentTaskTool(
           return subagentToolError(host, toolCallId, current.message);
         }
       }
-      if (host.delegations.running().length >= MAX_SUBAGENT_CONCURRENCY) {
+      const runningCount = host.delegations.running().length;
+      const pool = poolForHost(host);
+      const admission = pool.canAdmit(runningCount);
+      if (!admission.allowed) {
+        const reasonSuffix =
+          admission.reason === "rate_limit"
+            ? ` (provider rate-limit backoff active${admission.retryAfterMs ? `, retry in ~${Math.ceil(admission.retryAfterMs / 1000)}s` : ""})`
+            : admission.reason === "memory_pressure"
+              ? " (throttled due to host memory pressure)"
+              : "";
         return subagentToolError(
           host,
           toolCallId,
-          `${MAX_SUBAGENT_CONCURRENCY} subagents are already running for this session. Wait for some with TaskWait or stop them with TaskStop before delegating more.`,
+          `${admission.limit} subagents are already running for this session${reasonSuffix}. Wait for some with TaskWait or stop them with TaskStop before delegating more.`,
         );
       }
       if (resumedProvider) provider = resumedProvider;
@@ -515,8 +540,14 @@ export function buildSubagentTaskTool(
         runPromise = Promise.reject(error);
       }
       void runPromise
-        .then((result) => host.finishDelegation(record, result))
+        .then((result) => {
+          if (result.status === "completed") pool.recordSuccess();
+          else if (isRateLimitSignal(result.error)) pool.recordRateLimit();
+          return host.finishDelegation(record, result);
+        })
         .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "unknown error";
+          if (isRateLimitSignal({ message })) pool.recordRateLimit();
           void host.finishDelegation(record, {
             agentName: definition.name,
             modelId: provider.modelId,
@@ -527,7 +558,7 @@ export function buildSubagentTaskTool(
             toolCalls: 0,
             error: {
               code: "UNEXPECTED_DELEGATION_REJECTION",
-              message: error instanceof Error ? error.message : "unknown error",
+              message,
             },
           });
         });

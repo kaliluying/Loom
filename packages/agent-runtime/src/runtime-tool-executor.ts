@@ -554,7 +554,7 @@ export function createBuiltinToolExecutor(
           : normalizeToolParams(toolName, rawParams);
         if (prepared) host.preparedPathToolArgs.delete(rawParams as object);
         requireAliasedParams(toolName, params);
-        if (READ_ONLY_CORE_TOOLS.has(toolName)) {
+        if (READ_ONLY_CORE_TOOLS.has(toolName) && host.delegations.running().some((record) => record.writable)) {
           await host.waitForBatchWritableDelegations(toolCallId, signal);
         }
         // Direct/internal invocations retain preflight. pi invocations have

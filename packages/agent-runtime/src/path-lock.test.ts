@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeLockPath, PathMutex } from "./path-lock.js";
+import { normalizeLockPath, PathMutex, resolveCanonicalLockPath } from "./path-lock.js";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -244,5 +247,122 @@ describe("PathMutex", () => {
       "r4:end",
     ]);
     expect(mutex.busy).toBe(false);
+  });
+
+  it("serializes parent-child overlapping paths while allowing concurrent reads", async () => {
+    const mutex = new PathMutex();
+    const order: string[] = [];
+    const dirWriteGate = deferred();
+    const childReadGate = deferred();
+    const siblingWriteGate = deferred();
+
+    const dirWrite = mutex.run("src", async () => {
+      order.push("dirWrite:start");
+      await dirWriteGate.promise;
+      order.push("dirWrite:end");
+    });
+    const childRead = mutex.read("src/nested/a.ts", async () => {
+      order.push("childRead:start");
+      await childReadGate.promise;
+      order.push("childRead:end");
+    });
+    const childRead2 = mutex.read("src/nested/b.ts", async () => {
+      order.push("childRead2:start");
+      order.push("childRead2:end");
+    });
+    const siblingWrite = mutex.run("docs/readme.md", async () => {
+      order.push("siblingWrite:start");
+      await siblingWriteGate.promise;
+      order.push("siblingWrite:end");
+    });
+
+    // Disjoint sibling runs immediately; child reads wait on ancestor dirWrite.
+    expect(order).toEqual(["dirWrite:start", "siblingWrite:start"]);
+    siblingWriteGate.resolve();
+    await siblingWrite;
+
+    dirWriteGate.resolve();
+    await dirWrite;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual([
+      "dirWrite:start",
+      "siblingWrite:start",
+      "siblingWrite:end",
+      "dirWrite:end",
+      "childRead:start",
+      "childRead2:start",
+      "childRead2:end",
+    ]);
+    childReadGate.resolve();
+    await Promise.all([childRead, childRead2]);
+    expect(mutex.busy).toBe(false);
+  });
+
+  it("blocks parent write while a descendant read or write is held", async () => {
+    const mutex = new PathMutex();
+    const order: string[] = [];
+    const childGate = deferred();
+
+    const childRead = mutex.read("src/sub/file.ts", async () => {
+      order.push("childRead:start");
+      await childGate.promise;
+      order.push("childRead:end");
+    });
+    const parentWrite = mutex.run("src", async () => {
+      order.push("parentWrite:start");
+      order.push("parentWrite:end");
+    });
+    const unrelatedDirWrite = mutex.run("src2", async () => {
+      order.push("src2:start");
+      order.push("src2:end");
+    });
+
+    // "src" must NOT falsely match "src2"!
+    expect(order).toEqual(["childRead:start", "src2:start", "src2:end"]);
+    childGate.resolve();
+    await Promise.all([childRead, parentWrite, unrelatedDirWrite]);
+    expect(order).toEqual([
+      "childRead:start",
+      "src2:start",
+      "src2:end",
+      "childRead:end",
+      "parentWrite:start",
+      "parentWrite:end",
+    ]);
+    expect(mutex.busy).toBe(false);
+  });
+
+  it("canonicalizes symlink targets so aliased paths serialize", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loom-path-lock-"));
+    try {
+      const target = join(root, "real.txt");
+      const alias = join(root, "link.txt");
+      writeFileSync(target, "hello");
+      symlinkSync(target, alias);
+
+      expect(resolveCanonicalLockPath(alias)).toBe(resolveCanonicalLockPath(target));
+      expect(resolveCanonicalLockPath(`wt1\0${alias}`)).toBe(
+        resolveCanonicalLockPath(`wt1\0${target}`),
+      );
+
+      const mutex = new PathMutex({ canonicalize: true });
+      const gate = deferred();
+      let secondStarted = false;
+
+      const write = mutex.run(target, async () => {
+        await gate.promise;
+      });
+      const readViaAlias = mutex.read(alias, async () => {
+        secondStarted = true;
+      });
+
+      expect(secondStarted).toBe(false);
+      gate.resolve();
+      await Promise.all([write, readViaAlias]);
+      expect(secondStarted).toBe(true);
+      expect(mutex.busy).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -42,7 +42,7 @@ describe("delegate execution policy", () => {
     }] });
     expect(run.agent.state.tools[0].executionMode).toBe("sequential");
   });
-  it("fails closed for mutations and unknown tools even when supplied a parallel hint", () => {
+  it("allows DAG-eligible core tools and fails closed for unknown tools even when supplied a parallel hint", () => {
     const { run } = createRun({ tools: ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "plugin_unknown"].map((name) => ({
       name, label: name, description: name, parameters: Type.Object({}),
       executionMode: "parallel", execute: async () => ({ content: [], details: {} }),
@@ -50,7 +50,7 @@ describe("delegate execution policy", () => {
     expect(run.agent.toolExecution).toBe("parallel");
     expect(run.agent.state.tools.map((tool: any) => [tool.name, tool.executionMode])).toEqual([
       ["Read", "parallel"], ["Glob", "parallel"], ["Grep", "parallel"],
-      ["Write", "sequential"], ["Edit", "sequential"], ["Bash", "sequential"], ["plugin_unknown", "sequential"],
+      ["Write", "parallel"], ["Edit", "parallel"], ["Bash", "parallel"], ["plugin_unknown", "sequential"],
     ]);
     run.setSystemPrompt("child-only path rules");
     expect(run.agent.state.systemPrompt).toBe("child-only path rules");
