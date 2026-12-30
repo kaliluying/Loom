@@ -266,17 +266,41 @@ export class ComputerUseService {
 
   async requestComputerUseGrant(): Promise<ComputerUseGrantResult> {
     if (!this.client.isSupported()) {
-      throw new ComputerUseClientError(
-        "unsupported_platform",
-        `Computer Use is not supported on ${process.platform}`,
-      );
+      return {
+        prompted: false,
+        accessibility: false,
+        screenRecording: false,
+        error: `Computer Use is not supported on ${process.platform}`,
+      };
     }
-    const result = await this.client.send("grant");
-    return {
-      prompted: result.prompted === true,
-      accessibility: result.accessibility === true,
-      screenRecording: result.screenRecording === true,
-    };
+    const helperAvailable =
+      this.client.getHelperPath() !== null || this.client.getSocketPath() !== null;
+    if (!helperAvailable) {
+      return {
+        prompted: false,
+        accessibility: false,
+        screenRecording: false,
+        error: "Loom Computer Use helper binary was not found",
+      };
+    }
+    try {
+      const result = await this.client.send("grant");
+      return {
+        prompted: result.prompted === true,
+        accessibility: result.accessibility === true,
+        screenRecording: result.screenRecording === true,
+      };
+    } catch (error) {
+      if (error instanceof ComputerUseClientError && error.code === "helper_unavailable") {
+        return {
+          prompted: false,
+          accessibility: false,
+          screenRecording: false,
+          error: error.message,
+        };
+      }
+      throw error;
+    }
   }
 
   revokeComputerUseGrant(input: { bundleId: string; capability?: string; grantId?: string }): { revoked: boolean } {

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { resolveRipgrepBinary } from "@loom/node-host/ripgrep";
 import type { LocalHostProcess, LocalHostProcessOptions } from "./local-host-process.ts";
 import { getModuleDirectory } from "./module-path.ts";
@@ -9,6 +9,13 @@ import { NodeHostStartupRejectedError } from "./local-host-errors.ts";
 import type { ProcessExitHandler } from "./local-host-process.ts";
 
 const PROTO_RELATIVE_PATH = join("agent_host", "v1", "host.proto");
+const COMPUTER_USE_HELPER_RELATIVE_PATH = join(
+  "Loom Computer Use.app",
+  "Contents",
+  "MacOS",
+  "LoomComputerUse",
+);
+const MAX_HELPER_SEARCH_DEPTH = 6;
 const DEFAULT_READY_TIMEOUT_MS = 5_000;
 const READY_SIGNAL_PATTERN = /(?:^|\r?\n)READY\r?\n/;
 
@@ -27,6 +34,7 @@ const SAFE_CHILD_ENV_KEYS = [
   "LOOM_HOST_PROTO",
   "LOOM_AGENTS_DIR",
   "LOOM_RG_PATH",
+  "LOOM_COMPUTER_USE_HELPER",
   "PI_DESKTOP_PLUGIN_MARKET_URL",
   "LOOM_PLUGIN_MARKET_URL",
 ] as const;
@@ -98,6 +106,31 @@ function resolveNodeHostProtoPath(explicit?: string): string {
   return resolved;
 }
 
+export function resolveComputerUseHelperPathForEnv(options: {
+  env?: NodeJS.ProcessEnv;
+  moduleDir?: string;
+  resourcesPath?: string;
+} = {}): string | undefined {
+  const env = options.env ?? process.env;
+  if (typeof env.LOOM_COMPUTER_USE_HELPER === "string" && env.LOOM_COMPUTER_USE_HELPER.trim()) {
+    return env.LOOM_COMPUTER_USE_HELPER.trim();
+  }
+  const moduleDir = options.moduleDir ?? getModuleDirectory(import.meta.url);
+  const rawResourcesPath = options.resourcesPath ?? Reflect.get(process, "resourcesPath");
+  const candidates: string[] = [];
+  if (typeof rawResourcesPath === "string" && rawResourcesPath.trim()) {
+    candidates.push(join(rawResourcesPath.trim(), COMPUTER_USE_HELPER_RELATIVE_PATH));
+  }
+  let current = resolve(moduleDir);
+  for (let depth = 0; depth <= MAX_HELPER_SEARCH_DEPTH; depth += 1) {
+    candidates.push(join(current, "native", "computer-use", COMPUTER_USE_HELPER_RELATIVE_PATH));
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return candidates.find((candidate) => existsSync(candidate));
+}
+
 function buildMinimalChildEnv(dataDir: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of SAFE_CHILD_ENV_KEYS) {
@@ -122,6 +155,10 @@ function buildMinimalChildEnv(dataDir: string): Record<string, string> {
     if (resolvedRg.path && resolvedRg.source === "bundled") {
       env.LOOM_RG_PATH = resolvedRg.path;
     }
+  }
+  const resolvedHelper = resolveComputerUseHelperPathForEnv({ env: process.env, moduleDir });
+  if (resolvedHelper) {
+    env.LOOM_COMPUTER_USE_HELPER = resolvedHelper;
   }
   return env;
 }
