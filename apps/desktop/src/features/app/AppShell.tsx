@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
+import { ComputerUseBanner } from "../../components/ComputerUseBanner";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
 import { PluginRendererHost } from "../../plugins/renderer-host/PluginRendererHost";
 import {
@@ -352,6 +353,7 @@ export function AppShell() {
           </Suspense>
         ) : null}
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+        <ComputerUseBanner activeSessionId={activeSessionId} />
         <ToastHost anchorElement={page === "settings" ? null : toastAnchor} />
         <PluginRendererHost />
         <ExtensionPromptHost />

@@ -110,6 +110,10 @@ export function createHostRuntime({
       sendToRenderer(IPC.event.backgroundTasksChanged, params);
       return;
     }
+    if (method === "computerUse.activity") {
+      sendToRenderer(IPC.event.computerUseActivity, params);
+      return;
+    }
     if (method === "permissions.request") {
       const permission = params as {
         requestId: string;

@@ -9,6 +9,7 @@ import { readNpmPath, writeNpmPath } from "../npm-preferences";
 import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
 import { registerAppIpc, type AppIpcDependencies } from "./app-ipc";
 import { registerBackgroundTasksIpc, type BackgroundTasksIpcDependencies } from "./background-tasks-ipc";
+import { registerComputerUseIpc } from "../ipc-computer-use";
 import { registerDiagnosticsIpc, type DiagnosticsIpcDependencies } from "./diagnostics-ipc";
 import { registerMarketIpc, type MarketIpcDependencies } from "./market-ipc";
 import { registerMcpIpc, type McpIpcDependencies } from "./mcp-ipc";
@@ -337,6 +338,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     resolveEffectiveCommandShell,
   });
   registerBackgroundTasksIpc({
+    registrar,
+    getHost,
+  });
+  registerComputerUseIpc({
     registrar,
     getHost,
   });

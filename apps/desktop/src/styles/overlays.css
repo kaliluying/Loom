@@ -696,3 +696,107 @@
   gap: 8px;
   margin-top: 20px;
 }
+
+/* Computer Use live control status banner */
+.cu-banner {
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 760px);
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-elevated-opaque);
+  box-shadow: var(--ds-shadow-dialog);
+  padding: 6px 10px 6px 14px;
+  font-size: var(--text-sm-plus);
+  color: var(--ds-text-primary);
+}
+
+.cu-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--ds-success);
+  flex: none;
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+.cu-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-banner-error {
+  color: var(--ds-error);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.cu-banner-abort {
+  flex: none;
+  gap: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-banner-dot {
+    animation: none;
+  }
+}
+
+/* Computer Use settings panel */
+.cu-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-settings-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--ds-error);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-surface);
+  color: var(--ds-error);
+  padding: 10px 14px;
+  font-size: var(--text-sm-plus);
+}
+
+.cu-settings-grant-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cu-settings-grant-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-settings-forbidden-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm-plus);
+}
+
+.cu-settings-examples {
+  overflow-wrap: anywhere;
+}
+
+.cu-settings-muted {
+  color: var(--ds-text-tertiary);
+}
