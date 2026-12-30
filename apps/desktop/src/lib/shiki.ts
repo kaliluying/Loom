@@ -5,8 +5,6 @@ import type {
   LanguageInput,
   ThemedToken,
 } from "shiki/core";
-import { createHighlighterCore } from "shiki/core";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { inspectHighlightLimits } from "./render-content-limits.ts";
 import { beginRenderDiagnostic } from "./render-diagnostics.ts";
 
@@ -175,17 +173,28 @@ export function resolveLang(lang: string): SupportedLanguage | null {
 }
 
 function getHighlighterInstance(): Promise<HighlighterCore> {
-  creating ??= createHighlighterCore({
-    themes: [
-      import("shiki/themes/one-light.mjs"),
-      import("shiki/themes/one-dark-pro.mjs"),
-    ],
-    langs: [],
-    engine: createJavaScriptRegexEngine({ forgiving: true }),
-  }).then((instance) => {
-    highlighter = instance;
-    return instance;
-  });
+  creating ??= Promise.all([
+    import("shiki/core"),
+    import("shiki/engine/javascript"),
+  ])
+    .then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }]) =>
+      createHighlighterCore({
+        themes: [
+          import("shiki/themes/one-light.mjs"),
+          import("shiki/themes/one-dark-pro.mjs"),
+        ],
+        langs: [],
+        engine: createJavaScriptRegexEngine({ forgiving: true }),
+      }),
+    )
+    .then((instance) => {
+      highlighter = instance;
+      return instance;
+    })
+    .catch((error: unknown) => {
+      creating = null;
+      throw error;
+    });
   return creating;
 }
 
