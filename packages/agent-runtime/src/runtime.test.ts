@@ -290,7 +290,7 @@ describe("ordered read preparation", () => {
       const message = assistantMessage({ content: first ? [
         { type: "toolCall", id: "first", name: "Read", arguments: { path: "a.txt" } },
         { type: "toolCall", id: "middle", name: middle, arguments: middle === "Bash"
-          ? { command: "echo fixture" } : middle === "Write"
+          ? { command: "touch a.txt" } : middle === "Write"
             ? { path: "a.txt", content: "fixture" } : { path: "a.txt", tag: "ABCD", ops: "PUT >$:\n+fixture" } },
         { type: "toolCall", id: "last", name: "Read", arguments: { path: "a.txt" } },
       ] : [{ type: "text", text: "done" }], stopReason: first ? "toolUse" : "stop" }) as AssistantMessage;
@@ -8909,13 +8909,13 @@ describe("DesktopAgentRuntime subagents", () => {
     } finally { await runtime.dispose(); }
   });
 
-  it("allows only Task and read/search tools to run in parallel", async () => {
+  it("allows DAG-eligible core tools to run in parallel and keeps meta/unknown tools sequential", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     const catalog = (runtime as any).toolCatalog as Map<string, any>;
 
     expect(catalog.get("Task").executionMode).toBe("parallel");
     for (const [name, tool] of catalog) {
-      if (["Task", "Read", "Glob", "Grep"].includes(name)) {
+      if (["Task", "Read", "Glob", "Grep", "Edit", "Write", "Bash"].includes(name)) {
         expect(tool.executionMode).toBe("parallel");
         continue;
       }

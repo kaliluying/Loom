@@ -99,6 +99,7 @@ export interface RuntimeToolSchedulerHost {
   readonly projectPath: string | undefined;
   readonly baseProjectInstructions: ProjectInstructions | undefined;
   projectInstructions: ProjectInstructions | undefined;
+  isTaskReadOnly?: (agentName: string) => boolean;
   toolCatalog: Map<string, AgentTool>;
   deferredToolNames: Set<string>;
   activeDeferredToolNames: Set<string>;
@@ -164,6 +165,7 @@ export function rebuildToolCatalog(host: RuntimeToolSchedulerHost): void {
         () => host.isToolAllowedInMode(tool.name) ? undefined : modeToolDenial(tool.name, host.mode),
       ),
       () => host.agent?.state.messages.at(-1),
+      { isTaskReadOnly: (agentName) => host.isTaskReadOnly?.(agentName) ?? false },
     );
     if (builtin) host.builtinTools.add(catalogTool);
     catalog.set(tool.name, catalogTool);

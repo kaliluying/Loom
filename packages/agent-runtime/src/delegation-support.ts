@@ -48,6 +48,7 @@ import {
   type RuntimeProviderConfig,
 } from "./provider-binding.js";
 import type { SubagentRunResult, SubagentToolOutcome } from "./subagent.js";
+import type { AdaptiveSubagentPool } from "./subagent-concurrency-pool.js";
 import {
   commandShellGuidance,
   formatScratchDirForShell,
@@ -72,6 +73,7 @@ export type DelegationToolsBuilderHost = {
   readonly toolCatalog: Map<string, AgentTool>;
   readonly builtinTools: WeakSet<AgentTool>;
   readonly delegations: DelegationRegistry;
+  readonly subagentPool?: AdaptiveSubagentPool;
   readonly delegationChains: DelegationChainRegistry;
   readonly transcriptHistory: UiMessage[];
   readonly failedHostToolCalls: Set<string>;
