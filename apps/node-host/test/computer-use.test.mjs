@@ -952,10 +952,10 @@ test("bundle alias, mixed-case bundleId, global manual allowlist grants, and lis
     const sessionA = createSession(store, "sess-cu-a");
     const sessionB = createSession(store, "sess-cu-b");
 
-    // 1. listRunningApps filters out forbidden targets and normalizes bundleId.
+    // 1. listRunningApps filters out forbidden targets and preserves real macOS bundleId casing.
     const listed = await service.listRunningApps();
     assert.deepEqual(listed.apps, [
-      { name: "Shadowrocket", bundleId: "com.liguangming.shadowrocket", pid: 1234 },
+      { name: "Shadowrocket", bundleId: "com.Liguangming.Shadowrocket", pid: 1234 },
     ]);
 
     // 2. Global manual grant rejects forbidden targets even without sessionId.
@@ -1042,6 +1042,65 @@ test("bundle alias, mixed-case bundleId, global manual allowlist grants, and lis
       for (const s of sockets) s.destroy();
       server.close(() => res());
     });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ComputerClick returns post-action screenshotArtifact readable via readArtifactRange and respects includeScreenshot", async () => {
+  const dir = makeTempDir("loom-cu-click-shot-");
+  const socketPath = join(dir, "click-shot.sock");
+  const dbPath = join(dir, "host.sqlite");
+  const fake = await createFakeDaemon(socketPath);
+  const store = new NodeHostStore(dbPath);
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    socketPathOverride: socketPath,
+  });
+
+  try {
+    const sessionId = createSession(store, "sess-cu-click-shot");
+    service.grantBundleAccess({
+      sessionId,
+      bundleId: "com.liguangming.Shadowrocket",
+      capability: "computer.act",
+    });
+
+    const clickRes = await service.executeComputerUseAction({
+      sessionId,
+      toolCallId: "tc-click-shot-1",
+      toolName: "ComputerClick",
+      args: { bundleId: "com.liguangming.Shadowrocket", ref: "e1" },
+      requireBundleGrant: true,
+    });
+    assert.equal(clickRes.delivered, true);
+    assert.equal("screenshot" in clickRes, false);
+    assert.ok(clickRes.screenshotArtifact, "expected ComputerClick to return screenshotArtifact");
+    assert.match(clickRes.screenshotArtifact.artifactId, /^artifact_[0-9a-f]{32}$/);
+
+    const read = await readArtifactRange(
+      store,
+      sessionId,
+      clickRes.screenshotArtifact.artifactId,
+      0,
+      TINY_PNG.length + 10,
+      new AbortController().signal,
+    );
+    assert.deepEqual(read.data, TINY_PNG);
+    assert.equal(read.eof, true);
+
+    const noShotRes = await service.executeComputerUseAction({
+      sessionId,
+      toolCallId: "tc-click-no-shot",
+      toolName: "ComputerClick",
+      args: { bundleId: "com.liguangming.shadowrocket", ref: "e1", includeScreenshot: false },
+      requireBundleGrant: true,
+    });
+    assert.equal(noShotRes.delivered, true);
+    const noShotReq = fake.received.findLast((req) => req.cmd === "click");
+    assert.equal(noShotReq?.args?.includeScreenshot, false);
+  } finally {
+    await store.close();
+    await fake.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

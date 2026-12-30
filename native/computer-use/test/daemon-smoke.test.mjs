@@ -198,6 +198,40 @@ test(
 			assert.equal(mismatchedRes.ok, false, "Mismatched (bundleId, pid) must be rejected");
 			assert.equal(mismatchedRes.error.code, "invalid_arg");
 
+			// 4c. Case-insensitive bundleId lookup (both launch_app alreadyRunning and get_app_state).
+			const mixedCaseApp = appsRes.data.apps.find(
+				(app) =>
+					typeof app.bundleId === "string" &&
+					app.bundleId !== app.bundleId.toLowerCase() &&
+					app.pid > 0 &&
+					app.bundleId.toLowerCase() !== "com.apple.systempreferences" &&
+					app.bundleId.toLowerCase() !== "com.apple.dock" &&
+					app.bundleId.toLowerCase() !== "com.apple.loginwindow" &&
+					app.bundleId.toLowerCase() !== "com.1password.1password",
+			);
+			if (mixedCaseApp) {
+				const lowerId = mixedCaseApp.bundleId.toLowerCase();
+				const upperId = mixedCaseApp.bundleId.toUpperCase();
+				const stateLower = await sendCommand(socketPath, "get_app_state", {
+					bundleId: lowerId,
+					includeScreenshot: false,
+				});
+				assert.equal(stateLower.ok, true, `get_app_state should match ${mixedCaseApp.bundleId} using ${lowerId}`);
+				assert.equal(stateLower.data.app.pid, mixedCaseApp.pid);
+				assert.equal(stateLower.data.app.bundleId, mixedCaseApp.bundleId);
+
+				const launchUpper = await sendCommand(socketPath, "launch_app", {
+					bundleId: upperId,
+				});
+				assert.equal(launchUpper.ok, true, `launch_app should match running ${mixedCaseApp.bundleId} using ${upperId}`);
+				assert.equal(launchUpper.data.alreadyRunning, true);
+				assert.equal(launchUpper.data.pid, mixedCaseApp.pid);
+			}
+
+			// At least one running app with a real layer-0 window should report windowCount >= 1.
+			const appsWithWindows = appsRes.data.apps.filter((app) => app.windowCount >= 1);
+			assert.ok(appsWithWindows.length > 0, "Expected at least one running app with windowCount >= 1");
+
 			// 5. Invalid arguments & unknown commands
 			const missingArg = await sendCommand(socketPath, "launch_app", {});
 			assert.equal(missingArg.ok, false);

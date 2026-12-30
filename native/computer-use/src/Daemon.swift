@@ -328,37 +328,37 @@ final class Daemon {
 
         case "click":
             var res = try eventDispatch.click(args: args, isSecondary: false)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         case "secondary_click":
             var res = try eventDispatch.click(args: args, isSecondary: true)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         case "type_text":
             var res = try eventDispatch.typeText(args: args)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         case "press_key":
             var res = try eventDispatch.pressKey(args: args)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         case "set_value":
             var res = try eventDispatch.setValue(args: args)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         case "scroll":
             var res = try eventDispatch.scroll(args: args)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         case "drag":
             var res = try eventDispatch.drag(args: args)
-            attachBestEffortScreenshot(to: &res, appDict: res["app"])
+            attachBestEffortScreenshot(to: &res, appDict: res["app"], includeScreenshot: args.bool("includeScreenshot") ?? true)
             return res
 
         default:
@@ -418,8 +418,13 @@ final class Daemon {
         return response
     }
 
-    private func attachBestEffortScreenshot(to result: inout [String: AnyCodable], appDict: AnyCodable?) {
-        guard CaptureService.isScreenRecordingGranted(),
+    private func attachBestEffortScreenshot(
+        to result: inout [String: AnyCodable],
+        appDict: AnyCodable?,
+        includeScreenshot: Bool
+    ) {
+        guard includeScreenshot,
+              CaptureService.isScreenRecordingGranted(),
               let dict = appDict?.value as? [String: AnyCodable],
               let pidVal = dict["pid"]?.intValue else {
             return
