@@ -1026,16 +1026,10 @@ export class LocalHostAgent {
               return { ok: false, isError: true, errorCode: result.errorCode ?? "TOOL_FAILED",
                 content: { content, status: result.status, errorCode: result.errorCode, ...details } } as T;
             }
-            if (result.artifact) {
-              const preview = await this.options.client.readArtifact({
-                sessionId: input.sessionId, artifactId: result.artifact.id, offset: 0,
-                length: TOOL_ARTIFACT_PREVIEW_MAX_BYTES,
-              }, signal);
+            if (result.artifact && !(toolName === "Bash" && content.some((item) => item.type === "text" && item.text.includes("[distilled:")))) {
+              const preview = await this.options.client.readArtifact({ sessionId: input.sessionId, artifactId: result.artifact.id, offset: 0, length: TOOL_ARTIFACT_PREVIEW_MAX_BYTES }, signal);
               const bytes = Buffer.from(preview.data);
-              content = [{
-                type: "text", text: result.artifact.mediaType.startsWith("text/")
-                  ? bytes.toString("utf8") : bytes.toString("hex"),
-              }];
+              content = [{ type: "text", text: result.artifact.mediaType.startsWith("text/") ? bytes.toString("utf8") : bytes.toString("hex") }];
             }
             return {
               ok: true,
