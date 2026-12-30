@@ -478,6 +478,9 @@ test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks fo
           if (params.pid === 426) {
             return { bundleId: "com.apple.dock", name: "Dock", forbidden: true };
           }
+          if (params.pid === 432) {
+            return { bundleId: "com.apple.finder", name: "Finder", forbidden: false };
+          }
           return { bundleId: null, forbidden: false };
         }
         if (method === "computerUse.listApps") {
@@ -564,6 +567,45 @@ test("HostAgentTurn resolves pid -> bundleId in auto and ask modes and blocks fo
       (err) => err?.code === 7 && (err?.errorCode === "unresolved_target" || err?.errorCode === "forbidden_target"),
     );
     assert.equal(emitted.length, 0, `${mode} mode must reject unknown/forbidden pid before prompting`);
+  }
+
+  // 2c. BUG-4: spoofed (bundleId, pid) pairs are rejected BEFORE prompting/granting in both auto and ask modes.
+  for (const mode of ["auto", "ask"]) {
+    rpcCalls.length = 0;
+    emitted.length = 0;
+    await assert.rejects(
+      () =>
+        turn.confirmTool({
+          toolName: "ComputerClick",
+          sessionId: "s-1",
+          turnId: "t-spoof-finder",
+          toolCallId: `tc-spoof-finder-${mode}`,
+          args: { bundleId: "com.apple.calculator", pid: 432, x: 1, y: 1 },
+          signal: new AbortController().signal,
+          permissionScope: mode,
+        }),
+      (err) => err?.code === 3 && err?.errorCode === "invalid_arg",
+    );
+    assert.equal(emitted.length, 0, `${mode} mode must reject spoofed Finder pid before prompting`);
+    assert.deepEqual(rpcCalls, [{ method: "computerUse.resolveTargetBundle", params: { pid: 432 } }]);
+
+    rpcCalls.length = 0;
+    emitted.length = 0;
+    await assert.rejects(
+      () =>
+        turn.confirmTool({
+          toolName: "ComputerClick",
+          sessionId: "s-1",
+          turnId: "t-spoof-dock",
+          toolCallId: `tc-spoof-dock-${mode}`,
+          args: { bundleId: "com.apple.calculator", pid: 426, x: 1, y: 1 },
+          signal: new AbortController().signal,
+          permissionScope: mode,
+        }),
+      (err) => err?.code === 7 && err?.errorCode === "forbidden_target",
+    );
+    assert.equal(emitted.length, 0, `${mode} mode must reject spoofed Dock pid before prompting`);
+    assert.deepEqual(rpcCalls, [{ method: "computerUse.resolveTargetBundle", params: { pid: 426 } }]);
   }
 
   // 3. ask mode + pid-only emits prompt enriched with resolved bundleId & appName, allow-session persists grant.

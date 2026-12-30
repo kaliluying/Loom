@@ -434,7 +434,7 @@ export class HostAgentTurn {
     const cuRequiresTarget = isCuAct || input.toolName === "ComputerAppState";
     let cuBundleId = isCu ? readComputerUseBundleId(input.args) : "";
     let cuAppName: string | undefined;
-    if (cuRequiresTarget && !cuBundleId) {
+    if (cuRequiresTarget) {
       const pid = readComputerUsePid(input.args);
       if (pid !== null) {
         let resolvedViaRpc = false;
@@ -448,25 +448,46 @@ export class HostAgentTurn {
             return res;
           })
           .catch(() => null);
+        let resolvedBundleId = "";
+        let resolvedAppName: string | undefined;
         if (resolvedViaRpc && resolved) {
-          cuBundleId = readComputerUseBundleId({ bundleId: resolved.bundleId });
-          if (typeof resolved.name === "string" && resolved.name.trim()) cuAppName = resolved.name.trim();
+          resolvedBundleId = readComputerUseBundleId({ bundleId: resolved.bundleId });
+          if (typeof resolved.name === "string" && resolved.name.trim()) {
+            resolvedAppName = resolved.name.trim();
+          }
         } else {
           const listed = await this.options.client
             .executeDesktopRpc<{ apps?: ComputerUseRunningApp[] }>("computerUse.listApps", {})
             .catch(() => ({ apps: [] }));
           const matched = (Array.isArray(listed?.apps) ? listed.apps : []).find((app) => app.pid === pid);
           if (matched) {
-            cuBundleId = readComputerUseBundleId({ bundleId: matched.bundleId });
-            if (typeof matched.name === "string" && matched.name.trim()) cuAppName = matched.name.trim();
+            resolvedBundleId = readComputerUseBundleId({ bundleId: matched.bundleId });
+            if (typeof matched.name === "string" && matched.name.trim()) {
+              resolvedAppName = matched.name.trim();
+            }
           }
         }
-        if (!cuBundleId) {
+        if (!resolvedBundleId) {
           throw Object.assign(
             new Error(`unresolved_target: Unable to verify bundleId for target pid ${pid}`),
             { code: 7, details: "unresolved_target", errorCode: "unresolved_target" },
           );
         }
+        if (isForbiddenComputerTarget(resolvedBundleId)) {
+          throw Object.assign(
+            new Error(`forbidden_target: Computer Use cannot target blocked bundle ${resolvedBundleId}`),
+            { code: 7, details: "forbidden_target", errorCode: "forbidden_target" },
+          );
+        }
+        if (cuBundleId && cuBundleId !== resolvedBundleId) {
+          const mismatchMsg = `pid ${pid} belongs to '${resolvedBundleId}', which does not match bundleId '${cuBundleId}'.`;
+          throw Object.assign(
+            new Error(mismatchMsg),
+            { code: 3, details: mismatchMsg, errorCode: "invalid_arg" },
+          );
+        }
+        cuBundleId = resolvedBundleId;
+        if (resolvedAppName) cuAppName = resolvedAppName;
       }
     }
     if (isCu && cuBundleId && isForbiddenComputerTarget(cuBundleId)) {

@@ -8,6 +8,7 @@ import {
   type ComputerUseGrantSummary,
   type ComputerUseRunningApp,
   type ComputerUseScreenshotArtifact,
+  type ComputerUseScreenshotError,
   type ComputerUseStatus,
   type ComputerUseToolName,
   type ComputerUseWireCommand,
@@ -81,6 +82,15 @@ function scopeForBundle(bundleId: string): string {
 
 function bundleFromScope(scope: string): string | null {
   return scope.startsWith(BUNDLE_SCOPE_PREFIX) ? scope.slice(BUNDLE_SCOPE_PREFIX.length) : null;
+}
+
+function parseScreenshotError(value: unknown): ComputerUseScreenshotError | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const code = typeof record.code === "string" ? record.code.trim() : "";
+  const message = typeof record.message === "string" ? record.message.trim() : "";
+  if (!code || !message) return undefined;
+  return { code, message };
 }
 
 function isScreenshotPayload(value: unknown): value is ScreenshotPayload {
@@ -239,6 +249,7 @@ function mapClientErrorToHostError(error: ComputerUseClientError): Error {
     case "element_not_found":
       return withCode(new NotFoundError(error.message));
     case "unsupported_platform":
+    case "screen_locked":
       return withCode(new FailedPreconditionError(error.message));
     case "capture_busy":
       return withCode(new UnavailableError(error.message));
@@ -760,7 +771,13 @@ export class ComputerUseService {
     // 3. Persist screenshot into Host-managed Artifact store (single source of truth).
     let screenshotArtifact: ComputerUseScreenshotArtifact | undefined;
     const rawScreenshot = response.screenshot;
+    const rawScreenshotError = response.screenshotError;
     const outputData: Record<string, unknown> = { ...response };
+    delete outputData.screenshotError;
+    const normalizedScreenshotError = parseScreenshotError(rawScreenshotError);
+    if (normalizedScreenshotError) {
+      outputData.screenshotError = normalizedScreenshotError;
+    }
     if (isScreenshotPayload(rawScreenshot)) {
       const bytes = Buffer.from(rawScreenshot.base64, "base64");
       if (bytes.length > 0 && readActiveSession(this.store, sessionId)) {

@@ -16,6 +16,7 @@ enum CUErrorCode: String, Codable {
     case refStale = "ref_stale"
     case actionUnsupported = "action_unsupported"
     case captureBusy = "capture_busy"
+    case screenLocked = "screen_locked"
     case unsupportedPlatform = "unsupported_platform"
     case `internal` = "internal"
 }

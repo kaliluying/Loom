@@ -43,6 +43,19 @@ final class CaptureService {
     private let captureQueue = DispatchQueue(label: "com.loom.computer-use.capture", qos: .userInitiated)
     private let timeoutSeconds: TimeInterval = 5.0
 
+    static func isScreenLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else {
+            return false
+        }
+        if let lockedBool = dict["CGSSessionScreenIsLocked"] as? Bool {
+            return lockedBool
+        }
+        if let lockedNum = dict["CGSSessionScreenIsLocked"] as? NSNumber {
+            return lockedNum.boolValue
+        }
+        return false
+    }
+
     static func isScreenRecordingGranted() -> Bool {
         CGPreflightScreenCaptureAccess()
     }
@@ -123,6 +136,13 @@ final class CaptureService {
                 hint: "Grant Screen Recording access to Loom Computer Use in System Settings."
             )
         }
+        guard !Self.isScreenLocked() else {
+            throw CUError(
+                .screenLocked,
+                "macOS screen is locked; unlock the display to capture windows.",
+                hint: "Unlock the macOS session and retry."
+            )
+        }
 
         // Circuit breaker against hung replayd calls.
         lock.lock()
@@ -146,6 +166,13 @@ final class CaptureService {
                 }
                 do {
                     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    if content.displays.isEmpty {
+                        throw CUError(
+                            .screenLocked,
+                            "macOS screen is locked or no active displays are available; unlock the display to capture windows.",
+                            hint: "Unlock the macOS session and retry."
+                        )
+                    }
                     let primary = content.windows.first(where: { $0.windowID == windowId && Self.isUsableSCWindow($0) })
                         ?? Self.bestFallbackSCWindow(in: content.windows, pid: pid, excluding: nil)
                     guard let scWindow = primary else {

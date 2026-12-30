@@ -61,6 +61,7 @@ export type ComputerUseErrorCode =
   | "ref_stale"
   | "action_unsupported"
   | "capture_busy"
+  | "screen_locked"
   | "unsupported_platform"
   | "helper_unavailable"
   | "internal";
