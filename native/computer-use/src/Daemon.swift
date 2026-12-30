@@ -11,6 +11,7 @@ final class Daemon {
     private lazy var eventDispatch = EventDispatch(elementStore: elementStore, captureService: captureService)
 
     private var serverFD: Int32 = -1
+    private var socketInode: ino_t = 0
     private let acceptQueue = DispatchQueue(label: "com.loom.computer-use.accept", qos: .utility)
     private let handleQueue = DispatchQueue(label: "com.loom.computer-use.handle", qos: .userInitiated, attributes: .concurrent)
 
@@ -104,6 +105,13 @@ final class Daemon {
             close(fd)
             unlink(socketPath)
             throw CUError(.internal, "listen() failed with errno \(err)")
+        }
+
+        var st = stat()
+        if stat(socketPath, &st) == 0 {
+            stateLock.lock()
+            socketInode = st.st_ino
+            stateLock.unlock()
         }
 
         serverFD = fd
@@ -200,9 +208,14 @@ final class Daemon {
                 }
                 touchActivity()
                 let (response, shouldStop) = handleLine(line)
+                if shouldStop {
+                    // Close listening socket and unlink our own inode before sending
+                    // the shutdown ack so a reconnecting client cannot hit the dying daemon.
+                    closeListenerAndCleanupSocket()
+                }
                 writeAll(fd: fd, data: JSONCodec.encodeResponse(response))
                 if shouldStop {
-                    stop()
+                    terminateApp()
                     return
                 }
             }
@@ -269,11 +282,37 @@ final class Daemon {
         case "grant":
             let ax = AXBridge.isAccessibilityGranted(prompt: true)
             let sc = CaptureService.requestScreenRecording()
-            return [
+            let shouldOpenSettings = args.bool("openSettings") ?? false
+            var openedSettings = false
+            var settingsPane: String? = nil
+            if shouldOpenSettings && (!ax || !sc) {
+                let pane = !ax ? "accessibility" : "screenRecording"
+                let urlString = !ax
+                    ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                    : "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                if let url = URL(string: urlString) {
+                    if Thread.isMainThread {
+                        openedSettings = NSWorkspace.shared.open(url)
+                    } else {
+                        openedSettings = DispatchQueue.main.sync {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    if openedSettings {
+                        settingsPane = pane
+                    }
+                }
+            }
+            var data: [String: AnyCodable] = [
                 "prompted": AnyCodable(true),
                 "accessibility": AnyCodable(ax),
                 "screenRecording": AnyCodable(sc),
+                "openedSettings": AnyCodable(openedSettings),
             ]
+            if let settingsPane = settingsPane {
+                data["settingsPane"] = AnyCodable(settingsPane)
+            }
+            return data
 
         case "list_apps":
             return ["apps": AnyCodable(AXBridge.listApps())]
@@ -393,13 +432,8 @@ final class Daemon {
         }
     }
 
-    private func stop() {
+    private func closeListenerAndCleanupSocket() {
         stateLock.lock()
-        if isStopping {
-            stateLock.unlock()
-            return
-        }
-        isStopping = true
         let fd = serverFD
         serverFD = -1
         stateLock.unlock()
@@ -408,13 +442,37 @@ final class Daemon {
             close(fd)
         }
         cleanupSocket()
+    }
+
+    private func terminateApp() {
+        stateLock.lock()
+        if isStopping {
+            stateLock.unlock()
+            return
+        }
+        isStopping = true
+        stateLock.unlock()
 
         DispatchQueue.main.async {
             NSApplication.shared.terminate(nil)
         }
     }
 
+    private func stop() {
+        closeListenerAndCleanupSocket()
+        terminateApp()
+    }
+
     private func cleanupSocket() {
-        unlink(socketPath)
+        stateLock.lock()
+        let expectedInode = socketInode
+        socketInode = 0
+        stateLock.unlock()
+
+        guard expectedInode != 0 else { return }
+        var st = stat()
+        if stat(socketPath, &st) == 0 && st.st_ino == expectedInode {
+            unlink(socketPath)
+        }
     }
 }

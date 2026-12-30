@@ -134,6 +134,14 @@ test(
 			assert.equal(typeof perms.data.screenRecording, "boolean");
 			assert.ok(typeof perms.data.helperPath === "string" || perms.data.helperPath === null);
 
+			// 2b. grant with openSettings: false returns structured grant payload without opening UI
+			const grant = await sendCommand(socketPath, "grant", { openSettings: false }, "grant-1");
+			assert.equal(grant.ok, true);
+			assert.equal(grant.data.prompted, true);
+			assert.equal(typeof grant.data.accessibility, "boolean");
+			assert.equal(typeof grant.data.screenRecording, "boolean");
+			assert.equal(grant.data.openedSettings, false);
+
 			// 3. list_apps
 			const appsRes = await sendCommand(socketPath, "list_apps", undefined, "apps-1");
 			assert.equal(appsRes.ok, true);

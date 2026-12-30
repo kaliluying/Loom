@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
 import type {
   ComputerUseForbiddenCategory,
   ComputerUseGrantEntry,
   ComputerUseStatus,
 } from "@loom/shared";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
-import { computerUseApi, type ComputerUseClient } from "../../lib/computer-use-api";
+import { type ComputerUseClient, computerUseApi } from "../../lib/computer-use-api";
 import { IconRefresh, IconShield } from "../icons";
 import { Badge, Button } from "../ui";
 
@@ -63,16 +63,23 @@ export function ComputerUseSettingsPanel({
   const [granting, setGranting] = useState(false);
   const [revokingKey, setRevokingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    tone: "success" | "info" | "warning";
+    message: string;
+  } | null>(null);
 
   const loadStatus = useCallback(
-    async (background = false) => {
+    async (background = false, options?: { refresh?: boolean }) => {
       if (background) setRefreshing(true);
       else setLoading(true);
       setError(null);
       try {
-        const next = await client.getStatus();
+        const next = options?.refresh
+          ? await client.getStatus({ refresh: true })
+          : await client.getStatus();
         setStatus(next);
       } catch (err) {
+        setNotice(null);
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
@@ -89,6 +96,7 @@ export function ComputerUseSettingsPanel({
   const handleRequestGrant = useCallback(async () => {
     setGranting(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await client.requestGrant();
       setStatus((current) =>
@@ -100,16 +108,28 @@ export function ComputerUseSettingsPanel({
             }
           : current,
       );
-      await loadStatus(true);
       if (result.error) {
         setError(result.error);
+      } else if (result.accessibility && result.screenRecording) {
+        setNotice({ tone: "success", message: t("computerUse.settings.grantReady") });
+      } else if (result.openedSettings) {
+        setNotice({
+          tone: "info",
+          message:
+            result.settingsPane === "screenRecording"
+              ? t("computerUse.settings.grantOpenedScreenRecording")
+              : t("computerUse.settings.grantOpenedAccessibility"),
+        });
+      } else {
+        setNotice({ tone: "warning", message: t("computerUse.settings.grantManualHint") });
       }
+      await loadStatus(true, { refresh: false });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setGranting(false);
     }
-  }, [client, loadStatus]);
+  }, [client, loadStatus, t]);
 
   const handleRevokeGrant = useCallback(
     async (grant: ComputerUseGrantEntry) => {
@@ -123,6 +143,7 @@ export function ComputerUseSettingsPanel({
         });
         await loadStatus(true);
       } catch (err) {
+        setNotice(null);
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setRevokingKey((current) => (current === key ? null : current));
@@ -149,10 +170,16 @@ export function ComputerUseSettingsPanel({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => void loadStatus(true)}
+            onClick={() => void loadStatus(true, { refresh: true })}
           >
             {t("computerUse.settings.refresh")}
           </Button>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className={`cu-settings-notice cu-settings-notice--${notice.tone}`} role="status">
+          <span>{notice.message}</span>
         </div>
       ) : null}
 
@@ -166,7 +193,7 @@ export function ComputerUseSettingsPanel({
               variant="secondary"
               size="sm"
               disabled={loading || refreshing}
-              onClick={() => void loadStatus(true)}
+              onClick={() => void loadStatus(true, { refresh: true })}
             >
               <IconRefresh size={13} />
               <span>
@@ -217,6 +244,11 @@ export function ComputerUseSettingsPanel({
 
             <SettingsRow
               title={t("computerUse.settings.helperStatus")}
+              description={
+                supported && (!status?.accessibility || !status?.screenRecording)
+                  ? t("computerUse.settings.helperIdentityHint")
+                  : undefined
+              }
               detail={status?.helperPath ?? t("computerUse.settings.helperPathMissing")}
             >
               <Badge tone={status?.helperAvailable ? "success" : "warning"}>

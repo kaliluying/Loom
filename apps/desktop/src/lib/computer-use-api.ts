@@ -1,5 +1,4 @@
 import {
-  IPC,
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
   type ComputerUseActivity,
@@ -7,6 +6,8 @@ import {
   type ComputerUseRevokeInput,
   type ComputerUseRevokeResult,
   type ComputerUseStatus,
+  type ComputerUseStatusInput,
+  IPC,
 } from "@loom/shared";
 
 /**
@@ -31,7 +32,7 @@ async function invokeComputerUse<T>(channel: string, ...args: unknown[]): Promis
 }
 
 export type ComputerUseClient = {
-  getStatus: () => Promise<ComputerUseStatus>;
+  getStatus: (input?: ComputerUseStatusInput) => Promise<ComputerUseStatus>;
   requestGrant: () => Promise<ComputerUseGrantResult>;
   revokeGrant: (input: ComputerUseRevokeInput) => Promise<ComputerUseRevokeResult>;
   abortActive: (input?: ComputerUseAbortInput) => Promise<ComputerUseAbortResult>;
@@ -39,8 +40,10 @@ export type ComputerUseClient = {
 };
 
 export const computerUseApi: ComputerUseClient = {
-  getStatus: () =>
-    invokeComputerUse<ComputerUseStatus>(IPC.invoke.computerUseGetStatus),
+  getStatus: (input) =>
+    input
+      ? invokeComputerUse<ComputerUseStatus>(IPC.invoke.computerUseGetStatus, input)
+      : invokeComputerUse<ComputerUseStatus>(IPC.invoke.computerUseGetStatus),
   requestGrant: () =>
     invokeComputerUse<ComputerUseGrantResult>(IPC.invoke.computerUseRequestGrant),
   revokeGrant: (input) =>

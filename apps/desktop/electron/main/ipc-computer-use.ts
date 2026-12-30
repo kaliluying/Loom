@@ -1,21 +1,30 @@
 import {
-  DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES,
-  IPC,
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
   type ComputerUseActivity,
   type ComputerUseGrantResult,
   type ComputerUseRevokeInput,
   type ComputerUseRevokeResult,
+  type ComputerUseSettingsPane,
   type ComputerUseStatus,
+  DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES,
+  IPC,
 } from "@loom/shared";
+import { shell } from "electron";
 import type { IpcRegistrar } from "./ipc/types";
 import type { LocalHostClient } from "./local-host-client.ts";
+
+const PRIVACY_ACCESSIBILITY_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+const PRIVACY_SCREEN_CAPTURE_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
 export type ComputerUseIpcDependencies = {
   registrar: IpcRegistrar;
   getClient: () => LocalHostClient | null;
   abortSessionTurn?: (sessionId: string) => Promise<{ ok: boolean; aborted: boolean }>;
+  openExternal?: (url: string) => Promise<void>;
+  platform?: NodeJS.Platform;
 };
 
 function requireClient(getClient: () => LocalHostClient | null): LocalHostClient {
@@ -26,6 +35,36 @@ function requireClient(getClient: () => LocalHostClient | null): LocalHostClient
     });
   }
   return client;
+}
+
+function parseStatusInput(payload: unknown): { sessionId?: string; refresh?: boolean } {
+  if (typeof payload === "string" && payload.trim()) {
+    return { sessionId: payload.trim() };
+  }
+  if (!payload || typeof payload !== "object") {
+    return {};
+  }
+  const record = payload as { sessionId?: unknown; refresh?: unknown };
+  const input: { sessionId?: string; refresh?: boolean } = {};
+  if (typeof record.sessionId === "string" && record.sessionId.trim()) {
+    input.sessionId = record.sessionId.trim();
+  }
+  if (record.refresh === true) {
+    input.refresh = true;
+  }
+  return input;
+}
+
+function resolveMissingSettingsPane(
+  result: ComputerUseGrantResult,
+): { pane: ComputerUseSettingsPane; url: string } | null {
+  if (!result.accessibility) {
+    return { pane: "accessibility", url: PRIVACY_ACCESSIBILITY_URL };
+  }
+  if (!result.screenRecording) {
+    return { pane: "screenRecording", url: PRIVACY_SCREEN_CAPTURE_URL };
+  }
+  return null;
 }
 
 function parseRevokeInput(payload: unknown): ComputerUseRevokeInput {
@@ -70,14 +109,16 @@ export function registerComputerUseIpc({
   registrar,
   getClient,
   abortSessionTurn,
+  openExternal = (url) => shell.openExternal(url),
+  platform = process.platform,
 }: ComputerUseIpcDependencies): void {
-  registrar.handle(IPC.invoke.computerUseGetStatus, async (sessionId?: unknown) => {
+  registrar.handle(IPC.invoke.computerUseGetStatus, async (payload?: unknown) => {
+    const input = parseStatusInput(payload);
     const status = await requireClient(getClient).executeDesktopRpc<ComputerUseStatus>(
       "computerUse.getStatus",
       {
-        ...(typeof sessionId === "string" && sessionId.trim()
-          ? { sessionId: sessionId.trim() }
-          : {}),
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.refresh ? { refresh: true } : {}),
       },
     );
     return {
@@ -93,12 +134,34 @@ export function registerComputerUseIpc({
     };
   });
 
-  registrar.handle(IPC.invoke.computerUseRequestGrant, async () =>
-    requireClient(getClient).executeDesktopRpc<ComputerUseGrantResult>(
+  registrar.handle(IPC.invoke.computerUseRequestGrant, async () => {
+    const result = await requireClient(getClient).executeDesktopRpc<ComputerUseGrantResult>(
       "computerUse.requestGrant",
-      {},
-    ),
-  );
+      { openSettings: false },
+    );
+    if (result.error || platform !== "darwin") {
+      return result;
+    }
+    const missing = resolveMissingSettingsPane(result);
+    if (!missing || result.openedSettings) {
+      return result;
+    }
+    try {
+      await openExternal(missing.url);
+      return {
+        ...result,
+        openedSettings: true,
+        settingsPane: missing.pane,
+      };
+    } catch (err) {
+      return {
+        ...result,
+        openedSettings: false,
+        settingsPane: missing.pane,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
 
   registrar.handle(IPC.invoke.computerUseRevokeGrant, async (payload: unknown) => {
     const input = parseRevokeInput(payload);

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
+import { DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES, IPC } from "@loom/shared";
 
 const protocol = await readFile(
   new URL("../../../packages/shared/src/protocol.ts", import.meta.url),
@@ -177,17 +180,153 @@ test("settings panel uses shared primitives, covers diagnostics/grants/blocklist
   assert.match(settingsPanel, /<SettingsRow/);
   assert.match(settingsPanel, /<Badge/);
   assert.match(settingsPanel, /<Button/);
-  assert.match(settingsPanel, /client\.getStatus\(\)/);
+  assert.match(settingsPanel, /client\.getStatus\(/);
   assert.match(settingsPanel, /client\.requestGrant\(\)/);
   assert.match(settingsPanel, /client\.revokeGrant\(\{/);
   assert.match(settingsPanel, /role="alert"/);
+  assert.match(settingsPanel, /role="status"/);
   assert.match(settingsPanel, /computerUse\.settings\.unsupportedHint/);
   assert.match(settingsPanel, /computerUse\.settings\.accessibility/);
   assert.match(settingsPanel, /computerUse\.settings\.screenRecording/);
   assert.match(settingsPanel, /computerUse\.settings\.forbiddenNotice/);
+  assert.match(settingsPanel, /computerUse\.settings\.grantOpenedAccessibility/);
+  assert.match(settingsPanel, /computerUse\.settings\.grantReady/);
+  assert.match(settingsPanel, /computerUse\.settings\.helperIdentityHint/);
+  assert.match(settingsPanel, /refresh:\s*true/);
   assert.match(settingsPage, /computerUse:\s*<IconMonitor/);
   assert.match(settingsPage, /tab === "computerUse" && <ComputerUseSettingsPanel \/>/);
   assert.match(settingsSearch, /id:\s*"computerUse"/);
+});
+
+test("ipc-computer-use opens macOS System Settings privacy pane when grant permissions are still missing", () => {
+  assert.match(ipcModule, /Privacy_Accessibility/);
+  assert.match(ipcModule, /Privacy_ScreenCapture/);
+  assert.match(ipcModule, /openedSettings/);
+  assert.match(ipcModule, /settingsPane/);
+  assert.match(ipcModule, /shell\.openExternal/);
+  assert.match(ipcModule, /refresh/);
+});
+
+test("registerComputerUseIpc enforces privacy URL allowlist, handles openExternal rejection, and skips openExternal off darwin", async () => {
+  const file = new URL("../electron/main/ipc-computer-use.ts", import.meta.url);
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: file.pathname,
+  });
+  const mod = { exports: {} };
+  const openedFallback = [];
+  new Function("require", "exports", "module", outputText)(
+    (id) => {
+      if (id === "electron") {
+        return { shell: { openExternal: async (url) => { openedFallback.push(url); } } };
+      }
+      if (id === "@loom/shared") {
+        return { DEFAULT_COMPUTER_USE_FORBIDDEN_CATEGORIES, IPC };
+      }
+      throw new Error(`unexpected dependency: ${id}`);
+    },
+    mod.exports,
+    mod,
+  );
+  const { registerComputerUseIpc } = mod.exports;
+
+  function setupHarness({ platform, grantResult, openExternal }) {
+    const handlers = new Map();
+    const rpcCalls = [];
+    registerComputerUseIpc({
+      registrar: {
+        handle: (channel, fn) => handlers.set(channel, fn),
+        handleWithEvent: (channel, fn) => handlers.set(channel, fn),
+        assertMainWindowSender: () => {},
+      },
+      getClient: () => ({
+        executeDesktopRpc: async (method, params) => {
+          rpcCalls.push({ method, params });
+          if (method === "computerUse.requestGrant") return grantResult;
+          if (method === "computerUse.getStatus") {
+            return {
+              supported: platform === "darwin",
+              platform,
+              accessibility: false,
+              screenRecording: false,
+              helperPath: "/fake/LoomComputerUse",
+              helperAvailable: true,
+              grants: [],
+              forbiddenCategories: [],
+            };
+          }
+          return {};
+        },
+      }),
+      platform,
+      openExternal,
+    });
+    return { handlers, rpcCalls };
+  }
+
+  // 1. Missing Accessibility opens Privacy_Accessibility and sends openSettings: false to Host.
+  const openedAx = [];
+  const axHarness = setupHarness({
+    platform: "darwin",
+    grantResult: { prompted: true, accessibility: false, screenRecording: false },
+    openExternal: async (url) => { openedAx.push(url); },
+  });
+  const axRes = await axHarness.handlers.get(IPC.invoke.computerUseRequestGrant)();
+  assert.deepEqual(axHarness.rpcCalls, [
+    { method: "computerUse.requestGrant", params: { openSettings: false } },
+  ]);
+  assert.deepEqual(openedAx, [
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  ]);
+  assert.equal(axRes.openedSettings, true);
+  assert.equal(axRes.settingsPane, "accessibility");
+
+  // 2. Missing only Screen Recording opens Privacy_ScreenCapture.
+  const openedSc = [];
+  const scHarness = setupHarness({
+    platform: "darwin",
+    grantResult: { prompted: true, accessibility: true, screenRecording: false },
+    openExternal: async (url) => { openedSc.push(url); },
+  });
+  const scRes = await scHarness.handlers.get(IPC.invoke.computerUseRequestGrant)();
+  assert.deepEqual(openedSc, [
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+  ]);
+  assert.equal(scRes.openedSettings, true);
+  assert.equal(scRes.settingsPane, "screenRecording");
+
+  // 3. openExternal rejection returns openedSettings: false with error instead of throwing.
+  const failHarness = setupHarness({
+    platform: "darwin",
+    grantResult: { prompted: true, accessibility: false, screenRecording: true },
+    openExternal: async () => { throw new Error("openExternal blocked"); },
+  });
+  const failRes = await failHarness.handlers.get(IPC.invoke.computerUseRequestGrant)();
+  assert.equal(failRes.openedSettings, false);
+  assert.equal(failRes.settingsPane, "accessibility");
+  assert.equal(failRes.error, "openExternal blocked");
+
+  // 4. Non-darwin skips openExternal entirely and forwards refresh flag on getStatus.
+  const openedLinux = [];
+  const linuxHarness = setupHarness({
+    platform: "linux",
+    grantResult: { prompted: false, accessibility: false, screenRecording: false },
+    openExternal: async (url) => { openedLinux.push(url); },
+  });
+  const linuxRes = await linuxHarness.handlers.get(IPC.invoke.computerUseRequestGrant)();
+  assert.deepEqual(openedLinux, []);
+  assert.equal(linuxRes.openedSettings, undefined);
+
+  const statusRes = await linuxHarness.handlers.get(IPC.invoke.computerUseGetStatus)({
+    sessionId: "s-1",
+    refresh: true,
+  });
+  assert.deepEqual(linuxHarness.rpcCalls.at(-1), {
+    method: "computerUse.getStatus",
+    params: { sessionId: "s-1", refresh: true },
+  });
+  assert.equal(statusRes.forbiddenCategories.length, 4);
+  assert.deepEqual(openedFallback, []);
 });
 
 test("i18n catalogs define matching English and Chinese Computer Use strings", () => {

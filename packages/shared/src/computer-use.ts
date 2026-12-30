@@ -152,10 +152,19 @@ export type ComputerUseStatus = {
   forbiddenCategories: ComputerUseForbiddenCategorySummary[];
 };
 
+export type ComputerUseSettingsPane = "accessibility" | "screenRecording";
+
+export type ComputerUseStatusInput = {
+  sessionId?: string;
+  refresh?: boolean;
+};
+
 export type ComputerUseGrantResult = {
   prompted: boolean;
   accessibility: boolean;
   screenRecording: boolean;
+  openedSettings?: boolean;
+  settingsPane?: ComputerUseSettingsPane;
   error?: string;
 };
 
