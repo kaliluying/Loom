@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -18,6 +18,7 @@ import {
   deriveComputerUseSocketPath,
   getForbiddenTargetSummary,
   readArtifactRange,
+  resolveComputerUseHelperPath,
 } from "../dist/index.js";
 
 const TINY_PNG = Buffer.from(
@@ -548,6 +549,108 @@ test("B1/B2 security regression: pid-only, missing bundleId, and revoke-immediat
   } finally {
     await store.close();
     await fake.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveComputerUseHelperPath walks upward from 4-level bundled path apps/desktop/out/main", () => {
+  const repoRoot = makeTempDir("loom-cu-nested-");
+  const prevHelper = process.env.LOOM_COMPUTER_USE_HELPER;
+  delete process.env.LOOM_COMPUTER_USE_HELPER;
+  try {
+    const helperBin = join(
+      repoRoot,
+      "native",
+      "computer-use",
+      "Loom Computer Use.app",
+      "Contents",
+      "MacOS",
+      "LoomComputerUse",
+    );
+    mkdirSync(join(repoRoot, "native", "computer-use", "Loom Computer Use.app", "Contents", "MacOS"), {
+      recursive: true,
+    });
+    writeFileSync(helperBin, "#!/bin/sh\n");
+    chmodSync(helperBin, 0o755);
+
+    const bundledDir = join(repoRoot, "apps", "desktop", "out", "main");
+    mkdirSync(bundledDir, { recursive: true });
+
+    const resolvedFromNested = resolveComputerUseHelperPath({
+      searchStartDir: bundledDir,
+      cwd: tmpdir(),
+    });
+    assert.equal(resolvedFromNested, helperBin);
+
+    const resolvedFromCwd = resolveComputerUseHelperPath({
+      searchStartDir: tmpdir(),
+      cwd: join(repoRoot, "apps", "desktop"),
+    });
+    assert.equal(resolvedFromCwd, helperBin);
+
+    const resourcesDir = makeTempDir("loom-cu-resources-");
+    try {
+      const packagedBin = join(
+        resourcesDir,
+        "Loom Computer Use.app",
+        "Contents",
+        "MacOS",
+        "LoomComputerUse",
+      );
+      mkdirSync(join(resourcesDir, "Loom Computer Use.app", "Contents", "MacOS"), {
+        recursive: true,
+      });
+      writeFileSync(packagedBin, "#!/bin/sh\n");
+      chmodSync(packagedBin, 0o755);
+
+      const resolvedFromResources = resolveComputerUseHelperPath({
+        resourcesPath: resourcesDir,
+        searchStartDir: bundledDir,
+        cwd: repoRoot,
+      });
+      assert.equal(resolvedFromResources, packagedBin);
+    } finally {
+      rmSync(resourcesDir, { recursive: true, force: true });
+    }
+  } finally {
+    if (prevHelper !== undefined) process.env.LOOM_COMPUTER_USE_HELPER = prevHelper;
+    rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test("missing helper binary degrades getComputerUseStatus and requestComputerUseGrant without throwing", async () => {
+  const dir = makeTempDir("loom-cu-missing-");
+  const dbPath = join(dir, "host.sqlite");
+  const store = new NodeHostStore(dbPath);
+  const prevSocket = process.env.LOOM_COMPUTER_USE_SOCKET;
+  const prevHelper = process.env.LOOM_COMPUTER_USE_HELPER;
+  delete process.env.LOOM_COMPUTER_USE_SOCKET;
+  delete process.env.LOOM_COMPUTER_USE_HELPER;
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    platform: "darwin",
+    repoRoot: dir,
+  });
+
+  try {
+    const status = await service.getComputerUseStatus();
+    assert.equal(status.supported, true);
+    assert.equal(status.helperAvailable, false);
+    assert.equal(status.helperPath, null);
+    assert.equal(status.accessibility, false);
+    assert.equal(status.screenRecording, false);
+    assert.deepEqual(status.grants, []);
+    assert.equal(status.forbiddenCategories.length, 4);
+
+    const grant = await service.requestComputerUseGrant();
+    assert.equal(grant.prompted, false);
+    assert.equal(grant.accessibility, false);
+    assert.equal(grant.screenRecording, false);
+    assert.match(grant.error ?? "", /not found/i);
+  } finally {
+    if (prevSocket !== undefined) process.env.LOOM_COMPUTER_USE_SOCKET = prevSocket;
+    if (prevHelper !== undefined) process.env.LOOM_COMPUTER_USE_HELPER = prevHelper;
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

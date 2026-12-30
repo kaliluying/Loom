@@ -49,6 +49,8 @@ export type ComputerUseClientOptions = {
   connectTimeoutMs?: number;
 };
 
+const MAX_HELPER_SEARCH_DEPTH = 6;
+
 function isExecutableFile(candidate: string): boolean {
   try {
     return existsSync(candidate) && statSync(candidate).isFile();
@@ -57,27 +59,52 @@ function isExecutableFile(candidate: string): boolean {
   }
 }
 
-function defaultRepoRoot(): string {
-  // apps/node-host/src or apps/node-host/dist -> repo root is 3 levels up
-  return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+function appendUpwardHelperCandidates(
+  candidates: string[],
+  startDir: string,
+  seen: Set<string>,
+): void {
+  let current = resolve(startDir);
+  for (let depth = 0; depth <= MAX_HELPER_SEARCH_DEPTH; depth += 1) {
+    if (!seen.has(current)) {
+      seen.add(current);
+      candidates.push(join(current, "native", "computer-use", HELPER_BUNDLE_RELATIVE));
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
 }
 
 export function resolveComputerUseHelperPath(options: {
   helperPathOverride?: string;
   resourcesPath?: string;
   repoRoot?: string;
+  searchStartDir?: string;
+  cwd?: string;
 }): string | null {
   const candidates: string[] = [];
   const envOverride = options.helperPathOverride ?? process.env.LOOM_COMPUTER_USE_HELPER;
   if (envOverride && envOverride.trim()) {
     candidates.push(resolve(envOverride.trim()));
   }
-  const resourcesPath = options.resourcesPath ?? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const resourcesPath =
+    options.resourcesPath ??
+    (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (resourcesPath && resourcesPath.trim()) {
     candidates.push(join(resourcesPath.trim(), HELPER_BUNDLE_RELATIVE));
   }
-  const repoRoot = options.repoRoot ?? defaultRepoRoot();
-  candidates.push(join(repoRoot, "native", "computer-use", HELPER_BUNDLE_RELATIVE));
+  if (options.repoRoot) {
+    candidates.push(join(options.repoRoot, "native", "computer-use", HELPER_BUNDLE_RELATIVE));
+  } else {
+    const seen = new Set<string>();
+    const startDir = options.searchStartDir ?? dirname(fileURLToPath(import.meta.url));
+    appendUpwardHelperCandidates(candidates, startDir, seen);
+    const cwd = options.cwd ?? process.cwd();
+    if (cwd && cwd.trim()) {
+      appendUpwardHelperCandidates(candidates, cwd, seen);
+    }
+  }
 
   for (const candidate of candidates) {
     if (isExecutableFile(candidate)) {

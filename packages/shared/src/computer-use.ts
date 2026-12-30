@@ -156,6 +156,7 @@ export type ComputerUseGrantResult = {
   prompted: boolean;
   accessibility: boolean;
   screenRecording: boolean;
+  error?: string;
 };
 
 export type ComputerUseRevokeInput = {
