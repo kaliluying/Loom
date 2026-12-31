@@ -21,7 +21,8 @@ registerHooks({
         export const shell = { openPath: async () => {}, openExternal: async () => {} };
         export const dialog = { showOpenDialog: async () => ({}) };
         export const BrowserWindow = class { isDestroyed() { return false; } };
-        export const ipcMain = { handle() {}, on() {}, removeHandler() {} };`,
+        export const ipcMain = { handle() {}, on() {}, removeHandler() {} };
+        export const screen = { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 720 } }) };`,
     };
     return next(url, context);
   },

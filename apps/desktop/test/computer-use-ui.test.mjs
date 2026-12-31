@@ -880,10 +880,20 @@ test("ComputerUseHudController is lazy, focus-stealth, sandboxed, dwells between
   };
 
   const mod = { exports: {} };
-  new Function("require", "exports", "module", "__dirname", outputText)(
+  new Function(
+    "require",
+    "exports",
+    "module",
+    "__dirname",
+    outputText.replaceAll("import.meta.url", JSON.stringify("file:///fake/main/computer-use-hud.js")),
+  )(
     (id) => {
       if (id === "node:fs") return { existsSync: () => false };
-      if (id === "node:path") return { join: (...parts) => parts.join("/") };
+      if (id === "node:path") return {
+        dirname: (p) => p.split("/").slice(0, -1).join("/") || "/",
+        join: (...parts) => parts.join("/"),
+      };
+      if (id === "node:url") return { fileURLToPath: (u) => new URL(u).pathname };
       if (id === "@loom/shared") return shared;
       if (id === "electron") return fakeElectron;
       throw new Error(`unexpected dependency: ${id}`);
