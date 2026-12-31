@@ -2545,6 +2545,7 @@ sklm: {
   },
   computerUse: {
     banner: {
+      observing: "正在后台观察 {{appName}}（{{toolName}}）· 不抢占当前焦点",
       controlling: "正在后台操控 {{appName}}（{{toolName}}）· 不抢占当前焦点",
       unknownApp: "应用",
       unknownTool: "操作",

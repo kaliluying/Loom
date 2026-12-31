@@ -11,7 +11,6 @@ import type {
 import {
   applyMessageUpdate,
   COMPUTER_USE_TOOL_CAPABILITY,
-  type ComputerUseActivityEvent,
   type ComputerUseRunningApp,
   isComputerUseActTool,
   isComputerUseObserveTool,
@@ -89,7 +88,6 @@ export type HostAgentTurnOptions = {
   emit: (event: AgentEventEnvelope) => void;
   onTurnStarted?: (sessionId: string, turnId: string) => void;
   onTurnEnded?: (sessionId: string, turnId: string) => void;
-  onComputerUseActivity?: (event: ComputerUseActivityEvent) => void;
   onStderr?: (text: string) => void;
   browserHost?: LocalHostAgentOptions["browserHost"];
   userMcp?: LocalHostAgentOptions["userMcp"];
@@ -143,7 +141,6 @@ export class HostAgentTurn {
       pluginActiveInProject: options.pluginActiveInProject,
       extensionBridge: options.extensionBridge,
       vendorOAuth: options.vendorOAuth,
-      onComputerUseActivity: options.onComputerUseActivity,
       sessionLaunchParams: options.sessionLaunchParams,
       onEvent: (event) => this.onEvent(event),
       beforeTool: (input) => this.confirmTool(input),

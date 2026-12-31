@@ -305,14 +305,23 @@ export type ComputerUseAbortResult = {
   aborted: boolean;
 };
 
+export type ComputerUseActivityPhase = "observe" | "act";
+
+/** Keep the live control indicator visible briefly between rapid sequential actions. */
+export const COMPUTER_USE_ACTIVITY_DWELL_MS = 1_800;
+
 export type ComputerUseActivityEvent = {
   active: boolean;
   sessionId: string;
   turnId?: string;
+  toolCallId?: string;
+  phase?: ComputerUseActivityPhase;
   toolName?: string;
   appName?: string;
   bundleId?: string;
   startedAt?: number;
+  aborted?: boolean;
+  hudActive?: boolean;
 };
 
 export type ComputerUseActivity = ComputerUseActivityEvent;

@@ -1,45 +1,45 @@
 import { join } from "node:path";
-import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
-import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type PluginSummary, type Result } from "@loom/shared";
+import { ErrorCodes, err, IPC, type LifecycleDialogChoice, ok, type PluginSummary, type Result } from "@loom/shared";
+import { type BrowserWindow, dialog, type IpcMain, type IpcMainInvokeEvent, shell } from "electron";
+import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
+import { errorCodeOf } from "../coded-error";
+import { clearActiveComputerUseHud } from "../computer-use-hud";
 import type { HostProcess } from "../host-process";
-import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
-import { readNpmPath, writeNpmPath } from "../npm-preferences";
-import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
-import { registerAppIpc, type AppIpcDependencies } from "./app-ipc";
-import { registerBackgroundTasksIpc, type BackgroundTasksIpcDependencies } from "./background-tasks-ipc";
 import { registerComputerUseIpc } from "../ipc-computer-use";
-import { registerDiagnosticsIpc, type DiagnosticsIpcDependencies } from "./diagnostics-ipc";
-import { registerMarketIpc, type MarketIpcDependencies } from "./market-ipc";
-import { registerMcpIpc, type McpIpcDependencies } from "./mcp-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
 import { searchMcpMarket } from "../mcp-registry-catalog";
-import { registerNotificationIpc, type NotificationIpcDependencies } from "./notification-ipc";
-import { registerPluginIpc, type PluginIpcDependencies } from "./plugin-ipc";
-import { registerPluginUiIpc, type PluginUiIpcDependencies } from "./plugin-ui-ipc";
-import { registerProviderIpc, type ProviderIpcDependencies } from "./provider-ipc";
+import { readNpmPath, writeNpmPath } from "../npm-preferences";
+import type { SessionLaunchRuntime } from "../runtime/session-launch";
+import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
+import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
+import { registerStorageIpc } from "../storage/ipc";
+import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+import type { createTraySessions } from "../tray-sessions";
+import { type AgentIpcDependencies, registerAgentIpc } from "./agent-ipc";
+import { type AppIpcDependencies, registerAppIpc } from "./app-ipc";
+import { type BackgroundTasksIpcDependencies, registerBackgroundTasksIpc } from "./background-tasks-ipc";
+import { type ComposerIpcDependencies, registerComposerIpc } from "./composer-ipc";
+import { type DiagnosticsIpcDependencies, registerDiagnosticsIpc } from "./diagnostics-ipc";
+import { type MarketIpcDependencies, registerMarketIpc } from "./market-ipc";
+import { type McpIpcDependencies, registerMcpIpc } from "./mcp-ipc";
+import { type NotificationIpcDependencies, registerNotificationIpc } from "./notification-ipc";
+import { type PluginIpcDependencies, registerPluginIpc } from "./plugin-ipc";
+import { type PluginUiIpcDependencies, registerPluginUiIpc } from "./plugin-ui-ipc";
+import { type ProviderIpcDependencies, registerProviderIpc } from "./provider-ipc";
 import { registerScheduledIpc, type ScheduledIpcDependencies } from "./scheduled-ipc";
 import { registerSessionIpc, type SessionIpcDependencies } from "./session-ipc";
 import { registerSettingsIpc, type SettingsIpcDependencies } from "./settings-ipc";
-import { registerStorageIpc } from "../storage/ipc";
 import { registerSkillsIpc, type SkillsIpcDependencies } from "./skills-ipc";
-import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
+import type { IpcRegistrar } from "./types";
 import { registerWindowIpc, type WindowIpcDependencies } from "./window-ipc";
-import { registerWorktreeIpc, type WorktreeIpcDependencies } from "./worktree-ipc";
 import {
   createComposerTemplateLoader,
   registerWorkspaceIpc,
   type WorkspaceIpcDependencies,
 } from "./workspace-ipc";
-import { registerComposerIpc, type ComposerIpcDependencies } from "./composer-ipc";
-
-import type { ComposerSuggestionAnswer } from "../services/composer-suggestion";
-import type { IpcRegistrar } from "./types";
-import type { SessionLaunchRuntime } from "../runtime/session-launch";
-import { errorCodeOf } from "../coded-error";
-import type { createTraySessions } from "../tray-sessions";
-import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+import { registerWorktreeIpc, type WorktreeIpcDependencies } from "./worktree-ipc";
 
 /**
  * Dependencies each `register*Ipc` receives from the caller object, plus the
@@ -344,6 +344,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerComputerUseIpc({
     registrar,
     getClient: () => getHostAgentTurn()?.getClient() ?? null,
+    onAbort: (sessionId) => clearActiveComputerUseHud(sessionId),
     abortSessionTurn: async (sessionId) => {
       const turn = getHostAgentTurn();
       if (!turn) return { ok: false, aborted: false };
