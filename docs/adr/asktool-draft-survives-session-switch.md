@@ -43,7 +43,7 @@ persisted across an application restart and never leak between requests.
 
 ## Validation
 
-`pnpm test:e2e:asktool-card` adds `E2E-ASKTOOL-draft-survives-session-switch`:
+`node scripts/e2e-asktool-card.mjs` adds `E2E-ASKTOOL-draft-survives-session-switch`:
 it selects an option, advances to question two, unmounts the card, remounts the
 same `requestId`, and asserts the open question and the earlier selection
 survive. The existing compact-card flows keep passing. `pnpm typecheck` and

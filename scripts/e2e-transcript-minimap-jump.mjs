@@ -68,7 +68,7 @@ try {
   const css = [...appHtml.matchAll(/href="([^" ]+\.css)"/g)].map(
     (match) => match[1],
   );
-  assert(css.length, "Build the app with pnpm build:js before running this check");
+  assert(css.length, "Build the app with pnpm build before running this check");
   await cp(join(renderer, "assets"), join(temp, "assets"), { recursive: true });
   await writeFile(
     join(temp, "index.html"),

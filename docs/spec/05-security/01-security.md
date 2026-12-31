@@ -18,7 +18,7 @@ Required (all **implemented**):
 - `contextIsolation: true`
 - `nodeIntegration: false`
 - `sandbox: true` — the preload is a fully bundled CJS file with no runtime
-  module resolution, verified end-to-end by `test:e2e:boot`
+  module resolution, verified end-to-end by `node scripts/e2e-electron-boot.mjs`
 - No remote module (Electron ≥ 14 default)
 - Navigation locked down: `setWindowOpenHandler` denies in-app windows and
   forwards only parsed `http:` / `https:` / `mailto:` URLs to the OS browser

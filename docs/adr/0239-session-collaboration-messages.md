@@ -115,5 +115,5 @@ decision above is unchanged.
 
 Validation: runtime unit coverage for the accepted shapes, the trust boundary,
 tool batches, provider retry, steering before and after the reply, and context
-exclusion; `pnpm test:e2e:session-completion` against the real host ledger,
+exclusion; `node scripts/e2e-session-completion.mjs` against the real host ledger,
 sidecar, and a local SSE provider. See E2E-SESSION-completion-notice-allows-silence.

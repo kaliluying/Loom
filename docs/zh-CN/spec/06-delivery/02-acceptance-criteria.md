@@ -23,9 +23,9 @@ MVP 在以下情况下通过：
 ## 2. 功能验收
 
 ### A. 应用程序启动
-- [x] 应用程序启动并显示主窗口 — auto:`test:e2e:boot`
-- [x] Main↔renderer 桥接工作 — auto:`test:e2e:boot`（沙盒 preload + IPC 往返）
-- [x] 应用程序版本信息公开 — auto:`test:e2e:boot`（版本 + 主机协议）
+- [x] 应用程序启动并显示主窗口 — auto:`node scripts/e2e-electron-boot.mjs`
+- [x] Main↔renderer 桥接工作 — auto:`node scripts/e2e-electron-boot.mjs`（沙盒 preload + IPC 往返）
+- [x] 应用程序版本信息公开 — auto:`node scripts/e2e-electron-boot.mjs`（版本 + 主机协议）
 - [x] 首次运行内联检查表出现在新的配置文件上 — 手册：M2
 
 ### B. 模型配置
@@ -50,9 +50,9 @@ MVP 在以下情况下通过：
 
 ### E. 工具和权限
 - [x] Plan 和 Goal 在每种权限模式下拒绝 Write/Edit/plugin 工具 —
-  auto:`test:e2e:plan` E2E-105 + Node Local Host 权限测试
+  auto:`node scripts/e2e-plan.mjs` E2E-105 + Node Local Host 权限测试
 - [x] Plan 和 Goal Ask/Accept 下的 Bash 提示编辑并运行而无需确认
-  在显式 Auto — auto:`test:e2e:plan` E2E-105 + Node Local Host 权限测试下
+  在显式 Auto — auto:`node scripts/e2e-plan.mjs` E2E-105 + Node Local Host 权限测试下
 - [x] Agent 模式使用 Write/Edit/Bash 的权限策略 — 手册：M3
 - [x] 本地权限卡片会一直保持待处理，直到明确决定或取消；批准后的工具执行预算仍然生效 — 单元/Node Local Host：issue #1214 (D636)
 - [x] Read/Glob/Grep 在项目内部工作 — auto:`test:e2e`（glob 工具）
@@ -71,21 +71,21 @@ MVP 在以下情况下通过：
   `.pi/goal/*.md` 工件，并在 Agent 模式下恢复以验证接受情况
   标准 — auto:agent-runtime + desktop/runtime 合约覆盖范围
 - [x] `EnterPlanMode` 和 UI/session Plan 选择收敛于同一状态 —
-  自动：Node Local Host CAS 测试 + `test:e2e:plan-ui`
+  自动：Node Local Host CAS 测试 + `node scripts/e2e-plan-ui.mjs`
 - [x] `SubmitPlan(title, markdown, question)` 保留精确的 Markdown 字节
   独特的 `.pi/plan/*.md` 工件，使 title/question 保持结构化
-  `plan_approvals`，并记录 path/hash/size — auto:`test:e2e:plan` E2E-106
+  `plan_approvals`，并记录 path/hash/size — auto:`node scripts/e2e-plan.mjs` E2E-106
 - [x] 批准仅提供 Approve/Reject；批准需要明确
-  默认情况下选择“询问”的权限模式 — auto:`test:e2e:plan-ui`
+  默认情况下选择“询问”的权限模式 — auto:`node scripts/e2e-plan-ui.mjs`
   E2E-106/E2E-117
 - [x] 批准截止日期绝对是 30 分钟，陈旧的回复会失败
-  已关闭 — auto:`test:e2e:plan` E2E-107 + Node Local Host 过期测试
+  已关闭 — auto:`node scripts/e2e-plan.mjs` E2E-107 + Node Local Host 过期测试
 - [x] Renderer 仅保留最新的 Plan/Goal proposal/execution 快照
   当前渲染器的生命周期； `plans.pending` 仅重新水化挂起的行，并且
   渲染器重新加载后的原始截止日期，终端卡未重新水化
   渲染器重新加载后，主机重新启动不会恢复陈旧的操作 -
-  auto:`test:e2e:plan-ui` 同一主机 PID/negative 重新加载断言 +
-  `test:e2e:plan` E2E-108/E2E-109
+  auto:`node scripts/e2e-plan-ui.mjs` 同一主机 PID/negative 重新加载断言 +
+  `node scripts/e2e-plan.mjs` E2E-108/E2E-109
 - [x] Schema v7 首先到达 v8，然后使用受保护的 v8→v11 路径；这
 v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
   在破坏性工作之前可读 `pi.sqlite.v8.bak`，而模式 v9 和 v10
@@ -97,15 +97,15 @@ v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
   迁移测试（139/139；15 个重点数据库测试）
 - [x] 挂起、排队和正在运行的 Plan/Goal 工作在主机重新启动时被中断
   没有重播；已批准的中断执行离开会话 Agent —
-  自动：`test:e2e:plan` E2E-108/E2E-109
+  自动：`node scripts/e2e-plan.mjs` E2E-108/E2E-109
 - [x] Scheduled/unattended Plan/Goal 在提供商请求之前运行失败 —
-  汽车：`test:e2e:plan` E2E-110
+  汽车：`node scripts/e2e-plan.mjs` E2E-110
 - [x] Plan/Goal 插件工具尽管风险低、赠款或自动，但仍被拒绝 —
-  auto:`test:e2e:plan` E2E-105 + Node Local Host 策略测试
+  auto:`node scripts/e2e-plan.mjs` E2E-105 + Node Local Host 策略测试
 - [x] Shell 目录选择保留平台有效 ID，回退到
   当以后的查找不可用时，第一个可用的平台 shell 会拒绝
   陈旧转 ID/dialect，流 stdout/stderr，强制执行 60 秒默认值
-  超时，并在中止时终止进程树 — auto:`test:e2e:plan`
+  超时，并在中止时终止进程树 — auto:`node scripts/e2e-plan.mjs`
   E2E-112–E2E-116 + Node Local Host 回退测试
 
 ### M6+当前产品增量
@@ -140,7 +140,7 @@ v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
 
 ## 3. 安全验收
 
-- [x] Renderer 没有 Node 集成（沙盒、contextIsolation） — auto:`test:e2e:boot`
+- [x] Renderer 没有 Node 集成（沙盒、contextIsolation） — auto:`node scripts/e2e-electron-boot.mjs`
 - [x] 无法调用非白名单 IPC 通道 — 手册：M1（preload 白名单断言）
 - [x] 秘密永远不会写入普通日志 — auto:`test:e2e` + Logger/audit 编辑
 - [x] 高风险工具默认需要确认 — 手册：M3
@@ -149,7 +149,7 @@ v8→v11 迁移是一个带有 WAL 检查点和精确的原子事务
 
 ## 4. 质量验收
 
-- [x] 主路径上没有崩溃 — auto:`test:e2e:boot` + `test:e2e:supervision`
+- [x] 主路径上没有崩溃 — auto:`node scripts/e2e-electron-boot.mjs` + `node scripts/e2e-supervision.mjs`
 - [x] 错误显示可读消息 — 手册：M2（AppError 消息浮出水面）
 - [x] 长输出不会冻结 UI — 手册：M3（按工具预算；搜索 128KB / 4000 行）
 - [x] 按键操作显示 loading/running 状态 — 手动：M2

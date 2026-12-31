@@ -51,7 +51,7 @@ try {
   const renderer = join(root, "apps/desktop/out/renderer");
   const appHtml = await readFile(join(renderer, "index.html"), "utf8");
   const css = [...appHtml.matchAll(/href="([^" ]+\.css)"/g)].map((match) => match[1]);
-  assert(css.length, "Build the app with pnpm build:js before running this check");
+  assert(css.length, "Build the app with pnpm build before running this check");
   await cp(join(renderer, "assets"), join(temp, "assets"), { recursive: true });
   await writeFile(join(temp, "index.html"), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"><title>Composer IME slash menu</title>${css.map((path) => `<link rel="stylesheet" href="${path}">`).join("")}<body><script src="renderer.js"></script>`);
   await writeFile(

@@ -18,7 +18,7 @@ import {
 /*
  * Issue #414: a formula copied out of an answer pasted as the glyphs KaTeX
  * painted, not as the TeX it was written in. What the reduction does to a real
- * selection is proven against a real Chromium in `pnpm test:e2e:copy-tex`,
+ * selection is proven against a real Chromium in `node scripts/e2e-copy-tex.mjs`,
  * which drags real `Range`s across real KaTeX output; the reading of ordinary
  * prose, lists, tables and code blocks around a formula is checked there too,
  * because that reading belongs to the platform and only a real one can answer
@@ -45,7 +45,7 @@ test("inline math stays in its line and display math takes the lines around it",
     `$\$5 + x$` would close at the escaped dollar and paste back as prose. The
     display fence already clears a single `$`, so it only widens past a run of
     two or more. What the widened form still *means* is answered by the round
-    trip in `pnpm test:e2e:copy-tex`, not here.
+    trip in `node scripts/e2e-copy-tex.mjs`, not here.
   */
   assert.equal(texSource("\\$5 + x", false), "$$\\$5 + x$$");
   assert.equal(texSource("\\$5 + x", true), "$$\n\\$5 + x\n$$");
@@ -79,7 +79,7 @@ test("a copied formula uses the delimiters the renderer itself accepts", async (
     The rewrite is length-preserving, which is why a `\[ … \]` formula stays
     *inline* in its paragraph and why the display slot can land in an inline
     context at all. `texSlot` documents what the reduction makes of that, and
-    `pnpm test:e2e:copy-tex` pins the reading; this is the premise both rest on.
+    `node scripts/e2e-copy-tex.mjs` pins the reading; this is the premise both rest on.
   */
   assert.equal(
     normalizeLatexMathDelimiters("The result \\[E = mc^2\\] closes the proof."),
@@ -99,7 +99,7 @@ test("the shell mounts the one document copy listener", () => {
     so a hook nobody installs would still pass there. Everything else about the
     listener — which copies it claims, which it declines, and what it writes —
     is behaviour, and behaviour is asserted against a real selection in
-    `pnpm test:e2e:copy-tex` rather than against the text of the module.
+    `node scripts/e2e-copy-tex.mjs` rather than against the text of the module.
   */
   assert.match(shell, /import \{ useCopyTex \} from "\.\.\/\.\.\/hooks\/use-copy-tex";/);
   assert.match(shell, /^ {2}useCopyTex\(\);$/m);

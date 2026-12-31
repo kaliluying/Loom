@@ -667,7 +667,7 @@ selector in the renderer, so it catches a regression in a migrated surface but
 not a brand-new literal on a selector nobody has reviewed. And the guard is
 static text: it cannot see a cascade conflict between two token-reading rules
 (#339's root cause). Both are why the rendered checks in
-`pnpm test:e2e:theme-surfaces` remain necessary — that probe compares the built
+`node scripts/e2e-theme-surfaces.mjs` remain necessary — that probe compares the built
 paint of every migrated surface against values sampled from the pre-change app,
 so a token whose default is not exactly the old literal fails there. Keep the
 light-qualified `.tool-row-content` rule that probe pins: at (0,3,0) it

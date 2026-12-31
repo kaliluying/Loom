@@ -129,7 +129,7 @@ merge (including conflicts, markerless conflicts, and dirty-project refusal),
 sync from project, behind counts, conflict-status refresh, the session hold,
 hook suppression, link-safe removal, orphan cleanup, `.worktreeinclude`, port
 assignment, and repository-subdirectory projects; IPC, renderer, and Electron
-user-path tests cover the sidebar. `pnpm test:e2e:worktree-live` runs the
+user-path tests cover the sidebar. `node scripts/e2e-worktree-live.mjs` runs the
 lifecycle against a real model. The hook-suppression, link-safe removal, and
 `.worktreeinclude` link tests also run on Windows with directory junctions,
 where Git for Windows runs hooks without an executable bit and lists files
