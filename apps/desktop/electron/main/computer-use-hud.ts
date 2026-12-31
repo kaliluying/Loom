@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   COMPUTER_USE_ACTIVITY_DWELL_MS,
   type ComputerUseActivityEvent,
@@ -71,9 +72,10 @@ function buildHudHtml(): string {
 }
 
 function defaultPreloadPath(): string {
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
   const candidates = [
-    join(__dirname, "../preload/computer-use-hud.cjs"),
-    join(__dirname, "../../preload/computer-use-hud.cjs"),
+    join(moduleDir, "../preload/computer-use-hud.cjs"),
+    join(moduleDir, "../../preload/computer-use-hud.cjs"),
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
