@@ -3757,6 +3757,15 @@
   content-visibility: visible;
 }
 
+/* Window-virtualized rows already bound mounted DOM to viewport + overscan.
+   Nested content-visibility: auto reports contain-intrinsic-size until paint
+   and triggers phantom ResizeObserver scroll-anchor shifts. */
+.transcript-virtual-row > .message-row,
+.transcript-virtual-row .tool-activity-group {
+  content-visibility: visible;
+  contain-intrinsic-size: auto none;
+}
+
 ::highlight(transcript-search) {
   color: var(--ds-text-primary);
   background-color: color-mix(in srgb, var(--ds-accent) 35%, transparent);

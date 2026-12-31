@@ -409,5 +409,7 @@ Each ADR includes:
 | 0349 | [Node.js Local Host in a dedicated Electron utilityProcess](0349-node-local-host-utility-process.md) | Superseded by ADR 0351 for current runtime selection |
 | 0350 | [Make Node Local Host the default](0350-node-local-host-default.md) | Superseded by ADR 0351 |
 | 0351 | [Retire Python Host and make Node Local Host the only runtime](0351-retire-python-host.md) | Accepted |
+| 0352 | [Tiered observation aging, speculative background pre-compaction, and stable prompt prefixes](0352-tiered-observation-aging-and-speculative-compaction.md) | Accepted |
+| 0353 | [Native Computer Use capability and Swift Helper daemon](0353-native-computer-use-capability-and-helper-daemon.md) | Accepted |
 
 | model-reasoning-effort-override | [Model reasoning effort override](model-reasoning-effort-override.md) | Proposed |
