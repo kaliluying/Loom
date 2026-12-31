@@ -151,8 +151,9 @@ test("an exact relative link within its root remains resolvable", async () => {
 test("a stale fuzzy index skips escaped and missing candidates in priority order", async () => {
   const workspace = tempTree("stale-index", ["a/page.md", "b/page.md", "c/page.md"]);
   assert.equal(await resolve("page.md", { workspace }), null);
-  renameSync(join(workspace, "a"), join(workspace, "old-a"));
-  renameSync(join(workspace, "b"), join(workspace, "old-b"));
+  const movedOutside = tempTree("stale-moved", []);
+  renameSync(join(workspace, "a"), join(movedOutside, "a"));
+  renameSync(join(workspace, "b"), join(movedOutside, "b"));
   const outside = tempTree("stale-outside", ["page.md"]);
   symlinkSync(outside, join(workspace, "a"), process.platform === "win32" ? "junction" : "dir");
   assert.equal((await resolve("page.md", { workspace }))?.relativePath, "c/page.md");
