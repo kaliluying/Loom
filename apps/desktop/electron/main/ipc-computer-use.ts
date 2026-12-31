@@ -1,7 +1,6 @@
 import {
   type ComputerUseAbortInput,
   type ComputerUseAbortResult,
-  type ComputerUseActivity,
   type ComputerUseGrantBundleInput,
   type ComputerUseGrantResult,
   type ComputerUseGrantSummary,
@@ -27,6 +26,7 @@ export type ComputerUseIpcDependencies = {
   registrar: IpcRegistrar;
   getClient: () => LocalHostClient | null;
   abortSessionTurn?: (sessionId: string) => Promise<{ ok: boolean; aborted: boolean }>;
+  onAbort?: (sessionId?: string) => void;
   openExternal?: (url: string) => Promise<void>;
   platform?: NodeJS.Platform;
 };
@@ -128,22 +128,15 @@ function parseAbortInput(payload: unknown): ComputerUseAbortInput {
   return {};
 }
 
-/** Broadcast live Computer Use activity state to the renderer window. */
-export function emitComputerUseActivity(
-  sendToRenderer: (channel: string, payload: unknown) => void,
-  activity: ComputerUseActivity,
-): void {
-  sendToRenderer(IPC.event.computerUseActivity, activity);
-}
-
 /**
- * Single authoritative registration for the four Computer Use IPC channels
+ * Single authoritative registration for the Computer Use IPC channels
  * wired directly to the Local Host's native Computer Use RPCs.
  */
 export function registerComputerUseIpc({
   registrar,
   getClient,
   abortSessionTurn,
+  onAbort,
   openExternal = (url) => shell.openExternal(url),
   platform = process.platform,
 }: ComputerUseIpcDependencies): void {
@@ -231,6 +224,7 @@ export function registerComputerUseIpc({
 
   registrar.handle(IPC.invoke.computerUseAbortActive, async (payload: unknown) => {
     const input = parseAbortInput(payload);
+    onAbort?.(input.sessionId);
     const hostResult = await requireClient(getClient).executeDesktopRpc<ComputerUseAbortResult>(
       "computerUse.abortActive",
       {

@@ -1,21 +1,23 @@
-import { ErrorCodes, IPC, type AgentEventEnvelope, type AppSettings, type PlanExecutionFinishStatus, type Risk } from "@loom/shared";
+import { type AgentEventEnvelope, type AppSettings, type ComputerUseActivityEvent, ErrorCodes, IPC, type PlanExecutionFinishStatus, type Risk } from "@loom/shared";
+import { app } from "electron";
+import type { AgentExtensionBridge } from "../agent-extensions";
+import { startupProfiler } from "../bootstrap/startup-profiler";
+import type { BrowserHost } from "../browser-host";
+import { ComputerUseHudController, setActiveComputerUseHud } from "../computer-use-hud";
+import { HostAgentTurn } from "../host-agent-turn";
 import type { HostProcess } from "../host-process";
+import { LocalHostBridge } from "../local-host-bridge";
+import type { LocalHostProcess } from "../local-host-process";
 import type { Logger } from "../logger";
+import type { VendorOAuth } from "../oauth";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { PluginRuntime } from "../plugin-runtime";
+import { initializeProjectGroups } from "../project-group-host";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
+import { createTrustedExtensionBridge } from "./extension-bridge";
 import type { ActiveToolCall, FinishTurn } from "./plans";
 import type { SessionLaunchRuntime } from "./session-launch";
-import type { LocalHostProcess } from "../local-host-process";
-import { initializeProjectGroups } from "../project-group-host";
-import { LocalHostBridge } from "../local-host-bridge";
-import { HostAgentTurn } from "../host-agent-turn";
-import type { BrowserHost } from "../browser-host";
-import type { AgentExtensionBridge } from "../agent-extensions";
-import type { VendorOAuth } from "../oauth";
-import { createTrustedExtensionBridge } from "./extension-bridge";
-import { startupProfiler } from "../bootstrap/startup-profiler";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -92,6 +94,27 @@ export function createHostRuntime({
   startHost: () => Promise<void>;
 } {
   const extensionBridge = createTrustedExtensionBridge({ runtimeState, agentExtensions, plugins });
+  const computerUseHud = new ComputerUseHudController({
+    onAbort: async (sessionId) => {
+      const turn = runtimeState.hostAgentTurn;
+      const client = turn?.getClient();
+      if (client) {
+        await client.executeDesktopRpc("computerUse.abortActive", { sessionId }).catch(() => {});
+      }
+      if (turn) {
+        await turn.abort({ sessionId }).catch(() => {});
+      }
+      sendToRenderer(IPC.event.computerUseActivity, {
+        active: false,
+        sessionId,
+        aborted: true,
+      } satisfies ComputerUseActivityEvent);
+    },
+    logger: (level, message, data) => logger.app("runtime", level, message, { data }),
+  });
+  runtimeState.computerUseHud = computerUseHud;
+  setActiveComputerUseHud(computerUseHud);
+  app.once("will-quit", () => computerUseHud.dispose());
   const wireHost = (h: HostProcess) => {
   h.onNotification((method, params) => {
     // Notifications from a previous host generation must never reach the
@@ -111,7 +134,11 @@ export function createHostRuntime({
       return;
     }
     if (method === IPC.event.computerUseActivity || method === "computerUse.activity") {
-      sendToRenderer(IPC.event.computerUseActivity, params);
+      if (params && typeof params === "object") {
+        const event = params as ComputerUseActivityEvent;
+        const hudActive = computerUseHud.handleActivity(event);
+        sendToRenderer(IPC.event.computerUseActivity, hudActive ? { ...event, hudActive: true } : event);
+      }
       return;
     }
     if (method === "permissions.request") {
@@ -438,7 +465,6 @@ export function createHostRuntime({
         emit: emitAgentEvent,
         onTurnStarted: onLocalTurnStarted,
         onTurnEnded: onLocalTurnEnded,
-        onComputerUseActivity: (event) => sendToRenderer(IPC.event.computerUseActivity, event),
         onStderr: (text) => logger.child("host", `[local-host] ${text}`),
         resolveSessionSettings: async (sessionId) => {
           if (!resolveAgentRuntimeLaunch) return {};

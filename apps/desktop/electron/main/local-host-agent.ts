@@ -1,22 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { addUsage, applyMessageUpdate, usageForEvent, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type AgentEventEnvelope, type MessageUsage, type PlanExecutionFinishStatus, type UiMessage, type ContextCompactionRecord } from "@loom/shared";
-import { AgentSidecar, type TrustedExtensionSidecarBridge } from "./agent-sidecar.ts";
 import type { SidecarHostLink } from "@loom/host-runtime";
-import { oauthProviderIds, prepareLocalHostPrompt } from "./local-host-agent-prompt.ts";
-import { errorCode, grpcToolError } from "./local-host-agent-errors.ts";
+import { type AgentEventEnvelope, addUsage, applyMessageUpdate, type ContextCompactionRecord, type MessageUsage, type PlanExecutionFinishStatus, TOOL_ARTIFACT_PREVIEW_MAX_BYTES, type UiMessage, usageForEvent } from "@loom/shared";
+import { AgentSidecar, type TrustedExtensionSidecarBridge } from "./agent-sidecar.ts";
 import { admittedBrowserTarget, type BrowserHost } from "./browser-host.ts";
 import { COMPUTER_USE_TOOL_SUMMARIES, executeComputerUseTool, isComputerUseTool } from "./computer-use-host.ts";
+import { errorCode, grpcToolError } from "./local-host-agent-errors.ts";
+import { oauthProviderIds, prepareLocalHostPrompt } from "./local-host-agent-prompt.ts";
+import type {
+  HostExecutionTask,
+  HostSession,
+  HostTurnAdmission,
+  HostTurnCancellation,
+  HostTurnResult,
+  LocalHostClient,
+} from "./local-host-client.ts";
 import type { RegisteredAgentExtension, RegisteredPluginTool } from "./plugin-runtime-types.ts";
 import type { UserMcpRuntime } from "./user-mcp.ts";
-import type {
-  LocalHostClient,
-  HostSession,
-  HostExecutionTask,
-  HostTurnCancellation,
-  HostTurnAdmission,
-  HostTurnResult,
-} from "./local-host-client.ts";
 
 export type LocalHostTurnEvent = {
   sessionId: string;
@@ -75,7 +75,6 @@ export type LocalHostAgentOptions = {
    * token stays in main; the turn only ever sees the access token.
    */
   vendorOAuth?: { resolveAuth(providerId: string): Promise<unknown> };
-  onComputerUseActivity?: (event: import("@loom/shared").ComputerUseActivityEvent) => void;
   beforeTool?: (input: {
     toolName: "Read" | "Glob" | "Grep" | "Write" | "Edit" | "Bash" | "Browser" | string;
     sessionId: string;
@@ -617,7 +616,7 @@ export class LocalHostAgent {
           if (isComputerUse) {
             const c = new AbortController(), k = toolScopeKey(task?.taskId, toolCallId);
             active.toolAborts.set(k, c);
-            try { return (await executeComputerUseTool({ client: this.options.client, sessionId: input.sessionId, turnId, toolCallId, toolName, args: args as Record<string, unknown>, signal: AbortSignal.any([active.abort.signal, c.signal]), ...(permissionScope ? { permissionScope } : {}), beforeTool: this.options.beforeTool, onActivity: this.options.onComputerUseActivity })) as T; } finally { active.toolAborts.delete(k); }
+            try { return (await executeComputerUseTool({ client: this.options.client, sessionId: input.sessionId, turnId, toolCallId, toolName, args: args as Record<string, unknown>, signal: AbortSignal.any([active.abort.signal, c.signal]), ...(permissionScope ? { permissionScope } : {}), beforeTool: this.options.beforeTool })) as T; } finally { active.toolAborts.delete(k); }
           }
           if (toolName === "Browser") {
             const action = String((args as { action?: unknown }).action ?? "").trim();

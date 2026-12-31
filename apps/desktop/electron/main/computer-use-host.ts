@@ -1,10 +1,7 @@
 import {
-  type ComputerUseActivityEvent,
-  isComputerUseActTool,
   isComputerUseObserveTool,
   isComputerUseSystemTool,
   isComputerUseTool,
-  readComputerUseBundleId,
 } from "@loom/shared";
 import type { LocalHostClient } from "./local-host-client.ts";
 
@@ -43,7 +40,6 @@ export type ComputerUseToolExecutionInput = {
     signal: AbortSignal;
     permissionScope?: "inherit" | "ask" | "accept-edits" | "auto";
   }) => Promise<(() => Promise<void>) | undefined>;
-  onActivity?: (event: ComputerUseActivityEvent) => void;
 };
 
 export function isNonComputerUseTool(toolName: string): boolean {
@@ -60,9 +56,6 @@ export async function executeComputerUseTool(
   input: ComputerUseToolExecutionInput,
 ): Promise<Record<string, unknown>> {
   const { client, sessionId, turnId, toolCallId, toolName, args, signal } = input;
-  const isAct = isComputerUseActTool(toolName);
-  const bundleId = readComputerUseBundleId(args) || undefined;
-  const startedAt = Date.now();
   let release: (() => Promise<void>) | undefined;
   try {
     release = await input.beforeTool?.({
@@ -76,16 +69,6 @@ export async function executeComputerUseTool(
     });
     if (signal.aborted) {
       throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-    }
-    if (isAct) {
-      input.onActivity?.({
-        active: true,
-        sessionId,
-        turnId,
-        toolName,
-        ...(bundleId ? { bundleId } : {}),
-        startedAt,
-      });
     }
     const result = await client.executeDesktopRpc<Record<string, unknown>>("computerUse.execute", {
       sessionId,
@@ -118,16 +101,6 @@ export async function executeComputerUseTool(
       },
     };
   } finally {
-    if (isAct) {
-      input.onActivity?.({
-        active: false,
-        sessionId,
-        turnId,
-        toolName,
-        ...(bundleId ? { bundleId } : {}),
-        startedAt,
-      });
-    }
     if (release) await release().catch(() => undefined);
   }
 }

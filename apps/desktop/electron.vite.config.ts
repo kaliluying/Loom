@@ -93,6 +93,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, "electron/preload/index.ts"),
           "plugin-panel": resolve(__dirname, "electron/preload/plugin-panel.ts"),
+          "computer-use-hud": resolve(__dirname, "electron/preload/computer-use-hud.ts"),
         },
         output: {
           format: "cjs",

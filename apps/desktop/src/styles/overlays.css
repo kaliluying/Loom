@@ -698,12 +698,23 @@
 }
 
 /* Computer Use live control status banner */
+@keyframes cu-banner-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .cu-banner {
   position: fixed;
   top: 46px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: 250;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -715,6 +726,7 @@
   padding: 6px 10px 6px 14px;
   font-size: var(--text-sm-plus);
   color: var(--ds-text-primary);
+  animation: cu-banner-enter 160ms ease-out;
 }
 
 .cu-banner-dot {
@@ -724,6 +736,10 @@
   background: var(--ds-success);
   flex: none;
   animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+.cu-banner[data-cu-phase="observe"] .cu-banner-dot {
+  background: var(--ds-accent);
 }
 
 .cu-banner-text {
@@ -744,6 +760,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cu-banner,
   .cu-banner-dot {
     animation: none;
   }

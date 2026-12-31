@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { IconStop } from "./icons";
-import { Button } from "./ui";
 import { useComputerUseActivity } from "../hooks/useComputerUseActivity";
 import type { ComputerUseClient } from "../lib/computer-use-api";
+import { IconStop } from "./icons";
+import { Button } from "./ui";
 
 export type ComputerUseBannerProps = {
   activeSessionId?: string | null;
@@ -24,12 +24,17 @@ export function ComputerUseBanner({
     client,
   );
 
-  if (!activity?.active) {
+  if (!activity?.active || activity.hudActive === true) {
     return null;
   }
 
   const appName = activity.appName || activity.bundleId || t("computerUse.banner.unknownApp");
   const toolName = activity.toolName || t("computerUse.banner.unknownTool");
+  const phase = activity.phase === "observe" ? "observe" : "act";
+  const statusText =
+    phase === "observe"
+      ? t("computerUse.banner.observing", { appName, toolName })
+      : t("computerUse.banner.controlling", { appName, toolName });
 
   return (
     <div
@@ -37,11 +42,10 @@ export function ComputerUseBanner({
       role="status"
       aria-live="polite"
       data-cu-session={activity.sessionId}
+      data-cu-phase={phase}
     >
       <span className="cu-banner-dot" aria-hidden />
-      <span className="cu-banner-text">
-        {t("computerUse.banner.controlling", { appName, toolName })}
-      </span>
+      <span className="cu-banner-text">{statusText}</span>
       {abortError ? (
         <span className="cu-banner-error" role="alert">
           {t("computerUse.banner.abortFailed")}

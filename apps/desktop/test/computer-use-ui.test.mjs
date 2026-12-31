@@ -100,23 +100,25 @@ test("shared protocol exposes exact Computer Use IPC channels in whitelist", () 
   assert.match(sharedTypes, /category:\s*"osChrome",\s*count:\s*8/);
 });
 
-test("ipc-computer-use registers all four channels once, validates inputs, and wires real Local Host RPCs", () => {
+test("ipc-computer-use registers all four channels once, removes dead emitComputerUseActivity, and wires single authoritative activity path", () => {
   assert.match(ipcModule, /registrar\.handle\(IPC\.invoke\.computerUseGetStatus/);
   assert.match(ipcModule, /registrar\.handle\(IPC\.invoke\.computerUseRequestGrant/);
   assert.match(ipcModule, /registrar\.handle\(IPC\.invoke\.computerUseRevokeGrant/);
   assert.match(ipcModule, /registrar\.handle\(IPC\.invoke\.computerUseAbortActive/);
-  assert.match(ipcModule, /emitComputerUseActivity/);
-  assert.match(ipcModule, /IPC\.event\.computerUseActivity/);
+  assert.doesNotMatch(ipcModule, /emitComputerUseActivity/);
   assert.match(ipcModule, /bundleId is required/);
   assert.match(ipcModule, /helper_unavailable/);
   assert.match(ipcModule, /abortSessionTurn/);
+  assert.match(ipcModule, /onAbort\?\.\(input\.sessionId\)/);
   assert.doesNotMatch(ipcModule, /degradedComputerUseStatus/);
   assert.doesNotMatch(ipcModule, /isUnavailableHostError/);
   assert.equal((ipcRegister.match(/registerComputerUseIpc\(/g) ?? []).length, 1);
   assert.match(ipcRegister, /getClient:\s*\(\) => getHostAgentTurn\(\)\?\.getClient\(\) \?\? null/);
   assert.match(ipcRegister, /turn\.abort\(\{\s*sessionId\s*\}\)/);
+  assert.match(ipcRegister, /clearActiveComputerUseHud\(sessionId\)/);
   assert.match(hostRuntime, /IPC\.event\.computerUseActivity/);
-  assert.match(hostRuntime, /onComputerUseActivity:\s*\(event\) => sendToRenderer\(IPC\.event\.computerUseActivity,\s*event\)/);
+  assert.match(hostRuntime, /computerUseHud\.handleActivity\(event\)/);
+  assert.doesNotMatch(hostRuntime, /onComputerUseActivity:/);
 });
 
 test("ipc-computer-use forwards to CU-2 Local Host executeDesktopRpc names", async () => {
@@ -159,15 +161,17 @@ test("activity reducer transitions active true -> false and isolates multiple se
   assert.equal(selectActiveActivity(state, "s-1"), null);
 });
 
-test("live banner stays hidden when inactive, calls abortActive, and stays <= 300 LOC", () => {
+test("live banner stays hidden when inactive or when system HUD is active, supports observe/act phases, and stays <= 300 LOC", () => {
   const loc = banner.split(/\r?\n/).length;
   assert.ok(loc <= 300, `ComputerUseBanner.tsx is ${loc} LOC (expected <= 300)`);
-  assert.match(banner, /if \(!activity\?\.active\)\s*\{\s*return null;/);
+  assert.match(banner, /if \(!activity\?\.active \|\| activity\.hudActive === true\)\s*\{\s*return null;/);
+  assert.match(banner, /t\("computerUse\.banner\.observing",\s*\{\s*appName,\s*toolName\s*\}\)/);
   assert.match(banner, /t\("computerUse\.banner\.controlling",\s*\{\s*appName,\s*toolName\s*\}\)/);
   assert.match(banner, /onClick=\{\(\) => void abortActive\(\)\}/);
   assert.match(banner, /t\("computerUse\.banner\.abort"\)/);
   assert.match(activityHook, /client\.abortActive\(\{\s*sessionId:\s*targetSessionId\s*\}\)/);
-  assert.match(activityHook, /reduceComputerUseActivity/);
+  assert.match(activityHook, /COMPUTER_USE_ACTIVITY_DWELL_MS/);
+  assert.match(activityHook, /reduceComputerUseSessionState/);
   assert.match(apiClient, /IPC\.invoke\.computerUseAbortActive/);
   assert.match(apiClient, /IPC\.event\.computerUseActivity/);
   assert.match(appShell, /<ComputerUseBanner activeSessionId=\{activeSessionId\} \/>/);
@@ -332,6 +336,7 @@ test("registerComputerUseIpc enforces privacy URL allowlist, handles openExterna
 test("i18n catalogs define matching English and Chinese Computer Use strings", () => {
   for (const catalog of [i18nEn, i18nZh]) {
     assert.match(catalog, /computerUse:\s*\{/);
+    assert.match(catalog, /observing:/);
     assert.match(catalog, /controlling:/);
     assert.match(catalog, /abort:/);
     assert.match(catalog, /diagnosticsTitle:/);
@@ -356,7 +361,6 @@ test("desktop runtime enforces per-bundle grants and never disables requireBundl
   );
   assert.match(hostModule, /requireBundleGrant:\s*true/);
   assert.doesNotMatch(hostModule, /requireBundleGrant:\s*false/);
-  assert.match(hostModule, /readComputerUseBundleId/);
   assert.match(turnModule, /"computerUse\.listApps"/);
   assert.match(turnModule, /"computerUse\.grantBundle"/);
   assert.match(turnModule, /"computerUse\.revokeGrant"/);
@@ -691,5 +695,292 @@ test("settings panel includes manual app grant form, clears stale runningApps, k
     assert.match(catalog, /addGrantTitle:/);
     assert.match(catalog, /addGrant:/);
     assert.match(catalog, /grantAdded:/);
+  }
+});
+
+test("single authoritative event source: computer-use-host does not emit duplicate onActivity events", async () => {
+  const cuHost = await readFile(
+    new URL("../electron/main/computer-use-host.ts", import.meta.url),
+    "utf8",
+  );
+  const localHostAgent = await readFile(
+    new URL("../electron/main/local-host-agent.ts", import.meta.url),
+    "utf8",
+  );
+  const hostTurn = await readFile(
+    new URL("../electron/main/host-agent-turn.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(cuHost, /onActivity/);
+  assert.doesNotMatch(localHostAgent, /onComputerUseActivity/);
+  assert.doesNotMatch(hostTurn, /onComputerUseActivity/);
+});
+
+test("useComputerUseActivity reducer handles toolCallId ref counting, dwell state, and immediate abort", async () => {
+  const file = new URL("../src/hooks/useComputerUseActivity.ts", import.meta.url);
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: file.pathname,
+  });
+  const shared = await import("@loom/shared");
+  const mod = { exports: {} };
+  new Function("require", "exports", "module", outputText)(
+    (id) => {
+      if (id === "react") {
+        return { useCallback: (fn) => fn, useEffect: () => {}, useRef: (v) => ({ current: v }), useState: (v) => [v, () => {}] };
+      }
+      if (id === "@loom/shared") return shared;
+      if (id === "../lib/computer-use-api") return { computerUseApi: {} };
+      throw new Error(`unexpected dependency: ${id}`);
+    },
+    mod.exports,
+    mod,
+  );
+  const { reduceComputerUseSessionState, removeComputerUseSession } = mod.exports;
+
+  // Start two concurrent actions in s-1.
+  let state = {};
+  state = reduceComputerUseSessionState(state, {
+    active: true,
+    sessionId: "s-1",
+    toolCallId: "tc-1",
+    phase: "observe",
+    toolName: "ComputerAppState",
+    appName: "Calculator",
+    bundleId: "com.apple.calculator",
+  });
+  state = reduceComputerUseSessionState(state, {
+    active: true,
+    sessionId: "s-1",
+    toolCallId: "tc-2",
+    phase: "act",
+    toolName: "ComputerClick",
+  });
+  assert.equal(state["s-1"].activeToolCallIds.size, 2);
+  assert.equal(state["s-1"].dwelling, false);
+  // Preserves appName from previous event when follow-up omits it.
+  assert.equal(state["s-1"].activity.appName, "Calculator");
+
+  // Finishing tc-1 leaves tc-2 in flight (NOT dwelling).
+  state = reduceComputerUseSessionState(state, {
+    active: false,
+    sessionId: "s-1",
+    toolCallId: "tc-1",
+  });
+  assert.equal(state["s-1"].activeToolCallIds.size, 1);
+  assert.equal(state["s-1"].dwelling, false);
+  assert.equal(state["s-1"].activity.active, true);
+
+  // Finishing tc-2 enters dwelling while keeping activity visible.
+  state = reduceComputerUseSessionState(state, {
+    active: false,
+    sessionId: "s-1",
+    toolCallId: "tc-2",
+  });
+  assert.equal(state["s-1"].activeToolCallIds.size, 0);
+  assert.equal(state["s-1"].dwelling, true);
+  assert.equal(state["s-1"].activity.active, true);
+
+  // Next rapid action cancels dwelling seamlessly.
+  state = reduceComputerUseSessionState(state, {
+    active: true,
+    sessionId: "s-1",
+    toolCallId: "tc-3",
+    phase: "act",
+    toolName: "ComputerTypeText",
+  });
+  assert.equal(state["s-1"].dwelling, false);
+  assert.equal(state["s-1"].activity.toolName, "ComputerTypeText");
+
+  // Explicit abort removes immediately without dwelling.
+  state = reduceComputerUseSessionState(state, {
+    active: false,
+    sessionId: "s-1",
+    aborted: true,
+  });
+  assert.equal("s-1" in state, false);
+
+  // removeComputerUseSession clears on dwell expiry.
+  state = reduceComputerUseSessionState(state, { active: true, sessionId: "s-2", toolName: "ComputerClick" });
+  state = removeComputerUseSession(state, "s-2");
+  assert.equal("s-2" in state, false);
+});
+
+test("ComputerUseHudController is lazy, focus-stealth, sandboxed, dwells between rapid actions, and aborts immediately", async () => {
+  const hudFile = new URL("../electron/main/computer-use-hud.ts", import.meta.url);
+  const hudSource = readFileSync(hudFile, "utf8");
+  assert.ok(hudSource.split(/\r?\n/).length <= 350, "computer-use-hud.ts must be <= 350 LOC");
+  assert.doesNotMatch(hudSource, /innerHTML/);
+  assert.match(hudSource, /textContent/);
+  assert.match(hudSource, /focusable:\s*false/);
+  assert.match(hudSource, /nodeIntegration:\s*false/);
+  assert.match(hudSource, /contextIsolation:\s*true/);
+  assert.match(hudSource, /sandbox:\s*true/);
+  assert.match(hudSource, /showInactive\(\)/);
+
+  const { outputText } = ts.transpileModule(hudSource, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: hudFile.pathname,
+  });
+  const shared = await import("@loom/shared");
+  const createdWindows = [];
+  const ipcListeners = new Map();
+  const aborts = [];
+
+  class FakeBrowserWindow {
+    constructor(opts) {
+      this.opts = opts;
+      this.visible = false;
+      this.destroyed = false;
+      this.alwaysOnTop = null;
+      this.visibleAllWorkspaces = null;
+      this.showCalls = 0;
+      this.showInactiveCalls = 0;
+      this.sent = [];
+      this.bounds = null;
+      this.listeners = new Map();
+      this.webContents = {
+        id: createdWindows.length + 1,
+        isDestroyed: () => this.destroyed,
+        once: (ev, cb) => {
+          if (ev === "did-finish-load") {
+            setImmediate(cb);
+          }
+        },
+        send: (ch, payload) => this.sent.push({ ch, payload }),
+      };
+      createdWindows.push(this);
+    }
+    setAlwaysOnTop(flag, level) { this.alwaysOnTop = { flag, level }; }
+    setVisibleOnAllWorkspaces(flag, opts) { this.visibleAllWorkspaces = { flag, opts }; }
+    setIgnoreMouseEvents() {}
+    setBounds(b) { this.bounds = b; }
+    on(ev, cb) { this.listeners.set(ev, cb); }
+    loadURL(url) { this.url = url; return Promise.resolve(); }
+    show() { this.showCalls += 1; this.visible = true; }
+    showInactive() { this.showInactiveCalls += 1; this.visible = true; }
+    hide() { this.visible = false; }
+    isVisible() { return this.visible; }
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; this.visible = false; }
+  }
+
+  const fakeElectron = {
+    app: { getLocale: () => "zh-CN" },
+    BrowserWindow: FakeBrowserWindow,
+    ipcMain: {
+      on: (ch, cb) => ipcListeners.set(ch, cb),
+      removeListener: (ch, cb) => {
+        if (ipcListeners.get(ch) === cb) ipcListeners.delete(ch);
+      },
+    },
+    screen: {
+      getPrimaryDisplay: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }),
+    },
+  };
+
+  const mod = { exports: {} };
+  new Function("require", "exports", "module", "__dirname", outputText)(
+    (id) => {
+      if (id === "node:fs") return { existsSync: () => false };
+      if (id === "node:path") return { join: (...parts) => parts.join("/") };
+      if (id === "@loom/shared") return shared;
+      if (id === "electron") return fakeElectron;
+      throw new Error(`unexpected dependency: ${id}`);
+    },
+    mod.exports,
+    mod,
+    "/fake/main",
+  );
+  const { ComputerUseHudController } = mod.exports;
+
+  const hud = new ComputerUseHudController({
+    dwellMs: 120,
+    platform: "darwin",
+    onAbort: (sid) => aborts.push(sid),
+  });
+  try {
+    // Lazy creation: no window until first active event.
+    assert.equal(createdWindows.length, 0);
+
+    const shown1 = hud.handleActivity({
+      active: true,
+      sessionId: "s-1",
+      toolCallId: "tc-1",
+      phase: "observe",
+      toolName: "ComputerAppState",
+      appName: "Calculator",
+    });
+    assert.equal(shown1, true);
+    assert.equal(createdWindows.length, 1);
+    const win = createdWindows[0];
+    assert.equal(win.opts.focusable, false);
+    assert.equal(win.opts.alwaysOnTop, true);
+    assert.equal(win.opts.webPreferences.contextIsolation, true);
+    assert.equal(win.opts.webPreferences.nodeIntegration, false);
+    assert.equal(win.opts.webPreferences.sandbox, true);
+    assert.deepEqual(win.alwaysOnTop, { flag: true, level: "floating" });
+    assert.deepEqual(win.visibleAllWorkspaces, { flag: true, opts: { visibleOnFullScreen: true } });
+    assert.equal(win.showCalls, 0);
+    assert.equal(win.showInactiveCalls, 1);
+    assert.equal(hud.isVisible(), true);
+    assert.equal(win.bounds.y, 41);
+
+    // Wait for did-finish-load.
+    await new Promise((r) => setImmediate(r));
+    assert.equal(win.sent.at(-1).payload.primaryText, "正在观察 Calculator");
+
+    // Fast finish enters dwell: still visible at 60ms, hidden after ~160ms.
+    hud.handleActivity({
+      active: false,
+      sessionId: "s-1",
+      toolCallId: "tc-1",
+      phase: "observe",
+      toolName: "ComputerAppState",
+      appName: "Calculator",
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(hud.isVisible(), true, "HUD must remain visible during dwell period");
+
+    // Rapid follow-up cancels dwell and updates payload without hiding.
+    hud.handleActivity({
+      active: true,
+      sessionId: "s-1",
+      toolCallId: "tc-2",
+      phase: "act",
+      toolName: "ComputerClick",
+      appName: "Calculator",
+    });
+    assert.equal(hud.isVisible(), true);
+    assert.equal(win.sent.at(-1).payload.primaryText, "正在控制 Calculator");
+
+    // Finish tc-2 and let dwell expire.
+    hud.handleActivity({ active: false, sessionId: "s-1", toolCallId: "tc-2" });
+    await new Promise((r) => setTimeout(r, 170));
+    assert.equal(hud.isVisible(), false, "HUD must auto-hide after dwell expires");
+
+    // Show again and trigger abort IPC from HUD webContents.
+    hud.handleActivity({
+      active: true,
+      sessionId: "s-2",
+      toolCallId: "tc-3",
+      phase: "act",
+      toolName: "ComputerClick",
+      appName: "TextEdit",
+    });
+    assert.equal(hud.isVisible(), true);
+    const abortHandler = ipcListeners.get("computerUseHud:abort");
+    // Foreign sender ignored.
+    abortHandler({ sender: { id: 999 } }, "s-2");
+    assert.equal(hud.isVisible(), true);
+    assert.deepEqual(aborts, []);
+    // Authentic HUD sender clears immediately and invokes onAbort.
+    abortHandler({ sender: { id: win.webContents.id } }, "s-2");
+    assert.equal(hud.isVisible(), false);
+    assert.deepEqual(aborts, ["s-2"]);
+  } finally {
+    hud.dispose();
+    assert.equal(createdWindows[0].isDestroyed(), true);
+    assert.equal(ipcListeners.has("computerUseHud:abort"), false);
   }
 });

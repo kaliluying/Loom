@@ -1339,3 +1339,120 @@ test("screenshotError is normalized strictly and screen_locked maps to gRPC FAIL
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("activity events cover ComputerAppState (observe) and act tools with toolCallId, appName caching, and skip lightweight queries", async () => {
+  const dir = makeTempDir("loom-cu-activity-");
+  const dbPath = join(dir, "host.sqlite");
+  const socketPath = join(dir, "cu.sock");
+  const sockets = new Set();
+  const server = createServer((sock) => {
+    sockets.add(sock);
+    let buf = "";
+    sock.setEncoding("utf8");
+    sock.on("data", (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        let result = { ok: true };
+        if (msg.cmd === "permissions") {
+          result = { accessibility: true, screenRecording: true };
+        } else if (msg.cmd === "list_apps") {
+          result = {
+            apps: [{ name: "Calculator", bundleId: "com.apple.calculator", pid: 777 }],
+          };
+        } else if (msg.cmd === "get_app_state") {
+          result = {
+            app: { name: "Calculator", bundleId: "com.apple.calculator", pid: 777 },
+            elements: [],
+          };
+        } else if (msg.cmd === "click") {
+          result = { delivered: true };
+        }
+        sock.write(`${JSON.stringify({ id: msg.id, ok: true, data: result })}\n`);
+      }
+    });
+    sock.on("close", () => sockets.delete(sock));
+  });
+  await new Promise((res) => server.listen(socketPath, res));
+
+  const store = new NodeHostStore(dbPath);
+  const events = [];
+  const service = new ComputerUseService(store, {
+    hostDataDir: dir,
+    platform: "darwin",
+    socketPathOverride: socketPath,
+    onActivity: (event) => events.push(event),
+  });
+  try {
+    const sessionId = createSession(store, "sess-cu-activity");
+
+    // Lightweight global queries must NOT emit activity events.
+    await service.executeComputerUseAction({
+      sessionId,
+      toolCallId: "tc-perms",
+      toolName: "ComputerPermissions",
+      args: {},
+    });
+    await service.executeComputerUseAction({
+      sessionId,
+      toolCallId: "tc-list",
+      toolName: "ComputerListApps",
+      args: {},
+    });
+    assert.equal(events.length, 0);
+
+    // ComputerAppState emits exactly 1 pair (observe) with toolCallId + appName.
+    await service.executeComputerUseAction({
+      sessionId,
+      turnId: "turn-1",
+      toolCallId: "tc-state-1",
+      toolName: "ComputerAppState",
+      args: { pid: 777 },
+    });
+    assert.equal(events.length, 2);
+    assert.equal(events[0].active, true);
+    assert.equal(events[0].phase, "observe");
+    assert.equal(events[0].toolCallId, "tc-state-1");
+    assert.equal(events[0].appName, "Calculator");
+    assert.equal(events[0].bundleId, "com.apple.calculator");
+    assert.equal(events[1].active, false);
+    assert.equal(events[1].phase, "observe");
+    assert.equal(events[1].toolCallId, "tc-state-1");
+    assert.equal(events[1].appName, "Calculator");
+
+    // Act tool reuses cached appName even when response omits `app`.
+    service.grantBundleAccess({
+      sessionId,
+      bundleId: "com.apple.calculator",
+      capability: "computer.act",
+    });
+    await service.executeComputerUseAction({
+      sessionId,
+      turnId: "turn-1",
+      toolCallId: "tc-click-1",
+      toolName: "ComputerClick",
+      args: { bundleId: "com.apple.calculator", x: 10, y: 10 },
+      requireBundleGrant: true,
+    });
+    assert.equal(events.length, 4);
+    assert.equal(events[2].active, true);
+    assert.equal(events[2].phase, "act");
+    assert.equal(events[2].toolCallId, "tc-click-1");
+    assert.equal(events[2].appName, "Calculator");
+    assert.equal(events[3].active, false);
+    assert.equal(events[3].phase, "act");
+    assert.equal(events[3].toolCallId, "tc-click-1");
+    assert.equal(events[3].appName, "Calculator");
+  } finally {
+    await store.close();
+    await new Promise((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => res());
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

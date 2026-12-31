@@ -2586,6 +2586,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
   },
   computerUse: {
     banner: {
+      observing: "Observing {{appName}} ({{toolName}}) in background · Focus preserved",
       controlling: "Controlling {{appName}} ({{toolName}}) in background · Focus preserved",
       unknownApp: "application",
       unknownTool: "action",

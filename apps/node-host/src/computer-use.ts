@@ -3,6 +3,7 @@ import {
   COMPUTER_USE_TOOL_CAPABILITY,
   COMPUTER_USE_TOOL_TO_COMMAND,
   type ComputerUseActivityEvent,
+  type ComputerUseActivityPhase,
   type ComputerUseCapabilityClass,
   type ComputerUseGrantResult,
   type ComputerUseGrantSummary,
@@ -61,6 +62,8 @@ type ActiveAction = {
   controller: AbortController;
   sessionId: string;
   turnId?: string;
+  toolCallId: string;
+  phase: ComputerUseActivityPhase;
   toolName: string;
   bundleId?: string;
   appName?: string;
@@ -127,6 +130,21 @@ function readAppName(response?: Record<string, unknown>): string | undefined {
     if (typeof name === "string" && name.trim()) return name.trim();
   }
   return undefined;
+}
+
+function readGrantAppName(store: NodeHostStore, bundleId: string): string | undefined {
+  const row = store.queryOne(
+    "SELECT value_json FROM kv WHERE ns = ? AND key = ? LIMIT 1",
+    GLOBAL_GRANT_KV_NS,
+    normalizeBundleId(bundleId),
+  );
+  if (!row) return undefined;
+  try {
+    const parsed = JSON.parse(String(row.value_json ?? "{}")) as Partial<ComputerUseGrantSummary>;
+    return typeof parsed.appName === "string" && parsed.appName.trim() ? parsed.appName.trim() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function readActiveSession(store: NodeHostStore, sessionId: string): boolean {
@@ -263,6 +281,7 @@ export class ComputerUseService {
   readonly client: ComputerUseClient;
   private readonly onActivity?: (event: ComputerUseActivityEvent) => void;
   private readonly activeActions = new Map<string, ActiveAction>();
+  private readonly appNameByBundleId = new Map<string, string>();
 
   constructor(store: NodeHostStore, options: ComputerUseServiceOptions = {}) {
     this.store = store;
@@ -273,6 +292,32 @@ export class ComputerUseService {
       hostDataDir,
     });
     this.store.registerCloseHook(() => this.client.shutdown());
+  }
+
+  private rememberAppName(bundleId: string | null | undefined, name: string | undefined): void {
+    const normalized = normalizeBundleId(bundleId);
+    const trimmed = typeof name === "string" ? name.trim() : "";
+    if (normalized && trimmed) {
+      this.appNameByBundleId.set(normalized, trimmed);
+    }
+  }
+
+  private resolveCachedAppName(
+    bundleId: string | undefined,
+    args: Record<string, unknown>,
+  ): string | undefined {
+    const normalized = normalizeBundleId(bundleId);
+    if (normalized) {
+      const cached = this.appNameByBundleId.get(normalized);
+      if (cached) return cached;
+      const fromGrant = readGrantAppName(this.store, normalized);
+      if (fromGrant) {
+        this.appNameByBundleId.set(normalized, fromGrant);
+        return fromGrant;
+      }
+    }
+    const fromArgs = typeof args.appName === "string" ? args.appName.trim() : "";
+    return fromArgs || undefined;
   }
 
   private emitActivity(event: ComputerUseActivityEvent): void {
@@ -379,6 +424,7 @@ export class ComputerUseService {
       const normalized = normalizeBundleId(matched.bundleId);
       if (!normalized) return { bundleId: null, forbidden: false };
       const name = typeof matched.name === "string" && matched.name.trim() ? matched.name.trim() : undefined;
+      this.rememberAppName(normalized, name);
       return {
         bundleId: normalized,
         ...(name ? { name } : {}),
@@ -406,8 +452,12 @@ export class ComputerUseService {
           ? record.pid
           : 0;
         if (!normalizedBundleId || pid <= 0 || isForbiddenComputerTarget(normalizedBundleId)) continue;
+        const resolvedName = typeof record.name === "string" && record.name.trim() ? record.name.trim() : rawBundleId;
+        if (typeof record.name === "string" && record.name.trim()) {
+          this.rememberAppName(normalizedBundleId, resolvedName);
+        }
         apps.push({
-          name: typeof record.name === "string" && record.name.trim() ? record.name.trim() : rawBundleId,
+          name: resolvedName,
           bundleId: rawBundleId,
           pid,
           ...(typeof record.hidden === "boolean" ? { hidden: record.hidden } : {}),
@@ -608,8 +658,11 @@ export class ComputerUseService {
     const cmd: ComputerUseWireCommand = COMPUTER_USE_TOOL_TO_COMMAND[toolName];
     const capability: ComputerUseCapabilityClass = COMPUTER_USE_TOOL_CAPABILITY[toolName];
     const isAct = isComputerUseActTool(toolName);
+    const shouldEmitActivity = isAct || toolName === "ComputerAppState";
+    const phase: ComputerUseActivityPhase = isAct ? "act" : "observe";
     const requiresTargetBundle = isAct || toolName === "ComputerAppState";
     let targetBundleId = readComputerUseBundleId(args);
+    let resolvedStartAppName: string | undefined;
     const numericPid = readComputerUsePid(args);
 
     // 0. Resolve pid -> bundleId before policy checks; fail closed if unverified.
@@ -624,6 +677,11 @@ export class ComputerUseService {
             (entry as Record<string, unknown>).pid === numericPid,
         ) as Record<string, unknown> | undefined;
         targetBundleId = normalizeBundleId(matched?.bundleId);
+        const matchedName = typeof matched?.name === "string" ? matched.name.trim() : "";
+        if (targetBundleId && matchedName) {
+          resolvedStartAppName = matchedName;
+          this.rememberAppName(targetBundleId, matchedName);
+        }
       } catch {
         targetBundleId = "";
       }
@@ -708,14 +766,22 @@ export class ComputerUseService {
     const combinedSignal = input.signal
       ? AbortSignal.any([input.signal, actionController.signal])
       : actionController.signal;
-    const actionKey = `${sessionId}:${toolCallId}`;
+    const activityToolCallId = toolCallId.trim() || this.store.generateId("cu_call");
+    const actionKey = `${sessionId}:${activityToolCallId}`;
     const startedAt = Date.now();
-    if (isAct) {
+    if (!resolvedStartAppName) {
+      resolvedStartAppName = this.resolveCachedAppName(targetBundleId || undefined, args);
+    }
+    let resolvedEndAppName = resolvedStartAppName;
+    if (shouldEmitActivity) {
       this.activeActions.set(actionKey, {
         controller: actionController,
         sessionId,
         turnId,
+        toolCallId: activityToolCallId,
+        phase,
         toolName,
+        ...(resolvedStartAppName ? { appName: resolvedStartAppName } : {}),
         ...(targetBundleId ? { bundleId: targetBundleId } : {}),
         startedAt,
       });
@@ -723,7 +789,10 @@ export class ComputerUseService {
         active: true,
         sessionId,
         ...(turnId ? { turnId } : {}),
+        toolCallId: activityToolCallId,
+        phase,
         toolName,
+        ...(resolvedStartAppName ? { appName: resolvedStartAppName } : {}),
         ...(targetBundleId ? { bundleId: targetBundleId } : {}),
         startedAt,
       });
@@ -732,6 +801,12 @@ export class ComputerUseService {
     let response: Record<string, unknown>;
     try {
       response = await this.client.send(cmd, effectiveArgs, { signal: combinedSignal });
+      const responseAppName = readAppName(response);
+      const responseBundleId = readBundleFromArgsOrResponse(args, response) ?? targetBundleId;
+      if (responseAppName) {
+        resolvedEndAppName = responseAppName;
+        this.rememberAppName(responseBundleId, responseAppName);
+      }
     } catch (error) {
       if (error instanceof ComputerUseClientError) {
         if (error.code === "forbidden_target") {
@@ -752,13 +827,16 @@ export class ComputerUseService {
       }
       throw error;
     } finally {
-      if (isAct) {
+      if (shouldEmitActivity) {
         this.activeActions.delete(actionKey);
         this.emitActivity({
           active: false,
           sessionId,
           ...(turnId ? { turnId } : {}),
+          toolCallId: activityToolCallId,
+          phase,
           toolName,
+          ...(resolvedEndAppName ? { appName: resolvedEndAppName } : {}),
           ...(targetBundleId ? { bundleId: targetBundleId } : {}),
           startedAt,
         });
