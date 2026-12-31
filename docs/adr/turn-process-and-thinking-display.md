@@ -199,7 +199,7 @@ source and design review; no unit, component, integration, browser, Electron, or
 E2E tests are added or run for this amendment. See
 E2E-CHAT-turn-process-and-thinking-display for the synchronized scenario text.
 For the 2026-09-27 amendment, `apps/desktop/test/turn-process.test.mjs` covers
-the default selection, and `pnpm test:e2e:transcript-disclosure` exercises
+the default selection, and `node scripts/e2e-transcript-disclosure-anchor.mjs` exercises
 active-to-completed collapse and user-open retention in real Chromium.
 For the 2026-10-16 amendment, `apps/desktop/test/thinking-visibility.test.mjs`
 covers the `showThinking`/legacy `thinkingDisplayMode` resolver precedence, and
@@ -235,7 +235,7 @@ header geometry. See E2E-CHAT-turn-process-and-thinking-display for the
 synchronized scenario text.
 For the 2026-10-24 automatic-folding amendment,
 `apps/desktop/test/activity-group-folding.test.mjs` covers the settled group
-defaults, and `pnpm test:e2e:transcript` exercises the automatic turn and group
+defaults, and `node scripts/e2e-transcript-render.mjs` exercises the automatic turn and group
 folding, transient reading protection, manual-choice locality and `Show thinking`
 behavior in real Chromium. The same suite measures the activity issue counter's
 inline layout at 320/800px and 100%/150% zoom in English and Simplified Chinese.

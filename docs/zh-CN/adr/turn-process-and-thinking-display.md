@@ -131,7 +131,7 @@ v0.20.0 发布的布局。三种模式都只渲染一个外层披露。
 审查中的预期行为；本次修订不新增或运行单元、组件、集成、浏览器、Electron 或 E2E
 测试。同步后的场景文本见 E2E-CHAT-turn-process-and-thinking-display。
 2026-09-27 修订由 `apps/desktop/test/turn-process.test.mjs` 覆盖默认选择，并由
-`pnpm test:e2e:transcript-disclosure` 在真实 Chromium 中验证运行中到完成时的自动收起和
+`node scripts/e2e-transcript-disclosure-anchor.mjs` 在真实 Chromium 中验证运行中到完成时的自动收起和
 用户展开状态保留。
 2026-10-16 修订由 `apps/desktop/test/thinking-visibility.test.mjs` 覆盖
 `showThinking`／旧版 `thinkingDisplayMode` 的解析优先级，并由 i18n 目录测试覆盖新增的

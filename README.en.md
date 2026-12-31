@@ -106,7 +106,7 @@ Requirements: **Node.js** `>= 22.19.0`, **pnpm** `>= 10`.
 ```bash
 pnpm install
 
-pnpm build:js
+pnpm build
 pnpm --filter @loom/agent-runtime bundle
 
 pnpm dev

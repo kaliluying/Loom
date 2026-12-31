@@ -22,7 +22,7 @@ Automated protocol E2E (real plugin child process and loopback HTTP, no desktop
 profile or paid provider):
 
 ```sh
-pnpm test:e2e:plugin-fetch-redirect
+node --test apps/desktop/test/plugin-fetch-redirect.test.mjs
 ```
 
 The automated suite exercises the same `probe.fetch` operation and production

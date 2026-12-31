@@ -57,7 +57,7 @@
   上下文估算、工具校验、扩展兼容、重试和取消行为保持不变。不使用 Provider 凭据或线上服务。
 - **覆盖：** `pi-upstream-1.4-identity.test.ts`、`pi-upstream-1.4-contract.test.ts`、
   `pi-1.4-adapter-features.test.ts`、`runtime.test.ts`、`subagent.test.ts`，以及现有
-  `test:e2e:hosted-search` 和 `test:e2e:trusted-extensions` 命令。具体范围见英文源规格。
+  `node scripts/e2e-hosted-search.mjs` 和 `test:e2e:trusted-extensions` 命令。具体范围见英文源规格。
 
 ### E2E-PI-150-kernel-upgrade
 
@@ -74,7 +74,7 @@
 - **覆盖：** `pi-upstream-1.5-identity.test.ts`、`pi-upstream-1.5-contract.test.ts`、
   `pi-1.5-adapter-features.test.ts`、`provider-stream-frame-fields.test.ts`、
   `native-pi-session.test.ts`、`runtime.test.ts`、`subagent.test.ts`，以及现有
-  `test:e2e:hosted-search` 和 `test:e2e:trusted-extensions` 命令。具体范围见英文源规格。
+  `node scripts/e2e-hosted-search.mjs` 和 `test:e2e:trusted-extensions` 命令。具体范围见英文源规格。
 
 ### E2E-VOICE-standalone-package
 
@@ -154,7 +154,7 @@
 - **预期：** 设置持久化并立即生效，不会重复创建阻止器；关闭开关或退出应用
   时释放。屏幕开关拥有独立阻止器，不能关闭系统休眠阻止器。手动睡眠和合盖
   不在该功能的保证范围内。
-- **状态：** `pnpm test:e2e:keep-awake` 使用隔离的真实 Electron/Host 配置；
+- **状态：** `node scripts/e2e-keep-awake.mjs` 使用隔离的真实 Electron/Host 配置；
   当基线不存在其他 Electron 电源请求时，以 Windows `powercfg /requests`
   验证系统请求。控制器生命周期和 Host 设置往返另有定向测试。
 
@@ -292,7 +292,7 @@ unit/integration 测试；代码 pull request 使用有选择且高价值的 E2E
 | **维斯特** | 单元+集成（TS侧） | 活动（`pnpm test`，共享包） |
 | **Node Host 测试** | Host 单元与服务测试 | 活跃（`pnpm --filter @loom/node-host test`） |
 | **协议烟雾** | 主机 RPC + 工具 + 无头插件 | 有效（`test:e2e`，20 次检查） |
-| **Electron 探针** | 启动桥、会话列表响应性和崩溃监控 | 活跃（`test:e2e:boot`、`test:e2e:supervision`） |
+| **Electron 探针** | 启动桥、会话列表响应性和崩溃监控 | 活跃（`node scripts/e2e-electron-boot.mjs`、`node scripts/e2e-supervision.mjs`） |
 | **剧作家** | 完整的 UI 驱动旅程 | 计划（M5 之后） |
 
 > 决策：协议烟雾测试和 Electron 探针是活跃的验证资产；更广泛的桌面旅程按场景执行，所需平台不可用时记录为环境受限。
@@ -343,23 +343,23 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 根目录 `package.json` 是可执行命令的事实来源。最低选择如下：
 
 - 跨域运行时、host 或 IPC：`pnpm test:e2e`。
-- Electron 启动、preload 或窗口生命周期：`pnpm test:e2e` 和 `pnpm test:e2e:boot`。
-- 会话列表刷新或模型能力查询：`pnpm test:e2e` 和 `pnpm test:e2e:boot`，
+- Electron 启动、preload 或窗口生命周期：`pnpm test:e2e` 和 `node scripts/e2e-electron-boot.mjs`。
+- 会话列表刷新或模型能力查询：`pnpm test:e2e` 和 `node scripts/e2e-electron-boot.mjs`，
   包括合成大列表的响应性检查。
-- 设置/输入框/插件搜索的主题表面：先运行 `pnpm build:js`，再运行
-  `pnpm test:e2e:theme-surfaces`。
-- 输入框剪贴板表示与文本插入：`pnpm test:e2e:composer-paste`。
-- 输入框斜杠菜单名称/描述布局：先运行 `pnpm build:js`，再运行
-  `pnpm test:e2e:composer-autocomplete`。
-- 聊天记录渲染边界和跨活动段委派显示：`pnpm test:e2e:transcript`。
-- Plan host/runtime：`pnpm test:e2e` 和 `pnpm test:e2e:plan`。
-- Plan UI：`pnpm test:e2e:plan` 和 `pnpm test:e2e:plan-ui`。
-- host/sidecar 监督、崩溃恢复或重启：`pnpm test:e2e` 和 `pnpm test:e2e:supervision`。
+- 设置/输入框/插件搜索的主题表面：先运行 `pnpm build`，再运行
+  `node scripts/e2e-theme-surfaces.mjs`。
+- 输入框剪贴板表示与文本插入：`node scripts/e2e-composer-paste.mjs`。
+- 输入框斜杠菜单名称/描述布局：先运行 `pnpm build`，再运行
+  `node scripts/e2e-composer-autocomplete.mjs`。
+- 聊天记录渲染边界和跨活动段委派显示：`node scripts/e2e-transcript-render.mjs`。
+- Plan host/runtime：`pnpm test:e2e` 和 `node scripts/e2e-plan.mjs`。
+- Plan UI：`node scripts/e2e-plan.mjs` 和 `node scripts/e2e-plan-ui.mjs`。
+- host/sidecar 监督、崩溃恢复或重启：`pnpm test:e2e` 和 `node scripts/e2e-supervision.mjs`。
 - 子代理生命周期：`pnpm test:e2e` 和 `pnpm test:e2e:subagents`。
-- 导入扩展依赖安装或 registry 边界改动：`pnpm test:e2e:plugin-import-deps`。
+- 导入扩展依赖安装或 registry 边界改动：`node scripts/e2e-plugin-import-deps.mjs`。
 - 受信任扩展或插件扩展改动：`pnpm test:e2e:trusted-extensions`。
-- 会话通信 / Session Orchestrator：`pnpm test:e2e:collaboration`。另检查 Composer 的 `@agent` 仅补全已启用的定义，并引导 Task 选择点名子代理。完成的 Task 报告可从协作状态条打开，协作子会话显示在项目侧栏的父会话下。
-- 完成通知静默或静默回合契约（D193 / D446）：`pnpm test:e2e:session-completion`。
+- 会话通信 / Session Orchestrator：`node scripts/e2e-session-collaboration.mjs`。另检查 Composer 的 `@agent` 仅补全已启用的定义，并引导 Task 选择点名子代理。完成的 Task 报告可从协作状态条打开，协作子会话显示在项目侧栏的父会话下。
+- 完成通知静默或静默回合契约（D193 / D446）：`node scripts/e2e-session-completion.mjs`。
 - 同时涉及多个面的改动使用适用套件的并集。
 
 `pnpm test:e2e` 是 host RPC、IPC、Agent 执行、插件、持久化集成和共享运行时合约的默认跨系统烟雾测试。由于显示、平台、凭据、硬件或其他环境能力缺失而无法运行的必需套件，必须记录为 `NOT RUN`，并说明原因、替代验证和剩余风险。在具备条件且可信的环境中通过前，该 pull request 不具备合入条件。
@@ -627,7 +627,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   的内容区打开两种对话框，把每份列表滚到最后一个和第一个模型。
 - **期望：** 每份列表至少能完整显示一行；首尾模型均完整位于列表、
   对话框正文和视口内。窄窗口上下堆叠，较矮的宽窗口保持左右布局。
-- **命令：** `pnpm test:e2e:provider-model-layout`
+- **命令：** `node scripts/e2e-provider-model-layout.mjs`
 - **边界：** 模型发现 IPC 使用测试数据，不涉及真实凭证或宿主持久化；
   React、浏览器布局和滚动均为真实实现。
 
@@ -740,7 +740,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
   `03-runtime/03-tools-and-permissions.md`
 - **验收**：E（插件视图 + 工具）+ 安全白名单
 - **里程碑**：M5
-- **状态**：`pnpm test:e2e:browser-element-pick` 与 `pnpm test:e2e:browser-element-pick-host` 已部分自动化（真实 Electron 页面注入、
+- **状态**：`node scripts/e2e-browser-element-pick.mjs` 与 `node scripts/e2e-browser-element-pick-host.mjs` 已部分自动化（真实 Electron 页面注入、
   悬停高亮几何、一次点击和 Esc 取消），后者覆盖插件的会话上下文、发布的 `picking` 状态和失败导航；从插件工具栏到 Composer 的完整旅程仍待处理。
 
 #### E2E-009：UI 中可见的流式令牌
@@ -930,7 +930,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **预期**：完成后 A 的新文字和图片附件仍保留，B 的草稿不受影响，返回 A 后可恢复其新草稿。
   `reentered` 即使最终文字与提交值相同，成功后仍显示 `/compact`；未编辑的提交草稿则正常清空。
 - **覆盖**：`scripts/e2e/composer-submission.tsx`，由
-  `pnpm test:e2e:composer-paste` 执行；真实桌面录屏使用隔离数据，以及响应时间受控的本地模型。
+  `node scripts/e2e-composer-paste.mjs` 执行；真实桌面录屏使用隔离数据，以及响应时间受控的本地模型。
 
 #### E2E-011c-2：迟到的发送失败不会恢复旧草稿
 
@@ -1076,8 +1076,8 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **链接规格**：`04-ux/08-component-spec.md`（§11）、`04-ux/04-builtin-commands.md`（§7）
 - **验收**：C（发送/UI）、本地化、质量
 - **里程碑**：M2
-- **状态**：源代码覆盖（`composer-placeholder-context.test.mjs`）；斜杠菜单布局由 `pnpm build:js`
-  后运行 `pnpm test:e2e:composer-autocomplete` 覆盖（真实 React/Chromium、生产 CSS、
+- **状态**：源代码覆盖（`composer-placeholder-context.test.mjs`）；斜杠菜单布局由 `pnpm build`
+  后运行 `node scripts/e2e-composer-autocomplete.mjs` 覆盖（真实 React/Chromium、生产 CSS、
   确定性命令夹具，无需提供商）。完整提供商/会话场景仍为草案；分支执行不替代合并后 E2E
 
 #### E2E-089：Composer 模型菜单向上打开并切换模型
@@ -1510,7 +1510,7 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **链接规格**：`03-runtime/04-data-storage.md`、ADR 0127。
 - **验收**：C（对话和流）、F（持久性）、质量。
 - **里程碑**：维护。
-- **自动化**：`pnpm test:e2e:transcript-cache` 通过隔离 Host 的有界 `session.get` 验证替代文本
+- **自动化**：`node scripts/e2e-transcript-cache.mjs` 通过隔离 Host 的有界 `session.get` 验证替代文本
   和源文件不变；`crates/host-core/src/transcripts_layout_tests.rs` 直接覆盖坏行与布局读取。完整
   Renderer 用户旅程仍为草案。
 
@@ -2629,7 +2629,7 @@ MainChat 弥补了缺口。 Maximized/fullscreen 调用保留最新的
   `04-ux/08-component-spec.md` §4.4，D676
 - **验收**：质量
 - **里程碑**：M5
-- **状态**：已自动化（`pnpm test:e2e:transcript-turn-completion`，在 Electron 中
+- **状态**：已自动化（`node scripts/e2e-transcript-turn-completion.mjs`，在 Electron 中
   运行真实的 `useTranscriptScroll`；`turn-completion-scroll.test.mjs`）
 
 #### E2E-058：内置交互式终端已移除
@@ -2839,7 +2839,7 @@ Markdown 源码，不是 `text/html` 负载；对禁用行内 HTML 的外部编�
   决策日志 D619，issue #414
 - **验收**：C（聊天流），质量
 - **里程碑**：M5
-- **状态**：已自动化（`pnpm test:e2e:copy-tex`，真实 Chromium），另有
+- **状态**：已自动化（`node scripts/e2e-copy-tex.mjs`，真实 Chromium），另有
   `selection-tex.test.mjs`
 
 #### E2E-060b：镀铬中性灰色调
@@ -3388,7 +3388,7 @@ PI-Desktop 图标；两个表面都不会暴露库存 Electron 名称或图标�
   `03-runtime/13-model-catalog-and-selection.md`、ADR 0134
 - **验收**：C（会话）、质量
 - **里程碑**：M6+
-- **状态**：已自动化（通过 `pnpm test:e2e:boot` 运行 `scripts/e2e-electron-boot.mjs`，
+- **状态**：已自动化（通过 `node scripts/e2e-electron-boot.mjs` 运行 `scripts/e2e-electron-boot.mjs`，
   使用现有的 `PI_DESKTOP_BOOT_PROBE` 入口）。
 
 #### E2E-SESSION-native-pi-continue-appends-original-jsonl：原生 Pi 会话打开与预览
@@ -3768,7 +3768,7 @@ IPC 请求无法关闭。
 - **链接规格**：`04-ux/07-ui-design-system.md`、`04-ux/08-component-spec.md`
 - **接受**：D148
 - **里程碑**：M5
-- **状态详细信息**：`pnpm test:e2e:theme-surfaces` 使用真实 Chromium、生产 CSS
+- **状态详细信息**：`node scripts/e2e-theme-surfaces.mjs` 使用真实 Chromium、生产 CSS
   和确定性 DOM 夹具覆盖上述普通表面、焦点状态及内置配色恢复，不覆盖插件安装/
   生命周期。分支执行不能替代合并后 E2E；本场景其余表面仍需人工检查。
 
@@ -3891,7 +3891,7 @@ IPC 请求无法关闭。
 - **验收**：C（聊天流），质量
 - **里程碑**：M5
 - **状态**：单元覆盖（`interaction-performance.test.mjs`）；通过
-  `pnpm test:e2e:transcript` 自动验证 React/Chromium 渲染回归（无需提供商
+  `node scripts/e2e-transcript-render.mjs` 自动验证 React/Chromium 渲染回归（无需提供商
   凭据；需安装 Electron，并有图形会话，Linux 可用 Xvfb）。该测试挂载生产
   聊天组件，统计 100 个已完成活动组在 20 次文本更新中的 ActivityGroup
   渲染次数，并检查工具内容变化、跨活动段的 Task 终态及耗时更新，以及使用
@@ -4054,7 +4054,7 @@ IPC 请求无法关闭。
 - **里程碑**：M5
 - **状态**：解析器与运行时由 `project-instructions.test.ts` 和
   `runtime.test.ts` 自动化；fixture sidecar 场景通过
-  `pnpm test:e2e:hosted-search` 运行。完整 provider/UI 旅程仍为草案。
+  `node scripts/e2e-hosted-search.mjs` 运行。完整 provider/UI 旅程仍为草案。
 
 #### E2E-AGENTS-002：全局设置和项目菜单管理指令文件
 
@@ -4385,7 +4385,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/06-host-rpc-protocol.md`、`05-security/01-security.md`、ADR 0053
 - **接受**：E（工具和权限）、安全
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 加 Node Local Host
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 加 Node Local Host
   permission/policy 和代理运行时工具组合测试
 
 #### E2E-106：SubmitPlan 拒绝进入可编辑计划并重新提交新工件
@@ -4424,8 +4424,8 @@ eleven-tool-round desktop paths are verified by
   `04-ux/08-component-spec.md`、`05-security/01-security.md`、ADR 0053
 - **接受**：C (conversation/stream)、E（权限）、F（持久性）
 - **里程碑**：M6
-- **状态**：自动（2026-08-05 通过）：`test:e2e:plan` 验证主机
-  artifact/approval 生命周期。可选的实时 `test:e2e:plan-ui` 案例
+- **状态**：自动（2026-08-05 通过）：`node scripts/e2e-plan.mjs` 验证主机
+  artifact/approval 生命周期。可选的实时 `node scripts/e2e-plan-ui.mjs` 案例
   需要环境提供的 OpenAI 兼容提供程序；授权运行
   模型 `gpt-5.6-luna` 通过了 6/6，控制台诊断为零。它使用了
   真正控制Composer和Send，现场Agent调用`EnterPlanMode`
@@ -4438,7 +4438,7 @@ eleven-tool-round desktop paths are verified by
 
 #### E2E-CHAT-opaque-floating-decision-and-retry-surfaces：停靠区、Plan 审批条与重试表面遮住正文
 
-- **状态**：已自动化（`pnpm test:e2e:composer-occlusion`、`pnpm test:e2e:theme-surfaces`、`apps/desktop/test/plan-mode-source-contract.test.mjs`、`apps/desktop/test/active-turn-surface.test.mjs`）
+- **状态**：已自动化（`node scripts/e2e-theme-surfaces.mjs --dock-mask-only`、`node scripts/e2e-theme-surfaces.mjs`、`apps/desktop/test/plan-mode-source-contract.test.mjs`、`apps/desktop/test/active-turn-surface.test.mjs`）
 - **优先级**：P2
 - **覆盖**：C、品质 / 浮动 Composer 与重试表面
 - **先决条件**：渲染器 CSS 为 `apps/desktop/src/styles` 下的生产源。
@@ -4480,8 +4480,8 @@ eleven-tool-round desktop paths are verified by
   `04-ux/03-permission-ux.md`、ADR 0053
 - **接受**：E（权限）、H（诊断）、安全
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan-ui` 涵盖待定
-  渲染器重新加载； `test:e2e:plan` 和确定性 Node Local Host 延迟到期
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan-ui.mjs` 涵盖待定
+  渲染器重新加载； `node scripts/e2e-plan.mjs` 和确定性 Node Local Host 延迟到期
   测试涵盖绝对期限、超时持久性和失败关闭
   分辨率。没有声称终端卡重新加载水合。
 
@@ -4504,7 +4504,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/10-session-state-machine.md`、`04-ux/08-component-spec.md`、ADR 0053
 - **接受**：F（持久性）、H（诊断）、安全性
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 执行真实操作
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 执行真实操作
   主机重启和Node Local Host恢复测试验证中断的持久状态；
   待处理的渲染器重新加载断言由 E2E-107 UI 通道覆盖。
 
@@ -4526,7 +4526,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/10-session-state-machine.md`、ADR 0053
 - **接受**：C (conversation/stream)、F（持久性）、H（诊断）、安全性
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 重新启动实际排队
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 重新启动实际排队
   并声明执行并验证没有重播以及 Agent 保留
 
 #### E2E-110：计划的 Plan 在任何工作之前被拒绝
@@ -4543,7 +4543,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/08-error-codes.md`、`04-ux/01-ui-ia.md`、ADR 0053
 - **接受**：F（持久性）、H（诊断）、安全性
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证 Plan
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 验证 Plan
   副作用之前的拒绝和显式 Agent 执行独立于
   全局默认值
 
@@ -4570,8 +4570,8 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/10-session-state-machine.md`、`04-ux/08-component-spec.md`、ADR 0053
 - **验收**：C (conversation/stream)、E（权限）、质量
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证主机
-  边界和 `test:e2e:plan-ui` 验证仅待处理的门控以及可编辑
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 验证主机
+  边界和 `node scripts/e2e-plan-ui.mjs` 验证仅待处理的门控以及可编辑
   当前渲染器生命周期内的 rejected/terminal 状态
 
 #### E2E-112：可选择的 shell 目录保留默认值
@@ -4595,7 +4595,7 @@ eleven-tool-round desktop paths are verified by
   `04-ux/06-settings-ia.md`、`04-ux/08-component-spec.md`、ADR 0054
 - **接受**：B (model/config)、E (tools/permissions)、F（持久）
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证目录，
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 验证目录，
   验证、持久化和重启；确定性 Node Local Host 目录
   当存储的 shell 不可用时，测试验证第一个可用的回退
 
@@ -4614,7 +4614,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/08-error-codes.md`、`05-security/01-security.md`、ADR 0054
 - **接受**：E (tools/permissions)、H（诊断）、安全
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证过时
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 验证过时
   创建标记之前的方言拒绝加上 Node Local Host 过时的 ID/dialect 测试
 
 #### E2E-114：Bash 独立流 stdout 和 stderr
@@ -4631,7 +4631,7 @@ eleven-tool-round desktop paths are verified by
 `03-runtime/16-tool-result-limits.md`、`04-ux/09-interaction-patterns.md`、ADR 0054
 - **验收**：C（流）、E（工具）、质量
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 验证不同的
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 验证不同的
   stdout/stderr 通知和最终工具身份； host/runtime 流测试
   涵盖有界累积和会话隔离
 
@@ -4651,7 +4651,7 @@ eleven-tool-round desktop paths are verified by
   ADR 0167
 - **验收**：E（工具）、H（诊断）、安全
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：长时间超时 `test:e2e:plan`
+- **状态**：自动（2026-08-04 通过）：长时间超时 `node scripts/e2e-plan.mjs`
   测量无覆盖超时为 60,024 毫秒，并验证在范围内
   没有延迟标记写入的无效边界
 
@@ -4673,7 +4673,7 @@ eleven-tool-round desktop paths are verified by
   `03-runtime/16-tool-result-limits.md`、`05-security/01-security.md`、ADR 0054
 - **接受**：C（中止）、E（工具）、H（诊断）、安全
 - **里程碑**：M6
-- **状态**：自动（2026-08-04 通过）：`test:e2e:plan` 中止真实的
+- **状态**：自动（2026-08-04 通过）：`node scripts/e2e-plan.mjs` 中止真实的
   后代进程树并验证没有迟到的 marker/output； Node Local Host 测试
   验证取消注册表清理
 
@@ -4742,7 +4742,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：C（对话），质量
 - **里程碑**：M6
 - **状态**：自动化（2026年8月4日通过）：raw-CDP
-  `test:e2e:plan-ui` 针对现有的 Electron Main 探针使用环境门控
+  `node scripts/e2e-plan-ui.mjs` 针对现有的 Electron Main 探针使用环境门控
   主机，断言稳定的 Electron/Host PID，涵盖挂起的恢复、实时终端
   控制、拒绝和 approved/completed 终端卡缺席后
   渲染器重新加载、EN/zh-CN 和 1280×800 / 900×700 渲染。 E2E-108/E2E-109
@@ -4956,7 +4956,7 @@ eleven-tool-round desktop paths are verified by
   （`packages/agent-runtime/src/delegation-chain.test.ts`、
   `delegation-history.test.ts`、`runtime.test.ts`、
   `apps/desktop/test/assistant-turns.test.mjs`）；桌面旅程需要具备条件的环境。必需套件：
-  `test:e2e`、`test:e2e:subagents`、`test:e2e:transcript`。
+  `test:e2e`、`test:e2e:subagents`、`node scripts/e2e-transcript-render.mjs`。
 
 #### E2E-SUBAGENT-context-overflow-compacts-before-failing
 
@@ -5030,7 +5030,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：C — 对话和直播；品质
 - **里程碑**：M6+
 - **状态**：草稿。必需套件：`test:e2e`、`test:e2e:subagents`、
-  `test:e2e:subagent-models`。
+  `node scripts/e2e-subagent-models.mjs`。
 
 #### E2E-SUBAGENT-resume-seeds-within-context-budget
 
@@ -5361,7 +5361,7 @@ eleven-tool-round desktop paths are verified by
   `prompt-inline-attachments.test.mjs` 覆盖内联图片记录 `@path` 与重放副本仍随行，
   `session-message-presentation.test.mjs` 渲染消息行顺序，
   `packages/agent-runtime/src/runtime.test.ts` 断言提示内容块；
-  `pnpm test:e2e:composer-paste` 挂载真实 ComposerInput、草稿/粘贴 hook、文件查看器、
+  `node scripts/e2e-composer-paste.mjs` 挂载真实 ComposerInput、草稿/粘贴 hook、文件查看器、
   生产 CSS 和沙盒 preload，以 Chromium ClipboardEvent 注入混合数据与原生 File，
   调用真实暂存文件写入器和受限文件读取器，核对字节并解码预览图片。
   需先构建桌面、安装 Electron，并有图形会话
@@ -5679,7 +5679,7 @@ eleven-tool-round desktop paths are verified by
 - **先决条件**：本地 HTTP 测试端点只替换 Anthropic token URL；实际 pi-ai
   流程及 Desktop `VendorOAuth` 使用内存 Host RPC 测试实现。不使用真实账户、
   浏览器授权或远程端点。
-- **步骤**：运行 `pnpm test:e2e:oauth-retry`。覆盖交换/刷新 429 后成功、连续
+- **步骤**：运行 `node --test apps/desktop/test/anthropic-oauth-retry.test.mjs`。覆盖交换/刷新 429 后成功、连续
   429、秒数/日期/无效/超预算 `Retry-After`、授权拒绝（含 429 后拒绝）、5xx、
   连接中断、成功响应 JSON 无效、请求/响应体/等待期间取消，以及更早的调用方
   截止时间。同时解析同一账户，刷新失败后再尝试。
@@ -5839,7 +5839,7 @@ eleven-tool-round desktop paths are verified by
   并提供本地化说明。取消不创建行；有效副本不复用原行 ID 或凭据。对于 Codex
   OAuth，原生联网搜索仅对支持的 Responses wire 启用、默认关闭，且只写入该模型
   的 `nativeWebSearch: true`。具名 OpenCode Go 与 OAuth 账户流程保持不变。
-- **自动化**：`pnpm test:e2e:provider-api-style` 在 Electron/Chromium 中渲染
+- **自动化**：`node scripts/e2e-provider-api-style.mjs` 在 Electron/Chromium 中渲染
   实际 React 表单和 `VendorAccountDialog`，以模拟 API 边界检查创建、更新、发现请求
   及 Codex 模型绑定保存。不验证 Host 存储或真实 OAuth/模型请求。
 - **链接规格**：`03-runtime/11-provider-model-system.md`、
@@ -5888,7 +5888,7 @@ eleven-tool-round desktop paths are verified by
 - **链接规格：** `03-runtime/03-tools-and-permissions.md`、`03-runtime/04-data-storage.md`、`03-runtime/06-host-rpc-protocol.md`、`04-ux/08-component-spec.md`、ADR 0312。
 - **验收：** C / E / F / Quality / Security。
 - **里程碑：** M6+。
-- **自动化：** `pnpm test:e2e:todos` 从生产 Agent 的 ToolSearch/TodoWrite 路径进入，使用生产渲染器、真实 Host/SQLite 和隔离 Electron 配置验证清单旅程；仅替换外部模型流和 preload 传输，不使用真实 Provider 或用户配置。覆盖 Unicode 截断及警告重放、单一活动项归一化、全量清单渲染与 dock 内滚动、首次读取失败后不切换会话的主机恢复、已缓存快照重新同步及旧事件拒绝。运行时 `runtime-todos.test.ts` 使用确定性 Provider 验证 Agent 工具校验、超长内容归一化和续跑。
+- **自动化：** `node scripts/e2e-todo-checklist.mjs` 从生产 Agent 的 ToolSearch/TodoWrite 路径进入，使用生产渲染器、真实 Host/SQLite 和隔离 Electron 配置验证清单旅程；仅替换外部模型流和 preload 传输，不使用真实 Provider 或用户配置。覆盖 Unicode 截断及警告重放、单一活动项归一化、全量清单渲染与 dock 内滚动、首次读取失败后不切换会话的主机恢复、已缓存快照重新同步及旧事件拒绝。运行时 `runtime-todos.test.ts` 使用确定性 Provider 验证 Agent 工具校验、超长内容归一化和续跑。
 - **状态：** 构建 Desktop 和 Host 后，在确切的请求候选中执行。Host-core 和渲染器定向测试是辅助检查，不能替代 Electron 用户旅程。
 
 ## 8. 可追溯性矩阵
@@ -6564,7 +6564,7 @@ eleven-tool-round desktop paths are verified by
 - **里程碑**：M6+
 - **状态**：部分自动化 —— `pnpm test:e2e` 覆盖宿主契约（项目行、所属会话、磁盘上的转录本
   与 scratch、项目记忆、对其他项目的隔离、运行中任务的拒绝、项目组根的拒绝，以及未知路径的
-  幂等），`pnpm test:e2e:boot` 通过沙箱 preload 往返 `pi-desktop/project/remove`；设置 →
+  幂等），`node scripts/e2e-electron-boot.mjs` 通过沙箱 preload 往返 `pi-desktop/project/remove`；设置 →
   项目存档 → 对话框 → 侧边栏这条完整旅程仍为草稿
 
 ### E2E-PROJECT-delete-running-sessions-are-named-and-stopped
@@ -6831,7 +6831,7 @@ eleven-tool-round desktop paths are verified by
   `04-ux/11-asktool-question-card.md`、ADR 0077
 - **验收**：E（交互式工具输出）、C（内联卡）
 - **里程碑**：M5
-- **自动化覆盖**：`pnpm test:e2e:asktool-card` 在 Electron 中挂载生产组件，覆盖长问题滚动、键盘可达性、标题栏动作可见性和点击 Next 后的滚动重置。`pnpm test:e2e:question-notification` 覆盖安全区缩放与水平平移、Toast 创建、会话/项目导航、答案提交和原生键盘输入。
+- **自动化覆盖**：`node scripts/e2e-asktool-card.mjs` 在 Electron 中挂载生产组件，覆盖长问题滚动、键盘可达性、标题栏动作可见性和点击 Next 后的滚动重置。`node scripts/e2e-question-notification.mjs` 覆盖安全区缩放与水平平移、Toast 创建、会话/项目导航、答案提交和原生键盘输入。
 - **状态**：部分自动化（组件路径、长问题行为和通知安全区已覆盖；完整应用桌面旅程仍待完成）
 
 - **请求切换回归**：在聊天 B 留下一个单题请求。在聊天 A 将双题请求推进到第二题，
@@ -7320,13 +7320,13 @@ eleven-tool-round desktop paths are verified by
   ADR subagent-model-opt-in。
 - **验收**：C（对话/流）+ B（模型配置）+ E（工具）
 - **里程碑**：M6+
-- **状态**：部分自动化。`pnpm test:e2e:subagent-models` 通过真实 NDJSON 驱动构建后
+- **状态**：部分自动化。`node scripts/e2e-subagent-models.mjs` 通过真实 NDJSON 驱动构建后
   的 sidecar，并使用本地确定性 SSE 模型夹具，已验证空目录指引与拒绝后继承、跨定义拒绝、自身固定模型回显、固定模型、合法覆盖
   优先级、按需授权且不重建运行时、会话继承与跨回合撤销。运行时单测覆盖选择校验，桌面启动测试
   验证独立许可、撤销和多账号别名冲突，连接测试检查按需唯一匹配。设置复选框 UI/持久化旅程及外部真实提供商执行仍需手动验证；
   此夹具不代表完整原生 UI 旅程已通过。
 
-- **Authorization regression coverage (#841)**: `pnpm test:e2e:subagent-models`
+- **Authorization regression coverage (#841)**: `node scripts/e2e-subagent-models.mjs`
   grants a model on demand, reuses the runtime, then revokes it without changing
   the launch catalog. The next prompt must reauthorize and issue no child request.
   A transcript-restored resume with a colliding model id must use the session
@@ -7357,8 +7357,8 @@ eleven-tool-round desktop paths are verified by
   `04-ux/09-interaction-patterns.md`、ADR 0029 / ADR 0122 / ADR 0317 / D637
 - **验收**：A（应用外壳）、F（坚持）、质量
 - **里程碑**：M6+
-- **状态**：`test:e2e:window-controls` 覆盖最小化/恢复前后的圆角裁切、主题半径变化、全屏、最大化和窗口控件；
-  Windows 原生拖动需在专用交互式桌面上运行 `test:e2e:window-resize-native`。
+- **状态**：`node scripts/e2e-window-controls.mjs` 覆盖最小化/恢复前后的圆角裁切、主题半径变化、全屏、最大化和窗口控件；
+  Windows 原生拖动需在专用交互式桌面上运行 `node scripts/e2e-window-controls.mjs --native-edge-drag`。
 
 #### E2E-168：展开侧边栏宽度跟随锚定的调整手势
 
@@ -7441,7 +7441,7 @@ eleven-tool-round desktop paths are verified by
 - **验收**：C（聊天／流）、F（持久性）、质量
 - **里程碑**：M5
 - **状态**：已覆盖单元测试（`packages/agent-runtime/src/runtime.test.ts`、
-  `context-compaction.test.mjs`）；隔离溢出恢复夹具通过 `pnpm test:e2e:transcript`；更完整的
+  `context-compaction.test.mjs`）；隔离溢出恢复夹具通过 `node scripts/e2e-transcript-render.mjs`；更完整的
   provider/UI 旅程仍为草稿
 
 #### E2E-172：回合进行中改思考档位不会塌缩未固定会话菜单
@@ -7511,7 +7511,7 @@ eleven-tool-round desktop paths are verified by
 - **链接规格**：`04-ux/06-settings-ia.md`、`08-meta/decisions-log.md`（D313）。
 - **验收**：H（诊断）、质量
 - **里程碑**：M6+
-- **状态**：由 `test:e2e:settings-scroll` 和 `protocol.test.ts` 覆盖。
+- **状态**：由 `node scripts/e2e-settings-scroll.mjs` 和 `protocol.test.ts` 覆盖。
 
 #### E2E-177：切换仍在运行的长会话时，最新提示仍留在视野里
 
@@ -7625,7 +7625,7 @@ eleven-tool-round desktop paths are verified by
 - **链接规格**：`03-runtime/01-ipc-protocol.md` § fs、`04-ux/09-interaction-patterns.md` §8a.2
 - **验收**：C（对话和直播）、质量、安全
 - **里程碑**：M5
-- **状态**：Electron 隔离测试已覆盖粘贴到临时目录的 MP4 及两种大小的 blob（`test:e2e:composer-paste`）；安装版与系统播放器的完整旅程仍待验收。
+- **状态**：Electron 隔离测试已覆盖粘贴到临时目录的 MP4 及两种大小的 blob（`node scripts/e2e-composer-paste.mjs`）；安装版与系统播放器的完整旅程仍待验收。
 
 #### E2E-181：导入的技能会出现在下一个会话的目录里
 
@@ -8148,7 +8148,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`07-plugins/16-trusted-extensions.md` §3.2、§10.2；ADR 0244
 - **验收**：安全、质量
 - **里程碑**：MVP 后（R7 v1）
-- **状态**：由 `pnpm test:e2e:plugin-import-deps` 自动化覆盖确定性的安装边界；完整的 picker/renderer/回合旅程
+- **状态**：由 `node scripts/e2e-plugin-import-deps.mjs` 自动化覆盖确定性的安装边界；完整的 picker/renderer/回合旅程
   保留为独立验证面。
 
 #### E2E-PLUGIN-import-extension-reports-missing-dependency：依赖安装失败或依赖无法加载会被呈现，绝不静默
@@ -8161,7 +8161,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`07-plugins/16-trusted-extensions.md` §3.2、§4.4、§10.2；ADR 0244
 - **验收**：安全、质量
 - **里程碑**：MVP 后（R7 v1）
-- **状态**：由 `pnpm test:e2e:plugin-import-deps` 自动化覆盖确定性的 registry 源拒绝边界；renderer 警告 toast
+- **状态**：由 `node scripts/e2e-plugin-import-deps.mjs` 自动化覆盖确定性的 registry 源拒绝边界；renderer 警告 toast
   和 `load_error` 行为保留为独立验证面。
 
 
@@ -8255,7 +8255,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   ADR 0237、ADR subagent-model-opt-in
 - **接受**：C（并行持久化会话）、D（插件安全性）、品质
 - **里程碑**：M6+
-- **状态**：host ledger 覆盖由 `pnpm test:e2e:collaboration` 自动化；marketplace 插件测试覆盖插件运行时，Node Local Host 和 desktop 单元测试覆盖新增的宿主原子能力。完整真实 provider/Electron 旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
+- **状态**：host ledger 覆盖由 `node scripts/e2e-session-collaboration.mjs` 自动化；marketplace 插件测试覆盖插件运行时，Node Local Host 和 desktop 单元测试覆盖新增的宿主原子能力。完整真实 provider/Electron 旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
 
 #### E2E-SESSION-independent-top-level-communication：SessionTask 发现并与现有会话通信
 
@@ -8265,7 +8265,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`07-plugins/03-plugin-api.md`、`07-plugins/04-plugin-security.md`、`03-runtime/01-ipc-protocol.md`、`03-runtime/04-data-storage.md`、ADR 0239、ADR 0240
 - **验收**：C（对话与流式）、D（插件安全）、G（插件）、品质
 - **里程碑**：M6+
-- **状态**：host 发现和双向投递由 `pnpm test:e2e:collaboration` 自动化；插件和 Node Local Host 回归覆盖已自动化。真实 provider/Electron 多会话旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
+- **状态**：host 发现和双向投递由 `node scripts/e2e-session-collaboration.mjs` 自动化；插件和 Node Local Host 回归覆盖已自动化。真实 provider/Electron 多会话旅程仍需在具备条件的 runner 中验证，遵循无本地 E2E 策略
 
 #### E2E-SESSION-completion-notice-allows-silence：可信完成通知允许无需确认即结束
 
@@ -8285,11 +8285,11 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   `03-runtime/08-error-codes.md`、ADR 0239（D446 修订段）
 - **验收**：C（会话与流）、D（来源）、质量
 - **里程碑**：M6+
-- **状态**：由 `pnpm test:e2e:session-completion` 在独立 worktree 中对已提交并
+- **状态**：由 `node scripts/e2e-session-completion.mjs` 在独立 worktree 中对已提交并
   rebase 的候选版本自动验证。测试驱动真实 Host RPC、生产来源解析器、sidecar
   和本地 SSE，并在 Host 结算前持久化运行时消息；不覆盖 Electron 队列/outbox
   界面或真实提供商。候选与基线 SHA 及结果记录于验证报告；既有账本测试另用
-  `pnpm test:e2e:collaboration` 运行。
+  `node scripts/e2e-session-collaboration.mjs` 运行。
 
 #### E2E-SESSION-hover-card-model-and-links：会话 hover 卡片展示可读模型并支持创建关系导航
 
@@ -8517,14 +8517,14 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   preview chrome ancestor) render as centered 28px square targets with the shared
   transparent rest surface, secondary ink, radius, and semantic hover wash/primary
   ink. Hover does not change geometry; sidebar and New Task remain usable.
-  Automated by `pnpm test:e2e:layout` using real route components and DOM/CDP
+  Automated by `node scripts/e2e-three-column-layout.mjs` using real route components and DOM/CDP
   interaction. This is renderer evidence, not native Windows/Linux hit-test proof.
 - **预期**：原生窗口宽度全程不变。MainChat 永不低于 360px —— 包含拖动过程中以及 `sidebar-out` 仍占位弹性空间期间。工作面板有效上限为客户端宽度减去 360px 下限与展开的左栏宽度，且无固定像素上限。预算耗尽时展开的左栏立即收起，面板之后仍可继续增长。手动重开优先占用右栏宽度；能保住当前 MainChat 则保持，否则落在 370px 的重开目标。重开借出的宽度不会被存储：已存储的首选宽度不变，再次收起左栏即恢复该宽度，分隔线拖动仍停在 244px。关闭面板只恢复由布局机制收起的左栏。分隔线的 ARIA 最小/最大值遵循同一动态预算。
-- **在运行中的应用里实测的浮层覆盖**：在 Plugins 路由上打开一个插件模态框；模态遮罩是标题栏带内工作面板开关处的命中首选；标题栏带不是命中首选，因此不会绘制在模态遮罩之上；关闭模态框后路由保持干净。这四项命中由 `pnpm test:e2e:layout` 断言，属于渲染器 DOM/CDP 证据，不是原生命中测试证明。
+- **在运行中的应用里实测的浮层覆盖**：在 Plugins 路由上打开一个插件模态框；模态遮罩是标题栏带内工作面板开关处的命中首选；标题栏带不是命中首选，因此不会绘制在模态遮罩之上；关闭模态框后路由保持干净。这四项命中由 `node scripts/e2e-three-column-layout.mjs` 断言，属于渲染器 DOM/CDP 证据，不是原生命中测试证明。
 - **链接规格**：`04-ux/01-ui-ia.md`、`04-ux/07-ui-design-system.md` §10、`04-ux/08-component-spec.md` §1 与 §5、`04-ux/09-interaction-patterns.md` §8、ADR 0238
 - **验收**：F（持久化）、品质
 - **里程碑**：M6 之后的桌面外壳维护
-- **状态**：已自动化（`scripts/e2e-three-column-layout.mjs`，经 `pnpm test:e2e:layout` —— 固定窗口宽度不变、指针拖动全程 360px 下限、左栏让位/恢复、370px 重开目标）；单元覆盖见 `work-panel-resize.test.mjs`
+- **状态**：已自动化（`scripts/e2e-three-column-layout.mjs`，经 `node scripts/e2e-three-column-layout.mjs` —— 固定窗口宽度不变、指针拖动全程 360px 下限、左栏让位/恢复、370px 重开目标）；单元覆盖见 `work-panel-resize.test.mjs`
 
 #### E2E-LAYOUT-work-panel-maximize
 
@@ -8565,7 +8565,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **预期**：视口外的标签不会阻挡可见滚动视口以外的原生拖动。相邻标题栏和未使用的标题栏空白返回 `HTCAPTION`；可见标签和操作返回 `HTCLIENT`。切换、重排和关闭标签后，这些命中区域保持正确。
 - **链接规格**：`04-ux/07-ui-design-system.md` §10
 - **验收**：品质
-- **状态**：Windows 原生回归由 `scripts/e2e-work-panel-drag.mjs`（`pnpm test:e2e:work-panel-drag`）覆盖；macOS/Linux 原生拖动尚未验证。
+- **状态**：Windows 原生回归由 `scripts/e2e-work-panel-drag.mjs`（`node scripts/e2e-work-panel-drag.mjs`）覆盖；macOS/Linux 原生拖动尚未验证。
 
 ### E2E-WORK-PANEL-active-tab-close-visibility
 
@@ -8606,7 +8606,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   `04-ux/08-component-spec.md` §6.2、`08-meta/decisions-log.md`（2026-09-16 侧边栏列表节奏与项目分组折叠）
 - **验收**：品质
 - **里程碑**：Post-M6 desktop shell maintenance
-- **状态**：已自动化（`scripts/e2e-three-column-layout.mjs`，经 `pnpm test:e2e:layout`）：
+- **状态**：已自动化（`scripts/e2e-three-column-layout.mjs`，经 `node scripts/e2e-three-column-layout.mjs`）：
   宿主预置分组与固定项、经过命中校验的 CDP 指针点击、在真实折叠上逐帧采样高度与 opacity、
   读取过渡自身报告的时长、中途反转，以及减弱动态效果模拟。
   单元覆盖见 `apps/desktop/test/sidebar-collapse-animation.test.mjs` 与
@@ -8630,7 +8630,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`04-ux/01-ui-ia.md`、`04-ux/08-component-spec.md`、`04-ux/09-interaction-patterns.md` §9.1c
 - **验收**：C、D、品质
 - **里程碑**：Post-M6 desktop shell maintenance
-- **状态**：经 `pnpm test:e2e:layout` 调用 `scripts/e2e/sidebar-row-states.mjs` 自动验证，
+- **状态**：经 `node scripts/e2e-three-column-layout.mjs` 调用 `scripts/e2e/sidebar-row-states.mjs` 自动验证，
   使用真实 CDP 指针/键盘输入及计算样式断言。失焦/聚焦事件与拖拽类由测试注入，
   这两项不等同于原生窗口焦点或真实拖拽测试。单元覆盖：
   `sidebar-navigation.test.mjs`、`sidebar-pinned-rendering.test.mjs`。
@@ -8650,12 +8650,12 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   `04-ux/08-component-spec.md` §1.4、§1.7
 - **验收**：A、C、品质
 - **里程碑**：Post-M6 desktop shell maintenance
-- **状态**：`pnpm test:e2e:layout` 调用 `scripts/e2e/sidebar-settings.mjs`，使用可信
+- **状态**：`node scripts/e2e-three-column-layout.mjs` 调用 `scripts/e2e/sidebar-settings.mjs`，使用可信
   CDP 指针/键盘、挂载时与后续几何采样、动画事件及计算样式。测试启用 CDP 焦点模拟，
   防止原生窗口被遮挡后 Chromium 冻结动画与悬停输入。平台和主题为渲染层模拟，
   不等同于原生 Windows/Linux 或系统材质/主题验证。可通过 `PI_DESKTOP_LAYOUT_ARTIFACT_DIR`
   保存渲染截图。`sidebar-settings-return.test.mjs` 覆盖首次显示、两种中断阶段、
-  隐藏时状态变化和反转；`pnpm test:e2e:theme-surfaces` 在真实 Chromium 验证不透明回退及旧主题覆盖。
+  隐藏时状态变化和反转；`node scripts/e2e-theme-surfaces.mjs` 在真实 Chromium 验证不透明回退及旧主题覆盖。
 
 #### E2E-AGENT-alt-enter-steers-active-turn：Enter 排队跟进，Alt+Enter 向当前回合补充指令
 
@@ -8766,7 +8766,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`04-ux/06-settings-ia.md`、ADR 0177、ADR 0272
 - **验收**：Quality
 - **里程碑**：M6+
-- **状态**：已自动化（`pnpm test:e2e:market-retry`、`apps/desktop/test/skill-market-panel.test.mjs`、`apps/desktop/test/mcp-market-panel.test.mjs`）
+- **状态**：已自动化（`node scripts/e2e-market-retry.mjs`、`apps/desktop/test/skill-market-panel.test.mjs`、`apps/desktop/test/mcp-market-panel.test.mjs`）
 
 #### E2E-SKILL-MARKET-EXPANSION：相邻 markdown 资源在安装前内联
 
@@ -8821,7 +8821,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`04-ux/09-interaction-patterns.md` §9.1；ADR transcript-reading-ownership；D287、D302、D430
 - **验收**：C（对话与流式）、E（工具与权限）、品质
 - **里程碑**：M6+
-- **状态**：部分自动化。`pnpm test:e2e:transcript-disclosure` 在真实的 600 CSS px Electron 视口中挂载真实的转录滚动 hook 与真实的工具行，用真实 DOM 点击标题，并对转录以及嵌套跟随滚动器断言标题相对滚动器顶边的偏移与滚动偏移；没有该修复时，同一个夹具会报告标题移动了整个展开详情的高度。夹具未链接应用样式表，因此高度来自内联填充与组件自身的固有尺寸。`disclosure-anchor.test.mjs` 覆盖纯锚点与输入归属数学，`transcript-disclosure-reading.test.mjs` 覆盖接线。键盘、滚轮与活动组动画路径仍属补充验证。
+- **状态**：部分自动化。`node scripts/e2e-transcript-disclosure-anchor.mjs` 在真实的 600 CSS px Electron 视口中挂载真实的转录滚动 hook 与真实的工具行，用真实 DOM 点击标题，并对转录以及嵌套跟随滚动器断言标题相对滚动器顶边的偏移与滚动偏移；没有该修复时，同一个夹具会报告标题移动了整个展开详情的高度。夹具未链接应用样式表，因此高度来自内联填充与组件自身的固有尺寸。`disclosure-anchor.test.mjs` 覆盖纯锚点与输入归属数学，`transcript-disclosure-reading.test.mjs` 覆盖接线。键盘、滚轮与活动组动画路径仍属补充验证。
 #### E2E-CHAT-running-status-survives-output-pauses
 
 - **先决条件**：Electron 中的生产 `ChatTranscript`、真实 store 和 React DOM，使用确定性消息/状态转换，无需模型凭据。
@@ -8830,7 +8830,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`04-ux/08-component-spec.md`、`04-ux/09-interaction-patterns.md`
 - **验收**：C（对话与流式）、品质（交互和可访问性）
 - **里程碑**：M5
-- **状态**：`pnpm test:e2e:transcript` 自动化（`scripts/e2e/transcript-status.tsx`）。上游 `ecece8f570fc0c18f21e4941eafe52244a7c6e5f` 可复现 #669；不代表真实模型验证。
+- **状态**：`node scripts/e2e-transcript-render.mjs` 自动化（`scripts/e2e/transcript-status.tsx`）。上游 `ecece8f570fc0c18f21e4941eafe52244a7c6e5f` 可复现 #669；不代表真实模型验证。
 
 #### E2E-CHAT-initial-wait-spacing
 
@@ -8839,11 +8839,11 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   含版本分页时，状态与所有操作按钮的命中区域也不重叠。
 - 状态/底部空白右键打开会话菜单，消息右键打开消息菜单。阶段变化、首次输出或输出前停止，
   运行状态始终只有一处，结束后恢复消息操作。
-- 覆盖：`scripts/e2e/transcript-status.tsx`，`pnpm test:e2e:transcript`。
+- 覆盖：`scripts/e2e/transcript-status.tsx`，`node scripts/e2e-transcript-render.mjs`。
 
 #### E2E-CHAT-runtime-status-keeps-row-position
 
-- **先决条件**：一个活动会话，其转录高于对话视口，且尾部由一行已完成的工具占用；窗格已构建（`pnpm build:js`）并已安装 Electron。
+- **先决条件**：一个活动会话，其转录高于对话视口，且尾部由一行已完成的工具占用；窗格已构建（`pnpm build`）并已安装 Electron。
 - **步骤**：
   1. 用固定消息挂载生产环境的 `ChatTranscript`，尾部由已完成的活动组占用，并让会话处于运行中。
   2. 在没有任何运行时活动上报的情况下，记录内容高度、滚动器的滚动高度/偏移，以及首行与末行的渲染位置。
@@ -8858,7 +8858,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`04-ux/08-component-spec.md`
 - **验收**：C（对话与流式）、品质
 - **里程碑**：M5
-- **状态**：由单测覆盖（`active-turn-surface.test.mjs`），并有通过 `pnpm test:e2e:transcript`（`scripts/e2e/transcript-render.tsx`，无需供应商凭据，需要已安装的 Electron 与图形会话，Linux 上可用 Xvfb）自动化的 React/Chromium 几何回归。当预留通道被移除时，该场景会以 40.125px 的内容高度误差与 40px 的行位移失败（issue #323）。
+- **状态**：由单测覆盖（`active-turn-surface.test.mjs`），并有通过 `node scripts/e2e-transcript-render.mjs`（`scripts/e2e/transcript-render.tsx`，无需供应商凭据，需要已安装的 Electron 与图形会话，Linux 上可用 Xvfb）自动化的 React/Chromium 几何回归。当预留通道被移除时，该场景会以 40.125px 的内容高度误差与 40px 的行位移失败（issue #323）。
 
 #### E2E-PLUGIN-fs-root-follows-the-calling-session：插件工具的 fs 根跟随自己的会话，而不是可见工作区
 
@@ -9049,7 +9049,7 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
   overlapping moves are blocked and late catalog reads cannot undo a move.
 - Reopen the Composer model menu: groups follow the provider order. Restart the
   host and renderer and verify persistence. Check English and Chinese labels.
-- Automated: `pnpm test:e2e:provider-order` runs the real settings component,
+- Automated: `node scripts/e2e-provider-order.mjs` runs the real settings component,
   sandboxed preload, provider IPC registrar, and an isolated Node Local Host. It uses
   synthetic Chromium pointer/key events and test providers without credentials;
   model-catalog/OAuth discovery is stubbed and no provider requests are sent.
@@ -9081,7 +9081,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Specs:** `04-ux/01-ui-ia.md` titlebar; ADR 0021 and ADR 0025.
 - **Acceptance:** Window actions remain accessible independently of pane state.
 - **Milestone:** Post-MVP regression coverage.
-- **Automation:** `pnpm test:e2e:window-controls`; macOS traffic-light geometry
+- **Automation:** `node scripts/e2e-window-controls.mjs`; macOS traffic-light geometry
   also has `apps/desktop/test/traffic-light-reserve.test.mjs` contract coverage.
 - **Status:** Automated for the executing native platform; run on macOS/Linux
   runners for native qualification. Optional screenshots are written only to
@@ -9197,7 +9197,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 
 ### E2E-CONFIG-SYNC-retirement
 
-- 隔离的 Electron 设置测试验证导轨和搜索不再显示“云同步”，访问旧入口会回到“常规”，并继续通过测试 preload 保存本机偏好。运行 `pnpm test:e2e:settings-scroll`。
+- 隔离的 Electron 设置测试验证导轨和搜索不再显示“云同步”，访问旧入口会回到“常规”，并继续通过测试 preload 保存本机偏好。运行 `node scripts/e2e-settings-scroll.mjs`。
 - Node Local Host gRPC 测试验证旧专用 RPC 不再可用、本机设置可读写，旧同步配置、加密凭据与同步文件在 Host 启停后仍存在。运行 `pnpm --filter @loom/node-host test`。
 
 ### E2E-DIALOG-long-text-boundaries
@@ -9212,7 +9212,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **规格：** `04-ux/08-component-spec.md`，弹窗长文本边界。
 - **验收：** 文字保持在边界内，弹窗操作可达。
 - **阶段：** 发布后维护。
-- **自动化：** `pnpm test:e2e:dialog-overflow`；源代码检查不能替代实际布局验证。
+- **自动化：** `node scripts/test-dialog-overflow.mjs`；源代码检查不能替代实际布局验证。
 - **状态：** 已实现，原生 Windows 已验证，macOS/Linux 尚未实机验证。
 
 ### E2E-PROVIDER-certificate-trust-and-terminal-errors
@@ -9288,8 +9288,8 @@ the latest destination. These assertions measure work counts, not device FPS.
   `detailed`／未知／缺失显示）。
 - **2026-09-20 变更的验证范围：** 本次变更只包含多级折叠与活动组呈现；精确转录搜索
   定位不在本次范围内，保持原有搜索行为。
-- **自动化：** `pnpm test:e2e:transcript` 覆盖「命令工具优先」与「全折叠显示」布局
-  以及运行中到完成时的过程披露行为；`pnpm test:e2e:transcript-disclosure` 验证手动
+- **自动化：** `node scripts/e2e-transcript-render.mjs` 覆盖「命令工具优先」与「全折叠显示」布局
+  以及运行中到完成时的过程披露行为；`node scripts/e2e-transcript-disclosure-anchor.mjs` 验证手动
   展开状态保留和视口锚定；`apps/desktop/test/turn-process.test.mjs` 覆盖模式分段，
   `apps/desktop/test/transcript-display-modes-ui.test.mjs` 覆盖渲染层模式接线、
   思考默认值与 TextShimmer，`apps/desktop/test/turn-process-header.test.mjs` 覆盖
@@ -9557,7 +9557,7 @@ the latest destination. These assertions measure work counts, not device FPS.
   AI：插件页关闭，目标项在下一次绘制前可见，消费锚点后保持定位。没有锚点的
   外部切页也会离开插件，并从顶部开始。
 - 在明暗两种主题下运行。
-- 自动化覆盖：`pnpm test:e2e:settings-scroll` 在隔离 Electron 中挂载真实的
+- 自动化覆盖：`node scripts/e2e-settings-scroll.mjs` 在隔离 Electron 中挂载真实的
   SettingsPage、store、翻译和构建后的 CSS，探针运行的是开发构建。仅 preload
   数据使用 fixture；搜索导航调用 SearchDialog 使用的公开 store 入口。该测试还
   检查开发版中旧云同步入口已移除及旧路由的回退行为；`settings-developer-only-destinations.test.mjs`
@@ -9628,7 +9628,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 
 **范围：** ADR 0297；供应商原生搜索内容、估算、本地工具、Task 委派及历史恢复。不调用真实模型或搜索服务。
 
-**入口：** `pnpm test:e2e:hosted-search` 自行重建 shared 与 agent-runtime sidecar。
+**入口：** `node scripts/e2e-hosted-search.mjs` 自行重建 shared 与 agent-runtime sidecar。
 通过普通 stdio RPC 驱动该产物，使用隔离数据目录、合成 Host 与仅回环地址的 Responses 服务。
 只测源码或使用已有桌面安装包不满足本测试。
 
@@ -9688,7 +9688,7 @@ the latest destination. These assertions measure work counts, not device FPS.
   对账、子代理）、worktree IPC 契约测试、渲染层 `worktree-ui` 测试和 agent-runtime 子代理
   测试。Windows 检查在 Windows 主机上以 Node Local Host 测试运行：junction 删除（`remove::tests`）、
   根目录被替换为链接（`lifecycle::tests`），以及经 RPC 用户路径的深路径和文件占用时删除
-  （`rpc::worktree_rpc::tests`）。`pnpm test:e2e:worktree-live`
+  （`rpc::worktree_rpc::tests`）。`node scripts/e2e-worktree-live.mjs`
   （`scripts/e2e-worktree-live.mjs`）在协议层用真实模型执行上述步骤，不经过渲染层。
 - **状态：** Partially automated
 
@@ -9740,7 +9740,7 @@ the latest destination. These assertions measure work counts, not device FPS.
   凭据和工具。DeepSeek 同一会话关闭→开启→关闭搜索后仍能继续，保留文本，
   不向 Completions 重放搜索加密数据。
 - **里程碑：** 提供商配置维护。
-- **状态：** `pnpm test:e2e:provider-api-style`、`official-native-search.test.ts`；
+- **状态：** `node scripts/e2e-provider-api-style.mjs`、`official-native-search.test.ts`；
   共享路由测试覆盖伪装域名、不安全地址和未知中转站。未验证线上服务或 Host/SQLite 保存。
 
 #### E2E-262：聊天 path:line 引用打开文件并滚动到目标行
@@ -9823,7 +9823,7 @@ host-created files. The full app's file-preview viewer is covered separately.
 - **Specs linked**: `07-plugins/03-plugin-api.md`, `07-plugins/04-plugin-security.md`
 - **Acceptance**: G + Security
 - **Milestone**: Post-MVP plugin API
-- **Status**: Automated protocol E2E via `pnpm test:e2e:plugin-fetch-redirect`.
+- **Status**: Automated protocol E2E via `node --test apps/desktop/test/plugin-fetch-redirect.test.mjs`.
   The sample panel's native-window gesture remains manual; no desktop is attached.
 
 ### E2E-COMPOSER-configured-context-window
@@ -9919,7 +9919,7 @@ host-created files. The full app's file-preview viewer is covered separately.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5d.
 - **Acceptance**: Conversation, runtime recovery and quality.
 - **Milestone**: M5 hardening.
-- **Automation**: `pnpm test:e2e:hosted-search` runs the production sidecar and
+- **Automation**: `node scripts/e2e-hosted-search.mjs` runs the production sidecar and
   real Responses adapter against synthetic SSE, including one-error and
   three-error recovery cases. `malformed-tool-recovery.test.ts`,
   `tool-call-identity.test.ts` and `subagent.test.ts` cover retained state,

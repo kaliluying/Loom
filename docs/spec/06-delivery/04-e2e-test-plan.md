@@ -192,7 +192,7 @@
   `extensions/prompt-chain.test.ts`, `native-pi-session.test.ts`,
   `pi-anthropic-strict-fallback.test.ts`, `pi-1.3-adapter-features.test.ts`,
   `prompt-templates.test.ts`, and the
-  existing `test:e2e`, `test:e2e:hosted-search`, `test:e2e:provider-api-style`,
+  existing `test:e2e`, `node scripts/e2e-hosted-search.mjs`, `node scripts/e2e-provider-api-style.mjs`,
   and `test:e2e:trusted-extensions` commands.
 - **Specs:** [Pi dependency boundary](../02-architecture/06-pi-runtime-dependency-boundary.md),
   [trusted extensions](../07-plugins/16-trusted-extensions.md).
@@ -219,7 +219,7 @@
 - **Coverage:** `pi-upstream-1.4-identity.test.ts`,
   `pi-upstream-1.4-contract.test.ts`, `pi-1.4-adapter-features.test.ts`,
   `runtime.test.ts`, `subagent.test.ts`, plus the existing
-  `test:e2e:hosted-search` and `test:e2e:trusted-extensions` commands.
+  `node scripts/e2e-hosted-search.mjs` and `test:e2e:trusted-extensions` commands.
 - **Specs:** [Pi dependency boundary](../02-architecture/06-pi-runtime-dependency-boundary.md),
   [trusted extensions](../07-plugins/16-trusted-extensions.md).
 - **Acceptance:** Offline runtime/contract and isolated process validation.
@@ -248,7 +248,7 @@
   `pi-upstream-1.5-contract.test.ts`, `pi-1.5-adapter-features.test.ts`,
   `provider-stream-frame-fields.test.ts`, `native-pi-session.test.ts`,
   `runtime.test.ts`, `subagent.test.ts`, plus the existing
-  `test:e2e:hosted-search` and `test:e2e:trusted-extensions` commands.
+  `node scripts/e2e-hosted-search.mjs` and `test:e2e:trusted-extensions` commands.
 - **Specs:** [Pi dependency boundary](../02-architecture/06-pi-runtime-dependency-boundary.md),
   [trusted extensions](../07-plugins/16-trusted-extensions.md).
 - **Acceptance:** Offline runtime/contract and isolated process validation.
@@ -275,7 +275,7 @@
   In rendered Electron, expand the earlier process after the steering reply:
   both delegate nodes remain running with Stop controls, then become completed
   after their reports arrive; the ordinary queued row remains until settlement.
-- **Coverage:** `pnpm test:e2e:send-now-subagents` runs the headless process
+- **Coverage:** `node scripts/e2e-send-now-subagents.mjs` runs the headless process
   journey; append `-- --auto` to repeat with the session in auto mode.
   `queue-pending-actions.test.mjs` covers normal send followed by Send
   now through the production renderer service. AgentHost tests cover click
@@ -797,7 +797,7 @@ compatible Node/pnpm and Node toolchains, built Node Local Host and desktop, iso
   checks run as host-core tests on a Windows host: junction removal
   (`remove::tests`), the replaced-root link (`lifecycle::tests`), and the deep
   path and locked-file delete through the RPC user path
-  (`rpc::worktree_rpc::tests`). `pnpm test:e2e:worktree-live`
+  (`rpc::worktree_rpc::tests`). `node scripts/e2e-worktree-live.mjs`
   (`scripts/e2e-worktree-live.mjs`) runs the steps above against a real model
   at protocol level, without the renderer.
   `node --test apps/desktop/test/worktree-menu-user-path.test.mjs` drives the
@@ -818,7 +818,7 @@ compatible Node/pnpm and Node toolchains, built Node Local Host and desktop, iso
   appears, because the jump leaves follow mode before it scrolls. A pinned
   follow must never re-bottom the view one frame after the click. The outline's
   earlier-history control keeps its existing reveal behavior.
-- **Status:** Automated in `pnpm test:e2e:transcript-minimap-jump`, which mounts
+- **Status:** Automated in `node scripts/e2e-transcript-minimap-jump.mjs`, which mounts
   the production `ChatTranscript` in a real Chromium page with a synthetic
   session, clicks an outline dash while follow is pinned, and asserts the
   scroller's distance from the bottom once the exchange has settled.
@@ -840,7 +840,7 @@ compatible Node/pnpm and Node toolchains, built Node Local Host and desktop, iso
   the card's text column, so a sentence never wraps inside a flex column. The
   full 300-character question remains visible and answerable; runtime validation
   rejects a 301-character question before opening the card.
-- **Status:** Automated in `pnpm test:e2e:asktool-card`, which mounts the
+- **Status:** Automated in `node scripts/e2e-asktool-card.mjs`, which mounts the
   production `AskToolCard` in a real Chromium page, clicks through the header
   actions, and measures the multi-block question layout. Runtime boundary
   validation is covered by `packages/agent-runtime/src/runtime.test.ts`.
@@ -857,7 +857,7 @@ compatible Node/pnpm and Node toolchains, built Node Local Host and desktop, iso
 - **Expected:** The remounted card opens on question two with the earlier
   selection still marked, and question one still shows the selected option.
   Resolving or dismissing the ask clears the stored draft.
-- **Status:** Automated in `pnpm test:e2e:asktool-card` as the
+- **Status:** Automated in `node scripts/e2e-asktool-card.mjs` as the
   `E2E-ASKTOOL-draft-survives-session-switch` flow.
 
 ### E2E-POWER-keep-awake-setting
@@ -874,7 +874,7 @@ compatible Node/pnpm and Node toolchains, built Node Local Host and desktop, iso
   blockers, and releases on disable or app shutdown. The display switch keeps
   its own blocker and cannot disable the system blocker. Manual sleep and lid
   close are outside this contract.
-- **Status:** Automated in `pnpm test:e2e:keep-awake`, with a real isolated
+- **Status:** Automated in `node scripts/e2e-keep-awake.mjs`, with a real isolated
   Electron/Host profile and a Windows `powercfg /requests` assertion when no
   other Electron power request is present at baseline. Controller lifecycle
   and Host settings round-trip also have targeted tests.
@@ -1109,7 +1109,7 @@ levels does not waive the relevant E2E gate.
 | **Vitest** | Unit + integration (TS side) | Active (`pnpm test`, shared package) |
 | **Node Host tests** | Host unit and service tests | Active (`pnpm --filter @loom/node-host test`) |
 | **Protocol smoke** | Host RPC + tools + plugins headless | Active (`test:e2e`, 22 checks) |
-| **Electron probes** | Boot bridge, session-list responsiveness, and crash supervision | Active (`test:e2e:boot`, `test:e2e:supervision`) |
+| **Electron probes** | Boot bridge, session-list responsiveness, and crash supervision | Active (`node scripts/e2e-electron-boot.mjs`, `node scripts/e2e-supervision.mjs`) |
 | **Playwright** | Full UI-driven journeys | Planned (post-M5) |
 
 > Decision: protocol smoke and Electron probes are active validation assets;
@@ -1185,24 +1185,24 @@ The minimum selection is:
 
 - Cross-cutting runtime, host, or IPC: `pnpm test:e2e`.
 - Electron startup, preload, or window lifecycle: `pnpm test:e2e` and
-  `pnpm test:e2e:boot`.
+  `node scripts/e2e-electron-boot.mjs`.
 - Session-list refresh or model capability lookup: `pnpm test:e2e` and
-  `pnpm test:e2e:boot`, including the synthetic large-list responsiveness check.
-- Settings/composer/plugin search theme surfaces: `pnpm build:js` followed by
-  `pnpm test:e2e:theme-surfaces`.
-- Composer clipboard representation and text insertion: `pnpm test:e2e:composer-paste`.
-- Composer slash-menu name/description layout: `pnpm build:js` followed by
-  `pnpm test:e2e:composer-autocomplete`.
-- Transcript render boundaries and cross-part delegation display: `pnpm test:e2e:transcript`.
-- Plan host/runtime behavior: `pnpm test:e2e` and `pnpm test:e2e:plan`.
-- Plan UI behavior: `pnpm test:e2e:plan` and `pnpm test:e2e:plan-ui`.
+  `node scripts/e2e-electron-boot.mjs`, including the synthetic large-list responsiveness check.
+- Settings/composer/plugin search theme surfaces: `pnpm build` followed by
+  `node scripts/e2e-theme-surfaces.mjs`.
+- Composer clipboard representation and text insertion: `node scripts/e2e-composer-paste.mjs`.
+- Composer slash-menu name/description layout: `pnpm build` followed by
+  `node scripts/e2e-composer-autocomplete.mjs`.
+- Transcript render boundaries and cross-part delegation display: `node scripts/e2e-transcript-render.mjs`.
+- Plan host/runtime behavior: `pnpm test:e2e` and `node scripts/e2e-plan.mjs`.
+- Plan UI behavior: `node scripts/e2e-plan.mjs` and `node scripts/e2e-plan-ui.mjs`.
 - Host supervision, crash recovery, or restart behavior: `pnpm test:e2e` and
-  `pnpm test:e2e:supervision`.
+  `node scripts/e2e-supervision.mjs`.
 - Subagent lifecycle: `pnpm test:e2e` and `pnpm test:e2e:subagents`.
-- Imported-extension dependency installation or registry-boundary changes: `pnpm test:e2e:plugin-import-deps`.
+- Imported-extension dependency installation or registry-boundary changes: `node scripts/e2e-plugin-import-deps.mjs`.
 - Trusted extension or plugin-extension changes: `pnpm test:e2e:trusted-extensions`.
-- Session collaboration / Session Orchestrator: `pnpm test:e2e:collaboration`; additionally verify Composer `@agent` mentions offer only enabled definitions and dispatch a named Task, completed Task reports open from the collaboration bar, and linked worker sessions group beneath their parent in the project sidebar.
-- Completion-notice silence or the silent-turn contract (D193 / D446): `pnpm test:e2e:session-completion`.
+- Session collaboration / Session Orchestrator: `node scripts/e2e-session-collaboration.mjs`; additionally verify Composer `@agent` mentions offer only enabled definitions and dispatch a named Task, completed Task reports open from the collaboration bar, and linked worker sessions group beneath their parent in the project sidebar.
+- Completion-notice silence or the silent-turn contract (D193 / D446): `node scripts/e2e-session-completion.mjs`.
 - Changes spanning multiple surfaces use the union of the applicable suites.
 
 `pnpm test:e2e` is the default cross-system smoke suite for host RPC, IPC,
@@ -1442,7 +1442,7 @@ identify the platform validation still needed.
   `main-module-path.test.mjs` covers the Main output-root contract from the
   entry bundle and from inside `out/main/chunks/`;
   `plugin-launcher-window.test.mjs` covers the no-early-Host-read contract;
-  `pnpm test:e2e:boot` exercises the real Electron boot path; Electron window
+  `node scripts/e2e-electron-boot.mjs` exercises the real Electron boot path; Electron window
   launch remains Draft)
 
 #### E2E-002: IPC bridge is functional
@@ -1519,7 +1519,7 @@ identify the platform validation still needed.
 - **Preconditions**: Isolated settings profile and a local OpenAI-compatible fixture that lists a model without credentials; no live or paid provider.
 - **Steps**: 1) Open Settings → Model configuration → Add provider → Custom endpoint. 2) Enter a name and the fixture URL; leave the optional API key empty, without selecting an authentication mode. 3) Confirm model discovery succeeds without a key, select the returned model, and save. 4) Reopen and save without changes, then type a key and save; confirm API-key authentication is restored. 5) Edit an API-key provider and save with a blank input; confirm its key is retained. Reopen and confirm **Clear saved API key** is an icon-only button to the right of the input on the same row, with a localized accessible name and tooltip. Activate it, confirm focus returns to the input, and confirm subsequent discovery does not reuse the stored key. Close without saving and confirm no credential changed. Repeat Clear followed by Save, and Clear followed by a replacement key and Save. 6) Confirm the no-auth provider and model are offered by chat/default-model and subagent selectors. 7) Send a request through the no-auth provider fixture.
 - **Expected**: The custom form has no no-key switch and keeps the key input enabled. An empty or whitespace-only key with no saved credential automatically saves `authKind: "none"` without `secretValue`; a supplied key uses API-key authentication. A blank edit retains an existing key. Clear is staged until Save and a replacement key takes precedence over removal. The enabled no-auth provider with `hasSecret: false` remains selectable for chat, defaults, subagents, and image generation where its model supports that operation. Named cloud presets remain unchanged. Runtime requests contain no API-key or Authorization credentials.
-- **Automation**: `node --test apps/desktop/test/custom-provider-no-api-key-user-path.test.mjs` covers empty/whitespace keys, keyed creation, save/reopen, preservation, staged removal/cancellation, discovery without the old secret, and replacement. `pnpm test:e2e:provider-api-style` renders the production setup form in English and Simplified Chinese with a stubbed model-discovery/API boundary and verifies create/update payloads and chat/default/subagent selector eligibility. `pnpm --filter @pi-desktop/agent-runtime exec vitest run src/provider-binding.test.ts` verifies request headers; `apps/desktop/test/image-generation-default.test.mjs` covers no-auth image-model availability. Host persistence coverage for this transition belongs in Node Host tests.
+- **Automation**: `node --test apps/desktop/test/custom-provider-no-api-key-user-path.test.mjs` covers empty/whitespace keys, keyed creation, save/reopen, preservation, staged removal/cancellation, discovery without the old secret, and replacement. `node scripts/e2e-provider-api-style.mjs` renders the production setup form in English and Simplified Chinese with a stubbed model-discovery/API boundary and verifies create/update payloads and chat/default/subagent selector eligibility. `pnpm --filter @pi-desktop/agent-runtime exec vitest run src/provider-binding.test.ts` verifies request headers; `apps/desktop/test/image-generation-default.test.mjs` covers no-auth image-model availability. Host persistence coverage for this transition belongs in Node Host tests.
 - **Specs linked**: `03-runtime/11-provider-model-system.md`, `03-runtime/12-provider-config-schema.md`, `03-runtime/13-model-catalog-and-selection.md`, `04-ux/06-settings-ia.md`.
 - **Acceptance**: B (model configuration), F (provider persistence), Security.
 - **Milestone**: M2.
@@ -1586,7 +1586,7 @@ identify the platform validation still needed.
 - **Expected:** Every list displays at least one complete row. Both endpoints
   are fully visible inside the list, dialog body and viewport. Narrow panes
   stack; short wide windows keep the side-by-side layout.
-- **Command:** `pnpm test:e2e:provider-model-layout`
+- **Command:** `node scripts/e2e-provider-model-layout.mjs`
 - **Boundary:** Model-discovery IPC is a fixture; no real credentials or host
   persistence are involved. React, browser layout and scrolling are real.
 
@@ -2150,9 +2150,9 @@ identify the platform validation still needed.
   `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (plugin view + tool) + security allowlist
 - **Milestone**: M5
-- **Status**: Partially automated by `pnpm test:e2e:browser-element-pick`
+- **Status**: Partially automated by `node scripts/e2e-browser-element-pick.mjs`
   (real Electron page injection, hover highlight geometry, one click, and
-  Escape) and `pnpm test:e2e:browser-element-pick-host` (the plugin's session
+  Escape) and `node scripts/e2e-browser-element-pick-host.mjs` (the plugin's session
   context, the published `picking` flag, and a failed navigation); the full
   plugin-toolbar-to-composer journey remains pending.
 
@@ -2454,7 +2454,7 @@ identify the platform validation still needed.
 - **Specs**: `03-runtime/04-data-storage.md` and ADR 0127.
 - **Acceptance**: C (conversation and stream), F (persistence), Quality.
 - **Milestone**: Maintenance.
-- **Automation**: `pnpm test:e2e:transcript-cache` exercises bounded `session.get`
+- **Automation**: `node scripts/e2e-transcript-cache.mjs` exercises bounded `session.get`
   against an isolated Host and verifies replacement text plus unchanged source
   bytes. `crates/host-core/src/transcripts_layout_tests.rs` covers the invalid
   row and layout reader directly. Full renderer journey remains Draft.
@@ -2532,7 +2532,7 @@ identify the platform validation still needed.
 - **Milestone**: M2
 - **Status**: Source-level regression covered
   (`composer-draft-cache.test.mjs`); real React remount and workspace-change
-  coverage in `scripts/e2e/composer-paste.tsx` (`pnpm test:e2e:composer-paste`);
+  coverage in `scripts/e2e/composer-paste.tsx` (`node scripts/e2e-composer-paste.mjs`);
   full UI scenario Draft
 
 #### E2E-011c-1: Preserve newer drafts after command completion
@@ -2550,7 +2550,7 @@ identify the platform validation still needed.
   `reentered` case still displays `/compact` after success even though its final
   text equals the submitted value. An unchanged submitted command draft clears.
 - **Coverage**: `scripts/e2e/composer-submission.tsx`, executed by
-  `pnpm test:e2e:composer-paste`; real desktop recording uses isolated data and
+  `node scripts/e2e-composer-paste.mjs`; real desktop recording uses isolated data and
   a local model with a controlled response delay.
 
 #### E2E-011c-2: Late send failures do not restore stale composer drafts
@@ -2620,7 +2620,7 @@ identify the platform validation still needed.
   `08-meta/decisions-log.md` (D632), `04-ux/08-component-spec.md`
 - **Acceptance**: C (composer input and session isolation)
 - **Milestone**: M2
-- **Status**: Automated by `pnpm test:e2e:composer-paste` (renderer keyboard
+- **Status**: Automated by `node scripts/e2e-composer-paste.mjs` (renderer keyboard
   interactions, Home session switch, attachment recall, and second-process
   persistence); store callback race regression is covered by
   `apps/desktop/test/composer-input-history.test.mjs`.
@@ -2883,7 +2883,7 @@ identify the platform validation still needed.
 - Switch to another chat and back after undo: the other draft stays empty and
   the source retains the restored reference. Typing a removed chip's private-use
   token as plain text must not restore the attachment.
-- Automated by `pnpm test:e2e:composer-paste` (`fileReferenceUndoRedo`).
+- Automated by `node scripts/e2e-composer-paste.mjs` (`fileReferenceUndoRedo`).
 
 ### Conversation Top Bar
 
@@ -3037,8 +3037,8 @@ identify the platform validation still needed.
 - **Acceptance**: C (send/UI), Localization, Quality
 - **Milestone**: M2
 - **Status**: Source-covered (`composer-placeholder-context.test.mjs`);
-  slash-menu layout covered by `pnpm test:e2e:composer-autocomplete` after
-  `pnpm build:js` (real React/Chromium and production CSS, deterministic command
+  slash-menu layout covered by `node scripts/e2e-composer-autocomplete.mjs` after
+  `pnpm build` (real React/Chromium and production CSS, deterministic command
   fixtures; no provider required). Full provider/session scenario Draft;
   branch runs do not replace post-integration E2E
 
@@ -3107,7 +3107,7 @@ identify the platform validation still needed.
   `03-runtime/13-model-catalog-and-selection.md`
 - **Acceptance**: C
 - **Milestone**: M2
-- **Status**: Component-covered by `pnpm test:e2e:composer-model-selection`
+- **Status**: Component-covered by `node scripts/e2e-composer-model-selection.mjs`
   (isolated React/Electron with the real Composer hook); full provider/session
   desktop journey remains Draft.
 
@@ -3132,9 +3132,9 @@ identify the platform validation still needed.
 - **Acceptance**: C (send/UI), Quality
 - **Milestone**: M2
 - **Status**: Automated on task candidate `737435248ebd32e0b2a406f93b7b245784bc4289`
-  (base `cea6e02c`): `pnpm test:e2e:layout` 167/167 including the 450px
-  model-chip assertion; `pnpm test:e2e:composer-autocomplete` and
-  `pnpm test:e2e:composer-paste` passed. Source-covered by
+  (base `cea6e02c`): `node scripts/e2e-three-column-layout.mjs` 167/167 including the 450px
+  model-chip assertion; `node scripts/e2e-composer-autocomplete.mjs` and
+  `node scripts/e2e-composer-paste.mjs` passed. Source-covered by
   `composer-responsive.test.mjs`.
 
 #### E2E-090: Transcript bottom reserve tracks the docked composer height
@@ -4150,7 +4150,7 @@ window; opening a normal panel afterward must still work.
 - **Specs linked**: `07-plugins/03-plugin-api.md`, `07-plugins/04-plugin-security.md`
 - **Acceptance**: G + Security
 - **Milestone**: Post-MVP plugin API
-- **Status**: Automated protocol E2E via `pnpm test:e2e:plugin-fetch-redirect`.
+- **Status**: Automated protocol E2E via `node --test apps/desktop/test/plugin-fetch-redirect.test.mjs`.
   The sample panel's native-window gesture remains manual; no desktop is attached.
 
 #### E2E-024E: High-risk plugin APIs require grants
@@ -4204,7 +4204,7 @@ window; opening a normal panel afterward must still work.
 - **Expected**: The packaged plugin installs successfully with its relative image resolved inside the plugin root; its theme appears in the picker alongside the built-ins and applies immediately, with the image served through `plugin-asset:`; the choice survives restart as `plugin:demo.hello:midnight`; disabling or uninstalling the provider falls back to `system` instead of an unstyled shell; unsafe CSS is refused at load with the reason logged and no `<style>` element injected; the comment-only sheet loads and contributes its theme, because the sanitizer only inspects CSS the browser would apply; the declared asset paints through `plugin-asset:` in the shell and in the plugin's own panel, an undeclared reference is refused with the reason logged, the declared background colours the native window on Windows/Linux and is never sent on macOS, and `cornerRadius: 0` makes only the Windows main window rectangular while the authorized theme is selected. Deselecting the theme or dropping the grant restores the host background and the global 12 DIP `--radius-md` Windows corners; a radius above 24 rejects without changing the window. The whole shell follows the theme, including the work-panel column, its header, and the browser/file viewer strips, all of which read `--ds-bg-dock` / `--ds-bg-dock-raised` rather than a literal.
 - **Specs linked**: `07-plugins/02-plugin-manifest-schema.md`, `07-plugins/04-plugin-security.md` §3.1, `04-ux/07-ui-design-system.md`, D175
 - **Acceptance**: G (theme contribution) + Security
-- **Status**: Unit-covered (`plugin-themes.test.mjs`, `theme-css` SDK tests, host-core package-relative asset/install tests). `test:e2e:window-controls` selects an authorized test plugin theme with `cornerRadius: 0` and returns to a built-in theme, verifying the native shape follows both choices. The broader asset visual scenario remains Draft.
+- **Status**: Unit-covered (`plugin-themes.test.mjs`, `theme-css` SDK tests, host-core package-relative asset/install tests). `node scripts/e2e-window-controls.mjs` selects an authorized test plugin theme with `cornerRadius: 0` and returns to a built-in theme, verifying the native shape follows both choices. The broader asset visual scenario remains Draft.
 
 #### E2E-PLUGIN-runtime-theme-apis
 
@@ -5204,7 +5204,7 @@ window; opening a normal panel afterward must still work.
   `04-ux/08-component-spec.md` §4.4, D676
 - **Acceptance**: Quality
 - **Milestone**: M5
-- **Status**: Automated (`pnpm test:e2e:transcript-turn-completion`, real
+- **Status**: Automated (`node scripts/e2e-transcript-turn-completion.mjs`, real
   `useTranscriptScroll` in Electron; `turn-completion-scroll.test.mjs`)
 
 #### E2E-058: Built-in interactive terminal is absent
@@ -5632,7 +5632,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   decisions-log D619, issue #414
 - **Acceptance**: C (chat stream), Quality
 - **Milestone**: M5
-- **Status**: Automated (`pnpm test:e2e:copy-tex`, real Chromium) plus
+- **Status**: Automated (`node scripts/e2e-copy-tex.mjs`, real Chromium) plus
   `selection-tex.test.mjs`
 
 #### E2E-060b: Neutral gray accent across chrome
@@ -6414,7 +6414,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Acceptance**: C (sessions), Quality
 - **Milestone**: M6+
 - **Status**: Automated (`scripts/e2e-electron-boot.mjs` via
-  `pnpm test:e2e:boot`, using the existing `PI_DESKTOP_BOOT_PROBE` entry point).
+  `node scripts/e2e-electron-boot.mjs`, using the existing `PI_DESKTOP_BOOT_PROBE` entry point).
 
 #### E2E-071e: Regenerating from a paged-back transcript replaces the right turn
 
@@ -6856,7 +6856,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Milestone**: M5
 - **Status**: Shortcut unit-covered (`keyboard-shortcuts.test.ts`,
   `settings-keyboard-shortcuts.test.mjs`, `window-menu.test.mjs`,
-  `window-toggle-shortcut.test.mjs`); `test:e2e:boot` verifies the main-window
+  `window-toggle-shortcut.test.mjs`); `node scripts/e2e-electron-boot.mjs` verifies the main-window
   Ctrl+R input is consumed. The full rendered settings journey remains Draft.
 
 #### E2E-073a: Developer mode gates the developer-tools console
@@ -7076,7 +7076,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Specs linked**: `04-ux/07-ui-design-system.md`, `04-ux/08-component-spec.md`
 - **Acceptance**: D148
 - **Milestone**: M5
-- **Status detail**: `pnpm test:e2e:theme-surfaces` exercises these ordinary fills,
+- **Status detail**: `node scripts/e2e-theme-surfaces.mjs` exercises these ordinary fills,
   focus states, and built-in restoration with real Chromium, production CSS,
   and deterministic DOM fixtures; plugin installation/lifecycle is not covered.
   Branch runs do not replace post-integration E2E. Other surfaces in this
@@ -7209,7 +7209,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Acceptance**: C (chat stream), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`interaction-performance.test.mjs`); automated
-  React/Chromium render regression via `pnpm test:e2e:transcript` (no provider
+  React/Chromium render regression via `node scripts/e2e-transcript-render.mjs` (no provider
   credentials; requires installed Electron and a graphical session, or Xvfb on
   Linux). It mounts production transcript components, counts ActivityGroup
   renders across 20 text updates with 100 completed groups, checks changed tool
@@ -7245,7 +7245,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Specs linked**: `04-ux/08-component-spec.md` §7.6.
 - **Acceptance**: C (chat stream), Quality. **Milestone**: M5 maintenance.
 - **Status**: Automated fixture in `scripts/e2e/transcript-long-history.tsx`,
-  registered in `pnpm test:e2e:transcript`; requires built renderer CSS and the
+  registered in `node scripts/e2e-transcript-render.mjs`; requires built renderer CSS and the
   existing Electron environment. Assertions are work counts and DOM state, not
   timing thresholds. Event-to-settled-DOM latency, supported long-task entries
   and optional heap samples are diagnostic only. Elapsed-label wall time is
@@ -7277,7 +7277,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Specs linked**: `04-ux/08-component-spec.md`, `04-ux/09-interaction-patterns.md`
 - **Acceptance**: C (chat stream), Quality (interaction and accessibility)
 - **Milestone**: M5
-- **Status**: Automated by `pnpm test:e2e:transcript`
+- **Status**: Automated by `node scripts/e2e-transcript-render.mjs`
   (`scripts/e2e/transcript-status.tsx`). Reproduces issue #669 on upstream
   `ecece8f570fc0c18f21e4941eafe52244a7c6e5f`; no real-provider claim.
 
@@ -7291,13 +7291,13 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - Right-click the status/background for the conversation menu and the message
   for its own menu. Change runtime phase, receive first output, or stop before
   output: exactly one status follows the active turn and terminal actions return.
-- Coverage: `scripts/e2e/transcript-status.tsx`, `pnpm test:e2e:transcript`.
+- Coverage: `scripts/e2e/transcript-status.tsx`, `node scripts/e2e-transcript-render.mjs`.
 
 #### E2E-CHAT-runtime-status-keeps-row-position
 
 - **Preconditions**: An active session whose transcript is taller than the
   conversation viewport, with a completed tool row owning the tail; the pane is
-  built (`pnpm build:js`) and Electron is installed.
+  built (`pnpm build`) and Electron is installed.
 - **Steps**:
   1. Mount the production `ChatTranscript` with fixed messages, the tail owned
      by a completed activity group, and the session running.
@@ -7321,7 +7321,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Acceptance**: C (chat stream), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`active-turn-surface.test.mjs`) and automated
-  React/Chromium geometry regression via `pnpm test:e2e:transcript`
+  React/Chromium geometry regression via `node scripts/e2e-transcript-render.mjs`
   (`scripts/e2e/transcript-render.tsx`, no provider credentials; requires an
   installed Electron and a graphical session, or Xvfb on Linux). The scenario
   fails by 40.125px of content height and 40px of row movement when the reserved
@@ -7350,7 +7350,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   code units plus one code unit where a surrogate pair crosses the boundary),
   and retains its final page marker.
 - **Specs linked**: `04-ux/08-component-spec.md` §8.7, §9.6.
-- **Status**: Automated by `pnpm test:e2e:renderer-responsiveness`. The parent
+- **Status**: Automated by `node scripts/e2e-renderer-responsiveness.mjs`. The parent
   Electron process drives native input under an external 25-second deadline;
   the renderer cannot self-report its own timeout. The fixture is deterministic
   and offline, not an incident replay or a claim about production-session root
@@ -7569,7 +7569,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Milestone**: M5
 - **Status**: Resolver and runtime behavior are automated in
   `project-instructions.test.ts` and `runtime.test.ts`; the fixture-backed
-  sidecar scenario runs through `pnpm test:e2e:hosted-search`. The broader full
+  sidecar scenario runs through `node scripts/e2e-hosted-search.mjs`. The broader full
   provider/UI journey remains Draft.
 
 #### E2E-AGENTS-002: Global settings and project menus manage instruction files
@@ -8004,7 +8004,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/06-host-rpc-protocol.md`, `05-security/01-security.md`, ADR 0053
 - **Acceptance**: E (tools and permissions), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` plus host-core
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` plus host-core
   permission/policy and agent-runtime tool-composition tests
 
 #### E2E-PLAN-WORKSPACE: Missing workspace does not strand a contract turn
@@ -8061,8 +8061,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `04-ux/08-component-spec.md`, `05-security/01-security.md`, ADR 0053
 - **Acceptance**: C (conversation/stream), E (permissions), F (persistence)
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-05): `test:e2e:plan` verifies the Host
-  artifact/approval lifecycle. The optional live `test:e2e:plan-ui` case
+- **Status**: Automated (passed 2026-08-05): `node scripts/e2e-plan.mjs` verifies the Host
+  artifact/approval lifecycle. The optional live `node scripts/e2e-plan-ui.mjs` case
   requires an env-provided OpenAI-compatible provider; the authorized run with
   model `gpt-5.6-luna` passed 6/6 with zero console diagnostics. It used the
   real controlled Composer and Send, the live Agent called `EnterPlanMode` then
@@ -8075,7 +8075,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 #### E2E-CHAT-opaque-floating-decision-and-retry-surfaces: Dock, Plan approval, and retry surfaces occlude transcript text
 
-- **Status**: Automated (`pnpm test:e2e:composer-occlusion`, `pnpm test:e2e:theme-surfaces`, `apps/desktop/test/plan-mode-source-contract.test.mjs`, `apps/desktop/test/active-turn-surface.test.mjs`)
+- **Status**: Automated (`node scripts/e2e-theme-surfaces.mjs --dock-mask-only`, `node scripts/e2e-theme-surfaces.mjs`, `apps/desktop/test/plan-mode-source-contract.test.mjs`, `apps/desktop/test/active-turn-surface.test.mjs`)
 - **Priority**: P2
 - **Covers**: C, Quality / floating composer and retry surfaces
 - **Preconditions**: Renderer CSS is the production source under `apps/desktop/src/styles`.
@@ -8121,8 +8121,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `04-ux/03-permission-ux.md`, ADR 0053
 - **Acceptance**: E (permissions), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan-ui` covers pending
-  renderer reload; `test:e2e:plan` and the deterministic host-core late-expiry
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan-ui.mjs` covers pending
+  renderer reload; `node scripts/e2e-plan.mjs` and the deterministic host-core late-expiry
   test cover the absolute deadline, timeout persistence, and fail-closed
   resolution. No terminal-card reload hydration is claimed.
 
@@ -8145,7 +8145,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/10-session-state-machine.md`, `04-ux/08-component-spec.md`, ADR 0053
 - **Acceptance**: F (persistence), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` performs a real
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` performs a real
   Host restart and host-core recovery tests verify interrupted durable state;
   the pending renderer-reload assertion is covered by the E2E-107 UI lane.
 
@@ -8167,7 +8167,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/10-session-state-machine.md`, ADR 0053
 - **Acceptance**: C (conversation/stream), F (persistence), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` restarts real queued
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` restarts real queued
   and claimed executions and verifies no replay plus Agent retention
 
 #### E2E-110: Scheduled Plan is rejected before any work
@@ -8184,7 +8184,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/08-error-codes.md`, `04-ux/01-ui-ia.md`, ADR 0053
 - **Acceptance**: F (persistence), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` verifies Plan
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` verifies Plan
   rejection before side effects and explicit Agent execution independent of the
   global default
 
@@ -8211,8 +8211,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/10-session-state-machine.md`, `04-ux/08-component-spec.md`, ADR 0053
 - **Acceptance**: C (conversation/stream), E (permissions), Quality
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` verifies Host
-  boundaries and `test:e2e:plan-ui` verifies pending-only gating plus editable
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` verifies Host
+  boundaries and `node scripts/e2e-plan-ui.mjs` verifies pending-only gating plus editable
   rejected/terminal states during the current renderer lifetime
 
 #### E2E-111a: A staged mode switch does not move the live planning indicator mid-turn
@@ -8260,7 +8260,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `04-ux/06-settings-ia.md`, `04-ux/08-component-spec.md`, ADR 0054
 - **Acceptance**: B (model/config), E (tools/permissions), F (persistence)
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` verifies catalog,
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` verifies catalog,
   validation, persistence, and restart; the deterministic host-core catalog
   test verifies first-available fallback when a stored shell becomes unavailable
 
@@ -8298,7 +8298,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/08-error-codes.md`, `05-security/01-security.md`, ADR 0054
 - **Acceptance**: E (tools/permissions), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` verifies stale
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` verifies stale
   dialect rejection before marker creation plus host-core stale ID/dialect tests
 
 #### E2E-114: Bash streams stdout and stderr independently
@@ -8315,7 +8315,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/16-tool-result-limits.md`, `04-ux/09-interaction-patterns.md`, ADR 0054
 - **Acceptance**: C (stream), E (tools), Quality
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` verifies distinct
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` verifies distinct
   stdout/stderr notifications and final tool identity; host/runtime stream tests
   cover bounded accumulation and session isolation
 
@@ -8337,7 +8337,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   ADR 0167
 - **Acceptance**: E (tools), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): long-timeout `test:e2e:plan`
+- **Status**: Automated (passed 2026-08-04): long-timeout `node scripts/e2e-plan.mjs`
   measured the no-override timeout at 60,024 ms and verified in-range plus
   invalid bounds without delayed marker writes
 
@@ -8360,7 +8360,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/16-tool-result-limits.md`, `05-security/01-security.md`, ADR 0054
 - **Acceptance**: C (abort), E (tools), H (diagnostics), Security
 - **Milestone**: M6
-- **Status**: Automated (passed 2026-08-04): `test:e2e:plan` aborts a real
+- **Status**: Automated (passed 2026-08-04): `node scripts/e2e-plan.mjs` aborts a real
   descendant process tree and verifies no late marker/output; host-core tests
   verify cancellation registry cleanup
 
@@ -8451,7 +8451,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Acceptance**: C (conversation), Quality
 - **Milestone**: M6
 - **Status**: Automated (passed 2026-08-04): raw-CDP
-  `test:e2e:plan-ui` uses an env-gated Electron Main probe against the existing
+  `node scripts/e2e-plan-ui.mjs` uses an env-gated Electron Main probe against the existing
   Host, asserts stable Electron/Host PIDs, covers pending restore, live terminal
   controls, rejected and approved/completed terminal-card absence after
   renderer reload, EN/zh-CN, and 1280×800 / 900×700 rendering. E2E-108/E2E-109
@@ -8521,7 +8521,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   [append-only-review-state](../../adr/append-only-review-state.md).
 - **Acceptance**: C (conversation), F (persistence), Quality.
 - **Milestone**: M6.
-- **Status**: Automated by `pnpm test:e2e:review-state`; set
+- **Status**: Automated by `node scripts/e2e-review-state-persistence.mjs`; set
   `PI_DESKTOP_HOST_BIN` to the candidate Host binary. No provider or user data
   is used. `transcripts::review_state_tests` additionally covers duplicate IDs,
   snapshot isolation, disk cache reuse, intentional rewrites and torn appends.
@@ -8750,7 +8750,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `03-runtime/02-agent-runtime.md` §5f/§7.2b, ADR 0246, issue #215
 - **Acceptance**: E (tools & permissions), Security
 - **Milestone**: M6+
-- **Status**: Automated by `test:e2e:subagents` (host-core create/read/on-disk/active/loader inherit round-trip) and `test:e2e:subagent-models` (real sidecar/local transport Task spawn, inherited Skill/plugin catalog minus the deny list, and builtin explorer isolation). Unit coverage remains in `packages/shared`, `packages/agent-runtime`, and host-core `user_subagents`; the UI inherit-checkbox journey remains Draft. Required suites: `test:e2e`, `test:e2e:subagents`, `test:e2e:subagent-models`.
+- **Status**: Automated by `test:e2e:subagents` (host-core create/read/on-disk/active/loader inherit round-trip) and `node scripts/e2e-subagent-models.mjs` (real sidecar/local transport Task spawn, inherited Skill/plugin catalog minus the deny list, and builtin explorer isolation). Unit coverage remains in `packages/shared`, `packages/agent-runtime`, and host-core `user_subagents`; the UI inherit-checkbox journey remains Draft. Required suites: `test:e2e`, `test:e2e:subagents`, `node scripts/e2e-subagent-models.mjs`.
 
 #### E2E-145: Tool results read as structured blocks, never JSON
 
@@ -9156,7 +9156,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   is recorded and that a replayed fallback copy still travels,
   `session-message-presentation.test.mjs` renders the row order, and
   `packages/agent-runtime/src/runtime.test.ts` asserts the prompt content
-  blocks. `pnpm test:e2e:composer-paste` mounts the real
+  blocks. `node scripts/e2e-composer-paste.mjs` mounts the real
   ComposerInput, draft/paste hooks, file viewer, production CSS and sandboxed
   preload. It dispatches Chromium ClipboardEvents with synthetic mixed data
   and native File objects, exercises the real scratch writer and contained
@@ -9921,7 +9921,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Preconditions**: A local HTTP fixture intercepts only Anthropic's token URL;
   the production pi-ai flow and Desktop `VendorOAuth` run with an in-memory Host
   RPC fixture. No real account, browser authorization or remote endpoint is used.
-- **Steps**: Run `pnpm test:e2e:oauth-retry`. Exercise exchange and refresh
+- **Steps**: Run `node --test apps/desktop/test/anthropic-oauth-retry.test.mjs`. Exercise exchange and refresh
   429 → success, repeated 429, seconds/date/malformed/over-budget `Retry-After`,
   invalid grants (including after 429), 5xx, socket disconnect, invalid success
   JSON, cancellation during request/body/wait, and an earlier caller deadline.
@@ -10384,7 +10384,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   for the supported Responses wire, defaults off, and saves as
   `nativeWebSearch: true` on that model only. Named OpenCode Go and OAuth account
   flows remain unchanged.
-- **Automation**: `pnpm test:e2e:provider-api-style` renders the production React
+- **Automation**: `node scripts/e2e-provider-api-style.mjs` renders the production React
   form and `VendorAccountDialog` in Electron/Chromium with a stubbed API boundary;
   it checks create/update/discovery payloads and the Codex model binding save.
   This does not verify Host storage, live OAuth or live model/search calls.
@@ -10409,7 +10409,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   than the Anthropic `x-api-key`. Save retains that URL and format,
   the catalog vendor `stepfun-step-plan`, and the selected model. The ordinary
   StepFun `/v1` endpoint is not substituted for the subscription endpoint.
-- **Automation**: `pnpm test:e2e:provider-api-style` uses real settings components
+- **Automation**: `node scripts/e2e-provider-api-style.mjs` uses real settings components
   with only the API boundary stubbed. `provider-presets.test.ts` checks the
   preset contract and ordinary-endpoint separation; `service-catalog.test.mjs`
   checks discoverability by localized label, name, vendor key, and URL;
@@ -10574,7 +10574,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 - An isolated Electron Settings run confirms that the rail and search omit
   Cloud sync and a stale route falls back to General. It also saves an ordinary
-  preference through the fixture preload. Run `pnpm test:e2e:settings-scroll`.
+  preference through the fixture preload. Run `node scripts/e2e-settings-scroll.mjs`.
 - The Node Local Host gRPC suite seeds legacy settings, an encrypted credential,
   and local sync files. It verifies the old RPC is unavailable, general settings
   remain writable, and the legacy artifacts survive startup and shutdown.
@@ -10614,7 +10614,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   `04-ux/08-component-spec.md`, ADR 0312.
 - **Acceptance**: C / E / F / Quality / Security.
 - **Milestone**: M6+.
-- **Automation**: `pnpm test:e2e:todos` exercises the isolated Electron
+- **Automation**: `node scripts/e2e-todo-checklist.mjs` exercises the isolated Electron
   checklist journey through the production Agent's ToolSearch/TodoWrite path,
   the production renderer, and a real host/SQLite profile. Only the external
   model stream and preload transport are fixtures; no live provider or user
@@ -11422,7 +11422,7 @@ This test plan spec is accepted when:
   (project row, owned sessions, on-disk transcripts and scratch, project
   memory, isolation from other projects, the running-task refusal, the
   group-root refusal, and the idempotent unknown path), and
-  `pnpm test:e2e:boot` round-trips `pi-desktop/project/remove` through the
+  `node scripts/e2e-electron-boot.mjs` round-trips `pi-desktop/project/remove` through the
   sandboxed preload; the Settings archive → dialog → sidebar journey remains
   Draft
 
@@ -11804,10 +11804,10 @@ This test plan spec is accepted when:
   `04-ux/11-asktool-question-card.md`, ADR 0077
 - **Acceptance**: E (interactive tool output), C (inline card)
 - **Milestone**: M5
-- **Automated coverage**: `pnpm test:e2e:asktool-card` mounts the production
+- **Automated coverage**: `node scripts/e2e-asktool-card.mjs` mounts the production
   component in Electron and covers long-prompt scrolling, keyboard reachability,
   visible header actions, and scroll reset on Next.
-  `pnpm test:e2e:question-notification` exercises real renderer event handling,
+  `node scripts/e2e-question-notification.mjs` exercises real renderer event handling,
   safe-area geometry under resize and horizontal shift, toast creation,
   session/project navigation, and answer submission in isolated Electron with
   only the IPC boundary stubbed, plus native keyboard input.
@@ -12900,7 +12900,7 @@ This test plan spec is accepted when:
   `delegation-history.test.ts`, `runtime.test.ts`,
   `apps/desktop/test/assistant-turns.test.mjs`); the desktop journey needs a
   capable environment. Required suites: `test:e2e`, `test:e2e:subagents`,
-  `test:e2e:transcript`.
+  `node scripts/e2e-transcript-render.mjs`.
 
 #### E2E-SUBAGENT-context-overflow-compacts-before-failing
 
@@ -12999,7 +12999,7 @@ This test plan spec is accepted when:
 - **Acceptance criterion**: C — Conversation & stream; Quality
 - **Milestone**: M6+
 - **Status**: Draft. Required suites: `test:e2e`, `test:e2e:subagents`,
-  `test:e2e:subagent-models`.
+  `node scripts/e2e-subagent-models.mjs`.
 
 #### E2E-SUBAGENT-resume-seeds-within-context-budget
 
@@ -13316,15 +13316,15 @@ This test plan spec is accepted when:
   ADR 0029 / ADR 0151 / ADR 0317 / ADR 0325
 - **Acceptance**: A (app shell), F (persistence), Quality
 - **Milestone**: M6+
-- **Status**: `test:e2e:window-controls` covers corner preferences before and
+- **Status**: `node scripts/e2e-window-controls.mjs` covers corner preferences before and
   after minimize/restore, theme radius changes, fullscreen, maximize, and
-  controls in an isolated profile. The isolated `test:e2e:window-surface`
+  controls in an isolated profile. The isolated `node scripts/e2e-window-surface.mjs`
   candidate samples controlled light/dark desktop backgrounds and child-view
   bounds. Windows 11 additionally verifies the opaque DWM path and system
   preference; earlier Windows builds verify the legacy clip and shape path.
   Both Windows suites still require a dedicated Windows desktop; source tests
   do not qualify native compositing.
-  `test:e2e:window-resize-native` adds physical Windows left/right/bottom/corner
+  `node scripts/e2e-window-controls.mjs --native-edge-drag` adds physical Windows left/right/bottom/corner
   drags and the 800×560 minimum; run it on a dedicated interactive desktop,
   since another app can take foreground or pointer input during the gesture.
   Relaunch persistence remains for native qualification; macOS/Linux native
@@ -13522,7 +13522,7 @@ This test plan spec is accepted when:
 - **Milestone**: M5
 - **Status**: Unit-covered (`packages/agent-runtime/src/context-budget.test.ts`,
   `runtime.test.ts`, `subagent-context.test.ts`); isolated overflow recovery
-  fixture passed through `pnpm test:e2e:transcript`; broader provider/UI journey Draft
+  fixture passed through `node scripts/e2e-transcript-render.mjs`; broader provider/UI journey Draft
 
 #### E2E-165: A2A and Peer tools are withdrawn
 
@@ -13605,7 +13605,7 @@ are withdrawn with ADR 0165.
   `08-meta/decisions-log.md` (D278)
 - **Acceptance**: C (chat/stream) + B (model configuration) + E (tools)
 - **Milestone**: M6+
-- **Status**: Partially automated. `pnpm test:e2e:subagent-models` drives the
+- **Status**: Partially automated. `node scripts/e2e-subagent-models.mjs` drives the
   built sidecar over real NDJSON and a local deterministic SSE model fixture:
   empty-catalog guidance and inheritance after a denied override,
   private cross-definition rejection, own-pin echo, normal pin use, allowed override priority,
@@ -13616,7 +13616,7 @@ are withdrawn with ADR 0165.
   UI/persistence journey and live external provider execution remain manual;
   this fixture does not claim a complete native UI journey.
 
-- **Authorization regression coverage (#841)**: `pnpm test:e2e:subagent-models`
+- **Authorization regression coverage (#841)**: `node scripts/e2e-subagent-models.mjs`
   grants a model on demand, reuses the runtime, then revokes it without changing
   the launch catalog. The next prompt must reauthorize and issue no child request.
   A transcript-restored resume with a colliding model id must use the session
@@ -13730,7 +13730,7 @@ are withdrawn with ADR 0165.
 - **Specs linked**: `04-ux/06-settings-ia.md`, `08-meta/decisions-log.md` (D313).
 - **Acceptance**: H (diagnostics), Quality
 - **Milestone**: M6+
-- **Status**: Covered by `test:e2e:settings-scroll` and `protocol.test.ts`.
+- **Status**: Covered by `node scripts/e2e-settings-scroll.mjs` and `protocol.test.ts`.
 
 #### E2E-177: Switching a long running session keeps the newest prompt in view
 
@@ -14056,7 +14056,7 @@ are withdrawn with ADR 0165.
   work-panel entry each shape of resolution produces). The isolated Electron renderer journey in
   `scripts/e2e-file-ref-line-scroll.mjs` verifies a Markdown link enables the
   File Manager on demand and a positioned reference still opens in the host
-  viewer. `pnpm test:e2e:transcript` also exercises the rendered second-level
+  viewer. `node scripts/e2e-transcript-render.mjs` also exercises the rendered second-level
   menu, destination selection, and keyboard focus return; the full
   file-reference journey through all three destinations remains Draft.
 
@@ -14078,7 +14078,7 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (conversation & stream), Quality, Security
 - **Milestone**: M5
 - **Status**: Electron fixture covered for pasted scratch MP4 and both blob sizes
-  (`test:e2e:composer-paste`); full installed-app/player journey Draft.
+  (`node scripts/e2e-composer-paste.mjs`); full installed-app/player journey Draft.
 
 #### E2E-181: An imported skill is listed in the next session catalog
 
@@ -14357,7 +14357,7 @@ are withdrawn with ADR 0165.
   tests. `system-proxy-relay.test.ts` covers authenticated provider traffic,
   PAC proxy fallback, HTTP proxy forwarding, and scheme detection on
   non-default ports. The stale-invalid-draft Custom → System → Custom
-  restoration path is covered by `pnpm test:e2e:settings-scroll`. The full UI
+  restoration path is covered by `node scripts/e2e-settings-scroll.mjs`. The full UI
   journey remains Draft (run only in a capable environment when this surface
   changes).
 
@@ -14526,7 +14526,7 @@ are withdrawn with ADR 0165.
 - **Acceptance**: B (settings), C (conversation & stream), Security, Quality
 - **Milestone**: M5
 - **Status**: Wrapped destinations, plain-click routing, and pointer context-menu
-  presence are covered in `pnpm test:e2e:transcript`; settings persistence,
+  presence are covered in `node scripts/e2e-transcript-render.mjs`; settings persistence,
   browser-action activation, and keyboard menu navigation remain Draft. Unit
   coverage: `apps/desktop/test/markdown-link-menu.test.mjs`,
   `apps/desktop/test/markdown-link-destinations.test.mjs`,
@@ -14817,7 +14817,7 @@ are withdrawn with ADR 0165.
   `07-plugins/13-plugin-permissions-matrix.md`
 - **Acceptance**: C (conversation & stream), Quality
 - **Milestone**: M6+
-- **Status**: Covered by `test:e2e:plugin-ui-slots` for plugin-process dispatch,
+- **Status**: Covered by `node scripts/e2e-plugin-ui-slots.mjs` for plugin-process dispatch,
   draft-only update, inline file/image chip preservation, one-step undo, and no
   transcript row. Attachment sending is covered by the separate Composer send
   E2E.
@@ -15049,7 +15049,7 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (parallel durable sessions), D (plugin security), Quality
 - **Milestone**: M6+
 - **Status**: host ledger coverage is automated by
-  `pnpm test:e2e:collaboration`; marketplace plugin tests cover the plugin
+  `node scripts/e2e-session-collaboration.mjs`; marketplace plugin tests cover the plugin
   runtime, and host-core/desktop unit tests cover the additive host primitives.
   The full live provider/Electron journey remains runner validation under the
   no-local-E2E policy
@@ -15080,7 +15080,7 @@ are withdrawn with ADR 0165.
   G (plugins), Quality
 - **Milestone**: M6+
 - **Status**: host discovery and bidirectional delivery are automated by
-  `pnpm test:e2e:collaboration`; plugin and host-core regression coverage is
+  `node scripts/e2e-session-collaboration.mjs`; plugin and host-core regression coverage is
   automated. The live multi-session provider/Electron journey remains runner
   validation under the no-local-E2E policy
 
@@ -15108,13 +15108,13 @@ are withdrawn with ADR 0165.
   `03-runtime/08-error-codes.md`, ADR 0239 (D446 amendment)
 - **Acceptance**: C (conversation & stream), D (provenance), Quality
 - **Milestone**: M6+
-- **Status**: Automated by `pnpm test:e2e:session-completion` on the committed,
+- **Status**: Automated by `node scripts/e2e-session-completion.mjs` on the committed,
   rebased candidate in its dedicated worktree. The harness drives real Host
   RPCs, the production provenance resolver, sidecar, and local SSE, and persists
   runtime messages before Host settlement. It does not exercise Electron's
   queue/outbox UI or a live provider. Candidate/base SHAs and results belong in
   the validation report; existing ledger coverage runs separately through
-  `pnpm test:e2e:collaboration`.
+  `node scripts/e2e-session-collaboration.mjs`.
 
 #### E2E-SESSION-hover-card-model-and-links: Session hover cards expose readable model and creation navigation
 
@@ -15506,7 +15506,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs linked**: `07-plugins/16-trusted-extensions.md` §3.2, §10.2; ADR 0244
 - **Acceptance**: Security, Quality
 - **Milestone**: Post-MVP (R7 v1)
-- **Status**: Automated by `pnpm test:e2e:plugin-import-deps` for the deterministic
+- **Status**: Automated by `node scripts/e2e-plugin-import-deps.mjs` for the deterministic
   installer boundary; the full picker/renderer/turn journey remains a separate
   validation surface.
 
@@ -15523,7 +15523,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs linked**: `07-plugins/16-trusted-extensions.md` §3.2, §4.4, §10.2; ADR 0244
 - **Acceptance**: Security, Quality
 - **Milestone**: Post-MVP (R7 v1)
-- **Status**: Automated by `pnpm test:e2e:plugin-import-deps` for the deterministic
+- **Status**: Automated by `node scripts/e2e-plugin-import-deps.mjs` for the deterministic
   registry-source rejection boundary; renderer warning-toast and `load_error`
   behavior remains a separate validation surface.
 
@@ -15563,7 +15563,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Acceptance**: F, G, Security, Quality
 - **Milestone**: Post-MVP (R7 v1)
 - **Status**: Automated at the native-dialog I/O boundary by
-  `pnpm test:e2e:plugin-import-deps`: the real import handler and npm installer
+  `node scripts/e2e-plugin-import-deps.mjs`: the real import handler and npm installer
   recover from an empty PATH, keep registry-only resolution and disabled scripts,
   persist the selected path, and register the same plugin once. The desktop
   `npm-install-recovery.test.mjs` suite covers cancellation, invalid/stale paths,
@@ -15628,7 +15628,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   ADR 0211
 - **Acceptance**: Functional, Quality
 - **Milestone**: M6
-- **Status**: Partially automated: `test:e2e:plan` covers Plan-mode host
+- **Status**: Partially automated: `node scripts/e2e-plan.mjs` covers Plan-mode host
   admission, durable-mode/action-list forwarding, and fixture-boundary
   mutation denial; the full Electron Browser journey remains Draft (run only
   in a capable environment when this surface changes)
@@ -16015,7 +16015,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   modal opens; the modal veil is the topmost hit at the work-panel toggle inside
   the titlebar band; the titlebar band is not the topmost hit there, so it does
   not paint over the modal veil; and closing the modal leaves the route clean.
-  `pnpm test:e2e:layout` asserts those four hits as renderer DOM/CDP evidence,
+  `node scripts/e2e-three-column-layout.mjs` asserts those four hits as renderer DOM/CDP evidence,
   not as native hit-test proof.
 - **Specs linked**: `04-ux/01-ui-ia.md`, `04-ux/07-ui-design-system.md` §10,
   `04-ux/08-component-spec.md` §1 and §5, `04-ux/09-interaction-patterns.md` §8,
@@ -16023,7 +16023,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Acceptance**: F (persistence), Quality
 - **Milestone**: Post-M6 desktop shell maintenance
 - **Status**: Automated (`scripts/e2e-three-column-layout.mjs` via
-  `pnpm test:e2e:layout` — fixed-window width invariance, the 450px floor across
+  `node scripts/e2e-three-column-layout.mjs` — fixed-window width invariance, the 450px floor across
   a pointer drag, one non-wrapping composer toolbar at that floor with the
   model chip collapsed to its 32px icon, sidebar
   yield/restore, the 460px reopen target, the panel action group's shared
@@ -16105,7 +16105,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs linked**: `04-ux/07-ui-design-system.md` §10
 - **Acceptance**: Quality
 - **Status**: Windows native regression covered by
-  `scripts/e2e-work-panel-drag.mjs` (`pnpm test:e2e:work-panel-drag`). macOS/Linux
+  `scripts/e2e-work-panel-drag.mjs` (`node scripts/e2e-work-panel-drag.mjs`). macOS/Linux
   native dragging remains unqualified.
 
 ### E2E-WORK-PANEL-active-tab-close-visibility
@@ -16176,7 +16176,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Acceptance**: Quality
 - **Milestone**: Post-M6 desktop shell maintenance
 - **Status**: Automated (`scripts/e2e-three-column-layout.mjs` via
-  `pnpm test:e2e:layout` — host-seeded groups and pins, a hit-tested CDP pointer
+  `node scripts/e2e-three-column-layout.mjs` — host-seeded groups and pins, a hit-tested CDP pointer
   click, per-frame height and opacity sampling across the real fold, the
   transition's own reported duration, mid-flight reversal, and reduced-motion
   emulation). Unit coverage in
@@ -16221,7 +16221,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   `04-ux/09-interaction-patterns.md` §9.1c
 - **Acceptance**: C, D, Quality
 - **Milestone**: Post-M6 desktop shell maintenance
-- **Status**: Automated via `pnpm test:e2e:layout` and
+- **Status**: Automated via `node scripts/e2e-three-column-layout.mjs` and
   `scripts/e2e/sidebar-row-states.mjs`: real CDP pointer/keyboard input and
   computed-style assertions, plus the load-more / fold / reopen session-history
   flow. Window blur/focus events and the drop-target class are injected for those
@@ -16261,7 +16261,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   `04-ux/08-component-spec.md` §1.4 and §1.7
 - **Acceptance**: A, C, Quality
 - **Milestone**: Post-M6 desktop shell maintenance
-- **Status**: Automated via `pnpm test:e2e:layout` and
+- **Status**: Automated via `node scripts/e2e-three-column-layout.mjs` and
   `scripts/e2e/sidebar-settings.mjs`, with trusted CDP pointer/keyboard input,
   mutation-time and subsequent geometry samples, animation events and computed
   styles. CDP focus emulation keeps the isolated page painting while its native
@@ -16273,7 +16273,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   phases, hidden-state changes and reversals. The CDP layout journey verifies
   that Settings preserves the same chat surface node across round trips.
   `settings-dialog-overlay.test.mjs`
-  covers the full-window overlay contract. `pnpm test:e2e:theme-surfaces`
+  covers the full-window overlay contract. `node scripts/e2e-theme-surfaces.mjs`
   verifies the opaque fallback and legacy theme override in real Chromium.
 
 #### E2E-RUNTIME-renderer-crash-recovery
@@ -16290,7 +16290,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   `03-runtime/09-logging-and-observability.md`
 - **Acceptance**: A, H, Quality
 - **Milestone**: Post-M6 desktop shell maintenance
-- **Status**: Automated by `pnpm test:e2e:layout` with CDP `Page.crash`; the
+- **Status**: Automated by `node scripts/e2e-three-column-layout.mjs` with CDP `Page.crash`; the
   deterministic `renderer-recovery.test.mjs` covers clean exit, accepted close,
   app shutdown, stale windows, destroyed contents, and future Electron reasons.
 
@@ -16491,7 +16491,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs linked**: `04-ux/06-settings-ia.md`, ADR 0177, ADR 0272
 - **Acceptance**: Quality
 - **Milestone**: M6+
-- **Status**: Automated (`pnpm test:e2e:market-retry`,
+- **Status**: Automated (`node scripts/e2e-market-retry.mjs`,
   `apps/desktop/test/skill-market-panel.test.mjs`,
   `apps/desktop/test/mcp-market-panel.test.mjs`)
 
@@ -16753,14 +16753,14 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   and permission isolation).
 - **Milestone**: M6+.
 - **Status**: Automated registry and runtime coverage through shared/runtime
-  regression tests and `test:e2e:subagents` / `test:e2e:subagent-models`. The
+  regression tests and `test:e2e:subagents` / `node scripts/e2e-subagent-models.mjs`. The
   sidecar suite checks the zero-to-three failure matrix and four-model
   exhaustion against actual HTTP request order, live/settled Task metadata,
   ordered failure diagnostics, and the successful child report. Completed-tool
   preservation and independent retry budgets use real-transport runtime tests.
   The configuration-editor journey passed under WSL; task-transcript reload
   acceptance remains outstanding. Required post-integration suites: `test:e2e`,
-  `test:e2e:subagents`, `test:e2e:subagent-models`.
+  `test:e2e:subagents`, `node scripts/e2e-subagent-models.mjs`.
 
 #### E2E-PLUGIN-provider-catalog-add-service: Select a plugin provider from its custom Add Service category
 
@@ -16902,7 +16902,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   ADR transcript-reading-ownership; D287, D302, D430
 - **Acceptance**: C (conversation & stream), E (tools & permissions), Quality
 - **Milestone**: M6+
-- **Status**: Partially automated. `pnpm test:e2e:transcript-disclosure` mounts
+- **Status**: Partially automated. `node scripts/e2e-transcript-disclosure-anchor.mjs` mounts
   the real transcript scroll hook and a real tool row in a real 600 CSS px
   Electron viewport and clicks the title with a real DOM click, asserting the
   title's offset from the scroller top and the scroll offset for the transcript
@@ -17173,11 +17173,11 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Validation scope for the 2026-09-20 change:** Nested disclosure and activity
   group presentation only; precise item-level transcript search targeting is out
   of scope and keeps the existing message-level search behavior.
-- **Automation:** `pnpm test:e2e:transcript` covers the command-first and
+- **Automation:** `node scripts/e2e-transcript-render.mjs` covers the command-first and
   fully-folded layouts, active-to-completed process disclosure behavior, the
   automatic folding and reading-hold transitions, and the activity issue
   counter's inline layout at 320/800px and 100%/150% zoom in English and
-  Simplified Chinese; `pnpm test:e2e:transcript-disclosure` verifies manual-open
+  Simplified Chinese; `node scripts/e2e-transcript-disclosure-anchor.mjs` verifies manual-open
   retention and viewport anchoring; `apps/desktop/test/turn-process.test.mjs`
   covers mode segmentation, `apps/desktop/test/activity-group-folding.test.mjs`
   covers the settled group defaults and the issue-counter contract,
@@ -17228,7 +17228,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   overlapping moves are blocked and late catalog reads cannot undo a move.
 - Reopen the Composer model menu: groups follow the provider order. Restart the
   host and renderer and verify persistence. Check English and Chinese labels.
-- Automated: `pnpm test:e2e:provider-order` runs the real settings component,
+- Automated: `node scripts/e2e-provider-order.mjs` runs the real settings component,
   sandboxed preload, provider IPC registrar, and an isolated Node Local Host. It uses
   synthetic Chromium pointer/key events and test providers without credentials;
   model-catalog/OAuth discovery is stubbed and no provider requests are sent.
@@ -17260,7 +17260,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Specs:** `04-ux/01-ui-ia.md` titlebar; ADR 0021 and ADR 0025.
 - **Acceptance:** Window actions remain accessible independently of pane state.
 - **Milestone:** Post-MVP regression coverage.
-- **Automation:** `pnpm test:e2e:window-controls`; macOS traffic-light geometry
+- **Automation:** `node scripts/e2e-window-controls.mjs`; macOS traffic-light geometry
   also has `apps/desktop/test/traffic-light-reserve.test.mjs` contract coverage.
 - **Status:** Automated for the executing native platform; run on macOS/Linux
   runners for native qualification. Optional screenshots are written only to
@@ -17343,7 +17343,7 @@ the latest destination. These assertions measure work counts, not device FPS.
   ordinary 160ms dismissal. Escape/outside press still dismiss selected cards.
 - **Specs:** `04-ux/09-interaction-patterns.md` sections 1.10 and 9.1b;
   `04-ux/07-ui-design-system.md` section 11.4.
-- **Automation:** `pnpm test:e2e:overlay-selection`; production Chromium mouse
+- **Automation:** `node scripts/test-overlay-selection.mjs`; production Chromium mouse
   and keyboard input with deterministic host replies. On macOS the fixture uses
   Chromium's native copy command because Electron's synthetic Command+C input
   does not invoke the system clipboard. No running user app or real provider is
@@ -17366,7 +17366,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Specs:** `04-ux/08-component-spec.md`, Dialog long-text containment.
 - **Acceptance:** Bounded text and reachable modal controls.
 - **Milestone:** Post-MVP maintenance.
-- **Automation:** `pnpm test:e2e:dialog-overflow`; source/contract dialog suites
+- **Automation:** `node scripts/test-dialog-overflow.mjs`; source/contract dialog suites
   supplement, but do not replace, real Chromium geometry and pointer checks.
 - **Status:** Implemented. Native Windows evidence; macOS/Linux not qualified.
 
@@ -17714,7 +17714,7 @@ the latest destination. These assertions measure work counts, not device FPS.
   that position. An external tab change with no anchor also leaves the plugin
   and starts at the top.
 - Run in light and dark themes.
-- Automated coverage: `pnpm test:e2e:settings-scroll` mounts the production
+- Automated coverage: `node scripts/e2e-settings-scroll.mjs` mounts the production
   SettingsPage, store, translations, and built CSS in isolated Electron. Only
   preload data is stubbed; search navigation uses SearchDialog's public store
   entry points. The development UI checks Cloud sync removal and stale-route
@@ -17777,7 +17777,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 **Scope:** ADR 0297; provider-hosted search content, estimation, local tools,
 Task delegation, and saved-history recovery. No real model or search service.
 
-**Entry:** `pnpm test:e2e:hosted-search`, which rebuilds the shared
+**Entry:** `node scripts/e2e-hosted-search.mjs`, which rebuilds the shared
 package and `@pi-desktop/agent-runtime` sidecar bundle. The test starts that
 bundle over its ordinary stdio RPC interface, with an isolated data root,
 a synthetic Host and a loopback-only Responses endpoint. Source-only mocks
@@ -17867,7 +17867,7 @@ renderer's durable transcript reads. No real model or provider is contacted.
   credentials and search tools. A DeepSeek conversation continues off/on/off,
   retains prior text, and does not replay encrypted search blocks to Completions.
 - **Milestone:** Provider configuration maintenance.
-- **Status:** `pnpm test:e2e:provider-api-style` and
+- **Status:** `node scripts/e2e-provider-api-style.mjs` and
   `official-native-search.test.ts`; shared route tests reject lookalike hosts,
   unsafe URLs and unknown gateways. The UI fixture does not prove Host/SQLite
   persistence or live provider availability.
@@ -18091,7 +18091,7 @@ host-created files. The full app's file-preview viewer is covered separately.
 
 - **Preconditions:** Isolated Electron profile, fake Host IPC/secret storage,
   and a `globalThis.fetch` fixture for `https://api.typesafe.ai/v1/systemone`.
-  Build workspace JS packages with `pnpm build:js`, then run
+  Build workspace JS packages with `pnpm build`, then run
   `pnpm test:e2e:jev`. Do not use a real TypeSafe key or endpoint.
 - **Steps:** 1) On the service chooser's add path, confirm Jev is offered in
   its own Classifiers group and absent when an existing row changes service,
@@ -18499,7 +18499,7 @@ host-created files. The full app's file-preview viewer is covered separately.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5d.
 - **Acceptance**: Conversation, runtime recovery and quality.
 - **Milestone**: M5 hardening.
-- **Automation**: `pnpm test:e2e:hosted-search` runs the production sidecar and
+- **Automation**: `node scripts/e2e-hosted-search.mjs` runs the production sidecar and
   real Responses adapter against synthetic SSE, including one-error and
   three-error recovery cases. `malformed-tool-recovery.test.ts`,
   `tool-call-identity.test.ts` and `subagent.test.ts` cover retained state,
@@ -18514,7 +18514,7 @@ host-created files. The full app's file-preview viewer is covered separately.
   active and a native PI session in a local project.
 - Create and list return the persisted selection and capability flags. The
   native session is listed and readable, and the running snapshot identifies
-  active turns. Run `pnpm test:e2e:boot` for the 800-session probe and the
+  active turns. Run `node scripts/e2e-electron-boot.mjs` for the 800-session probe and the
   session-list and native-session IPC tests for the production routing.
 
 ### E2E-PROVIDER-credential-write-failure

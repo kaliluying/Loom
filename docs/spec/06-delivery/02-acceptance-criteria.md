@@ -22,9 +22,9 @@ MVP passes when:
 ## 2. Functional acceptance
 
 ### A. App startup
-- [x] App launches and shows the main window — auto:`test:e2e:boot`
-- [x] Main↔renderer bridge works — auto:`test:e2e:boot` (sandboxed preload + IPC round-trip)
-- [x] App version info is exposed — auto:`test:e2e:boot` (version + host protocol)
+- [x] App launches and shows the main window — auto:`node scripts/e2e-electron-boot.mjs`
+- [x] Main↔renderer bridge works — auto:`node scripts/e2e-electron-boot.mjs` (sandboxed preload + IPC round-trip)
+- [x] App version info is exposed — auto:`node scripts/e2e-electron-boot.mjs` (version + host protocol)
 - [x] First-run inline checklist appears on a fresh profile — manual:M2
 
 ### B. Model configuration
@@ -49,9 +49,9 @@ MVP passes when:
 
 ### E. Tools and permissions
 - [x] Plan and Goal deny Write/Edit/plugin tools under every permission mode —
-  auto:`test:e2e:plan` E2E-105 + host-core permission tests
+  auto:`node scripts/e2e-plan.mjs` E2E-105 + host-core permission tests
 - [x] Plan and Goal Bash prompt under Ask/Accept edits and run without confirmation
-  under explicit Auto — auto:`test:e2e:plan` E2E-105 + host-core permission tests
+  under explicit Auto — auto:`node scripts/e2e-plan.mjs` E2E-105 + host-core permission tests
 - [x] Agent mode uses permission policy for Write/Edit/Bash — manual:M3
 - [x] Local permission cards remain pending until an explicit decision or
   cancellation; tool execution budgets remain enforced — unit/host-core: issue #1214 (D636)
@@ -66,26 +66,26 @@ MVP passes when:
 
 ### M6. Plan checkpoint and shell execution
 - [x] One pi Agent owns Agent, planning, approval, and post-approval execution —
-  auto:agent-runtime + `test:e2e:plan`/`test:e2e:plan-ui`
+  auto:agent-runtime + `node scripts/e2e-plan.mjs`/`node scripts/e2e-plan-ui.mjs`
 - [x] Goal reuses the same host-owned approval pipeline, writes a distinct
   `.pi/goal/*.md` artifact, and resumes in Agent mode to verify acceptance
   criteria — auto:agent-runtime + desktop/runtime contract coverage
 - [x] `EnterPlanMode` and UI/session Plan selection converge on the same state —
-  auto:host-core CAS tests + `test:e2e:plan-ui`
+  auto:host-core CAS tests + `node scripts/e2e-plan-ui.mjs`
 - [x] `SubmitPlan(title, markdown, question)` preserves exact Markdown bytes in
   a unique `.pi/plan/*.md` artifact, keeps title/question structured in
-  `plan_approvals`, and records path/hash/size — auto:`test:e2e:plan` E2E-106
+  `plan_approvals`, and records path/hash/size — auto:`node scripts/e2e-plan.mjs` E2E-106
 - [x] Approval offers only Approve/Reject; Approve requires an explicit
-  permission mode with Ask selected by default — auto:`test:e2e:plan-ui`
+  permission mode with Ask selected by default — auto:`node scripts/e2e-plan-ui.mjs`
   E2E-106/E2E-117
 - [x] The approval deadline is an absolute 30 minutes and stale responses fail
-  closed — auto:`test:e2e:plan` E2E-107 + host-core late-expiry test
+  closed — auto:`node scripts/e2e-plan.mjs` E2E-107 + host-core late-expiry test
 - [x] Renderer retains the latest Plan/Goal proposal/execution snapshot only for the
   current renderer lifetime; `plans.pending` rehydrates only pending rows and
   original deadlines after renderer reload, terminal cards are not rehydrated
   after renderer reload, and Host restart restores no stale action —
-  auto:`test:e2e:plan-ui` same-Host PID/negative reload assertions +
-  `test:e2e:plan` E2E-108/E2E-109
+  auto:`node scripts/e2e-plan-ui.mjs` same-Host PID/negative reload assertions +
+  `node scripts/e2e-plan.mjs` E2E-108/E2E-109
 - [x] Schema v7 first reaches v8 and then uses the guarded v8→v11 path; the
   v8→v11 migration is one atomic transaction with a WAL checkpoint and exact
   readable `pi.sqlite.v8.bak` before destructive work, while schema v9 and v10
@@ -97,15 +97,15 @@ MVP passes when:
   migration tests (139/139; 15 focused DB tests)
 - [x] Pending, queued, and running Plan/Goal work is interrupted on host restart with
   no replay; an already-approved interrupted execution leaves the session Agent —
-  auto:`test:e2e:plan` E2E-108/E2E-109
+  auto:`node scripts/e2e-plan.mjs` E2E-108/E2E-109
 - [x] Scheduled/unattended Plan/Goal runs fail before the provider request —
-  auto:`test:e2e:plan` E2E-110
+  auto:`node scripts/e2e-plan.mjs` E2E-110
 - [x] Plan/Goal plugin tools remain denied despite low risk, grants, or Auto —
-  auto:`test:e2e:plan` E2E-105 + host-core policy tests
+  auto:`node scripts/e2e-plan.mjs` E2E-105 + host-core policy tests
 - [x] Shell catalog selection persists a platform-valid ID, falls back to the
   first available platform shell when a later lookup is unavailable, rejects a
   stale turn ID/dialect, streams stdout/stderr, enforces the 60s default
-  timeout, and kills process trees on abort — auto:`test:e2e:plan`
+  timeout, and kills process trees on abort — auto:`node scripts/e2e-plan.mjs`
   E2E-112–E2E-116 + host-core fallback test
 
 ### M6+ Current product increment
@@ -141,7 +141,7 @@ MVP passes when:
 
 ## 3. Security acceptance
 
-- [x] Renderer has no Node integration (sandboxed, contextIsolation) — auto:`test:e2e:boot`
+- [x] Renderer has no Node integration (sandboxed, contextIsolation) — auto:`node scripts/e2e-electron-boot.mjs`
 - [x] Non-whitelisted IPC channels cannot be invoked — manual:M1 (preload whitelist assertion)
 - [x] Secrets are never written to plain logs — auto:`test:e2e` + Logger/audit redaction
 - [x] High-risk tools require confirmation by default — manual:M3
@@ -150,7 +150,7 @@ MVP passes when:
 
 ## 4. Quality acceptance
 
-- [x] No crash on the main path — auto:`test:e2e:boot` + `test:e2e:supervision`
+- [x] No crash on the main path — auto:`node scripts/e2e-electron-boot.mjs` + `node scripts/e2e-supervision.mjs`
 - [x] Errors show a readable message — manual:M2 (AppError message surfaced)
 - [x] Long output does not freeze the UI — manual:M3 (per-tool budgets; search 128KB / 4000 lines)
 - [x] Key operations show loading/running state — manual:M2

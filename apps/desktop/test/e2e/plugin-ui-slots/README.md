@@ -6,9 +6,9 @@ every renderer slot end to end. The model is a deterministic in-process
 Chat Completions stub; no real provider or network access is used.
 
 ```bash
-pnpm build:js
+pnpm build
 pnpm --filter @loom/desktop build
-pnpm test:e2e:plugin-ui-slots
+node scripts/e2e-plugin-ui-slots.mjs
 ```
 
 | File | Role |

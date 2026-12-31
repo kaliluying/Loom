@@ -112,7 +112,7 @@ failing test.
 Typical checks include:
 
 ```bash
-pnpm build:js
+pnpm build
 pnpm typecheck
 pnpm lint
 pnpm -r --if-present test

@@ -21,7 +21,7 @@
 - `contextIsolation: true`
 - `nodeIntegration: false`
 - `sandbox: true` — preload 是一个完全捆绑的 CJS 文件，没有运行时
-  模块分辨率，由 `test:e2e:boot` 进行端到端验证
+  模块分辨率，由 `node scripts/e2e-electron-boot.mjs` 进行端到端验证
 - 无远程模块（Electron ≥ 14 默认值）
 - 导航锁定：`setWindowOpenHandler` 拒绝应用内窗口，仅把解析后的
   `http:` / `https:` / `mailto:` URL 转给系统浏览器

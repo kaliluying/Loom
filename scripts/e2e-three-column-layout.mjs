@@ -17,7 +17,7 @@
  *     collapsing the sidebar again restores it, and divider drags still stop
  *     at the 244px minimum.
  *
- * Prereqs: `pnpm --filter @loom/desktop build` (or `pnpm build:js`) and
+ * Prereqs: `pnpm --filter @loom/desktop build` (or `pnpm build`) and
  * the Python LocalHost runtime from `apps/node-host`.
  */
 import { spawn } from "node:child_process";

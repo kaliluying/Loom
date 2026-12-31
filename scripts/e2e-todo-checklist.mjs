@@ -30,7 +30,7 @@ try {
   const renderer = join(root, "apps/desktop/out/renderer");
   const html = await readFile(join(renderer, "index.html"), "utf8");
   const css = [...html.matchAll(/href="([^" ]+\.css)"/g)].map((match) => match[1]);
-  assert(css.length, "Run pnpm build:js before this test");
+  assert(css.length, "Run pnpm build before this test");
   await cp(join(renderer, "assets"), join(temp, "assets"), { recursive: true });
   await writeFile(join(temp, "index.html"), `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:">${css.map((path) => `<link rel="stylesheet" href="${path}">`).join("")}</head><body><div id="root"></div><script type="module" src="renderer.js"></script></body></html>`);
   await writeFile(join(temp, "preload.cjs"), `

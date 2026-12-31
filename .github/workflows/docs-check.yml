@@ -59,5 +59,8 @@ jobs:
       - name: Check AGENTS.md / CLAUDE.md policy sync
         run: pnpm check:agent-policy
 
+      - name: Unit-test the agent policy sync gate
+        run: node --test scripts/check-agent-policy-sync.test.mjs
+
       - name: Check locale pairs and every documentation page
         run: pnpm docs:check

@@ -106,7 +106,7 @@ Electron Main（薄编排层，插件 / MCP 代理）
 ```bash
 pnpm install
 
-pnpm build:js
+pnpm build
 pnpm --filter @loom/agent-runtime bundle
 
 pnpm dev

@@ -56,7 +56,7 @@
  *
  * Known boundary: this guard is static CSS text analysis. It cannot see a
  * cascade conflict between two token rules (#339's root cause) or a plugin's
- * own stylesheet; `pnpm test:e2e:theme-surfaces` covers the rendered cascade.
+ * own stylesheet; `node scripts/e2e-theme-surfaces.mjs` covers the rendered cascade.
  */
 
 /** Selectors whose base rules must not paint a literal colour (rule 2). */

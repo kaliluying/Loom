@@ -39,7 +39,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build workspace packages
-        run: pnpm build:js
+        run: pnpm build
 
       - name: Typecheck Desktop
         # Workspace dependency builds already run tsc; Vite does not check the app.
@@ -69,6 +69,9 @@ jobs:
 
       - name: Unit-test the architecture gate
         run: node --test scripts/check-architecture.test.mjs
+
+      - name: Unit-test the release version checks
+        run: node --test scripts/release-version-check.test.mjs
 
       - name: Unit tests
         run: pnpm -r --if-present test
@@ -105,7 +108,7 @@ jobs:
           sudo chmod 4755 "$sandbox"
 
       - name: Build workspace packages
-        run: pnpm build:js
+        run: pnpm build
 
       - name: Build Desktop bundle
         run: pnpm --filter @loom/desktop build

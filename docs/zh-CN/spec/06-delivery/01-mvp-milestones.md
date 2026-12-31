@@ -154,7 +154,7 @@ Goal：用主机权威 Plan 替换以前的聊天操作配置文件
   请求验收运行
 
 验收证据：Node Local Host migration/policy/recovery 测试，
-`test:e2e:plan`、`test:e2e:plan-ui`、desktop/runtime/shared/i18n 套件，完整
+`node scripts/e2e-plan.mjs`、`node scripts/e2e-plan-ui.mjs`、desktop/runtime/shared/i18n 套件，完整
 JavaScript build/typecheck/lint 和 Electron boot/supervision 探针。的
 同一主机 UI 运行涵盖待恢复、实时终端控制、稳定
 Electron/Host 身份，渲染器重新加载后终端卡缺失；

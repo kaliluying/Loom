@@ -71,7 +71,7 @@ priority order. Each fallback can be moved up/down or removed.
 Shared parser and provider-resolution tests, host registry round trips,
 real local HTTP tests for continuation/credentials/cancellation, and the
 sidecar model suite cover the contract. Required integration suites are
-`test:e2e`, `test:e2e:subagents`, and `test:e2e:subagent-models`.
+`test:e2e`, `test:e2e:subagents`, and `node scripts/e2e-subagent-models.mjs`.
 The editor journey separately covers adding, reordering, removing, and
 retaining unavailable pins across save/reopen.
 
@@ -82,7 +82,7 @@ retaining unavailable pins across save/reopen.
   suite; Shared: 35 definition tests; Desktop: 100 subagent tests; i18n: 24
   tests; host-core: 13 subagent tests. Typecheck, lint, Rust formatting and
   clippy passed.
-- `test:e2e:subagent-models`: passed on the request branch with a real sidecar
+- `node scripts/e2e-subagent-models.mjs`: passed on the request branch with a real sidecar
   and local HTTP transport, including ordered fallback and live/settled model
   metadata. This is pre-integration evidence.
 - `test:e2e`: 19 passed, two project-deletion assertions failed, and two live
@@ -107,7 +107,7 @@ The locked dependency install, JavaScript build, and Linux host build passed.
 - `pnpm test:e2e:subagents`: **31/31 passed**, including ordered fallback
   persistence, omitted-update preservation, invalid-pin rejection, loader
   propagation, and clearing the list.
-- `pnpm test:e2e:subagent-models`: **13/13 passed**, including fallback and
+- `node scripts/e2e-subagent-models.mjs`: **13/13 passed**, including fallback and
   the existing model opt-in/override isolation scenarios.
 - `pnpm test:e2e`: **21/21 non-live checks passed**. The two real-provider
   cases (`E2E-008-live-model`, `E2E-009-stream`) were **SKIPPED** because no
@@ -169,7 +169,7 @@ and host-tool error boundaries remain covered.
 - Windows: `pnpm lint` and `git diff --check` — **passed**.
 - WSL: `pnpm --filter @pi-desktop/agent-runtime exec vitest run
   src/subagent-fallback.test.ts --reporter=verbose` — **17/17 passed**.
-- WSL: `pnpm test:e2e:subagent-models` — **17/17 checks passed**, including
+- WSL: `node scripts/e2e-subagent-models.mjs` — **17/17 checks passed**, including
   five failure-chain/control scenarios and the existing model-isolation checks.
 
 These are deterministic local HTTP providers driving the real runtime and

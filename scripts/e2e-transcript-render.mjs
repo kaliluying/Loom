@@ -87,7 +87,7 @@ try {
   );
   assert(
     css.length,
-    "Build the app with pnpm build:js before running this check",
+    "Build the app with pnpm build before running this check",
   );
   await cp(join(renderer, "assets"), join(temp, "assets"), { recursive: true });
   // The scenario measures a rule that only exists in the built stylesheet, so a
@@ -114,7 +114,7 @@ try {
   )?.[1];
   assert(
     builtRule,
-    "the built stylesheet predates the runtime status lane; build with pnpm build:js",
+    "the built stylesheet predates the runtime status lane; build with pnpm build",
   );
   // The scenario measures a rule that lives in the built stylesheet, so the two
   // copies have to agree: a build still carrying a declaration the source has
@@ -130,7 +130,7 @@ try {
   ];
   assert(
     drift.length === 0,
-    `the built stylesheet is stale (${drift.join(", ")}); build with pnpm build:js`,
+    `the built stylesheet is stale (${drift.join(", ")}); build with pnpm build`,
   );
   await writeFile(
     join(temp, "index.html"),

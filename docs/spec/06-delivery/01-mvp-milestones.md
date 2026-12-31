@@ -154,7 +154,7 @@ Exit criteria:
   requested acceptance run
 
 Historical acceptance evidence: host-core migration/policy/recovery tests,
-`test:e2e:plan`, `test:e2e:plan-ui`, desktop/runtime/shared/i18n suites, full
+`node scripts/e2e-plan.mjs`, `node scripts/e2e-plan-ui.mjs`, desktop/runtime/shared/i18n suites, full
 JavaScript build/typecheck/lint, and Electron boot/supervision probes. The
 same-Host UI run covers pending restore, live terminal controls, stable
 Electron/Host identity, and terminal-card absence after renderer reload;
