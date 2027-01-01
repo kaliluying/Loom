@@ -515,113 +515,81 @@ type UnaryMethod = (
   callback: UnaryCallback<unknown>,
 ) => grpc.ClientUnaryCall;
 
-type HostStub = grpc.Client & {
-  health: UnaryMethod;
-  handshake: UnaryMethod;
-  createSession: UnaryMethod;
-  getSession: UnaryMethod;
-  listSessions: UnaryMethod;
-  getSettings: UnaryMethod;
-  setSettings: UnaryMethod;
-  getState: UnaryMethod;
-  updateState: UnaryMethod;
-  deleteState: UnaryMethod;
-  renameSession: UnaryMethod;
-  archiveSession: UnaryMethod;
-  restoreSession: UnaryMethod;
-  deleteSession: UnaryMethod;
-  moveSessionProject: UnaryMethod;
-  searchSessions: UnaryMethod;
-  grantCapability: UnaryMethod;
-  revokeCapability: UnaryMethod;
-  beginTurn: UnaryMethod;
-  renewTurnLease: UnaryMethod;
-  reconnectTurn: UnaryMethod;
-  enqueueTurn: UnaryMethod;
-  startNextTurn: UnaryMethod;
-  cancelTurn: UnaryMethod;
-  commitTurnResult: UnaryMethod;
-  getTurn: UnaryMethod;
-  appendMessage: UnaryMethod;
-  recordUsage: UnaryMethod;
-  saveInflightMessage: UnaryMethod;
-  recoverInflightMessages: UnaryMethod;
-  queuePush: UnaryMethod;
-  queueList: UnaryMethod;
-  queueRemove: UnaryMethod;
-  queuePrioritize: UnaryMethod;
-  queueReorder: UnaryMethod;
-  listNotifications: UnaryMethod;
-  markNotificationRead: UnaryMethod;
-  markAllNotificationsRead: UnaryMethod;
-  clearNotifications: UnaryMethod;
-  beginTask: UnaryMethod;
-  renewTaskLease: UnaryMethod;
-  commitTaskResult: UnaryMethod;
-  getTask: UnaryMethod;
-  executeTool: UnaryMethod;
-  readArtifact: UnaryMethod;
-  getSnapshot: UnaryMethod;
-  listProjectGroups: UnaryMethod;
-  createProjectGroup: UnaryMethod;
-  updateProjectGroup: UnaryMethod;
-  renameProjectGroup: UnaryMethod;
-  getProjectGroupMemory: UnaryMethod;
-  setProjectGroupMemory: UnaryMethod;
-  getProjectGroupInstructions: UnaryMethod;
-  setProjectGroupInstructions: UnaryMethod;
-  getProjectGroupContext: UnaryMethod;
-  replaceProjectGroupSessionRoots: UnaryMethod;
-  listProviders: UnaryMethod;
-  getProvider: UnaryMethod;
-  createProvider: UnaryMethod;
-  updateProvider: UnaryMethod;
-  deleteProvider: UnaryMethod;
-  syncPluginProviders: UnaryMethod;
-  setProviderSecret: UnaryMethod;
-  resolveProviderSecret: UnaryMethod;
-  reorderProviders: UnaryMethod;
-  listProviderModels: UnaryMethod;
-  cacheProviderModels: UnaryMethod;
-  setSecret: UnaryMethod;
-  deleteSecret: UnaryMethod;
-  hasSecret: UnaryMethod;
-  getSecret: UnaryMethod;
-  setCredential: UnaryMethod;
-  getCredential: UnaryMethod;
-  deleteCredential: UnaryMethod;
-  listCredentials: UnaryMethod;
-  resolveCredential: UnaryMethod;
-  executeNetworkRequest: UnaryMethod;
-  admitBrowserAction: UnaryMethod;
-  recordArtifact: UnaryMethod;
-  listMcpServers: UnaryMethod;
-  getMcpServer: UnaryMethod;
-  setMcpServer: UnaryMethod;
-  deleteMcpServer: UnaryMethod;
-  admitMcpTool: UnaryMethod;
-  admitPluginTool: UnaryMethod;
-  appendCompaction: UnaryMethod;
-  enterPlan: UnaryMethod;
-  submitPlan: UnaryMethod;
-  getPendingPlans: UnaryMethod;
-  resolvePlan: UnaryMethod;
-  claimPlanExecution: UnaryMethod;
-  finishPlanExecution: UnaryMethod;
-  listQueuedPlanExecutions: UnaryMethod;
-  abortPlan: UnaryMethod;
-  listScheduledTasks: UnaryMethod;
-  createScheduledTask: UnaryMethod;
-  updateScheduledTask: UnaryMethod;
-  deleteScheduledTask: UnaryMethod;
-  runScheduledTask: UnaryMethod;
-  getDueScheduledTasks: UnaryMethod;
-  finishScheduledTaskRun: UnaryMethod;
-  listScheduledTaskRuns: UnaryMethod;
-  executeDesktopRpc: UnaryMethod;
-  subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
-  subscribeNotifications(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostTransportNotification>;
+type HostUnaryMethod =
+  | "health" | "handshake" | "createSession" | "getSession" | "listSessions"
+  | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState"
+  | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession"
+  | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability"
+  | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn"
+  | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage"
+  | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList"
+  | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications"
+  | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications"
+  | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool"
+  | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup"
+  | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory"
+  | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions"
+  | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders"
+  | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider"
+  | "syncPluginProviders" | "setProviderSecret" | "resolveProviderSecret"
+  | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret"
+  | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential"
+  | "deleteCredential" | "listCredentials" | "resolveCredential"
+  | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers"
+  | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool"
+  | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan"
+  | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution"
+  | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks"
+  | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask"
+  | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun"
+  | "listScheduledTaskRuns" | "executeDesktopRpc";
+
+type HostStub = grpc.Client &
+  Record<HostUnaryMethod, UnaryMethod> & {
+    subscribeEvents(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostEvent>;
+    subscribeNotifications(request: Request, metadata: grpc.Metadata): grpc.ClientReadableStream<HostTransportNotification>;
+  };
+
+type ToolLease = Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">;
+
+type AdmissionMeta = {
+  turnId?: string;
+  runtimeGeneration?: number;
+  owner?: string;
+  leaseToken?: string;
+  principal?: string;
+  idempotencyKey?: string;
+  toolCallId?: string;
 };
+
+const DIRECT_CAPABILITY_CLASSES = new Set([
+  "provider.secret", "credentials.provider", "network.outbound",
+  "credentials.user", "credentials.mcp", "credentials.plugin",
+]);
+
+function admissionMetaFields(input: AdmissionMeta): Record<string, unknown> {
+  return {
+    turnId: input.turnId ?? "",
+    runtimeGeneration: input.runtimeGeneration ?? 0,
+    owner: input.owner ?? "",
+    leaseToken: input.leaseToken ?? "",
+    principal: input.principal ?? "",
+    idempotencyKey: input.idempotencyKey ?? "",
+    toolCallId: input.toolCallId ?? "",
+  };
+}
+
+function toProtoSchedule(schedule?: ScheduledTaskSchedule | null) {
+  return schedule
+    ? {
+        hour: schedule.hour,
+        minute: schedule.minute,
+        weekday: schedule.weekday,
+        weekdays: schedule.weekdays ?? [],
+        intervalMinutes: schedule.intervalMinutes,
+      }
+    : undefined;
+}
 
 function targetFor(socketPath: string): string {
   if (process.platform === "win32") throw new Error("The local Local Host supports macOS and Linux only");
@@ -824,25 +792,17 @@ export class LocalHostClient {
     sessionId: string,
     projectRoot: string,
     idempotencyKey?: string,
-    capability: "read" | "write" | "edit" | "shell" | "provider.secret" | "credentials.provider" | "network.outbound" | "credentials.user" | "credentials.mcp" | "browser.open" | "browser.inspect" | "browser.control" | "mcp.call" | "mcp" | string = "read",
+    capability = "read",
     capabilityClass?: string,
   ): Promise<HostCapabilityGrant> {
     const defaultClass =
-      capability === "provider.secret" ||
-      capability === "credentials.provider" ||
-      capability === "network.outbound" ||
-      capability === "credentials.user" ||
-      capability === "credentials.mcp" ||
-      capability.startsWith("browser.") ||
-      capability === "mcp.call" ||
-      capability === "mcp" ||
-      capability.startsWith("mcp.") ||
-      capability === "plugin.call" ||
-      capability === "plugin" ||
-      capability.startsWith("plugin.") ||
-      capability === "credentials.plugin"
-        ? (capability.startsWith("mcp.") || capability === "mcp" ? "mcp.call" : (capability.startsWith("plugin.") || capability === "plugin" ? "plugin.call" : capability))
-        : `workspace.${capability}`;
+      capability === "mcp" || capability.startsWith("mcp.")
+        ? "mcp.call"
+        : capability === "plugin" || capability.startsWith("plugin.")
+          ? "plugin.call"
+          : DIRECT_CAPABILITY_CLASSES.has(capability) || capability.startsWith("browser.")
+            ? capability
+            : `workspace.${capability}`;
     return this.call("grantCapability", {
       sessionId,
       projectRoot,
@@ -1087,20 +1047,20 @@ export class LocalHostClient {
     return this.call("getTask", { sessionId, taskId });
   }
 
-  executeRead(
+  private dispatchTool(
+    toolName: string,
     sessionId: string,
     toolCallId: string,
-    path: string,
+    args: Record<string, unknown>,
     idempotencyKey: string,
-    lease?: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
-    maxBytes?: number,
+    lease?: ToolLease,
     signal?: AbortSignal,
   ): Promise<HostToolResult> {
     return this.call("executeTool", {
       sessionId,
       toolCallId,
-      toolName: "Read",
-      argsJson: JSON.stringify({ path, ...(maxBytes === undefined ? {} : { maxBytes }) }),
+      toolName,
+      argsJson: JSON.stringify(args),
       idempotencyKey,
       ...(lease ? {
         turnId: lease.turnId,
@@ -1113,58 +1073,48 @@ export class LocalHostClient {
     }, signal, 0);
   }
 
+  executeRead(
+    sessionId: string,
+    toolCallId: string,
+    path: string,
+    idempotencyKey: string,
+    lease?: ToolLease,
+    maxBytes?: number,
+    signal?: AbortSignal,
+  ): Promise<HostToolResult> {
+    return this.dispatchTool("Read", sessionId, toolCallId, { path, ...(maxBytes === undefined ? {} : { maxBytes }) }, idempotencyKey, lease, signal);
+  }
+
   readArtifact(input: ToolArtifactReadInput, signal?: AbortSignal): Promise<{
     artifact: ToolArtifactMetadata; offset: number; data: Uint8Array; eof: boolean;
   }> {
     return this.call("readArtifact", input, signal);
   }
 
-  executeWrite(
-    sessionId: string, toolCallId: string, path: string, content: string, idempotencyKey: string,
-    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
-  ): Promise<HostToolResult> {
+  executeWrite(sessionId: string, toolCallId: string, path: string, content: string, idempotencyKey: string, lease: ToolLease): Promise<HostToolResult> {
     // Once dispatched, wait for the mutation outcome even if the Runtime stops.
-    return this.call("executeTool", {
-      sessionId, toolCallId, toolName: "Write", argsJson: JSON.stringify({ path, content }),
-      idempotencyKey, ...lease, principal: "agent-runtime",
-    }, undefined, 0);
+    return this.dispatchTool("Write", sessionId, toolCallId, { path, content }, idempotencyKey, lease);
   }
 
-  executeEdit(
-    sessionId: string, toolCallId: string, args: { path: string; tag: string; ops: string },
-    idempotencyKey: string,
-    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
-  ): Promise<HostToolResult> {
-    return this.call("executeTool", {
-      sessionId, toolCallId, toolName: "Edit", argsJson: JSON.stringify(args),
-      idempotencyKey, ...lease, principal: "agent-runtime",
-    }, undefined, 0);
+  executeEdit(sessionId: string, toolCallId: string, args: { path: string; tag: string; ops: string }, idempotencyKey: string, lease: ToolLease): Promise<HostToolResult> {
+    return this.dispatchTool("Edit", sessionId, toolCallId, args, idempotencyKey, lease);
   }
 
   executeSearchTool(
     toolName: "Glob" | "Grep" | "RepoMap" | "SymbolSearch", sessionId: string, toolCallId: string,
-    args: Record<string, unknown>, idempotencyKey: string,
-    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
-    signal?: AbortSignal,
+    args: Record<string, unknown>, idempotencyKey: string, lease: ToolLease, signal?: AbortSignal,
   ): Promise<HostToolResult> {
-    return this.call("executeTool", { sessionId, toolCallId, toolName, argsJson: JSON.stringify(args), idempotencyKey, ...lease, principal: "agent-runtime" }, signal, 0);
+    return this.dispatchTool(toolName, sessionId, toolCallId, args, idempotencyKey, lease, signal);
   }
-  executeGlob(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">, signal?: AbortSignal): Promise<HostToolResult> {
-    return this.executeSearchTool("Glob", sessionId, toolCallId, args, idempotencyKey, lease, signal);
+  executeGlob(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: ToolLease, signal?: AbortSignal): Promise<HostToolResult> {
+    return this.dispatchTool("Glob", sessionId, toolCallId, args, idempotencyKey, lease, signal);
   }
-  executeGrep(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">, signal?: AbortSignal): Promise<HostToolResult> {
-    return this.executeSearchTool("Grep", sessionId, toolCallId, args, idempotencyKey, lease, signal);
+  executeGrep(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: ToolLease, signal?: AbortSignal): Promise<HostToolResult> {
+    return this.dispatchTool("Grep", sessionId, toolCallId, args, idempotencyKey, lease, signal);
   }
 
-  executeBash(
-    sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string,
-    lease: Pick<HostTurnAdmission, "turnId" | "taskId" | "runtimeGeneration" | "owner" | "leaseToken">,
-    signal?: AbortSignal,
-  ): Promise<HostToolResult> {
-    return this.call("executeTool", {
-      sessionId, toolCallId, toolName: "Bash", argsJson: JSON.stringify(args),
-      idempotencyKey, ...lease, principal: "agent-runtime",
-    }, signal, 0);
+  executeBash(sessionId: string, toolCallId: string, args: Record<string, unknown>, idempotencyKey: string, lease: ToolLease, signal?: AbortSignal): Promise<HostToolResult> {
+    return this.dispatchTool("Bash", sessionId, toolCallId, args, idempotencyKey, lease, signal);
   }
 
   getSnapshot(sessionId: string, lastSeenRevision = 0, snapshotRevision = 0): Promise<HostSnapshot> {
@@ -1357,14 +1307,8 @@ export class LocalHostClient {
       action: input.action,
       url: input.url ?? "",
       path: input.path ?? "",
-      turnId: input.turnId ?? "",
-      runtimeGeneration: input.runtimeGeneration ?? 0,
-      owner: input.owner ?? "",
-      leaseToken: input.leaseToken ?? "",
-      principal: input.principal ?? "",
-      idempotencyKey: input.idempotencyKey ?? "",
-      toolCallId: input.toolCallId ?? "",
       targetDetailsJson: input.targetDetailsJson ?? "",
+      ...admissionMetaFields(input),
     }, signal);
   }
 
@@ -1419,16 +1363,9 @@ export class LocalHostClient {
       serverId: input.serverId,
       toolName: input.toolName,
       argumentsJson: input.argumentsJson ?? "",
-      turnId: input.turnId ?? "",
-      runtimeGeneration: input.runtimeGeneration ?? 0,
-      owner: input.owner ?? "",
-      leaseToken: input.leaseToken ?? "",
-      principal: input.principal ?? "",
-      idempotencyKey: input.idempotencyKey ?? "",
-      toolCallId: input.toolCallId ?? "",
+      ...admissionMetaFields(input),
     }, signal);
   }
-
 
   admitPluginTool(input: AdmitPluginToolInput, signal?: AbortSignal): Promise<AdmitPluginToolResponse> {
     return this.call("admitPluginTool", {
@@ -1436,13 +1373,7 @@ export class LocalHostClient {
       pluginId: input.pluginId,
       toolName: input.toolName,
       argumentsJson: input.argumentsJson ?? "",
-      turnId: input.turnId ?? "",
-      runtimeGeneration: input.runtimeGeneration ?? 0,
-      owner: input.owner ?? "",
-      leaseToken: input.leaseToken ?? "",
-      principal: input.principal ?? "",
-      idempotencyKey: input.idempotencyKey ?? "",
-      toolCallId: input.toolCallId ?? "",
+      ...admissionMetaFields(input),
     }, signal);
   }
 
@@ -1537,30 +1468,11 @@ export class LocalHostClient {
     mode?: string;
     nowMs?: number;
   }): Promise<{ task: ScheduledTask }> {
-    const schedule = input.schedule
-      ? {
-          hour: input.schedule.hour,
-          minute: input.schedule.minute,
-          weekday: input.schedule.weekday,
-          weekdays: input.schedule.weekdays ?? [],
-          intervalMinutes: input.schedule.intervalMinutes,
-        }
-      : undefined;
     return this.call("createScheduledTask", {
-      id: input.id,
+      ...input,
       title: input.title ?? "",
-      prompt: input.prompt,
       cadence: input.cadence ?? "manual",
-      schedule,
-      enabled: input.enabled,
-      workspacePath: input.workspacePath,
-      permissionMode: input.permissionMode,
-      providerId: input.providerId,
-      modelId: input.modelId,
-      thinkingLevel: input.thinkingLevel,
-      sessionMode: input.sessionMode,
-      mode: input.mode,
-      nowMs: input.nowMs,
+      schedule: toProtoSchedule(input.schedule),
     });
   }
 
@@ -1585,36 +1497,10 @@ export class LocalHostClient {
     mode?: string;
     nowMs?: number;
   }): Promise<{ task: ScheduledTask }> {
-    const clearSchedule = input.clearSchedule || input.schedule === null;
-    const schedule = input.schedule
-      ? {
-          hour: input.schedule.hour,
-          minute: input.schedule.minute,
-          weekday: input.schedule.weekday,
-          weekdays: input.schedule.weekdays ?? [],
-          intervalMinutes: input.schedule.intervalMinutes,
-        }
-      : undefined;
     return this.call("updateScheduledTask", {
-      id: input.id,
-      title: input.title,
-      prompt: input.prompt,
-      cadence: input.cadence,
-      schedule,
-      clearSchedule,
-      enabled: input.enabled,
-      workspacePath: input.workspacePath,
-      clearWorkspacePath: input.clearWorkspacePath,
-      permissionMode: input.permissionMode,
-      clearPermissionMode: input.clearPermissionMode,
-      providerId: input.providerId,
-      modelId: input.modelId,
-      clearProviderModel: input.clearProviderModel,
-      thinkingLevel: input.thinkingLevel,
-      clearThinkingLevel: input.clearThinkingLevel,
-      sessionMode: input.sessionMode,
-      mode: input.mode,
-      nowMs: input.nowMs,
+      ...input,
+      clearSchedule: input.clearSchedule || input.schedule === null,
+      schedule: toProtoSchedule(input.schedule),
     });
   }
 
@@ -1662,20 +1548,21 @@ export class LocalHostClient {
     return JSON.parse(response.resultJson) as T;
   }
 
-  subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
-    const stream = this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata);
+  private trackStream<T extends HostEvent | HostTransportNotification>(
+    stream: grpc.ClientReadableStream<T>,
+  ): grpc.ClientReadableStream<T> {
     this.streams.add(stream);
     stream.once("close", () => this.streams.delete(stream));
     stream.once("error", () => this.streams.delete(stream));
     return stream;
   }
 
+  subscribeEvents(sessionId: string, afterRevision = 0): grpc.ClientReadableStream<HostEvent> {
+    return this.trackStream(this.client.subscribeEvents({ sessionId, afterRevision }, this.metadata));
+  }
+
   subscribeNotifications(): grpc.ClientReadableStream<HostTransportNotification> {
-    const stream = this.client.subscribeNotifications({}, this.metadata);
-    this.streams.add(stream);
-    stream.once("close", () => this.streams.delete(stream));
-    stream.once("error", () => this.streams.delete(stream));
-    return stream;
+    return this.trackStream(this.client.subscribeNotifications({}, this.metadata));
   }
 
   close(): void {
@@ -1685,7 +1572,7 @@ export class LocalHostClient {
     this.client.close();
   }
 
-  private call<T>(method: keyof Pick<HostStub, "health" | "handshake" | "createSession" | "getSession" | "listSessions" | "getSettings" | "setSettings" | "getState" | "updateState" | "deleteState" | "renameSession" | "archiveSession" | "restoreSession" | "deleteSession" | "moveSessionProject" | "searchSessions" | "grantCapability" | "revokeCapability" | "beginTurn" | "renewTurnLease" | "reconnectTurn" | "enqueueTurn" | "startNextTurn" | "cancelTurn" | "commitTurnResult" | "getTurn" | "appendMessage" | "recordUsage" | "saveInflightMessage" | "recoverInflightMessages" | "queuePush" | "queueList" | "queueRemove" | "queuePrioritize" | "queueReorder" | "listNotifications" | "markNotificationRead" | "markAllNotificationsRead" | "clearNotifications" | "beginTask" | "renewTaskLease" | "commitTaskResult" | "getTask" | "executeTool" | "readArtifact" | "getSnapshot" | "listProjectGroups" | "createProjectGroup" | "updateProjectGroup" | "renameProjectGroup" | "getProjectGroupMemory" | "setProjectGroupMemory" | "getProjectGroupInstructions" | "setProjectGroupInstructions" | "getProjectGroupContext" | "replaceProjectGroupSessionRoots" | "listProviders" | "getProvider" | "createProvider" | "updateProvider" | "deleteProvider" | "syncPluginProviders" | "setProviderSecret" | "resolveProviderSecret" | "reorderProviders" | "listProviderModels" | "cacheProviderModels" | "setSecret" | "deleteSecret" | "hasSecret" | "getSecret" | "setCredential" | "getCredential" | "deleteCredential" | "listCredentials" | "resolveCredential" | "executeNetworkRequest" | "admitBrowserAction" | "recordArtifact" | "listMcpServers" | "getMcpServer" | "setMcpServer" | "deleteMcpServer" | "admitMcpTool" | "admitPluginTool" | "appendCompaction" | "enterPlan" | "submitPlan" | "getPendingPlans" | "resolvePlan" | "claimPlanExecution" | "finishPlanExecution" | "listQueuedPlanExecutions" | "abortPlan" | "listScheduledTasks" | "createScheduledTask" | "updateScheduledTask" | "deleteScheduledTask" | "runScheduledTask" | "getDueScheduledTasks" | "finishScheduledTaskRun" | "listScheduledTaskRuns" | "executeDesktopRpc">, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutStorage.getStore() ?? this.callTimeoutMs): Promise<T> {
+  private call<T>(method: HostUnaryMethod, request: Request, signal?: AbortSignal, timeoutMs = this.callTimeoutStorage.getStore() ?? this.callTimeoutMs): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const options = timeoutMs > 0 ? { deadline: deadline(timeoutMs) } : {};
       const call = this.client[method](request, this.metadata, options, (error: grpc.ServiceError | null, response) => {

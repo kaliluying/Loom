@@ -289,169 +289,102 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
   };
 }
 
+function subscribe<T>(
+  channel: string,
+  listener: (payload: T) => void,
+  transform?: (raw: unknown) => T | undefined,
+): () => void {
+  if (!window.loom?.on) return () => undefined;
+  return window.loom.on(channel, (payload) => {
+    if (!transform) {
+      listener(payload as T);
+      return;
+    }
+    const mapped = transform(payload);
+    if (mapped !== undefined) listener(mapped);
+  });
+}
+
+function invalidParam(message: string, errorCode = "INVALID_PARAMS"): never {
+  throw Object.assign(new Error(message), { errorCode });
+}
+
+type ModelCatalogStatus = {
+  loaded: boolean;
+  source: "bundled" | "remote" | "empty";
+  catalogPath: string;
+  fetchedAt?: string;
+  providerCount: number;
+  modelCount: number;
+  lastError?: string;
+};
+
+const BOOLEAN_SETTINGS_KEYS = [
+  "showThinking",
+  "infiniteProviderRetry",
+  "showCacheDiagnostics",
+  "smoothStreaming",
+  "inlineVisualizations",
+  "sidebarRunningIndicators",
+  "sidebarRunningBadge",
+  "sidebarRunningRail",
+  "sidebarSessionTime",
+  "macosWindowTranslucency",
+  "keepCommandsExpanded",
+] as const;
+
 export function validateSettingsWrite(settings: AppSettings): AppSettings {
+  const value = settings as Record<string, unknown>;
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(value, key);
+
   if (
     settings.thinkingDisplayMode !== undefined &&
     settings.thinkingDisplayMode !== "detailed" &&
     settings.thinkingDisplayMode !== "compact"
   ) {
-    throw Object.assign(new Error("thinkingDisplayMode is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+    invalidParam("thinkingDisplayMode is invalid");
   }
-  if (
-    Object.prototype.hasOwnProperty.call(settings, "showThinking") &&
-    typeof settings.showThinking !== "boolean"
-  ) {
-    throw Object.assign(new Error("showThinking is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+  if (has("transcriptDisplayMode") && !isTranscriptDisplayModeValue(value.transcriptDisplayMode)) {
+    invalidParam("transcriptDisplayMode is invalid");
   }
-  if (
-    Object.prototype.hasOwnProperty.call(settings, "transcriptDisplayMode") &&
-    !isTranscriptDisplayModeValue(settings.transcriptDisplayMode)
-  ) {
-    throw Object.assign(new Error("transcriptDisplayMode is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+  if (has("defaultCommandShell") && !isCommandShellId(value.defaultCommandShell)) {
+    invalidParam("defaultCommandShell is invalid", "COMMAND_SHELL_INVALID");
   }
-  const value = settings as AppSettings & {
-    defaultCommandShell?: unknown;
-    largePasteThreshold?: unknown;
-    fontScale?: unknown;
-    chatContentMaxWidth?: unknown;
-    infiniteProviderRetry?: unknown;
-    cacheWarmingMode?: unknown;
-    cacheRetention?: unknown;
-    showCacheDiagnostics?: unknown;
-    smoothStreaming?: unknown;
-    sidebarRunningIndicators?: unknown;
-    sidebarRunningBadge?: unknown;
-    sidebarRunningRail?: unknown;
-    sidebarSessionTime?: unknown;
-    networkProxy?: unknown;
-    networkPolicy?: unknown;
-  };
-  if (
-    Object.prototype.hasOwnProperty.call(value, "defaultCommandShell") &&
-    !isCommandShellId(value.defaultCommandShell)
-  ) {
-    throw Object.assign(new Error("defaultCommandShell is invalid"), {
-      errorCode: "COMMAND_SHELL_INVALID",
-    });
+  if (has("largePasteThreshold") && normalizeLargePasteThreshold(value.largePasteThreshold) !== value.largePasteThreshold) {
+    invalidParam("largePasteThreshold is invalid");
   }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "largePasteThreshold") &&
-    normalizeLargePasteThreshold(value.largePasteThreshold) !==
-      value.largePasteThreshold
-  ) {
-    throw Object.assign(new Error("largePasteThreshold is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+  if (has("fontScale") && resolveFontScale({ fontScale: value.fontScale }) !== value.fontScale) {
+    invalidParam("fontScale is invalid");
   }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "fontScale") &&
-    resolveFontScale({ fontScale: value.fontScale }) !== value.fontScale
-  ) {
-    throw Object.assign(new Error("fontScale is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
-  if (Object.prototype.hasOwnProperty.call(value, "chatContentMaxWidth")) {
+  if (has("chatContentMaxWidth")) {
     const next = normalizeChatContentMaxWidth(value.chatContentMaxWidth);
     if (next === undefined || next !== value.chatContentMaxWidth) {
-      throw Object.assign(new Error("chatContentMaxWidth is invalid"), {
-        errorCode: "INVALID_PARAMS",
-      });
+      invalidParam("chatContentMaxWidth is invalid");
     }
   }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "infiniteProviderRetry") &&
-    typeof value.infiniteProviderRetry !== "boolean"
-  ) {
-    throw Object.assign(new Error("infiniteProviderRetry is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+  if (has("cacheWarmingMode") && !isCacheWarmingMode(value.cacheWarmingMode)) {
+    invalidParam("cacheWarmingMode is invalid");
   }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "cacheWarmingMode") &&
-    !isCacheWarmingMode(value.cacheWarmingMode)
-  ) {
-    throw Object.assign(new Error("cacheWarmingMode is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
+  if (has("cacheRetention") && !isPromptCacheRetention(value.cacheRetention)) {
+    invalidParam("cacheRetention is invalid");
   }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "cacheRetention") &&
-    !isPromptCacheRetention(value.cacheRetention)
-  ) {
-    throw Object.assign(new Error("cacheRetention is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "showCacheDiagnostics") &&
-    typeof value.showCacheDiagnostics !== "boolean"
-  ) {
-    throw Object.assign(new Error("showCacheDiagnostics is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "smoothStreaming") &&
-    typeof value.smoothStreaming !== "boolean"
-  ) {
-    throw Object.assign(new Error("smoothStreaming is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(value, "inlineVisualizations") &&
-    typeof value.inlineVisualizations !== "boolean"
-  ) {
-    throw Object.assign(new Error("inlineVisualizations is invalid"), {
-      errorCode: "INVALID_PARAMS",
-    });
-  }
-  for (const key of [
-    "sidebarRunningIndicators",
-    "sidebarRunningBadge",
-    "sidebarRunningRail",
-    "sidebarSessionTime",
-    "macosWindowTranslucency",
-    "keepCommandsExpanded",
-  ] as const) {
-    if (
-      Object.prototype.hasOwnProperty.call(value, key) &&
-      typeof value[key] !== "boolean"
-    ) {
-      throw Object.assign(new Error(`${key} is invalid`), {
-        errorCode: "INVALID_PARAMS",
-      });
+  for (const key of BOOLEAN_SETTINGS_KEYS) {
+    if (has(key) && typeof value[key] !== "boolean") {
+      invalidParam(`${key} is invalid`);
     }
   }
-  if (Object.prototype.hasOwnProperty.call(value, "networkProxy")) {
+  if (has("networkProxy")) {
     const proxy = validateNetworkProxy(value.networkProxy);
-    if (!proxy.ok) {
-      throw Object.assign(new Error(proxy.error), {
-        errorCode: "INVALID_ARGUMENT",
-      });
-    }
+    if (!proxy.ok) invalidParam(proxy.error, "INVALID_ARGUMENT");
     value.networkProxy = proxy.value;
   }
-  if (Object.prototype.hasOwnProperty.call(value, "networkPolicy")) {
+  if (has("networkPolicy")) {
     const policy = validateNetworkPolicy(value.networkPolicy);
-    if (!policy.ok) {
-      throw Object.assign(new Error(policy.error), {
-        errorCode: "INVALID_ARGUMENT",
-      });
-    }
+    if (!policy.ok) invalidParam(policy.error, "INVALID_ARGUMENT");
     value.networkPolicy = policy.value;
   }
-  if (Object.prototype.hasOwnProperty.call(value, "speech")) {
-    (value as AppSettings).speech = validateSpeechSettings(
-      (value as { speech?: unknown }).speech,
-    );
+  if (has("speech")) {
+    settings.speech = validateSpeechSettings(value.speech);
   }
   return settings;
 }
@@ -643,12 +576,8 @@ export const api = {
     invoke<BackgroundTaskOutput>(IPC.invoke.backgroundTasksOutput, { id }),
   backgroundTasksStop: (id: string) =>
     invoke<{ ok: boolean; found: boolean }>(IPC.invoke.backgroundTasksStop, { id }),
-  onBackgroundTasksChanged: (listener: (payload: { version?: number }) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.backgroundTasksChanged, (payload) =>
-      listener((payload ?? {}) as { version?: number }),
-    );
-  },
+  onBackgroundTasksChanged: (listener: (payload: { version?: number }) => void) =>
+    subscribe(IPC.event.backgroundTasksChanged, listener, (p) => (p ?? {}) as { version?: number }),
   testNetworkProxy: (settings: unknown) =>
     invoke<{ ok: boolean; error?: string }>(IPC.invoke.networkProxyTest, settings),
   /** Installed system font families (Electron main, cached briefly). */
@@ -728,31 +657,10 @@ export const api = {
     invoke<{ info: ModelInfo | null }>(IPC.invoke.providersLookupModel, input),
   /** Force-refresh models.dev for the running process; release snapshots are bundled. */
   refreshModelCatalog: () =>
-    invoke<{
-      refreshed: boolean;
-      status: {
-        loaded: boolean;
-        source: "bundled" | "remote" | "empty";
-        catalogPath: string;
-        fetchedAt?: string;
-        providerCount: number;
-        modelCount: number;
-        lastError?: string;
-      };
-    }>(IPC.invoke.providersRefreshModelCatalog),
+    invoke<{ refreshed: boolean; status: ModelCatalogStatus }>(IPC.invoke.providersRefreshModelCatalog),
   /** models.dev snapshot status for the settings footer; performs no network I/O. */
   modelCatalogStatus: () =>
-    invoke<{
-      status: {
-        loaded: boolean;
-        source: "bundled" | "remote" | "empty";
-        catalogPath: string;
-        fetchedAt?: string;
-        providerCount: number;
-        modelCount: number;
-        lastError?: string;
-      };
-    }>(IPC.invoke.providersModelCatalogStatus),
+    invoke<{ status: ModelCatalogStatus }>(IPC.invoke.providersModelCatalogStatus),
   /** Vendor catalog plus every locally configured account for each vendor. */
   listOauthVendors: () =>
     invoke<{ vendors: OAuthVendor[] }>(IPC.invoke.providersOauthVendors),
@@ -1433,199 +1341,96 @@ export const api = {
     invoke<{ ready: boolean }>(IPC.invoke.lifecycleDialogReady),
   respondLifecycleDialog: (requestId: string, choice: LifecycleDialogChoice) =>
     invoke<{ accepted: boolean }>(IPC.invoke.lifecycleDialogRespond, { requestId, choice }),
-  onLifecycleDialogRequest: (listener: (request: LifecycleDialogRequest) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.lifecycleDialogRequest, (payload) => {
-      if (!payload || typeof payload !== "object") return;
+  onLifecycleDialogRequest: (listener: (request: LifecycleDialogRequest) => void) =>
+    subscribe(IPC.event.lifecycleDialogRequest, listener, (payload) => {
+      if (!payload || typeof payload !== "object") return undefined;
       const value = payload as Record<string, unknown>;
       if (
         typeof value.requestId !== "string" ||
         !value.requestId ||
         (value.kind !== "quit-confirmation" && value.kind !== "close-behavior")
-      ) return;
-      listener({ requestId: value.requestId, kind: value.kind as LifecycleDialogKind });
-    });
-  },
-  onLifecycleDialogDismiss: (listener: (requestId: string) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.lifecycleDialogDismiss, (payload) => {
-      if (!payload || typeof payload !== "object") return;
+      ) return undefined;
+      return { requestId: value.requestId, kind: value.kind as LifecycleDialogKind };
+    }),
+  onLifecycleDialogDismiss: (listener: (requestId: string) => void) =>
+    subscribe(IPC.event.lifecycleDialogDismiss, listener, (payload) => {
+      if (!payload || typeof payload !== "object") return undefined;
       const requestId = (payload as Record<string, unknown>).requestId;
-      if (typeof requestId === "string" && requestId) listener(requestId);
-    });
-  },
+      return typeof requestId === "string" && requestId ? requestId : undefined;
+    }),
   getTokenUsageHistory: (query?: { startDate?: number; endDate?: number; bucket?: "day" | "week" | "month" }) =>
-    invoke<import("@loom/shared").TokenUsageHistoryResult>(
-      IPC.invoke.statsGetTokenUsageHistory,
-      query,
-    ),
-  menuRendererReady: () =>
-    invoke<{ ready: boolean }>(IPC.invoke.menuRendererReady),
+    invoke<import("@loom/shared").TokenUsageHistoryResult>(IPC.invoke.statsGetTokenUsageHistory, query),
+  menuRendererReady: () => invoke<{ ready: boolean }>(IPC.invoke.menuRendererReady),
   setTraySessionPreferences: (preferences: TraySessionPreferences) =>
     invoke<{ ok: boolean }>(IPC.invoke.traySetSessionPreferences, preferences),
-  onTraySessionActivated: (listener: (sessionId: string | null) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.traySessionActivated, (payload) => {
+  onTraySessionActivated: (listener: (sessionId: string | null) => void) =>
+    subscribe(IPC.event.traySessionActivated, listener, (payload) => {
       const sessionId = (payload as { sessionId?: unknown })?.sessionId;
-      if (sessionId === null || (typeof sessionId === "string" && sessionId)) listener(sessionId);
-    });
-  },
+      return sessionId === null || (typeof sessionId === "string" && sessionId) ? sessionId : undefined;
+    }),
   nativeMenuAction: (action: NativeMenuAction) =>
-    invoke<{ maximized: boolean; fullScreen: boolean }>(
-      IPC.invoke.nativeMenuAction,
-      { action },
-    ),
+    invoke<{ maximized: boolean; fullScreen: boolean }>(IPC.invoke.nativeMenuAction, { action }),
   openWorkPanelTabMenu: (request: WorkPanelTabMenuRequest) =>
     invoke<WorkPanelTabMenuAction | null>(IPC.invoke.workPanelTabMenu, request),
-  onWindowMaximized: (listener: (event: { maximized: boolean }) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.windowMaximized, (payload) =>
-      listener(payload as { maximized: boolean }),
-    );
-  },
-  onWindowFullScreen: (listener: (event: { fullScreen: boolean }) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.windowFullScreen, (payload) =>
-      listener(payload as { fullScreen: boolean }),
-    );
-  },
-  onWorkPanelResize: (
-    listener: (event: {
-      phase: "preview" | "commit";
-      panelWidth: number;
-    }) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.windowWorkPanelResize, (payload) =>
-      listener(
-        payload as {
-          phase: "preview" | "commit";
-          panelWidth: number;
-        },
-      ),
-    );
-  },
-  onMenuCommand: (listener: (command: AppMenuCommand) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.menuCommand, (payload) =>
-      listener((payload as { command: AppMenuCommand }).command),
-    );
-  },
-  onBrowserState: (listener: (state: BrowserState) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.browserState, (payload) =>
-      listener(payload as BrowserState),
-    );
-  },
-  onBrowserElementPicked: (listener: (event: { sessionId: string; text: string }) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.browserElementPicked, (payload) => {
+  onWindowMaximized: (listener: (event: { maximized: boolean }) => void) =>
+    subscribe(IPC.event.windowMaximized, listener),
+  onWindowFullScreen: (listener: (event: { fullScreen: boolean }) => void) =>
+    subscribe(IPC.event.windowFullScreen, listener),
+  onWorkPanelResize: (listener: (event: { phase: "preview" | "commit"; panelWidth: number }) => void) =>
+    subscribe(IPC.event.windowWorkPanelResize, listener),
+  onMenuCommand: (listener: (command: AppMenuCommand) => void) =>
+    subscribe(IPC.event.menuCommand, listener, (p) => (p as { command: AppMenuCommand }).command),
+  onBrowserState: (listener: (state: BrowserState) => void) =>
+    subscribe(IPC.event.browserState, listener),
+  onBrowserElementPicked: (listener: (event: { sessionId: string; text: string }) => void) =>
+    subscribe(IPC.event.browserElementPicked, listener, (payload) => {
       const event = payload as { sessionId?: unknown; text?: unknown };
-      if (typeof event?.sessionId !== "string" || typeof event?.text !== "string" || !event.text.trim()) return;
-      listener({ sessionId: event.sessionId, text: event.text });
-    });
-  },
+      return typeof event?.sessionId === "string" && typeof event?.text === "string" && event.text.trim()
+        ? { sessionId: event.sessionId, text: event.text }
+        : undefined;
+    }),
   onBrowserPreview: (
-    listener: (event: {
-      sessionId: string;
-      path?: string;
-      url?: string;
-      tabId?: string;
-      revealOnly?: boolean;
-    }) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.browserPreview, (payload) =>
-      listener(payload as {
-        sessionId: string;
-        path?: string;
-        url?: string;
-        tabId?: string;
-        revealOnly?: boolean;
-      }),
-    );
-  },
+    listener: (event: { sessionId: string; path?: string; url?: string; tabId?: string; revealOnly?: boolean }) => void,
+  ) => subscribe(IPC.event.browserPreview, listener),
   /**
    * A plugin asked to show one of its own views in a session's work panel
    * (`pi.ui.revealView`). The shell owns tabs, so it opens the tab for the
    * session the main process already validated as the active one.
    */
   onPluginViewReveal: (
-    listener: (event: {
-      pluginId: string;
-      viewId: string;
-      sessionId: string;
-      location?: string;
-    }) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.pluginViewReveal, (payload) => {
-      const event = payload as {
-        pluginId?: unknown;
-        viewId?: unknown;
-        sessionId?: unknown;
-        location?: unknown;
-      };
-      if (
-        typeof event?.pluginId !== "string" ||
-        typeof event?.viewId !== "string" ||
-        typeof event?.sessionId !== "string"
-      ) {
-        return;
+    listener: (event: { pluginId: string; viewId: string; sessionId: string; location?: string }) => void,
+  ) =>
+    subscribe(IPC.event.pluginViewReveal, listener, (payload) => {
+      const event = payload as { pluginId?: unknown; viewId?: unknown; sessionId?: unknown; location?: unknown };
+      if (typeof event?.pluginId !== "string" || typeof event?.viewId !== "string" || typeof event?.sessionId !== "string") {
+        return undefined;
       }
-      listener({
+      return {
         pluginId: event.pluginId,
         viewId: event.viewId,
         sessionId: event.sessionId,
         ...(typeof event.location === "string" && event.location ? { location: event.location } : {}),
-      });
-    });
-  },
+      };
+    }),
   /**
    * A plugin offered one line for the composer, or the main process ordered
    * whatever is on screen dropped (`pi.composer.suggest`, ADR 0333).
-   *
-   * The shell answers every offer over `pluginComposerSuggestionResult`, because
-   * only the renderer knows whether the draft can take it. A malformed message
-   * is ignored — nothing here decides whether a plugin's suggestion is valid.
    */
   onPluginComposerSuggestion: (
     listener: (
       event:
-        | {
-            kind: "offer";
-            requestId: string;
-            pluginId: string;
-            sessionId: string;
-            turnId?: string;
-            text: string;
-            expiresAt: number;
-          }
+        | { kind: "offer"; requestId: string; pluginId: string; sessionId: string; turnId?: string; text: string; expiresAt: number }
         | { kind: "clear"; pluginId?: string; sessionId?: string },
     ) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.pluginComposerSuggestion, (payload) => {
-      const event = payload as {
-        kind?: unknown;
-        requestId?: unknown;
-        pluginId?: unknown;
-        sessionId?: unknown;
-        turnId?: unknown;
-        text?: unknown;
-        expiresAt?: unknown;
-      };
+  ) =>
+    subscribe(IPC.event.pluginComposerSuggestion, listener, (payload) => {
+      const event = payload as Record<string, unknown>;
       if (event?.kind === "clear") {
-        listener({
-          kind: "clear",
-          ...(typeof event.pluginId === "string" && event.pluginId
-            ? { pluginId: event.pluginId }
-            : {}),
-          ...(typeof event.sessionId === "string" && event.sessionId
-            ? { sessionId: event.sessionId }
-            : {}),
-        });
-        return;
+        return {
+          kind: "clear" as const,
+          ...(typeof event.pluginId === "string" && event.pluginId ? { pluginId: event.pluginId } : {}),
+          ...(typeof event.sessionId === "string" && event.sessionId ? { sessionId: event.sessionId } : {}),
+        };
       }
       if (
         event?.kind !== "offer" ||
@@ -1635,164 +1440,65 @@ export const api = {
         typeof event.text !== "string" ||
         typeof event.expiresAt !== "number"
       ) {
-        return;
+        return undefined;
       }
-      listener({
-        kind: "offer",
+      return {
+        kind: "offer" as const,
         requestId: event.requestId,
         pluginId: event.pluginId,
         sessionId: event.sessionId,
         ...(typeof event.turnId === "string" && event.turnId ? { turnId: event.turnId } : {}),
         text: event.text,
         expiresAt: event.expiresAt,
-      });
-    });
-  },
+      };
+    }),
   /** The shell's answer to one composer suggestion the main process is waiting on. */
-  pluginComposerSuggestionResult: (input: {
-    requestId: string;
-    shown: boolean;
-    reason?: string;
-  }) => invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
-  onBrowserOpenFile: (listener: (event: { path: string }) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.browserOpenFile, (payload) => {
-      const event = payload as { path?: unknown };
-      if (typeof event?.path === "string") listener({ path: event.path });
-    });
-  },
-  onAgentEvent: (listener: (event: AgentEventEnvelope) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.agentMessage, (payload) =>
-      listener(payload as AgentEventEnvelope),
-    );
-  },
-  onAgentQueueChanged: (listener: (event: AgentQueueChangedEvent) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.agentQueueChanged, (payload) =>
-      listener(payload as AgentQueueChangedEvent),
-    );
-  },
-  onPlansChanged: (listener: (event: PlanningStateEvent) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.plansChanged, (payload) =>
-      listener(normalizePlansChangedEvent(payload)),
-    );
-  },
-  getTodos: (sessionId: string) =>
-    invoke<SessionTodoSnapshot>(IPC.invoke.todosGet, { sessionId }),
-  onTodosChanged: (listener: (snapshot: SessionTodoSnapshot) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.todosChanged, (payload) =>
-      listener(payload as SessionTodoSnapshot),
-    );
-  },
-  onOauthLogin: (listener: (event: OAuthLoginEvent) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.providersOauth, (payload) =>
-      listener(payload as OAuthLoginEvent),
-    );
-  },
-  onMcpOAuth: (listener: (event: McpOAuthLoginEvent) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.mcpOauth, (payload) =>
-      listener(payload as McpOAuthLoginEvent),
-    );
-  },
-  onExtensionPrompt: (listener: (prompt: TrustedExtensionUiPrompt) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.extensionsUiPrompt, (payload) =>
-      listener(payload as TrustedExtensionUiPrompt),
-    );
-  },
-  onExtensionStatus: (listener: (event: TrustedExtensionStatusEvent) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.extensionsStatus, (payload) =>
-      listener(payload as TrustedExtensionStatusEvent),
-    );
-  },
-  onToast: (listener: (message: string) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.toast, (payload) =>
-      listener((payload as { message: string }).message),
-    );
-  },
-  onInsecureEndpointNotice: (listener: (payload: { host: string }) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.insecureEndpointNotice, (payload) =>
-      listener(payload as { host: string }),
-    );
-  },
-  onHostStatus: (listener: (status: HostStatusEvent) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.hostStatus, (payload) =>
-      listener(payload as HostStatusEvent),
-    );
-  },
-  onNotificationChanged: (
-    listener: (notification: AppNotification) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.notificationChanged, (payload) =>
-      listener((payload as { notification: AppNotification }).notification),
-    );
-  },
-  onNotificationSound: (listener: () => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.notificationSound, () => listener());
-  },
-
+  pluginComposerSuggestionResult: (input: { requestId: string; shown: boolean; reason?: string }) =>
+    invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
+  onBrowserOpenFile: (listener: (event: { path: string }) => void) =>
+    subscribe(IPC.event.browserOpenFile, listener, (p) => {
+      const path = (p as { path?: unknown })?.path;
+      return typeof path === "string" ? { path } : undefined;
+    }),
+  onAgentEvent: (listener: (event: AgentEventEnvelope) => void) =>
+    subscribe(IPC.event.agentMessage, listener),
+  onAgentQueueChanged: (listener: (event: AgentQueueChangedEvent) => void) =>
+    subscribe(IPC.event.agentQueueChanged, listener),
+  onPlansChanged: (listener: (event: PlanningStateEvent) => void) =>
+    subscribe(IPC.event.plansChanged, listener, normalizePlansChangedEvent),
+  getTodos: (sessionId: string) => invoke<SessionTodoSnapshot>(IPC.invoke.todosGet, { sessionId }),
+  onTodosChanged: (listener: (snapshot: SessionTodoSnapshot) => void) =>
+    subscribe(IPC.event.todosChanged, listener),
+  onOauthLogin: (listener: (event: OAuthLoginEvent) => void) =>
+    subscribe(IPC.event.providersOauth, listener),
+  onMcpOAuth: (listener: (event: McpOAuthLoginEvent) => void) =>
+    subscribe(IPC.event.mcpOauth, listener),
+  onExtensionPrompt: (listener: (prompt: TrustedExtensionUiPrompt) => void) =>
+    subscribe(IPC.event.extensionsUiPrompt, listener),
+  onExtensionStatus: (listener: (event: TrustedExtensionStatusEvent) => void) =>
+    subscribe(IPC.event.extensionsStatus, listener),
+  onToast: (listener: (message: string) => void) =>
+    subscribe(IPC.event.toast, listener, (p) => (p as { message: string }).message),
+  onInsecureEndpointNotice: (listener: (payload: { host: string }) => void) =>
+    subscribe(IPC.event.insecureEndpointNotice, listener),
+  onHostStatus: (listener: (status: HostStatusEvent) => void) =>
+    subscribe(IPC.event.hostStatus, listener),
+  onNotificationChanged: (listener: (notification: AppNotification) => void) =>
+    subscribe(IPC.event.notificationChanged, listener, (p) => (p as { notification: AppNotification }).notification),
+  onNotificationSound: (listener: () => void) =>
+    subscribe(IPC.event.notificationSound, () => listener()),
   onSessionsChanged: (
-    listener: (event: {
-      reason?: string;
-      pluginId?: string;
-      projectPath?: string | null;
-      selectSessionId?: string;
-    }) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.sessionsChanged, (payload) =>
-      listener(
-        (payload ?? {}) as {
-          reason?: string;
-          pluginId?: string;
-          projectPath?: string | null;
-          selectSessionId?: string;
-        },
-      ),
-    );
-  },
-  onNotificationActivated: (
-    listener: (event: { id: string; sessionId: string }) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.notificationActivated, (payload) =>
-      listener(payload as { id: string; sessionId: string }),
-    );
-  },
-  onPluginInstallProgress: (listener: (event: PluginInstallProgress) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.pluginInstallProgress, (payload) =>
-      listener(payload as PluginInstallProgress),
-    );
-  },
-
-  onPluginChanged: (
-    listener: (event: { reason?: string; pluginId?: string }) => void,
-  ) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.pluginChanged, (payload) =>
-      listener((payload ?? {}) as { reason?: string; pluginId?: string }),
-    );
-  },
-  onSettingsChanged: (listener: (patch: Record<string, unknown>) => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.settingsChanged, (payload) =>
-      listener((payload ?? {}) as Record<string, unknown>),
-    );
-  },
-  onPluginLauncherShown: (listener: () => void) => {
-    if (!window.loom?.on) return () => undefined;
-    return window.loom.on(IPC.event.pluginLauncherShown, () => listener());
-  },
+    listener: (event: { reason?: string; pluginId?: string; projectPath?: string | null; selectSessionId?: string }) => void,
+  ) =>
+    subscribe(IPC.event.sessionsChanged, listener, (p) => (p ?? {}) as { reason?: string; pluginId?: string; projectPath?: string | null; selectSessionId?: string }),
+  onNotificationActivated: (listener: (event: { id: string; sessionId: string }) => void) =>
+    subscribe(IPC.event.notificationActivated, listener),
+  onPluginInstallProgress: (listener: (event: PluginInstallProgress) => void) =>
+    subscribe(IPC.event.pluginInstallProgress, listener),
+  onPluginChanged: (listener: (event: { reason?: string; pluginId?: string }) => void) =>
+    subscribe(IPC.event.pluginChanged, listener, (p) => (p ?? {}) as { reason?: string; pluginId?: string }),
+  onSettingsChanged: (listener: (patch: Record<string, unknown>) => void) =>
+    subscribe(IPC.event.settingsChanged, listener, (p) => (p ?? {}) as Record<string, unknown>),
+  onPluginLauncherShown: (listener: () => void) =>
+    subscribe(IPC.event.pluginLauncherShown, () => listener()),
 };

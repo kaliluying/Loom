@@ -130,100 +130,19 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     ipcMain,
     getMainWindow,
     getHost,
-    getProjectGroupHost,
     getHostAgentTurn,
     getSidecar,
-    getAgentHostBridge,
-    getNotificationViewingSessionId,
-    setNotificationViewingSessionId,
-    setActivePluginSession,
-    settleComposerSuggestion,
-    getPluginLauncherWindow,
-    togglePluginLauncher,
     dataDir,
-    activeTurns,
-    completionNoticeTurns,
-    isTurnDispatchable,
-    sessionProjects,
-    persistenceOutbox,
     logger,
     plugins,
-    sessionCapabilityContext,
-    enrichSession,
-    acquireSessionOperation,
-    beginTranscriptRewrite,
-    forgetTranscriptRewriteHistory,
-    recordTurnStart,
-    stripWinLongPrefix,
-    normalizeSettings,
-    validateSettingsWrite,
-    testNetworkProxy,
-    applyNetworkProxyFromAppSettings,
-    currentNetworkProxy,
-    ensureSystemProxyRelay,
-    applyApplicationMenuSettings,
-    applyDeveloperMode,
-    applyPreventScreenSleep,
-    applyKeepAwakeWhileRunning,
-    resolveEffectiveCommandShell,
-    modelsDevCatalog,
-    vendorOAuth,
-    enrichProvider,
-    listRuntimeProviders,
-    enrichProviderList,
-    bindingForModel,
     agentExtensions,
-    activeUserSkills,
-    activeUserSubagentDocuments,
-    disabledBuiltinSubagents,
-    disabledBuiltinSkills,
-    runtimeDisabledBuiltinSkills,
-    pluginActiveInProject,
-    getWorkPanelReservationWidth,
-    setWorkPanelReservationWidth,
-    setWorkPanelReservation,
-    getWorkPanelChatWidthSetter,
-    applyCloseBehavior,
-    getCloseBehavior,
-    isMacosWindowTranslucent,
-    markMenuRendererReady,
-    markLifecycleDialogRendererReady,
-    respondLifecycleDialog,
     traySessions,
     taskbarUnreadBadge,
-    executeNativeMenuAction,
-    scheduledRunsBySession,
-    isDevelopmentBuild,
-    browserHost,
-    clipboardHistory,
-    recordPastedClipboardFiles,
-    currentWorkspacePath,
-    setCurrentWorkspacePath,
-    withGitBranch,
-    activeTurnUsages,
-    approvedExecutionIdsBySession,
-    claimedExecutionSessions,
-    resolveAgentRuntimeLaunch,
-    finishTurn,
-    lockAbortReason,
-    finishApprovedExecution,
-    dispatchApprovedPlan,
-    dispatchExecutionForProposal,
-    emitAgentEvent,
     userMcp,
     mcpOAuth,
-    refreshUserMcp,
-    describeError,
-    pluginViews,
-    pluginScopes,
-    rememberPluginScopes,
-    pluginPanels,
     getAppLocale,
-    getPluginPanelTheme,
-    isDeveloperMode,
     sendToRenderer,
   } = dependencies;
-
 
   const ipcHandlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const handle = <TArgs extends unknown[], TResult>(
@@ -277,21 +196,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     assertMainWindowSender,
   };
 
-  registerAppIpc({
-    registrar,
-    getHost,
-    getPluginLauncherWindow,
-    togglePluginLauncher,
-  });
-  registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
-  registerNotificationIpc({
-    registrar,
-    getHost,
-    getMainWindow,
-    getViewingSessionId: getNotificationViewingSessionId,
-    setViewingSessionId: setNotificationViewingSessionId,
-    sendToRenderer,
-  });
   const hostAgentTurn = getHostAgentTurn
     ? new Proxy({} as import("../host-agent-turn").HostAgentTurn, {
         get(_target, prop) {
@@ -302,45 +206,39 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
         },
       })
     : undefined;
-  registerSessionIpc({
+
+  const loadComposerTemplatesCached = createComposerTemplateLoader(logger);
+  const shared = {
+    ...dependencies,
     registrar,
     hostAgentTurn,
-    getHost,
-    getSidecar,
-    dataDir,
-    activeTurns,
-    sessionProjects,
-    persistenceOutbox,
-    logger,
-    plugins,
-    sessionCapabilityContext,
-    enrichSession,
-    acquireSessionOperation,
-    beginTranscriptRewrite,
-    forgetTranscriptRewriteHistory,
-    stripWinLongPrefix,
-  });
-  registerSettingsIpc({
-    registrar,
-    getHost,
-    getSidecar,
-    dataDir,
-    normalizeSettings,
-    validateSettingsWrite,
-    testNetworkProxy,
-    applyNetworkProxyFromAppSettings,
-    currentNetworkProxy,
-    ensureSystemProxyRelay,
-    applyApplicationMenuSettings,
-    applyDeveloperMode,
-    applyPreventScreenSleep,
-    applyKeepAwakeWhileRunning,
-    resolveEffectiveCommandShell,
-  });
-  registerBackgroundTasksIpc({
-    registrar,
-    getHost,
-  });
+    optionalWorkspaceRoot,
+    loadComposerTemplatesCached,
+    getViewingSessionId: dependencies.getNotificationViewingSessionId,
+    setViewingSessionId: dependencies.setNotificationViewingSessionId,
+    openPath: (path: string) => shell.openPath(path),
+    setTraySessionPreferences: traySessions.setPreferences,
+    oauth: mcpOAuth,
+    searchMcpMarket,
+    searchSkillMarket,
+    fetchSkillMarketDocument,
+    cancelSessionTools: (sessionId: string, reason?: string) => {
+      plugins.cancelSessionTools(sessionId, reason);
+      userMcp.cancelSessionCalls(sessionId);
+    },
+    invoke: async (channel: string, args: readonly unknown[]) => {
+      const handler = ipcHandlers.get(channel);
+      if (!handler) throw new Error("scheduled prompt handler unavailable");
+      return handler(...args);
+    },
+  };
+
+  registerAppIpc(shared);
+  registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
+  registerNotificationIpc(shared);
+  registerSessionIpc(shared);
+  registerSettingsIpc(shared);
+  registerBackgroundTasksIpc(shared);
   registerComputerUseIpc({
     registrar,
     getClient: () => getHostAgentTurn()?.getClient() ?? null,
@@ -351,83 +249,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       return turn.abort({ sessionId });
     },
   });
-  registerProviderIpc({
-    registrar,
-    getHost,
-    modelsDevCatalog,
-    vendorOAuth,
-    logger,
-    enrichProvider,
-    listRuntimeProviders,
-    enrichProviderList,
-    bindingForModel,
-  });
-  registerWorktreeIpc({
-    registrar,
-    getHost,
-    logger,
-    openPath: (path) => shell.openPath(path),
-    stripWinLongPrefix,
-  });
-  const loadComposerTemplatesCached = createComposerTemplateLoader(logger);
+  registerProviderIpc(shared);
+  registerWorktreeIpc(shared);
   const composerCommandService = registerComposerIpc({
-    registrar,
-    userMcp,
-    refreshUserMcp,
-    plugins,
-    agentExtensions,
-    optionalWorkspaceRoot,
-    activeUserSkills,
-    disabledBuiltinSkills: runtimeDisabledBuiltinSkills,
-    pluginActiveInProject,
-    loadComposerTemplatesCached,
+    ...shared,
+    disabledBuiltinSkills: dependencies.runtimeDisabledBuiltinSkills,
   });
-  registerWindowIpc({
-    setTraySessionPreferences: traySessions.setPreferences,
-    registrar,
-    getMainWindow,
-    getWorkPanelReservationWidth,
-    setWorkPanelReservationWidth,
-    setWorkPanelReservation,
-    getWorkPanelChatWidthSetter,
-    applyCloseBehavior,
-    getCloseBehavior,
-    isMacosWindowTranslucent,
-    markMenuRendererReady,
-    markLifecycleDialogRendererReady,
-    respondLifecycleDialog,
-    executeNativeMenuAction,
-  });
-  registerScheduledIpc({
-    registrar,
-    getHost,
-    hostAgentTurn,
-    scheduledRunsBySession,
-    isQuitting: dependencies.isQuitting,
-    invoke: async (channel, args) => {
-      const handler = ipcHandlers.get(channel);
-      if (!handler) throw new Error("scheduled prompt handler unavailable");
-      return handler(...args);
-    },
-  });
-  registerWorkspaceIpc({
-    registrar,
-    getMainWindow,
-    getHost,
-    getProjectGroupHost,
-    getSidecar,
-    dataDir,
-    isDevelopmentBuild,
-    plugins,
-    browserHost,
-    clipboardHistory,
-    recordPastedClipboardFiles,
-    currentWorkspacePath,
-    setCurrentWorkspacePath,
-    withGitBranch,
-    stripWinLongPrefix,
-  });
-
+  registerWindowIpc(shared);
+  registerScheduledIpc(shared);
+  registerWorkspaceIpc(shared);
   registerAgentExtensionIpc({
     handle,
     bridge: agentExtensions,
@@ -453,113 +283,13 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       return currentSidecar.call<{ handled: boolean }>("extensions.command.run", input);
     },
   });
-  registerAgentIpc({
-    registrar,
-    hostAgentTurn,
-    getHost,
-    getSidecar,
-    getAgentHostBridge,
-    cancelSessionTools: (sessionId: string, reason?: string) => {
-      plugins.cancelSessionTools(sessionId, reason);
-      userMcp.cancelSessionCalls(sessionId);
-    },
-    logger,
-    agentExtensions,
-    persistenceOutbox,
-    dataDir,
-    activeTurns,
-    completionNoticeTurns,
-    recordTurnStart,
-    isTurnDispatchable,
-    activeTurnUsages,
-    approvedExecutionIdsBySession,
-    claimedExecutionSessions,
-    resolveAgentRuntimeLaunch,
-    acquireSessionOperation,
-    finishTurn,
-    lockAbortReason,
-    finishApprovedExecution,
-    dispatchApprovedPlan,
-    dispatchExecutionForProposal,
-    emitAgentEvent,
-    setNotificationViewingSessionId,
-    optionalWorkspaceRoot,
-    composerCommandService,
-    loadComposerTemplatesCached,
-  });
-
-  registerPluginIpc({
-    registrar,
-    getHost,
-    plugins,
-    agentExtensions,
-    browserHost,
-    pluginViews,
-    pluginScopes,
-    rememberPluginScopes,
-    sendToRenderer,
-    logger,
-  });
-
-
-  registerMcpIpc({
-    registrar,
-    getHost,
-    userMcp,
-    oauth: mcpOAuth,
-    currentWorkspacePath,
-    refreshUserMcp,
-    describeError,
-    sendToRenderer,
-    searchMcpMarket,
-  });
-
-
-  registerSkillsIpc({
-    registrar,
-    getHost,
-    searchSkillMarket,
-    fetchSkillMarketDocument,
-    optionalWorkspaceRoot,
-    activeUserSubagentDocuments,
-    disabledBuiltinSubagents,
-    disabledBuiltinSkills,
-    stripWinLongPrefix,
-    sendToRenderer,
-    logger,
-  });
-
-  registerPluginUiIpc({
-    registrar,
-    plugins,
-    browserHost,
-    pluginViews,
-    pluginPanels,
-    pluginActiveInProject,
-    currentWorkspacePath,
-    getAppLocale,
-    getPluginPanelTheme,
-    setActivePluginSession,
-    settleComposerSuggestion,
-  });
-  registerMarketIpc({
-    registrar,
-    getHost,
-    plugins,
-    agentExtensions,
-    optionalWorkspaceRoot,
-    pluginActiveInProject,
-    sendToRenderer,
-  });
-
-
-  registerDiagnosticsIpc({
-    registrar,
-    dataDir,
-    stripWinLongPrefix,
-    isDeveloperMode,
-    getMainWindow,
-  });
+  registerAgentIpc({ ...shared, composerCommandService });
+  registerPluginIpc(shared);
+  registerMcpIpc(shared);
+  registerSkillsIpc(shared);
+  registerPluginUiIpc(shared);
+  registerMarketIpc(shared);
+  registerDiagnosticsIpc(shared);
 
   return async (channel: string, args: readonly unknown[] = []) => {
     const handler = ipcHandlers.get(channel);

@@ -340,18 +340,15 @@ function paintThroughDragSegments(
   return segments;
 }
 
-function installPaintThroughDragMap(dragRegion: HTMLElement): void {
+/**
+ * Install a dynamic drag-segment map covering `width x getHeight()` with holes
+ * punched out for interactive page elements. Used for both paint-through
+ * titlebars and full-window floating widgets.
+ */
+function installDragMap(dragRegion: HTMLElement, getHeight: () => number): void {
   const sync = () => {
-    const width = Math.max(
-      1,
-      window.innerWidth,
-      document.documentElement?.clientWidth ?? 0,
-    );
-    const segments = paintThroughDragSegments(
-      width,
-      PLUGIN_PANEL_TITLEBAR_HEIGHT,
-      paintThroughNoDragRects(),
-    );
+    const width = Math.max(1, window.innerWidth, document.documentElement?.clientWidth ?? 0);
+    const segments = paintThroughDragSegments(width, getHeight(), paintThroughNoDragRects());
     dragRegion.replaceChildren(
       ...segments.map((segment) => {
         const element = document.createElement("div");
@@ -375,87 +372,25 @@ function installPaintThroughDragMap(dragRegion: HTMLElement): void {
     });
   };
 
-  const observer = new MutationObserver(schedule);
-  observer.observe(document.body, {
+  new MutationObserver(schedule).observe(document.body, {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: [
-      "aria-hidden",
-      "class",
-      "data-pi-plugin-no-drag",
-      "hidden",
-      "style",
-    ],
+    attributeFilter: ["aria-hidden", "class", "data-pi-plugin-no-drag", "hidden", "style"],
   });
   window.addEventListener("resize", schedule, { passive: true });
   window.addEventListener("scroll", schedule, { capture: true, passive: true });
   sync();
 }
 
-/**
- * A floating widget drags through its whole window: the plugin owns every pixel
- * and normally paints a silhouette far smaller than the rectangle it lives in,
- * so the segment map covers the full surface and only interactive elements
- * punch holes in it. Same mechanics as the panel's paint-through band, one
- * rectangle taller.
- */
+function installPaintThroughDragMap(dragRegion: HTMLElement): void {
+  installDragMap(dragRegion, () => PLUGIN_PANEL_TITLEBAR_HEIGHT);
+}
+
 function installWidgetDragMap(dragRegion: HTMLElement): void {
-  const sync = () => {
-    const width = Math.max(
-      1,
-      window.innerWidth,
-      document.documentElement?.clientWidth ?? 0,
-    );
-    const height = Math.max(
-      1,
-      window.innerHeight,
-      document.documentElement?.clientHeight ?? 0,
-    );
-    const segments = paintThroughDragSegments(
-      width,
-      height,
-      paintThroughNoDragRects(),
-    );
-    dragRegion.replaceChildren(
-      ...segments.map((segment) => {
-        const element = document.createElement("div");
-        element.className = "drag-segment";
-        element.setAttribute("aria-hidden", "true");
-        element.style.left = `${segment.left}px`;
-        element.style.top = `${segment.top}px`;
-        element.style.width = `${segment.right - segment.left}px`;
-        element.style.height = `${segment.bottom - segment.top}px`;
-        return element;
-      }),
-    );
-  };
-
-  let frame = 0;
-  const schedule = () => {
-    if (frame) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = 0;
-      sync();
-    });
-  };
-
-  const observer = new MutationObserver(schedule);
-  observer.observe(document.body, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: [
-      "aria-hidden",
-      "class",
-      "data-pi-plugin-no-drag",
-      "hidden",
-      "style",
-    ],
-  });
-  window.addEventListener("resize", schedule, { passive: true });
-  window.addEventListener("scroll", schedule, { capture: true, passive: true });
-  sync();
+  installDragMap(dragRegion, () =>
+    Math.max(1, window.innerHeight, document.documentElement?.clientHeight ?? 0),
+  );
 }
 
 /**
