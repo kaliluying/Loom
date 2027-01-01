@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
-  allowInsecureUserEndpoints,
   BUILTIN_MCP_CATALOG,
   DEFAULT_MARKET_SOURCE,
   GLOBAL_SCOPE,
@@ -19,22 +17,27 @@ import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import {
   IconBookOpen,
-  IconChevronLeft,
-  IconChevronRight,
   IconCode,
   IconDatabase,
   IconGlobe,
   IconListChecks,
   IconServer,
   IconTerminal,
-  IconX,
 } from "../icons";
-import { Field, Input, TooltipButton, cx } from "../ui";
+import { Field, Input, cx } from "../ui";
 import {
   snapshotMatchesQuery,
   snapshotTimeText,
   type MarketSnapshot,
 } from "../../lib/market-snapshot";
+import {
+  MARKET_PAGE_SIZE,
+  MarketCategoryTabs,
+  MarketPager,
+  MarketPanelHeader,
+  MarketSheet,
+  useAllowInsecureMarketSources,
+} from "./MarketPanelParts";
 
 const CATEGORIES: readonly McpCatalogCategory[] = [
   "devtools",
@@ -45,9 +48,6 @@ const CATEGORIES: readonly McpCatalogCategory[] = [
 ];
 
 const { servers } = validateMcpCatalogFile(BUILTIN_MCP_CATALOG).catalog;
-
-/** Cards render in a scrolling settings pane, so the list is paginated. */
-const PAGE_SIZE = 24;
 
 /** One glyph per tool family; transport falls back for uncategorized entries. */
 const CATEGORY_ICONS: Record<McpCatalogCategory, typeof IconServer> = {
@@ -115,25 +115,14 @@ export function McpMarketPanel({
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"all" | McpCatalogCategory>("all");
   const [page, setPage] = useState(1);
-  const [jump, setJump] = useState("");
   const [installFor, setInstallFor] = useState<McpCatalogEntry | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [remote, setRemote] = useState<RemoteState>(REMOTE_IDLE);
   const [catalogRetry, setCatalogRetry] = useState(0);
-  /**
-   * The last successful search for this panel, kept so a later failure can
-   * still show the list the user just had (issue #1692) instead of dropping
-   * to built-in picks only. It answers one query only: a snapshot taken for
-   * a different search must not stand in for the one on screen.
-   */
   const [snapshot, setSnapshot] = useState<MarketSnapshot<MarketItem> | null>(null);
   const [sources, setSources] = useState<MarketSource[]>(loadSources);
-  // Whether a plaintext hop to a user-supplied source is allowed, from the
-  // stored `networkPolicy`. The panel validates its persisted list with the same
-  // rule the main process applies to the request, so a source the user accepted
-  // survives a reload and one they have not stays out.
-  const [allowInsecureSources, setAllowInsecureSources] = useState(false);
+  const allowInsecureSources = useAllowInsecureMarketSources(() => setSources(loadSources(true)));
   const requestGeneration = useRef(0);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [draftSource, setDraftSource] = useState<{
@@ -141,22 +130,6 @@ export function McpMarketPanel({
     url: string;
     kind: MarketSource["kind"];
   }>({ name: "", url: "", kind: "registry" });
-
-  useEffect(() => {
-    let cancelled = false;
-    void api
-      .getSettings()
-      .then((settings) => {
-        if (cancelled) return;
-        const insecure = allowInsecureUserEndpoints(settings);
-        setAllowInsecureSources(insecure);
-        if (insecure) setSources(loadSources(true));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Every configured source is queried live (debounced); built-in picks render
   // immediately and stay as the offline floor when all sources are down.
@@ -268,10 +241,10 @@ export function McpMarketPanel({
     ) as MarketItem[];
   }, [displayEntries, search, category]);
 
-  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(visible.length / MARKET_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const paged = useMemo(
-    () => visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    () => visible.slice((currentPage - 1) * MARKET_PAGE_SIZE, currentPage * MARKET_PAGE_SIZE),
     [visible, currentPage],
   );
 
@@ -303,133 +276,104 @@ export function McpMarketPanel({
   };
 
   const installSheet = installFor ? (
-    <div
-      className="overlay ext-sheet-overlay mcpm-overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) setInstallFor(null);
-      }}
-    >
-      <div className="dialog ext-sheet mcpm-sheet" role="dialog" aria-modal aria-labelledby="mcpm-sheet-title">
-        <div className="ext-sheet-head">
-          <div className="mcpm-sheet-head">
-            <span
-              className={cx(
-                "mcpm-glyph",
-                `is-${installFor.categories?.[0] ?? "devtools"}`,
-              )}
-              aria-hidden
-            >
-              <CategoryGlyph entry={installFor} size={18} />
-            </span>
-            <div>
-              <h3 id="mcpm-sheet-title" className="ext-sheet-title">
-                {installFor.name}
-              </h3>
-              <p className="ext-sheet-sub">{installFor.description}</p>
-            </div>
-          </div>
-          <TooltipButton
-            type="button"
-            className="ext-sheet-close"
-            ariaLabel={t("common.close")}
-            tooltip={t("common.close")}
-            onClick={() => setInstallFor(null)}
+    <MarketSheet
+      prefix="mcpm"
+      titleId="mcpm-sheet-title"
+      canDismiss={!saving}
+      onClose={() => setInstallFor(null)}
+      header={
+        <div className="mcpm-sheet-head">
+          <span
+            className={cx("mcpm-glyph", `is-${installFor.categories?.[0] ?? "devtools"}`)}
+            aria-hidden
           >
-            <IconX size={14} />
-          </TooltipButton>
-        </div>
-
-        <div className="ext-sheet-body">
-          <div className="ext-field-group">
-            <div className="ext-field-label">{t("settings.mcpMarket.willRun")}</div>
-            <code className="mcpm-cmd is-block">
-              {installFor.transport === "http"
-                ? installFor.url
-                : [installFor.command, ...(installFor.args ?? [])].join(" ")}
-            </code>
-          </div>
-
-          {installFor.prerequisites?.length ? (
-            <p className="mcpm-note">
-              <span className="mcpm-note-label">{t("settings.mcpMarket.prerequisites")}</span>
-              {installFor.prerequisites.join("；")}
-            </p>
-          ) : null}
-          {installFor.notes ? (
-            <p className="mcpm-note">
-              <span className="mcpm-note-label">{t("settings.mcpMarket.notes")}</span>
-              {installFor.notes}
-            </p>
-          ) : null}
-
-          {installFor.requiredEnv?.length ? (
-            <div className="ext-field-group">
-              <div className="ext-field-label">{t("settings.mcpMarket.requiredValues")}</div>
-              {installFor.requiredEnv.map((spec) => (
-                <Field
-                  key={spec.name}
-                  label={spec.name}
-                  hint={
-                    spec.description
-                      ? `${spec.description}${spec.optional ? `（${t("settings.mcpMarket.optionalHint")}）` : ""}`
-                      : spec.optional
-                        ? t("settings.mcpMarket.optionalHint")
-                        : undefined
-                  }
-                >
-                  <Input
-                    value={values[spec.name] ?? ""}
-                    type="password"
-                    autoComplete="off"
-                    placeholder={spec.defaultValue || spec.name}
-                    onChange={(event) =>
-                      setValues((current) => ({ ...current, [spec.name]: event.target.value }))
-                    }
-                  />
-                </Field>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="ext-sheet-actions">
-          <span className="ext-sheet-note">{t("settings.mcpMarket.sheetNote")}</span>
-          <div className="ext-sheet-actions-end">
-            <button
-              type="button"
-              className="mcpm-install is-ghost"
-              onClick={() => setInstallFor(null)}
-              disabled={saving}
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="mcpm-install"
-              onClick={() => void install()}
-              disabled={saving}
-            >
-              {saving ? t("common.saving") : t("settings.mcpMarket.install")}
-            </button>
+            <CategoryGlyph entry={installFor} size={18} />
+          </span>
+          <div>
+            <h3 id="mcpm-sheet-title" className="ext-sheet-title">
+              {installFor.name}
+            </h3>
+            <p className="ext-sheet-sub">{installFor.description}</p>
           </div>
         </div>
+      }
+      note={t("settings.mcpMarket.sheetNote")}
+      actions={
+        <>
+          <button
+            type="button"
+            className="mcpm-install is-ghost"
+            onClick={() => setInstallFor(null)}
+            disabled={saving}
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            className="mcpm-install"
+            onClick={() => void install()}
+            disabled={saving}
+          >
+            {saving ? t("common.saving") : t("settings.mcpMarket.install")}
+          </button>
+        </>
+      }
+    >
+      <div className="ext-field-group">
+        <div className="ext-field-label">{t("settings.mcpMarket.willRun")}</div>
+        <code className="mcpm-cmd is-block">
+          {installFor.transport === "http"
+            ? installFor.url
+            : [installFor.command, ...(installFor.args ?? [])].join(" ")}
+        </code>
       </div>
-    </div>
+
+      {installFor.prerequisites?.length ? (
+        <p className="mcpm-note">
+          <span className="mcpm-note-label">{t("settings.mcpMarket.prerequisites")}</span>
+          {installFor.prerequisites.join("；")}
+        </p>
+      ) : null}
+      {installFor.notes ? (
+        <p className="mcpm-note">
+          <span className="mcpm-note-label">{t("settings.mcpMarket.notes")}</span>
+          {installFor.notes}
+        </p>
+      ) : null}
+
+      {installFor.requiredEnv?.length ? (
+        <div className="ext-field-group">
+          <div className="ext-field-label">{t("settings.mcpMarket.requiredValues")}</div>
+          {installFor.requiredEnv.map((spec) => (
+            <Field
+              key={spec.name}
+              label={spec.name}
+              hint={
+                spec.description
+                  ? `${spec.description}${spec.optional ? `（${t("settings.mcpMarket.optionalHint")}）` : ""}`
+                  : spec.optional
+                    ? t("settings.mcpMarket.optionalHint")
+                    : undefined
+              }
+            >
+              <Input
+                value={values[spec.name] ?? ""}
+                type="password"
+                autoComplete="off"
+                placeholder={spec.defaultValue || spec.name}
+                onChange={(event) =>
+                  setValues((current) => ({ ...current, [spec.name]: event.target.value }))
+                }
+              />
+            </Field>
+          ))}
+        </div>
+      ) : null}
+    </MarketSheet>
   ) : null;
 
   const removeSource = (id: string) =>
     setSources((current) => current.filter((source) => source.id !== id));
-
-  const doJump = () => {
-    const target = Number.parseInt(jump, 10);
-    if (Number.isNaN(target)) {
-      setJump("");
-      return;
-    }
-    setPage(Math.min(totalPages, Math.max(1, target)));
-    setJump("");
-  };
 
   const addSource = () => {
     const url = draftSource.url.trim();
@@ -451,176 +395,132 @@ export function McpMarketPanel({
   };
 
   const sourcesSheet = sourcesOpen ? (
-    <div
-      className="overlay ext-sheet-overlay mcpm-overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) setSourcesOpen(false);
-      }}
+    <MarketSheet
+      prefix="mcpm"
+      titleId="mcpm-sources-title"
+      header={
+        <div>
+          <h3 id="mcpm-sources-title" className="ext-sheet-title">
+            {t("settings.mcpMarket.manageSources")}
+          </h3>
+          <p className="ext-sheet-sub">{t("settings.mcpMarket.sourcesHint")}</p>
+        </div>
+      }
+      note={t("settings.mcpMarket.sheetNote")}
+      onClose={() => setSourcesOpen(false)}
+      actions={
+        <button type="button" className="mcpm-install is-ghost" onClick={() => setSourcesOpen(false)}>
+          {t("common.close")}
+        </button>
+      }
     >
-      <div
-        className="dialog ext-sheet mcpm-sheet"
-        role="dialog"
-        aria-modal
-        aria-labelledby="mcpm-sources-title"
-      >
-        <div className="ext-sheet-head">
-          <div>
-            <h3 id="mcpm-sources-title" className="ext-sheet-title">
-              {t("settings.mcpMarket.manageSources")}
-            </h3>
-            <p className="ext-sheet-sub">{t("settings.mcpMarket.sourcesHint")}</p>
-          </div>
-          <TooltipButton
-            type="button"
-            className="ext-sheet-close"
-            ariaLabel={t("common.close")}
-            tooltip={t("common.close")}
-            onClick={() => setSourcesOpen(false)}
-          >
-            <IconX size={14} />
-          </TooltipButton>
-        </div>
-
-        <div className="ext-sheet-body">
-          <ul className="mcpm-source-list">
-            {sources.map((source) => (
-              <li key={source.id} className="mcpm-source">
-                <span
-                  className={cx(
-                    "mcpm-glyph",
-                    source.kind === "registry" ? "is-devtools" : "is-docs",
-                  )}
-                  aria-hidden
-                >
-                  {source.kind === "registry" ? <IconServer size={16} /> : <IconTerminal size={16} />}
-                </span>
-                <div className="mcpm-source-body">
-                  <span className="mcpm-name">
-                    {source.id === DEFAULT_MARKET_SOURCE.id
-                      ? t("settings.mcpMarket.officialSource")
-                      : source.name}
-                  </span>
-                  <code className="mcpm-cmd">{source.url}</code>
-                </div>
-                <span className="mcpm-badge">
-                  {source.kind === "registry"
-                    ? t("settings.mcpMarket.kindRegistry")
-                    : t("settings.mcpMarket.kindCatalog")}
-                </span>
-                {source.builtin ? null : (
-                  <button
-                    type="button"
-                    className="mcpm-install is-ghost"
-                    onClick={() => removeSource(source.id)}
-                  >
-                    {t("extensions.mcp.remove")}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-
-          <div className="mcpm-source-form">
-            <Input
-              value={draftSource.name}
-              placeholder={t("settings.mcpMarket.namePlaceholder")}
-              onChange={(event) =>
-                setDraftSource((current) => ({ ...current, name: event.target.value }))
-              }
-            />
-            <Input
-              value={draftSource.url}
-              placeholder={t("settings.mcpMarket.urlHint")}
-              onChange={(event) =>
-                setDraftSource((current) => ({ ...current, url: event.target.value }))
-              }
-            />
-            <div className="mcpm-cats">
-              {(["registry", "catalog"] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={cx("mcpm-chip", draftSource.kind === kind && "is-active")}
-                  onClick={() => setDraftSource((current) => ({ ...current, kind }))}
-                >
-                  {kind === "registry"
-                    ? t("settings.mcpMarket.kindRegistry")
-                    : t("settings.mcpMarket.kindCatalog")}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="mcpm-install" onClick={addSource}>
-              {t("settings.mcpMarket.addSource")}
-            </button>
-          </div>
-        </div>
-
-        <div className="ext-sheet-actions">
-          <span className="ext-sheet-note">{t("settings.mcpMarket.sheetNote")}</span>
-          <div className="ext-sheet-actions-end">
-            <button
-              type="button"
-              className="mcpm-install is-ghost"
-              onClick={() => setSourcesOpen(false)}
+      <ul className="mcpm-source-list">
+        {sources.map((source) => (
+          <li key={source.id} className="mcpm-source">
+            <span
+              className={cx(
+                "mcpm-glyph",
+                source.kind === "registry" ? "is-devtools" : "is-docs",
+              )}
+              aria-hidden
             >
-              {t("common.close")}
+              {source.kind === "registry" ? <IconServer size={16} /> : <IconTerminal size={16} />}
+            </span>
+            <div className="mcpm-source-body">
+              <span className="mcpm-name">
+                {source.id === DEFAULT_MARKET_SOURCE.id
+                  ? t("settings.mcpMarket.officialSource")
+                  : source.name}
+              </span>
+              <code className="mcpm-cmd">{source.url}</code>
+            </div>
+            <span className="mcpm-badge">
+              {source.kind === "registry"
+                ? t("settings.mcpMarket.kindRegistry")
+                : t("settings.mcpMarket.kindCatalog")}
+            </span>
+            {source.builtin ? null : (
+              <button
+                type="button"
+                className="mcpm-install is-ghost"
+                onClick={() => removeSource(source.id)}
+              >
+                {t("extensions.mcp.remove")}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <div className="mcpm-source-form">
+        <Input
+          value={draftSource.name}
+          placeholder={t("settings.mcpMarket.namePlaceholder")}
+          onChange={(event) =>
+            setDraftSource((current) => ({ ...current, name: event.target.value }))
+          }
+        />
+        <Input
+          value={draftSource.url}
+          placeholder={t("settings.mcpMarket.urlHint")}
+          onChange={(event) =>
+            setDraftSource((current) => ({ ...current, url: event.target.value }))
+          }
+        />
+        <div className="mcpm-cats">
+          {(["registry", "catalog"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className={cx("mcpm-chip", draftSource.kind === kind && "is-active")}
+              onClick={() => setDraftSource((current) => ({ ...current, kind }))}
+            >
+              {kind === "registry"
+                ? t("settings.mcpMarket.kindRegistry")
+                : t("settings.mcpMarket.kindCatalog")}
             </button>
-          </div>
+          ))}
         </div>
+        <button type="button" className="mcpm-install" onClick={addSource}>
+          {t("settings.mcpMarket.addSource")}
+        </button>
       </div>
-    </div>
+    </MarketSheet>
   ) : null;
 
   return (
     <div className="mcpm">
-      <div className="mcpm-head">
-        <div className="mcpm-head-copy">
-          <button type="button" className="mcpm-back" onClick={onBack}>
-            <IconChevronLeft size={14} />
-            {t("settings.mcpMarket.back")}
-          </button>
-          <h3 className="mcpm-title">{t("settings.mcpMarket.title")}</h3>
-          <p className="mcpm-subtitle">{t("settings.mcpMarket.subtitle")}</p>
-        </div>
-        <div className="mcpm-head-actions">
-          <button type="button" className="mcpm-back" onClick={() => setSourcesOpen(true)}>
-            {t("settings.mcpMarket.manageSources")} · {sources.length}
-          </button>
-        </div>
-        <div className="mcpm-search">
-          <Input
-            className="mcpm-search-input"
-            value={search}
-            placeholder={t("settings.mcpMarket.searchPlaceholder")}
-            aria-label={t("settings.mcpMarket.searchPlaceholder")}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
-      </div>
+      <MarketPanelHeader
+        prefix="mcpm"
+        backLabel={t("settings.mcpMarket.back")}
+        title={t("settings.mcpMarket.title")}
+        subtitle={t("settings.mcpMarket.subtitle")}
+        sourcesLabel={`${t("settings.mcpMarket.manageSources")} · ${sources.length}`}
+        search={search}
+        searchPlaceholder={t("settings.mcpMarket.searchPlaceholder")}
+        onBack={onBack}
+        onOpenSources={() => setSourcesOpen(true)}
+        onSearchChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
+      />
 
-      <div className="mcpm-cats" role="tablist" aria-label={t("settings.mcpMarket.title")}>
-        {(["all", ...CATEGORIES] as const).map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={category === id}
-            className={cx("mcpm-chip", category === id && "is-active")}
-            onClick={() => {
-              setCategory(id);
-              setPage(1);
-            }}
-          >
-            {id === "all"
-              ? t("settings.mcpMarket.categoryAll")
-              : t(`settings.mcpMarket.category.${id}`)}
-          </button>
-        ))}
-      </div>
+      <MarketCategoryTabs
+        prefix="mcpm"
+        ariaLabel={t("settings.mcpMarket.title")}
+        categories={CATEGORIES}
+        selected={category}
+        labelFor={(id) =>
+          id === "all"
+            ? t("settings.mcpMarket.categoryAll")
+            : t(`settings.mcpMarket.category.${id}`)
+        }
+        onSelect={(id) => {
+          setCategory(id);
+          setPage(1);
+        }}
+      />
 
       {remote.status === "loading" ? (
         <>
@@ -746,87 +646,24 @@ export function McpMarketPanel({
         </button>
       ) : null}
 
-      {totalPages > 1 ? (
-        <div className="mcpm-pager">
-          <button
-            type="button"
-            className="mcpm-page-btn"
-            disabled={currentPage <= 1}
-            aria-label={t("settings.mcpMarket.pagePrev")}
-            onClick={() => setPage(currentPage - 1)}
-          >
-            <IconChevronLeft size={14} />
-          </button>
+      <MarketPager
+        prefix="mcpm"
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={visible.length}
+        prevLabel={t("settings.mcpMarket.pagePrev")}
+        nextLabel={t("settings.mcpMarket.pageNext")}
+        pageInfo={t("settings.mcpMarket.pageInfo", {
+          page: currentPage,
+          pages: totalPages,
+          total: visible.length,
+        })}
+        jumpLabel={t("settings.mcpMarket.pageJump")}
+        onPageChange={setPage}
+      />
 
-          {(() => {
-            const wanted = new Set<number>([1, 2, totalPages, totalPages - 1]);
-            for (let p = currentPage - 2; p <= currentPage + 2; p += 1) {
-              if (p >= 1 && p <= totalPages) wanted.add(p);
-            }
-            const ordered = [...wanted].sort((a, b) => a - b);
-            const items: Array<number | "…"> = [];
-            let previous = 0;
-            for (const p of ordered) {
-              if (p - previous > 1) items.push("…");
-              items.push(p);
-              previous = p;
-            }
-            return items.map((item, index) =>
-              item === "…" ? (
-                <span key={`gap-${index}`} className="mcpm-page-ellipsis">
-                  …
-                </span>
-              ) : (
-                <button
-                  key={item}
-                  type="button"
-                  className={cx("mcpm-page-btn", item === currentPage && "is-active")}
-                  onClick={() => setPage(item)}
-                >
-                  {item}
-                </button>
-              ),
-            );
-          })()}
-
-          <span className="mcpm-page-info">
-            {t("settings.mcpMarket.pageInfo", {
-              page: currentPage,
-              pages: totalPages,
-              total: visible.length,
-            })}
-          </span>
-
-          <input
-            className="mcpm-page-jump field-input"
-            type="text"
-            inputMode="numeric"
-            value={jump}
-            placeholder={String(currentPage)}
-            aria-label={t("settings.mcpMarket.pageJump")}
-            onChange={(event) => setJump(event.target.value.replace(/\D/g, ""))}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") doJump();
-            }}
-          />
-
-          <button
-            type="button"
-            className="mcpm-page-btn"
-            disabled={currentPage >= totalPages}
-            aria-label={t("settings.mcpMarket.pageNext")}
-            onClick={() => setPage(currentPage + 1)}
-          >
-            <IconChevronRight size={14} />
-          </button>
-        </div>
-      ) : null}
-
-      {/* The settings shell carries a transform, which would turn the
-          overlay's `position: fixed` into shell-relative positioning — portal
-          both sheets to <body> so they always cover the window. */}
-      {installSheet && createPortal(installSheet, document.body)}
-      {sourcesSheet && createPortal(sourcesSheet, document.body)}
+      {installSheet}
+      {sourcesSheet}
     </div>
   );
 }

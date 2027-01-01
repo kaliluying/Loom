@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
-  allowInsecureUserEndpoints,
   assembleSkillInstall,
   BUILTIN_SKILL_CATALOG,
   GLOBAL_SCOPE,
@@ -18,15 +16,12 @@ import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import {
   IconBookOpen,
-  IconChevronLeft,
-  IconChevronRight,
   IconCode,
   IconDatabase,
   IconFileText,
   IconListChecks,
-  IconX,
 } from "../icons";
-import { Input, TooltipButton, cx } from "../ui";
+import { Input, cx } from "../ui";
 import { LatestWinsGate } from "../../lib/latest-wins";
 import {
   classifySkillMarketFailure,
@@ -41,6 +36,14 @@ import {
   snapshotTimeText,
   type MarketSnapshot,
 } from "../../lib/market-snapshot";
+import {
+  MARKET_PAGE_SIZE,
+  MarketCategoryTabs,
+  MarketPager,
+  MarketPanelHeader,
+  MarketSheet,
+  useAllowInsecureMarketSources,
+} from "./MarketPanelParts";
 
 const CATEGORIES: readonly SkillCatalogCategory[] = [
   "workflow",
@@ -49,9 +52,6 @@ const CATEGORIES: readonly SkillCatalogCategory[] = [
   "data",
   "docs",
 ];
-
-/** Cards render in a scrolling settings pane, so the list is paginated. */
-const PAGE_SIZE = 24;
 
 const { skills } = validateSkillCatalogFile(BUILTIN_SKILL_CATALOG).catalog;
 
@@ -161,7 +161,6 @@ export function SkillMarketPanel({
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"all" | SkillCatalogCategory>("all");
   const [page, setPage] = useState(1);
-  const [jump, setJump] = useState("");
   const [installFor, setInstallFor] = useState<MarketItem | null>(null);
   const [documentBody, setDocumentBody] = useState<string | null>(null);
   const [documentTooLarge, setDocumentTooLarge] = useState(false);
@@ -172,10 +171,7 @@ export function SkillMarketPanel({
   const [installing, setInstalling] = useState(false);
   const previewGate = useRef(new LatestWinsGate());
   const [sources, setSources] = useState<SkillMarketSource[]>(loadSources);
-  // Whether a plaintext hop to a user-supplied source is allowed, from the
-  // stored `networkPolicy`: the panel re-validates its persisted list with the
-  // same rule the main process applies to the request.
-  const [allowInsecureSources, setAllowInsecureSources] = useState(false);
+  const allowInsecureSources = useAllowInsecureMarketSources(() => setSources(loadSources(true)));
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [draftSource, setDraftSource] = useState<{ name: string; url: string }>({
     name: "",
@@ -183,29 +179,7 @@ export function SkillMarketPanel({
   });
   const [remote, setRemote] = useState<RemoteState>(REMOTE_IDLE);
   const [catalogRetry, setCatalogRetry] = useState(0);
-  /**
-   * The last successful search for this panel, kept so a later failure can
-   * still show the list the user just had (issue #1692) instead of dropping
-   * to built-in picks only. It answers one query only: a snapshot taken for
-   * a different search must not stand in for the one on screen.
-   */
   const [snapshot, setSnapshot] = useState<MarketSnapshot<MarketItem> | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void api
-      .getSettings()
-      .then((settings) => {
-        if (cancelled) return;
-        const insecure = allowInsecureUserEndpoints(settings);
-        setAllowInsecureSources(insecure);
-        if (insecure) setSources(loadSources(true));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     saveSources(sources);
@@ -298,10 +272,10 @@ export function SkillMarketPanel({
     ) as MarketItem[];
   }, [displayEntries, search, category]);
 
-  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(visible.length / MARKET_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const paged = useMemo(
-    () => visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    () => visible.slice((currentPage - 1) * MARKET_PAGE_SIZE, currentPage * MARKET_PAGE_SIZE),
     [visible, currentPage],
   );
 
@@ -449,245 +423,188 @@ export function SkillMarketPanel({
   };
 
   const sourcesSheet = sourcesOpen ? (
-    <div
-      className="overlay ext-sheet-overlay sklm-overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) setSourcesOpen(false);
-      }}
+    <MarketSheet
+      prefix="sklm"
+      titleId="sklm-sources-title"
+      header={
+        <div>
+          <h3 id="sklm-sources-title" className="ext-sheet-title">
+            {t("settings.sklm.manageSources")}
+          </h3>
+          <p className="ext-sheet-sub">{t("settings.sklm.sourcesHint")}</p>
+        </div>
+      }
+      note={t("settings.sklm.sheetNote")}
+      onClose={() => setSourcesOpen(false)}
+      actions={
+        <button type="button" className="sklm-install is-ghost" onClick={() => setSourcesOpen(false)}>
+          {t("common.close")}
+        </button>
+      }
     >
-      <div
-        className="dialog ext-sheet sklm-sheet"
-        role="dialog"
-        aria-modal
-        aria-labelledby="sklm-sources-title"
-      >
-        <div className="ext-sheet-head">
-          <div>
-            <h3 id="sklm-sources-title" className="ext-sheet-title">
-              {t("settings.sklm.manageSources")}
-            </h3>
-            <p className="ext-sheet-sub">{t("settings.sklm.sourcesHint")}</p>
-          </div>
-          <TooltipButton
-            type="button"
-            className="ext-sheet-close"
-            ariaLabel={t("common.close")}
-            tooltip={t("common.close")}
-            onClick={() => setSourcesOpen(false)}
-          >
-            <IconX size={14} />
-          </TooltipButton>
-        </div>
-
-        <div className="ext-sheet-body">
-          <ul className="sklm-source-list">
-            {DEFAULT_SKILL_SOURCES.map((source) => (
-              <li key={source.id} className="sklm-source">
-                <span className="sklm-glyph is-coding" aria-hidden>
-                  <IconCode size={16} />
-                </span>
-                <div className="sklm-source-body">
-                  <span className="sklm-name">{source.name}</span>
-                  <code className="sklm-cmd">{source.url}</code>
-                </div>
-                <span className="sklm-badge">GitHub</span>
-              </li>
-            ))}
-            {sources.map((source) => (
-              <li key={source.id} className="sklm-source">
-                <span className="sklm-glyph is-docs" aria-hidden>
-                  <IconBookOpen size={16} />
-                </span>
-                <div className="sklm-source-body">
-                  <span className="sklm-name">{source.name}</span>
-                  <code className="sklm-cmd">{source.url}</code>
-                </div>
-                <button
-                  type="button"
-                  className="sklm-install is-ghost"
-                  onClick={() => removeSource(source.id)}
-                >
-                  {t("extensions.mcp.remove")}
-                </button>
-              </li>
-            ))}
-          </ul>
-
-          <div className="sklm-source-form">
-            <Input
-              value={draftSource.name}
-              placeholder={t("settings.sklm.namePlaceholder")}
-              onChange={(event) =>
-                setDraftSource((current) => ({ ...current, name: event.target.value }))
-              }
-            />
-            <Input
-              value={draftSource.url}
-              placeholder={t("settings.sklm.urlHint")}
-              onChange={(event) =>
-                setDraftSource((current) => ({ ...current, url: event.target.value }))
-              }
-            />
-            <button type="button" className="sklm-install" onClick={addSource}>
-              {t("settings.sklm.addSource")}
-            </button>
-          </div>
-        </div>
-
-        <div className="ext-sheet-actions">
-          <span className="ext-sheet-note">{t("settings.sklm.sheetNote")}</span>
-          <div className="ext-sheet-actions-end">
+      <ul className="sklm-source-list">
+        {DEFAULT_SKILL_SOURCES.map((source) => (
+          <li key={source.id} className="sklm-source">
+            <span className="sklm-glyph is-coding" aria-hidden>
+              <IconCode size={16} />
+            </span>
+            <div className="sklm-source-body">
+              <span className="sklm-name">{source.name}</span>
+              <code className="sklm-cmd">{source.url}</code>
+            </div>
+            <span className="sklm-badge">GitHub</span>
+          </li>
+        ))}
+        {sources.map((source) => (
+          <li key={source.id} className="sklm-source">
+            <span className="sklm-glyph is-docs" aria-hidden>
+              <IconBookOpen size={16} />
+            </span>
+            <div className="sklm-source-body">
+              <span className="sklm-name">{source.name}</span>
+              <code className="sklm-cmd">{source.url}</code>
+            </div>
             <button
               type="button"
               className="sklm-install is-ghost"
-              onClick={() => setSourcesOpen(false)}
+              onClick={() => removeSource(source.id)}
             >
-              {t("common.close")}
+              {t("extensions.mcp.remove")}
             </button>
-          </div>
-        </div>
+          </li>
+        ))}
+      </ul>
+
+      <div className="sklm-source-form">
+        <Input
+          value={draftSource.name}
+          placeholder={t("settings.sklm.namePlaceholder")}
+          onChange={(event) =>
+            setDraftSource((current) => ({ ...current, name: event.target.value }))
+          }
+        />
+        <Input
+          value={draftSource.url}
+          placeholder={t("settings.sklm.urlHint")}
+          onChange={(event) =>
+            setDraftSource((current) => ({ ...current, url: event.target.value }))
+          }
+        />
+        <button type="button" className="sklm-install" onClick={addSource}>
+          {t("settings.sklm.addSource")}
+        </button>
       </div>
-    </div>
+    </MarketSheet>
   ) : null;
 
   const installSheet = installFor ? (
-    <div
-      className="overlay ext-sheet-overlay sklm-overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !installing) setInstallFor(null);
-      }}
-    >
-      <div className="dialog ext-sheet sklm-sheet" role="dialog" aria-modal aria-labelledby="sklm-sheet-title">
-        <div className="ext-sheet-head">
-          <div className="sklm-sheet-head">
-            <span
-              className={cx("sklm-glyph", `is-${installFor.categories?.[0] ?? "docs"}`)}
-              aria-hidden
-            >
-              <CategoryGlyph entry={installFor} size={18} />
-            </span>
-            <div>
-              <h3 id="sklm-sheet-title" className="ext-sheet-title">
-                {installFor.name}
-              </h3>
-              <p className="ext-sheet-sub">{installFor.description}</p>
-            </div>
-          </div>
-          <TooltipButton
-            type="button"
-            className="ext-sheet-close"
-            ariaLabel={t("common.close")}
-            tooltip={t("common.close")}
-            onClick={() => setInstallFor(null)}
+    <MarketSheet
+      prefix="sklm"
+      titleId="sklm-sheet-title"
+      canDismiss={!installing}
+      onClose={() => setInstallFor(null)}
+      header={
+        <div className="sklm-sheet-head">
+          <span
+            className={cx("sklm-glyph", `is-${installFor.categories?.[0] ?? "docs"}`)}
+            aria-hidden
           >
-            <IconX size={14} />
-          </TooltipButton>
-        </div>
-
-        <div className="ext-sheet-body">
-          <div className="ext-field-group">
-            <div className="ext-field-label">{t("settings.sklm.willInstall")}</div>
-            <code className="sklm-cmd is-block">{installFor.url}</code>
-          </div>
-
-          <div className="ext-field-group">
-            <div className="ext-field-label">{t("settings.sklm.preview")}</div>
-            {previewFailure ? null : (
-              <pre className="sklm-preview">{documentBody ?? t("common.loading")}</pre>
-            )}
-            {previewFailure?.kind === "policy" ? (
-              <p className="sklm-note">{t("settings.sklm.proxyHint")}</p>
-            ) : null}
-            {previewFailure?.kind === "fake-ip" ? (
-              <p className="sklm-note">{t("settings.sklm.fakeIpHintPlain")}</p>
-            ) : null}
-            {previewFailure?.kind === "unresolved" ? (
-              <p className="sklm-note">{t("settings.sklm.dnsHint")}</p>
-            ) : null}
-            {previewFailure?.detail ? (
-              <p className="sklm-note">
-                <span className="sklm-note-label">{t("settings.sklm.failureDetail")}</span>
-                {previewFailure.detail}
-              </p>
-            ) : null}
-            {previewFailure ? (
-              <button
-                type="button"
-                className="sklm-install is-ghost"
-                onClick={retryPreview}
-                disabled={installing}
-              >
-                {t("settings.sklm.retryPreview")}
-              </button>
-            ) : null}
-            {documentTooLarge ? <p className="sklm-note">{t("settings.sklm.documentTooLarge")}</p> : null}
-          </div>
-
-          {installFor.notes ? (
-            <p className="sklm-note">
-              <span className="sklm-note-label">{t("settings.sklm.notes")}</span>
-              {installFor.notes}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="ext-sheet-actions">
-          <span className="ext-sheet-note">{t("settings.sklm.sheetNote")}</span>
-          <div className="ext-sheet-actions-end">
-            <button
-              type="button"
-              className="sklm-install is-ghost"
-              onClick={() => setInstallFor(null)}
-              disabled={installing}
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="sklm-install"
-              onClick={() => void install()}
-              disabled={installing || documentBody === null || documentTooLarge}
-            >
-              {installing ? t("common.saving") : t("settings.sklm.install")}
-            </button>
+            <CategoryGlyph entry={installFor} size={18} />
+          </span>
+          <div>
+            <h3 id="sklm-sheet-title" className="ext-sheet-title">
+              {installFor.name}
+            </h3>
+            <p className="ext-sheet-sub">{installFor.description}</p>
           </div>
         </div>
+      }
+      note={t("settings.sklm.sheetNote")}
+      actions={
+        <>
+          <button
+            type="button"
+            className="sklm-install is-ghost"
+            onClick={() => setInstallFor(null)}
+            disabled={installing}
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            className="sklm-install"
+            onClick={() => void install()}
+            disabled={installing || documentBody === null || documentTooLarge}
+          >
+            {installing ? t("common.saving") : t("settings.sklm.install")}
+          </button>
+        </>
+      }
+    >
+      <div className="ext-field-group">
+        <div className="ext-field-label">{t("settings.sklm.willInstall")}</div>
+        <code className="sklm-cmd is-block">{installFor.url}</code>
       </div>
-    </div>
+
+      <div className="ext-field-group">
+        <div className="ext-field-label">{t("settings.sklm.preview")}</div>
+        {previewFailure ? null : (
+          <pre className="sklm-preview">{documentBody ?? t("common.loading")}</pre>
+        )}
+        {previewFailure?.kind === "policy" ? (
+          <p className="sklm-note">{t("settings.sklm.proxyHint")}</p>
+        ) : null}
+        {previewFailure?.kind === "fake-ip" ? (
+          <p className="sklm-note">{t("settings.sklm.fakeIpHintPlain")}</p>
+        ) : null}
+        {previewFailure?.kind === "unresolved" ? (
+          <p className="sklm-note">{t("settings.sklm.dnsHint")}</p>
+        ) : null}
+        {previewFailure?.detail ? (
+          <p className="sklm-note">
+            <span className="sklm-note-label">{t("settings.sklm.failureDetail")}</span>
+            {previewFailure.detail}
+          </p>
+        ) : null}
+        {previewFailure ? (
+          <button
+            type="button"
+            className="sklm-install is-ghost"
+            onClick={retryPreview}
+            disabled={installing}
+          >
+            {t("settings.sklm.retryPreview")}
+          </button>
+        ) : null}
+        {documentTooLarge ? <p className="sklm-note">{t("settings.sklm.documentTooLarge")}</p> : null}
+      </div>
+
+      {installFor.notes ? (
+        <p className="sklm-note">
+          <span className="sklm-note-label">{t("settings.sklm.notes")}</span>
+          {installFor.notes}
+        </p>
+      ) : null}
+    </MarketSheet>
   ) : null;
 
   return (
     <div className="sklm">
-      <div className="sklm-head">
-        <div className="sklm-head-copy">
-          <button type="button" className="sklm-back" onClick={onBack}>
-            <IconChevronLeft size={14} />
-            {t("settings.sklm.back")}
-          </button>
-          <h3 className="sklm-title">{t("settings.sklm.title")}</h3>
-          <p className="sklm-subtitle">{t("settings.sklm.subtitle")}</p>
-        </div>
-        <div className="sklm-head-actions">
-          <button type="button" className="sklm-back" onClick={() => setSourcesOpen(true)}>
-            {t("settings.sklm.manageSources")} ·{" "}
-            {[...DEFAULT_SKILL_SOURCES, ...sources].length}
-          </button>
-        </div>
-        <div className="sklm-search">
-          <Input
-            className="sklm-search-input"
-            value={search}
-            placeholder={t("settings.sklm.searchPlaceholder")}
-            aria-label={t("settings.sklm.searchPlaceholder")}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
-      </div>
+      <MarketPanelHeader
+        prefix="sklm"
+        backLabel={t("settings.sklm.back")}
+        title={t("settings.sklm.title")}
+        subtitle={t("settings.sklm.subtitle")}
+        sourcesLabel={`${t("settings.sklm.manageSources")} · ${DEFAULT_SKILL_SOURCES.length + sources.length}`}
+        search={search}
+        searchPlaceholder={t("settings.sklm.searchPlaceholder")}
+        onBack={onBack}
+        onOpenSources={() => setSourcesOpen(true)}
+        onSearchChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
+      />
 
       {remote.status === "loading" ? (
         <>
@@ -764,25 +681,19 @@ export function SkillMarketPanel({
         </>
       ) : null}
 
-      <div className="sklm-cats" role="tablist" aria-label={t("settings.sklm.title")}>
-        {(["all", ...CATEGORIES] as const).map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={category === id}
-            className={cx("sklm-chip", category === id && "is-active")}
-            onClick={() => {
-              setCategory(id);
-              setPage(1);
-            }}
-          >
-            {id === "all"
-              ? t("settings.sklm.categoryAll")
-              : t(`settings.sklm.category.${id}`)}
-          </button>
-        ))}
-      </div>
+      <MarketCategoryTabs
+        prefix="sklm"
+        ariaLabel={t("settings.sklm.title")}
+        categories={CATEGORIES}
+        selected={category}
+        labelFor={(id) =>
+          id === "all" ? t("settings.sklm.categoryAll") : t(`settings.sklm.category.${id}`)
+        }
+        onSelect={(id) => {
+          setCategory(id);
+          setPage(1);
+        }}
+      />
 
       <div className="sklm-list" role="list">
         {paged.length === 0 ? (
@@ -844,96 +755,24 @@ export function SkillMarketPanel({
         )}
       </div>
 
-      {totalPages > 1 ? (
-        <div className="sklm-pager">
-          <button
-            type="button"
-            className="sklm-page-btn"
-            disabled={currentPage <= 1}
-            aria-label={t("settings.sklm.pagePrev")}
-            onClick={() => setPage(currentPage - 1)}
-          >
-            <IconChevronLeft size={14} />
-          </button>
+      <MarketPager
+        prefix="sklm"
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={visible.length}
+        prevLabel={t("settings.sklm.pagePrev")}
+        nextLabel={t("settings.sklm.pageNext")}
+        pageInfo={t("settings.sklm.pageInfo", {
+          page: currentPage,
+          pages: totalPages,
+          total: visible.length,
+        })}
+        jumpLabel={t("settings.sklm.pageJump")}
+        onPageChange={setPage}
+      />
 
-          {(() => {
-            const wanted = new Set<number>([1, 2, totalPages, totalPages - 1]);
-            for (let p = currentPage - 2; p <= currentPage + 2; p += 1) {
-              if (p >= 1 && p <= totalPages) wanted.add(p);
-            }
-            const ordered = [...wanted].sort((a, b) => a - b);
-            const items: Array<number | "…"> = [];
-            let previous = 0;
-            for (const p of ordered) {
-              if (p - previous > 1) items.push("…");
-              items.push(p);
-              previous = p;
-            }
-            return items.map((item, index) =>
-              item === "…" ? (
-                <span key={`gap-${index}`} className="sklm-page-ellipsis">
-                  …
-                </span>
-              ) : (
-                <button
-                  key={item}
-                  type="button"
-                  className={cx("sklm-page-btn", item === currentPage && "is-active")}
-                  onClick={() => setPage(item)}
-                >
-                  {item}
-                </button>
-              ),
-            );
-          })()}
-
-          <span className="sklm-page-info">
-            {t("settings.sklm.pageInfo", {
-              page: currentPage,
-              pages: totalPages,
-              total: visible.length,
-            })}
-          </span>
-
-          <input
-            className="sklm-page-jump field-input"
-            type="text"
-            inputMode="numeric"
-            value={jump}
-            placeholder={String(currentPage)}
-            aria-label={t("settings.sklm.pageJump")}
-            onChange={(event) => setJump(event.target.value.replace(/\D/g, ""))}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") doJump();
-            }}
-          />
-          <button
-            type="button"
-            className="sklm-page-btn"
-            disabled={currentPage >= totalPages}
-            aria-label={t("settings.sklm.pageNext")}
-            onClick={() => setPage(currentPage + 1)}
-          >
-            <IconChevronRight size={14} />
-          </button>
-        </div>
-      ) : null}
-
-      {/* The settings shell carries a transform, which would turn the
-          overlay's `position: fixed` into shell-relative positioning — portal
-          both sheets to <body> so they always cover the window. */}
-      {installSheet && createPortal(installSheet, document.body)}
-      {sourcesSheet && createPortal(sourcesSheet, document.body)}
+      {installSheet}
+      {sourcesSheet}
     </div>
   );
-
-  function doJump() {
-    const target = Number.parseInt(jump, 10);
-    if (Number.isNaN(target)) {
-      setJump("");
-      return;
-    }
-    setPage(Math.min(totalPages, Math.max(1, target)));
-    setJump("");
-  }
 }

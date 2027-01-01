@@ -24,6 +24,67 @@ function PluginModalBlockingHost({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function PluginModal({
+  ariaLabel,
+  icon,
+  title,
+  subtitle,
+  extra,
+  cancelLabel,
+  cancelDataAction,
+  cancelDisabled,
+  onCancel,
+  confirmLabel,
+  confirmDisabled,
+  onConfirm,
+  children,
+}: {
+  ariaLabel: string;
+  icon: ReactNode;
+  title: string;
+  subtitle?: string;
+  extra?: ReactNode;
+  cancelLabel: string;
+  cancelDataAction?: string;
+  cancelDisabled?: boolean;
+  onCancel: () => void;
+  confirmLabel: string;
+  confirmDisabled?: boolean;
+  onConfirm: () => void;
+  children: ReactNode;
+}) {
+  return pluginModalPortal(
+    <div className="plugins-modal-backdrop" role="presentation">
+      <div className="plugins-modal" role="dialog" aria-modal="true" aria-label={ariaLabel}>
+        <header className="plugins-modal-head">
+          <span className="plugins-modal-icon" aria-hidden>
+            {icon}
+          </span>
+          <div>
+            <h2 className="plugins-modal-title">{title}</h2>
+            {subtitle ? <p className="plugins-modal-subtitle">{subtitle}</p> : null}
+          </div>
+        </header>
+        <div className="plugins-modal-body">{children}</div>
+        {extra}
+        <div className="plugins-modal-actions">
+          <Button
+            variant="secondary"
+            data-action={cancelDataAction}
+            disabled={cancelDisabled}
+            onClick={onCancel}
+          >
+            {cancelLabel}
+          </Button>
+          <Button variant="primary" disabled={confirmDisabled} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </div>,
+  );
+}
+
 export function PluginDialogs({
   t,
   pendingInstall,
@@ -51,97 +112,50 @@ export function PluginDialogs({
 }: PluginsPageModel) {
   return (
     <>
-      {pendingReview
-        ? pluginModalPortal(
-        <div className="plugins-modal-backdrop" role="presentation">
-          <div
-            className="plugins-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("plugins.permissionReview")}
-          >
-            <header className="plugins-modal-head">
-              <span className="plugins-modal-icon" aria-hidden>
-                <IconShield size={17} />
-              </span>
-              <div>
-                <h2 className="plugins-modal-title">
-                  {t(
-                    pendingReview.kind === "reload"
-                      ? "plugins.devReviewNewTitle"
-                      : "plugins.devReviewTitle",
-                    { name: pendingReview.name },
-                  )}
-                </h2>
-                {pendingReview.version ? (
-                  <p className="plugins-modal-subtitle">
-                    {t("plugins.installingVersion", { version: pendingReview.version })}
-                  </p>
-                ) : null}
-              </div>
-            </header>
-
-            <div className="plugins-modal-body">
-              <p className="plugins-modal-lede">{t("plugins.devReviewBody")}</p>
-              <PermissionGroups
-                t={t}
-                permissions={pendingReview.permissions}
-                newPermissions={pendingReview.addedPermissions}
-              />
-            </div>
-
-            <div className="plugins-modal-actions">
-              <Button variant="secondary" onClick={() => setPendingReview(null)}>
-                {t("plugins.cancel")}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={isPluginBusy(pendingReview.id)}
-                onClick={() => void confirmReview()}
-              >
-                {isPluginBusy(pendingReview.id)
-                  ? t("plugins.devReviewLoading")
-                  : t("plugins.devReviewAccept")}
-              </Button>
-            </div>
-          </div>
-        </div>,
-      )
-        : null}
-      {pendingInstall
-        ? pluginModalPortal(
-        <div className="plugins-modal-backdrop" role="presentation">
-          <div
-            className="plugins-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("plugins.permissionReview")}
-          >
-            <header className="plugins-modal-head">
-              <span className="plugins-modal-icon" aria-hidden>
-                <IconShield size={17} />
-              </span>
-              <div>
-                <h2 className="plugins-modal-title">
-                  {t("plugins.permissionReviewTitle", { name: pendingInstall.name })}
-                </h2>
-                {pendingInstall.version ? (
-                  <p className="plugins-modal-subtitle">
-                    {t("plugins.installingVersion", { version: pendingInstall.version })}
-                  </p>
-                ) : null}
-              </div>
-            </header>
-
-            <div className="plugins-modal-body">
-              <p className="plugins-modal-lede">{t("plugins.permissionReviewBody")}</p>
-              <PermissionGroups
-                t={t}
-                permissions={pendingInstall.permissions}
-                newPermissions={pendingInstall.newPermissions}
-              />
-            </div>
-
+      {pendingReview ? (
+        <PluginModal
+          ariaLabel={t("plugins.permissionReview")}
+          icon={<IconShield size={17} />}
+          title={t(
+            pendingReview.kind === "reload"
+              ? "plugins.devReviewNewTitle"
+              : "plugins.devReviewTitle",
+            { name: pendingReview.name },
+          )}
+          subtitle={
+            pendingReview.version
+              ? t("plugins.installingVersion", { version: pendingReview.version })
+              : undefined
+          }
+          cancelLabel={t("plugins.cancel")}
+          onCancel={() => setPendingReview(null)}
+          confirmLabel={
+            isPluginBusy(pendingReview.id)
+              ? t("plugins.devReviewLoading")
+              : t("plugins.devReviewAccept")
+          }
+          confirmDisabled={isPluginBusy(pendingReview.id)}
+          onConfirm={() => void confirmReview()}
+        >
+          <p className="plugins-modal-lede">{t("plugins.devReviewBody")}</p>
+          <PermissionGroups
+            t={t}
+            permissions={pendingReview.permissions}
+            newPermissions={pendingReview.addedPermissions}
+          />
+        </PluginModal>
+      ) : null}
+      {pendingInstall ? (
+        <PluginModal
+          ariaLabel={t("plugins.permissionReview")}
+          icon={<IconShield size={17} />}
+          title={t("plugins.permissionReviewTitle", { name: pendingInstall.name })}
+          subtitle={
+            pendingInstall.version
+              ? t("plugins.installingVersion", { version: pendingInstall.version })
+              : undefined
+          }
+          extra={
             <div className="plugins-switch-row">
               <SettingsToggle
                 checked={autoUpdate}
@@ -149,25 +163,25 @@ export function PluginDialogs({
                 onChange={() => setAutoUpdate((on) => !on)}
               />
             </div>
-
-            <div className="plugins-modal-actions">
-              <Button variant="secondary" onClick={() => setPendingInstall(null)}>
-                {t("plugins.cancel")}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={isPluginBusy(pendingInstall.id)}
-                onClick={() => void confirmInstall()}
-              >
-                {isPluginBusy(pendingInstall.id)
-                  ? t("plugins.installing")
-                  : t("plugins.acceptInstall")}
-              </Button>
-            </div>
-          </div>
-        </div>,
-      )
-        : null}
+          }
+          cancelLabel={t("plugins.cancel")}
+          onCancel={() => setPendingInstall(null)}
+          confirmLabel={
+            isPluginBusy(pendingInstall.id)
+              ? t("plugins.installing")
+              : t("plugins.acceptInstall")
+          }
+          confirmDisabled={isPluginBusy(pendingInstall.id)}
+          onConfirm={() => void confirmInstall()}
+        >
+          <p className="plugins-modal-lede">{t("plugins.permissionReviewBody")}</p>
+          <PermissionGroups
+            t={t}
+            permissions={pendingInstall.permissions}
+            newPermissions={pendingInstall.newPermissions}
+          />
+        </PluginModal>
+      ) : null}
       {installJob ? (
         <PluginInstallDialog
           job={installJob}
@@ -196,83 +210,56 @@ export function PluginDialogs({
           onClose={() => setMigrationPlugin(null)}
         />
       ) : null}
-      {templatePick
-        ? pluginModalPortal(
-        <div className="plugins-modal-backdrop" role="presentation">
+      {templatePick ? (
+        <PluginModal
+          ariaLabel={t("plugins.newFromTemplateTitle")}
+          icon={<IconSparkles size={17} />}
+          title={t("plugins.newFromTemplateTitle")}
+          cancelLabel={t("plugins.cancel")}
+          cancelDataAction="cancel"
+          cancelDisabled={creating}
+          onCancel={() => setTemplatePick(null)}
+          confirmLabel={
+            creating
+              ? t("plugins.newFromTemplateCreating")
+              : t("plugins.newFromTemplateCreate")
+          }
+          confirmDisabled={creating}
+          onConfirm={() => void createFromTemplate(templatePick)}
+        >
           <div
-            className="plugins-modal"
-            role="dialog"
-            aria-modal="true"
+            className="plugins-template-list"
+            role="radiogroup"
             aria-label={t("plugins.newFromTemplateTitle")}
           >
-            <header className="plugins-modal-head">
-              <span className="plugins-modal-icon" aria-hidden>
-                <IconSparkles size={17} />
-              </span>
-              <div>
-                <h2 className="plugins-modal-title">
-                  {t("plugins.newFromTemplateTitle")}
-                </h2>
-              </div>
-            </header>
-
-            <div className="plugins-modal-body">
-              <div
-                className="plugins-template-list"
-                role="radiogroup"
-                aria-label={t("plugins.newFromTemplateTitle")}
-              >
-                {TEMPLATE_IDS.map((template) => {
-                  const active = templatePick === template;
-                  return (
-                    <button
-                      key={template}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={cx("plugins-template", active && "active")}
-                      onClick={() => setTemplatePick(template)}
-                    >
-                      <span className="plugins-template-mark" aria-hidden>
-                        {active ? <IconCheck size={13} /> : null}
-                      </span>
-                      <span className="plugins-template-copy">
-                        <strong className="plugins-template-name">
-                          {t(`plugins.templateName.${template}`)}
-                        </strong>
-                        <span className="plugins-template-body">
-                          {t(`plugins.templateBody.${template}`)}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="plugins-modal-actions">
-              <Button
-                variant="secondary"
-                data-action="cancel"
-                disabled={creating}
-                onClick={() => setTemplatePick(null)}
-              >
-                {t("plugins.cancel")}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={creating}
-                onClick={() => void createFromTemplate(templatePick)}
-              >
-                {creating
-                  ? t("plugins.newFromTemplateCreating")
-                  : t("plugins.newFromTemplateCreate")}
-              </Button>
-            </div>
+            {TEMPLATE_IDS.map((template) => {
+              const active = templatePick === template;
+              return (
+                <button
+                  key={template}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={cx("plugins-template", active && "active")}
+                  onClick={() => setTemplatePick(template)}
+                >
+                  <span className="plugins-template-mark" aria-hidden>
+                    {active ? <IconCheck size={13} /> : null}
+                  </span>
+                  <span className="plugins-template-copy">
+                    <strong className="plugins-template-name">
+                      {t(`plugins.templateName.${template}`)}
+                    </strong>
+                    <span className="plugins-template-body">
+                      {t(`plugins.templateBody.${template}`)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        </div>,
-      )
-        : null}
+        </PluginModal>
+      ) : null}
     </>
   );
 }
