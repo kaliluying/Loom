@@ -26,31 +26,35 @@ import { looksLikePseudoToolCall } from "./compaction-policy.js";
 
 import type { RuntimeAgentEventsHost } from "./runtime-agent-events-finalize.js";
 
+function isRecoveryInProgress(host: RuntimeAgentEventsHost): boolean {
+  return (
+    host.providerRetryInProgress ||
+    host.overflowRecoveryInProgress ||
+    host.silentTurnRerunInProgress ||
+    host.progressTurnRerunInProgress
+  );
+}
+
+function shouldSuppressRunEnd(host: RuntimeAgentEventsHost): boolean {
+  return (
+    host.suppressOverflowRunEnd ||
+    host.suppressProviderRetryRunEnd ||
+    host.suppressSilentTurnRunEnd ||
+    host.suppressProgressTurnRunEnd ||
+    host.keepTurnOpenForDelegates()
+  );
+}
+
 export async function handleAgentEvent(
   host: RuntimeAgentEventsHost,event: AgentEvent) {
   host.forwardAgentEventToExtensions(event);
   switch (event.type) {
     case "agent_start":
-      if (host.steeringContinuation) break;
-      if (
-        host.providerRetryInProgress ||
-        host.overflowRecoveryInProgress ||
-        host.silentTurnRerunInProgress ||
-        host.progressTurnRerunInProgress
-      ) {
-        break;
-      }
+      if (host.steeringContinuation || isRecoveryInProgress(host)) break;
       host.emit({ type: "agent_start" });
       break;
     case "turn_start":
-      if (
-        host.providerRetryInProgress ||
-        host.overflowRecoveryInProgress ||
-        host.silentTurnRerunInProgress ||
-        host.progressTurnRerunInProgress
-      ) {
-        break;
-      }
+      if (isRecoveryInProgress(host)) break;
       host.emit({ type: "turn_start" });
       break;
     case "message_start": {
@@ -58,13 +62,9 @@ export async function handleAgentEvent(
         host.clearAgentActivity();
         host.streamStartedAt = Date.now();
         const content = assistantContent((event.message as StreamMessageView).content);
-        const retryingAssistant =
-          host.providerRetryInProgress ||
-          host.overflowRecoveryInProgress ||
-          host.silentTurnRerunInProgress ||
-          host.progressTurnRerunInProgress
-            ? host.currentAssistant
-            : undefined;
+        const retryingAssistant = isRecoveryInProgress(host)
+          ? host.currentAssistant
+          : undefined;
         const requestWaitMs =
           host.requestStartedAt !== undefined
             ? Math.max(0, Date.now() - host.requestStartedAt)
@@ -300,16 +300,9 @@ export async function handleAgentEvent(
         // keeps it for the retried attempt.
         const exemptSilence = silence && host.allowSilentCompletion;
         if (!failed && !aborted) host.allowSilentCompletion = false;
-        const silentTurn = silence && !exemptSilence;
-        if (silentTurn && !host.silentTurnRerunAttempted) {
-          host.silentTurnRerunAttempted = true;
-          host.pendingSilentTurnRerun = true;
-          host.suppressSilentTurnRunEnd = true;
-          // Hold the bubble open. The re-run streams into this same one, so
-          // a recovered turn leaves no empty message behind in the
-          // transcript and the user never learns it happened.
+        const holdStreamingAssistant = () => {
           host.currentAssistant = {
-            ...host.currentAssistant,
+            ...host.currentAssistant!,
             content: nextText,
             ...(nextThinking
               ? { thinking: nextThinking }
@@ -324,6 +317,16 @@ export async function handleAgentEvent(
           };
           host.emit({ type: "message_update", message: host.currentAssistant });
           host.streamStartedAt = undefined;
+        };
+        const silentTurn = silence && !exemptSilence;
+        if (silentTurn && !host.silentTurnRerunAttempted) {
+          host.silentTurnRerunAttempted = true;
+          host.pendingSilentTurnRerun = true;
+          host.suppressSilentTurnRunEnd = true;
+          // Hold the bubble open. The re-run streams into this same one, so
+          // a recovered turn leaves no empty message behind in the
+          // transcript and the user never learns it happened.
+          holdStreamingAssistant();
           break;
         }
         if (silentTurn) {
@@ -356,22 +359,7 @@ export async function handleAgentEvent(
           host.progressTurnRerunAttempted = true;
           host.pendingProgressTurnRerun = true;
           host.suppressProgressTurnRunEnd = true;
-          host.currentAssistant = {
-            ...host.currentAssistant,
-            content: nextText,
-            ...(nextThinking
-              ? { thinking: nextThinking }
-              : content.hasThinking
-                ? { thinking: undefined }
-                : {}),
-            status: "streaming",
-            modelId: host.provider.modelId,
-            providerId: host.provider.id,
-            ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-            ...(usage ? { usage } : {}),
-          };
-          host.emit({ type: "message_update", message: host.currentAssistant });
-          host.streamStartedAt = undefined;
+          holdStreamingAssistant();
           break;
         }
         const canRecoverOverflow =
@@ -416,22 +404,7 @@ export async function handleAgentEvent(
         ) {
           host.pendingProviderRetry = diagnosticError;
           host.suppressProviderRetryRunEnd = true;
-          host.currentAssistant = {
-            ...host.currentAssistant,
-            content: nextText,
-            ...(nextThinking
-              ? { thinking: nextThinking }
-              : content.hasThinking
-                ? { thinking: undefined }
-                : {}),
-            status: "streaming",
-            modelId: host.provider.modelId,
-            providerId: host.provider.id,
-            ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-            ...(usage ? { usage } : {}),
-          };
-          host.emit({ type: "message_update", message: host.currentAssistant });
-          host.streamStartedAt = undefined;
+          holdStreamingAssistant();
           break;
         }
         // Pi 1.1.0 measures from request start with a monotonic clock. Keep the
@@ -620,14 +593,7 @@ export async function handleAgentEvent(
       }
       break;
     case "turn_end":
-      if (
-        host.suppressOverflowRunEnd ||
-        host.suppressProviderRetryRunEnd ||
-        host.suppressSilentTurnRunEnd ||
-        host.suppressProgressTurnRunEnd ||
-        host.keepTurnOpenForDelegates()
-      )
-        break;
+      if (shouldSuppressRunEnd(host)) break;
       const subagentUsage = host.turnSubagentUsage;
       host.turnSubagentUsage = undefined;
       host.emit({
@@ -639,14 +605,7 @@ export async function handleAgentEvent(
       // Input admitted after pi's last queue poll still belongs to this turn.
       // Continue after the current run settles; never wake the follow-up FIFO.
       if (host.pendingSteering.size && host.acceptingSteering && !host.runCancelled && !host.turnHadError) break;
-      if (
-        host.suppressOverflowRunEnd ||
-        host.suppressProviderRetryRunEnd ||
-        host.suppressSilentTurnRunEnd ||
-        host.suppressProgressTurnRunEnd ||
-        host.keepTurnOpenForDelegates()
-      )
-        break;
+      if (shouldSuppressRunEnd(host)) break;
       host.acceptingSteering = false;
       host.retainPendingSteering();
       host.autonomousExecution = false;

@@ -37,16 +37,28 @@ function clearCaches() {
   scannedSkills = new Map();
 }
 
-function sessionKey(source, externalId) {
-  return `${String(source ?? "")}:${String(externalId ?? "")}`;
-}
-
-function modelKey(source, externalId) {
-  return `${String(source ?? "")}:${String(externalId ?? "")}`;
-}
-
 function itemKey(source, id) {
   return `${String(source ?? "")}:${String(id ?? "")}`;
+}
+
+async function resolveScanProjectPath(payload) {
+  const workspace = await pi.workspace.get().catch(() => null);
+  return typeof payload?.projectPath === "string" && payload.projectPath.trim()
+    ? payload.projectPath.trim()
+    : workspace?.path;
+}
+
+async function importBatched(items, sendBatch) {
+  let imported = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (let i = 0; i < items.length; i += MAX_IMPORT_BATCH) {
+    const outcome = await sendBatch(items.slice(i, i + MAX_IMPORT_BATCH));
+    imported += Number(outcome?.imported ?? 0);
+    skipped += Number(outcome?.skipped ?? 0);
+    failed += Number(outcome?.failed ?? 0);
+  }
+  return { imported, skipped, failed };
 }
 
 async function isExistingDirectory(dirPath) {
@@ -86,7 +98,7 @@ async function handleScanSessions() {
     return { denied: true, sessions: [], truncated: {} };
   }
   const { sessions, truncated } = await scanAllSessions();
-  scannedSessions = new Map(sessions.map((s) => [sessionKey(s.source, s.externalId), s]));
+  scannedSessions = new Map(sessions.map((s) => [itemKey(s.source, s.externalId), s]));
   return {
     denied: false,
     sessions: sessions.map(({ filePath: _filePath, storageDir: _storageDir, ...rest }) => rest),
@@ -102,7 +114,7 @@ async function handleImportSessions(payload) {
   const projectCache = new Map();
 
   for (const selection of items) {
-    const summary = scannedSessions.get(sessionKey(selection?.source, selection?.externalId));
+    const summary = scannedSessions.get(itemKey(selection?.source, selection?.externalId));
     if (!summary) {
       failed += 1;
       continue;
@@ -131,7 +143,7 @@ async function handleScanModels() {
     return { denied: true, providers: [] };
   }
   const drafts = await scanModelConfigs();
-  scannedModels = new Map(drafts.map((d) => [modelKey(d.source, d.externalId), d]));
+  scannedModels = new Map(drafts.map((d) => [itemKey(d.source, d.externalId), d]));
   return {
     denied: false,
     providers: drafts.map(publicModelConfigCandidate),
@@ -140,15 +152,13 @@ async function handleScanModels() {
 
 async function handleImportModels(payload) {
   const items = Array.isArray(payload?.items) ? payload.items : [];
-  let imported = 0;
-  let skipped = 0;
-  let failed = 0;
+  let missing = 0;
   const resolved = [];
 
   for (const selection of items) {
-    const draft = scannedModels.get(modelKey(selection?.source, selection?.externalId));
+    const draft = scannedModels.get(itemKey(selection?.source, selection?.externalId));
     if (!draft) {
-      failed += 1;
+      missing += 1;
       continue;
     }
     resolved.push({
@@ -168,15 +178,10 @@ async function handleImportModels(payload) {
     });
   }
 
-  for (let i = 0; i < resolved.length; i += MAX_IMPORT_BATCH) {
-    const chunk = resolved.slice(i, i + MAX_IMPORT_BATCH);
-    const outcome = await pi.migration.importProviders({ providers: chunk });
-    imported += Number(outcome?.imported ?? 0);
-    skipped += Number(outcome?.skipped ?? 0);
-    failed += Number(outcome?.failed ?? 0);
-  }
-
-  return { imported, skipped, failed };
+  const batch = await importBatched(resolved, (chunk) =>
+    pi.migration.importProviders({ providers: chunk }),
+  );
+  return { ...batch, failed: batch.failed + missing };
 }
 
 async function handleScanMcp(payload) {
@@ -186,18 +191,9 @@ async function handleScanMcp(payload) {
   if (!consent?.granted) {
     return { denied: true, candidates: [], sources: [] };
   }
-  const workspace = await pi.workspace.get().catch(() => null);
-  const projectPath =
-    typeof payload?.projectPath === "string" && payload.projectPath.trim()
-      ? payload.projectPath.trim()
-      : workspace?.path;
-  const result = await scanExternalMcp({ projectPath });
+  const result = await scanExternalMcp({ projectPath: await resolveScanProjectPath(payload) });
   scannedMcp = new Map(result.candidates.map((c) => [itemKey(c.source, c.id), c]));
-  return {
-    denied: false,
-    candidates: result.candidates,
-    sources: result.sources,
-  };
+  return { denied: false, candidates: result.candidates, sources: result.sources };
 }
 
 async function handleImportMcp(payload) {
@@ -207,15 +203,13 @@ async function handleImportMcp(payload) {
       ? payload.projectPath
       : undefined;
   const items = Array.isArray(payload?.items) ? payload.items : [];
-  let imported = 0;
-  let skipped = 0;
-  let failed = 0;
+  let missing = 0;
   const servers = [];
 
   for (const selection of items) {
     const cand = scannedMcp.get(itemKey(selection?.source, selection?.id));
     if (!cand) {
-      failed += 1;
+      missing += 1;
       continue;
     }
     servers.push({
@@ -232,19 +226,14 @@ async function handleImportMcp(payload) {
     });
   }
 
-  for (let i = 0; i < servers.length; i += MAX_IMPORT_BATCH) {
-    const chunk = servers.slice(i, i + MAX_IMPORT_BATCH);
-    const outcome = await pi.migration.importMcpServers({
+  const batch = await importBatched(servers, (chunk) =>
+    pi.migration.importMcpServers({
       level,
       ...(projectPath ? { projectPath } : {}),
       servers: chunk,
-    });
-    imported += Number(outcome?.imported ?? 0);
-    skipped += Number(outcome?.skipped ?? 0);
-    failed += Number(outcome?.failed ?? 0);
-  }
-
-  return { imported, skipped, failed };
+    }),
+  );
+  return { ...batch, failed: batch.failed + missing };
 }
 
 async function handleScanSkills(payload) {
@@ -254,18 +243,9 @@ async function handleScanSkills(payload) {
   if (!consent?.granted) {
     return { denied: true, candidates: [], sources: [] };
   }
-  const workspace = await pi.workspace.get().catch(() => null);
-  const projectPath =
-    typeof payload?.projectPath === "string" && payload.projectPath.trim()
-      ? payload.projectPath.trim()
-      : workspace?.path;
-  const result = await scanExternalSkills({ projectPath });
+  const result = await scanExternalSkills({ projectPath: await resolveScanProjectPath(payload) });
   scannedSkills = new Map(result.candidates.map((c) => [itemKey(c.source, c.id), c]));
-  return {
-    denied: false,
-    candidates: result.candidates,
-    sources: result.sources,
-  };
+  return { denied: false, candidates: result.candidates, sources: result.sources };
 }
 
 async function handleImportSkills(payload) {
@@ -276,15 +256,13 @@ async function handleImportSkills(payload) {
       ? payload.projectPath
       : undefined;
   const items = Array.isArray(payload?.items) ? payload.items : [];
-  let imported = 0;
-  let skipped = 0;
-  let failed = 0;
+  let missing = 0;
   const skills = [];
 
   for (const selection of items) {
     const cand = scannedSkills.get(itemKey(selection?.source, selection?.id));
     if (!cand) {
-      failed += 1;
+      missing += 1;
       continue;
     }
     skills.push({
@@ -297,20 +275,15 @@ async function handleImportSkills(payload) {
     });
   }
 
-  for (let i = 0; i < skills.length; i += MAX_IMPORT_BATCH) {
-    const chunk = skills.slice(i, i + MAX_IMPORT_BATCH);
-    const outcome = await pi.migration.importSkills({
+  const batch = await importBatched(skills, (chunk) =>
+    pi.migration.importSkills({
       level,
       mode,
       ...(projectPath ? { projectPath } : {}),
       skills: chunk,
-    });
-    imported += Number(outcome?.imported ?? 0);
-    skipped += Number(outcome?.skipped ?? 0);
-    failed += Number(outcome?.failed ?? 0);
-  }
-
-  return { imported, skipped, failed };
+    }),
+  );
+  return { ...batch, failed: batch.failed + missing };
 }
 
 async function onPanelInvoke(channel, payload) {

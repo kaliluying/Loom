@@ -278,6 +278,17 @@ export async function compact(
   callbacks: RetryCallbacks | undefined,
   signal: AbortSignal | undefined,
 ): Promise<Result<CompactResult>> {
+  const sharedOptions = {
+    ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(retry ? { retry } : {}),
+    ...(callbacks ? { callbacks } : {}),
+    ...(signal ? { signal } : {}),
+  };
+  const historyOptions = {
+    ...sharedOptions,
+    ...(preparation.previousSummary ? { previousSummary: preparation.previousSummary } : {}),
+    ...(customInstructions ? { customInstructions } : {}),
+  };
   let summary: string;
   let usage: Usage | undefined;
   if (preparation.isSplitTurn && preparation.turnPrefixMessages.length > 0) {
@@ -288,14 +299,7 @@ export async function compact(
         preparation.messagesToSummarize,
         model,
         preparation.settings.reserveTokens,
-        {
-          ...(preparation.previousSummary ? { previousSummary: preparation.previousSummary } : {}),
-          ...(customInstructions ? { customInstructions } : {}),
-          ...(thinkingLevel ? { thinkingLevel } : {}),
-          ...(retry ? { retry } : {}),
-          ...(callbacks ? { callbacks } : {}),
-          ...(signal ? { signal } : {}),
-        },
+        historyOptions,
         models,
       );
       if (!result.ok) return result;
@@ -307,13 +311,10 @@ export async function compact(
       model,
       preparation.settings.reserveTokens,
       {
+        ...sharedOptions,
         prompt: TURN_PREFIX_PROMPT,
         errorLabel: "Turn prefix summarization",
         outputRatio: 0.5,
-        ...(thinkingLevel ? { thinkingLevel } : {}),
-        ...(retry ? { retry } : {}),
-        ...(callbacks ? { callbacks } : {}),
-        ...(signal ? { signal } : {}),
       },
       models,
     );
@@ -325,14 +326,7 @@ export async function compact(
       preparation.messagesToSummarize,
       model,
       preparation.settings.reserveTokens,
-      {
-        ...(preparation.previousSummary ? { previousSummary: preparation.previousSummary } : {}),
-        ...(customInstructions ? { customInstructions } : {}),
-        ...(thinkingLevel ? { thinkingLevel } : {}),
-        ...(retry ? { retry } : {}),
-        ...(callbacks ? { callbacks } : {}),
-        ...(signal ? { signal } : {}),
-      },
+      historyOptions,
       models,
     );
     if (!result.ok) return result;

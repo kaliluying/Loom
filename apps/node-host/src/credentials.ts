@@ -10,9 +10,12 @@ import { readNumberField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
 import {
   NodeSecretStore,
-  PROVIDER_SECRET_CLEANUP_NS,
   secretRefForCredential,
 } from "./secrets.js";
+import {
+  forgetProviderSecretCleanup,
+  isProviderSecretCleanupPending,
+} from "./provider-secrets.js";
 import { ensureActiveSession } from "./sessions.js";
 import {
   readNumber,
@@ -49,16 +52,6 @@ export type ProtoResolveCredentialResponse = {
 type ResolveOutcome =
   | { ok: true; response: ProtoResolveCredentialResponse }
   | { ok: false; error: Error };
-
-function isProviderSecretCleanupPending(store: NodeHostStore, secretRef: string): boolean {
-  return (
-    store.queryOne(
-      "SELECT 1 FROM kv WHERE ns = ? AND key = ?",
-      PROVIDER_SECRET_CLEANUP_NS,
-      secretRef,
-    ) !== null
-  );
-}
 
 function rowToProtoCredential(secretStore: NodeSecretStore, row: DbRow): ProtoCredentialRecord {
   const secretRef = readString(row, "secret_ref");
@@ -102,11 +95,7 @@ export function setSecret(
   const pending = isProviderSecretCleanupPending(store, input.secretRef);
   secretStore.set(input.secretRef, input.value, pending);
   if (pending) {
-    store.withImmediateTransaction(() => {
-      store.db
-        .prepare("DELETE FROM kv WHERE ns = ? AND key = ?")
-        .run(PROVIDER_SECRET_CLEANUP_NS, input.secretRef);
-    });
+    store.withImmediateTransaction(() => forgetProviderSecretCleanup(store, input.secretRef));
   }
   return { ok: true, has: true, value: "" };
 }

@@ -119,7 +119,8 @@
   white-space: nowrap;
 }
 
-.project-create-dialog-name-field {
+.project-create-dialog-name-field,
+.project-create-dialog-url-field {
   min-width: 0;
   min-height: 32px;
   padding: 6px 12px;
@@ -128,7 +129,8 @@
   line-height: var(--leading-normal);
 }
 
-.project-create-dialog-name-field::placeholder {
+.project-create-dialog-name-field::placeholder,
+.project-create-dialog-url-field::placeholder {
   color: var(--ds-text-muted);
 }
 
@@ -185,19 +187,6 @@
 .project-create-dialog-location:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 22%, transparent);
-}
-
-.project-create-dialog-url-field {
-  min-width: 0;
-  min-height: 32px;
-  padding: 6px 12px;
-  font-size: var(--text-base);
-  font-weight: var(--font-weight-normal);
-  line-height: var(--leading-normal);
-}
-
-.project-create-dialog-url-field::placeholder {
-  color: var(--ds-text-muted);
 }
 
 .project-create-dialog-location {
@@ -312,10 +301,7 @@
   transition: background var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.project-create-folder-row:hover {
-  background: var(--ds-tile-hover);
-}
-
+.project-create-folder-row:hover,
 .project-create-folder-row.is-primary {
   background: var(--ds-tile-hover);
 }
@@ -378,7 +364,8 @@
   color: var(--ds-text-secondary);
 }
 
-.project-create-folder-remove {
+.project-create-folder-remove,
+.project-create-folder-primary {
   display: inline-flex;
   width: 28px;
   height: 28px;
@@ -395,21 +382,6 @@
 .project-create-folder-remove:hover:not(:disabled) {
   background: color-mix(in oklab, var(--ds-error) 13%, transparent);
   color: var(--ds-error);
-}
-
-/* Promotes one member folder to the group's primary root. */
-.project-create-folder-primary {
-  display: inline-flex;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  color: var(--ds-text-muted);
-  transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
-    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .project-create-folder-primary:hover:not(:disabled) {

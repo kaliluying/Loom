@@ -307,12 +307,41 @@ export function findSkill(id: string, level: string | undefined, projectPath: st
   return null;
 }
 
-function parseList(value: string | undefined): string[] {
-  if (!value) return [];
-  const trimmed = value.trim();
-  if (trimmed.toLowerCase() === "inherit") return ["inherit"];
-  const contents = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1) : trimmed;
-  return contents.split(",").map((item) => item.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
+function normalizeSubagentTools(declaredTools: readonly string[]): string[] {
+  const candidates = declaredTools.length ? declaredTools : ["Read", "Glob", "Grep"];
+  return [
+    ...new Set(
+      candidates
+        .map((tool) =>
+          tool.toLowerCase() === "inherit"
+            ? "inherit"
+            : CAPABILITY_TOOLS.find((known) => known.toLowerCase() === tool.toLowerCase()) ?? "",
+        )
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function writeCapabilityState(kind: string, values: Record<string, unknown>): void {
+  const statePath = capabilityStatePath(kind);
+  const safePath = safeTarget(dirname(statePath), statePath, true);
+  const orderedValues = Object.fromEntries(
+    Object.entries(values).sort(([left], [right]) => left.localeCompare(right)),
+  );
+  writeFileAtomicNoFollow(safePath, JSON.stringify({ values: orderedValues }));
+}
+
+function rollbackCapabilityMutation(
+  error: unknown,
+  statePath: string,
+  stateSnapshot: Buffer | null,
+  undoFiles: () => void,
+  message: string,
+): never {
+  const rollbackErrors: unknown[] = [];
+  try { undoFiles(); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+  try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
+  return rollbackOrThrow(error, rollbackErrors, message);
 }
 
 export function listAgents(): Record<string, unknown>[] {
@@ -333,15 +362,15 @@ export function listAgents(): Record<string, unknown>[] {
     if (!body.trim()) continue;
     const id = slug(front.get("name") || basename(path, ".md"), 40);
     const description = front.get("description")?.trim().slice(0, MAX_DESCRIPTION_CHARS) ?? "";
-    const declaredTools = parseList(front.get("tools"));
-    const tools = [...new Set((declaredTools.length ? declaredTools : ["Read", "Glob", "Grep"]).map((tool) => tool.toLowerCase() === "inherit" ? "inherit" : CAPABILITY_TOOLS.find((known) => known.toLowerCase() === tool.toLowerCase()) ?? "").filter(Boolean))];
+    const tools = normalizeSubagentTools(parseCapabilityList(front.get("tools"), "subagent.tools"));
     if (!id || !description || !tools.length) continue;
     const updatedAt = isoTimestamp(path);
     records.push({
       id, name: id, level: "global", description,
       enabled: capabilityEnabled("subagents", "global", id, null),
       scope: capabilityScope("subagents", "global", id, null), tools,
-      model: front.get("model") || null, fallbackModels: parseList(front.get("fallbackmodels")),
+      model: front.get("model") || null,
+      fallbackModels: parseCapabilityList(front.get("fallbackmodels"), "subagent.fallbackModels"),
       thinkingLevel: front.get("thinkinglevel")?.toLowerCase() || null,
       maxTokens: /^\d+$/.test(front.get("maxtokens") || "") && Number(front.get("maxtokens")) > 0 ? Number(front.get("maxtokens")) : null,
       path, sizeBytes: bytes.length, createdAt: updatedAt, updatedAt,
@@ -351,26 +380,20 @@ export function listAgents(): Record<string, unknown>[] {
 }
 
 export function setCapabilityEnabled(kind: string, level: string, id: string, enabled: boolean, projectPath: string | null): void {
-  const statePath = capabilityStatePath(kind);
   const values = readCapabilityState(kind);
   const key = canonicalJsonStringify({ id, kind, level, project_path: projectPath });
   if (enabled) delete values[key];
   else values[key] = false;
-  const stateRoot = dirname(statePath);
-  const safePath = safeTarget(stateRoot, statePath, true);
-  const orderedValues = Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right)));
-  writeFileAtomicNoFollow(safePath, JSON.stringify({ values: orderedValues }));
+  writeCapabilityState(kind, values);
 }
 
 function renameCapabilityState(kind: string, level: string, oldId: string, newId: string, enabled: boolean | undefined, projectPath: string | null): void {
-  const statePath = capabilityStatePath(kind);
   const values = readCapabilityState(kind);
   for (const key of Object.keys(values)) {
     try {
       const parsed: unknown = JSON.parse(key);
       if (isPlainRecord(parsed) && parsed.kind === kind && parsed.level === level && parsed.id === oldId) {
-        const next = { ...parsed, id: newId };
-        values[canonicalJsonStringify(next)] = values[key];
+        values[canonicalJsonStringify({ ...parsed, id: newId })] = values[key];
         delete values[key];
       }
     } catch {
@@ -383,13 +406,10 @@ function renameCapabilityState(kind: string, level: string, oldId: string, newId
     if (enabled) delete values[key];
     else values[key] = false;
   }
-  const stateRoot = dirname(statePath);
-  const safePath = safeTarget(stateRoot, statePath, true);
-  writeFileAtomicNoFollow(safePath, JSON.stringify({ values: Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right))) }));
+  writeCapabilityState(kind, values);
 }
 
 function moveCapabilityState(kind: string, oldLevel: string, oldId: string, newLevel: string, newId: string, enabled: boolean, projectPath: string | null): void {
-  const statePath = capabilityStatePath(kind);
   const values = readCapabilityState(kind);
   for (const key of Object.keys(values)) {
     try {
@@ -407,9 +427,7 @@ function moveCapabilityState(kind: string, oldLevel: string, oldId: string, newL
   });
   if (enabled) delete values[destinationKey];
   else values[destinationKey] = false;
-  const stateRoot = dirname(statePath);
-  const safePath = safeTarget(stateRoot, statePath, true);
-  writeFileAtomicNoFollow(safePath, JSON.stringify({ values: Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right))) }));
+  writeCapabilityState(kind, values);
 }
 
 export function setBuiltinEnabled(kind: string, id: string, enabled: boolean): { id: string; enabled: boolean } {
@@ -483,18 +501,12 @@ export function importSkill(params: unknown): { skill: SkillRecord | null } {
   if (payload.enabled === false) {
     try { setCapabilityEnabled("skills", level, id, false, level === "project" ? projectPath : projectPath || null); }
     catch (error) {
-      const rollbackErrors: unknown[] = [];
-      try { rmSync(safePath, { recursive: true, force: true }); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-      try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-      return rollbackOrThrow(error, rollbackErrors, "Skill import failed and rollback was incomplete");
+      return rollbackCapabilityMutation(error, statePath, stateSnapshot, () => rmSync(safePath, { recursive: true, force: true }), "Skill import failed and rollback was incomplete");
     }
   }
   const skill = findSkill(id, level, projectPath);
   if (!skill) {
-    const rollbackErrors: unknown[] = [];
-    try { rmSync(safePath, { recursive: true, force: true }); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    return rollbackOrThrow(new InvalidArgumentError("SKILL_INVALID: imported skill was not found"), rollbackErrors, "Skill import failed and rollback was incomplete");
+    return rollbackCapabilityMutation(new InvalidArgumentError("SKILL_INVALID: imported skill was not found"), statePath, stateSnapshot, () => rmSync(safePath, { recursive: true, force: true }), "Skill import failed and rollback was incomplete");
   }
   return { skill };
 }
@@ -586,17 +598,14 @@ export function transferSkill(params: unknown): { skill: SkillRecord | null } {
     if (copiedAcrossDevices) rmSync(sourcePath, { recursive: true });
     return { skill };
   } catch (error) {
-    const rollbackErrors: unknown[] = [];
-    try {
+    return rollbackCapabilityMutation(error, statePath, stateSnapshot, () => {
       if (copiedAcrossDevices) {
         if (lstatOrMissing(target)) rmSync(target, { recursive: true, force: true });
       } else if (moved && lstatOrMissing(target)) {
         renameSync(target, sourcePath);
         writeFileAtomicNoFollow(documentPath, oldBytes);
       }
-    } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    return rollbackOrThrow(error, rollbackErrors, "Skill transfer failed and rollback was incomplete");
+    }, "Skill transfer failed and rollback was incomplete");
   }
 }
 
@@ -652,10 +661,9 @@ export function createOrUpdateSkill(method: string, params: unknown): { skill: S
       if (!skill) throw new InvalidArgumentError("SKILL_INVALID: created skill was not found");
       return { skill };
     } catch (error) {
-      const rollbackErrors: unknown[] = [];
-      if (written) { try { rmSync(targetPath, { recursive: true, force: true }); } catch (rollbackError) { rollbackErrors.push(rollbackError); } }
-      try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-      return rollbackOrThrow(error, rollbackErrors, "Skill create failed and rollback was incomplete");
+      return rollbackCapabilityMutation(error, statePath, stateSnapshot, () => {
+        if (written) rmSync(targetPath, { recursive: true, force: true });
+      }, "Skill create failed and rollback was incomplete");
     }
   }
 
@@ -678,12 +686,7 @@ export function createOrUpdateSkill(method: string, params: unknown): { skill: S
     if (!skill) throw new InvalidArgumentError("SKILL_INVALID: updated skill was not found");
     return { skill };
   } catch (error) {
-    const rollbackErrors: unknown[] = [];
-    try {
-      writeFileAtomicNoFollow(sourceDocument, oldBytes);
-    } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    return rollbackOrThrow(error, rollbackErrors, "Skill update failed and rollback was incomplete");
+    return rollbackCapabilityMutation(error, statePath, stateSnapshot, () => writeFileAtomicNoFollow(sourceDocument, oldBytes), "Skill update failed and rollback was incomplete");
   }
 }
 
@@ -714,12 +717,11 @@ export function createOrUpdateAgent(method: string, params: unknown): { subagent
   if (payload.enabled !== undefined && typeof payload.enabled !== "boolean") throw new InvalidArgumentError("subagent.enabled must be a boolean");
   if (!description) throw new InvalidArgumentError("SUBAGENT_INVALID: name and description are required");
   const toolsValue = payload.tools === undefined ? current?.tools : payload.tools;
-  const selectedTools = toolsValue === undefined || toolsValue === null || (Array.isArray(toolsValue) && toolsValue.length === 0)
-    ? ["Read", "Glob", "Grep"]
-    : parseCapabilityList(toolsValue, "subagent.tools");
-  const tools = [...new Set(selectedTools
-    .map((tool) => tool.toLowerCase() === "inherit" ? "inherit" : CAPABILITY_TOOLS.find((known) => known.toLowerCase() === tool.toLowerCase()) ?? "")
-    .filter(Boolean))];
+  const tools = normalizeSubagentTools(
+    toolsValue === undefined || toolsValue === null || (Array.isArray(toolsValue) && toolsValue.length === 0)
+      ? []
+      : parseCapabilityList(toolsValue, "subagent.tools"),
+  );
   if (!tools.length) throw new InvalidArgumentError("SUBAGENT_INVALID: grant at least one known tool");
   const body = stringField(payload.body, "subagent.body", current ? readRegularFileNoFollow(String(current.path), MAX_SUBAGENT_BYTES)?.toString("utf8") ?? "" : "Do the work the task names and report only what the parent needs.");
   const effectiveBody = current && payload.body === undefined ? parseDocument(body).body : body;
@@ -759,11 +761,7 @@ export function createOrUpdateAgent(method: string, params: unknown): { subagent
     writeFileAtomicNoFollow(targetPath, document);
     written = true;
     if (current && oldPath && oldPath !== targetPath) {
-      if (typeof payload.enabled === "boolean") {
-        renameCapabilityState("subagents", "global", lookupId, id, payload.enabled, null);
-      } else {
-        renameCapabilityState("subagents", "global", lookupId, id, undefined, null);
-      }
+      renameCapabilityState("subagents", "global", lookupId, id, typeof payload.enabled === "boolean" ? payload.enabled : undefined, null);
       unlinkSync(oldPath);
     } else if (typeof payload.enabled === "boolean") {
       setCapabilityEnabled("subagents", "global", id, payload.enabled, null);
@@ -773,12 +771,9 @@ export function createOrUpdateAgent(method: string, params: unknown): { subagent
     if (!subagent) throw new InvalidArgumentError("SUBAGENT_INVALID: saved subagent was not found");
     return { subagent };
   } catch (error) {
-    const rollbackErrors: unknown[] = [];
-    try {
+    return rollbackCapabilityMutation(error, statePath, stateSnapshot, () => {
       if (written) rmSync(targetPath, { force: true });
       if (current && oldPath && oldBytes) writeFileAtomicNoFollow(oldPath, oldBytes);
-    } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    try { restoreFile(statePath, stateSnapshot); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
-    return rollbackOrThrow(error, rollbackErrors, "Subagent mutation failed and rollback was incomplete");
+    }, "Subagent mutation failed and rollback was incomplete");
   }
 }
