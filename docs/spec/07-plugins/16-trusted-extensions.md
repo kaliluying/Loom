@@ -532,8 +532,8 @@ runtime, main, and renderer tracks in parallel.
 
 - Upgrading the sidecar kernel upgrades `pi-agent-core`, `pi-ai`, and
   `pi-coding-agent` together at one exact version; the dependency gate verifies
-  the direct pins. Desktop's `pi-ai` and `pi-mcp` development dependencies
-  follow that release.
+  the direct pins. Desktop's `pi-ai` development dependency follows that
+  release.
 - The `VERSION` field on the extension compatibility shim uses the shared
   `TRUSTED_EXTENSION_KERNEL_VERSION` marker, not the package release. Change
   that marker only with an explicit compatibility review and shim contract test.

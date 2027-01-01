@@ -9,8 +9,8 @@ boundaries must keep that split clear as upstream packages evolve.
 ## 2. Current ownership
 
 The sidecar pins `@earendil-works/pi-agent-core`, `pi-ai`, `pi-codemode`, and
-`pi-coding-agent` together at exactly `1.11.0`; Desktop's `pi-ai` and `pi-mcp`
-development dependencies use the same release. Target-release package patches
+`pi-coding-agent` together at exactly `1.11.0`; Desktop's `pi-ai` development
+dependency uses the same release. Target-release package patches
 remain narrow compatibility deltas audited against `patches/` and
 `scripts/check-pi-patches.mjs`. The Codemode QuickJS sandbox execution
 boundary is defined in `docs/adr/codemode-sandbox-execution-boundary.md`.

@@ -5,7 +5,6 @@ packages:
 allowBuilds:
   '@google/genai': true
   electron: true
-  electron-winstaller: true
   esbuild: true
   protobufjs: true
 # pnpm records exact-version exclusions for the current, explicitly requested
@@ -20,10 +19,15 @@ minimumReleaseAgeExclude:
   - '@earendil-works/pi-telemetry@1.11.0'
   - '@earendil-works/pi-tui@1.11.0'
   - '@earendil-works/pi-schema@1.11.0'
-# Advisory fixes for transitives whose parents still resolve the vulnerable
-# version. Drop each one once its parent ships a release that resolves the
-# patched version on its own.
 overrides:
+  # Deduplicate build-tool transitives across same-minor or single-tool lines.
+  '@babel/parser': 7.29.8
+  '@babel/types': 7.29.8
+  'electron-vite>esbuild': ^0.28.1
+  plist: 3.1.1
+  # Advisory fixes for transitives whose parents still resolve the vulnerable
+  # version. Drop each one once its parent ships a release that resolves the
+  # patched version on its own.
   # Tailwind's CSS optimizer in 4.3.3 emits a false warning for the valid
   # Custom Highlight API selector `::highlight()`. The parser fix ships in
   # lightningcss 1.33.0.
@@ -36,13 +40,28 @@ overrides:
   # renderer would load an unpatched sanitizer next to our patched one.
   dompurify@3: '>=3.4.17 <4' # renderer SVG sanitizer, including Mermaid
   fast-uri@3: '>=3.1.8 <4' # GHSA via ajv@8
-  '@xmldom/xmldom@0.8': '>=0.8.15 <0.9' # GHSA via plist in electron-builder
   '@xmldom/xmldom@0.9': '>=0.9.12 <0.10' # GHSA via plist in electron-builder
   http-cache-semantics@4: '>=4.3.0 <5' # GHSA via @electron/get
   js-yaml@4: '>=4.3.2 <5' # CVE-2026-59870 via electron-builder
   source-map-js@1: '>=1.2.2 <2' # GHSA via Vite/PostCSS and Vitest
-  undici@6: '>=6.28.1 <7' # GHSA via node-gyp@12 and pi-ai peer
+  undici@6: '>=6.28.1 <7' # GHSA via node-gyp@12
   undici@7: '>=7.29.1 <8' # GHSA via Electron's @electron/get
+packageExtensions:
+  # openai@7 declares optional peers `undici` and `ws`. Binding the exact
+  # workspace versions onto pi-ai aligns peer resolution across apps/desktop,
+  # packages/agent-runtime, and pi-coding-agent into a single store instance.
+  '@earendil-works/pi-ai':
+    dependencies:
+      undici: 8.12.4
+      ws: 8.21.1
+  # Loom only packages macOS and Linux targets; app-builder-lib loads
+  # electron-builder-squirrel-windows lazily only for the Windows squirrel
+  # target. Marking the peer optional prevents auto-install-peers from pulling
+  # electron-winstaller and postject.
+  app-builder-lib:
+    peerDependenciesMeta:
+      electron-builder-squirrel-windows:
+        optional: true
 # pnpm defaults to `lowest-direct`, which makes a plain `pnpm update` resolve
 # every range to its floor — silently downgrading dependencies instead of
 # refreshing them. Pin the intent: `pnpm update` means "newest within range".

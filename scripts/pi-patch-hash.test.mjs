@@ -118,7 +118,7 @@ function workspace({
     "packages/agent-runtime/package.json",
     JSON.stringify({
       dependencies: Object.fromEntries(
-        [...PATCHED.map((e) => e.name), "@earendil-works/pi-codemode", "@earendil-works/pi-mcp"].map((n) => [n, TARGET]),
+        [...PATCHED.map((e) => e.name), "@earendil-works/pi-codemode"].map((n) => [n, TARGET]),
       ),
     }),
   );
@@ -126,7 +126,7 @@ function workspace({
     dir,
     "apps/desktop/package.json",
     JSON.stringify({
-      devDependencies: { "@earendil-works/pi-ai": TARGET, "@earendil-works/pi-mcp": TARGET },
+      devDependencies: { "@earendil-works/pi-ai": TARGET },
     }),
   );
   write(dir, "pnpm-lock.yaml", snapshotSection(dir, PATCHED.map((entry) => entry.name), lockHash));
@@ -160,7 +160,6 @@ function workspace({
   for (const [scope, name] of [
     ["packages/agent-runtime", "@earendil-works/pi-codemode"],
     ["apps/desktop", "@earendil-works/pi-ai"],
-    ["apps/desktop", "@earendil-works/pi-mcp"],
   ]) {
     write(dir, `${scope}/node_modules/${name}/package.json`, JSON.stringify({ name, version: TARGET }));
   }
