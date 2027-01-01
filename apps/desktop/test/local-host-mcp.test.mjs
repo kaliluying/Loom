@@ -347,3 +347,59 @@ test("LocalHostAgent wires userMcp tools.list, tools.execute, artifact cutoff, a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("LocalHostAgent uses rotated leaseToken for MCP admission after beforeTool wait", async () => {
+  const { LocalHostAgent } = await import("../electron/main/local-host-agent.ts");
+  const sessionId = "mcp-lease-rotate-session";
+  const admission = {
+    turnId: "mcp-lease-rotate-turn",
+    runtimeGeneration: 1,
+    owner: "electron-main",
+    leaseToken: "lease-initial",
+  };
+  const admittedRequests = [];
+  const agent = new LocalHostAgent({
+    client: {
+      admitMcpTool: async (req) => {
+        admittedRequests.push(req);
+        return { admitted: true, serverId: req.serverId, toolName: req.toolName };
+      },
+    },
+    userMcp: {
+      findTool: (name) => (name === "mcp_srv_echo" ? { serverId: "srv", toolName: "echo" } : undefined),
+      hasTool: (name) => name === "mcp_srv_echo",
+      callTool: async () => ({ echoed: true }),
+    },
+    beforeTool: async () => {
+      Object.assign(admission, { leaseToken: "lease-rotated-mcp" });
+      return undefined;
+    },
+  });
+  agent.activeTurns.set(sessionId, {
+    admission,
+    tasks: new Map(),
+    toolAborts: new Map(),
+    abort: new AbortController(),
+    withLease: async (operation) => operation(),
+    fail() {},
+  });
+  const bridge = agent.createHostLink(
+    { sessionId, projectPath: "/workspace" },
+    { projectRoot: "/workspace" },
+    admission,
+  );
+  try {
+    const res = await bridge.call("tools.execute", {
+      sessionId,
+      turnId: admission.turnId,
+      toolCallId: "mcp-lease-rotate-call",
+      toolName: "mcp_srv_echo",
+      args: { message: "hi" },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(admittedRequests.length, 1);
+    assert.equal(admittedRequests[0].leaseToken, "lease-rotated-mcp");
+  } finally {
+    await agent.dispose();
+  }
+});

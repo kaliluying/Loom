@@ -510,9 +510,6 @@
   font-weight: var(--font-weight-medium);
 }
 
-/* A downgraded plugin still works, so the note sits with the detail rather
-   than in the row's error slot. */
-
 .plugins-row-detail > .plugins-cap-chips,
 .plugins-row-detail > .plugins-service-chips,
 .plugins-row-detail > .plugins-perm-chips {

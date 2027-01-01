@@ -1133,8 +1133,6 @@
   line-height: var(--leading-normal);
 }
 
-/* The context-window field says when its number still follows models.dev. */
-
 .provider-chosen-thinking-controls {
   display: flex;
   align-items: center;
@@ -1408,13 +1406,6 @@
 .model-default-trigger {
   white-space: nowrap;
 }
-
-/*
-  Picking a default is a floating menu, not an in-place expansion: the card kept
-  growing with every configured service. The surface portals to document.body as
-  a fixed layer because `.settings-panel` clips its overflow, and it bounds its
-  own height so a long service list scrolls instead of running off-screen.
-*/
 
 .model-default-menu {
   position: fixed;

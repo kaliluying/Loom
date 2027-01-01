@@ -291,9 +291,6 @@
   margin: 0;
 }
 
-/* The renderer owns this sandboxed iframe. It stays in normal Settings flow,
-   so it cannot cover the titlebar, native controls, rail, or resize edges. */
-
 .settings-section-title {
   display: flex;
   align-items: center;
@@ -2350,11 +2347,6 @@
   width: 100%;
 }
 
-/*
-  Plaintext opt-in for endpoints the user typed themselves: the checkbox sits in
-  the row's control column, and the risk copy arrives only while it is on.
-*/
-
 /* Agent extension state inside a plugin row (spec 16 §11). */
 .plugins-agent-extension {
   display: flex;
@@ -2368,8 +2360,6 @@
   color: var(--ds-text-muted);
   word-break: break-all;
 }
-
-/* Trusted extensions (spec 16 §11): the trust notice and per-row diagnostics. */
 
 .agent-extension-diagnostics {
   margin: 6px 0 0;

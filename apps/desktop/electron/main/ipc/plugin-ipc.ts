@@ -47,8 +47,9 @@ export function registerPluginIpc({
   });
 
   const requireHost = (): HostProcess => {
-    if (!host) throw new Error("host unavailable");
-    return host;
+    const current = getHost();
+    if (!current) throw new Error("host unavailable");
+    return current;
   };
 
   const drainPluginToasts = (): void => {
@@ -66,12 +67,12 @@ export function registerPluginIpc({
     dialogOptions: Electron.OpenDialogOptions,
     method: "plugins.installFromPath" | "plugins.installFromPackage",
   ) => {
-    const currentHost = requireHost();
+    requireHost();
     const result = await dialog.showOpenDialog(dialogOptions);
     if (result.canceled || !result.filePaths[0]) {
       return { canceled: true };
     }
-    const installed = await currentHost.call<{ result?: { plugin?: PluginSummary } }>(method, {
+    const installed = await requireHost().call<{ result?: { plugin?: PluginSummary } }>(method, {
       path: result.filePaths[0],
       enable: true,
     });
@@ -400,26 +401,26 @@ export function registerPluginIpc({
   });
 
   handle(IPC.invoke.pluginDisable, async (id: string) => {
-    const currentHost = requireHost();
+    requireHost();
     pluginViews.closePlugin(id);
     if (id === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin disabled", { pluginId: id });
-    const res = await currentHost.call("plugins.disable", { id });
+    const res = await requireHost().call("plugins.disable", { id });
     sendToRenderer(IPC.event.pluginChanged, { reason: "disable", pluginId: id });
     return res;
   });
 
   handle(IPC.invoke.pluginUninstall, async (id: string) => {
-    const currentHost = requireHost();
+    requireHost();
     pluginViews.closePlugin(id);
     await plugins.unload(id);
     plugins.purgePluginData?.(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
-    const res = await currentHost.call("plugins.uninstall", { id });
+    const res = await requireHost().call("plugins.uninstall", { id });
     // ADR 0259: the rows follow the declaration, so an uninstalled plugin takes
     // its provider rows and their credentials with it.
-    await currentHost
+    await requireHost()
       .call("providers.syncPluginProviders", {
         pluginId: id,
         enabled: false,

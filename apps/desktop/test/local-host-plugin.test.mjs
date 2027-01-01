@@ -360,3 +360,65 @@ test("Local Host desktop RPC owns the local plugin registry lifecycle", async ()
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("LocalHostAgent uses rotated leaseToken for Plugin admission after beforeTool wait", async () => {
+  const { LocalHostAgent } = await import("../electron/main/local-host-agent.ts");
+  const sessionId = "plugin-lease-rotate-session";
+  const admission = {
+    turnId: "plugin-lease-rotate-turn",
+    runtimeGeneration: 1,
+    owner: "electron-main",
+    leaseToken: "lease-initial",
+  };
+  const admittedRequests = [];
+  const agent = new LocalHostAgent({
+    client: {
+      admitPluginTool: async (req) => {
+        admittedRequests.push(req);
+        return { admitted: true, pluginId: req.pluginId, toolName: req.toolName };
+      },
+    },
+    pluginRuntime: {
+      getTools: () => [
+        {
+          fullName: "plugin_custom-plugin_analyze",
+          pluginId: "custom-plugin",
+          name: "analyze",
+          description: "Analyze tool",
+          execute: async () => ({ ok: true }),
+        },
+      ],
+    },
+    beforeTool: async () => {
+      Object.assign(admission, { leaseToken: "lease-rotated-plugin" });
+      return undefined;
+    },
+  });
+  agent.activeTurns.set(sessionId, {
+    admission,
+    tasks: new Map(),
+    toolAborts: new Map(),
+    abort: new AbortController(),
+    withLease: async (operation) => operation(),
+    fail() {},
+  });
+  const bridge = agent.createHostLink(
+    { sessionId, projectPath: "/workspace" },
+    { projectRoot: "/workspace" },
+    admission,
+  );
+  try {
+    const res = await bridge.call("tools.execute", {
+      sessionId,
+      turnId: admission.turnId,
+      toolCallId: "plugin-lease-rotate-call",
+      toolName: "plugin_custom-plugin_analyze",
+      args: { query: "test" },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(admittedRequests.length, 1);
+    assert.equal(admittedRequests[0].leaseToken, "lease-rotated-plugin");
+  } finally {
+    await agent.dispose();
+  }
+});

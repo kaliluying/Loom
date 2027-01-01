@@ -168,8 +168,9 @@ export function registerWorkspaceIpc({
   };
 
   const requireHost = (): HostProcess => {
-    if (!host) throw new Error("host unavailable");
-    return host;
+    const current = getHost();
+    if (!current) throw new Error("host unavailable");
+    return current;
   };
   const errorWithCode = (message: string, errorCode: string) =>
     Object.assign(new Error(message), { errorCode });
@@ -344,11 +345,12 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupMemorySave,
     (input: { groupId?: unknown; entries?: unknown } = {}) => {
+      const groupHost = requireProjectGroupHost();
       const groupId = trimmedString(input.groupId);
       if (!groupId || !Array.isArray(input.entries)) {
         throw new Error("project group id and entries required");
       }
-      return requireProjectGroupHost().call("project.group.memory.set", {
+      return groupHost.call("project.group.memory.set", {
         groupId,
         entries: input.entries,
       });
@@ -390,14 +392,14 @@ export function registerWorkspaceIpc({
     return { ok: true, path: projectPath };
   });
   handle(IPC.invoke.projectOpen, async () => {
-    const currentHost = requireHost();
+    requireHost();
     const result = await openProjectPicker({
       properties: ["openDirectory", "createDirectory"],
     });
     if (!result || result.canceled || !result.filePaths[0]) {
       return { workspace: null, canceled: true };
     }
-    const res = (await currentHost.call("workspace.set", {
+    const res = (await requireHost().call("workspace.set", {
       path: result.filePaths[0],
     })) as { workspace: { path: string; name: string } | null };
     setCurrentWorkspacePath(res.workspace?.path ?? result.filePaths[0]);

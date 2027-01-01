@@ -256,8 +256,6 @@
   color: var(--ds-text-muted);
 }
 
-/* Menu groups are separated by a breath of space, not a rule (D297). */
-
 .composer-model-thinking-menu .composer-model-search {
   margin: 3px 3px 5px;
 }

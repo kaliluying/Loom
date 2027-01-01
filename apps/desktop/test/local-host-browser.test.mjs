@@ -71,6 +71,60 @@ test("LocalHostAgent relays admitted local Browser targets and preserves HTTP qu
   }
 });
 
+test("LocalHostAgent uses rotated leaseToken for Browser admission after beforeTool wait", async () => {
+  const sessionId = "browser-lease-rotate-session";
+  const admission = {
+    turnId: "browser-lease-rotate-turn",
+    runtimeGeneration: 1,
+    owner: "electron-main",
+    leaseToken: "lease-initial",
+  };
+  const admittedRequests = [];
+  const agent = new LocalHostAgent({
+    client: {
+      admitBrowserAction: async (req) => {
+        admittedRequests.push(req);
+        return { admitted: true, action: req.action, target: req.url ?? "", requiredCapability: "browser.read" };
+      },
+    },
+    browserHost: {
+      snapshot: async () => ({ tree: "root", url: "https://example.test", title: "Example" }),
+    },
+    beforeTool: async () => {
+      // Simulate scheduleRenewal rotating admission.leaseToken while waiting for approval.
+      Object.assign(admission, { leaseToken: "lease-rotated-browser" });
+      return undefined;
+    },
+  });
+  agent.activeTurns.set(sessionId, {
+    admission,
+    tasks: new Map(),
+    toolAborts: new Map(),
+    abort: new AbortController(),
+    withLease: async (operation) => operation(),
+    fail() {},
+  });
+  const bridge = agent.createHostLink(
+    { sessionId, projectPath: "/workspace" },
+    { projectRoot: "/workspace" },
+    admission,
+  );
+  try {
+    const res = await bridge.call("tools.execute", {
+      sessionId,
+      turnId: admission.turnId,
+      toolCallId: "browser-lease-rotate-call",
+      toolName: "Browser",
+      args: { action: "snapshot" },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(admittedRequests.length, 1);
+    assert.equal(admittedRequests[0].leaseToken, "lease-rotated-browser");
+  } finally {
+    await agent.dispose();
+  }
+});
+
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const nodeBin = process.execPath;
 const protoPath = join(repoRoot, "packages/host-protocol/proto/agent_host/v1/host.proto");

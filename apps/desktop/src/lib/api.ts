@@ -330,6 +330,9 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
   ) {
     invalidParam("thinkingDisplayMode is invalid");
   }
+  if (has("showThinking") && typeof value.showThinking !== "boolean") {
+    invalidParam("showThinking is invalid");
+  }
   if (has("transcriptDisplayMode") && !isTranscriptDisplayModeValue(value.transcriptDisplayMode)) {
     invalidParam("transcriptDisplayMode is invalid");
   }
@@ -357,6 +360,9 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
       invalidParam("chatContentMaxWidth is invalid");
     }
   }
+  if (has("infiniteProviderRetry") && typeof value.infiniteProviderRetry !== "boolean") {
+    invalidParam("infiniteProviderRetry is invalid");
+  }
   if (has("cacheWarmingMode") && !isCacheWarmingMode(value.cacheWarmingMode)) {
     invalidParam("cacheWarmingMode is invalid");
   }
@@ -364,9 +370,9 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
     invalidParam("cacheRetention is invalid");
   }
   for (const key of [
-    "showThinking", "infiniteProviderRetry", "showCacheDiagnostics", "smoothStreaming",
-    "inlineVisualizations", "sidebarRunningIndicators", "sidebarRunningBadge",
-    "sidebarRunningRail", "sidebarSessionTime", "macosWindowTranslucency", "keepCommandsExpanded",
+    "showCacheDiagnostics", "smoothStreaming", "inlineVisualizations",
+    "sidebarRunningIndicators", "sidebarRunningBadge", "sidebarRunningRail",
+    "sidebarSessionTime", "macosWindowTranslucency", "keepCommandsExpanded",
   ] as const) {
     if (has(key) && typeof value[key] !== "boolean") {
       invalidParam(`${key} is invalid`);

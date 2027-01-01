@@ -663,7 +663,7 @@ export class LocalHostAgent {
             }
           };
 
-          const admissionContext = {
+          const currentAdmissionContext = () => ({
             sessionId: input.sessionId,
             turnId: active.admission.turnId,
             runtimeGeneration: active.admission.runtimeGeneration,
@@ -672,7 +672,7 @@ export class LocalHostAgent {
             principal: "agent-runtime",
             idempotencyKey: toolCallId,
             toolCallId,
-          };
+          });
 
           const formatJsonToolResult = async (res: unknown, signal: AbortSignal) => {
             const jsonStr = typeof res === "string" ? res : JSON.stringify(res);
@@ -720,7 +720,7 @@ export class LocalHostAgent {
                   path: typeof browserArgs.path === "string" ? browserArgs.path.trim() || undefined : undefined,
                 };
                 const admitted = await active.withLease(() =>
-                  this.options.client.admitBrowserAction({ ...admissionContext, action, ...target }, signal),
+                  this.options.client.admitBrowserAction({ ...currentAdmissionContext(), action, ...target }, signal),
                 );
                 const browserHost = this.options.browserHost;
                 switch (action) {
@@ -777,7 +777,7 @@ export class LocalHostAgent {
                 }
                 await active.withLease(() =>
                   this.options.client.admitPluginTool(
-                    { ...admissionContext, pluginId: registered.pluginId, toolName: registered.name, argumentsJson: JSON.stringify(args) },
+                    { ...currentAdmissionContext(), pluginId: registered.pluginId, toolName: registered.name, argumentsJson: JSON.stringify(args) },
                     signal,
                   ),
                 );
@@ -807,7 +807,7 @@ export class LocalHostAgent {
                 const mcpTool = found?.toolName ?? toolName.slice(4).split("_").slice(1).join("_");
                 await active.withLease(() =>
                   this.options.client.admitMcpTool(
-                    { ...admissionContext, serverId, toolName: mcpTool, argumentsJson: JSON.stringify(args) },
+                    { ...currentAdmissionContext(), serverId, toolName: mcpTool, argumentsJson: JSON.stringify(args) },
                     signal,
                   ),
                 );

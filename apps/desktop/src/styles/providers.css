@@ -124,8 +124,6 @@
   white-space: nowrap;
 }
 
-/* The open card lifts off the tray instead of drawing a frame (D297). */
-
 .provider-model-card-head {
   display: flex;
   align-items: center;
