@@ -10,26 +10,11 @@
 
 /* ---------------------------------------------------------------- section */
 
-.ext-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
 .ext-section-head {
   display: flex;
   align-items: flex-end;
   gap: 16px;
   flex-wrap: wrap;
-}
-
-.ext-section-copy {
-  display: flex;
-  flex: 1 1 320px;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
 }
 
 .ext-section-title {
@@ -38,30 +23,6 @@
   font-size: var(--text-lg);
   font-weight: var(--font-weight-medium-plus);
   letter-spacing: var(--tracking-tight);
-}
-
-.ext-section-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-
-.ext-inline-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--ds-error) 10%, transparent);
-  padding: 9px 12px;
-  color: var(--ds-error);
-  font-size: var(--text-sm-plus);
-  line-height: var(--leading-body);
-}
-
-.ext-inline-error > svg {
-  margin-top: 1px;
-  flex: 0 0 auto;
 }
 
 /* Empty states reuse the plugin page's proportions so the tabs feel like one page. */
@@ -74,18 +35,6 @@
   text-align: center;
 }
 
-.ext-empty-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  margin-bottom: 6px;
-  border-radius: var(--radius-full);
-  background: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
-  color: var(--ds-text-secondary);
-}
-
 .ext-empty-title {
   margin: 0;
   color: var(--ds-text-primary);
@@ -93,32 +42,10 @@
   font-weight: var(--font-weight-medium-plus);
 }
 
-.ext-empty-body {
-  margin: 0;
-  max-width: 48ch;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-md);
-  line-height: var(--leading-body);
-}
-
-.ext-empty-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-
 /* -------------------------------------------------------------------- rows */
 
 /* D297: rows are tiles with a gap between them; nothing is ruled off, and
    nothing clips, so row menus overhang freely. */
-.ext-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 0;
-  overflow: visible;
-}
 
 .ext-row {
   display: flex;
@@ -175,82 +102,12 @@
   color: var(--ds-text-muted);
 }
 
-.ext-row-copy {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .ext-row-title {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
-}
-
-.ext-row-name {
-  color: var(--ds-text-primary);
-  font-size: var(--text-md-plus);
-  font-weight: var(--font-weight-medium-plus);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ext-row.is-off .ext-row-copy {
-  opacity: 0.5;
-}
-
-.ext-row-id,
-.ext-row-cmd {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs-plus);
-  color: var(--ds-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.ext-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  min-width: 0;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs-plus);
-}
-
-.ext-row-desc {
-  margin: 0;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-sm-plus);
-  line-height: var(--leading-body);
-}
-
-.ext-row-desc.is-muted {
-  color: var(--ds-text-faint);
-  font-style: italic;
-}
-
-.ext-row-error {
-  margin: 0;
-  color: var(--ds-error);
-  font-size: var(--text-sm);
-  line-height: var(--leading-body);
-  word-break: break-word;
-}
-
-.ext-row-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-  padding-top: 2px;
 }
 
 /* Keep row actions visible so available operations are discoverable at rest. */
@@ -260,58 +117,6 @@
   gap: 2px;
   flex: 0 0 auto;
   opacity: 1;
-}
-
-.ext-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: 0 0 auto;
-  border-radius: var(--radius-full);
-  background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
-  color: var(--ds-text-secondary);
-  font-size: var(--text-3xs);
-  font-weight: var(--font-weight-medium);
-  padding: 1px 7px;
-  line-height: var(--leading-normal);
-}
-
-.ext-state-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  border-radius: var(--radius-full);
-  padding: 1px 7px;
-  font-size: var(--text-3xs);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--leading-normal);
-  background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
-  color: var(--ds-text-secondary);
-}
-
-.ext-state-tag.is-ready {
-  background: color-mix(in oklab, var(--ds-success) 15%, transparent);
-  color: var(--ds-success);
-}
-
-.ext-state-tag.is-connecting,
-.ext-state-tag.is-warn {
-  background: color-mix(in oklab, var(--ds-warning) 15%, transparent);
-  color: var(--ds-warning);
-}
-
-.ext-state-tag.is-failed {
-  background: color-mix(in oklab, var(--ds-error) 15%, transparent);
-  color: var(--ds-error);
-}
-
-.ext-tool-chips {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-  min-width: 0;
 }
 
 .ext-tool-chip {
@@ -453,7 +258,6 @@
   line-height: var(--leading-body);
 }
 
-
 /* --------------------------------------------------------- scope control */
 
 .scope-control {
@@ -559,7 +363,6 @@
   opacity: 0.5;
   cursor: default;
 }
-
 
 .scope-compact-menu {
   position: fixed;
@@ -1190,13 +993,6 @@
   gap: 10px;
 }
 
-.ext-field-hint {
-  margin: -2px 0 2px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs-plus);
-  line-height: var(--leading-body);
-}
-
 .ext-field-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1352,101 +1148,6 @@
 
 /* ------------------------------------------------------------ paste import */
 
-.ext-import-box {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--leading-body);
-  resize: vertical;
-}
-
-.ext-import-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--ds-error) 10%, transparent);
-  padding: 8px 11px;
-  color: var(--ds-error);
-  font-size: var(--text-sm);
-  line-height: var(--leading-body);
-}
-
-.ext-import-error > svg {
-  margin-top: 1px;
-  flex: 0 0 auto;
-}
-
-.ext-import-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-radius: var(--radius-md);
-  background: var(--ds-tile);
-  padding: 8px;
-}
-
-.ext-import-count {
-  padding: 0 4px 4px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wide);
-}
-
-.ext-import-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius-2xs);
-  padding: 5px 6px;
-  min-width: 0;
-}
-
-.ext-import-row:hover {
-  background: var(--ds-bg-hover);
-}
-
-.ext-import-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ds-text-faint);
-  flex: 0 0 auto;
-}
-
-.ext-import-row.is-skipped .ext-import-icon {
-  color: var(--ds-warning);
-}
-
-.ext-import-name {
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm-plus);
-  font-weight: var(--font-weight-medium);
-  flex: 0 0 auto;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ext-import-row.is-skipped .ext-import-name {
-  color: var(--ds-text-muted);
-  text-decoration: line-through;
-}
-
-.ext-import-detail {
-  flex: 1;
-  min-width: 0;
-  color: var(--ds-text-faint);
-  font-family: var(--font-mono);
-  font-size: var(--text-3xs);
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ------------------------------------------------------- key/value editor */
 
 .kv-rows {
@@ -1521,12 +1222,6 @@
 @media (max-width: 720px) {
   .ext-row {
     flex-wrap: wrap;
-  }
-
-  .ext-row-controls {
-    width: 100%;
-    justify-content: space-between;
-    padding-left: 42px;
   }
 
   .ext-field-pair,

@@ -1134,11 +1134,6 @@
 }
 
 /* The context-window field says when its number still follows models.dev. */
-.provider-chosen-limit-hint {
-  color: var(--ds-text-faint);
-  font-size: var(--text-3xs);
-  line-height: var(--leading-normal);
-}
 
 .provider-chosen-thinking-controls {
   display: flex;
@@ -1268,7 +1263,6 @@
 .provider-chosen-delegation-help:hover {
   color: var(--ds-text-secondary);
 }
-
 
 .provider-custom-model {
   flex: none;
@@ -1415,26 +1409,12 @@
   white-space: nowrap;
 }
 
-.model-default-trigger-chevron {
-  flex: 0 0 auto;
-  color: var(--ds-text-muted);
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.model-default-trigger[aria-expanded="true"] .model-default-trigger-chevron {
-  transform: rotate(180deg);
-}
-
 /*
   Picking a default is a floating menu, not an in-place expansion: the card kept
   growing with every configured service. The surface portals to document.body as
   a fixed layer because `.settings-panel` clips its overflow, and it bounds its
   own height so a long service list scrolls instead of running off-screen.
 */
-.model-default-anchor {
-  position: relative;
-  flex: none;
-}
 
 .model-default-menu {
   position: fixed;
@@ -1484,43 +1464,11 @@
   box-shadow: none;
 }
 
-.model-default-results {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding-top: 2px;
-}
-
-.model-default-results-meta {
-  padding: 3px 8px 6px;
-  color: var(--ds-text-faint);
-  font-size: var(--text-3xs);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
-}
-
-.model-default-no-results {
-  padding: 24px 12px;
-  color: var(--ds-text-faint);
-  font-size: var(--text-sm);
-  text-align: center;
-}
-
 /* Revealed only once measured: an unplaced menu would flash at the origin. */
 .model-default-menu.is-open {
   opacity: 1;
   pointer-events: auto;
   visibility: visible;
-}
-
-.model-default-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .model-default-option {
@@ -1551,41 +1499,6 @@
 .model-default-option:focus-visible {
   outline: 2px solid var(--ds-accent-soft);
   outline-offset: 1px;
-}
-
-.model-default-option-check {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  width: 18px;
-  height: 18px;
-  color: var(--ds-accent);
-}
-
-.model-default-provider-group {
-  padding: 6px 7px 2px;
-  color: var(--ds-text-faint);
-  font-size: var(--text-3xs);
-  font-weight: var(--font-weight-normal);
-  letter-spacing: var(--tracking-wide);
-  line-height: var(--leading-tight);
-}
-
-.model-default-provider-group.has-divider {
-  margin-top: 10px;
-}
-
-.model-default-option-model {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--leading-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .model-provider-panel {

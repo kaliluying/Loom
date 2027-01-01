@@ -319,20 +319,6 @@ type ModelCatalogStatus = {
   lastError?: string;
 };
 
-const BOOLEAN_SETTINGS_KEYS = [
-  "showThinking",
-  "infiniteProviderRetry",
-  "showCacheDiagnostics",
-  "smoothStreaming",
-  "inlineVisualizations",
-  "sidebarRunningIndicators",
-  "sidebarRunningBadge",
-  "sidebarRunningRail",
-  "sidebarSessionTime",
-  "macosWindowTranslucency",
-  "keepCommandsExpanded",
-] as const;
-
 export function validateSettingsWrite(settings: AppSettings): AppSettings {
   const value = settings as Record<string, unknown>;
   const has = (key: string) => Object.prototype.hasOwnProperty.call(value, key);
@@ -347,13 +333,22 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
   if (has("transcriptDisplayMode") && !isTranscriptDisplayModeValue(value.transcriptDisplayMode)) {
     invalidParam("transcriptDisplayMode is invalid");
   }
-  if (has("defaultCommandShell") && !isCommandShellId(value.defaultCommandShell)) {
+  if (
+    Object.prototype.hasOwnProperty.call(value, "defaultCommandShell") &&
+    !isCommandShellId(value.defaultCommandShell)
+  ) {
     invalidParam("defaultCommandShell is invalid", "COMMAND_SHELL_INVALID");
   }
-  if (has("largePasteThreshold") && normalizeLargePasteThreshold(value.largePasteThreshold) !== value.largePasteThreshold) {
+  if (
+    Object.prototype.hasOwnProperty.call(value, "largePasteThreshold") &&
+    normalizeLargePasteThreshold(value.largePasteThreshold) !== value.largePasteThreshold
+  ) {
     invalidParam("largePasteThreshold is invalid");
   }
-  if (has("fontScale") && resolveFontScale({ fontScale: value.fontScale }) !== value.fontScale) {
+  if (
+    Object.prototype.hasOwnProperty.call(value, "fontScale") &&
+    resolveFontScale({ fontScale: value.fontScale }) !== value.fontScale
+  ) {
     invalidParam("fontScale is invalid");
   }
   if (has("chatContentMaxWidth")) {
@@ -368,7 +363,11 @@ export function validateSettingsWrite(settings: AppSettings): AppSettings {
   if (has("cacheRetention") && !isPromptCacheRetention(value.cacheRetention)) {
     invalidParam("cacheRetention is invalid");
   }
-  for (const key of BOOLEAN_SETTINGS_KEYS) {
+  for (const key of [
+    "showThinking", "infiniteProviderRetry", "showCacheDiagnostics", "smoothStreaming",
+    "inlineVisualizations", "sidebarRunningIndicators", "sidebarRunningBadge",
+    "sidebarRunningRail", "sidebarSessionTime", "macosWindowTranslucency", "keepCommandsExpanded",
+  ] as const) {
     if (has(key) && typeof value[key] !== "boolean") {
       invalidParam(`${key} is invalid`);
     }

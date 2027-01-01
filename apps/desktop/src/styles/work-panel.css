@@ -340,7 +340,6 @@
   gap: var(--ds-work-panel-control-gap);
 }
 
-
 /* Preview mode: the panel takes MainChat's width as well, so the divider has no
    second column to trade width with and the dock fills its flex row. */
 .work-panel.is-maximized {
@@ -352,7 +351,6 @@
 .work-panel.is-maximized .work-panel-resize {
   cursor: default;
 }
-
 
 .work-panel-body {
   position: relative;
@@ -687,15 +685,6 @@
   flex-direction: column;
 }
 
-.work-browser-chrome {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  background: var(--ds-bg-dock-raised);
-}
-
 .work-browser-url {
   flex: 1;
   min-width: 0;
@@ -720,13 +709,6 @@
   outline: none;
   background: var(--ds-raised);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 22%, transparent);
-}
-
-.work-browser-surface {
-  position: relative;
-  min-height: 0;
-  flex: 1;
-  display: flex;
 }
 
 /* Work panel — plugin views (ADR 0104)

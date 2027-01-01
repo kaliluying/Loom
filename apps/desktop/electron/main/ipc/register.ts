@@ -283,10 +283,43 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       return currentSidecar.call<{ handled: boolean }>("extensions.command.run", input);
     },
   });
-  registerAgentIpc({ ...shared, composerCommandService });
+  registerAgentIpc({
+    registrar,
+    hostAgentTurn,
+    getHost,
+    getSidecar,
+    getAgentHostBridge: dependencies.getAgentHostBridge,
+    cancelSessionTools: shared.cancelSessionTools,
+    logger,
+    agentExtensions,
+    persistenceOutbox: dependencies.persistenceOutbox,
+    dataDir,
+    activeTurns: dependencies.activeTurns,
+    completionNoticeTurns: dependencies.completionNoticeTurns,
+    recordTurnStart: dependencies.recordTurnStart,
+    isTurnDispatchable: dependencies.isTurnDispatchable,
+    activeTurnUsages: dependencies.activeTurnUsages,
+    approvedExecutionIdsBySession: dependencies.approvedExecutionIdsBySession,
+    claimedExecutionSessions: dependencies.claimedExecutionSessions,
+    resolveAgentRuntimeLaunch: dependencies.resolveAgentRuntimeLaunch,
+    acquireSessionOperation: dependencies.acquireSessionOperation,
+    finishTurn: dependencies.finishTurn,
+    lockAbortReason: dependencies.lockAbortReason,
+    finishApprovedExecution: dependencies.finishApprovedExecution,
+    dispatchApprovedPlan: dependencies.dispatchApprovedPlan,
+    dispatchExecutionForProposal: dependencies.dispatchExecutionForProposal,
+    emitAgentEvent: dependencies.emitAgentEvent,
+    setNotificationViewingSessionId: dependencies.setNotificationViewingSessionId,
+    optionalWorkspaceRoot,
+    composerCommandService,
+    loadComposerTemplatesCached,
+  });
   registerPluginIpc(shared);
   registerMcpIpc(shared);
-  registerSkillsIpc(shared);
+  registerSkillsIpc({
+    ...shared,
+    logger,
+  });
   registerPluginUiIpc(shared);
   registerMarketIpc(shared);
   registerDiagnosticsIpc(shared);

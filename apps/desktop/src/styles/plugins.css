@@ -512,12 +512,6 @@
 
 /* A downgraded plugin still works, so the note sits with the detail rather
    than in the row's error slot. */
-.plugins-row-detail-note {
-  margin: 0;
-  color: var(--ds-text-muted);
-  font-size: var(--text-3xs);
-  line-height: var(--leading-relaxed);
-}
 
 .plugins-row-detail > .plugins-cap-chips,
 .plugins-row-detail > .plugins-service-chips,
@@ -817,13 +811,6 @@
 .plugins-setting-title > svg {
   color: var(--ds-text-muted);
   flex: 0 0 auto;
-}
-
-.plugins-setting-description {
-  margin: 4px 0 0;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-body);
 }
 
 .plugins-setting-scope {
@@ -1193,14 +1180,6 @@
   .plugins-card-review-text {
     animation: none;
   }
-}
-
-.plugins-card-state {
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs-plus);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .plugins-installed-mark {
@@ -2219,11 +2198,6 @@
   border-radius: var(--radius-md-plus);
   padding: 10px 12px;
   background: color-mix(in oklab, var(--ds-text-primary) 4%, transparent);
-}
-
-.plugins-switch-label {
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm-plus);
 }
 
 .plugins-modal-actions {

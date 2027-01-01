@@ -68,11 +68,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import type { TrustedExtensionSpec } from "@loom/shared";
-import type {
-  TrustedExtensionRunner,
-  RegisteredTrustedExtensionAgent,
-  TrustedExtensionBridge,
-} from "./extensions/runner.js";
+export { DEFAULT_COMMAND_TIMEOUT_MS } from "@loom/shared";
+import type { TrustedExtensionRunner, RegisteredTrustedExtensionAgent, TrustedExtensionBridge } from "./extensions/runner.js";
 import type {
   AgentActivity,
   AgentActivityError,

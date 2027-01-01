@@ -18,6 +18,7 @@ import {
 } from "./compaction-policy.js";
 import { compactionSummaryOutputBudget } from "./compaction-summary-input.js";
 import { COMPACTION_RETAINED_TAIL_SHAPE, type CompactionRetentionMode } from "./compaction-tail.js";
+export { CHECKPOINT_TRUNCATION_MARKER } from "./compaction-tail.js";
 import type { ContextBudget } from "./context-budget.js";
 import type { compact } from "./pi-runtime-compaction-summary.js";
 import type { Entry } from "./pi-runtime-types.js";
