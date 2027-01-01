@@ -4,8 +4,8 @@
  * username/password is not a Chromium proxy-auth scheme, so Electron main
  * points sessions at this loopback relay (issue #490).
  */
-import { pipeSockets } from "./proxy-socket-pipe.js";
-import { createServer, type Server, type Socket } from "node:net";
+import { pipeSockets, readSocksAddress, startLoopbackTcpServer, writeSocksFailure } from "./proxy-socket-pipe.js";
+import type { Socket } from "node:net";
 import type { ParsedProxyUrl } from "@loom/shared";
 import { connectViaProxy, SocketReader } from "./socks5.js";
 
@@ -18,53 +18,14 @@ export type AuthenticatedProxyRelay = {
 export async function startAuthenticatedProxyRelay(
   upstream: ParsedProxyUrl,
 ): Promise<AuthenticatedProxyRelay> {
-  const clients = new Set<Socket>();
-  const server = createServer((client) => {
-    clients.add(client);
-    const forget = () => clients.delete(client);
-    client.once("close", forget);
-    client.once("error", forget);
-    void handleClient(client, upstream);
-  });
-  server.on("error", () => {
-    // Accept errors are surfaced per-connection; listen() uses the callback.
-  });
-
-  const port = await listenLoopback(server);
-  return {
-    port,
-    url: `socks5://127.0.0.1:${port}`,
-    close: () =>
-      new Promise((resolve) => {
-        for (const client of clients) client.destroy();
-        clients.clear();
-        if (!server.listening) {
-          resolve();
-          return;
-        }
-        server.close(() => resolve());
-      }),
-  };
-}
-
-function listenLoopback(server: Server): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const onError = (error: Error) => {
-      server.off("error", onError);
-      reject(error);
-    };
-    server.once("error", onError);
-    server.listen(0, "127.0.0.1", () => {
-      server.off("error", onError);
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("proxy relay did not bind a TCP port"));
-        return;
-      }
-      resolve(address.port);
-    });
-  });
+  const { port, close } = await startLoopbackTcpServer(
+    (client) => void handleClient(client, upstream),
+    () => {
+      // Accept errors are surfaced per-connection; listen() uses the callback.
+    },
+    "proxy relay did not bind a TCP port",
+  );
+  return { port, url: `socks5://127.0.0.1:${port}`, close };
 }
 
 async function handleClient(
@@ -81,13 +42,7 @@ async function handleClient(
   } catch {
     reader.dispose();
     if (!client.destroyed) {
-      try {
-        client.write(
-          Buffer.from([0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0]),
-        );
-      } catch {
-        // The client may already be gone.
-      }
+      writeSocksFailure(client);
       client.destroy();
     }
   }
@@ -110,30 +65,6 @@ async function acceptSocks5Connect(
   const host = await readSocksAddress(reader, header[3]);
   const portBuf = await reader.readExact(2);
   return { host, port: portBuf.readUInt16BE(0) };
-}
-
-async function readSocksAddress(
-  reader: SocketReader,
-  atyp: number,
-): Promise<string> {
-  if (atyp === 0x01) {
-    const bytes = await reader.readExact(4);
-    return [...bytes].join(".");
-  }
-  if (atyp === 0x03) {
-    const len = await reader.readExact(1);
-    const name = await reader.readExact(len[0]);
-    return name.toString("utf8");
-  }
-  if (atyp === 0x04) {
-    const bytes = await reader.readExact(16);
-    const parts: string[] = [];
-    for (let i = 0; i < 16; i += 2) {
-      parts.push(bytes.readUInt16BE(i).toString(16));
-    }
-    return parts.join(":");
-  }
-  throw new Error("SOCKS5: unknown address type");
 }
 
 

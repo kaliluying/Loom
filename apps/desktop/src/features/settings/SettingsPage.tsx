@@ -33,7 +33,6 @@ import {
   IconServer,
   IconSliders,
   IconSparkles,
-  IconMic,
 } from "../../components/icons";
 import { Badge, Button, cx, SegmentedControl, SettingsToggle } from "../../components/ui";
 import { ModelConfigPage } from "../../components/settings/ModelConfigPage";

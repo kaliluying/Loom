@@ -1,15 +1,13 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ImageContent } from "@earendil-works/pi-ai";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import {
-  DEFAULT_COMMAND_TIMEOUT_MS,
   isToolsOutputParams,
   type AgentEventEnvelope,
   type CommandShellOption,
   type Mode,
 } from "@loom/shared";
-import { isRecord, toJsonObject, toJsonValue } from "./agent-messages.js";
+import { isRecord, toJsonValue } from "./agent-messages.js";
 import type { DelegationRegistry } from "./delegation-registry.js";
 import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
@@ -27,7 +25,6 @@ import {
 import type { PathMutex } from "./path-lock.js";
 import type { ProjectInstructions } from "./project-instructions.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
-import { safeJson } from "./runtime-helpers.js";
 import type { PluginToolDef } from "./runtime-match.js";
 import {
   READ_ONLY_CORE_TOOLS,
@@ -36,7 +33,6 @@ import {
   appendToolProgress,
   commandTimeoutMs,
   normalizeToolParams,
-  pathParam,
   requireAliasedParams,
 } from "./tool-call-shaping.js";
 import { PATH_MUTATING_TOOLS } from "./tool-catalog.js";

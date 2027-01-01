@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { InvalidArgumentError } from "./errors.js";
 import { canonicalJsonStringify } from "./json.js";
-import { isActiveInProject, resolveScope, type ActivationScope } from "@loom/shared";
+import { resolveScope, type ActivationScope } from "@loom/shared";
 import { expandTilde } from "./migrations.js";
 import {
   disabledBuiltins as disabledBuiltinsFile,
@@ -17,7 +17,6 @@ import {
 } from "./capability-state.js";
 import { ensureParentDirsWithinRoot, isWithinDir, readRegularFileNoFollow, writeFileAtomicNoFollow } from "./path-safety.js";
 import { isPlainRecord, readOwnField } from "./rpc-fields.js";
-import type { HostControlModule } from "./rpc-registry.js";
 
 export const MAX_SKILL_BYTES = 128 * 1024;
 export const MAX_SUBAGENT_BYTES = 32 * 1024;

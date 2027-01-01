@@ -9,13 +9,10 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   AtSign,
-  AudioLines,
   Bell,
   BookOpen,
   Bot,
-  Camera,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -23,7 +20,6 @@ import {
   CircleAlert,
   CircleCheck,
   CircleHelp,
-  ClipboardPaste,
   Clock,
   CloudDownload,
   Code2,
@@ -50,14 +46,11 @@ import {
   KeyRound,
   Link,
   ListChecks,
-  LogOut,
   Mic,
-  MicOff,
   Minus,
   MessageSquare,
   MessageSquarePlus,
   Monitor,
-  Moon,
   MoreHorizontal,
   Music,
   Palette,
@@ -66,8 +59,6 @@ import {
   PanelRightOpen,
   Maximize2,
   Minimize2,
-  PawPrint,
-  PhoneOff,
   PencilLine,
   Pin,
   Play,
@@ -83,11 +74,9 @@ import {
   Shield,
   SlidersHorizontal,
   Slash,
-  Smile,
   Sparkles,
   Square,
   Star,
-  Sun,
   Target,
   Terminal,
   TextSelect,
@@ -96,8 +85,6 @@ import {
   UserRound,
   Undo2,
   Video,
-  Volume2,
-  Webhook,
   Workflow,
   Wrench,
   X,
@@ -151,8 +138,6 @@ export const IconPlus = icon(Plus);
 export const IconPower = icon(Power);
 export const IconPlay = icon(Play);
 export const IconBookOpen = icon(BookOpen);
-/** Paste-from-clipboard actions (MCP config import). */
-export const IconClipboard = icon(ClipboardPaste);
 export const IconArchive = icon(Archive);
 export const IconArchiveRestore = icon(ArchiveRestore);
 export const IconActivity = icon(Activity);
@@ -194,7 +179,6 @@ export const IconCheck = icon(Check);
 export const IconBell = icon(Bell);
 export const IconBot = icon(Bot);
 export const IconZap = icon(Zap);
-export const IconCheckCheck = icon(CheckCheck);
 export const IconShield = icon(Shield);
 export const IconChevronDown = icon(ChevronDown);
 export const IconClose = icon(X);
@@ -212,7 +196,6 @@ export const IconUndo2 = icon(Undo2);
 export const IconCloudDown = icon(CloudDownload);
 export const IconDownload = icon(Download);
 export const IconImage = icon(Image);
-export const IconCamera = icon(Camera);
 /* Composer attachment chips: one glyph per file family. */
 export const IconSheet = icon(FileSpreadsheet);
 export const IconAudio = icon(Music);
@@ -220,34 +203,23 @@ export const IconVideo = icon(Video);
 export const IconReview = icon(RefreshCw);
 export const IconKeyboard = icon(Keyboard);
 export const IconMic = icon(Mic);
-export const IconMicOff = icon(MicOff);
-export const IconWaveform = icon(AudioLines);
-export const IconPhoneOff = icon(PhoneOff);
-export const IconVolume = icon(Volume2);
 export const IconPlug = icon(Plug);
 export const IconSlash = icon(Slash);
 export const IconUser = icon(UserRound);
 /** A signed-in vendor account, as opposed to a pasted key. */
 export const IconKey = icon(KeyRound);
-export const IconLogOut = icon(LogOut);
 export const IconSparkles = icon(Sparkles);
 export const IconListChecks = icon(ListChecks);
 /** Goal mode: an outcome to reach, as opposed to Plan's list of steps. */
 export const IconTarget = icon(Target);
 export const IconBrowser = icon(AppWindow);
-export const IconHook = icon(Webhook);
 export const IconWorkflow = icon(Workflow);
 export const IconLink = icon(Link);
 export const IconPalette = icon(Palette);
-export const IconPerson = icon(Smile);
 export const IconInfo = icon(Info);
 export const IconServer = icon(Server);
-export const IconSun = icon(Sun);
-export const IconMoon = icon(Moon);
 export const IconMonitor = icon(Monitor);
-export const IconPet = icon(PawPrint);
 export const IconSnapshot = icon(RotateCw);
-export const IconGear = icon(Settings);
 export const IconPin = icon(Pin);
 export const IconMore = icon(MoreHorizontal);
 export const IconX = icon(X);
@@ -282,37 +254,5 @@ export function IconDot({ size = 16, style, ...props }: IconProps) {
       {...props}
       style={withScaledIconStyle(size, style)}
     />
-  );
-}
-
-/** VS Code brand mark (settings open-target pill) — logos stay custom, no Lucide equivalent. */
-export function IconVSCode(props: SVGProps<SVGSVGElement> & { size?: number }) {
-  const { size = 14, style, ...rest } = props;
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-      {...rest}
-      style={withScaledIconStyle(size, style)}
-    >
-      <path
-        d="M17.5 2.6 21 4.2v15.6l-3.5 1.6-9.2-7.2L3 17V7l5.3-2.8 9.2 7.2V2.6Z"
-        fill="#0078D4"
-      />
-      <path
-        d="M17.5 2.6v11.4L8.3 7.2 17.5 2.6Z"
-        fill="#0090F1"
-        opacity="0.92"
-      />
-      <path
-        d="M8.3 16.8 17.5 21.4V10.6L8.3 16.8Z"
-        fill="#0065A9"
-        opacity="0.95"
-      />
-    </svg>
   );
 }

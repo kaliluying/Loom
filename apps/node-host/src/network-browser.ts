@@ -8,13 +8,20 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveCredential } from "./credentials.js";
 import { classifyDnsAnswers, isGlobalAddress, isLoopbackAddress } from "./network-address.js";
-import { CancelledError, DeadlineExceededError, FailedPreconditionError, InvalidArgumentError, NotFoundError, PermissionDeniedError, UnavailableError } from "./errors.js";
+import {
+  CancelledError,
+  DeadlineExceededError,
+  FailedPreconditionError,
+  InvalidArgumentError,
+  PermissionDeniedError,
+  UnavailableError,
+} from "./errors.js";
 import { readNumberField, readStringField } from "./rpc-fields.js";
-import type { HostControlModule, UnaryRpcContext } from "./rpc-registry.js";
+import type { HostControlModule } from "./rpc-registry.js";
 import { NodeSecretStore } from "./secrets.js";
 import { ensureActiveSession, readSessionRow } from "./sessions.js";
 import type { NodeHostStore } from "./store.js";
-import { readNumber, readString } from "./store.js";
+import { readString } from "./store.js";
 import { verifyTurnLease, verifyTurnLeaseLocked } from "./turn-leases.js";
 import { isSensitivePath } from "./workspace-search.js";
 

@@ -1,5 +1,4 @@
 import { lstatSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
 import { InvalidArgumentError } from "./errors.js";
 import { isPlainRecord } from "./rpc-fields.js";
 import { readRegularFileNoFollow, writeFileAtomicNoFollow } from "./path-safety.js";

@@ -1,53 +1,27 @@
-import type { Agent, AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "node:crypto";
-import {
-  addUsage,
-  cumulativeDelta,
-  hostedSearchFromMessage,
-  splitInlineContent,
-  type AgentActivity,
-  type AgentEventEnvelope,
-  type MessageDiagnostic,
-  type MessageUsage,
-  type ReasoningDropDiagnostic,
-  type ToolTokenUsage,
-  type UiMessage,
-} from "@loom/shared";
+import { cumulativeDelta, hostedSearchFromMessage, type MessageDiagnostic } from "@loom/shared";
 import {
   assistantContent,
   isRecord,
   nowIso,
-  toJsonObject,
   usageFromPi,
 } from "./agent-messages.js";
 import { classifyAgentError } from "./agent-errors.js";
-import type { ContextCalibration } from "./context-calibration.js";
-import type { DelegationRegistry } from "./delegation-registry.js";
 import { isProgressOnlyAssistantTurn, messageRequestsTools } from "./progress-turn.js";
-import type { PromptCacheWarmer } from "./prompt-cache-warmer.js";
-import {
-  carriesRetryDelayHeaders,
-  captureProviderResponse,
-  classifyProviderError,
-} from "./provider-retry.js";
-import type { RuntimeProviderConfig } from "./provider-binding.js";
-import { mutationTerminationAdvice, mutationTerminationMessage } from "./mutation-recovery.js";
+import { classifyProviderError } from "./provider-retry.js";
 import {
   estimateToolTokenUsage,
   estimateVisibleResponseOutputTokens,
-  safeJson,
   type StreamMessageView,
 } from "./runtime-helpers.js";
-import { extractProviderReasoningDrops, promptTokensFromUsage, type SessionCacheTracker, type SessionReasoningDropTracker } from "./turn-diagnostics.js";
-import { toolSearchActivatedNames, TOOL_SEARCH_NAME } from "./tool-search-markers.js";
+import { extractProviderReasoningDrops, promptTokensFromUsage } from "./turn-diagnostics.js";
 import { isContextOverflow, type Usage } from "@earendil-works/pi-ai";
 import { taskMessageSnapshot } from "./delegation-message.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import { effectiveModelContextWindow } from "./output-cap.js";
 import { DEFAULT_CONTEXT_WINDOW } from "./provider-binding.js";
 import { SUBAGENT_TOOL_NAME } from "./subagent.js";
-import { isValidToolCall } from "./tool-call-recovery.js";
 import { looksLikePseudoToolCall } from "./compaction-policy.js";
 
 import type { RuntimeAgentEventsHost } from "./runtime-agent-events-finalize.js";

@@ -96,27 +96,6 @@ export function reduceComputerUseSessionState(
   };
 }
 
-/**
- * Pure reducer keeping Computer Use activity isolated per session so an idle
- * update from session B never hides an active control session A.
- */
-export function reduceComputerUseActivity(
-  state: ComputerUseActivityMap,
-  event: ComputerUseActivity,
-): ComputerUseActivityMap {
-  if (!event.sessionId) return state;
-  if (!event.active) {
-    if (!(event.sessionId in state)) return state;
-    const next = { ...state };
-    delete next[event.sessionId];
-    return next;
-  }
-  return {
-    ...state,
-    [event.sessionId]: event,
-  };
-}
-
 /** Remove a session entry immediately (used on abort or dwell expiry). */
 export function removeComputerUseSession(
   state: ComputerUseSessionMap,

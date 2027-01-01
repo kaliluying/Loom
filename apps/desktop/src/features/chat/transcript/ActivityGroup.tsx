@@ -26,27 +26,17 @@ import {
 import type {
   AssistantActivityItem,
 } from "../../../lib/assistant-turns";
+import { subagentRunsEqual } from "../../../lib/assistant-turns";
 import {
-  messageThinking as thinkingText,
-  subagentRunsEqual,
-} from "../../../lib/assistant-turns";
-import {
-  delegationRoster,
-  delegationRosterSummary,
   collectDelegationStatuses,
   collectDelegationTimings,
   delegationTimingBounds,
   isDelegationActivityItem,
-  lifecycleKindOf,
   summarizeSubagentActivity,
   type SubagentOutcome,
   type SubagentTiming,
 } from "../../../lib/subagent-topology";
-import {
-  formatToolDuration,
-  getToolAction,
-  getToolSummary,
-} from "../../../lib/tool-display";
+import { formatToolDuration, getToolAction } from "../../../lib/tool-display";
 import { IconChevronRight, IconCircleAlert, IconSparkles, IconWorkflow } from "../../../components/icons";
 import {
   DisclosureCollapseRail,

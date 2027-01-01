@@ -12,7 +12,6 @@ import type { Api, Model, Models, SimpleStreamOptions } from "@earendil-works/pi
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import type {
-  AgentEventEnvelope,
   Mode,
   SessionThinkingLevel,
   ThinkingLevel,

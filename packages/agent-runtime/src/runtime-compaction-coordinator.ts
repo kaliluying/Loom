@@ -1,63 +1,25 @@
-import type { Agent, AgentContext, AgentLoopTurnUpdate, AgentMessage, AgentTool, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
-import type { Api, AssistantMessage, Model, Models, Usage } from "@earendil-works/pi-ai";
-import { randomUUID } from "node:crypto";
 import type {
-  AgentActivity,
-  AgentEventEnvelope,
-  ContextCompactionFallback,
-  ContextCompactionReason,
-  ContextCompactionRecord,
-  ContextCompactionSettings,
-  MessageUsage,
-  SessionThinkingLevel,
-} from "@loom/shared";
-import { checkpointGeneration, contextCompactionMark } from "@loom/shared";
-import { isRecord, nowIso, timestampMs, toJsonValue, truncateTextWithMarker, usageFromPi } from "./agent-messages.js";
-import type { CompactionRequestShape } from "./compaction-diagnostics.js";
+  AgentContext,
+  AgentLoopTurnUpdate,
+  AgentMessage,
+  PrepareNextTurnContext,
+} from "@earendil-works/pi-agent-core";
+import type { ContextCompactionReason, ContextCompactionSettings, MessageUsage } from "@loom/shared";
 import {
-  COMPACTION_FALLBACK_KEEP_RECENT_RATIO,
-  COMPACTION_FALLBACK_MARKER,
   COMPACTION_FALLBACK_MAX_SUMMARY_CHARS,
-  COMPACTION_FALLBACK_NOTICE_TOKENS,
-  COMPACTION_FALLBACK_NO_SUMMARY,
   CONTEXT_FALLBACK_REMINDER_TOKENS,
   CONTEXT_REMINDER_MAX_TOKENS,
   CONTEXT_REMINDER_MIN_TOKENS,
   CONTEXT_REMINDER_RATIO,
-  CONTEXT_ROLLOVER_SUMMARY,
-  boundedText,
   compactionEnabled,
   contextBudgetReminder,
   contextFallbackReminder,
-  emptyFileOps,
-  stripCompactionFallbackNotice,
-  turnAbortedError,
-  type CompactionStrategy,
 } from "./compaction-policy.js";
-import {
-  COMPACTION_SUMMARY_RETRY_POLICY,
-  addSummaryUsage,
-  compactionSummaryInputLimit,
-  compactionSummaryOutputBudget,
-  estimateSummaryPromptTokens,
-  planSummaryChunks,
-  reduceSummaryInput,
-} from "./compaction-summary-input.js";
-import {
-  CHECKPOINT_TRUNCATION_MARKER,
-  COMPACTION_RETAINED_TAIL_SHAPE,
-  compactionRetentionMode,
-  retainedTailForContext,
-  selectRecentTail,
-  selectRetainedUserMessages,
-  type CompactionRetentionMode,
-} from "./compaction-tail.js";
-import { withCompactionRequestHeaders } from "./compaction-request.js";
+import type { CompactionRetentionMode } from "./compaction-tail.js";
 import {
   automaticCompactionThresholdFor,
   backgroundCompactionThresholdFor,
   contextBudgetFor,
-  contextBudgetLimitsFor,
   retainedUserMessageBudget as computeRetainedUserMessageBudget,
   type ContextBudget,
 } from "./context-budget.js";
@@ -79,32 +41,12 @@ export {
 };
 import { buildCacheFriendlySystemPrompt } from "./prompt-prefix-layout.js";
 import { SpeculativeCompactionController } from "./speculative-compaction.js";
-import type { ContextCalibration, ContextEstimateCalibration } from "./context-calibration.js";
-import type { TrustedExtensionRunner } from "./extensions/runner.js";
-import type { RuntimeHost } from "./host-client.js";
-import { effectiveModelContextWindow, estimateOutputCapInputTokens } from "./output-cap.js";
-import { prepareCompaction } from "./pi-runtime-compaction-plan.js";
-import { compact } from "./pi-runtime-compaction-summary.js";
-import { ESTIMATED_TEXT_CHARS_PER_TOKEN, estimateContextTokens, estimateTokens } from "./pi-runtime-estimates.js";
-import { convertToLlm } from "./pi-runtime-messages.js";
-import type { CompactionEntry, CompactionPreparation, CompactionSettings, Entry, MessageEntry } from "./pi-runtime-types.js";
-import type { PromptCacheWarmer } from "./prompt-cache-warmer.js";
-import { apiBindingForProviderModel, type RuntimeProviderConfig } from "./provider-binding.js";
-import { alignRetainedReasoningIdentity, harvestRetainedReasoning, type ReasoningReplayIdentity } from "./reasoning-replay.js";
-import { buildSessionContext } from "./session-context.js";
-import { CONTEXT_BUDGET_SECTION, syncSystemSections, systemPromptContent, systemTranscriptCheckpoint } from "./system-transcript.js";
-import type { SystemTranscriptJournal } from "./system-transcript-journal.js";
-import { agentThinkingLevel } from "./thinking-level.js";
-import {
-  detectTransformReasoningDrops,
-  promptTokensFromUsage,
-  type SessionCacheTracker,
-  type SessionReasoningDropTracker,
-} from "./turn-diagnostics.js";
-import type { ReasoningDropDiagnostic } from "@loom/shared";
+import { estimateOutputCapInputTokens } from "./output-cap.js";
+import { estimateContextTokens } from "./pi-runtime-estimates.js";
+import type { Entry } from "./pi-runtime-types.js";
+import { CONTEXT_BUDGET_SECTION } from "./system-transcript.js";
 import type {
   CheckpointBuild,
-  CheckpointPersistResult,
   CompactionFailureReason,
   CheckpointBuildSuccess,
   ShapedPreparation,

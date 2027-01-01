@@ -2,11 +2,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import {
-  GEN_UI_SKILL_ID,
   MAX_ASK_TOOL_QUESTION_CHARS,
   formatAskToolOutput,
-  isToolsOutputParams,
-  proposalKindForMode,
   type AskToolQuestion,
   type AskToolRequest,
   type CommandShellOption,
@@ -14,13 +11,9 @@ import {
   type ProposalKind,
   type SubagentDefinition,
 } from "@loom/shared";
-import { isRecord, toJsonObject, toJsonValue } from "./agent-messages.js";
+import { isRecord } from "./agent-messages.js";
 import type { TrustedExtensionRunner } from "./extensions/runner.js";
-import {
-  imageGenerationDescription,
-  imageGenerationOutputSchema,
-  imageGenerationParameters,
-} from "./image-generation/tool.js";
+import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
 import { SKILL_TOOL_NAME } from "./plugin-skills-prompt.js";
 import { scheduledToolDescriptions, scheduledToolParameters } from "./scheduled-tools.js";
@@ -32,9 +25,7 @@ import {
   MIN_COMMAND_TIMEOUT_SECONDS,
   aliasParam,
   commandShellToolDescription,
-  formatScratchDirForShell,
   pathParam,
-  shellScratchVariable,
 } from "./tool-call-shaping.js";
 import { ASK_TOOL_NAME } from "./tool-catalog.js";
 import { createBuiltinToolExecutor, type RuntimeToolExecutorHost } from "./runtime-tool-executor.js";

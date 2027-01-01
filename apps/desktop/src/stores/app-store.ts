@@ -45,10 +45,7 @@ import {
   createWorkPanelSlice,
   switchWorkPanelSession,
 } from "./slices/work-panel-slice";
-import {
-  createInitialState,
-  initialSidebarPreferences,
-} from "./slices/initial-state";
+import { createInitialState } from "./slices/initial-state";
 import { createSessionSlice } from "./slices/session-slice";
 import { createQueueSlice } from "./slices/queue-slice";
 import { createTranscriptSlice } from "./slices/transcript-slice";

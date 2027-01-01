@@ -6,7 +6,6 @@
  * attached, so they live away from the runtime that loads plugins.
  */
 
-import { relative } from "node:path";
 import type { PluginFetchTransport } from "./plugin-net-fetch";
 import type { ClipboardHistoryEntry, PluginActiveSession, PluginCompleteInput, PluginCompleteResult, PluginFsMode, PluginFsPolicy, PluginLlmContext, PluginManifest, PluginModelInfo, PluginNativeNotificationInput, PluginNativeNotificationResult, PluginNotificationPermission, PluginProviderOAuthEvent, PluginProviderOAuthPrompt, PluginProviderContrib } from "@loom/plugin-sdk";
 import type { PluginServiceStatus, PluginWorkspaceInfo } from "@loom/shared";

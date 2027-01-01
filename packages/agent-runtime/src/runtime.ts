@@ -1,66 +1,31 @@
-import {
-  MAX_MUTATION_RECOVERY_FAILURES, BASH_PATCH_FAILURE_KEY,
-  RECOVERABLE_MUTATION_ERROR_CODES, mutationFailureKey, isPatchCommand,
-  mutationTerminationAdvice, mutationTerminationMessage,
-} from "./mutation-recovery.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { DelegationRegistry, type DelegationRecord } from "./delegation-registry.js";
 import {
-  beginDelegationWaitActivity,
   endDelegationWaitActivity,
   finishDelegationRun,
   keepTurnOpenForDelegates,
-  noteDelegationActivityEvent,
-  publishDelegationSettlementEvent,
-  resumeAfterDelegationsLoop,
   settleDelegateWorktreeCall,
-  settleDelegationRecord,
   type DelegationSettlementHost,
 } from "./delegation-settlement.js";
-import {
-  buildSubagentGuidance,
-  scopeDelegateToolsForRun,
-  type DelegationToolsBuilderHost,
-} from "./delegation-support.js";
-import {
-  buildSubagentTaskTool,
-  buildSubagentWaitTool,
-  stopRunningSubagents,
-} from "./delegation-tools-builder.js";
-import {
-  DELEGATION_RESUME_PROMPT,
-  MAX_RETAINED_DELEGATIONS,
-  TASKWAIT_DEFAULT_TIMEOUT_SECONDS,
-  TASKWAIT_MAX_TIMEOUT_SECONDS,
-  agentActivityEqual,
-  buildDelegationListTool,
-  buildDelegationStopTool,
-  delegationSummary,
-  formatDelegationHeartbeat,
-  formatDelegationResults,
-  waitingSubagentsActivity,
-  type DelegationToolContext,
-} from "./delegation-tools.js";
+import type { DelegationToolsBuilderHost } from "./delegation-support.js";
+import { buildSubagentWaitTool } from "./delegation-tools-builder.js";
+import { agentActivityEqual, type DelegationToolContext } from "./delegation-tools.js";
 import {
   availableSubagentModelKeys,
   delegationModelKeyFor,
   isDefinitionPinOverride,
   isSessionModelOverride,
   subagentModelSummary,
-  subagentProviderFor,
-  DELEGATION_DEFAULT_MODEL_GUIDANCE,
-  DELEGATION_MODEL_OPT_IN_GUIDANCE,
   type DelegationModels,
 } from "./delegation-models.js";
-import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
 import {
-  CODEMODE_EXCLUDED_TOOLS,
-  CODEMODE_TOOL_NAME,
-  createCodemodeTool,
-} from "./codemode-tool.js";
-import { orderSystemRows, SystemTranscriptJournal } from "./system-transcript-journal.js";
+  TOOL_ACTIVATION_SECTION,
+  toolActivationSection,
+  syncToolActivation,
+  type ToolDeclarationPolicy,
+} from "./fixed-tool-declarations.js";
+import { SystemTranscriptJournal } from "./system-transcript-journal.js";
 import {
   buildEnterModeTool,
   buildSubmitTool,
@@ -68,51 +33,14 @@ import {
   modeLabel,
   modeTransitionToolNames,
   submitToolKind,
-  submitToolNames,
   type ProposalToolContext,
 } from "./proposal-tools.js";
 import { accountModelStream } from "./request-usage.js";
-import { modeToolDenial, retainModeToolDeclaration, withModeExecutionGuard } from "./mode-tool-access.js";
-import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
-import { requestExtensionUi } from "./extensions/ui-request.js";
-import { readLocalRequestErrorDetails } from "./local-request-errors.js";
-import { isValidToolCall, recoverMalformedToolCalls } from "./tool-call-recovery.js";
-import {
-  imageGenerationDescription,
-  imageGenerationOutputSchema,
-  imageGenerationParameters,
-} from "./image-generation/tool.js";
-import {
-  delegateWorktreeNote,
-  isolatedWorkspaceGuidance,
-  type DelegateWorktreeSettlement,
-} from "./delegate-worktree.js";
-import {
-  MAX_ACCEPTED_COMMAND_TIMEOUT,
-  MAX_COMMAND_TIMEOUT_SECONDS,
-  MIN_COMMAND_TIMEOUT_SECONDS,
-  READ_ONLY_CORE_TOOLS,
-  TOOL_ABORT_GRACE_MS,
-  TOOL_OUTPUT_UPDATE_THROTTLE_MS,
-  aliasParam,
-  appendToolProgress,
-  commandShellGuidance,
-  commandShellToolDescription,
-  commandTimeoutMs,
-  formatScratchDirForShell,
-  normalizeToolParams,
-  pathParam,
-  requireAliasedParams,
-  shellScratchVariable,
-} from "./tool-call-shaping.js";
-import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
-import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
+import { modeToolDenial } from "./mode-tool-access.js";
+import { recoverMalformedToolCalls } from "./tool-call-recovery.js";
+import { isolatedWorkspaceGuidance } from "./delegate-worktree.js";
+import { commandShellGuidance, formatScratchDirForShell, shellScratchVariable } from "./tool-call-shaping.js";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import {
-  settledDelegationMessage,
-  taskMessageSnapshot,
-} from "./delegation-message.js";
 import {
   Agent,
   type AgentContext,
@@ -120,7 +48,6 @@ import {
   type AgentLoopTurnUpdate,
   type AgentMessage,
   type AgentTool,
-  type AgentToolResult,
   type AfterToolCallContext,
   type AfterToolCallResult,
   type BeforeToolCallContext,
@@ -128,30 +55,19 @@ import {
   type PrepareNextTurnContext,
 } from "@earendil-works/pi-agent-core";
 import {
-  isContextOverflow,
   getCurrentTools,
   getPromptCacheTtlMs,
   getToolStateChanges,
   toToolDeclaration,
   type Api,
   type AssistantMessage,
-  type ImageContent,
   type Model,
   type Models,
   type SimpleStreamOptions,
-  type ToolResultMessage,
   type Usage,
-  type UserMessage,
 } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import {
-  DEFAULT_COMMAND_TIMEOUT_MS,
-  OAUTH_AUTH_KIND,
-  type TrustedExtensionCommand,
-  type TrustedExtensionDiagnostic,
-  type TrustedExtensionSpec,
-  type TrustedExtensionUiResponse,
-} from "@loom/shared";
+import type { TrustedExtensionSpec } from "@loom/shared";
 import type {
   TrustedExtensionRunner,
   RegisteredTrustedExtensionAgent,
@@ -159,12 +75,9 @@ import type {
 } from "./extensions/runner.js";
 import type {
   AgentActivity,
-  AgentActivityAgent,
-  AgentActivityAgentPhase,
   AgentActivityError,
   AgentEventEnvelope,
   AgentStatus,
-  AgentPromptAttachment,
   PromptCacheRetention,
   AskToolQuestion,
   AskToolRequest,
@@ -176,125 +89,54 @@ import type {
   ContextCompactionSettings,
   MessageUsage,
   Mode,
-  MessageAttachment,
-  SessionMessageOrigin,
   PlanExecution,
   PlanProposal,
   PlanningState,
   SubagentDefinition,
-  SubagentRunStatus,
   SessionThinkingLevel,
-  SubagentThinkingLevel,
-  ThinkingLevel,
-  ToolTokenUsage,
   UiMessage,
 } from "@loom/shared";
 import {
   addUsage,
-  checkpointGeneration,
-  contextCompactionMark,
-  cumulativeDelta,
-  DEFAULT_SUBAGENT_PERMISSION,
-  askToolOptionLabel,
-  formatAskToolOutput,
   formatSessionMessage,
-  hostedSearchFromMessage,
   isCommandShellOption,
-  isAskToolQuestionWithinLimit,
-  isToolsOutputParams,
-  MAX_ASK_TOOL_QUESTION_CHARS,
-  normalizeAskToolOption,
   normalizeSubagentName,
   proposalKindForMode,
   resolveSubagentToolNames,
   subagentCanMutate,
-  splitInlineContent,
-  subagentModelKey,
-  subagentToolsLabel,
   type ProposalKind,
-  type SubagentPermission,
   GEN_UI_SKILL_ID,
-  withoutReasoningReplayPlaceholder,
 } from "@loom/shared";
 import {
   buildRuntimeMatchDigest,
   matchesRuntimeDigest,
-  withUpdatedProviderDigest,
   type PluginToolDef,
   type RuntimeMatchConfig,
   type RuntimeMatchDigest,
 } from "./runtime-match.js";
 export type { PluginToolDef, RuntimeMatchConfig } from "./runtime-match.js";
 import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
-import { checkGenUiFragment, genUiFragmentCheckNote, isGenUiFragmentPath } from "./gen-ui-fragment-check.js";
 import type { RuntimeHost } from "./host-client.js";
 import { classifyAgentError } from "./agent-errors.js";
-import {
-  isMissingToolResultPlaceholder,
-  MISSING_TOOL_RESULT_PLACEHOLDER,
-  TOOL_SEARCH_NAME,
-  toolNameList,
-  toolSearchActivatedNames,
-} from "./tool-search-markers.js";
+import { TOOL_SEARCH_NAME } from "./tool-search-markers.js";
 export { TOOL_SEARCH_NAME } from "./tool-search-markers.js";
-import { hostContentBlockText, withoutInlineBinary } from "./tool-result-blocks.js";
 export {
   ASK_TOOL_NAME,
   PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
 } from "./tool-catalog.js";
 import {
   ASK_TOOL_NAME,
-  AGENT_CORE_TOOL_NAMES,
-  CHAT_CORE_TOOL_NAMES,
-  MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES,
-  MAX_TOOL_SEARCH_RESULT_NAMES,
   PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
-  PATH_MUTATING_TOOLS,
-  PATH_SCOPED_INSTRUCTION_TOOLS,
-  pathInstructionScope,
   type PathInstructionResolution,
-  type ToolCatalogEntry,
 } from "./tool-catalog.js";
-import { isProgressOnlyAssistantTurn, messageRequestsTools } from "./progress-turn.js";
 import {
-  assistantContent,
-  isRecord,
-  nowIso,
-  timestampMs,
-  toJsonObject,
-  toJsonValue,
-  truncateTextWithMarker,
-  usageFromPi,
-  usageToPi,
-} from "./agent-messages.js";
-import { withExplicitRequired } from "./tool-schema.js";
-import { buildSessionContext } from "./session-context.js";
-import { prepareCompaction } from "./pi-runtime-compaction-plan.js";
-import { compact } from "./pi-runtime-compaction-summary.js";
-import {
-  COMPACTION_FALLBACK_KEEP_RECENT_RATIO,
   COMPACTION_FALLBACK_MARKER,
-  COMPACTION_FALLBACK_MAX_SUMMARY_CHARS,
-  COMPACTION_FALLBACK_NOTICE_TOKENS,
-  COMPACTION_FALLBACK_NO_SUMMARY,
   CONTEXT_COMPACTION_TOOL_DESCRIPTION,
   CONTEXT_COMPACTION_TOOL_NAME,
   CONTEXT_COMPACTION_TOOL_REPLY,
-  CONTEXT_FALLBACK_REMINDER_TOKENS,
-  CONTEXT_REMINDER_MAX_TOKENS,
-  CONTEXT_REMINDER_MIN_TOKENS,
-  CONTEXT_REMINDER_RATIO,
-  CONTEXT_ROLLOVER_SUMMARY,
-  PROGRESS_TURN_NUDGE,
-  SILENT_TURN_NUDGE,
   compactionEnabled,
-  contextBudgetReminder,
-  contextFallbackReminder,
-  boundedText,
-  emptyFileOps,
   resolveCompactionStrategy,
   looksLikePseudoToolCall,
-  stripCompactionFallbackNotice,
   turnAbortedError,
   type CompactionStrategy,
 } from "./compaction-policy.js";
@@ -303,115 +145,50 @@ export {
   looksLikePseudoToolCall,
   type CompactionStrategy,
 } from "./compaction-policy.js";
-import {
-  ESTIMATED_TEXT_CHARS_PER_TOKEN,
-  estimateContextTokens,
-  estimateTokens,
-} from "./pi-runtime-estimates.js";
+import { estimateContextTokens } from "./pi-runtime-estimates.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
-import type {
-  CompactionEntry,
-  CompactionPreparation,
-  CompactionSettings,
-  Entry,
-  MessageEntry,
-} from "./pi-runtime-types.js";
+import type { CompactionPreparation, Entry, MessageEntry } from "./pi-runtime-types.js";
 import {
   initialSystemTranscript,
-  CONTEXT_BUDGET_SECTION,
   syncSystemSections,
-  systemTranscriptCheckpoint,
-  removeTrailingAssistantMessages,
   rebuildSystemTranscript,
   replaceSystemPrompt,
   systemPromptContent,
 } from "./system-transcript.js";
-import {
-  dedupeToolCallMessages,
-  createToolCallIdentity,
-  reportDuplicateToolCallDrop,
-} from "./tool-call-dedupe.js";
+import { createToolCallIdentity } from "./tool-call-dedupe.js";
 import { PromptCacheWarmer } from "./prompt-cache-warmer.js";
 import {
   SessionCacheTracker,
   SessionReasoningDropTracker,
   detectTransformReasoningDrops,
-  extractProviderReasoningDrops,
   promptTokensFromUsage,
 } from "./turn-diagnostics.js";
-import type {
-  CacheWarmingMode,
-  MessageDiagnostic,
-  ReasoningDropDiagnostic,
-} from "@loom/shared";
+import type { CacheWarmingMode, ReasoningDropDiagnostic } from "@loom/shared";
 import {
-  apiBindingForProviderModel,
   buildProviderModel,
   copilotRequestHeaders,
-  createExtensionAgentModels,
   createProviderModels,
-  DEFAULT_CONTEXT_WINDOW,
   providerRequestFetch,
   providerRequestKey,
   type RuntimeProviderConfig,
 } from "./provider-binding.js";
-import {
-  contextBudgetFor,
-  automaticCompactionThresholdFor,
-  contextBudgetLimitsFor,
-  retainedUserMessageBudget,
-  type ContextBudget,
-} from "./context-budget.js";
+import { retainedUserMessageBudget, type ContextBudget } from "./context-budget.js";
 import { PathMutex } from "./path-lock.js";
 import { DelegationChainRegistry } from "./delegation-chain.js";
-import {
-  extractReadFiles,
-  isReadOnlyToolName,
-  listedReadFiles,
-  originalTaskFromTranscript,
-  rebuildChainsFromTranscript,
-  selectChainRows,
-  seedDelegateMessages,
-  type DelegationChain,
-} from "./delegation-history.js";
-import {
-  clampOutputToContext,
-  effectiveModelContextWindow,
-  estimateOutputCapInputTokens,
-  requestTranscript,
-} from "./output-cap.js";
-import {
-  composeSubagentSystemPrompt,
-  MAX_SUBAGENT_REPORT_CHARS,
-  SubagentRun,
-  SUBAGENT_LIST_TOOL_NAME,
-  SUBAGENT_STOP_TOOL_NAME,
-  SUBAGENT_TOOL_NAME,
-  SUBAGENT_WAIT_TOOL_NAME,
-  type SubagentRunResult,
-  type SubagentToolOutcome,
-} from "./subagent.js";
+import { rebuildChainsFromTranscript } from "./delegation-history.js";
+import { clampOutputToContext, requestTranscript } from "./output-cap.js";
+import type { SubagentRunResult, SubagentToolOutcome } from "./subagent.js";
 import {
   composeModeSystemPrompt,
   DEFAULT_RUNTIME_SYSTEM_PROMPT,
 } from "./mode-prompts.js";
 import { agentThinkingLevel, clampThinkingLevel, omitThinkingModel } from "./thinking-level.js";
-import {
-  alignRetainedReasoningIdentity,
-  harvestRetainedReasoning,
-  type ReasoningReplayIdentity,
-} from "./reasoning-replay.js";
-import { genericModelConfig, visionFromModelConfig } from "./model-capabilities.js";
+import { alignRetainedReasoningIdentity, type ReasoningReplayIdentity } from "./reasoning-replay.js";
 import type { ProjectInstructions } from "./project-instructions.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
 import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
-import {
-  pluginSkillsPrompt,
-  pluginSkillsPromptSections,
-  SKILL_TOOL_NAME,
-  type PluginSkillDef,
-} from "./plugin-skills-prompt.js";
+import { pluginSkillsPromptSections, type PluginSkillDef } from "./plugin-skills-prompt.js";
 import { pluginSkillsDigest } from "./plugin-skills.js";
 import {
   openCodeEndpointFromProvider,
@@ -419,41 +196,16 @@ import {
 } from "./opencode-session-headers.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { withSessionAffinityOptions } from "./session-affinity.js";
-import { withCompactionRequestHeaders } from "./compaction-request.js";
 import type { CompactionRequestShape } from "./compaction-diagnostics.js";
-import {
-  addSummaryUsage,
-  compactionSummaryInputLimit,
-  compactionSummaryOutputBudget,
-  COMPACTION_SUMMARY_RETRY_POLICY,
-  estimateSummaryPromptTokens,
-  planSummaryChunks,
-  reduceSummaryInput,
-} from "./compaction-summary-input.js";
-import {
-  CHECKPOINT_TRUNCATION_MARKER,
-  COMPACTION_RETAINED_TAIL_SHAPE,
-  compactionRetentionMode,
-  retainedTailForContext,
-  selectRecentTail,
-  selectRetainedUserMessages,
-  type CompactionRetentionMode,
-} from "./compaction-tail.js";
+import type { CompactionRetentionMode } from "./compaction-tail.js";
 import {
   mergeProviderHeaders,
   withProviderHeaders,
 } from "./provider-headers.js";
 import {
   captureProviderResponse,
-  classifyProviderError,
   createProviderRetryStream,
-  delayWithAbort,
-  PROVIDER_RATE_LIMIT_MAX_RETRIES,
-  PROVIDER_TRANSIENT_MAX_RETRIES,
   carriesRetryDelayHeaders,
-  isTransientProviderRetryCode,
-  providerRateLimitDelayMs,
-  providerSetupRetryDelayMs,
   streamIdleTimeoutMs,
   withStreamIdleTimeout,
 } from "./provider-retry.js";
@@ -463,36 +215,23 @@ import {
   type ContextCalibration,
 } from "./context-calibration.js";
 
-import { rebuildNodeNetworkTransport } from "./node-proxy.js";
 import {
   createProviderTransportHealth,
-  explainsProviderFetchFailure,
-  withProviderFetchFailure,
   type ProviderFetchFailure,
   type ProviderTransportHealth,
 } from "./provider-transport-recovery.js";
 
 export type { RuntimeProviderConfig } from "./provider-binding.js";
 
-import {
-  promptContent,
-  runtimeAttachmentFromMessage,
-  type RuntimePrompt,
-  type RuntimePromptAttachment,
-} from "./runtime-prompt.js";
+import { promptContent, type RuntimePrompt } from "./runtime-prompt.js";
 import {
   PROVIDER_REQUEST_MAX_RETRIES,
-  estimateToolTokenUsage,
-  estimateVisibleResponseOutputTokens,
-  safeJson,
   toolResultFromUi,
   type CheckpointBuild,
-  type CheckpointBuildFailure,
   type CheckpointBuildSuccess,
   type CheckpointPersistResult,
   type CompactionFailureReason,
   type ShapedPreparation,
-  type StreamMessageView,
 } from "./runtime-helpers.js";
 export { toolResultFromUi } from "./runtime-helpers.js";
 import {

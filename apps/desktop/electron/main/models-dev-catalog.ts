@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 import {
   createModels,
   InMemoryModelsStore,
-  type Model as PiModel,
   type MutableModels,
   type ModelType,
   type ModelTypeMap,

@@ -1,10 +1,4 @@
-import {
-  app,
-  type BrowserWindow,
-  ipcMain,
-  powerMonitor,
-  session,
-} from "electron";
+import { app, type BrowserWindow, ipcMain } from "electron";
 import { join } from "node:path";
 import {
   applyNetworkProxyFromAppSettings,

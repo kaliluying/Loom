@@ -14,7 +14,7 @@ import {
 } from "./plan-state.js";
 import { readOptionalNumberField, readStringField } from "./rpc-fields.js";
 import type { HostControlModule } from "./rpc-registry.js";
-import { readNumber, readString, type DbRow, type NodeHostStore } from "./store.js";
+import { readString, type DbRow, type NodeHostStore } from "./store.js";
 
 function planIdentity(request: unknown) {
   return {

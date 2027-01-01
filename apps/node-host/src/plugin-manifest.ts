@@ -1,5 +1,4 @@
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
 import { PLUGIN_PERMISSIONS, validateManifest, type PluginManifest as SdkPluginManifest } from "@loom/plugin-sdk";
 import { PluginStoreError, pluginDirectoryName, readPluginFile, safePluginChild } from "./plugin-files.js";
 import { isPlainRecord } from "./rpc-fields.js";

@@ -19,10 +19,7 @@ import {
   reorderQueuedPrompt,
   type QueuedPrompt,
 } from "../../lib/queued-prompts";
-import type {
-  ComposerDraftSnapshot,
-  ComposerPrefill,
-} from "../../lib/composer-smart-stop";
+import type { ComposerDraftSnapshot } from "../../lib/composer-smart-stop";
 import { optimisticUserMessage } from "../../lib/session-transcript";
 import {
   isDefaultSessionTitle,

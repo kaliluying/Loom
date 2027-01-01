@@ -1,4 +1,3 @@
-import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ModelInfo, ModelModality } from "@loom/shared";
 import operationMetadata from "./settings-operation-metadata.json" with { type: "json" };
 
@@ -55,33 +54,6 @@ export function withoutDeploymentSuffix(id: string): string | undefined {
   if (!match || !DEPLOYMENT_SUFFIXES.has(match[2].toLowerCase())) return undefined;
   return match[1];
 }
-const capabilities = (m: Model<Api>) => JSON.stringify([m.input, m.reasoning, m.contextWindow, m.maxTokens, m.thinkingLevelMap]);
-
-/** Match exact route leaves first, then a narrow deployment-suffix fallback. */
-export function relayChatMetadata(models: Models, id: string): Model<Api> | undefined {
-  const requested = leaf(id.trim());
-  if (!requested) return undefined;
-  const available = models.getModelsOfType("chat");
-  const findHits = (candidate: string) => available.filter(model => leaf(model.id) === candidate);
-
-  // A provider may append multiple deployment labels (`-1m-test`). Remove
-  // only one whitelisted trailing label at a time, stopping at the nearest
-  // published base ID. Never rewrite the model ID used on the wire.
-  let lookupId = requested;
-  let hits = findHits(lookupId);
-  while (!hits.length) {
-    const base = withoutDeploymentSuffix(lookupId);
-    if (!base) break;
-    lookupId = base;
-    hits = findHits(lookupId);
-  }
-  if (!hits.length) return undefined;
-  const publisher = RELAY_FAMILY_PUBLISHERS[lookupId.split(/[-.]/)[0] ?? ""];
-  const official = hits.filter(model => model.provider === publisher);
-  if (official.length === 1) return official[0];
-  return hits.every(model => capabilities(model) === capabilities(hits[0])) ? hits[0] : undefined;
-}
-
 /**
  * Display-only compatibility data for speech/embedding/image settings rows that
  * Pi's chat-provider records do not publish. It has no auth, prices, refresh,

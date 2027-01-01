@@ -12,7 +12,6 @@
 import { useEffect, useState } from "react";
 import {
   API_STYLES,
-  bindingForCustomModel,
   type CatalogApiStyle,
   type ModelBinding,
   type ProviderPublic,

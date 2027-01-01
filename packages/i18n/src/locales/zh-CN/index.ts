@@ -1,4 +1,4 @@
-import { en, type EnglishCatalog } from "../en/index.js";
+import type { EnglishCatalog } from "../en/index.js";
 
 export const zhCN = {
   worktree: {

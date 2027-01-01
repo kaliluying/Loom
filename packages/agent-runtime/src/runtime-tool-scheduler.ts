@@ -6,7 +6,6 @@ import type {
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import {
-  MAX_ASK_TOOL_QUESTION_CHARS,
   askToolOptionLabel,
   isAskToolQuestionWithinLimit,
   normalizeAskToolOption,
@@ -22,7 +21,6 @@ import { createCodemodeTool, CODEMODE_EXCLUDED_TOOLS, CODEMODE_TOOL_NAME } from 
 import type { DelegationRegistry } from "./delegation-registry.js";
 import {
   restoredToolActivation,
-  syncToolActivation,
   toolDeclarationPolicy,
   type ToolDeclarationPolicy,
 } from "./fixed-tool-declarations.js";

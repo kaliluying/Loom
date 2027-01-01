@@ -1,5 +1,11 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
+import {
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  win32,
+} from "node:path";
 import { InvalidArgumentError } from "./errors.js";
 import { ensureParentDirsWithinRoot } from "./path-safety.js";
 
