@@ -167,38 +167,72 @@ export function registerWorkspaceIpc({
     }
   };
 
-  const managedProjectPath = async (input: unknown): Promise<string> => {
+  const requireHost = (): HostProcess => {
     if (!host) throw new Error("host unavailable");
-    const requestedPath = typeof input === "string" ? input.trim() : "";
-    if (!requestedPath) {
-      throw Object.assign(new Error("project path required"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
+    return host;
+  };
+  const errorWithCode = (message: string, errorCode: string) =>
+    Object.assign(new Error(message), { errorCode });
+  const trimmedString = (value: unknown): string =>
+    typeof value === "string" ? value.trim() : "";
+  const normalizeFolderList = (raw: unknown): string[] => {
+    const folders = Array.isArray(raw)
+      ? raw.filter((path): path is string => typeof path === "string")
+      : [];
+    return [
+      ...new Set(
+        folders
+          .map((path) => path.trim())
+          .filter((path) => path.length > 0)
+          .map((path) => resolve(path)),
+      ),
+    ];
+  };
+  const requireGroupId = (groupId: unknown): string => {
+    const id = trimmedString(groupId);
+    if (!id) throw new Error("project group id required");
+    return id;
+  };
+  const requireKnownSession = async (rawSessionId: unknown): Promise<string> => {
+    if (!host) throw new Error("host unavailable");
+    const sessionId = trimmedString(rawSessionId);
+    if (!sessionId) throw errorWithCode("session required", ErrorCodes.INVALID_ARGUMENT);
+    const session = (await host.call("session.get", { id: sessionId })) as {
+      session?: unknown;
+    };
+    if (!session.session) throw errorWithCode("session not found", ErrorCodes.NOT_FOUND);
+    return sessionId;
+  };
+  const requireBrowserPlugin = (): void => {
+    if (!plugins.getLoaded(BROWSER_PLUGIN_ID)) {
+      throw errorWithCode("Browser plugin is disabled", "UNAVAILABLE");
     }
+  };
+  const managedProjectPath = async (
+    input: unknown,
+    missingFolderMessage = "project folder not found",
+  ): Promise<string> => {
+    const currentHost = requireHost();
+    const requestedPath = trimmedString(input);
+    if (!requestedPath) throw errorWithCode("project path required", ErrorCodes.INVALID_ARGUMENT);
     const projectPath = resolve(requestedPath);
-    const listed = (await host.call("projects.list")) as {
+    const listed = (await currentHost.call("projects.list")) as {
       projects?: Array<{ path?: string }>;
     };
     const known = (listed.projects ?? []).some((project) => {
       const candidate = String(project?.path ?? "").trim();
       return candidate && resolve(candidate) === projectPath;
     });
-    if (!known) {
-      throw Object.assign(new Error("project not found"), {
-        errorCode: ErrorCodes.NOT_FOUND,
-      });
-    }
+    if (!known) throw errorWithCode("project not found", ErrorCodes.NOT_FOUND);
     if (!existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
-      throw Object.assign(new Error("project folder not found"), {
-        errorCode: ErrorCodes.NOT_FOUND,
-      });
+      throw errorWithCode(missingFolderMessage, ErrorCodes.NOT_FOUND);
     }
     return projectPath;
   };
 
   handle(IPC.invoke.projectGet, async () => {
-    if (!host) throw new Error("host unavailable");
-    let res = (await host.call("workspace.get")) as {
+    const currentHost = requireHost();
+    let res = (await currentHost.call("workspace.get")) as {
       workspace: { path: string; name: string } | null;
     };
     // Dev convenience only: never auto-open the app bundle directory as the
@@ -211,7 +245,7 @@ export function registerWorkspaceIpc({
         : "");
     if (!res.workspace && seed) {
       try {
-        res = (await host.call("workspace.set", { path: seed })) as {
+        res = (await currentHost.call("workspace.set", { path: seed })) as {
           workspace: { path: string; name: string } | null;
         };
       } catch {
@@ -220,13 +254,9 @@ export function registerWorkspaceIpc({
     }
     return { workspace: await withGitBranch(res.workspace) };
   });
-  handle(IPC.invoke.projectList, async () => {
-    if (!host) throw new Error("host unavailable");
-    return host.call("projects.list");
-  });
+  handle(IPC.invoke.projectList, () => requireHost().call("projects.list"));
   handle(IPC.invoke.projectGroupList, async () => {
-    const groupHost = requireProjectGroupHost();
-    const result = (await groupHost.call("project.groups.list")) as {
+    const result = (await requireProjectGroupHost().call("project.groups.list")) as {
       groups?: ProjectGroupRecord[];
     };
     // Main answers the plugin-facing workspace payload from this snapshot, so
@@ -237,34 +267,20 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.projectGroupCreate,
     async (input: { name?: unknown; folders?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
-      const name = typeof input.name === "string" ? input.name.trim() : "";
-      const folders = Array.isArray(input.folders)
-        ? input.folders.filter((path): path is string => typeof path === "string")
-        : [];
-      if (!name || folders.length === 0) {
-        throw Object.assign(new Error("project group name and folders required"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+      const currentHost = requireHost();
+      const name = trimmedString(input.name);
+      const safeFolders = normalizeFolderList(input.folders);
+      if (!name || safeFolders.length === 0) {
+        throw errorWithCode("project group name and folders required", ErrorCodes.INVALID_ARGUMENT);
       }
-      const safeFolders = [
-        ...new Set(
-          folders
-            .map((path) => path.trim())
-            .filter((path) => path.length > 0)
-            .map((path) => resolve(path)),
-        ),
-      ];
       if (safeFolders.some((path) => !existsSync(path) || !statSync(path).isDirectory())) {
-        throw Object.assign(new Error("project group folders must be directories"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+        throw errorWithCode("project group folders must be directories", ErrorCodes.INVALID_ARGUMENT);
       }
       const created = await requireProjectGroupHost().call("project.group.create", {
         name,
         folders: safeFolders,
       });
-      void refreshProjectGroups(getProjectGroupHost() ?? host);
+      void refreshProjectGroups(getProjectGroupHost() ?? currentHost);
       return created;
     },
   );
@@ -276,26 +292,14 @@ export function registerWorkspaceIpc({
       folders?: unknown;
       primary?: unknown;
     } = {}) => {
-      if (!host) throw new Error("host unavailable");
-      const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
-      const name = typeof input.name === "string" ? input.name.trim() : "";
-      const folders = Array.isArray(input.folders)
-        ? input.folders.filter((path): path is string => typeof path === "string")
-        : [];
-      const primary = typeof input.primary === "string" ? input.primary.trim() : "";
-      if (!groupId || !name || folders.length === 0) {
-        throw Object.assign(new Error("project group id, name and folders required"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+      const currentHost = requireHost();
+      const groupId = trimmedString(input.groupId);
+      const name = trimmedString(input.name);
+      const safeFolders = normalizeFolderList(input.folders);
+      const primary = trimmedString(input.primary);
+      if (!groupId || !name || safeFolders.length === 0) {
+        throw errorWithCode("project group id, name and folders required", ErrorCodes.INVALID_ARGUMENT);
       }
-      const safeFolders = [
-        ...new Set(
-          folders
-            .map((path) => path.trim())
-            .filter((path) => path.length > 0)
-            .map((path) => resolve(path)),
-        ),
-      ];
       // No blanket existence pre-check here: the host validates the submitted
       // roots (folders new to the group must exist on disk) while roots the
       // group already owns may have been renamed or unmounted externally and
@@ -303,9 +307,10 @@ export function registerWorkspaceIpc({
       // The promoted primary must be one of the folders this call keeps.
       const safePrimary = primary ? resolve(primary) : "";
       if (safePrimary && !safeFolders.includes(safePrimary)) {
-        throw Object.assign(new Error("project group primary must be one of its folders"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+        throw errorWithCode(
+          "project group primary must be one of its folders",
+          ErrorCodes.INVALID_ARGUMENT,
+        );
       }
       const updated = await requireProjectGroupHost().call("project.group.update", {
         groupId,
@@ -313,73 +318,59 @@ export function registerWorkspaceIpc({
         folders: safeFolders,
         ...(safePrimary ? { primary: safePrimary } : {}),
       });
-      void refreshProjectGroups(getProjectGroupHost() ?? host);
+      void refreshProjectGroups(getProjectGroupHost() ?? currentHost);
       return updated;
     },
   );
   handle(
     IPC.invoke.projectGroupRename,
     async (input: { groupId?: unknown; name?: unknown } = {}) => {
-      if (!host) throw new Error("host unavailable");
-      const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
-      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const currentHost = requireHost();
+      const groupId = trimmedString(input.groupId);
+      const name = trimmedString(input.name);
       if (!groupId || !name) {
-        throw Object.assign(new Error("project group id and name required"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+        throw errorWithCode("project group id and name required", ErrorCodes.INVALID_ARGUMENT);
       }
       const renamed = await requireProjectGroupHost().call("project.group.rename", { groupId, name });
-      void refreshProjectGroups(getProjectGroupHost() ?? host);
+      void refreshProjectGroups(getProjectGroupHost() ?? currentHost);
       return renamed;
     },
   );
-  handle(IPC.invoke.projectGroupMemoryGet, async (input: { groupId?: unknown } = {}) => {
-    const groupHost = requireProjectGroupHost();
-    const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
-    if (!groupId) throw new Error("project group id required");
-    return groupHost.call("project.group.memory.get", { groupId });
-  });
+  handle(IPC.invoke.projectGroupMemoryGet, (input: { groupId?: unknown } = {}) =>
+    requireProjectGroupHost().call("project.group.memory.get", {
+      groupId: requireGroupId(input.groupId),
+    }),
+  );
   handle(
     IPC.invoke.projectGroupMemorySave,
-    async (input: { groupId?: unknown; entries?: unknown } = {}) => {
-      const groupHost = requireProjectGroupHost();
-      const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
+    (input: { groupId?: unknown; entries?: unknown } = {}) => {
+      const groupId = trimmedString(input.groupId);
       if (!groupId || !Array.isArray(input.entries)) {
         throw new Error("project group id and entries required");
       }
-      return groupHost.call("project.group.memory.set", {
+      return requireProjectGroupHost().call("project.group.memory.set", {
         groupId,
         entries: input.entries,
       });
     },
   );
-  handle(
-    IPC.invoke.projectGroupInstructionsGet,
-    async (input: { groupId?: unknown } = {}) => {
-      const groupHost = requireProjectGroupHost();
-      const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
-      if (!groupId) throw new Error("project group id required");
-      return groupHost.call("project.group.instructions.get", { groupId });
-    },
+  handle(IPC.invoke.projectGroupInstructionsGet, (input: { groupId?: unknown } = {}) =>
+    requireProjectGroupHost().call("project.group.instructions.get", {
+      groupId: requireGroupId(input.groupId),
+    }),
   );
   handle(
     IPC.invoke.projectGroupInstructionsSave,
-    async (input: { groupId?: unknown; content?: unknown } = {}) => {
-      const groupHost = requireProjectGroupHost();
-      const groupId = typeof input.groupId === "string" ? input.groupId.trim() : "";
-      const content = typeof input.content === "string" ? input.content : "";
-      if (!groupId) throw new Error("project group id required");
-      return groupHost.call("project.group.instructions.set", { groupId, content });
-    },
+    (input: { groupId?: unknown; content?: unknown } = {}) =>
+      requireProjectGroupHost().call("project.group.instructions.set", {
+        groupId: requireGroupId(input.groupId),
+        content: typeof input.content === "string" ? input.content : "",
+      }),
   );
   handle(IPC.invoke.projectOpenFolder, async (path: string) => {
     if (!host) throw new Error("host unavailable");
     const requestedPath = String(path ?? "").trim();
-    if (!requestedPath) {
-      throw Object.assign(new Error("project path required"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
-    }
+    if (!requestedPath) throw errorWithCode("project path required", ErrorCodes.INVALID_ARGUMENT);
     // Open only known project records so the renderer cannot probe arbitrary
     // filesystem paths through this channel.
     const listed = (await host.call("projects.list")) as {
@@ -390,29 +381,23 @@ export function registerWorkspaceIpc({
       const candidate = String(project?.path ?? "").trim();
       return candidate && resolve(candidate) === projectPath;
     });
-    if (!known) {
-      throw Object.assign(new Error("project not found"), {
-        errorCode: ErrorCodes.NOT_FOUND,
-      });
-    }
+    if (!known) throw errorWithCode("project not found", ErrorCodes.NOT_FOUND);
     if (!existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
-      throw Object.assign(new Error("folder not found"), {
-        errorCode: ErrorCodes.NOT_FOUND,
-      });
+      throw errorWithCode("folder not found", ErrorCodes.NOT_FOUND);
     }
     const openError = await shell.openPath(stripWinLongPrefix(projectPath));
     if (openError) throw new Error(openError);
     return { ok: true, path: projectPath };
   });
   handle(IPC.invoke.projectOpen, async () => {
-    if (!host) throw new Error("host unavailable");
+    const currentHost = requireHost();
     const result = await openProjectPicker({
       properties: ["openDirectory", "createDirectory"],
     });
     if (!result || result.canceled || !result.filePaths[0]) {
       return { workspace: null, canceled: true };
     }
-    const res = (await host.call("workspace.set", {
+    const res = (await currentHost.call("workspace.set", {
       path: result.filePaths[0],
     })) as { workspace: { path: string; name: string } | null };
     setCurrentWorkspacePath(res.workspace?.path ?? result.filePaths[0]);
@@ -471,31 +456,24 @@ export function registerWorkspaceIpc({
     },
   );
   handle(IPC.invoke.projectSet, async (path: string) => {
-    if (!host) throw new Error("host unavailable");
-    const res = (await host.call("workspace.set", { path })) as {
+    const res = (await requireHost().call("workspace.set", { path })) as {
       workspace: { path: string; name: string } | null;
     };
     setCurrentWorkspacePath(res.workspace?.path ?? null);
     return { workspace: await withGitBranch(res.workspace) };
   });
-  handle(IPC.invoke.projectClear, async () => {
+  handle(IPC.invoke.projectClear, () => {
     setCurrentWorkspacePath(null);
-    if (!host) throw new Error("host unavailable");
-    return host.call("workspace.clear");
+    return requireHost().call("workspace.clear");
   });
   handle(IPC.invoke.projectRemove, async (input: { path?: unknown } = {}) => {
-    const requestedPath =
-      typeof input.path === "string" ? input.path.trim() : "";
-    if (!requestedPath) {
-      throw Object.assign(new Error("project path required"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
-    }
-    if (!host) throw new Error("host unavailable");
+    const requestedPath = trimmedString(input.path);
+    if (!requestedPath) throw errorWithCode("project path required", ErrorCodes.INVALID_ARGUMENT);
+    const currentHost = requireHost();
     // Deletion only touches host records, so a project whose folder was moved
     // or deleted on disk stays deletable: deliberately no existence check.
     const projectPath = resolve(requestedPath);
-    const result = (await host.call("projects.remove", {
+    const result = (await currentHost.call("projects.remove", {
       path: projectPath,
     })) as { removed?: boolean; sessionsRemoved?: number };
     const removed = Boolean(result?.removed);
@@ -503,7 +481,7 @@ export function registerWorkspaceIpc({
     if (removed && workspacePath && resolve(workspacePath) === projectPath) {
       // Leaving the host bound to a deleted project would re-create it on boot.
       setCurrentWorkspacePath(null);
-      await host.call("workspace.clear");
+      await currentHost.call("workspace.clear");
     }
     return {
       removed,
@@ -515,7 +493,7 @@ export function registerWorkspaceIpc({
     IPC.invoke.projectMemoryGet,
     async (input: { projectPath?: unknown } = {}) => {
       const projectPath = await managedProjectPath(input.projectPath);
-      if (!host) throw new Error("host unavailable");
+      requireHost();
       return requireProjectGroupHost().call("project.memory.get", { path: projectPath });
     },
   );
@@ -528,25 +506,21 @@ export function registerWorkspaceIpc({
       entries?: unknown;
     } = {}) => {
       const projectPath = await managedProjectPath(input.projectPath);
-      if (!host) throw new Error("host unavailable");
-      if (Array.isArray(input.entries)) {
-        return requireProjectGroupHost().call("project.memory.set", {
-          path: projectPath,
-          entries: input.entries,
-        });
-      }
-      const content = typeof input.content === "string" ? input.content : "";
-      return requireProjectGroupHost().call("project.memory.set", { path: projectPath, content });
+      requireHost();
+      return requireProjectGroupHost().call(
+        "project.memory.set",
+        Array.isArray(input.entries)
+          ? { path: projectPath, entries: input.entries }
+          : { path: projectPath, content: typeof input.content === "string" ? input.content : "" },
+      );
     },
   );
 
-  handleWithEvent(IPC.invoke.composerPickFiles, async (event) =>
-    openComposerPicker(event, {
-      properties: ["openFile", "multiSelections"],
-    }),
+  handleWithEvent(IPC.invoke.composerPickFiles, (event) =>
+    openComposerPicker(event, { properties: ["openFile", "multiSelections"] }),
   );
 
-  handleWithEvent(IPC.invoke.composerPickPhotos, async (event) =>
+  handleWithEvent(IPC.invoke.composerPickPhotos, (event) =>
     openComposerPicker(event, {
       properties: ["openFile", "multiSelections"],
       filters: [
@@ -557,34 +531,10 @@ export function registerWorkspaceIpc({
 
   handleWithEvent(
     IPC.invoke.composerImportFiles,
-    async (
-      event,
-      input: { sessionId?: unknown; token?: unknown } = {},
-    ) => {
-      if (!host) throw new Error("host unavailable");
-      const sessionId =
-        typeof input.sessionId === "string" ? input.sessionId.trim() : "";
-      if (!sessionId) {
-        throw Object.assign(new Error("session required"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
-      }
-      const session = (await host.call("session.get", { id: sessionId })) as {
-        session?: unknown;
-      };
-      if (!session.session) {
-        throw Object.assign(new Error("session not found"), {
-          errorCode: ErrorCodes.NOT_FOUND,
-        });
-      }
+    async (event, input: { sessionId?: unknown; token?: unknown } = {}) => {
+      const sessionId = await requireKnownSession(input.sessionId);
       const paths = consumeComposerPickerSelection(input.token, event.sender.id);
-      return {
-        files: await importComposerFiles(
-          dataDir,
-          sessionId,
-          paths,
-        ),
-      };
+      return { files: await importComposerFiles(dataDir, sessionId, paths) };
     },
   );
 
@@ -593,9 +543,7 @@ export function registerWorkspaceIpc({
     async (event, input: { text?: unknown } = {}) => {
       assertMainWindowSender(event);
       if (typeof input.text !== "string") {
-        throw Object.assign(new Error("text must be a string"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+        throw errorWithCode("text must be a string", ErrorCodes.INVALID_ARGUMENT);
       }
       clipboardHistory.recordText(input.text);
       return { ok: true };
@@ -606,26 +554,9 @@ export function registerWorkspaceIpc({
     IPC.invoke.composerPasteFiles,
     async (event, input: { sessionId?: unknown; files?: unknown } = {}) => {
       assertMainWindowSender(event);
-      if (!host) throw new Error("host unavailable");
-      const sessionId =
-        typeof input.sessionId === "string" ? input.sessionId.trim() : "";
-      if (!sessionId) {
-        throw Object.assign(new Error("session required"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
-      }
-      const session = (await host.call("session.get", { id: sessionId })) as {
-        session?: unknown;
-      };
-      if (!session.session) {
-        throw Object.assign(new Error("session not found"), {
-          errorCode: ErrorCodes.NOT_FOUND,
-        });
-      }
+      const sessionId = await requireKnownSession(input.sessionId);
       if (!Array.isArray(input.files)) {
-        throw Object.assign(new Error("files must be an array"), {
-          errorCode: ErrorCodes.INVALID_ARGUMENT,
-        });
+        throw errorWithCode("files must be an array", ErrorCodes.INVALID_ARGUMENT);
       }
       const files = input.files as ComposerPasteFile[];
       const saved = await saveComposerPasteFiles(dataDir, sessionId, files);
@@ -637,54 +568,36 @@ export function registerWorkspaceIpc({
   const localFileStores = [join(dataDir, "scratch"), join(dataDir, "attachments")];
   const isLocalStoredFile = async (ref: string) => isAttachmentBlobRef(ref) || !!(await resolveRealOpenablePath(ref, null, localFileStores));
 
-  handle(IPC.invoke.workspaceDiff, async (input: { sessionId?: string } = {}) => {
-    if (!host) throw new Error("host unavailable");
-    const res = (await host.call("workspace.get")) as {
+  handle(IPC.invoke.workspaceDiff, async (_input: { sessionId?: string } = {}) => {
+    const res = (await requireHost().call("workspace.get")) as {
       workspace: { path: string } | null;
     };
-    const cwd = res.workspace?.path;
-    if (!cwd) {
-      return { repo: false, clean: true, files: [] };
-    }
-    return collectWorkspaceDiff(cwd);
+    return res.workspace?.path
+      ? collectWorkspaceDiff(res.workspace.path)
+      : { repo: false, clean: true, files: [] };
   });
   handle(
     IPC.invoke.workspaceReviewRollback,
-    async (input: { sessionId: string; snapshotId: string }) => {
-      if (!host) throw new Error("host unavailable");
-      return host.call("review.rollback", input);
-    },
+    (input: { sessionId: string; snapshotId: string }) =>
+      requireHost().call("review.rollback", input),
   );
 
   handle(
     IPC.invoke.statsGetTokenUsageHistory,
-    async (input?: { startDate?: number; endDate?: number; bucket?: string }) => {
-      if (!host) throw new Error("host unavailable");
-      return host.call("stats.getTokenUsageHistory", input ?? {});
-    },
+    (input?: { startDate?: number; endDate?: number; bucket?: string }) =>
+      requireHost().call("stats.getTokenUsageHistory", input ?? {}),
   );
 
   handle(
     IPC.invoke.browserNavigate,
     async (input: { url?: string; sessionId?: string } = {}) => {
-      if (!plugins.getLoaded(BROWSER_PLUGIN_ID)) {
-        throw Object.assign(new Error("Browser plugin is disabled"), {
-          errorCode: "UNAVAILABLE",
-        });
-      }
-      return browserHost.navigate(
-        { url: String(input.url ?? "") },
-        input.sessionId,
-      );
+      requireBrowserPlugin();
+      return browserHost.navigate({ url: String(input.url ?? "") }, input.sessionId);
     },
   );
 
   handle(IPC.invoke.browserAction, async (input: { action?: string } = {}) => {
-    if (!plugins.getLoaded(BROWSER_PLUGIN_ID)) {
-      throw Object.assign(new Error("Browser plugin is disabled"), {
-        errorCode: "UNAVAILABLE",
-      });
-    }
+    requireBrowserPlugin();
     const action = String(input.action ?? "");
     if (
       action === "back" ||
@@ -872,19 +785,24 @@ export function registerWorkspaceIpc({
     }
   };
 
+  const resolveWorkspaceRootForFile = async (
+    requested: string,
+    sessionId?: string,
+  ): Promise<string | null> => {
+    try {
+      return await requireWorkspaceRoot(sessionId);
+    } catch (error) {
+      if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) throw error;
+      return null;
+    }
+  };
+
   handle(
     IPC.invoke.fsRead,
     async (input: { path?: string; mimeType?: string; sessionId?: string } = {}) => {
       const requested = String(input.path ?? "").trim();
       if (await isLocalStoredFile(requested)) return readOpenableFile(requested, null, localFileStores, input.mimeType);
-      let workspaceRoot: string | null = null;
-      try {
-        workspaceRoot = await requireWorkspaceRoot(input.sessionId);
-      } catch (error) {
-        if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) {
-          throw error;
-        }
-      }
+      const workspaceRoot = await resolveWorkspaceRootForFile(requested, input.sessionId);
       return readOpenableFile(
         requested,
         workspaceRoot,
@@ -897,10 +815,9 @@ export function registerWorkspaceIpc({
   handle(
     IPC.invoke.fsReadImageDataUrl,
     async (input: { ref?: string; mimeType?: string; sessionId?: string } = {}) => {
-      const ref = String(input.ref ?? "").trim();
-      if (await isLocalStoredFile(ref)) return readOpenableImage(ref, null, localFileStores, input.mimeType);
-      const workspaceRoot = await optionalWorkspaceRoot(input.sessionId);
       const requested = String(input.ref ?? "").trim();
+      if (await isLocalStoredFile(requested)) return readOpenableImage(requested, null, localFileStores, input.mimeType);
+      const workspaceRoot = await optionalWorkspaceRoot(input.sessionId);
       return readOpenableImage(
         requested,
         workspaceRoot,
@@ -912,24 +829,13 @@ export function registerWorkspaceIpc({
 
   handle(IPC.invoke.fsReveal, async (input: { path?: string; sessionId?: string } = {}) => {
     const requested = String(input.path ?? "").trim();
-    let workspaceRoot: string | null = null;
-    try {
-      workspaceRoot = await requireWorkspaceRoot(input.sessionId);
-    } catch (error) {
-      if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) {
-        throw error;
-      }
-    }
+    const workspaceRoot = await resolveWorkspaceRootForFile(requested, input.sessionId);
     const target = await resolveRealOpenablePath(
       requested,
       workspaceRoot,
       await fsExtraRoots(workspaceRoot),
     );
-    if (!target) {
-      throw Object.assign(new Error("path outside allowed roots"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
-    }
+    if (!target) throw errorWithCode("path outside allowed roots", ErrorCodes.INVALID_ARGUMENT);
     shell.showItemInFolder(stripWinLongPrefix(target));
     return { ok: true };
   });
@@ -942,16 +848,8 @@ export function registerWorkspaceIpc({
       workspaceRoot,
       await fsExtraRoots(workspaceRoot),
     );
-    if (!target) {
-      throw Object.assign(new Error("path is not openable"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
-    }
-    if (!(await stat(target)).isFile()) {
-      throw Object.assign(new Error("not a file"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
-    }
+    if (!target) throw errorWithCode("path is not openable", ErrorCodes.INVALID_ARGUMENT);
+    if (!(await stat(target)).isFile()) throw errorWithCode("not a file", ErrorCodes.INVALID_ARGUMENT);
     const openPath = await openableMp4Path(dataDir, target, input.mimeType);
     const openError = await shell.openPath(stripWinLongPrefix(openPath));
     if (openError) throw new Error(openError);

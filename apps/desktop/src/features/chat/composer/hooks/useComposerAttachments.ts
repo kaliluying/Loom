@@ -91,6 +91,74 @@ export function useComposerAttachments({
   const snapshotReferences = (sourceSessionId: string) =>
     draft.snapshotReferences(sourceSessionId);
 
+  const captureSelection = (editor = draft.ref.current) => {
+    const sourceValue = editor ? readEditorValue(editor) : draft.valueRef.current;
+    const { start, end } = editor
+      ? editorSelectionRange(editor)
+      : { start: sourceValue.length, end: sourceValue.length };
+    return { sourceValue, selectionStart: start, selectionEnd: end };
+  };
+
+  const buildFileChips = (
+    files: Array<{ path: string; name: string; kind: ComposerFileReference["kind"]; mimeType?: string }>,
+    sessionId: string,
+  ) =>
+    files.map((file) => {
+      const token = nextChipToken();
+      return {
+        token,
+        reference: createFileReference(file.path, file.name, sessionId, {
+          kind: file.kind,
+          mimeType: file.mimeType,
+          token,
+        }),
+      };
+    });
+
+  const commitInsertion = ({
+    sourceValue,
+    selectionStart,
+    selectionEnd,
+    inserted,
+    previousReferences,
+    addedReferences,
+    sessionId,
+    sourceDraftKey,
+    alwaysApply = false,
+  }: {
+    sourceValue: string;
+    selectionStart: number;
+    selectionEnd: number;
+    inserted: string;
+    previousReferences: ReturnType<typeof snapshotReferences>;
+    addedReferences: ComposerFileReference[];
+    sessionId: string;
+    sourceDraftKey: string;
+    alwaysApply?: boolean;
+  }) => {
+    const nextText = sourceValue.slice(0, selectionStart) + inserted + sourceValue.slice(selectionEnd);
+    const nextReferences = [
+      ...previousReferences.map((reference) =>
+        createFileReference(reference.path, reference.name, sessionId, reference),
+      ),
+      ...addedReferences,
+    ];
+    const draftReferences = [
+      ...previousReferences,
+      ...addedReferences.map((reference) => draftFileReference(reference)),
+    ];
+    if (sessionId) {
+      writeComposerDraft(sessionId, { text: nextText, fileReferences: draftReferences });
+    } else {
+      writeComposerDraft(sourceDraftKey, { text: nextText, fileReferences: draftReferences });
+    }
+    if (alwaysApply || useAppStore.getState().activeSessionId === (sessionId || null)) {
+      draft.applyEditorDraft(nextText, nextReferences, selectionStart + inserted.length);
+    } else if (sourceDraftKey === HOME_DRAFT_KEY && sessionId) {
+      deleteComposerDraft(HOME_DRAFT_KEY);
+    }
+  };
+
   const pickAndAttach = async () => {
     // The ref closes the gap before React re-renders the disabled button.
     if (pickerInFlight.current || isInputBlocked) return;
@@ -102,11 +170,7 @@ export function useComposerAttachments({
       const result = await api.pickFiles();
       if (result.canceled || !result.token) return;
 
-      const editor = draft.ref.current;
-      const sourceValue = editor ? readEditorValue(editor) : draft.valueRef.current;
-      const { start: selectionStart, end: selectionEnd } = editor
-        ? editorSelectionRange(editor)
-        : { start: sourceValue.length, end: sourceValue.length };
+      const { sourceValue, selectionStart, selectionEnd } = captureSelection();
       const sourceSessionId = activeSessionId;
       const sourceDraftKey = draftKey;
       const previousReferences = snapshotReferences(sourceSessionId ?? "");
@@ -115,42 +179,18 @@ export function useComposerAttachments({
       const sessionId = sourceSessionId ?? (await materializeDraftSession());
       if (!sessionId) throw new Error("session unavailable");
       const imported = await api.importFiles(sessionId, result.token);
-      const chips = imported.files.map((file) => {
-        const token = nextChipToken();
-        return {
-          token,
-          reference: createFileReference(file.path, file.name, sessionId, {
-            kind: file.kind,
-            mimeType: file.mimeType,
-            token,
-          }),
-        };
-      });
+      const chips = buildFileChips(imported.files, sessionId);
       if (!chips.length) return;
-      const inserted = chips.map((chip) => chip.token).join("");
-      const nextText =
-        sourceValue.slice(0, selectionStart) +
-        inserted +
-        sourceValue.slice(selectionEnd);
-      const nextReferences = [
-        ...previousReferences.map((reference) =>
-          createFileReference(reference.path, reference.name, sessionId, reference),
-        ),
-        ...chips.map((chip) => chip.reference),
-      ];
-      writeComposerDraft(sessionId, {
-        text: nextText,
-        fileReferences: [
-          ...previousReferences,
-          ...chips.map((chip) => draftFileReference(chip.reference)),
-        ],
+      commitInsertion({
+        sourceValue,
+        selectionStart,
+        selectionEnd,
+        inserted: chips.map((chip) => chip.token).join(""),
+        previousReferences,
+        addedReferences: chips.map((chip) => chip.reference),
+        sessionId,
+        sourceDraftKey,
       });
-      const currentSessionId = useAppStore.getState().activeSessionId;
-      if (currentSessionId === sessionId) {
-        draft.applyEditorDraft(nextText, nextReferences, selectionStart + inserted.length);
-      } else if (sourceDraftKey === HOME_DRAFT_KEY) {
-        deleteComposerDraft(HOME_DRAFT_KEY);
-      }
       showToast(t, "chat.filesAttached", { count: chips.length }, "success");
     } catch (error) {
       showErrorToast(error);
@@ -173,11 +213,7 @@ export function useComposerAttachments({
    * any other attachment; the prompt still carries the link text.
    */
   const pasteSessionLinks = (text: string) => {
-    const editor = draft.ref.current;
-    const sourceValue = editor ? readEditorValue(editor) : draft.valueRef.current;
-    const { start: selectionStart, end: selectionEnd } = editor
-      ? editorSelectionRange(editor)
-      : { start: sourceValue.length, end: sourceValue.length };
+    const { sourceValue, selectionStart, selectionEnd } = captureSelection();
     const ownerSessionId = activeSessionId ?? "";
     const previousReferences = snapshotReferences(ownerSessionId);
     const sessionReferences: ComposerFileReference[] = [];
@@ -193,21 +229,17 @@ export function useComposerAttachments({
       );
     }
     if (!sessionReferences.length) return;
-    const nextText = sourceValue.slice(0, selectionStart) + pasted + sourceValue.slice(selectionEnd);
-    const nextReferences = [
-      ...previousReferences.map((reference) =>
-        createFileReference(reference.path, reference.name, ownerSessionId, reference),
-      ),
-      ...sessionReferences,
-    ];
-    writeComposerDraft(ownerSessionId || draftKey, {
-      text: nextText,
-      fileReferences: [
-        ...previousReferences,
-        ...sessionReferences.map((reference) => draftFileReference(reference)),
-      ],
+    commitInsertion({
+      sourceValue,
+      selectionStart,
+      selectionEnd,
+      inserted: pasted,
+      previousReferences,
+      addedReferences: sessionReferences,
+      sessionId: ownerSessionId,
+      sourceDraftKey: draftKey,
+      alwaysApply: true,
     });
-    draft.applyEditorDraft(nextText, nextReferences, selectionStart + pasted.length);
   };
 
   const pasteClipboardFiles = async (event: ClipboardEvent<HTMLDivElement>) => {
@@ -268,41 +300,17 @@ export function useComposerAttachments({
         if (!sessionId) throw new Error("session unavailable");
 
         const result = await api.pasteFiles(sessionId, payload);
-        const chips = result.files.map((file) => {
-          const token = nextChipToken();
-          return {
-            token,
-            reference: createFileReference(file.path, file.name, sessionId, {
-              kind: file.kind,
-              mimeType: file.mimeType,
-              token,
-            }),
-          };
+        const chips = buildFileChips(result.files, sessionId);
+        commitInsertion({
+          sourceValue,
+          selectionStart,
+          selectionEnd,
+          inserted: chips.map((chip) => chip.token).join(""),
+          previousReferences,
+          addedReferences: chips.map((chip) => chip.reference),
+          sessionId,
+          sourceDraftKey,
         });
-        const inserted = chips.map((chip) => chip.token).join("");
-        const nextText =
-          sourceValue.slice(0, selectionStart) +
-          inserted +
-          sourceValue.slice(selectionEnd);
-        const nextReferences = [
-          ...previousReferences.map((reference) =>
-            createFileReference(reference.path, reference.name, sessionId!, reference),
-          ),
-          ...chips.map((chip) => chip.reference),
-        ];
-        writeComposerDraft(sessionId, {
-          text: nextText,
-          fileReferences: [
-            ...previousReferences,
-            ...chips.map((chip) => draftFileReference(chip.reference)),
-          ],
-        });
-        const currentSessionId = useAppStore.getState().activeSessionId;
-        if (currentSessionId === sessionId) {
-          draft.applyEditorDraft(nextText, nextReferences, selectionStart + inserted.length);
-        } else if (sourceDraftKey === HOME_DRAFT_KEY) {
-          deleteComposerDraft(HOME_DRAFT_KEY);
-        }
         showToast(
           t,
           files.length ? "chat.filesPasted" : "chat.largeTextPasted",
@@ -348,11 +356,7 @@ export function useComposerAttachments({
 
   const attachDroppedItems = async (items: ComposerDropItem[]) => {
     if (isInputBlocked || items.length === 0) return;
-    const editor = draft.ref.current;
-    const sourceValue = editor ? readEditorValue(editor) : draft.valueRef.current;
-    const { start: selectionStart, end: selectionEnd } = editor
-      ? editorSelectionRange(editor)
-      : { start: sourceValue.length, end: sourceValue.length };
+    const { sourceValue, selectionStart, selectionEnd } = captureSelection();
     const sourceSessionId = activeSessionId;
     const sourceDraftKey = draftKey;
     const previousReferences = snapshotReferences(sourceSessionId ?? "");
@@ -377,17 +381,7 @@ export function useComposerAttachments({
             )
             .then((result) => result.files)
         : [];
-      const chips = pasted.map((file) => {
-        const token = nextChipToken();
-        return {
-          token,
-          reference: createFileReference(file.path, file.name, sessionId ?? "", {
-            kind: file.kind,
-            mimeType: file.mimeType,
-            token,
-          }),
-        };
-      });
+      const chips = buildFileChips(pasted, sessionId ?? "");
       let fileIndex = 0;
       const inserted = items
         .map((item) => {
@@ -400,31 +394,16 @@ export function useComposerAttachments({
         .join(" ");
       if (!inserted) return;
 
-      const nextText =
-        sourceValue.slice(0, selectionStart) +
-        inserted +
-        sourceValue.slice(selectionEnd);
-      const ownerSessionId = sessionId ?? "";
-      const nextReferences = [
-        ...previousReferences.map((reference) =>
-          createFileReference(reference.path, reference.name, ownerSessionId, reference),
-        ),
-        ...chips.map((chip) => chip.reference),
-      ];
-      const targetKey = sessionId || sourceDraftKey;
-      writeComposerDraft(targetKey, {
-        text: nextText,
-        fileReferences: [
-          ...previousReferences,
-          ...chips.map((chip) => draftFileReference(chip.reference)),
-        ],
+      commitInsertion({
+        sourceValue,
+        selectionStart,
+        selectionEnd,
+        inserted,
+        previousReferences,
+        addedReferences: chips.map((chip) => chip.reference),
+        sessionId: sessionId ?? "",
+        sourceDraftKey,
       });
-      const currentSessionId = useAppStore.getState().activeSessionId;
-      if (currentSessionId === sessionId) {
-        draft.applyEditorDraft(nextText, nextReferences, selectionStart + inserted.length);
-      } else if (sourceDraftKey === HOME_DRAFT_KEY && sessionId) {
-        deleteComposerDraft(HOME_DRAFT_KEY);
-      }
       if (chips.length) showToast(t, "chat.filesAttached", { count: chips.length }, "success");
     } catch (error) {
       showErrorToast(error);

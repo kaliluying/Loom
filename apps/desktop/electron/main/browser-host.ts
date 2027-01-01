@@ -418,6 +418,16 @@ export class BrowserHost {
     return target ? this.navigatePage(page, target) : this.stateFor(page);
   }
 
+  private failNavigation(page: BrowserPage, target: string, error: unknown): null {
+    page.navigating = false;
+    page.started = false;
+    page.state = { url: target, title: "", isLoading: false, canGoBack: false,
+      canGoForward: false, loadError: error instanceof Error ? error.message : String(error) };
+    this.publishPage(page);
+    if (this.active === page) this.applyGuest();
+    return null;
+  }
+
   private async navigatePage(page: BrowserPage, target: string): Promise<BrowserState | null> {
     const version = ++page.navigationVersion;
     page.navigating = true;
@@ -429,28 +439,14 @@ export class BrowserHost {
     try {
       roots = await this.getFileRoots(page.sessionId || undefined);
     } catch (error) {
-      if (!current()) return null;
-      page.navigating = false;
-      page.started = false;
-      page.state = { url: target, title: "", isLoading: false, canGoBack: false,
-        canGoForward: false, loadError: error instanceof Error ? error.message : String(error) };
-      this.publishPage(page);
-      if (this.active === page) this.applyGuest();
-      return null;
+      return current() ? this.failNavigation(page, target, error) : null;
     }
     if (!current()) return null;
     let state: BrowserState | null;
     try {
       state = await page.pane.navigateAndWait(target, roots[0] ?? null);
     } catch (error) {
-      if (!current()) return null;
-      page.navigating = false;
-      page.started = false;
-      page.state = { url: target, title: "", isLoading: false, canGoBack: false,
-        canGoForward: false, loadError: error instanceof Error ? error.message : String(error) };
-      this.publishPage(page);
-      if (this.active === page) this.applyGuest();
-      return null;
+      return current() ? this.failNavigation(page, target, error) : null;
     }
     if (!current()) return null;
     page.navigating = false;
@@ -533,10 +529,19 @@ export class BrowserHost {
     return wc;
   }
 
-  async snapshot(sessionId?: string, tabId?: string): Promise<{ tree: string; url: string; title: string }> {
+  private runPageCdp<T>(
+    label: string,
+    run: (page: BrowserPage, wc: WebContents) => Promise<T>,
+    sessionId?: string,
+    tabId?: string,
+  ): Promise<T> {
     const page = this.currentPage(sessionId, tabId);
     const wc = this.requireWebContents(page);
-    return withCdpDeadline(page, wc, () => page.cdp.snapshot(wc), "snapshot");
+    return withCdpDeadline(page, wc, () => run(page, wc), label);
+  }
+
+  async snapshot(sessionId?: string, tabId?: string): Promise<{ tree: string; url: string; title: string }> {
+    return this.runPageCdp("snapshot", (page, wc) => page.cdp.snapshot(wc), sessionId, tabId);
   }
 
   async screenshot(input: { fullPage?: boolean } = {}, sessionId?: string, tabId?: string): Promise<{ mimeType: string; data: string; path?: string }> {
@@ -559,14 +564,10 @@ export class BrowserHost {
     );
   }
   async fill(uid: string, text: string, sessionId?: string, tabId?: string): Promise<void> {
-    const page = this.currentPage(sessionId, tabId);
-    const wc = this.requireWebContents(page);
-    return withCdpDeadline(page, wc, () => page.cdp.fill(wc, uid, text), "fill");
+    return this.runPageCdp("fill", (page, wc) => page.cdp.fill(wc, uid, text), sessionId, tabId);
   }
   async evaluate(expression: string, sessionId?: string, tabId?: string): Promise<unknown> {
-    const page = this.currentPage(sessionId, tabId);
-    const wc = this.requireWebContents(page);
-    return withCdpDeadline(page, wc, () => page.cdp.evaluate(wc, expression), "evaluate");
+    return this.runPageCdp("evaluate", (page, wc) => page.cdp.evaluate(wc, expression), sessionId, tabId);
   }
   async setElementPicker(armed: boolean, sessionId?: string, tabId?: string): Promise<void> {
     // The plugin arms the picker as soon as the tab has a URL, which is often
@@ -605,12 +606,11 @@ export class BrowserHost {
     return { messages: page.cdp.console(limit) };
   }
   async cdpCommand(method: string, params?: unknown, sessionId?: string, tabId?: string): Promise<unknown> {
-    const page = this.currentPage(sessionId, tabId);
-    const wc = this.requireWebContents(page);
     if (method === "Page.captureScreenshot") {
+      const page = this.currentPage(sessionId, tabId);
       return captureScreenshotWithDeadline(page, (view) => page.cdp.send(view, method, params));
     }
-    return withCdpDeadline(page, wc, () => page.cdp.send(wc, method, params), `cdp ${method}`);
+    return this.runPageCdp(`cdp ${method}`, (page, wc) => page.cdp.send(wc, method, params), sessionId, tabId);
   }
 
   /** Resolve containment roots from the owning session, not the visible UI. */

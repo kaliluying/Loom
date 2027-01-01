@@ -3,8 +3,8 @@
   "files": {
     "apps/desktop/electron/main/bootstrap/window.ts": 1212,
     "apps/desktop/electron/main/index.ts": 1026,
-    "apps/desktop/electron/main/ipc/workspace-ipc.ts": 1023,
-    "apps/desktop/electron/main/local-host-agent.ts": 1523,
+    "apps/desktop/electron/main/ipc/workspace-ipc.ts": 921,
+    "apps/desktop/electron/main/local-host-agent.ts": 1397,
     "apps/desktop/electron/main/local-host-client.ts": 1596,
     "apps/desktop/electron/main/mcp-control.ts": 1348,
     "apps/desktop/electron/main/mcp-oauth.ts": 1099,

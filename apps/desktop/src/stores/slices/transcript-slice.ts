@@ -61,6 +61,38 @@ export function createTranscriptSlice({
     return sessionAllows(state.sessions.find((session) => session.id === state.activeSessionId)
       ?? { id: state.activeSessionId ?? "" }, "canEditMessages");
   };
+  const findLastUserPromptIndex = (messages: UiMessage[], startIndex: number): number => {
+    for (let i = startIndex; i >= 0; i -= 1) {
+      const candidate = messages[i];
+      if (candidate.role === "user" && (candidate.content.trim() || candidate.attachments?.length)) {
+        return i;
+      }
+    }
+    return -1;
+  };
+  const failedTurnPatch = (
+    current: AppState,
+    sessionId: string,
+    error: unknown,
+    messages?: UiMessage[],
+  ) => ({
+    ...(messages !== undefined ? { messages } : {}),
+    isRunning: current.activeSessionId === sessionId ? false : current.isRunning,
+    runningSessions: { ...current.runningSessions, [sessionId]: false },
+    latestTurnResults: {
+      ...current.latestTurnResults,
+      [sessionId]: {
+        status: "failed" as const,
+        turnId: `${sessionId}:${Date.now()}`,
+        finishedAt: Date.now(),
+        errorCode: (error as { code?: string })?.code,
+      },
+    },
+    sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" as const },
+    error: error instanceof Error ? error.message : String(error),
+    errorCode: (error as { code?: string })?.code ?? null,
+    errorRetriable: true,
+  });
   return {
     compactContext: async () => {
       const state = get();
@@ -104,17 +136,7 @@ export function createTranscriptSlice({
       if (index < 0) return;
       const target = state.messages[index];
       if (target.role !== "assistant") return;
-      let userIndex = -1;
-      for (let i = index - 1; i >= 0; i -= 1) {
-        const candidate = state.messages[i];
-        if (
-          candidate.role === "user" &&
-          (candidate.content.trim() || candidate.attachments?.length)
-        ) {
-          userIndex = i;
-          break;
-        }
-      }
+      const userIndex = findLastUserPromptIndex(state.messages, index - 1);
       if (userIndex < 0) return;
       const root = state.messages[userIndex];
       await get().editUserMessage(root.id, root.content, root.attachments);
@@ -192,47 +214,16 @@ export function createTranscriptSlice({
       } catch (error) {
         try {
           const detail = await api.getSession(sessionId);
-          set((current) => ({
-            messages:
-              current.activeSessionId === sessionId
-                ? detail.session?.messages ?? kept
-                : current.messages,
-            isRunning:
-              current.activeSessionId === sessionId ? false : current.isRunning,
-            runningSessions: { ...current.runningSessions, [sessionId]: false },
-            latestTurnResults: {
-              ...current.latestTurnResults,
-              [sessionId]: {
-                status: "failed",
-                turnId: `${sessionId}:${Date.now()}`,
-                finishedAt: Date.now(),
-                errorCode: (error as { code?: string })?.code,
-              },
-            },
-            sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
-            error: error instanceof Error ? error.message : String(error),
-            errorCode: (error as { code?: string })?.code ?? null,
-            errorRetriable: true,
-          }));
+          set((current) =>
+            failedTurnPatch(
+              current,
+              sessionId,
+              error,
+              current.activeSessionId === sessionId ? detail.session?.messages ?? kept : current.messages,
+            ),
+          );
         } catch {
-          set((current) => ({
-            isRunning:
-              current.activeSessionId === sessionId ? false : current.isRunning,
-            runningSessions: { ...current.runningSessions, [sessionId]: false },
-            latestTurnResults: {
-              ...current.latestTurnResults,
-              [sessionId]: {
-                status: "failed",
-                turnId: `${sessionId}:${Date.now()}`,
-                finishedAt: Date.now(),
-                errorCode: (error as { code?: string })?.code,
-              },
-            },
-            sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
-            error: error instanceof Error ? error.message : String(error),
-            errorCode: (error as { code?: string })?.code ?? null,
-            errorRetriable: true,
-          }));
+          set((current) => failedTurnPatch(current, sessionId, error));
         }
         return false;
       }
@@ -245,17 +236,7 @@ export function createTranscriptSlice({
       const sessionId = state.activeSessionId;
       if (!sessionId) return;
       if (state.pendingPlans[sessionId]?.status === "pending") return;
-      let userIndex = -1;
-      for (let i = state.messages.length - 1; i >= 0; i -= 1) {
-        const candidate = state.messages[i];
-        if (
-          candidate.role === "user" &&
-          (candidate.content.trim() || candidate.attachments?.length)
-        ) {
-          userIndex = i;
-          break;
-        }
-      }
+      const userIndex = findLastUserPromptIndex(state.messages, state.messages.length - 1);
       if (userIndex < 0) return;
       const prompt = state.messages[userIndex].content;
       const promptAttachments = promptAttachmentsFromMessage(
@@ -283,25 +264,14 @@ export function createTranscriptSlice({
           truncateFromMessageId,
         });
       } catch (error) {
-        set((current) => ({
-          messages: current.messages === kept ? previousMessages : current.messages,
-          isRunning:
-            current.activeSessionId === sessionId ? false : current.isRunning,
-          runningSessions: { ...current.runningSessions, [sessionId]: false },
-          latestTurnResults: {
-            ...current.latestTurnResults,
-            [sessionId]: {
-              status: "failed",
-              turnId: `${sessionId}:${Date.now()}`,
-              finishedAt: Date.now(),
-              errorCode: (error as { code?: string })?.code,
-            },
-          },
-          sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
-          error: error instanceof Error ? error.message : String(error),
-          errorCode: (error as { code?: string })?.code ?? null,
-          errorRetriable: true,
-        }));
+        set((current) =>
+          failedTurnPatch(
+            current,
+            sessionId,
+            error,
+            current.messages === kept ? previousMessages : current.messages,
+          ),
+        );
       }
     },
 

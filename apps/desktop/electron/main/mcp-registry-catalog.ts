@@ -393,6 +393,31 @@ export function createMcpMarketAggregator() {
   const catalogCache = new Map<string, { at: number; entries: SourcedCatalogEntry[] }>();
   const searchCache = new Map<string, CachedSearch>();
 
+  async function fetchRegistryPage(
+    source: MarketSource,
+    state: RegistryBrowse,
+    query?: string,
+  ): Promise<void> {
+    const params = new URLSearchParams({ version: "latest", limit: String(PAGE_SIZE) });
+    if (query) params.set("search", query);
+    if (state.cursor) params.set("cursor", state.cursor);
+    const body = await fetchPolicy<{
+      servers?: RegistryRecord[];
+      metadata?: { nextCursor?: string };
+    }>(registryUrl(source.url, params), "json");
+    const seen = new Set(state.entries.map((entry) => entry.id));
+    const previousCursor = state.cursor;
+    ingest(body.servers ?? [], source, seen, state.entries);
+    state.at = Date.now();
+    if (state.entries.length >= MAX_CACHED_ENTRIES) {
+      state.exhausted = true;
+    } else if (body.metadata?.nextCursor && body.metadata.nextCursor !== previousCursor) {
+      state.cursor = body.metadata.nextCursor;
+    } else {
+      state.exhausted = true;
+    }
+  }
+
   async function extendRegistry(source: MarketSource, pages: number): Promise<RegistryBrowse> {
     const key = sourceKey(source);
     const inflight = registryInflight.get(key);
@@ -404,23 +429,7 @@ export function createMcpMarketAggregator() {
         putBounded(registryBrowse, key, state);
       }
       for (let page = 0; page < pages && !state.exhausted; page += 1) {
-        const params = new URLSearchParams({ version: "latest", limit: String(PAGE_SIZE) });
-        if (state.cursor) params.set("cursor", state.cursor);
-        const body = await fetchPolicy<{
-          servers?: RegistryRecord[];
-          metadata?: { nextCursor?: string };
-        }>(registryUrl(source.url, params), "json");
-        const seen = new Set(state.entries.map((entry) => entry.id));
-        const previousCursor = state.cursor;
-        ingest(body.servers ?? [], source, seen, state.entries);
-        state.at = Date.now();
-        if (state.entries.length >= MAX_CACHED_ENTRIES) {
-          state.exhausted = true;
-        } else if (body.metadata?.nextCursor && body.metadata.nextCursor !== previousCursor) {
-          state.cursor = body.metadata.nextCursor;
-        } else {
-          state.exhausted = true;
-        }
+        await fetchRegistryPage(source, state);
       }
       return state;
     })();
@@ -473,25 +482,7 @@ export function createMcpMarketAggregator() {
     if (fresh && !more) return hit!.state;
     const state = fresh ? hit!.state : { entries: [], exhausted: false, at: Date.now() };
     if (state.exhausted) return state;
-    const params = new URLSearchParams({ version: "latest", search: query, limit: String(PAGE_SIZE) });
-    if (state.cursor) params.set("cursor", state.cursor);
-    const body = await fetchPolicy<{
-      servers?: RegistryRecord[];
-      metadata?: { nextCursor?: string };
-    }>(registryUrl(source.url, params), "json");
-    const seen = new Set(state.entries.map((entry) => entry.id));
-    ingest(body.servers ?? [], source, seen, state.entries);
-    state.at = Date.now();
-    if (state.entries.length >= MAX_CACHED_ENTRIES) {
-      state.exhausted = true;
-    } else {
-      const previousCursor = state.cursor;
-      if (body.metadata?.nextCursor && body.metadata.nextCursor !== previousCursor) {
-        state.cursor = body.metadata.nextCursor;
-      } else {
-        state.exhausted = true;
-      }
-    }
+    await fetchRegistryPage(source, state, query);
     putBounded(searchCache, key, { at: state.at, state });
     return state;
   }
@@ -506,56 +497,34 @@ export function createMcpMarketAggregator() {
     const configured = sanitizeMarketSources(sources, {
       allowInsecureHttp: insecure,
     }).slice(0, MAX_MARKET_SOURCES);
-    const safe = configured.filter((source) =>
-      isSafeMarketSourceUrl(source.url, { allowInsecureHttp: insecure }),
-    );
-    const failedSources = configured
-      .filter((source) => !isSafeMarketSourceUrl(source.url, { allowInsecureHttp: insecure }))
-      .map((source) => source.name);
-
-    if (trimmed) {
-      const settled = await Promise.allSettled(
-        safe.map((source) =>
-          source.kind === "registry"
-            ? searchRegistry(source, trimmed, options.more === true)
-            : loadCatalog(source).then((entries) => ({
-                entries: entries.filter((entry) =>
-                  [entry.name, entry.description, entry.author]
-                    .filter(Boolean)
-                    .some((text) => text!.toLocaleLowerCase().includes(trimmed)),
-                ),
-                exhausted: true,
-              })),
-        ),
-      );
-      const entries: SourcedCatalogEntry[] = [];
-      const seen = new Set<string>();
-      let exhausted = true;
-      settled.forEach((result, index) => {
-        if (result.status === "rejected") {
-          failedSources.push(safe[index].name);
-          return;
-        }
-        for (const entry of result.value.entries) {
-          if (seen.has(entry.id)) continue;
-          seen.add(entry.id);
-          entries.push(entry);
-        }
-        if (!result.value.exhausted) exhausted = false;
-      });
-      return { entries, failedSources, exhausted };
+    const safe: MarketSource[] = [];
+    const failedSources: string[] = [];
+    for (const source of configured) {
+      if (isSafeMarketSourceUrl(source.url, { allowInsecureHttp: insecure })) safe.push(source);
+      else failedSources.push(source.name);
     }
 
-    const settled = await Promise.allSettled(
-      safe.map((source) =>
-        source.kind === "registry"
-          ? browseRegistry(source, options.more === true).then((state) => ({
-              entries: state.entries,
-              exhausted: state.exhausted,
-            }))
-          : loadCatalog(source).then((entries) => ({ entries, exhausted: true })),
-      ),
-    );
+    const fetchSource = async (
+      source: MarketSource,
+    ): Promise<{ entries: SourcedCatalogEntry[]; exhausted: boolean }> => {
+      if (source.kind === "registry") {
+        const state = trimmed
+          ? await searchRegistry(source, trimmed, options.more === true)
+          : await browseRegistry(source, options.more === true);
+        return { entries: state.entries, exhausted: state.exhausted };
+      }
+      const catalogEntries = await loadCatalog(source);
+      const entries = trimmed
+        ? catalogEntries.filter((entry) =>
+            [entry.name, entry.description, entry.author]
+              .filter(Boolean)
+              .some((text) => text!.toLocaleLowerCase().includes(trimmed)),
+          )
+        : catalogEntries;
+      return { entries, exhausted: true };
+    };
+
+    const settled = await Promise.allSettled(safe.map(fetchSource));
     const entries: SourcedCatalogEntry[] = [];
     const seen = new Set<string>();
     let exhausted = true;

@@ -46,6 +46,47 @@ export function registerPluginIpc({
     host = getHost();
   });
 
+  const requireHost = (): HostProcess => {
+    if (!host) throw new Error("host unavailable");
+    return host;
+  };
+
+  const drainPluginToasts = (): void => {
+    for (const toast of plugins.drainToasts()) {
+      sendToRenderer(IPC.event.toast, { message: toast });
+    }
+  };
+
+  const parseGrantedPermissions = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.filter((permission): permission is string => typeof permission === "string")
+      : [];
+
+  const installPluginFromDialog = async (
+    dialogOptions: Electron.OpenDialogOptions,
+    method: "plugins.installFromPath" | "plugins.installFromPackage",
+  ) => {
+    const currentHost = requireHost();
+    const result = await dialog.showOpenDialog(dialogOptions);
+    if (result.canceled || !result.filePaths[0]) {
+      return { canceled: true };
+    }
+    const installed = await currentHost.call<{ result?: { plugin?: PluginSummary } }>(method, {
+      path: result.filePaths[0],
+      enable: true,
+    });
+    const plugin = installed.result?.plugin;
+    if (plugin?.enabled && plugin.path) {
+      await plugins.loadFromPath(plugin.path, plugin.permissions ?? []);
+    }
+    drainPluginToasts();
+    sendToRenderer(IPC.event.pluginChanged, {
+      reason: "install",
+      pluginId: plugin?.id,
+    });
+    return installed;
+  };
+
   /**
    * Register a development plugin folder, load it with the permissions the user
    * just approved, and arm the watcher whose ceiling is that approval.
@@ -63,9 +104,7 @@ export function registerPluginIpc({
     const loaded = await host.call<{ plugin?: PluginSummary }>("plugins.loadDev", { path });
     await plugins.loadFromPath(path, grantedPermissions, { development: true });
     if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
-    for (const toast of plugins.drainToasts()) {
-      sendToRenderer(IPC.event.toast, { message: toast });
-    }
+    drainPluginToasts();
     sendToRenderer(IPC.event.pluginChanged, {
       reason,
       pluginId: loaded.plugin?.id,
@@ -111,8 +150,7 @@ export function registerPluginIpc({
     };
   };
   handle(IPC.invoke.pluginList, async () => {
-    if (!host) throw new Error("host unavailable");
-    const result = await host.call<{ plugins?: PluginSummary[] }>("plugins.list");
+    const result = await requireHost().call<{ plugins?: PluginSummary[] }>("plugins.list");
     rememberPluginScopes(result.plugins ?? []);
     const pluginsWithSettings = await Promise.all(
       (result.plugins ?? []).map(async (plugin) => {
@@ -240,7 +278,7 @@ export function registerPluginIpc({
   );
 
   handle(IPC.invoke.pluginLoadDev, async () => {
-    if (!host) throw new Error("host unavailable");
+    requireHost();
     const result = await dialog.showOpenDialog({
       properties: ["openDirectory"],
     });
@@ -255,14 +293,10 @@ export function registerPluginIpc({
   handle(
     IPC.invoke.pluginLoadDevConfirm,
     async (input: { path?: unknown; grantedPermissions?: unknown }) => {
-      if (!host) throw new Error("host unavailable");
+      requireHost();
       const path = typeof input?.path === "string" ? input.path : "";
       if (!path) throw new Error("INVALID_PARAMS: path required");
-      const granted = Array.isArray(input?.grantedPermissions)
-        ? input.grantedPermissions.filter(
-            (permission): permission is string => typeof permission === "string",
-          )
-        : [];
+      const granted = parseGrantedPermissions(input?.grantedPermissions);
       const loaded = await loadDevPlugin(path, granted, "loadDev");
       return { ...loaded, grantedPermissions: granted };
     },
@@ -288,10 +322,8 @@ export function registerPluginIpc({
       development: plugin.source === "dev",
     });
     if (plugin.source === "dev") plugins.watchDevPlugin(id);
-    for (const toast of plugins.drainToasts()) {
-      sendToRenderer(IPC.event.toast, { message: toast });
-    }
-    sendToRenderer(IPC.event.pluginChanged,{ reason: "reload", pluginId: id });
+    drainPluginToasts();
+    sendToRenderer(IPC.event.pluginChanged, { reason: "reload", pluginId: id });
     return { plugin };
   });
 
@@ -304,11 +336,7 @@ export function registerPluginIpc({
       const listed = await host.call<{ plugins?: PluginSummary[] }>("plugins.list");
       const plugin = (listed.plugins ?? []).find((candidate) => candidate?.id === id);
       if (!plugin?.path) throw new Error(`PLUGIN_NOT_FOUND: ${id}`);
-      const granted = Array.isArray(input?.grantedPermissions)
-        ? input.grantedPermissions.filter(
-            (permission): permission is string => typeof permission === "string",
-          )
-        : [];
+      const granted = parseGrantedPermissions(input?.grantedPermissions);
       const loaded = await loadDevPlugin(plugin.path, granted, "reload");
       return { ...loaded, grantedPermissions: granted };
     },
@@ -321,7 +349,7 @@ export function registerPluginIpc({
   handle(
     IPC.invoke.pluginCreateFromTemplate,
     async (req: { template?: string }) => {
-      if (!host) throw new Error("host unavailable");
+      requireHost();
       const template = req?.template;
       if (!isTemplateName(template)) {
         throw new Error(`unknown plugin template: ${String(template)}`);
@@ -344,70 +372,22 @@ export function registerPluginIpc({
     },
   );
 
-  handle(IPC.invoke.pluginInstallFromPath, async () => {
-    if (!host) throw new Error("host unavailable");
-    const result = await dialog.showOpenDialog({
-      properties: ["openDirectory"],
-    });
-    if (result.canceled || !result.filePaths[0]) {
-      return { canceled: true };
-    }
-    const path = result.filePaths[0];
-    const installed = await host.call<{ result?: { plugin?: PluginSummary } }>("plugins.installFromPath", {
-      path,
-      enable: true,
-    });
-    if (installed.result?.plugin?.enabled && installed.result?.plugin?.path) {
-      await plugins.loadFromPath(
-        installed.result.plugin.path,
-        installed.result.plugin.permissions ?? [],
-      );
-    }
-    for (const toast of plugins.drainToasts()) {
-      sendToRenderer(IPC.event.toast, { message: toast });
-    }
-    sendToRenderer(IPC.event.pluginChanged,{
-      reason: "install",
-      pluginId: installed.result?.plugin?.id,
-    });
-    return installed;
-  });
+  handle(IPC.invoke.pluginInstallFromPath, () =>
+    installPluginFromDialog({ properties: ["openDirectory"] }, "plugins.installFromPath"),
+  );
 
-  handle(IPC.invoke.pluginInstallFromPackage, async () => {
-    if (!host) throw new Error("host unavailable");
-    const result = await dialog.showOpenDialog({
-      properties: ["openFile"],
-      filters: [
-        { name: "PI Plugin", extensions: ["piplug", "zip"] },
-      ],
-    });
-    if (result.canceled || !result.filePaths[0]) {
-      return { canceled: true };
-    }
-    const path = result.filePaths[0];
-    const installed = await host.call<{ result?: { plugin?: PluginSummary } }>("plugins.installFromPackage", {
-      path,
-      enable: true,
-    });
-    if (installed.result?.plugin?.enabled && installed.result?.plugin?.path) {
-      await plugins.loadFromPath(
-        installed.result.plugin.path,
-        installed.result.plugin.permissions ?? [],
-      );
-    }
-    for (const toast of plugins.drainToasts()) {
-      sendToRenderer(IPC.event.toast, { message: toast });
-    }
-    sendToRenderer(IPC.event.pluginChanged,{
-      reason: "install",
-      pluginId: installed.result?.plugin?.id,
-    });
-    return installed;
-  });
+  handle(IPC.invoke.pluginInstallFromPackage, () =>
+    installPluginFromDialog(
+      {
+        properties: ["openFile"],
+        filters: [{ name: "PI Plugin", extensions: ["piplug", "zip"] }],
+      },
+      "plugins.installFromPackage",
+    ),
+  );
 
   handle(IPC.invoke.pluginEnable, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
-    const res = await host.call<{ plugin?: PluginSummary }>("plugins.enable", { id });
+    const res = await requireHost().call<{ plugin?: PluginSummary }>("plugins.enable", { id });
     if (res.plugin?.path) {
       await plugins.loadFromPath(res.plugin.path, res.plugin.permissions ?? [], {
         development: res.plugin.source === "dev",
@@ -415,31 +395,31 @@ export function registerPluginIpc({
       if (res.plugin.source === "dev") plugins.watchDevPlugin(id);
     }
     logger.app("plugin", "info", "plugin enabled", { pluginId: id });
-    sendToRenderer(IPC.event.pluginChanged,{ reason: "enable", pluginId: id });
+    sendToRenderer(IPC.event.pluginChanged, { reason: "enable", pluginId: id });
     return res;
   });
 
   handle(IPC.invoke.pluginDisable, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    const currentHost = requireHost();
     pluginViews.closePlugin(id);
     if (id === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin disabled", { pluginId: id });
-    const res = await host.call("plugins.disable", { id });
-    sendToRenderer(IPC.event.pluginChanged,{ reason: "disable", pluginId: id });
+    const res = await currentHost.call("plugins.disable", { id });
+    sendToRenderer(IPC.event.pluginChanged, { reason: "disable", pluginId: id });
     return res;
   });
 
   handle(IPC.invoke.pluginUninstall, async (id: string) => {
-    if (!host) throw new Error("host unavailable");
+    const currentHost = requireHost();
     pluginViews.closePlugin(id);
     await plugins.unload(id);
     plugins.purgePluginData?.(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
-    const res = await host.call("plugins.uninstall", { id });
+    const res = await currentHost.call("plugins.uninstall", { id });
     // ADR 0259: the rows follow the declaration, so an uninstalled plugin takes
     // its provider rows and their credentials with it.
-    await host
+    await currentHost
       .call("providers.syncPluginProviders", {
         pluginId: id,
         enabled: false,
@@ -452,23 +432,21 @@ export function registerPluginIpc({
           data: { message: error instanceof Error ? error.message : String(error) },
         });
       });
-    sendToRenderer(IPC.event.pluginChanged,{ reason: "uninstall", pluginId: id });
+    sendToRenderer(IPC.event.pluginChanged, { reason: "uninstall", pluginId: id });
     return res;
   });
 
-  handle(IPC.invoke.pluginSetAutoUpdate, async (payload: { id: string; enabled: boolean }) => {
-    if (!host) throw new Error("host unavailable");
-    return host.call("plugins.setAutoUpdate", {
+  handle(IPC.invoke.pluginSetAutoUpdate, (payload: { id: string; enabled: boolean }) =>
+    requireHost().call("plugins.setAutoUpdate", {
       id: payload.id,
       enabled: payload.enabled,
-    });
-  });
+    }),
+  );
 
   handle(
     IPC.invoke.pluginSetScope,
     async (payload: { id: string; scope: ActivationScope }) => {
-      if (!host) throw new Error("host unavailable");
-      const res = await host.call<{ plugin?: { id?: string; scope?: ActivationScope } }>(
+      const res = await requireHost().call<{ plugin?: { id?: string; scope?: ActivationScope } }>(
         "plugins.setScope",
         { id: payload.id, scope: payload.scope },
       );

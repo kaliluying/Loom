@@ -618,6 +618,84 @@ export class LocalHostAgent {
             active.toolAborts.set(k, c);
             try { return (await executeComputerUseTool({ client: this.options.client, sessionId: input.sessionId, turnId, toolCallId, toolName, args: args as Record<string, unknown>, signal: AbortSignal.any([active.abort.signal, c.signal]), ...(permissionScope ? { permissionScope } : {}), beforeTool: this.options.beforeTool })) as T; } finally { active.toolAborts.delete(k); }
           }
+          const runGuardedTool = async (
+            fallbackErrorCode: string,
+            onAbort: (() => void) | undefined,
+            run: (signal: AbortSignal) => Promise<unknown>,
+            extraDeniedChecks: readonly string[] = [],
+          ): Promise<T> => {
+            const toolController = new AbortController();
+            const toolKey = toolScopeKey(task?.taskId, toolCallId);
+            active.toolAborts.set(toolKey, toolController);
+            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
+            if (onAbort) signal.addEventListener("abort", onAbort, { once: true });
+            let release: (() => Promise<void>) | undefined;
+            try {
+              release = await this.options.beforeTool?.({
+                toolName,
+                sessionId: input.sessionId,
+                turnId,
+                toolCallId,
+                args: args as Record<string, unknown>,
+                signal,
+                ...(permissionScope ? { permissionScope } : {}),
+              });
+              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+              return (await run(signal)) as T;
+            } catch (caught) {
+              const err = caught as ToolErrorFields;
+              const details = err.details || err.message || String(caught);
+              const deniedTokens = ["not granted", "disallowed", ...extraDeniedChecks];
+              const isDenied = err.code === 7 || deniedTokens.some((token) => details.includes(token));
+              return {
+                ok: false,
+                denied: isDenied,
+                isError: true,
+                errorCode:
+                  (fallbackErrorCode === "BROWSER_ERROR" ? undefined : err.errorCode) ||
+                  err.details ||
+                  (err.code ? String(err.code) : fallbackErrorCode),
+                content: details,
+              } as T;
+            } finally {
+              active.toolAborts.delete(toolKey);
+              if (release) await release().catch(() => undefined);
+            }
+          };
+
+          const admissionContext = {
+            sessionId: input.sessionId,
+            turnId: active.admission.turnId,
+            runtimeGeneration: active.admission.runtimeGeneration,
+            owner: active.admission.owner,
+            leaseToken: active.admission.leaseToken,
+            principal: "agent-runtime",
+            idempotencyKey: toolCallId,
+            toolCallId,
+          };
+
+          const formatJsonToolResult = async (res: unknown, signal: AbortSignal) => {
+            const jsonStr = typeof res === "string" ? res : JSON.stringify(res);
+            if (Buffer.byteLength(jsonStr, "utf8") > TOOL_ARTIFACT_PREVIEW_MAX_BYTES) {
+              const recorded = await this.options.client.recordArtifact(
+                input.sessionId,
+                toolCallId,
+                Buffer.from(jsonStr, "utf8"),
+                "application/json",
+                signal,
+              );
+              return {
+                ok: true,
+                content: {
+                  content: [{ type: "text", text: jsonStr.slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES) }],
+                  artifact: recorded,
+                  truncated: true,
+                },
+              };
+            }
+            return { ok: true, content: res };
+          };
+
           if (toolName === "Browser") {
             const action = String((args as { action?: unknown }).action ?? "").trim();
             if (!action) {
@@ -629,320 +707,116 @@ export class LocalHostAgent {
                 content: "Browser tool requires an action.",
               } as T;
             }
-            const toolController = new AbortController();
-            const toolKey = toolScopeKey(task?.taskId, toolCallId);
-            active.toolAborts.set(toolKey, toolController);
-            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
-            let release: (() => Promise<void>) | undefined;
-            try {
-              release = await this.options.beforeTool?.({
-                toolName: "Browser",
-                sessionId: input.sessionId,
-                turnId,
-                toolCallId,
-                args: args as Record<string, unknown>,
-                signal,
-                ...(permissionScope ? { permissionScope } : {}),
-              });
-              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-              if (!this.options.browserHost) {
-                return {
-                  ok: false,
-                  denied: false,
-                  isError: true,
-                  errorCode: "UNAVAILABLE",
-                  content: "Browser host is unavailable.",
-                } as T;
-              }
-              const browserArgs = args as { url?: unknown; path?: unknown };
-              const target = {
-                url: typeof browserArgs.url === "string" ? browserArgs.url.trim() || undefined : undefined,
-                path: typeof browserArgs.path === "string" ? browserArgs.path.trim() || undefined : undefined,
-              };
-              const admitted = await active.withLease(() => this.options.client.admitBrowserAction({
-                sessionId: input.sessionId,
-                action,
-                ...target,
-                turnId: active.admission.turnId,
-                runtimeGeneration: active.admission.runtimeGeneration,
-                owner: active.admission.owner,
-                leaseToken: active.admission.leaseToken,
-                principal: "agent-runtime",
-                idempotencyKey: toolCallId,
-                toolCallId,
-              }, signal));
-              const browserHost = this.options.browserHost;
-              let payload: Record<string, unknown> = { ok: true, action };
-              switch (action) {
-                case "navigate": {
-                  const state = await browserHost.navigate(admittedBrowserTarget(target, admitted.target), input.sessionId);
-                  payload = { ok: true, action, state };
-                  break;
+            return runGuardedTool(
+              "BROWSER_ERROR",
+              undefined,
+              async (signal) => {
+                if (!this.options.browserHost) {
+                  return { ok: false, denied: false, isError: true, errorCode: "UNAVAILABLE", content: "Browser host is unavailable." };
                 }
-                case "snapshot": {
-                  const tree = await browserHost.snapshot(input.sessionId);
-                  payload = { ok: true, action, ...tree };
-                  break;
+                const browserArgs = args as { url?: unknown; path?: unknown };
+                const target = {
+                  url: typeof browserArgs.url === "string" ? browserArgs.url.trim() || undefined : undefined,
+                  path: typeof browserArgs.path === "string" ? browserArgs.path.trim() || undefined : undefined,
+                };
+                const admitted = await active.withLease(() =>
+                  this.options.client.admitBrowserAction({ ...admissionContext, action, ...target }, signal),
+                );
+                const browserHost = this.options.browserHost;
+                switch (action) {
+                  case "navigate":
+                    return { ok: true, action, state: await browserHost.navigate(admittedBrowserTarget(target, admitted.target), input.sessionId) };
+                  case "snapshot":
+                    return { ok: true, action, ...(await browserHost.snapshot(input.sessionId)) };
+                  case "screenshot": {
+                    const shot = await browserHost.screenshot({ fullPage: (args as { fullPage?: boolean }).fullPage === true }, input.sessionId);
+                    return {
+                      ok: true,
+                      action,
+                      text: shot.path ? `Captured screenshot (${shot.mimeType}) saved at ${shot.path}.` : `Captured screenshot (${shot.mimeType}).`,
+                      path: shot.path,
+                      mimeType: shot.mimeType,
+                      images: [{ mimeType: shot.mimeType, data: shot.data }],
+                    };
+                  }
+                  case "click":
+                    await browserHost.click(String((args as { uid?: unknown }).uid ?? ""), input.sessionId);
+                    return { ok: true, action, uid: (args as { uid?: unknown }).uid };
+                  case "fill":
+                    await browserHost.fill(String((args as { uid?: unknown }).uid ?? ""), String((args as { text?: unknown }).text ?? ""), input.sessionId);
+                    return { ok: true, action, uid: (args as { uid?: unknown }).uid };
+                  case "evaluate":
+                    return { ok: true, action, result: await browserHost.evaluate(String((args as { expression?: unknown }).expression ?? ""), input.sessionId) };
+                  case "console": {
+                    const limit = typeof (args as { limit?: unknown }).limit === "number" ? (args as { limit?: number }).limit : undefined;
+                    return { ok: true, action, ...browserHost.console(limit, input.sessionId) };
+                  }
+                  case "cdp":
+                    return { ok: true, action, result: await browserHost.cdpCommand(String((args as { method?: unknown }).method ?? ""), (args as { params?: unknown }).params, input.sessionId) };
+                  default:
+                    return { ok: false, isError: true, errorCode: "INVALID_ARGUMENT", content: `unknown action "${action}"` };
                 }
-                case "screenshot": {
-                  const shot = await browserHost.screenshot({
-                    fullPage: (args as { fullPage?: boolean }).fullPage === true,
-                  }, input.sessionId);
-                  payload = {
-                    ok: true,
-                    action,
-                    text: shot.path
-                      ? `Captured screenshot (${shot.mimeType}) saved at ${shot.path}.`
-                      : `Captured screenshot (${shot.mimeType}).`,
-                    path: shot.path,
-                    mimeType: shot.mimeType,
-                    images: [{ mimeType: shot.mimeType, data: shot.data }],
-                  };
-                  break;
-                }
-                case "click": {
-                  await browserHost.click(String((args as { uid?: unknown }).uid ?? ""), input.sessionId);
-                  payload = { ok: true, action, uid: (args as { uid?: unknown }).uid };
-                  break;
-                }
-                case "fill": {
-                  await browserHost.fill(String((args as { uid?: unknown }).uid ?? ""), String((args as { text?: unknown }).text ?? ""), input.sessionId);
-                  payload = { ok: true, action, uid: (args as { uid?: unknown }).uid };
-                  break;
-                }
-                case "evaluate": {
-                  const res = await browserHost.evaluate(String((args as { expression?: unknown }).expression ?? ""), input.sessionId);
-                  payload = { ok: true, action, result: res };
-                  break;
-                }
-                case "console": {
-                  const limit = typeof (args as { limit?: unknown }).limit === "number" ? (args as { limit?: number }).limit : undefined;
-                  const logs = browserHost.console(limit, input.sessionId);
-                  payload = { ok: true, action, ...logs };
-                  break;
-                }
-                case "cdp": {
-                  const res = await browserHost.cdpCommand(String((args as { method?: unknown }).method ?? ""), (args as { params?: unknown }).params, input.sessionId);
-                  payload = { ok: true, action, result: res };
-                  break;
-                }
-                default:
-                  return { ok: false, isError: true, errorCode: "INVALID_ARGUMENT", content: `unknown action "${action}"` } as T;
-              }
-              return payload as T;
-            } catch (caught) {
-              const err = caught as ToolErrorFields;
-              const details = err.details || err.message || String(caught);
-              const isDenied = err.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace");
-              return {
-                ok: false,
-                denied: isDenied,
-                isError: true,
-                errorCode: err.details || (err.code ? String(err.code) : "BROWSER_ERROR"),
-                content: details,
-              } as T;
-            } finally {
-              active.toolAborts.delete(toolKey);
-              if (release) await release().catch(() => undefined);
-            }
+              },
+              ["outside project workspace"],
+            );
           }
           if (isPlugin) {
             const registered = this.options.pluginRuntime?.getTools().find((t) => t.fullName === toolName);
             if (!registered) {
-              return {
-                ok: false,
-                denied: false,
-                isError: true,
-                errorCode: "NOT_FOUND",
-                content: `Plugin tool not found: ${toolName}`,
-              } as T;
+              return { ok: false, denied: false, isError: true, errorCode: "NOT_FOUND", content: `Plugin tool not found: ${toolName}` } as T;
             }
             if (!(this.options.pluginActiveInProject?.(registered.pluginId, session.projectRoot) ?? true)) {
-              return {
-                ok: false,
-                denied: true,
-                isError: true,
-                errorCode: "PERMISSION_DENIED",
-                content: `Plugin ${registered.pluginId} is not active in this project.`,
-              } as T;
+              return { ok: false, denied: true, isError: true, errorCode: "PERMISSION_DENIED", content: `Plugin ${registered.pluginId} is not active in this project.` } as T;
             }
-            const toolController = new AbortController();
-            const toolKey = toolScopeKey(task?.taskId, toolCallId);
-            active.toolAborts.set(toolKey, toolController);
-            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
-            signal.addEventListener("abort", () => this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId), { once: true });
-            let release: (() => Promise<void>) | undefined;
-            try {
-              release = await this.options.beforeTool?.({
-                toolName,
-                sessionId: input.sessionId,
-                turnId,
-                toolCallId,
-                args: args as Record<string, unknown>,
-                signal,
-                ...(permissionScope ? { permissionScope } : {}),
-              });
-              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-              if (!this.options.pluginRuntime) {
-                return {
-                  ok: false,
-                  denied: false,
-                  isError: true,
-                  errorCode: "UNAVAILABLE",
-                  content: "Plugin runtime is unavailable.",
-                } as T;
-              }
-              await active.withLease(() => this.options.client.admitPluginTool({
-                sessionId: input.sessionId,
-                pluginId: registered.pluginId,
-                toolName: registered.name,
-                argumentsJson: JSON.stringify(args),
-                turnId: active.admission.turnId,
-                runtimeGeneration: active.admission.runtimeGeneration,
-                owner: active.admission.owner,
-                leaseToken: active.admission.leaseToken,
-                principal: "agent-runtime",
-                idempotencyKey: toolCallId,
-                toolCallId,
-              }, signal));
-
-              const requestedMode = inputParams.mode;
-              const res = await registered.execute(args, {
-                sessionId: input.sessionId,
-                turnId: active.admission.turnId,
-                mode:
-                  requestedMode === "plan" || requestedMode === "goal" || requestedMode === "agent"
-                    ? requestedMode
-                    : undefined,
-                signal,
-              });
-              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-
-              const jsonStr = typeof res === "string" ? res : JSON.stringify(res);
-              if (Buffer.byteLength(jsonStr, "utf8") > TOOL_ARTIFACT_PREVIEW_MAX_BYTES) {
-                const recorded = await this.options.client.recordArtifact(
-                  input.sessionId,
-                  toolCallId,
-                  Buffer.from(jsonStr, "utf8"),
-                  "application/json",
-                  signal,
+            return runGuardedTool(
+              "PLUGIN_ERROR",
+              () => this.options.pluginRuntime?.cancelSessionInvocations?.(input.sessionId),
+              async (signal) => {
+                if (!this.options.pluginRuntime) {
+                  return { ok: false, denied: false, isError: true, errorCode: "UNAVAILABLE", content: "Plugin runtime is unavailable." };
+                }
+                await active.withLease(() =>
+                  this.options.client.admitPluginTool(
+                    { ...admissionContext, pluginId: registered.pluginId, toolName: registered.name, argumentsJson: JSON.stringify(args) },
+                    signal,
+                  ),
                 );
-                return {
-                  ok: true,
-                  content: {
-                    content: [{ type: "text", text: jsonStr.slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES) }],
-                    artifact: recorded,
-                    truncated: true,
-                  },
-                } as T;
-              }
-
-              return {
-                ok: true,
-                content: res,
-              } as T;
-            } catch (caught) {
-              const err = caught as ToolErrorFields;
-              const details = err.details || err.message || String(caught);
-              const isDenied = err.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
-              return {
-                ok: false,
-                denied: isDenied,
-                isError: true,
-                errorCode: err.errorCode || err.details || (err.code ? String(err.code) : "PLUGIN_ERROR"),
-                content: details,
-              } as T;
-            } finally {
-              active.toolAborts.delete(toolKey);
-              if (release) await release().catch(() => undefined);
-            }
+                const requestedMode = inputParams.mode;
+                const res = await registered.execute(args, {
+                  sessionId: input.sessionId,
+                  turnId: active.admission.turnId,
+                  mode: requestedMode === "plan" || requestedMode === "goal" || requestedMode === "agent" ? requestedMode : undefined,
+                  signal,
+                });
+                if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+                return formatJsonToolResult(res, signal);
+              },
+              ["permission denied", "CAPABILITY_DENIED", "disabled"],
+            );
           }
           if (isMcp) {
-            const toolController = new AbortController();
-            const toolKey = toolScopeKey(task?.taskId, toolCallId);
-            active.toolAborts.set(toolKey, toolController);
-            const signal = AbortSignal.any([active.abort.signal, toolController.signal]);
-            signal.addEventListener("abort", () => this.options.userMcp?.cancelSessionCalls?.(input.sessionId), { once: true });
-            let release: (() => Promise<void>) | undefined;
-            try {
-              release = await this.options.beforeTool?.({
-                toolName,
-                sessionId: input.sessionId,
-                turnId,
-                toolCallId,
-                args: args as Record<string, unknown>,
-                signal,
-                ...(permissionScope ? { permissionScope } : {}),
-              });
-              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-              if (!this.options.userMcp) {
-                return {
-                  ok: false,
-                  denied: false,
-                  isError: true,
-                  errorCode: "UNAVAILABLE",
-                  content: "User MCP runtime is unavailable.",
-                } as T;
-              }
-              const found = this.options.userMcp.findTool(toolName);
-              const serverId = found?.serverId ?? toolName.slice(4).split("_")[0];
-              const mcpTool = found?.toolName ?? toolName.slice(4).split("_").slice(1).join("_");
-
-              await active.withLease(() => this.options.client.admitMcpTool({
-                sessionId: input.sessionId,
-                serverId,
-                toolName: mcpTool,
-                argumentsJson: JSON.stringify(args),
-                turnId: active.admission.turnId,
-                runtimeGeneration: active.admission.runtimeGeneration,
-                owner: active.admission.owner,
-                leaseToken: active.admission.leaseToken,
-                principal: "agent-runtime",
-                idempotencyKey: toolCallId,
-                toolCallId,
-              }, signal));
-
-              const res = await this.options.userMcp.callTool(toolName, args, session.projectRoot, input.sessionId);
-              if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
-
-              const jsonStr = typeof res === "string" ? res : JSON.stringify(res);
-              if (Buffer.byteLength(jsonStr, "utf8") > TOOL_ARTIFACT_PREVIEW_MAX_BYTES) {
-                const recorded = await this.options.client.recordArtifact(
-                  input.sessionId,
-                  toolCallId,
-                  Buffer.from(jsonStr, "utf8"),
-                  "application/json",
-                  signal,
+            return runGuardedTool(
+              "MCP_ERROR",
+              () => this.options.userMcp?.cancelSessionCalls?.(input.sessionId),
+              async (signal) => {
+                if (!this.options.userMcp) {
+                  return { ok: false, denied: false, isError: true, errorCode: "UNAVAILABLE", content: "User MCP runtime is unavailable." };
+                }
+                const found = this.options.userMcp.findTool(toolName);
+                const serverId = found?.serverId ?? toolName.slice(4).split("_")[0];
+                const mcpTool = found?.toolName ?? toolName.slice(4).split("_").slice(1).join("_");
+                await active.withLease(() =>
+                  this.options.client.admitMcpTool(
+                    { ...admissionContext, serverId, toolName: mcpTool, argumentsJson: JSON.stringify(args) },
+                    signal,
+                  ),
                 );
-                return {
-                  ok: true,
-                  content: {
-                    content: [{ type: "text", text: jsonStr.slice(0, TOOL_ARTIFACT_PREVIEW_MAX_BYTES) }],
-                    artifact: recorded,
-                    truncated: true,
-                  },
-                } as T;
-              }
-
-              return {
-                ok: true,
-                content: res,
-              } as T;
-            } catch (caught) {
-              const err = caught as ToolErrorFields;
-              const details = err.details || err.message || String(caught);
-              const isDenied = err.code === 7 || details.includes("not granted") || details.includes("disallowed") || details.includes("outside project workspace") || details.includes("permission denied") || details.includes("CAPABILITY_DENIED") || details.includes("disabled");
-              return {
-                ok: false,
-                denied: isDenied,
-                isError: true,
-                errorCode: err.errorCode || err.details || (err.code ? String(err.code) : "MCP_ERROR"),
-                content: details,
-              } as T;
-            } finally {
-              active.toolAborts.delete(toolKey);
-              if (release) await release().catch(() => undefined);
-            }
+                const res = await this.options.userMcp.callTool(toolName, args, session.projectRoot, input.sessionId);
+                if (signal.aborted) throw Object.assign(new Error("TURN_CANCELLED"), { code: 9, details: "TURN_CANCELLED" });
+                return formatJsonToolResult(res, signal);
+              },
+              ["outside project workspace", "permission denied", "CAPABILITY_DENIED", "disabled"],
+            );
           }
           const path = (args as { path?: unknown }).path;
           const filePath = typeof path === "string" ? path : "";
